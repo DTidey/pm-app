@@ -1,0 +1,171 @@
+"""Workflow documents and templates -- packet 001-adopt-spec-first-workflow."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROLES = sorted(Path(".ai/roles").glob("*.md"))
+TEMPLATES = sorted(Path(".ai/templates").glob("*.md"))
+WORKFLOW_DOCS = [
+    Path("AGENTS.md"),
+    Path("CLAUDE.md"),
+    Path("README.md"),
+    Path(".github/PULL_REQUEST_TEMPLATE.md"),
+    Path("docs/specs/README.md"),
+    Path("docs/test-plans/README.md"),
+    *ROLES,
+    *TEMPLATES,
+]
+# Two-digit packet names in the old aidev form, for example `<nn>-` or `03-my-change.md`.
+TWO_DIGIT_PACKET = re.compile(
+    r"<nn>|two-digit|(?:specs|test-plans|pr-description)/\d{2}-|(?<!\d)\d{2}-my-change"
+)
+REQUIRED_CHECKS = [
+    "`test`",
+    "`analyze (python)`",
+    "`analyze (javascript-typescript)`",
+    "`analyze (actions)`",
+    "`Validate PR title`",
+]
+
+
+def _read(path: Path | str) -> str:
+    return Path(path).read_text(encoding="utf-8")
+
+
+def _section(text: str, heading: str) -> str:
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    assert match, f"section not found: {heading}"
+    return match.group(1)
+
+
+# AC1, AC3: no workflow document still uses two-digit packet names
+@pytest.mark.parametrize("path", WORKFLOW_DOCS, ids=str)
+def test_no_two_digit_packet_names(path: Path) -> None:
+    assert TWO_DIGIT_PACKET.findall(_read(path)) == []
+
+
+# AC1, AC3 adversarial: the pattern finds each old form
+@pytest.mark.parametrize(
+    "text",
+    [
+        "`docs/specs/<nn>-<slug>.md`",
+        "two-digit",
+        "`03-my-change.md`",
+        "docs/test-plans/07-my-change.md",
+        ".ai/pr-description/15-x.md",
+    ],
+)
+def test_adversarial_two_digit_forms_detected(text: str) -> None:
+    assert TWO_DIGIT_PACKET.search(text)
+
+
+# AC1: AGENTS.md has the new sections and keeps the required commands
+def test_agents_sections() -> None:
+    text = _read("AGENTS.md")
+    for heading in [
+        "Product requirements and decisions",
+        "Documentation style",
+        "Non-Negotiable Rules",
+        "Commit and PR Title Convention",
+        "Role Handoff Format",
+        "Definition of Done",
+        "Release Notes",
+    ]:
+        _section(text, heading)
+    commands = _section(text, "Required Commands")
+    assert commands.strip().splitlines() == ["- `make lint`", "- `make test`", "- `make security`"]
+    assert "`003-my-change.md`" in text
+
+
+# AC1: the product section names the source of truth, the C rule and the AC naming split
+def test_agents_product_section() -> None:
+    section = _section(_read("AGENTS.md"), "Product requirements and decisions")
+    for phrase in [
+        "docs/requirements/",
+        "docs/ARCHITECTURE.md",
+        "docs/adr/",
+        "Requirements covered",
+        "AT-nn",
+        "confirmed (C) requirement",
+        "Blocked on:",
+        "`AC-01`",
+        "07-decision-register.md",
+        "log/changelog-YYYY-MM-DD.md",
+        "CRLF",
+        "British spelling",
+        "To record",
+        "Superseded by DEC-nn",
+    ]:
+        assert phrase in section, phrase
+
+
+# AC1: the GitHub section lists the exact required checks and the merge rule
+def test_agents_github_enforcement() -> None:
+    section = _section(_read("AGENTS.md"), "GitHub Enforcement")
+    assert "public" in section and "`protect-main`" in section
+    assert "one approval" in section
+    for check in REQUIRED_CHECKS:
+        assert check in section, check
+    assert "Agents never merge." in section
+    assert "hermes/" in section and "codex/" in section
+
+
+# AC2: CLAUDE.md imports AGENTS.md and does not describe code that does not exist
+def test_claude_md() -> None:
+    text = _read("CLAUDE.md")
+    assert "\n@AGENTS.md\n" in text
+    assert "make venv" not in text and "make compile" not in text
+    assert "Packet 002 adds the `api/` and `web/` skeleton." in text
+    assert not Path("api").exists() and not Path("web").exists()
+
+
+# AC3: all five roles and all aidev templates are present
+def test_roles_and_templates_present() -> None:
+    assert [p.name for p in ROLES] == [
+        "00_spec_writer.md",
+        "01_orchestrator.md",
+        "02_implementer.md",
+        "03_tester.md",
+        "04_reviewer.md",
+    ]
+    assert len(TEMPLATES) == 8
+    assert Path(".ai/pr-description/.gitkeep").is_file()
+
+
+# AC3: the spec template has a requirements table and the test plan template an AT line
+def test_templates_link_requirements() -> None:
+    spec = _section(_read(".ai/templates/spec_template.md"), "Requirements covered")
+    assert "| ID | Status (C/P/O) | Document | What this packet does |" in spec
+    plan = _section(_read(".ai/templates/test_plan_template.md"), "Acceptance tests (06)")
+    assert "AT-nn" in plan
+
+
+# AC3: the PR templates list the same required checks as AGENTS.md
+@pytest.mark.parametrize(
+    "path",
+    [".ai/templates/pr_description_template.md", ".ai/templates/pr_draft_template.md"],
+)
+def test_pr_templates_list_required_checks(path: str) -> None:
+    text = _read(path)
+    for check in REQUIRED_CHECKS:
+        assert check in text, check
+    assert "CodeQL / analyze" not in text
+
+
+# AC4: the repository PR template keeps the three make commands
+def test_github_pr_template_testing_commands() -> None:
+    section = _section(_read(".github/PULL_REQUEST_TEMPLATE.md"), "Testing")
+    for command in ["`make lint`", "`make test`", "`make security`"]:
+        assert command in section
+
+
+# AC9: README points to AGENTS.md and lists the make targets
+def test_readme_development_workflow() -> None:
+    section = _section(_read("README.md"), "Development workflow")
+    assert "AGENTS.md" in section
+    for target in ["make sync", "make lint", "make test", "make security", "make precommit"]:
+        assert target in section, target
