@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | **Document** | ARCHITECTURE.md — part of the Project and Portfolio Management Service document set (number 05 in the document map) |
-| **Status** | Draft v0.5 — for review (revised for decisions DEC-15–DEC-28 and the independent review) |
+| **Status** | Draft v0.6 — for review (revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Owner role** | Technical lead |
 | **Changes** | See section 19 (change log) and section 20 (changes from specification v1.11) |
 | **Scope** | Technical architecture, technology choices and the engineering contracts ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 (implementation), CSP-01, LOCAL-01 and LOCAL-02. Functional and policy requirements live in the requirement documents `requirements/00`–`07`. This document refers to their IDs and does not restate them. |
 
-**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-28 (07-decision-register). Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). It adds no requirement IDs. It refers to the IDs that the requirement documents own.
+**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-29 (07-decision-register). Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). It adds no requirement IDs. It refers to the IDs that the requirement documents own.
 
 ---
 
@@ -78,11 +78,10 @@ flowchart LR
         RP[Reverse proxy<br/>organisation proxy or Nginx<br/>TLS termination]
         API[API service<br/>FastAPI + Uvicorn<br/>REST + WebSocket]
         WK[Worker<br/>Procrastinate jobs, periodic tasks,<br/>outbox relay]
-        EW[Export worker<br/>same image, exports queue,<br/>one render at a time,<br/>export file clean-up]
+        EW[Export worker<br/>same image, exports queue,<br/>one render at a time]
         RS[Render subprocess<br/>no database credentials,<br/>no network]
-        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox)]
+        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox,<br/>temporary export files)]
         RD[(Redis 7<br/>pub/sub only)]
-        EV[(Private export volume<br/>temporary files)]
     end
 
     OKTA[Okta<br/>org authorization server]
@@ -93,11 +92,9 @@ flowchart LR
     RP -- static assets --> B
     API <--> PG
     API <--> RD
-    API -- authenticated downloads, read-only --> EV
     WK <--> PG
     WK -- publishes events --> RD
     EW <--> PG
-    EW --> EV
     EW -- input over a pipe --> RS
     API <-- OIDC code flow --> OKTA
     WK -. optional OPS-02 automation, not approved .-> OKTA
@@ -107,7 +104,7 @@ flowchart LR
 
 - the API, which also serves the WebSocket endpoint
 - the worker, which also runs periodic tasks and the outbox relay
-- the export worker, which renders PDFs and CSVs one at a time (JOB-01). It starts each PDF render in a sandboxed subprocess and deletes expired export files (sections 7.5, 7.6). (revised 2026-12-02, R-015, R-018)
+- the export worker, which renders PDFs and CSVs one at a time (JOB-01). It starts each PDF render in a sandboxed subprocess (section 7.6). Finished files are stored in PostgreSQL (section 7.5). (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, DEC-29)
 
 At this scale, microservices add operating cost and no benefit. Internal modules have clear boundaries.
 
@@ -151,8 +148,8 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Language | **TypeScript** (strict) | Type-safe end to end with the generated API client |
 | Framework | **React 19** | Largest ecosystem for rich interactive UIs |
 | Build | **Vite** | Fast development server. Production build has no `eval` (CSP-01) |
-| Routing | **TanStack Router** | Type-safe routes. Board filters live in the URL, so Return to board restores them (01-work-management, KX-07). These are not saved personal views |
-| Server state | **TanStack Query** | Caching, optimistic updates, live-event cache updates |
+| Routing | **TanStack Router** | Type-safe routes. Board filters live in the URL, so Return to board restores them (01-work-management, KX-07). URLs and return state hold IDs only, never names or values (C, DEC-29.5, section 6.6). These are not saved personal views (revised 2026-12-02, N-017, DEC-29) |
+| Server state | **TanStack Query** | Caching, optimistic updates, refetch after live events (revised 2026-12-02, DEC-29) |
 | Client state | **Zustand** | Small UI-only state (selection, panels, drag state) |
 | Styling | **Tailwind CSS v4** (C) | Consistent, easy to theme, static CSS output |
 | Components | **shadcn/ui** (on Radix primitives) | Accessible and owned by us, so it can have its own visual identity |
@@ -170,9 +167,9 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 
 | Concern | Choice |
 |---|---|
-| Database | **PostgreSQL 18** (C: PostgreSQL. P: version 18). Holds business data, sessions, jobs, the outbox and export job state |
-| Real-time fan-out | **Redis 7** (or Valkey), **pub/sub only**. No persistence and no backups. It holds no data that must survive a restart |
-| Temporary export files | A **private volume**, mounted read-write only in the export worker and read-only in the API. The export worker deletes expired files. Storing files in PostgreSQL is the alternative (JOB-03, section 7.5) (revised 2026-12-02, R-018) |
+| Database | **PostgreSQL 18** (C: PostgreSQL. P: version 18). Holds business data, sessions, jobs, the outbox, export job state and temporary export files |
+| Real-time fan-out | **Redis 7** (or Valkey), **pub/sub only**. No persistence and no backups. It holds no data that must survive a restart. Proposed for removal in favour of PostgreSQL `LISTEN/NOTIFY` (OI-10, section 17, question 9) (revised 2026-12-02, DEC-29) |
+| Temporary export files | C (DEC-29.2): stored in **PostgreSQL**, in the `export_file` table. Expiry is a `DELETE`. There is no export volume (JOB-03, section 7.5) (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, N-008, DEC-29) |
 | Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
 | Containers | **Docker** images. **Docker Compose** for deployment (C) |
 | Development identity provider | **Dex**, development profile only (LOCAL-01) |
@@ -194,7 +191,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 | Next.js | Server rendering is not needed behind sign-in. A static SPA is simpler on-prem |
 | arq | Original choice in v0.1. Rejected: maintenance-only since October 2025 (ADR-0008) |
 | Celery | Needs a broker. JOB-01 proposes no broker. Rejected (ADR-0008) |
-| PostgreSQL LISTEN/NOTIFY instead of Redis pub/sub | Already used to wake the relay and the job workers, and to signal access changes to the live hub (section 6.4). The first release has one API replica (C, DEC-28.6), so Redis is not needed for fan-out across replicas. It stays so that a second replica needs no design change. Whether to keep it is architecture question 9 (section 17). Redis is not a job broker, so it does not conflict with JOB-01 (revised 2026-12-02, R-043, DEC-28) |
+| PostgreSQL LISTEN/NOTIFY instead of Redis pub/sub | Already used to wake the relay and the job workers, and to signal access changes to the live hub (section 6.4). The first release has one API replica (C, DEC-28.6), and live events are invalidation-only (C, DEC-29.1). Redis is therefore optional. P: use `LISTEN/NOTIFY` as the fan-out and drop Redis. This is open item OI-10 (section 17, question 9). Until OI-10 is decided, this document keeps Redis. Redis is not a job broker, so it does not conflict with JOB-01 (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) |
 | Adopting an existing product (Plane, OpenProject, ...) | Not evaluated. DEC-20 decided to build. See ADR-0000 (evaluation plan withdrawn, kept as history) |
 
 ---
@@ -235,7 +232,7 @@ sequenceDiagram
 - **Scopes:** `openid profile email`. No `groups` scope and no groups claim. No `offline_access`, so the service stores no refresh token.
 - **Tokens:** the API discards Okta tokens after validation. It keeps the ID token only if the organisation requires Okta logout, because Okta needs it as `id_token_hint`. The ID token is stored in the session row and never sent to the browser.
 - **Roles:** the API never derives roles or teams from Okta. Roles, teams and memberships are local (03-access-control, AC-01 and AC-16).
-- **Logout:** deletes the session row and shows a signed-out page. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations).
+- **Logout:** deletes the session row and shows a signed-out page. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations). The client clears browser state before it renders anything (C, DEC-29.5, section 6.6). (revised 2026-12-02, N-017, DEC-29)
 - **CSRF:** `SameSite=Lax` cookie, a session-bound CSRF token in a request header on every state-changing request, and an `Origin` check.
 - **WebSockets:** the upgrade request must carry the session cookie and an allowed `Origin`.
 - **Routes and origin (P).** The service runs on one origin, `https://<service-host>`. The proxy sends `/auth/*`, `/api/v1` and `/api/v1/live` to the API. The sign-in routes are `GET /auth/login`, `GET /auth/callback` (the registered redirect URI, `https://<service-host>/auth/callback`), `POST /auth/logout` (with the CSRF token) and the signed-out page. The API trusts `X-Forwarded-Proto` and `X-Forwarded-For` only from the proxy address (Uvicorn `--forwarded-allow-ips`). Local development uses the same routes (section 12.8). (added 2026-12-02, R-037)
@@ -291,8 +288,17 @@ Implementation (P):
 - An `Actor` object (user ID, role, enabled state, team IDs, current disclosure revision) is built once per request by a FastAPI dependency. It is passed explicitly to every service and selector call. Reads use it as built. A write re-reads the actor's state inside its transaction ("Authority inside the write transaction", below). (revised 2026-12-02, R-009)
 - Selectors return SQLAlchemy `Select` objects, for example `visible_projects(actor)`, `visible_tasks(actor)`, `team_board_tasks(actor, team_id)`, `readable_fields(actor, record_type, project_id)`. Services add filters, ordering and pagination to them. Counts are computed from the same selectors before pagination.
 - Action checks are explicit functions, for example `authorize(actor, "task.move", task)`. Unknown actions deny.
-- **Authority inside the write transaction (AC-28, 03-access-control).** (added 2026-12-02, R-009, R-026) Every protected write transaction starts with `SELECT value FROM disclosure_revision FOR SHARE`. It then re-reads the actor's role, enabled state, memberships and grants, locks the target rows and the parent project row (`FOR SHARE`), and checks the action. The check includes the action-by-state rules of LIF-03 (01-work-management). Then it writes. Every access change starts with `UPDATE disclosure_revision` (JOB-04), which takes the same row exclusively. A lifecycle change updates the project row, which protected writes on that project hold `FOR SHARE`. A protected write and a concurrent access or lifecycle change are therefore ordered. Either the write commits first under the old authority, or it waits and is then checked under the new authority. The result never depends on timing. A bulk action (BK-02) is one transaction under the same rule. A worker job that acts for a user follows the same rule. Lock order is always: disclosure revision row, then project row, then board column locks (section 5.3), then other rows, then the outbox lock (section 6.2). Trade-off: an access change waits for in-flight writes (milliseconds) and briefly holds new writes. This is acceptable at this scale.
-- **Field-level response filtering.** Response models are chosen per audience. For example, a Portfolio viewer receives a viewer project schema without task fields. Custom field values pass through `readable_fields(...)`, which removes fields marked "Contributors only" for viewers and all task fields for viewers (CF-07). The viewer project schema includes the RAG rating and its reason (DEC-22, 03-access-control AC-10 and AC-02). The same serialiser is used for REST responses, live events (section 6), report datasets and exports.
+- **Authority inside the write transaction (AC-28, 03-access-control).** (added 2026-12-02, R-009, R-026) Every protected write transaction starts with `SELECT value FROM disclosure_revision FOR SHARE`. It then re-reads the actor's role, enabled state, memberships and grants, locks the parent project row and the target rows in the lock order below, and checks the action. The check includes the action-by-state rules of LIF-03 (01-work-management). Then it writes. Every access change starts with `UPDATE disclosure_revision` (JOB-04), which takes the same row exclusively. A lifecycle change updates the project row, which protected writes on that project hold `FOR SHARE`. A protected write and a concurrent access or lifecycle change are therefore ordered. Either the write commits first under the old authority, or it waits and is then checked under the new authority. The result never depends on timing. A bulk action (BK-02) is one transaction under the same rule. A worker job that acts for a user follows the same rule. Locks follow the single lock order below. (revised 2026-12-02, N-002, DEC-29) Trade-off: an access change waits for in-flight writes (milliseconds) and briefly holds new writes. This is acceptable at this scale.
+- **Lock order (C, DEC-29.4).** (added 2026-12-02, N-002, DEC-29) This is the only lock order in the application. Sections 5.3, 6.2, 6.3 and 7.5 refer to it. They do not define another order. A transaction takes locks in these steps. It can skip a step, but it never goes back to an earlier step.
+  1. The `disclosure_revision` row. A protected write and the live check before send (section 6.3) take it `FOR SHARE`. An access change takes it exclusively with `UPDATE` (JOB-04).
+  2. Project rows, in ID order.
+  3. Board column locks: transaction-level advisory locks keyed by `(board, scope ID, workflow state)`, in key order. A move takes the locks of every column it touches, on both boards, here (section 5.3).
+  4. Task rows, in ID order.
+  5. Other rows, for example comments, risks/issues and `export_job`, in ID order within each table.
+  6. The outbox lock, as the last step before commit (section 6.2).
+
+  No lock upgrades. A transaction locks each row once, in the strongest mode that it needs. If it will change the row, it takes `FOR UPDATE` (or `FOR NO KEY UPDATE`) the first time. It never takes `FOR SHARE` first and a stronger lock later. If a deadlock or lock timeout still occurs, the server retries the transaction up to 3 times, then returns a retryable `503`.
+- **Field-level response filtering.** Response models are chosen per audience. For example, a Portfolio viewer receives a viewer project schema without task fields. Custom field values pass through `readable_fields(...)`, which removes fields marked "Contributors only" for viewers and all task fields for viewers (CF-07). The viewer project schema includes the RAG rating and its reason (DEC-22, 03-access-control AC-10 and AC-02). The same serialiser is used for REST responses, report datasets and exports. Live events carry no field values (section 6). (revised 2026-12-02, DEC-29)
 - **Boundary enforcement.** import-linter contracts forbid route modules, the live hub and job code from importing ORM models directly. Only `policy/` and module `service.py` files may build queries on protected tables. CI fails on a violation.
 - Denials of records the actor cannot see return `404`, so responses do not confirm that a record exists. Denials of visible records the actor may not change return `403`.
 
@@ -321,6 +327,7 @@ erDiagram
     PROJECT ||--o{ FIELD_DEFINITION : "project custom fields"
     USER ||--o{ NOTIFICATION : ""
     USER ||--o{ EXPORT_JOB : ""
+    EXPORT_JOB ||--o| EXPORT_FILE : "published file"
     USER ||--o{ SESSION : ""
 ```
 
@@ -338,9 +345,10 @@ erDiagram
 | `risk_issue` | Project (immutable), kind, title, description, optional responsible person, status, action notes, metadata, withdrawn state, display number, `custom_values JSONB`. Revisions in `risk_issue_revision` |
 | `field_definition` | Custom field definitions (section 5.2) |
 | `activity` | Append-only task activity (01-work-management, ACT-01), project history entries for RAG changes (PR-05) and administrator audit entries. An audience column holds one of: task readers, project readers, project owner and administrators, or administrators only. RAG history entries use the project owner and administrators audience (DEC-27(3)). That audience is evaluated against the current owner when the entry is read, so a former owner loses it. Entries are never changed. Monthly partitioning is deferred until measurement shows a need (section 5.5) (revised 2026-12-02, R-004, R-043) |
-| `outbox` | Events written in the same transaction as each change, each with a stable event ID and an internal position `pos` that is allocated just before commit (section 6.2). Kept for 24 hours after publication as the replay log for reconnect catch-up. Relay progress per consumer is in `outbox_relay_progress` (revised 2026-12-02, R-010, R-017) |
+| `outbox` | Events written in the same transaction as each change, each with a stable event ID and an internal position `pos` that is allocated just before commit (section 6.2). Relay progress per consumer is in `outbox_relay_progress`. Rows are kept for 24 hours after publication for the hub's gap reads and for diagnosis. There is no client replay. The purge deletes only rows that both relay consumers have passed (section 5.5) (revised 2026-12-02, R-010, R-017) (revised 2026-12-02, N-009, DEC-29) |
 | `notification` | Per-user in-app inbox entries. Unique (recipient, event) pair (01-work-management, NT-02) |
-| `export_job` | Export request and state: actor, report, mode, filters, state, current attempt, disclosure revision at request and at snapshot, file reference, safe error (JOB-01–JOB-04). Procrastinate owns retries and the lease (section 7.3) (revised 2026-12-02, R-006, R-019) |
+| `export_job` | Export request and state: actor, report, mode, filters, state, current attempt, disclosure revision at request and at snapshot, publication time, safe error (JOB-01–JOB-04). Procrastinate owns retries and the lease (section 7.3) (revised 2026-12-02, R-006, R-019) (revised 2026-12-02, DEC-29) |
+| `export_file` | C (DEC-29.2): the published export file. `export_job_id` (primary key), attempt, content type, size, `published_at` and the file content as `bytea`. Unlogged table, so backups hold no file data. Rows are deleted 60 minutes after publication (JOB-03, section 7.5) (added 2026-12-02, N-007, N-008, DEC-29) |
 | `disclosure_revision` | Single-row organisation-wide counter (JOB-04). Its row lock also orders protected writes against access changes (AC-28, section 4.5) (revised 2026-12-02, R-009) |
 | `session` | Server-side sessions (SES-01, section 4.3) |
 
@@ -447,12 +455,12 @@ The behaviour is in 01-work-management: KX-04 (revised, DEC-23), KX-10 (manual r
 - If the task is no longer on that board or in the named column, the server returns `409` with the task's current position in the actor's view. It never applies the reorder in another column or on another board. (added 2026-12-02, R-021)
 - It is a narrow operation. It changes only that board's rank. It does not check or change `detail_revision`, `workflow_revision` or `scope_revision` (CON-01), so a concurrent detail edit never conflicts with it. A concurrent workflow or scope move that takes the task out of the named column makes the reorder fail with `409` (above). (revised 2026-12-02, R-021)
 - Last write wins for rank within a column. Two concurrent reorders in the same column both succeed.
-- **Lock order.** After the AC-28 locks (section 4.5), the server takes a transaction-level advisory lock for the column `(board, scope ID, workflow state)`. A move between columns takes the locks of both columns in a fixed key order. The server then locks the task row and reads the neighbour keys. One lock per column serialises rank writes in that column, so opposing reorders cannot deadlock. If a deadlock or lock timeout still occurs through another path, the server retries the transaction up to 3 times, then returns a retryable `503`. With filters active, the client sends its visible neighbours (KX-10). (revised 2026-12-02, R-025)
+- **Lock order.** Column locks follow the single lock order of section 4.5: project, then board column, then task. The column lock is a transaction-level advisory lock for `(board, scope ID, workflow state)`. A move takes the locks of every column it touches, on both boards, in key order. The server then locks the task row `FOR UPDATE` and reads the neighbour keys. One lock per column serialises rank writes in that column, so opposing reorders cannot deadlock. Deadlock and lock-timeout retry: section 4.5. With filters active, the client sends its visible neighbours (KX-10). (revised 2026-12-02, R-025) (revised 2026-12-02, N-002, DEC-29)
 - If a neighbour has left the column, the server places the card relative to the remaining neighbour. If neither neighbour is still in the column, it returns `409` with the current column, and the client reloads that column.
 - If the neighbour keys are equal, the server respaces that run of equal keys under the column lock in the same transaction before it places the card. The column lock makes equal keys rare. (revised 2026-12-02, R-025)
 - Move to top and Move to bottom compute the key on the server from the first or last key of the **whole column**, including cards that are not loaded and cards that the actor cannot read. The order is therefore the same for every reader.
 - The API never returns rank keys, of any task. (revised 2026-12-02, R-005)
-- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach Redis or a client. The hub sends `task.reordered {id, board, column, after_id}` only to subscribers of that board who can read the task. `after_id` is the readable card immediately before the task in that recipient's authorised order, or null for the top. The hub sends the event only when that position has changed for the recipient. A reorder among hidden cards therefore changes nothing that the recipient can observe (section 6.3, AC-27, 03-access-control AT-92). Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005)
+- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach Redis or a client. The hub sends `column.changed {board, column, change: order}` only to subscribers of that board who are entitled to read the task (section 6.3, AC-27, 03-access-control AT-92). The event carries no rank and no position. The client refetches the loaded window of the column. Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005) (revised 2026-12-02, DEC-29)
 
 **Rank repair.** Equal keys are repaired when they are written (above). A nightly worker job (section 7.2, ADR-0008) rewrites the keys of a column only when its longest key exceeds a configured length (P: 64 characters). It processes one column per transaction, under the column lock, in the current `(rank, id)` order. The visible order does not change. The job changes no revisions, writes no activity and sends no live event, because ranks are never visible. A benchmark of server-only ranking with the FIX-02 board decides whether the job is needed at all. (revised 2026-12-02, R-005, R-025)
 
@@ -471,7 +479,7 @@ The behaviour is in 01-work-management: KX-04 (revised, DEC-23), KX-10 (manual r
 ### 5.4 Conventions
 
 - **Primary keys:** UUIDv7, generated by PostgreSQL 18 `uuidv7()` or in Python. The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server checks that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists.
-- **Display numbers (C for tasks, DEC-26. C for projects and risks/issues, DEC-27(7)):** the stable task ID shown on cards and found by search (01-work-management, KX-02 and FND-01) is a short number from a PostgreSQL sequence, shown with the prefix `T-`, for example `T-1042`. Projects use their own sequence with the prefix `P-`, and risks/issues use their own sequence with the prefix `RI-`. Each table stores the number as a unique `bigint`. The prefix is added for display. Lookup rules are in FND-01 (section 8). A number is never reused or changed, also after archive or withdrawal. After a database restore, each display-ID sequence advances by 1,000 before the service reopens, so a number that users already saw is not issued again (04-non-functional-and-operations OPS-03, section 12.5). Sequence gaps (for example after a rolled-back transaction) are allowed. Sequential numbers let a user infer how many records were created elsewhere. This is accepted risk AR-01 (07-decision-register, DEC-28.4). The API exposes no sequence metadata, and a missing record and a denied record get the same lookup response. (revised in v0.4, DEC-26. Revised 2026-12-02, R-032, R-033, R-045, DEC-28)
+- **Display numbers (C for tasks, DEC-26. C for projects and risks/issues, DEC-27(7)):** the stable task ID shown on cards and found by search (01-work-management, KX-02 and FND-01) is a short number from a PostgreSQL sequence, shown with the prefix `T-`, for example `T-1042`. Projects use their own sequence with the prefix `P-`, and risks/issues use their own sequence with the prefix `RI-`. Each table stores the number as a unique `bigint`. The prefix is added for display. Lookup rules are in FND-01 (section 8). A number is never reused or changed, also after archive or withdrawal. Every hour, the current value of each display-ID sequence is written to the off-host security log as a high-water mark. After a database restore, each sequence is set to the last logged mark plus 1,000 before the service reopens, so a number that users already saw is not issued again (C, DEC-29.6, 04-non-functional-and-operations OPS-03, section 12.5). Sequence gaps (for example after a rolled-back transaction) are allowed. Sequential numbers let a user infer how many records were created elsewhere. This is accepted risk AR-01 (07-decision-register, DEC-28.4). The API exposes no sequence metadata, and a missing record and a denied record get the same lookup response. (revised in v0.4, DEC-26. Revised 2026-12-02, R-032, R-033, R-045, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 - **Metadata:** every business table has `created_at`, `created_by`, `updated_at` and `updated_by`. Timestamps are stored in UTC.
 - **No deletion of business records.** Projects and tasks are archived, not deleted (01-work-management, D-04). Comments are hidden, not deleted. Progress updates and risks/issues are withdrawn (PUB-01). There is no trash bin.
 - **Concurrency:** CON-01 below.
@@ -490,8 +498,8 @@ Retention policy is in 04-non-functional-and-operations. The implementation foll
 - Business records and protected revisions: no automatic deletion.
 - `activity`: no automatic deletion unless the information owner approves a retention period. Monthly partitioning is deferred until measurement shows a need. (revised 2026-12-02, R-043)
 - `notification`: purged after the approved period (proposed 90 days, 01-work-management NT-03).
-- Export files: deleted by the export worker 60 minutes after publication (JOB-03, section 7.5). (revised 2026-12-02, R-018) `export_job` metadata kept under the approved audit policy.
-- `outbox`: deleted 24 hours after publication.
+- Export files: the `export_file` row is deleted 60 minutes after publication (JOB-03, section 7.5). (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29) `export_job` metadata kept under the approved audit policy.
+- `outbox`: deleted 24 hours after publication, and only after both relay consumers have passed the row. There is no replay consumer. (revised 2026-12-02, N-009, DEC-29)
 - `session`: deleted after expiry or revocation.
 - Procrastinate job rows: finished jobs after 14 days, failed jobs after 30 days (ADR-0008).
 
@@ -499,7 +507,11 @@ Retention policy is in 04-non-functional-and-operations. The implementation foll
 
 ## 6. Real-time collaboration
 
-The behaviour is in 01-work-management (RT-01–RT-07, C for RT-01 by DEC-17). The access rule for live events is 03-access-control AC-27. The client purge rule is AC-29. This section describes the design. (revised 2026-12-02, R-001–R-003, R-010, R-014, R-016, R-017, R-038, R-040)
+The behaviour is in 01-work-management (RT-01–RT-07, C for RT-01 by DEC-17). The access rule for live events is 03-access-control AC-27. The client purge rule is AC-29. This section describes the design. (revised 2026-12-02, R-001–R-003, R-010, R-014, R-016, R-017, R-038, R-040) (revised 2026-12-02, N-001, N-003, N-005, N-017, N-022, R-003, R-014, DEC-29)
+
+**Invalidation-only events (C, DEC-29.1).** A live event carries only identifiers and a coarse change type. It never carries field values. The client then refetches the data through the normal REST API, which applies POL-01. (added 2026-12-02, DEC-29)
+
+> Superseded in v0.6 (DEC-29.1): in v0.5 the hub filtered fields for each recipient and sent the readable record in the event. It kept a delivered set for each subscription, so that it named only cards that it had already sent. A reconnecting client sent an opaque resume token, and the hub replayed the missed events. All of this is removed.
 
 ```mermaid
 sequenceDiagram
@@ -508,7 +520,7 @@ sequenceDiagram
     participant PG as PostgreSQL
     participant RL as Outbox relay (worker)
     participant R as Redis pub/sub
-    participant H as Live hub (in each API process)
+    participant H as Live hub (in the API process)
     participant B as User B (browser)
 
     A->>A: Optimistic update (UI changes at once)
@@ -520,19 +532,34 @@ sequenceDiagram
     RL->>PG: Read outbox rows with pos > cursor, in pos order
     RL->>R: Publish {pos, prev_pos, type, ids, old/new scope} (server-internal)
     R-->>H: Event
-    H->>PG: Load current record once
-    H->>H: For each subscribed recipient: check access (POL-01, AC-27), filter fields
-    H-->>B: {id, type: task.moved, task: {...readable fields}, resume: opaque token}
+    H->>PG: Just before send: may this recipient read the task in its old or new scope?
+    H-->>B: {type: task.changed, task_id, change: workflow}
+    B->>API: GET the affected views (REST, POL-01)
     B->>B: Update TanStack Query cache
 ```
 
 ### 6.1 Transport and subscriptions
 
 - One WebSocket per browser tab at `/api/v1/live`, served inside the API process.
-- After connecting, the client subscribes to topics for what it shows: `project-board:{id}`, `team-board:{id}`, `task:{id}`, `project:{id}` and its own `user:{id}` (notifications and access changes). There is no `portfolio` topic: dashboards and reports get no live hint (C, DEC-28.7, RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28)
+- After connecting, the client subscribes to topics for what it shows: `project-board:{id}`, `team-board:{id}`, `task:{id}`, `project:{id}` and its own `user:{id}` (notifications and exports). There is no `portfolio` topic: dashboards and reports get no live hint (C, DEC-28.7, RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28)
 - Each subscribe request passes the same policy check as the matching REST read (POL-01). A denied subscription returns a non-disclosing error.
 - The server sends a heartbeat every 25 seconds. Heartbeats never count as user activity (SES-01, RT-05).
-- The message protocol (subscribe, resume, event, close, error and limit messages) is published as a versioned live message schema, `live/v1` (section 10.2). Limits are in section 6.8. (added 2026-12-02, R-038, R-050)
+- The message protocol (subscribe, event, control, error and limit messages) is published as a versioned live message schema, `live/v1` (section 10.2). Events hold only identifiers and a change type, so the schema is small. Limits are in section 6.8. (added 2026-12-02, R-038, R-050) (revised 2026-12-02, R-050, DEC-29)
+
+**Event types (P).** (added 2026-12-02, DEC-29)
+
+| Event | Sent on | Meaning and client action |
+|---|---|---|
+| `task.changed {task_id, change}` | `task:{id}` and the board topics that show the task | Task T changed. The client refetches the task, or the loaded window of the affected column |
+| `task.left_board {task_id}` | `project-board:{id}`, `team-board:{id}` | Task T left this board. The client removes the card and refetches the column counts |
+| `column.changed {board, column, change}` | `project-board:{id}`, `team-board:{id}` | Board B column C changed, for example by a reorder. The client refetches the loaded window of that column |
+| `project.changed {project_id, change}` | `project:{id}` | The project, its RAG rating, its progress updates or its risks/issues changed. The client refetches the open project views |
+| `notifications.changed` | `user:{id}` | The user's inbox changed. The client refetches the unread count and the open inbox |
+| `export.changed {export_id}` | `user:{id}` | The user's export job changed state. The client refetches the job status |
+
+`change` is one coarse value: `created`, `detail`, `workflow`, `scope`, `order`, `comments`, `archive` or `withdrawn`. It never holds field keys or field values.
+
+Control messages are `subscription.closed`, `view.refetch` (section 6.4), `connection.closed`, `live.degraded` and `live.restored` (section 6.8).
 
 ### 6.2 Publishing: transactional outbox and relay
 
@@ -550,7 +577,7 @@ sequenceDiagram
 5. Transactions that write no events never take the lock. Read-only transactions, including long export snapshots (section 7.5), take no lock and get no transaction ID. They cannot delay the relay or the commit of a transaction that writes events.
 6. The lock is the last step of the transaction. All row locks are already held, and nothing waits for user input or other services while the lock is held. PostgreSQL deadlock detection covers advisory locks. A `lock_timeout` failure rolls back the change and returns a retryable `503`.
 
-**Trade-off.** The lock serialises the final step of every transaction that writes events: one sequence call, a few inserts and the commit flush. This takes a few milliseconds (P, to measure). At about 30 active users that is far below the capacity of one lock. A slow commit, for example on a stalled disk, can delay other writers by up to `lock_timeout`. It never delays readers, export snapshots or jobs that write no events. In return, the relay has one global order, so replay, catch-up and access-change events need one cursor. The rejected alternative is ordering per board stream only. It removes the shared lock, but it loses the order between an access change and content events on other streams, and it needs one cursor per stream. Revisit per-stream ordering only if the measured lock wait exceeds 50 ms at p95 (P). The lock wait is monitored (section 13).
+**Trade-off.** The lock serialises the final step of every transaction that writes events: one sequence call, a few inserts and the commit flush. This takes a few milliseconds (P, to measure). At about 30 active users that is far below the capacity of one lock. A slow commit, for example on a stalled disk, can delay other writers by up to `lock_timeout`. It never delays readers, export snapshots or jobs that write no events. In return, the relay has one global order, so the hub's gap reads and access-change events need one cursor. (revised 2026-12-02, DEC-29) The rejected alternative is ordering per board stream only. It removes the shared lock, but it loses the order between an access change and content events on other streams, and it needs one cursor per stream. Revisit per-stream ordering only if the measured lock wait exceeds 50 ms at p95 (P). The lock wait is monitored (section 13).
 
 **Relay steps (P).** (revised 2026-12-02, R-017, R-040)
 
@@ -564,67 +591,79 @@ sequenceDiagram
   - After commit, before the relay reads the event: the event waits in the outbox.
   - During job creation: the batch transaction commits completely or not at all.
   - After a Redis publish, before the cursor update: the event is published again. The hub drops a `pos` that it has already processed.
-  - Hub restart: clients reconnect and resume (section 6.5).
-- Redis messages carry only the event type, event ID, `pos`, `prev_pos`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text, field values or ranks. Redis is reachable only on the host's private network (section 12.4).
+  - Hub restart: clients reconnect and refetch their open views (section 6.5). (revised 2026-12-02, DEC-29)
+- Redis messages carry only the event type, event ID, `pos`, `prev_pos`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text, field values or ranks. The changed field keys are used only by the hub (section 6.3). They never reach a client. (revised 2026-12-02, DEC-29) Redis is reachable only on the host's private network (section 12.4).
 
-### 6.3 Per-recipient authorisation (AC-27)
+### 6.3 Per-recipient check (AC-27)
 
-- For each event, the hub in each API process finds the local connections whose topics match.
-- It loads the current record once through the policy-scoped selectors. For each recipient it then checks current access and serialises only the fields that recipient may read (POL-01 field-level filtering).
-- **Release boundary (P).** (added 2026-12-02, R-003) Each connection has one writer task. A frame is *released* when the writer hands it to the socket. Each frame records the disclosure revision under which the hub authorised it. Just before release, the writer compares that revision with the latest revision the hub has observed (section 6.4). If the hub has observed a newer revision, the writer drops the frame and runs the access check again under the new revision. Because the per-event check reads current state, a change that committed before the check already applies. A frame released before the hub observed a change is an already delivered event (AC-27 rule 24). The closure deadline in section 6.4 bounds this window.
+(revised 2026-12-02, N-001, R-003, DEC-29)
+
+- For each event, the hub in the API process finds the local connections whose topics match.
+- **Entitlement rule (C, DEC-29.1).** The hub sends an event to a recipient only if the recipient is entitled to read the task in its old or its new scope at send time. The same rule applies to a project and its records. An event can name only a record that the recipient is entitled to read. Naming such a record is not a disclosure, even if the recipient never loaded it (03-access-control AC-27).
+- The hub skips a recipient when none of the changed fields is readable for that recipient. An example is a change only to a "Contributors only" field, for a Portfolio viewer (CF-07). The hub uses the changed field keys of the internal message (section 6.2) for this.
 - Operational-task and restricted-project rules apply as for REST reads (03-access-control, AC-17 and AC-04).
-- **Scope changes (P).** When a task leaves a board (team change, project-link change, archive), the hub sends `task.left_board {id}` only on a subscription whose **delivered set** holds that task ID (AC-27 rule 12). The delivered set holds the task IDs that the server has sent to this session for this view. These are the IDs in board pages that the client fetched with the subscription's view token (header `X-PM-View`), and the IDs in live events. The hub keeps the set in memory per subscription, up to the board size of FIX-02 (5,000 IDs, P). For any other subscriber, the hub sends no event that names the task. If that recipient's authorised column counts change, the hub sends `board.counts {column: count}` with no task ID. The hub never infers prior receipt from the task's historical scope. (revised 2026-12-02, R-002)
-- Withdrawn and hidden content follows the same rules as REST responses, because the hub reads current state.
-- Reorder events (`task.reordered`, section 5.3) follow the same check. A reorder on a restricted project's board, or of an operational task on a team board, reaches only recipients who can read that task (03-access-control AT-92). They carry no rank. Each recipient gets the readable card before the task in that recipient's order, and only when that position has changed. (revised 2026-12-02, R-005)
-- At 30 active users, one access check per recipient per event is cheap. If measurement shows a need, cache access results per event, never across events.
+- **Check before send (C, DEC-29.3).** Each connection has one writer task. Immediately before the writer hands a frame to the socket, it checks the recipient against committed access state. The check runs in a short read transaction. That transaction holds the `disclosure_revision` row `FOR SHARE` until the frame is handed over. Every access change takes that row exclusively (section 4.5). A revocation therefore either commits before the check, and the check sees it, or it waits until the frame has been handed over. If the check fails or cannot run, the writer drops the frame. (added 2026-12-02, N-001, R-003, DEC-29)
+- **Accepted boundary (C, DEC-29.3).** A frame that was handed to the network before a revocation committed can still arrive. This is the accepted boundary. There is no grace period based on a revision that the hub has observed.
+
+> Superseded in v0.6 (N-001, DEC-29.3): the v0.5 release boundary compared each frame's revision with "the latest revision the hub has observed". A frame could therefore be released after a revocation had committed, until the hub observed the change.
+
+- **Scope changes.** When a task leaves a board (team change, project-link change, archive), the hub sends `task.left_board` to the subscribers of that board who are entitled to read the task in its old or new scope. The hub does not track which cards a client has loaded. The client refetches the column counts. (revised 2026-12-02, R-002, N-005, DEC-29)
+- Withdrawn and hidden content: the client refetches it through REST, which applies the same rules as any other read.
+- **Reorders.** A reorder sends `column.changed {change: order}` to the subscribers of that board who are entitled to read the reordered task (section 5.3). A recipient who cannot read the task gets no event (03-access-control AT-92). Events never carry ranks or positions. (revised 2026-12-02, R-005, DEC-29)
+- Cost: one access check per recipient per event, and one small REST read per change per viewer. At 30 active users this is cheap. The writer can check several queued frames of one connection in one transaction. If measurement shows a need, cache access results per event, never across events.
 
 ### 6.4 Access changes and session end
 
-- Changes to roles, suspension, project grants, team membership, ownership, visibility, and every disclosure-revision increment (JOB-04) publish an `access.changed` event. The event names the affected users, or all users for organisation-wide changes.
+- Changes to roles, suspension, project grants, team membership, ownership, visibility, and every disclosure-revision increment (JOB-04) publish an `access.changed` event. The event names the affected users, or all users for organisation-wide changes. This event stays inside the server. The client never receives a revision value or an organisation-wide access signal. (revised 2026-12-02, N-003)
 - The hub re-checks every open subscription of the affected connections. It closes subscriptions the user can no longer read with `subscription.closed {reason: access}`. The client then reloads that view and gets the normal denial.
+- **Partial access loss (AC-29).** The user can still read a view but may have lost part of it. The hub then sends `view.refetch {subscription}` on that subscription only. The message carries no record ID. The hub sends it only when the user's own authority changed (role, suspension, grant, team membership or ownership), or when the change concerns a record or field that the user was entitled to read before the change. This applies to Portfolio viewers as well as Contributors. (added 2026-12-02, N-003)
 - Session expiry, revocation or suspension closes the whole connection (section 4.3).
-- **Signal independent of the relay (P).** `policy.bump_disclosure(tx)` (section 7.5) also issues `NOTIFY disclosure_changed` in the same transaction. PostgreSQL delivers it at commit. The API process listens on that channel and also reads the single `disclosure_revision` row every second. The hub therefore observes every access change without the relay or Redis. (added 2026-12-02, R-003)
-- **Closure deadline (P).** Within 5 seconds after an access change commits, the hub stops releasing frames under the old revision and closes each subscription that the user can no longer read (AC-27, 03-access-control). If the hub cannot read the revision for 3 seconds, it pauses all releases. If it cannot read it for 5 seconds, it closes every live connection with `connection.closed {reason: unavailable}`, and clients reconnect with backoff. The hub fails closed. (added 2026-12-02, R-003)
+- **Signal independent of the relay (P).** `policy.bump_disclosure(tx)` (section 7.5) also issues `NOTIFY disclosure_changed` in the same transaction. PostgreSQL delivers it at commit. The API process listens on that channel and also reads the single `disclosure_revision` row every second. The hub therefore re-checks subscriptions without the relay or Redis. Sending does not depend on this signal, because each frame is checked before send (section 6.3). (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29)
+- **Closure deadline (P).** Within 5 seconds after an access change commits, the hub closes each subscription that the user can no longer read (AC-27, 03-access-control). This deadline limits only how long an unreadable subscription stays open. The release guarantee is the check before send (section 6.3). If the hub cannot read PostgreSQL for 5 seconds, it closes every live connection with `connection.closed {reason: unavailable}`, and clients reconnect with backoff. The hub fails closed. (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29)
 
-### 6.5 Ordering, gaps and reconnect catch-up (RT-07)
+### 6.5 Ordering, gaps and reconnect (RT-07)
 
-(revised 2026-12-02, R-001, R-002, R-017)
+(revised 2026-12-02, R-001, R-002, R-017) (revised 2026-12-02, N-005, N-009, N-022, DEC-29)
 
 > Superseded in v0.5 (R-001): clients received the global `seq` and resumed with `resume {after: N}`. A resync followed when more than 1,000 events were missing. Gaps in `seq` and that threshold could reveal hidden activity (AC-27 rule 14).
 
-- The relay publishes in `pos` order. The hub processes the events for each connection in that order. `pos` stays inside the server.
-- **Resume token.** With each delivered event and each heartbeat, the hub gives the connection a new opaque `resume` token. The token is encrypted and authenticated with a server key (AEAD, random nonce, fixed length). It binds the session, the user, the subscription set and the last `pos` that the hub processed for that connection, whether that event was delivered or filtered out. The client cannot read or change the token. The token changes on every heartbeat whatever the hidden traffic.
-- **Resume.** On reconnect, the client sends `resume {token}` with its subscriptions. The server rejects a token from another session, user or subscription set with `resync_required`. Otherwise it replays, in order, the events after the token position that pass the current per-recipient check (section 6.3). Removals in the replay follow the delivered-set rule of section 6.3. The hub keeps a closed connection's delivered sets for 10 minutes (P) for this purpose.
-- **Resync rule.** The server sends `resync_required` when the token is older than 10 minutes (P), when the delivered sets are no longer held, or when more than 500 events would be delivered to that recipient (P). The rule depends only on elapsed time and on events that the recipient may receive. Hidden events never change it. The client then reloads the affected views.
-- Each event carries its event `id`. The client ignores an event ID that it has already applied.
-- **Replay-to-live handoff.** During replay, the hub buffers live events for that connection. After replay it drains the buffer and drops each `pos` that it has already replayed.
-- **Redis gaps.** If a Redis message's `prev_pos` differs from the last `pos` the hub received, or after a lost Redis subscription, the hub reads the missing range from the outbox before it continues. Redis pub/sub can drop messages, so this step matters.
-- Tests: 03-access-control AT-84 and AT-100–AT-119 (two runs that differ only in hidden traffic must give the recipient the same frames).
+> Superseded in v0.6 (DEC-29.1): opaque resume tokens, event replay after a reconnect, the resync rule, delivered sets kept after a connection closed, and the replay-to-live handoff. A reconnecting client now refetches its open views.
+
+- The relay publishes in `pos` order. The hub processes the events in that order. `pos` stays inside the server.
+- **Reconnect (C, DEC-29.1).** After a reconnect, the client subscribes again and refetches every open view through the REST API. There is no event replay. The server keeps no state for a closed connection.
+- **Duplicates.** An event is an idempotent invalidation. A duplicate causes at most one extra refetch. The client does not deduplicate by event ID. One event that affects several open views therefore refetches each of them. (added 2026-12-02, N-022)
+- **Redis gaps.** If a Redis message's `prev_pos` differs from the last `pos` the hub received, or after a lost Redis subscription, the hub reads the missing range from the outbox before it continues. Redis pub/sub can drop messages, so this step matters. This read is inside the server. It is not a client replay.
+- Tests: 03-access-control AT-84 and AT-100–AT-111, revised there for the invalidation model. (revised 2026-12-02, N-013, DEC-29)
 
 ### 6.6 Client behaviour
 
-- Incoming events update the TanStack Query cache. Cards and column counts change in place (RT-02).
-- A card that the user is dragging does not move until the drop ends. Events for it are buffered (RT-02).
-- Reorder events place the card after the named readable card, or at the top (KX-10). If that card is not loaded, the client refetches the loaded window of the column. While a board Sort by is active, the client does not place cards itself. It refetches the loaded window of each affected column (section 5.3). (revised 2026-12-02, R-005, R-022, R-023)
-- A task that no longer matches the board filter leaves with a short notice (RT-02).
+- An incoming event invalidates the affected TanStack Query entries. The client refetches the open ones through REST. Cards and column counts change after the refetch (RT-02). Refetches are debounced per view (300 ms, section 5.3). (revised 2026-12-02, DEC-29)
+- A card that the user is dragging does not move until the drop ends. Refetches that affect it are held until then (RT-02).
+- `column.changed` makes the client refetch the loaded window of that column, also while a board Sort by is active. The client never places a card from an event (section 5.3). (revised 2026-12-02, R-005, R-022, R-023, DEC-29)
+- A task that no longer matches the board filter after a refetch leaves with a short notice (RT-02).
 - The board shows a connection indicator: Live, or Reconnecting with the time of the last update received (RT-02). This replaces KX-01's last-refresh time.
-- An open editor shows "Changed by <name>" and the new values. It never discards unsaved text. CON-01 still applies on save (RT-03).
-- **Purge on access loss (AC-29, 03-access-control).** On `subscription.closed`, on an `access.changed` event for the user, on sign-out and on an account switch, the client applies AC-29. It drops buffered and queued live events, removes the affected cached queries (all cached data on sign-out or account switch) and reloads the open views. An open editor keeps only the text that the user typed. It does not redisplay server data that the user can no longer read. (added 2026-12-02, R-014)
-- Notifications and the unread count arrive on the `user:{id}` topic. When the connection is down, the client polls at most every 60 seconds, without the activity marker (RT-04).
+- **Open editors (RT-03).** On `task.changed` for an open task, the client refetches the task. The editor shows "Changed by <name>" and the new values from the refetched record. It keeps the user's unsaved text in fields that the user can still read. CON-01 still applies on save. AC-29 takes priority: unsaved text that would show data the user can no longer read is discarded, and sign-out or an account switch discards all of it (01-work-management, RT-03). (revised 2026-12-02, R-014)
+- **Purge on access loss (AC-29, 03-access-control).** On `subscription.closed`, on `view.refetch`, on sign-out and on an account switch, the client applies AC-29. It drops queued refetches and held events, removes the affected cached queries (all cached data on sign-out or account switch) and reloads the open views. An open editor keeps only the user's own input that shows no data the user can no longer read. (added 2026-12-02, R-014) (revised 2026-12-02, N-003, DEC-29)
+- **Browser state (C, DEC-29.5).** (added 2026-12-02, N-017, DEC-29)
+  - URLs, history state and return state (KX-07) hold IDs only: record, team, user and option IDs, workflow states, field keys and sort direction. They never hold names, titles, search text or typed filter values. Search terms and date or number ranges stay in memory and are lost on reload.
+  - On sign-out or account switch, the client clears history state, cached pages and stored query data before it renders anything. It replaces the current history entry with the signed-out page. Every tab clears browser storage and its in-memory caches.
+  - A page restored from the browser's back-forward cache, or a resumed tab, shows no application content until the client has confirmed the current session. If the session has ended or belongs to another user, the client clears everything first.
+  - Authenticated responses use `Cache-Control: no-store` (section 10.2, OPS-04).
+- `notifications.changed` on the `user:{id}` topic makes the client refetch the unread count. When the connection is down, the client polls at most every 60 seconds, without the activity marker (RT-04). (revised 2026-12-02, DEC-29)
 - Dashboards and reports do not update live (RT-06). They refresh on load and on Refresh. There is no "new changes available" hint (C, DEC-28.7, RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28)
 - Presence ("who is viewing") is not in the first release (RT-07).
 
 ### 6.7 Latency and scale
 
-- Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and publish (target p95 under 100 ms, ADR-0008 validation), Redis, hub access check and send.
+- Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and publish (target p95 under 100 ms, ADR-0008 validation), Redis, hub access check and send, and the client's REST refetch. (revised 2026-12-02, DEC-29)
 - The pass criterion is the single live-update metric in 04-non-functional-and-operations: from the saved acknowledgement in one browser to the change shown in another browser, at p95. Commit-to-send and relay lag are recorded only as component timings (section 13). (revised 2026-12-02, R-041)
-- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. A second replica would still work through Redis, but a client that reconnects to another replica gets `resync_required`, because delivered sets are held in process memory. (revised 2026-12-02, R-043, DEC-28)
+- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. A second replica would need a shared fan-out: Redis, or PostgreSQL `LISTEN/NOTIFY` (OI-10, section 17). A reconnect to another replica needs no server state, because the client refetches its views. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29)
 
 ### 6.8 Limits and degraded mode
 
 (added 2026-12-02, R-038, R-040)
 
-All numbers are P. The live workload test (06-delivery-and-acceptance) confirms them, including slow clients, oversized messages, repeated resumes and a reconnect burst.
+All numbers are P. The live workload test (06-delivery-and-acceptance) confirms them, including slow clients, oversized messages, repeated reconnects and a reconnect burst. (revised 2026-12-02, DEC-29)
 
 | Limit | Value (P) | When exceeded |
 |---|---|---|
@@ -634,7 +673,7 @@ All numbers are P. The live workload test (06-delivery-and-acceptance) confirms 
 | Incoming message size | 16 KiB | The connection closes |
 | Incoming message rate | 20 per second per connection | The connection closes |
 | Outbound queue | 500 frames or 1 MiB per connection | The connection closes as a slow client. The client reconnects and reloads its views |
-| Resume requests | 1 per 5 seconds per connection. Replay bounded by the resync rule (section 6.5) | `resync_required` |
+| Refetch after events | Debounced per view, 300 ms (section 5.3) | — (revised 2026-12-02, DEC-29: resume requests removed) |
 | Client reconnect | Exponential backoff with jitter, 1 to 30 seconds | — |
 
 Degraded mode:
@@ -648,7 +687,7 @@ Degraded mode:
 
 ## 7. Background work
 
-**Procrastinate** workers run all background work, with jobs stored in PostgreSQL (ADR-0008). Procrastinate implements the durable-job parts of JOB-01–JOB-04: jobs are rows in the main database, workers claim them with `FOR UPDATE SKIP LOCKED`, there is no broker, retries are bounded and stalled jobs are detected. Procrastinate is the only component that retries a job (section 7.3). The application adds the attempt fencing, the disclosure revision and the file handling. (revised 2026-12-02, R-019)
+**Procrastinate** workers run all background work, with jobs stored in PostgreSQL (ADR-0008). Procrastinate implements the durable-job parts of JOB-01–JOB-04: jobs are rows in the main database, workers claim them with `FOR UPDATE SKIP LOCKED`, there is no broker, retries are bounded and stalled jobs are detected. Procrastinate is the only component that retries a job (section 7.3). The application adds the attempt fencing, the disclosure revision and the file store in PostgreSQL. (revised 2026-12-02, R-019) (revised 2026-12-02, DEC-29)
 
 ### 7.1 How jobs are created
 
@@ -665,10 +704,11 @@ Notifications are not jobs. They are written in the same transaction as the busi
 |---|---|---|
 | PDF and CSV exports (JOB-01–JOB-05) | User request | `exports` (export worker only, one at a time) |
 | Custom field option removal and safe type conversion (CF-10) | Definition change | `default` |
-| Expired export file, attempt directory and orphan file clean-up (JOB-03, section 7.5) | Every 5 minutes and at start-up | `export-files` (export-worker container only) (revised 2026-12-02, R-018) |
+| Export file expiry: `DELETE` of `export_file` rows older than 60 minutes (JOB-03, section 7.5) | Every 5 minutes and at start-up | `default` (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29: the `export-files` queue is removed) |
+| Display-ID high-water mark to the off-host security log (OPS-03, section 12.5) | Hourly | `default` (added 2026-12-02, R-033, DEC-29) |
 | Stalled-job retry (Procrastinate, the only retry owner, section 7.3) | Every minute | `default` (added 2026-12-02, R-019) |
 | Start-up catch-up: overdue outbox and session purges (R-040) | Worker start | `default` (added 2026-12-02, R-040) |
-| Outbox purge (24-hour replay window), expired session purge | Hourly | `default` |
+| Outbox purge (24 hours, rows both relay consumers have passed), expired session purge | Hourly | `default` (revised 2026-12-02, N-009, DEC-29) |
 | Notification retention purge, Procrastinate job-table clean-up | Nightly | `default` (revised 2026-12-02, R-043: activity partition creation deferred) |
 | Rank repair: rewrite long manual-order keys per board column, only if the benchmark shows the job is needed (DEC-23, section 5.3) | Nightly | `default` (revised 2026-12-02, R-025) |
 | Okta user-status check (OPS-02 automation option, not approved, OI-04) | Hourly, only if approved | `default` |
@@ -682,14 +722,14 @@ Removed from v0.2: due-date reminders, recurring items, automations, attachment 
 Implementation (P):
 
 - **One retry owner.** Procrastinate is the only component that retries an export. Its worker heartbeat is the lease required by JOB-01. A running attempt keeps the lease for as long as its worker process sends heartbeats, however slow the render is. When the heartbeat stops for a configured time (P: 60 seconds), the stalled-job retry (section 7.2) retries the job within the JOB-02 attempt budget. The application has no second lease and no expiry check. (revised 2026-12-02, R-019)
-- An attempt starts with one short transaction: `UPDATE export_job SET state = 'running', attempt = :attempt WHERE id = :id AND state IN ('queued', 'running')`. `:attempt` is the Procrastinate attempt number.
-- **Per-attempt paths.** Each attempt writes only under `tmp/{job_id}/{attempt}/` on the export volume. To publish, the attempt renames its finished file to `files/{job_id}-{attempt}` on the same volume, then runs the compare-and-set below. If the compare-and-set fails, the attempt deletes its file. An attempt that dies leaves only its own directory, which the clean-up job removes (section 7.5). (added 2026-12-02, R-019)
-- Publication is a compare-and-set: `UPDATE export_job SET state = 'completed', file_ref = ... WHERE id = :id AND attempt = :attempt AND state = 'running'`, in the same transaction as the JOB-04 checks (section 7.5). A slow attempt that Procrastinate has replaced fails the compare-and-set, because `attempt` has moved on. A later attempt or a cancelled job therefore never receives an obsolete file. (revised 2026-12-02, R-006, R-019)
+- An attempt starts with one short transaction: `UPDATE export_job SET state = 'running', attempt = :attempt WHERE id = :id AND state IN ('queued', 'running') AND attempt < :attempt`. `:attempt` is the Procrastinate attempt number. The claim is monotonic: a late claim by an older attempt changes nothing, and that attempt stops. Failure updates use the same attempt check. (revised 2026-12-02, N-008)
+- **Temporary files.** An attempt writes its staging and output files only in the export worker's private temporary directory, a `tmpfs` (section 7.5). The worker runs one attempt at a time. It empties the directory at the start of each attempt and deletes the attempt's files when the attempt ends. A container restart also clears it. (added 2026-12-02, R-019) (revised 2026-12-02, N-007, DEC-29)
+- **Publication (C, DEC-29.2).** Publication is one transaction. It runs the JOB-04 checks (section 7.5), inserts the `export_file` row, and marks the job done with a compare-and-set: `UPDATE export_job SET state = 'completed', published_at = now() WHERE id = :id AND attempt = :attempt AND state = 'running'`. If the update changes no row, the transaction rolls back, so no file is stored. A slow attempt that Procrastinate has replaced fails the compare-and-set, because `attempt` has moved on. A later attempt or a cancelled job therefore never receives an obsolete file. There is no rename step and no orphan file. (revised 2026-12-02, R-006, R-019) (revised 2026-12-02, N-007, N-008, DEC-29)
 - Job status is available at `GET /api/v1/exports/{id}` (a `background` endpoint) and as a live event on the user's topic.
 
 ### 7.4 JOB-02
 
-**JOB-02  P.** Propose at most one queued/running export per user and 20 queued jobs overall. Explicitly configure render wall-time, memory/CPU, input/page/output-size and temporary-disk limits after a representative benchmark. Before Increment 6 starts (06-delivery-and-acceptance), approve numeric limits and the supported maximum for every report/mode (02-reporting EX-02, DEC-28.2). Before reporting release, prove full-volume, crash/restart and saturation behaviour. Export all matching authorised records or return a clear limit/failure response. Never label a truncated result complete. Queue/status polling does not renew session activity. Approve a bounded maximum attempt count and retry backoff. Validation, permission and disclosure-revision failures are terminal. Retryable infrastructure failures stop at the attempt budget and become a visible failed job. A repeatedly crashing render cannot monopolise the worker indefinitely. (revised 2026-12-02, R-011, R-055, DEC-28)
+**JOB-02  P.** Propose at most one queued/running export per user and 20 queued jobs overall. Explicitly configure render wall-time, memory/CPU, input/page/output-size and temporary-disk limits after a representative benchmark. Use three milestones (06-delivery-and-acceptance, 07-decision-register DEC-08). Before Increment 2 (GATE-I2), show that the export design is feasible. Before Increment 6 starts, approve the numeric resource budgets. Before release, approve the supported maximum for every report/mode from the Increment 6 tests (02-reporting EX-02, DEC-28.2), and prove full-volume, crash/restart and saturation behaviour. Export all matching authorised records or return a clear limit/failure response. Never label a truncated result complete. Queue/status polling does not renew session activity. Approve a bounded maximum attempt count and retry backoff. Validation, permission and disclosure-revision failures are terminal. Retryable infrastructure failures stop at the attempt budget and become a visible failed job. A repeatedly crashing render cannot monopolise the worker indefinitely. (revised 2026-12-02, R-011, R-055, DEC-28) (revised 2026-12-02, N-019)
 
 Implementation (P): a partial unique index on `export_job (user_id) WHERE state IN ('queued', 'running')` enforces one export per user. The overall limit of 20 is checked in the request transaction under an advisory lock. The Procrastinate retry strategy sets the attempt budget and exponential backoff. The numbers need approval (DEC-08). Terminal failures raise an exception type that the retry strategy does not retry.
 
@@ -702,10 +742,10 @@ Supported maximum (C, DEC-28.2. Detail P): the request transaction counts the ma
 Implementation (P):
 
 - The snapshot is a `REPEATABLE READ, READ ONLY` transaction through the POL-01 selectors. It reads the disclosure revision in the same transaction.
-- **Bounded snapshot (P).** The snapshot transaction has a `statement_timeout` and an overall time limit (P: 60 seconds each, set from the JOB-02 benchmark). It streams rows with a server-side cursor, in batches of 1,000, into a per-attempt staging file (JSON Lines) in the attempt directory. Memory holds one batch. The staging file has a byte limit derived from the EX-02 maximum. Exceeding a limit fails the attempt terminally with the EX-02 message. On cancellation or failure, the attempt directory is deleted. The snapshot is read-only, so it gets no transaction ID and cannot delay live events (section 6.2). Its time limit also bounds how long it holds back vacuum. Snapshot time is measured separately from render time (section 13). (added 2026-12-02, R-020)
-- Files go to a private volume (for example `/var/lib/pm/exports`), mounted read-write in the export-worker container and read-only in the API container, owned by the application user with mode `0700`. (revised 2026-12-02, R-018) The volume is excluded from backups. Storing the file as `bytea` in a separate PostgreSQL table is the alternative. It would then need exclusion from logical backups.
-- Downloads use `GET /api/v1/exports/{id}/file` with `Content-Disposition: attachment` and `Cache-Control: no-store`. The proxy never serves the volume directly.
-- **Clean-up (P).** The export worker owns file clean-up, because it has the volume mount. The export-worker container runs a second Procrastinate worker process for the `export-files` queue, with concurrency 1, so a long render never delays clean-up. The task runs every 5 minutes and at start-up. It deletes published files older than 60 minutes, the directories of finished or failed attempts, and files in `files/` that no completed job references. Denial at expiry does not depend on deletion: the download endpoint refuses a file more than 60 minutes after publication. Disk use and clean-up failures are monitored (section 13). (added 2026-12-02, R-018)
+- **Bounded snapshot (P).** The snapshot transaction has a `statement_timeout` and an overall time limit (P: 60 seconds each, set from the JOB-02 benchmark). It streams rows with a server-side cursor, in batches of 1,000, into a staging file (JSON Lines) in the export worker's temporary directory (section 7.3). Memory holds one batch. The staging file has a byte limit derived from the EX-02 maximum. Exceeding a limit fails the attempt terminally with the EX-02 message. On cancellation or failure, the attempt's files are deleted. The snapshot is read-only, so it gets no transaction ID and cannot delay live events (section 6.2). Its time limit also bounds how long it holds back vacuum. Snapshot time is measured separately from render time (section 13). (added 2026-12-02, R-020) (revised 2026-12-02, DEC-29)
+- **File store (C, DEC-29.2).** Published files are stored in PostgreSQL, in the `export_file` table (section 5.1). There is no export volume. The table is `UNLOGGED`, so physical backups and WAL hold no file data. Logical backups exclude its data. The output-size limit of JOB-02 bounds each row. Database size grows only by the active exports (60-minute retention). PostgreSQL empties an unlogged table after a crash. A download of a completed job whose file is gone is refused, and the user is invited to regenerate. (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
+- Downloads use `GET /api/v1/exports/{id}/file` with `Content-Disposition: attachment` and `Cache-Control: no-store`. The API reads the file from `export_file`. (revised 2026-12-02, DEC-29)
+- **Expiry (C, DEC-29.2).** Expiry is a `DELETE` of `export_file` rows older than 60 minutes. A periodic job on the `default` queue runs it every 5 minutes and at start-up (section 7.2). Denial at expiry does not depend on deletion: the download endpoint refuses a file more than 60 minutes after publication. Table size and expiry failures are monitored (section 13). (added 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
 - CSV content rules are in 02-reporting (RP-02, RCF-03). The CSV formatter applies the formula-escaping policy RP-09 to every text-bearing column. (revised 2026-12-02, R-034)
 
 **JOB-04  P.** For this deployment, propose one organisation-wide disclosure revision. Increment it in the same transaction as changes to grants, project ownership, membership, roles, suspension, visibility, task scope, published-text correction/withdrawal/restoration, custom field "Contributors only" flag changes, retirement or restoration, custom field promotion, and the archive or restore of a project or task, including the effect of a parent project's archive on its tasks. The authoritative list of triggers is 03-access-control AC-25. Capture the revision when the request is accepted and with report data. Recheck requesting actor state, role, current scope and revision before publication and on each download. Refuse obsolete results and invite regeneration. This deliberately invalidates more files than necessary. Maintain and test a complete mutation list, including bulk/admin paths. An already-started authorised response or downloaded copy cannot be recalled. (revised 2026-12-02, DEC-16, R-006)
@@ -718,7 +758,7 @@ The revision is checked at four points (added 2026-12-02, R-006):
 |---|---|---|
 | Request | The request revision is stored on `export_job` | — |
 | Snapshot | The snapshot revision must equal the request revision | A queued job fails terminally as obsolete. The user is invited to regenerate |
-| Publication | In one transaction: `SELECT value FROM disclosure_revision FOR SHARE`, the revision must equal the snapshot revision, the actor must still be enabled with a role that allows the report, then the compare-and-set of section 7.3 | A running job fails terminally as obsolete. A concurrent access change is ordered before or after publication (AC-28) |
+| Publication | In one transaction, in the lock order of section 4.5: `SELECT value FROM disclosure_revision FOR SHARE`, the revision must equal the snapshot revision, the actor must still be enabled with a role that allows the report, then the file insert and the compare-and-set of section 7.3 | A running job fails terminally as obsolete. A concurrent access change is ordered before or after publication (AC-28) (revised 2026-12-02, N-002, DEC-29) |
 | Download | The current revision must equal the snapshot revision, and the actor must be authorised | The download is refused. The user is invited to regenerate |
 
 ### 7.6 JOB-05
@@ -729,12 +769,12 @@ Implementation (P): Jinja2 templates with autoescape. Custom field values are fo
 
 - **New process.** The export worker starts the renderer as a new process (`subprocess` with `close_fds=True`), never by forking the worker. The renderer inherits no database connection, file descriptor or worker memory.
 - **No credentials.** The renderer starts with an empty environment plus a fixed allowlist (locale and paths). It receives no database URL, password, session key or Okta secret.
-- **No network and a minimal file system.** The renderer runs in a sandbox with its own network namespace and no interfaces, so it has no route to PostgreSQL or anywhere else (for example bubblewrap with `--unshare-net`). The sandbox shows only the read-only application code, templates, fonts and images, and the attempt directory as the only writable path. Secret files are not visible. The WeasyPrint fetcher allowlist stays as a second control.
-- **Input over a pipe.** The worker sends the authorised, escaped dataset from the staging file (section 7.5) on the renderer's standard input. The renderer writes the PDF to its standard output, and the worker writes it to the attempt directory.
+- **No network and a minimal file system.** The renderer runs in a sandbox with its own network namespace and no interfaces, so it has no route to PostgreSQL or anywhere else (for example bubblewrap with `--unshare-net`). The sandbox shows only the read-only application code, templates, fonts and images, and the attempt's temporary directory as the only writable path. (revised 2026-12-02, DEC-29) Secret files are not visible. The WeasyPrint fetcher allowlist stays as a second control.
+- **Input over a pipe.** The worker sends the authorised, escaped dataset from the staging file (section 7.5) on the renderer's standard input. The renderer writes the PDF to its standard output, and the worker writes it to the temporary directory before publication.
 - **Limits and termination.** `setrlimit` limits CPU time, address space, open files and processes, and a wall-clock timeout applies. On timeout or failure, the worker kills the renderer's whole process group.
 - **Fallback.** Docker's default seccomp profile can block new namespaces. If the deployed runtime does not allow the sandbox, a separate render container with `network_mode: none` and no secrets is used, fed over a pipe or socket. The ADR-0008 validation spike decides this (section 17, question 10). Security review verifies the restrictions as deployed.
 
-The export-worker container runs as a non-root user with a read-only root file system, a writable directory only for its output, and no outbound network route except to PostgreSQL.
+The export-worker container runs as a non-root user with a read-only root file system, a private `tmpfs` as its only writable path, and no outbound network route except to PostgreSQL. (revised 2026-12-02, DEC-29)
 
 ---
 
@@ -759,7 +799,7 @@ A separate search engine is not needed.
 web/src/
   app/              # router, providers, layout shell
   api/              # generated client + TanStack Query hooks
-  live/             # WebSocket client, resume/catch-up, event → cache reducers
+  live/             # WebSocket client, event → query invalidation and refetch, refetch after reconnect
   session/          # interaction marker, activity classes, sign-in/out
   features/
     projects/       # project list, overview, owner and grants, RAG rating, progress updates
@@ -855,8 +895,8 @@ api/src/pm/
     search/
     activity/
     reporting/          # current-reporting layer for dashboards, reports and exports
-    exports/            # export requests, downloads, file clean-up, sandboxed render entry point (JOB-01–JOB-05)
-  live/                 # WebSocket endpoint, subscriptions, per-recipient filtering, delivered sets, resume tokens, limits, Redis, live/v1 schema
+    exports/            # export requests, file store and expiry, downloads, sandboxed render entry point (JOB-01–JOB-05)
+  live/                 # WebSocket endpoint, subscriptions, entitlement check before send, limits, fan-out, live/v1 schema
   worker/               # Procrastinate app, jobs, periodic tasks, outbox relay
   common/               # errors, pagination, ids (UUIDv7), activity classes
 ```
@@ -871,7 +911,7 @@ Interpretation (P): DEC-19 means one documented service boundary, not JSON for e
 
 - OpenAPI documents every HTTP endpoint under `/api/v1`, including binary downloads (`application/pdf`, `text/csv`) and their error responses.
 - The `/auth` routes (section 4.1) are browser redirects for sign-in. OpenAPI lists them, but they are not business operations.
-- The live protocol at `/api/v1/live` is documented by a versioned live message schema, `live/v1`. It covers subscribe, resume, event, close, error and limit messages. The schema is generated as JSON Schema from the Pydantic message models and stored next to the OpenAPI schema. CI checks it for breaking changes, as for OpenAPI. The access, replay and limit rules are in section 6 and AC-27.
+- The live protocol at `/api/v1/live` is documented by a versioned live message schema, `live/v1`. It covers subscribe, event, control, error and limit messages. Events hold only identifiers and a coarse change type (section 6.1), so the schema is small. The schema is generated as JSON Schema from the Pydantic message models and stored next to the OpenAPI schema. CI checks it for breaking changes, as for OpenAPI. The access and limit rules are in section 6 and AC-27. (revised 2026-12-02, R-050, DEC-29)
 
 Conventions (P):
 
@@ -970,21 +1010,23 @@ C: deploy on Linux using Docker Compose. Access only from the organisational net
 | Distribution | P: the organisation's supported Linux standard. For a new host with no standard, Ubuntu Server 26.04 LTS after container and tool validation. Existing supported 24.04 hosts need not be upgraded for this project. O: actual host approval |
 | Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth, export files and temporary restore space |
 | Database placement | P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option |
-| Persistent storage | P: named volumes on supported storage for PostgreSQL and for export files. Container replacement must preserve them. A volume still needs independent off-host backups (except the export volume, section 7.5) |
+| Persistent storage | P: a named volume on supported storage for PostgreSQL. Container replacement must preserve it. It still needs independent off-host backups. Export files are in PostgreSQL, so there is no export volume (C, DEC-29.2, section 7.5) (revised 2026-12-02, DEC-29) |
 | HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. Keep database and Redis access private |
 | DNS and network | C: access only from the organisational network or VPN. P: the development team coordinates DNS and network rules with their owners. The host needs outbound HTTPS to the organisation's Okta domain. O: hostname and rules |
 
 Compose services:
 
-| Container | Replicas | Notes |
-|---|---|---|
-| `proxy` (Nginx, unless the organisation's proxy is used) | 1 | TLS, CSP and security headers, serves SPA static files, proxies `/api/v1`, `/auth` and the WebSocket upgrade. Access logs record the path without the query string (section 13) (revised 2026-12-02, R-037, R-039) |
-| `api` | 1 | C (DEC-28.6): one replica in the first release. P: one Uvicorn worker process, so that a reconnect returns to the same live hub (section 6). Also serves the WebSocket endpoint. A deploy causes a brief downtime outside working hours (section 12.7) (revised 2026-12-02, R-043, DEC-28) |
-| `worker` | 1 | Procrastinate `default` queue, periodic tasks and the outbox relay (one active relay through an advisory lock) |
-| `export-worker` | 1 | Same image. Serves the `exports` queue with concurrency 1, and the `export-files` clean-up queue in a second worker process. Starts each PDF render in a sandboxed subprocess (section 7.6). Mounts the export volume read-write. CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) |
-| `postgres` | 1 | PostgreSQL 18. Data on a named volume |
-| `redis` | 1 | Pub/sub only. Persistence disabled (`save ""`, `appendonly no`). After a restart, live connections resume through catch-up. The API stays ready while Redis is down (section 6.8) (revised 2026-12-02, R-040) |
-| `dex` | 0 | Development profile only. Never in the production profile (LOCAL-01) |
+Container and process counts are stated separately. Acceptance tests use these counts (06-delivery-and-acceptance, AT-132). (added 2026-12-02, N-018)
+
+| Container | Containers | Processes per container | Notes |
+|---|---|---|---|
+| `proxy` (Nginx, unless the organisation's proxy is used) | 1 | Nginx default | TLS, CSP and security headers, serves SPA static files, proxies `/api/v1`, `/auth` and the WebSocket upgrade. Access logs record the path without the query string (section 13) (revised 2026-12-02, R-037, R-039) |
+| `api` | 1 | 1 Uvicorn worker process | C (DEC-28.6): one replica in the first release. P: one Uvicorn worker process, so that all live connections share one live hub (section 6). Also serves the WebSocket endpoint. A deploy causes a brief downtime outside working hours (section 12.7) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, N-018, DEC-29) |
+| `worker` | 1 | 1 Procrastinate worker process | `default` queue, periodic tasks (including export file expiry and the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock) (revised 2026-12-02, N-018, DEC-29) |
+| `export-worker` | 1 | 1 Procrastinate worker process, plus one sandboxed render subprocess while a PDF renders | Same image. Serves the `exports` queue with concurrency 1. Starts each PDF render in a sandboxed subprocess (section 7.6). No volume: a private `tmpfs` holds the files of the running attempt. Published files go to PostgreSQL (section 7.5). CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, N-018, DEC-29) |
+| `postgres` | 1 | PostgreSQL default | PostgreSQL 18. Data on a named volume |
+| `redis` | 1 | 1 | Pub/sub only. Persistence disabled (`save ""`, `appendonly no`). After a restart, the hub reads the missed range from the outbox (section 6.8). The API stays ready while Redis is down (section 6.8). Proposed for removal (OI-10, section 17, question 9) (revised 2026-12-02, R-040) (revised 2026-12-02, DEC-29) |
+| `dex` | 0 | — | Development profile only. Never in the production profile (LOCAL-01) |
 
 All containers run as non-root users. Restart policies and start at boot are configured.
 
@@ -1014,19 +1056,19 @@ C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 | PostgreSQL | **pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO | Exceeds the C targets. Point-in-time recovery to within minutes |
 | Configuration | Compose files and runbook in the repository. Secrets in the secret store | Rebuilds the host within the RTO |
 | Redis | Not backed up. It holds no durable data | — |
-| Export volume | Not backed up (JOB-03) | — |
+| Export files | In the unlogged `export_file` table, so backups hold no file data. Logical backups exclude its data (JOB-03, section 7.5) (revised 2026-12-02, DEC-29) | — |
 | Recovery-point age | Monitored continuously, with an alert before the age approaches 24 hours | — |
 | Restore test | Before launch and at least quarterly (04-non-functional-and-operations). An automated monthly restore into staging is proposed | Evidence for AT-34 |
 
-**Restore runbook (P).** The development operational lead runs it (C, DEC-28.5). The rules are in 04-non-functional-and-operations, OPS-03. After the database is back, and before the service reopens: (revised 2026-12-02, R-012, R-033, R-001, R-019, DEC-28)
+**Restore runbook (P).** The development operational lead runs it (C, DEC-28.5). The rules are in 04-non-functional-and-operations, OPS-03. After the database is back, and before the service reopens: (revised 2026-12-02, R-012, R-033, R-001, R-019, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 
 1. Keep the service closed to users.
 2. Delete all `session` rows. Every user must sign in again.
 3. Replay the access-administration events after the recovery point from the off-host security log (section 13): suspensions, role changes, grant changes, membership changes and ownership changes. Each replayed change is an audited administrator action and increments the disclosure revision.
-4. Advance each display-ID sequence (`T-`, `P-`, `RI-`) by 1,000.
-5. Mark every queued and running export job as failed. Delete all files and attempt directories on the export volume.
+4. Set each display-ID sequence (`T-`, `P-`, `RI-`) to the last high-water mark for that sequence in the off-host security log plus 1,000 (C, DEC-29.6). A worker job writes the marks every hour (section 7.2).
+5. Mark every queued and running export job as failed. Delete all rows of `export_file`.
 6. Let restored pending jobs run only after step 3. Each job checks authority inside its transaction (AC-28).
-7. Rotate the key for resume tokens and cursors. Every client then receives `resync_required` and reloads.
+7. Rotate the key for pagination cursors. Clients then reload their views. (There are no resume tokens, DEC-29.1.)
 8. Reopen the service.
 
 ### 12.6 Environments
@@ -1057,12 +1099,12 @@ Implementation (P): `docker compose --profile dev up` starts PostgreSQL, Redis, 
 
 | Concern | Tooling |
 |---|---|
-| Logs | Structured JSON (`structlog`) with request ID and user ID, sent to the organisation's log platform. Never log passwords, tokens, session secrets, restricted comment bodies or custom field values (04-non-functional-and-operations). Telemetry uses allowlisted fields and the redaction rules of OPS-04: no query string on `/auth/callback`, no filter values, request bodies, cookies or authorisation headers, in application, proxy and error logs. Access-administration audit entries also go to the off-host security log (90 days), with actor, target, change and time, so that a restore can replay them (OPS-03, section 12.5) (revised 2026-12-02, R-012, R-039) |
+| Logs | Structured JSON (`structlog`) with request ID and user ID, sent to the organisation's log platform. Never log passwords, tokens, session secrets, restricted comment bodies or custom field values (04-non-functional-and-operations). Telemetry uses allowlisted fields and the redaction rules of OPS-04: no query string on `/auth/callback`, no filter values, request bodies, cookies or authorisation headers, in application, proxy and error logs. Access-administration audit entries also go to the off-host security log (90 days), with actor, target, change and time, so that a restore can replay them (OPS-03, section 12.5). The hourly display-ID high-water marks go to the same log (C, DEC-29.6) (revised 2026-12-02, R-012, R-039) (revised 2026-12-02, R-033, DEC-29) |
 | Metrics | The organisation's existing metrics platform, if there is one (section 17, question 2). The API exposes a Prometheus endpoint. No extra observability service is added for the first release (revised 2026-12-02, R-043) |
 | Errors | The organisation's existing error tracking, if there is one. Otherwise errors go to the logs. Self-hosted GlitchTip is deferred. Error reports carry no request bodies, query strings, cookies or user-entered values (OPS-04) (revised 2026-12-02, R-039, R-043) |
 | Jobs and outbox | Queue length, age of the oldest waiting job, failed and stalled jobs, outbox lag per relay consumer, outbox lock wait (section 6.2). Alert if outbox lag exceeds 30 seconds. The longest rank key (revised 2026-12-02, R-010, R-025) |
-| Exports | Running and queued exports, snapshot time and render time measured separately, limit failures, export volume disk use, clean-up failures (revised 2026-12-02, R-020) |
-| Live updates | Open connections. The live-update metric of 04-non-functional-and-operations is the pass criterion. Commit-to-send latency is a component timing. Resyncs, closed subscriptions, slow-client closures, time from an access-change commit to closure (5-second deadline) (revised 2026-12-02, R-003, R-038, R-041) |
+| Exports | Running and queued exports, snapshot time and render time measured separately, limit failures, `export_file` table size, expiry failures (revised 2026-12-02, R-020) (revised 2026-12-02, DEC-29) |
+| Live updates | Open connections. The live-update metric of 04-non-functional-and-operations is the pass criterion. Commit-to-send latency is a component timing. Refetches after events, frames dropped by the check before send, closed subscriptions, slow-client closures, time from an access-change commit to closure (5-second deadline) (revised 2026-12-02, R-003, R-038, R-041) (revised 2026-12-02, DEC-29) |
 | Backups | Recovery-point age, last successful restore test |
 | Host | Disk, certificate expiry, container restarts |
 | Tracing | Deferred. If it is added later, it uses the OPS-04 attribute allowlist (revised 2026-12-02, R-039, R-043) |
@@ -1137,10 +1179,28 @@ Architecture work that must finish before GATE-I2 (see 06-delivery-and-acceptanc
 
 - ID-01 identity and LOCAL-01/LOCAL-02 clean-checkout sign-in (DEC-06).
 - POL-01–POL-03 policy module, entry-point inventory and first deny cases, and CSP-01 (DEC-07).
-- Export topology and failure contract (JOB-01–JOB-04), including the ADR-0008 validation spike (DEC-08).
+- Export topology and failure contract (JOB-01–JOB-04), including the ADR-0008 validation spike (DEC-08). This is the first of the three export milestones of JOB-02: design feasibility before Increment 2. Resource budgets follow before Increment 6, and supported maxima from the Increment 6 tests before release (section 7.4). (revised 2026-12-02, N-019)
 - CON-01 revisions (DEC-05).
 - The design of the rank columns, server-only ranks and lock order (section 5.3), and of the display-ID sequences (section 5.4). The reorder endpoint, display IDs and board Sort by on standard fields are built and accepted in Increment 2, where 06-delivery-and-acceptance places them (DEC-23, DEC-24, DEC-26). (revised 2026-12-02, R-025, R-044)
-- The outbox ordering and its open-transaction test, the resume-token scheme and the render sandbox decision (sections 6.2, 6.5, 7.6, ADR-0008 validation). (added 2026-12-02, R-001, R-010, R-015)
+- The outbox ordering and its open-transaction test, the check before send and the single lock order, and the render sandbox decision (sections 4.5, 6.2, 6.3, 7.6, ADR-0008 validation). (added 2026-12-02, R-001, R-010, R-015) (revised 2026-12-02, N-001, N-002, DEC-29: the resume-token scheme is removed)
+
+### 16.1 Engineering items for the foundation spike
+
+(added 2026-12-02, DEC-29)
+
+C (DEC-29.7): external document review is closed. The remaining implementation-detail findings are tracked engineering items. The foundation spike and the acceptance tests close them. They are not specified further in this document. Each item is P.
+
+| Item | Engineering task | Evidence |
+|---|---|---|
+| R-017 | Test the relay crash points of both consumers, including the non-atomic fallback of ADR-0008 | ADR-0008 validation 2 and 6 |
+| R-021 | Make the reorder request carry the board scope ID as well as the column. Test a same-column scope change and both stale-neighbour cases | 06-delivery-and-acceptance AT-96 |
+| R-022 | Define the stale-column signal between page requests in the API. Test paging with changes between pages | AT-97 |
+| R-023 | Test that option reordering and person renames refetch the affected sorted columns | Board Sort by tests (KX-11) |
+| R-034 | Record the supported CSV clients and import paths. Test the leading characters that they normalise | 02-reporting RP-09, AT-126 |
+| R-038 | Run one named live stress test: slow clients, oversized messages, reconnect bursts and the section 6.8 limits | Live workload test (06-delivery-and-acceptance) |
+| N-004 | Cap subscriptions, queued frames and refetch rate across all connections of a session and of the API process | Live workload test |
+| N-006 | Keep the paging position across rank repair and hidden inserts, or re-anchor on card identity. Test without skips or duplicates | KX-04 paging tests |
+| N-009 | Purge only outbox rows that both relay consumers have passed. Test with one consumer stopped. Replay retention no longer applies (DEC-29.1) | ADR-0008 validation 2 |
 
 ---
 
@@ -1149,7 +1209,9 @@ Architecture work that must finish before GATE-I2 (see 06-delivery-and-acceptanc
 Open items owned by 07-decision-register:
 
 - **OI-04** — Okta API service app for leaver automation (section 4.4). API Access Management for later external access (section 11.2).
-- **OI-05** — Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.5 relay, live-protocol and export designs (sections 6 and 7). (revised 2026-12-02, R-045)
+- **OI-05** — Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.6 relay, live-protocol and export designs (sections 6 and 7). (revised 2026-12-02, R-045) (revised 2026-12-02, DEC-29)
+- **OI-09** — Do the High findings of the independent review (R-001–R-015) and of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Each closes with its document fix and the matching foundation evidence (section 16.1). (added 2026-12-02, DEC-29)
+- **OI-10** — Drop Redis and use PostgreSQL `LISTEN/NOTIFY` as the live fan-out (question 9 below). (added 2026-12-02, DEC-29)
 
 Accepted risk (07-decision-register): **AR-01** — sequential display IDs allow inference of record counts (section 5.4, DEC-28.4). (added 2026-12-02, R-032, DEC-28)
 
@@ -1160,12 +1222,12 @@ Architecture questions (P, to confirm with the development operational lead and 
 1. Is there an existing managed PostgreSQL service or organisational backup tooling to use instead of pgBackRest?
 2. Are log, metrics and error-tracking platforms already available?
 3. Is the organisation's HTTPS proxy available for this service, or do we run Nginx?
-4. Temporary export files: private volume or PostgreSQL (JOB-03)?
+4. ~~Temporary export files: private volume or PostgreSQL (JOB-03)?~~ Closed: PostgreSQL (DEC-29.2).
 5. Does any data need special classification that affects retention or hosting?
 6. ~~Display-ID prefixes for projects (`P-`) and risks/issues (`RI-`).~~ Closed: accepted by DEC-27.
 7. ~~Rank placement on the other board after a drag to another column.~~ Closed: bottom of the destination column (DEC-27, KX-04).
 8. ~~Sort semantics of a person field that holds several people.~~ Closed: alphabetically first display name (DEC-27, CF-15).
-9. With one API replica (DEC-28.6), Redis is not needed for fan-out. The hub could read the outbox through PostgreSQL `LISTEN/NOTIFY`. Keep Redis so that a second replica needs no design change, or remove it to run one service fewer? (added 2026-12-02, R-043)
+9. Redis. With one API replica (DEC-28.6) and invalidation-only events (DEC-29.1), Redis is optional. P (proposal, open item OI-10): use PostgreSQL `LISTEN/NOTIFY` as the fan-out, and drop Redis. The relay's live consumer then sends `NOTIFY` with the internal message, or the hub reads the outbox directly when notified. One service fewer runs, and the degraded mode without Redis (section 6.8) is no longer needed. A second replica would also listen on PostgreSQL. Until OI-10 is decided, this document keeps Redis. (added 2026-12-02, R-043) (revised 2026-12-02, DEC-29)
 10. Does the deployed container runtime allow the render sandbox (section 7.6)? If not, use the separate render container. (added 2026-12-02, R-015)
 
 Closed in v0.4: the display format for tasks (DEC-26) and the build-vs-buy decision (DEC-20, ADR-0000 Accepted: build).
@@ -1186,20 +1248,45 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 | 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | P (ID-01, SES-01) |
 | 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | P (POL-01–POL-03) |
 | 7 | Custom fields as definitions plus JSONB values keyed by field key on projects, tasks and risks/issues | C feature (DEC-16), P design |
-| 8 | Real-time through WebSockets and Redis pub/sub, fed in order from a transactional outbox (position allocated just before commit, no oldest-transaction gate), with per-recipient authorisation, a release boundary, opaque resume tokens and reconnect catch-up | C target (DEC-17), P design (revised 2026-12-02, R-001, R-003, R-010) |
+| 8 | Real-time through WebSockets, fed in order from a transactional outbox (position allocated just before commit, no oldest-transaction gate). Invalidation-only events, sent only to entitled recipients, checked against committed access state before send. The client refetches through REST, also after a reconnect. No replay. Fan-out through Redis pub/sub, proposed for replacement by PostgreSQL `LISTEN/NOTIFY` (OI-10) | C target (DEC-17). C (DEC-29.1, DEC-29.3). P design (revised 2026-12-02, R-001, R-003, R-010) (revised 2026-12-02, DEC-29) |
 | 9 | Optimistic UI with revision-checked writes (CON-01) | P |
-| 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker | P (JOB-01–JOB-04, ADR-0008) |
+| 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker. Export files stored in PostgreSQL and published in one transaction with the job state | P (JOB-01–JOB-04, ADR-0008). C (DEC-29.2) (revised 2026-12-02, DEC-29) |
 | 11 | WeasyPrint for PDFs under JOB-05, in a sandboxed render subprocess | P (revised 2026-12-02, R-015) |
 | 12 | PostgreSQL search with `pg_trgm`. No search engine | P |
 | 13 | One Linux VM with Docker Compose and one API replica. Kubernetes and Helm deferred | C (Compose. One API replica, DEC-28.6), P (one VM) (revised 2026-12-02, R-043, DEC-28) |
 | 14 | API-first internally. External access deferred, design kept in section 11 | C, DEC-19 |
 | 15 | Manual card order per board with server-only fractional-index ranks (`COLLATE "C"`, `id` tie-break, one lock per column, measured repair). Temporary board Sort by, including custom fields, with per-column keyset pagination and opaque cursors | C feature (DEC-23, DEC-24), P design (revised 2026-12-02, R-005, R-022, R-025) |
 | 16 | Manual project RAG rating stored on `project`, with each change in project history (`activity`) | C feature (DEC-22), P design |
-| 17 | Readable display IDs from PostgreSQL sequences (`T-` for tasks, `P-` for projects, `RI-` for risks/issues) | C (DEC-26, DEC-27(7)). Inference accepted as AR-01 (revised 2026-12-02, R-032, R-045) |
+| 17 | Readable display IDs from PostgreSQL sequences (`T-` for tasks, `P-` for projects, `RI-` for risks/issues). Hourly high-water mark in the off-host security log for restore | C (DEC-26, DEC-27(7), DEC-29.6). Inference accepted as AR-01 (revised 2026-12-02, R-032, R-045) (revised 2026-12-02, R-033, DEC-29) |
+| 18 | One lock order for the whole application: project, board column, task. No lock upgrades | C (DEC-29.4), P detail (added 2026-12-02, N-002, DEC-29) |
 
 ---
 
 ## 19. Change log
+
+### v0.6 (2026-12-02)
+
+Applies the re-check of the independent review (`work/openai-recheck-raw.md`) as triaged in `work/openai-recheck-triage.md`, and decision DEC-29 (07-decision-register). The requester approved the triage in full. This document adds no requirement IDs. It refers to the new open items OI-09 and OI-10. Status line and C-source statement now cite DEC-15–DEC-29. External document review is closed (DEC-29.7). No STE pass has been applied to this version.
+
+| Item | Change | Sections |
+|---|---|---|
+| DEC-29.1 (S1) | Live events are invalidation-only: identifiers and a coarse change type, never field values. Sent only to recipients entitled to read the task in its old or new scope. The client refetches through REST. Field filtering in the hub, delivered sets, resume tokens, replay, the resync rule and the replay-to-live handoff are removed. After a reconnect, the client refetches its open views | 1, 3.3, 4.5, 5.3, 6, 9.1, 10.1, 10.2, 12.1, 12.5, 13, 16, 18 |
+| DEC-29.2 (S2) | Export files stored in the unlogged `export_file` table. Publication is one transaction with the attempt and revision checks. Expiry is a `DELETE`. Export volume, rename step, per-attempt volume paths, orphan clean-up and the `export-files` queue removed | 2, 3.4, 5.1, 5.5, 7, 12.1, 12.5, 13, 17, 18, ADR-0008 |
+| DEC-29.3, N-001, R-003 | Check against committed access state immediately before each frame is handed to the socket, ordered by the `disclosure_revision` row lock. Accepted in-flight boundary. "Observed revision" release boundary removed. Closure deadline kept for subscriptions only | 6.3, 6.4 |
+| DEC-29.4, N-002 | One lock order, stated once (section 4.5). No lock upgrades. Sections 5.3 and 7.5 refer to it | 4.5, 5.3, 7.5, 18 |
+| DEC-29.5, N-017 | URLs and return state hold IDs only. Browser state cleared on sign-out or account switch before rendering. `no-store` | 3.3, 4.1, 6.6 |
+| DEC-29.6, R-033 | Hourly display-ID high-water mark in the off-host security log. Restore sets each sequence to the mark plus 1,000 | 5.4, 7.2, 12.5, 13, 18 |
+| DEC-29.7 | New section 16.1 lists the engineering items R-017, R-021, R-022, R-023, R-034, R-038, N-004, N-006 and N-009 for the foundation spike | 16.1 |
+| N-003 | Global access signals stay inside the server. `view.refetch` only for affected authorised views, also for Portfolio viewers | 6.4, 6.6 |
+| N-005, N-022 | No longer apply: no delivered sets and no resume. The client does not deduplicate by event ID | 6.3, 6.5 |
+| N-007, N-008 | Removed with the volume (DEC-29.2). Attempt claim made monotonic. Failure updates fenced by attempt | 7.3 |
+| N-009 | No longer applies: there is no replay consumer. The outbox purge deletes only rows both relay consumers have passed. Remaining test in section 16.1 | 5.1, 5.5, 7.2, 16.1 |
+| N-013 | Test range in section 6.5 corrected to AT-100–AT-111 | 6.5 |
+| N-018 | Container and process counts stated separately. The export worker runs one worker process | 12.1 |
+| N-019 | Three export milestones: feasibility before Increment 2, resource budgets before Increment 6, supported maxima from the Increment 6 tests before release | 7.4, 16 |
+| R-014 | "Never discard unsaved text" removed where it conflicts with AC-29 | 6.6 |
+| R-050 | Live message schema reduced to identifiers and change types | 6.1, 10.2 |
+| Question 9, OI-10 | Redis optional. Proposal: PostgreSQL `LISTEN/NOTIFY` as the fan-out, and drop Redis (P, OI-10). Question 4 closed by DEC-29.2. OI-09 added | 3.4, 3.6, 6.7, 12.1, 17 |
 
 ### v0.5 (2026-12-02)
 
@@ -1352,5 +1439,7 @@ Applies the independent review (`work/openai-review-raw.md`) as triaged in `work
 | KX-02, FND-01 display ID | Task display ID `T-` from a sequence. Project and risk/issue prefixes proposed (section 5.4) | DEC-26 |
 | SC-01 (01-work-management) | Monday.com replacement statement removed. No migration | DEC-25 |
 | JOB-02 | Supported maximum per report and mode by reference to EX-02. Prerequisite named as Increment 6 (added 2026-12-02) | R-011, R-055, DEC-28 |
+| JOB-02 | Three export milestones: design feasibility before Increment 2, resource budgets before Increment 6, supported maxima from the Increment 6 tests before release (added 2026-12-02) | N-019 |
+| JOB-01, JOB-03 implementation | Export files stored in PostgreSQL and published in one transaction with the attempt check. Monotonic attempt claim. Contract texts unchanged (added 2026-12-02) | N-007, N-008, DEC-29 |
 | JOB-04 | Trigger list extended with promotion and archive or restore, including parent effects. Revision captured at request (added 2026-12-02) | R-006 |
 | SES-01 (implementation), POL-01–POL-02 implementation, JOB-01, JOB-03, JOB-05 implementation notes | Revised for the independent review. Contract texts unchanged (added 2026-12-02) | R-009, R-012, R-015, R-018–R-020, R-035 |

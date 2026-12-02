@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 04-non-functional-and-operations.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
+| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service owner |
@@ -22,7 +22,7 @@ Related material in other documents:
 - Technical deployment, identity implementation (ID-01), the policy boundary (POL-01–POL-03), background jobs (JOB-01–JOB-05), the SES-01 implementation, CSP-01 and LOCAL-01/02: see ARCHITECTURE.md.
 - Acceptance tests: access and identity tests AT-20–AT-24 are in 03-access-control. Lifecycle, quality and operations tests AT-30–AT-37 are in 06-delivery-and-acceptance.
 - Tests for the 2026-12-02 review changes in this document (OPS-03, OPS-04, SES-01, the OPS-02 automation option and the operating targets) are in 06-delivery-and-acceptance, AT-120–AT-139. (added 2026-12-02, R-012, R-039)
-- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time), DEC-28 (independent review decisions) and open item OI-04: see 07-decision-register. (revised 2026-12-02, DEC-28)
+- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time), DEC-28 (independent review decisions), DEC-29 (re-check decisions) and open item OI-04: see 07-decision-register. (revised 2026-12-02, DEC-28, DEC-29)
 
 ## 1 Okta sign-in and user lifecycle
 
@@ -44,7 +44,9 @@ P: Use an Okta-hosted redirect with OpenID Connect and the Authorization Code fl
 
 ### 1.2 Administration and account changes
 
-P: Provision the initial administrator explicitly through controlled deployment configuration or an operator command. Do not give administrator privileges to the first person who signs in. Subsequent role changes must be administrator-controlled.
+P: Provision the initial administrator explicitly through an operator command only (see 03-access-control, AC-16, and ARCHITECTURE.md, ID-01). Deployment configuration must not provision an administrator. Do not give administrator privileges to the first person who signs in. Subsequent role changes must be administrator-controlled. (revised 2026-12-02, R-036)
+
+> Superseded (R-036): "Provision the initial administrator explicitly through controlled deployment configuration or an operator command."
 
 P: Retain references to people who authored comments or owned work after deactivation. Remove inactive users from new-assignment choices. Team creation, membership changes and user administration must preserve existing work references.
 
@@ -78,7 +80,7 @@ C: Users assigned to this application in Okta are admitted automatically and rec
 | Application integration | OIDC Web Application with Okta-hosted redirect sign-in and Authorization Code flow; use PKCE where supported by the chosen maintained integration library. Keep confidential client credentials on the server. [1, 17] |
 | Issuer | Use the built-in org authorization server for this sign-in and local-session design, unless the Okta administrator requires otherwise. Obtain the exact issuer/discovery configuration from IT; do not assume /oauth2/default. [16] |
 | Scopes and token use | Request openid, profile and email. Validate the ID token through the integration library. Use local application sessions for this web service; org-server access tokens are not this application's API access tokens. [2, 16] |
-| Redirect addresses | Register the exact HTTPS callback, for example https://projects.example.org/auth/oidc/callback/. If Okta logout is enabled, also register its return address, for example https://projects.example.org/signed-out/. These hostnames are examples only. The actual callback path follows ARCHITECTURE.md. |
+| Redirect addresses | Register the exact HTTPS callback. The callback is `https://<service-host>/auth/callback` (see ARCHITECTURE.md, section 4.1). If Okta logout is enabled, also register the return address of the signed-out page that ARCHITECTURE.md, section 4.1 defines. `<service-host>` is a placeholder. IT supplies the real hostname. (revised 2026-12-02, R-037) Superseded (R-037): "for example https://projects.example.org/auth/oidc/callback/ … for example https://projects.example.org/signed-out/". |
 | Assignments and environments | Assign an approved Okta group or named users for admission. Use separate test/production registrations and secrets. C: Contributor access is assigned locally by administrators; app assignment does not grant it. |
 | MFA and credentials | Apply the organisation's Okta sign-on/MFA policy. Use Okta for user authentication and protect local administrator bootstrap. Do not add ordinary local-password sign-in. |
 | Application session | P: Server-managed session; 30-minute inactivity and eight-hour absolute defaults pending approval. Apply the SES-01 two-clock rule (section 4). Background refresh, polling and live-update traffic never count as activity. Secure HTTP-only cookies and CSRF protection. (revised 2026-12-02, DEC-15, DEC-17) |
@@ -108,7 +110,8 @@ The proposed automation option is described under OPS-02 in section 7.
 - When either deadline passes, the server also closes the session's live-update connections (see 03-access-control, AC-27).
 - The idle clock measures activity in the first-party web client. It does not prove that a person is present. (added 2026-12-02, R-035)
 - A request to a background route never counts as user activity, even when it carries the client's user-action marker (see ARCHITECTURE.md, SES-01). (added 2026-12-02, R-035)
-- The recorded activity time can lag the last user action by up to 30 seconds (see ARCHITECTURE.md, SES-01). A session can therefore end up to 30 seconds before a full idle period has passed. This tolerance needs approval under DEC-09. (added 2026-12-02, R-035)
+- The recorded activity time can lag the last user action by up to 30 seconds (see ARCHITECTURE.md, SES-01). The idle deadline therefore includes a 30-second tolerance. A session never ends before a full idle period has passed since the last user action. It can end up to 30 seconds late. This tolerance needs approval under DEC-09. (revised 2026-12-02, N-010)
+- Superseded (N-010): "A session can therefore end up to 30 seconds before a full idle period has passed."
 - All browser tabs that use one session share its clocks. A user action in any tab refreshes the idle clock for the session. Background traffic in any tab never does. (added 2026-12-02, R-035)
 - Tests must cover user actions near each deadline, concurrent requests, background routes that carry the marker and user actions in another tab (see 06-delivery-and-acceptance). (added 2026-12-02, R-035)
 
@@ -123,7 +126,7 @@ C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the
 | Representative workload | C: About 50 contributors, 200–300 portfolio readers and 20–30 active users combined. P: Test 350 accounts/30 mixed active users. Use 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board. |
 | Page and board response | P: At least 95% of representative project-list, task-detail, initial board, search and My tasks loads complete within two seconds on the agreed LAN/VPN connection at the proposed workload. Measure browser-visible results, including an export running. The test mix must also include portfolio dashboard and on-screen report loads, against the same two-second target. It must include custom-field sorts and range filters, deep pages, skewed data and dense custom fields. Record browser latency, database query plans and resource headroom. Add indexes only where measurements show a need. Load tests are in 06-delivery-and-acceptance. (revised 2026-12-02, R-042) |
 | Write response | P: At least 95% of ordinary task edits, comments and moves receive saved acknowledgement within one second. Show pending/failure states. Test Okta sign-in and asynchronous exports separately. |
-| Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload above. This target makes RT-01 measurable (see 01-work-management, RT-01). (added 2026-12-02, DEC-17) P: This row is the only pass criterion for live delivery. The pass value is the 95th percentile, at most one second. The start is the saved acknowledgement in the acting browser. The end is the visible update in the other browser. The sample mix includes changes on project boards, team boards, task detail and project pages, and changes that affect two boards. Run it with an export running and with client reconnects. Every change that should appear is in the sample. A change that never appears counts as a miss above one second. A late saved acknowledgement does not shorten the measured time. Component timings, such as commit to send, are diagnostics only (section 5.2). (revised 2026-12-02, R-041) |
+| Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload above. This target makes RT-01 measurable (see 01-work-management, RT-01). (added 2026-12-02, DEC-17) P: This row is the only pass criterion for live delivery. The pass value is the 95th percentile, at most one second. The start is the saved acknowledgement in the acting browser. The end is the visible update in the other browser. The sample mix includes changes on project boards, team boards, task detail and project pages, and changes that affect two boards. Run it with an export running and with client reconnects. Every change that should appear is in the sample. A change that never appears counts as a miss above one second. The interval for each change runs from the saved acknowledgement to the paint in the other browser. A paint before the saved acknowledgement counts as 0 ms. A delayed save does not shorten the interval. The write response target above measures the save itself. (revised 2026-12-02, N-011) Superseded (N-011): "A late saved acknowledgement does not shorten the measured time." Component timings, such as commit to send, are diagnostics only (section 5.2). (revised 2026-12-02, R-041) |
 | Service availability | P: 99.5% per actual monthly support calendar. O: Service owner approves maintenance treatment/exclusions and the single-VM tradeoff. A full four-hour RTO recovery can meet recovery requirements but miss this objective; OPS-01 separates the measurements. |
 | Recovery point objective | C: At most 24 elapsed hours of lost updates. P: Maintain a restorable recovery point no more than 24 hours old, allowing for export/transfer time. Monitor recovery-point age continuously through weekends/holidays and alert before the target is exceeded. |
 | Recovery time objective | C: Restore usable service within four hours counted only inside the support window above; pause counting outside it. Include infrastructure, configuration, data, access reconciliation and verification. P: Start the clock when failure is detected. O: Confirm incident-clock rules. |
@@ -217,7 +220,10 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 - The job suspends the local profile of each user who is suspended, deactivated or unassigned in Okta.
 - The job checks two things separately: the Okta account status, and the effective assignment to this application (direct or through a group). A user with an active Okta account can still be unassigned. (added 2026-12-02, R-013)
 - The job must read every page of results. It must also find deprovisioned users, which the default Okta user list omits. (added 2026-12-02, R-013)
-- The worst-case delay is the schedule interval plus job queue delay. The hourly job cannot meet a revocation window shorter than that. (added 2026-12-02, R-013)
+- The worst-case delay is the schedule interval plus the job queue delay plus the job run time. The hourly job cannot meet a revocation window shorter than that. (revised 2026-12-02, R-013)
+- When a run fails or Okta is unavailable, the manual process is the fallback. The worst case then also includes the time until the operator completes the manual suspension. (added 2026-12-02, R-013)
+- Tests must measure the approved revocation window end to end, from the change in Okta to the denied request. (added 2026-12-02, R-013)
+- Superseded (R-013): "The worst-case delay is the schedule interval plus job queue delay."
 - If a run fails or Okta is unavailable, the job alerts the operator and makes no change from partial results. The manual process applies until a run succeeds. (added 2026-12-02, R-013)
 - Local suspension then has its normal effects: sessions and live connections end, and the next protected request fails.
 - The job needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and a read-only user scope. It also needs read-only access to application assignments, and no other permission. (revised 2026-12-02, R-013)
@@ -225,14 +231,16 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 - The job design is in ARCHITECTURE.md.
 - Tests must cover direct and group-derived unassignment of a user whose Okta account stays active (see 06-delivery-and-acceptance). (added 2026-12-02, R-013)
 
-**OPS-03  C/P.** Restore reconciliation and display-ID sequence advance. (added 2026-12-02, R-012, R-033, DEC-28)
+**OPS-03  C/P.** Restore reconciliation and display-ID sequence advance. (added 2026-12-02, R-012, R-033, DEC-28; revised 2026-12-02, R-033, DEC-29)
 
 - C: After a restore, the development operational lead replays access-administration events from the off-host security log before reopening. Fresh sign-in is required. (DEC-28)
 - P: The service copies each access-administration audit event off-host when it occurs. This is the 90-day security log in section 5. It is outside the database failure domain.
 - P: The replay covers every event after the recovery point. Examples are suspensions, reactivations, role changes, project grants and team memberships.
 - P: The service stays closed until the replay is complete. If the log cannot be read, the service does not reopen.
 - P: Delete all restored sessions before reopening (see ARCHITECTURE.md, SES-01). Every user then signs in again through Okta.
-- P: Before reopening, advance each display-ID sequence by 1,000 (see 07-decision-register, DEC-26, and ARCHITECTURE.md). This prevents the reuse of a display ID that users saw before the failure. (R-033)
+- C: Every hour, the service writes the current value of each display-ID sequence to the off-host security log. This value is the high-water mark. (revised 2026-12-02, R-033, DEC-29)
+- C: Before reopening after a restore, set each display-ID sequence to its last logged high-water mark plus 1,000 (see 07-decision-register, DEC-26 and DEC-29, and ARCHITECTURE.md, section 12.5). This prevents the reuse of a display ID that users saw before the failure. (revised 2026-12-02, R-033, DEC-29)
+- Superseded by DEC-29: "P: Before reopening, advance each display-ID sequence by 1,000 (see 07-decision-register, DEC-26, and ARCHITECTURE.md)."
 - P: The operating runbook records each step, who did it and when.
 - P: This work counts inside the four-business-hour RTO (section 5).
 - Verification: the restore rehearsal (section 5.1) and tests in 06-delivery-and-acceptance, AT-120–AT-139.
@@ -244,7 +252,7 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 - Record the request path without the query string. Board and report filters in URLs can contain protected values.
 - Never record the OIDC callback query string. It carries the authorization code and state.
 - Never record request or response bodies, cookies, authorization headers or CSRF tokens.
-- Responses with authenticated data must not be stored by the browser or by proxies. Export downloads follow JOB-03 (see ARCHITECTURE.md).
+- Responses with authenticated data must not be stored by the browser or by proxies. They use `Cache-Control: no-store` (DEC-29). The client clears its stored data on sign-out or account switch (see 03-access-control, AC-29). Export downloads follow JOB-03 (see ARCHITECTURE.md). (revised 2026-12-02, N-017, DEC-29)
 - Tests send synthetic sensitive values through the configured proxy and telemetry sinks. No value may appear in the recorded output (see 06-delivery-and-acceptance).
 
 ## Changes from specification v1.11
@@ -293,3 +301,12 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 | OPS-02 automation option | Separate checks of account status and app assignment, paging, worst-case delay, failure handling, least privilege, tests | R-013 |
 | OPS-03 | New: restore reconciliation from the off-host security log (C) and display-ID sequence advance by 1,000 (P) | R-012, R-033, DEC-28 |
 | OPS-04 | New P: telemetry and log redaction | R-039 |
+| Version line | Version 0.4, revised for DEC-15–DEC-29, the independent review and its re-check | DEC-29 |
+| Related material | Added DEC-29 | DEC-29 |
+| Administration and account changes | Initial administrator only by operator command, not deployment configuration | R-036 |
+| Okta table, redirect addresses row | Callback matches ARCHITECTURE.md (`/auth/callback`). Signed-out return address refers to the architecture | R-037 |
+| SES-01 | Idle tolerance has one sign: a session can end up to 30 seconds late, never early | N-010 |
+| Operating targets, live update delivery | Interval runs from saved acknowledgement to paint. Paint before acknowledgement counts as 0 ms. A delayed save does not shorten the interval | N-011 |
+| OPS-02 automation option | Worst case includes job run time and the manual fallback. End-to-end test of the approved window | R-013 |
+| OPS-03 | C: hourly display-ID high-water mark in the off-host security log. After a restore, each sequence is set to the last mark plus 1,000. P: This margin assumes that fewer than 1,000 display IDs of one type are issued in one hour. Monitoring alerts if the hourly issue count goes over 500. Replaces the plain 1,000 advance | R-033, DEC-29 |
+| OPS-04 | `Cache-Control: no-store` on authenticated responses. Pointer to the AC-29 client purge | N-017, DEC-29 |

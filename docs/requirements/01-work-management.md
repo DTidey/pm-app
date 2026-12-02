@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 01-work-management.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
+| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -24,7 +24,7 @@ Related documents:
 | Sign-in, sessions (SES-01 policy), responsive design, accessibility, browsers, time display, operating targets | 04-non-functional-and-operations |
 | Stack, deployment and engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, CSP-01, LOCAL-01/02) | ARCHITECTURE (document number 05) |
 | Delivery increments, GATE-I2, first usable slice, functional acceptance tests, fixtures | 06-delivery-and-acceptance |
-| Decisions DEC-01–DEC-28, accepted risks (AR-01), findings and open items (OI-01–OI-08) | 07-decision-register |
+| Decisions DEC-01–DEC-29, accepted risks (AR-01), findings and open items (OI-01–OI-10) | 07-decision-register |
 
 This document does not restate permissions. Where a rule depends on who may act, it refers to the AC-xx rule in 03-access-control. Acceptance tests are in 06-delivery-and-acceptance and 03-access-control.
 
@@ -67,6 +67,8 @@ Note (DEC-22): The sentence above is superseded in part. A manual RAG rating on 
 C (DEC-18): The first-release scope is Kanban (project boards and team boards) plus portfolio reporting, as this document set defines. It also includes configurable fields (section 7, DEC-16) and real-time updates (section 8, DEC-17). (revised 2026-12-02, DEC-18)
 
 C (DEC-19): The web UI uses only the same documented, versioned JSON API (OpenAPI). The service layer enforces all rules. External access for other programs is deferred until after the first release. The design must not prevent it. (revised 2026-12-02, DEC-19)
+
+Note (DEC-19 interpretation): The application has one documented service boundary. OpenAPI describes the HTTP requests and responses. A small, versioned live-message schema describes the live messages. Under DEC-29, a live message holds only identifiers and a change type (RT-02). So this schema stays small. The schema is in ARCHITECTURE (real-time section). The web UI uses no other interface. (added 2026-12-02, R-050, DEC-29)
 
 C (DEC-21): Custom date, single-select and multi-select fields are valid ways to record task dates, priority, labels and similar data. They have no system behaviour: no attention flags, no deadline reminders and no notifications. The boundary above ("task due dates, task priority … labels … have not been requested") stays true for built-in features. (revised 2026-12-02, DEC-21)
 
@@ -223,7 +225,7 @@ Visibility rules VS-01, VS-02, D-02 and D-03 are in 03-access-control.
 | Archive a task | Remove that task from active boards and counts. Preserve its project link, status, comments and assignments. |
 | Restore a task | Clear its own archive flag. It stays absent from active boards while its parent project remains archived. |
 | Restore a project | Include it in active views again. Only tasks without their own archive flag return to active boards/counts. |
-| Browse archived work | Provide an archived view under current visibility. Ordinary edits are disabled under LIF-02, with explicit restore/access/ownership and published-text correction exceptions. No permanent deletion or automatic archive schedule. |
+| Browse archived work | Provide an archived view under current visibility. Ordinary edits are disabled under LIF-02, with explicit restore/access/ownership and published-text correction exceptions. No permanent deletion or automatic archive schedule. P: Administrators can also hide comments on archived work. LIF-03 is the canonical list of exceptions. (revised 2026-12-02, N-014, DEC-29) |
 
 Archiving keeps custom field values unchanged. (added 2026-12-02, DEC-16)
 
@@ -328,7 +330,7 @@ P: Add global search, fixed My tasks and in-app inbox journeys under FND-01, MY-
 | Read a task / discussion | Contributor/admin with task access → canonical task and permitted comments. Reject Portfolio viewers even with a known task ID. |
 | Get selectable people/teams | Action context → eligible targets. Expose no hidden project details through autocomplete or validation responses. P: Person custom fields use this operation under CF-08. (revised 2026-12-02, DEC-16) C (DEC-28): For person custom fields, each candidate shows name and team only, never email (CF-16). (revised 2026-12-02, R-030, DEC-28) |
 | Read field definitions (P) | Record type and optional project ID → active definitions the actor may see, in display order. Retired definitions only for the defining authority. (added 2026-12-02, DEC-16) |
-| Subscribe to live changes (P) | Board, task or project ID → a stream of permitted change events under RT-01–RT-07 and AC-27. (added 2026-12-02, DEC-17) |
+| Subscribe to live changes (P) | Board, task or project ID → a stream of permitted change events under RT-01–RT-07 and AC-27. (added 2026-12-02, DEC-17) P: An event holds only identifiers and a coarse change type. It never holds field values. The client then reads the data again through the read operations above (RT-02, RT-07). (revised 2026-12-02, DEC-29.1) |
 
 ### 6.3 Shared service rules
 
@@ -347,7 +349,7 @@ P: These are logical operations. They are exposed through the documented, versio
 | Manage project grants / owner | Owner or admin changes person/team grants or owner. Validate targets; apply the resulting access rules to subsequent requests. |
 | Create task | Contributor/admin submits title, one team, optional project and eligible assignees. Use KX-06 contextual defaults; AC-06/AC-17 and LIF-01/02 determine eligibility. Proposed initial task state is To Do. |
 | Update task / change status or team | Detail/team changes use appropriate revisions and current policy. Moves use the narrow workflow/scope revision operation CON-01. One canonical task updates board inclusion; no copying. |
-| Change task project link | An actor owning every affected project, or admin, supplies destination/no project and expected revision. Enforce this within general updates too. Preserve ID/history; recompute access and board inclusion. P: Source access follows 03-access-control (AC-15, section 2.1): the actor must also be able to read the task. Before confirmation, show the destination audience. State that the task description, comments and activity become visible to that audience. State that the task's values in the source project's custom fields will be removed (CF-17). (revised 2026-12-02, R-007, R-008, DEC-28) |
+| Change task project link | An actor owning every affected project, or admin, supplies destination/no project and expected revision. Enforce this within general updates too. Preserve ID/history; recompute access and board inclusion. P: Source access follows 03-access-control (AC-15, section 2.1): the actor must also be able to read the task. Before confirmation, show the destination audience. State that the task description, comments and activity become visible to that audience. State that the task's values in the source project's custom fields will be removed (CF-17). (revised 2026-12-02, R-007, R-008, DEC-28) P: A detachment (project to operational) also needs operational eligibility. The actor must be a member of the task's responsible team, or an administrator (AC-17). The task keeps its responsible team. At save, the server computes the destination audience and the content that becomes visible again. If either differs from the preview that the user confirmed, the server rejects the save. The user then sees a new preview. The team-membership condition applies only if DEC-01 adopts AC-17. It adds to the confirmed AC-15 rule and does not replace it. (revised 2026-12-02, R-008, DEC-29) |
 | Add / edit comment | Contributor/admin with task access appends a comment. Its author may edit it with expected revision while retaining that role/access. Return saved text and metadata; mark edits. |
 | Hide comment | Administrator identifies the comment. Hide its body from ordinary responses while retaining content and moderation metadata for administrators. |
 | Create / update risk or issue | Owner/admin manages a risk/issue under AC-11, immutable project association and detail revision. PUB-01 adds proposed correction/withdrawal. OPT-01 is optional delegated editing and remains unapproved. |
@@ -433,11 +435,20 @@ P: A person field is not an assignment. It does not add the task to My tasks (MY
 * text → long text
 * single-select → multi-select
 * number → text
-* date → text.
+* date → text
+* single person → multiple people (person fields, CF-16). (added 2026-12-02, N-015, DEC-29)
 
 Any other change needs a new field. Renaming a select option is allowed. Removing an option requires mapping its values to another option or to empty. (added 2026-12-02, DEC-16)
 
-P: The server applies a type conversion or an option mapping to all stored values in one transaction. There is no partly converted state, so reads, filters, sorting and exports never see mixed values. Batching is used only if measurement shows a need. The actor's authority (CF-07) is checked inside that transaction. For a project custom field, the project's state (LIF-03) is also checked there. The change writes one activity event per changed task (CF-12). Mapping a value of a "required when created" field to empty does not make the record invalid. CF-05 applies at the next edit. (revised 2026-12-02, R-027)
+P: The server applies a type conversion or an option mapping to all stored values in one transaction. There is no partly converted state, so reads, filters, sorting and exports never see mixed values. Batching is used only if measurement shows a need. The actor's authority (CF-07) is checked inside that transaction. For a project custom field, the project's state (LIF-03) is also checked there. The change writes one history entry per changed record, as CF-12 defines for each record type. Mapping a value of a "required when created" field to empty does not make the record invalid. CF-05 applies at the next edit. (revised 2026-12-02, R-027) (revised 2026-12-02, N-015, DEC-29)
+
+P: Who can start each job (CF-07):
+
+* A type conversion or an option mapping on an organisation field: an administrator.
+* A type conversion or an option mapping on a project custom field: that project's owner or an administrator.
+* A change from single person to multiple people follows the same rule.
+
+(added 2026-12-02, N-015, DEC-29)
 
 ### 7.4 Limits, history, filters and promotion
 
@@ -458,6 +469,17 @@ Value limits:
 Values are plain text only. HTML is not interpreted. (added 2026-12-02, DEC-16)
 
 **CF-12  P.** Value changes are recorded in task activity (ACT-01) with before and after values. Long text is the exception: it is recorded as an edit event without the old text, the same rule as descriptions. Definition changes are recorded in the administrator audit. (added 2026-12-02, DEC-16)
+
+P: Per-record audit of value changes, by record type:
+
+* Task: task activity (ACT-01).
+* Project: the project history. This is the same history as for RAG changes (PR-05).
+* Risk/issue: the history of that risk/issue record.
+* Each entry holds the field key, the before and after values, the actor and the time. Long text gives an edit event without the old text.
+* A type conversion or an option mapping (CF-10) writes one entry for each changed record, for every record type.
+* Who can read project and risk/issue history entries is in 03-access-control. Proposed: the project owner and administrators, as for RAG history. This needs confirmation.
+
+(added 2026-12-02, N-015, DEC-29)
 
 **CF-13  P.** Board filters (KX-03) also offer organisation fields of these types: single-select, multi-select, person, checkbox, date (range) and number (range). Project boards also offer that project's custom fields. Search (FND-01) does not search custom field text in the first release. (added 2026-12-02, DEC-16)
 
@@ -525,22 +547,25 @@ P: Detail rules for project moves:
 
 C (DEC-17): Changes made by one user appear for other users who view the same board, task or project within about 1 second, without a manual refresh.
 
-Status: RT-01 is C. RT-02–RT-07 are P and need approval under open item OI-05. The DEC-28 sentence in RT-06 is C. (revised 2026-12-02, R-016, DEC-28) The access rule for live events is AC-27 in 03-access-control. The transport, ordering and catch-up design are in ARCHITECTURE (real-time section).
+Status: RT-01 is C. RT-02–RT-07 are P and need approval under open item OI-05. The DEC-28 sentence in RT-06 is C. (revised 2026-12-02, R-016, DEC-28) The access rule for live events is AC-27 in 03-access-control. The transport and event design are in ARCHITECTURE (real-time section). Under DEC-29, live events are invalidation-only: the client reads changed data again through the normal API. (revised 2026-12-02, DEC-29.1)
 
 **RT-01  C.** Changes appear for other users viewing the same board, task detail or project page within about 1 second. (added 2026-12-02, DEC-17)
 
 **RT-02  P.** Board behaviour:
 
-* Incoming changes update cards and column counts in place.
+* A live event names only the changed task or board column and a coarse change type. It never holds field values. (revised 2026-12-02, DEC-29.1)
+* On an event, the client reads the affected cards and column counts again through the normal API. It then updates them in place. (revised 2026-12-02, DEC-29.1)
 * A card that the user is dragging does not move until the drop ends.
-* A task that no longer matches the filter leaves the board with a short notice.
+* A task that no longer matches the filter leaves the board with a short notice. This also applies when an event says that the task left this board. (revised 2026-12-02, DEC-29.1)
 * The "last successful refresh time" in KX-01 becomes a connection indicator. It shows Live, or Reconnecting with the time of the last update received.
 
 (added 2026-12-02, DEC-17)
 
+> Superseded by DEC-29: "Incoming changes update cards and column counts in place."
+
 P: The board can stay readable while the user loses access to one card, one field or one protected value. Then the client removes that data from the board, from its cached pages and from its queued updates at once. The client does not show it again. The access rule is AC-29 in 03-access-control. (added 2026-12-02, R-014)
 
-**RT-03  P.** Open editors: when another user changes a task that is open in an editor, show "Changed by <name>" and the new values. Never discard unsaved text. The CON-01 conflict rules still apply on save (see D-05). (added 2026-12-02, DEC-17)
+**RT-03  P.** Open editors: when another user changes a task that is open in an editor, the client reads the task again through the normal API. It then shows "Changed by <name>" and the new values. Never discard unsaved text. The CON-01 conflict rules still apply on save (see D-05). (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
 
 P: Exception to "never discard unsaved text": if the user can no longer read the task, the editor closes with a non-disclosing notice and its unsaved text is discarded. If the user can no longer read one field, that field leaves the editor with its unsaved text. Unsaved text in fields that the user can still read is kept. (added 2026-12-02, R-014)
 
@@ -552,7 +577,9 @@ P: Exception to "never discard unsaved text": if the user can no longer read the
 
 > Superseded by DEC-28: "They can show 'New changes available — Refresh'."
 
-**RT-07  P.** After a reconnect, the client receives the missed events. If too many events were missed, the client reloads the board (see ARCHITECTURE, real-time section). Presence ("who is viewing") is not in the first release. (added 2026-12-02, DEC-17)
+**RT-07  P.** After a reconnect, the client reads all its open views again through the normal API. There is no event replay. Presence ("who is viewing") is not in the first release. (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
+
+> Superseded by DEC-29: "After a reconnect, the client receives the missed events. If too many events were missed, the client reloads the board (see ARCHITECTURE, real-time section)."
 
 P: On sign-out or an account switch, the client clears all cached data and queued updates in every open tab before it shows anything else (03-access-control, AC-29). (added 2026-12-02, R-014)
 
@@ -605,7 +632,7 @@ P: Paging guarantees for Load more (KX-04, KX-11):
 
 **KX-06  P.** Create task opens a clearly labelled form: title (required), description (optional), responsible team (required), project/origin, and optional multiple assignees. On a project board fix the project context; preselect a team only when exactly one eligible choice exists. Otherwise require an explicit team choice. On a team board preselect that team and require a Project or Operational choice; a project selection must be visible and writable for task creation. New tasks start To Do. Show owner/team/visibility implications before saving. Preserve entered text on validation errors and prevent duplicate submissions.
 
-**KX-07  P.** Task detail has a stable direct URL and presents title/ID, status, project or Operational context, responsible team, assignees, custom fields, description, discussion and activity in that order. A desktop side panel may show the same content; narrow screens use a full page. Return to board restores the applied filters and usable position. Use explicit Save/Cancel for detail edits. Show pending, saved, denied and conflict states without discarding unsaved text. Show changes by other users under RT-03. Only display project-link controls to an actor who may perform that operation; the server enforces the same rule. (revised 2026-12-02, DEC-16, DEC-17)
+**KX-07  P.** Task detail has a stable direct URL and presents title/ID, status, project or Operational context, responsible team, assignees, custom fields, description, discussion and activity in that order. A desktop side panel may show the same content; narrow screens use a full page. Return to board restores the applied filters and usable position. The page address and history state hold only IDs and field keys (DEC-29.5). Free-text filter terms stay in the page memory only and are never written to the page address or history state. (revised 2026-12-02, N-017, DEC-29) Use explicit Save/Cancel for detail edits. Show pending, saved, denied and conflict states without discarding unsaved text. Show changes by other users under RT-03. Only display project-link controls to an actor who may perform that operation; the server enforces the same rule. (revised 2026-12-02, DEC-16, DEC-17)
 
 **KX-08  P.** Dragging and Move to invoke one narrow workflow operation. Send destination, expected workflow revision and expected scope revision, never stale description or assignment fields. On success refresh affected columns/counts and record one activity event. If a moved card falls outside the current filter/page, show a saved message and permitted task link. On failure restore the server state and announce the reason. Recheck current visibility, action authority, archive/lifecycle state and scope revision transactionally. An unrelated description edit may coexist; a competing move or changed scope requires reload.
 
@@ -650,17 +677,20 @@ P: Paging guarantees for Load more (KX-04, KX-11):
 
 P: Search, My tasks and in-app notifications are proposed first-release scope. They need no separate search service, email integration or saved-view system. DEC-03 records approval (see 07-decision-register); POL-01 controls their visibility (see ARCHITECTURE).
 
-**FND-01  P.** Provide global project/task search by case-insensitive exact/prefix stable ID and name/title text. For tasks, the searchable ID is the readable display ID, for example `T-1042` (DEC-26). Search no discussion, retained revisions or withdrawn text in this release. Portfolio viewers receive permitted projects only; contributors/admins also receive permitted tasks. Apply authorisation before matching, suggestions, snippets, totals and pagination. Default to unarchived records; an explicit archive switch includes permitted archived work. Use the existing PostgreSQL service, indexed queries, a 200-character query limit and stable ordering: exact ID first, then title/name and ID. Include search in the approved interactive performance workload. (revised 2026-12-02, DEC-26)
+**FND-01  P.** Provide global project/task search by case-insensitive exact/prefix stable ID and name/title text. For tasks, the searchable ID is the readable display ID, for example `T-1042` (DEC-26). Search no discussion, retained revisions or withdrawn text in this release. Portfolio viewers receive permitted projects only; contributors/admins also receive permitted tasks. Apply authorisation before matching, suggestions, snippets, totals and pagination. Default to unarchived records; an explicit archive switch includes permitted archived work. Use the existing PostgreSQL service, indexed queries, a 200-character query limit and the one stable sort order in the display-ID lookup rules below. Include search in the approved interactive performance workload. (revised 2026-12-02, DEC-26) (revised 2026-12-02, R-049, DEC-29)
+
+> Superseded (R-049, DEC-29): "stable ordering: exact ID first, then title/name and ID"
 
 P: Display-ID lookup (DEC-26, DEC-27):
 
 * Matching is case-insensitive.
 * A term with the `T-` prefix matches task display IDs only. A term with the `P-` prefix matches project display IDs only.
 * A prefixed term matches the exact display ID, or display IDs that start with the term. For example, `T-104` matches `T-1042`.
-* A number without a prefix matches task and project display numbers. It also matches title and name text.
+* A number without a prefix matches task and project display numbers. An exact number match comes before any prefix match. For example, `104` lists `T-104` and `P-104` before `T-1042`. A number without a prefix also matches title and name text. (revised 2026-12-02, R-049, DEC-29)
 * Risks/issues are not in search in the first release. A term with the `RI-` prefix is treated as ordinary text.
-* Order: exact display-ID matches, then display-ID prefix matches, then title/name matches. Within each group, projects come before tasks, then display ID ascending.
+* Order: exact display-ID matches, then display-ID prefix matches, then title/name matches. Within each group, projects come before tasks, then display ID ascending. This is the only sort order for search results. (revised 2026-12-02, R-049, DEC-29)
 * The display ID is for people to read and search. API requests identify records by their canonical ID. A canonical ID is not a search term.
+* There is no separate direct lookup by display ID. A "lookup" in these rules is a search for a display ID. (revised 2026-12-02, R-049, DEC-29)
 * A lookup of a display ID that the actor cannot read gets the same result as a display ID that does not exist. Search never shows sequence positions or how many numbers were issued.
 
 (added 2026-12-02, R-049)
@@ -707,7 +737,9 @@ P: The policies below require explicit product decisions. They do not silently a
 
 **LIF-02  P.** Archived projects/tasks are read-only for ordinary business edits. Explicit exceptions: existing authorised archive/restore operations; owner/admin access/ownership management; and PUB-01 correction/withdrawal/restoration of published project text. Restoring a task within an archived parent clears only its task archive flag and leaves it absent from ordinary boards. Restoring a project leaves lifecycle and individually archived tasks unchanged. Archive/restore is housekeeping, not completion.
 
-**LIF-03  P.** Action-by-state matrix. It applies LIF-01 and LIF-02 to every action. It applies to direct API requests, bulk actions and background jobs, not only to interface controls. AC-19 (03-access-control) enforces it. Who may perform each action is in 03-access-control. (added 2026-12-02, R-026)
+P: LIF-03 is the canonical rule for lifecycle actions. Where LIF-01 or LIF-02 differ from LIF-03, LIF-03 applies. LIF-03 has one archived exception that LIF-02 does not list: an administrator can hide a comment on an archived task or on a task in an archived project (CO-01). Hiding a comment is moderation. It is not an ordinary business edit. (added 2026-12-02, N-014, DEC-29)
+
+**LIF-03  P.** Action-by-state matrix. It applies LIF-01 and LIF-02 to every action. It applies to direct API requests, bulk actions and background jobs, not only to interface controls. AC-19 (03-access-control) enforces it. Who may perform each action is in 03-access-control. (added 2026-12-02, R-026) LIF-03 is the canonical rule for lifecycle actions. LIF-01, LIF-02 and AC-19 refer to it. (revised 2026-12-02, N-014, DEC-29)
 
 States:
 
@@ -796,7 +828,7 @@ Acceptance tests are not repeated here. The tests that verify this document are:
 | Configurable fields and real-time | AT-54–AT-69 (functional) | 06-delivery-and-acceptance |
 | RAG rating, manual order, board Sort by, display IDs, custom fields used as dates/priority/labels | AT-93–AT-99 (functional) | 06-delivery-and-acceptance |
 | Archive truth table, action-by-state matrix, person fields, project moves, reorder and paging, display-ID lookup, usability (version 0.3) | AT-120–AT-139 (functional) | 06-delivery-and-acceptance |
-| Access, including custom field, live-event, RAG and reorder access | AT-14–AT-24, AT-38, AT-39, AT-41, AT-43, AT-70 onward (including AT-91–AT-92 and AT-100–AT-119) | 03-access-control |
+| Access, including custom field, live-event, RAG and reorder access | AT-14–AT-24, AT-38, AT-39, AT-41, AT-43, AT-70 onward (including AT-91–AT-92 and AT-100–AT-111) | 03-access-control |
 
 ## 14. Changes from specification v1.11
 
@@ -916,3 +948,19 @@ Acceptance tests are not repeated here. The tests that verify this document are:
 | LIF-03 | Added (P): action-by-state matrix | R-026 |
 | UX-01 | Added usability checklist and feedback target (P) | R-051 |
 | Related acceptance tests | Added AT-100–AT-119 (03) and AT-120–AT-139 (06) | Addendum 3 |
+
+### 14.5 Changes in version 0.4 (2026-12-02, addendum 4: re-check of the independent review)
+
+| ID or text | Change | Decision or finding |
+|---|---|---|
+| Header, related documents | Version 0.4. Decision range DEC-01–DEC-29, open items OI-01–OI-10 | DEC-29 |
+| First-release boundaries (DEC-19) | Added interpretation note: one service boundary, OpenAPI for HTTP and a small live-message schema | R-050, DEC-29 |
+| D-04, "Browse archived work" | Comment hiding on archived work. LIF-03 is the canonical list of exceptions | N-014, DEC-29 |
+| Subscribe to live changes | Events hold identifiers and a change type only. The client reads data again | DEC-29.1 |
+| Change task project link | Same-team eligibility for detachment. Previewed audience and content revalidated at save | R-008, DEC-29 |
+| CF-10 | Single person → multiple people added to the safe conversions. Who can start each job. One history entry per changed record | N-015, DEC-29 |
+| CF-12 | Added per-record audit by record type (task, project, risk/issue) | N-015, DEC-29 |
+| Section 8 status, RT-02, RT-03 | Invalidation-only events: the client reads changed data again through the normal API. Old RT-02 bullet kept as superseded | DEC-29.1 |
+| RT-07 | Client reads its open views again after a reconnect. No event replay. Old text kept as superseded | DEC-29.1 |
+| LIF-02, LIF-03 | LIF-03 is canonical for lifecycle actions. Archived comment-hiding exception reconciled | N-014, DEC-29 |
+| FND-01 | One sort order. Exact match for numbers without a prefix before prefix matches. No separate direct lookup. Old ordering text kept as superseded | R-049, DEC-29 |

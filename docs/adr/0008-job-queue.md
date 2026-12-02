@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.5 and the independent review) |
-| **Related** | ARCHITECTURE.md v0.5 sections 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment). Specification contracts JOB-01–JOB-05, decision DEC-08 (07-decision-register) |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29) |
+| **Related** | ARCHITECTURE.md v0.6 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08 and DEC-29 (07-decision-register) |
 
 ## Context
 
@@ -12,7 +12,7 @@ The application needs background work for:
 
 - **PDF and CSV exports** (JOB-01–JOB-05). These can take minutes, must survive crashes and must respect resource limits;
 - custom field maintenance: option removal and safe type conversions, each in one transaction (01-work-management, CF-10);
-- scheduled jobs: export file clean-up every few minutes (run by the export worker, which has the volume mount), outbox and session purges, stalled-job retry, nightly retention and job-table clean-up;
+- scheduled jobs: export file expiry every few minutes (a `DELETE` of expired rows, DEC-29.2), the hourly display-ID high-water mark for the off-host security log (DEC-29.6), outbox and session purges, stalled-job retry, nightly retention and job-table clean-up; (revised 2026-12-02, DEC-29)
 - nightly rank repair for manual card order: rewrite long fractional-index keys per board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3);
 - later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04);
 - later, after the first release: webhook delivery with retries (DEC-19).
@@ -57,10 +57,10 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 |---|---|---|
 | JOB-01 durable PostgreSQL job, no broker | Jobs are rows in PostgreSQL. No broker. Redis is used only for live-update pub/sub, never for jobs | `export_job` table with actor, report, mode, filters, state, attempts and safe error |
 | JOB-01 separate same-image worker, one render at a time | Workers select queues and concurrency | `export-worker` Compose service on the same image, `exports` queue only, concurrency 1 |
-| JOB-01 leases and crash recovery | Worker heartbeats and stalled-job detection. Procrastinate is the only retry owner: its worker heartbeat is the lease | Attempt number on `export_job`. Per-attempt temporary paths. Compare-and-set publication, so an obsolete attempt never publishes. No second lease or expiry check in the application |
+| JOB-01 leases and crash recovery | Worker heartbeats and stalled-job detection. Procrastinate is the only retry owner: its worker heartbeat is the lease | Attempt number on `export_job`, claimed monotonically. Publication in one transaction that inserts the file and marks the job done, with the attempt number checked, so an obsolete attempt never publishes. No second lease or expiry check in the application (revised 2026-12-02, N-008, DEC-29) |
 | JOB-02 bounded retries and terminal failures | Retry strategy with a maximum attempt count and backoff | Exception types for validation, permission and disclosure-revision failures that are never retried. One export per user and 20 queued overall, enforced in `export_job` |
-| JOB-03 consistent snapshot and private files | — | Bounded read-only snapshot, private volume, authenticated download. Clean-up job on the `export-files` queue, served in the export-worker container |
-| JOB-04 disclosure revision | — | Revision captured at request and with the data. Checked at snapshot, at publication (under the revision row lock) and on download |
+| JOB-03 consistent snapshot and private files | — | Bounded read-only snapshot. Files stored in the unlogged `export_file` table in PostgreSQL. Authenticated download. Expiry is a `DELETE` by a periodic job on the `default` queue. No volume (revised 2026-12-02, N-007, DEC-29) |
+| JOB-04 disclosure revision | — | Revision captured at request and with the data. Checked at snapshot, at publication (under the revision row lock, in the lock order of ARCHITECTURE.md section 4.5) and on download |
 | JOB-05 safe rendering | — | Render subprocess with no database credentials and no network, input over a pipe. WeasyPrint fetcher restrictions and resource limits |
 
 ### How it is used
@@ -71,16 +71,15 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
    - the **jobs consumer** creates the jobs that react to a batch of events (exports, custom field maintenance, and webhook deliveries if they are added later) and advances its cursor in **one transaction** on its own connection. A unique `(event_id, job_kind)` row is written in the same transaction. An event therefore produces each job exactly once;
    - the **live consumer** publishes each event to Redis with `pos` and `prev_pos`, then advances its cursor. A crash between the two republishes the event, and the API's live hub drops a `pos` it has already processed.
 
-   The consumers are independent. A Redis outage stops only live publishing. Jobs, including export admission, are still created. Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') ...` that records the attempt number.
+   The consumers are independent. A Redis outage stops only live publishing. Jobs, including export admission, are still created. Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') AND attempt < :attempt` that records the attempt number. A late claim by an older attempt changes nothing. (revised 2026-12-02, N-008)
 4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
-5. **Queues:** (revised 2026-12-02, R-018)
-   - `default`: custom field maintenance, rank repair, stalled-job retry, outbox and session purges and other periodic tasks;
+5. **Queues:** (revised 2026-12-02, R-018) (revised 2026-12-02, N-018, DEC-29)
+   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks;
    - `exports`: PDF and CSV exports, served only by the export worker, one at a time;
-   - `export-files`: export file clean-up, served by a second worker process in the export-worker container, because only that container mounts the export volume read-write;
    - `webhooks`: only if webhooks are added after the first release (DEC-19).
 
-   A long export never delays `default` or `export-files`, because separate worker processes serve the queues.
-6. **Retries (revised 2026-12-02, R-019):** Procrastinate is the **only** retry owner. Its worker heartbeat is the lease. A slow attempt keeps its lease while its worker sends heartbeats. A periodic stalled-job retry re-queues jobs whose worker heartbeat has stopped, within the JOB-02 attempt budget. The application has no second lease or expiry check. Each attempt writes only to its own temporary path. Publication is a compare-and-set on the attempt number, so an attempt that Procrastinate has replaced cannot publish. The clean-up job removes the files of obsolete attempts.
+   A long export never delays `default`, because separate containers serve the queues. The `export-files` queue is removed: export files are in PostgreSQL (DEC-29.2), so no container needs a volume mount. The export worker runs one worker process (ARCHITECTURE.md section 12.1).
+6. **Retries (revised 2026-12-02, R-019):** Procrastinate is the **only** retry owner. Its worker heartbeat is the lease. A slow attempt keeps its lease while its worker sends heartbeats. A periodic stalled-job retry re-queues jobs whose worker heartbeat has stopped, within the JOB-02 attempt budget. The application has no second lease or expiry check. An attempt claims the job only with a higher attempt number than the stored one. Publication inserts the file into `export_file` and marks the job done in one transaction, with a compare-and-set on the attempt number. An attempt that Procrastinate has replaced therefore cannot publish, and it leaves no stored file. Its temporary files are in the export worker's private `tmpfs`, which the next attempt empties. (revised 2026-12-02, N-007, N-008, DEC-29)
 7. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. Event-driven job creation is deduplicated by the relay's `(event_id, job_kind)` row, not by `queueing_lock`. Avoid `lock` (one *running* copy at a time) unless it is really needed: if a worker is killed during a job, that job stays marked as running and blocks every later job with the same lock until someone deals with it.
 8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. Export files follow JOB-03 (60 minutes), not this rule.
 
@@ -92,7 +91,7 @@ Since April 2026, Procrastinate can create a job on a database connection that y
 
 ### Positive
 
-- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. They are covered by the confirmed RPO of 24 hours, and the proposed pgBackRest design exceeds it. Redis holds no durable data, so it needs no persistence or backups.
+- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. They are covered by the confirmed RPO of 24 hours, and the proposed pgBackRest design exceeds it. Redis holds no durable data, so it needs no persistence or backups. Export files are also in PostgreSQL, in an unlogged table, so there is no export volume to mount or clean, and backups hold no file data (DEC-29.2). (revised 2026-12-02, DEC-29)
 - **Meets JOB-01 directly:** durable PostgreSQL jobs and no broker.
 - **Consistency:** jobs always match committed data, through the outbox.
 - **Visibility:** waiting, failed and stuck jobs can be queried with SQL and shown on a Grafana dashboard. Procrastinate also has a command-line tool for inspecting and retrying jobs.
@@ -108,18 +107,19 @@ Since April 2026, Procrastinate can create a job on a database connection that y
 - **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and the periodic stalled-job retry, and alert on jobs that run longer than expected. Procrastinate is the only retry owner. The application keeps no second lease. (revised 2026-12-02, R-019)
 - **Render isolation and resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits and a sandboxed render subprocess with no database credentials and no network, fed over a pipe (JOB-05, ARCHITECTURE.md section 7.6). (revised 2026-12-02, R-015)
 - **Outbox commit lock:** every event-writing transaction takes one advisory lock just before commit (item 2). Lock wait is monitored. Per-stream ordering is the fallback if the wait becomes significant. (added 2026-12-02, R-010)
+- **Export files in the database:** database size grows by the active exports only (60-minute retention). The JOB-02 output-size limit bounds each file. An unlogged table is emptied after a database crash. A completed job whose file is lost is refused at download, and the user is invited to regenerate. (added 2026-12-02, DEC-29)
 
 ## Validation (spike before GATE-I2, about 2–3 days)
 
 1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 18 in testcontainers.
 2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points, including after a Redis publish and inside the job-creation transaction. Check that every committed event produces exactly one job and exactly one effect, and that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017)
 3. Run two workers and check that periodic tasks are created once per period.
-4. Measure the delay from commit to Redis publish under a simulated burst (target: p95 under 100 ms, to fit the 1-second goal of RT-01).
+4. Measure the delay from commit to Redis publish under a simulated burst (target: p95 under 100 ms, to fit the 1-second goal of RT-01). If OI-10 replaces Redis, measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` instead. (revised 2026-12-02, DEC-29)
 5. **Exports:** kill the export worker during a render and check that the job is recovered, retried within the attempt budget and published once. Check that a terminal failure (permission or disclosure revision) is not retried. Check that a repeatedly crashing render stops at the budget and becomes a visible failed job (JOB-02).
 6. **External connection (required for the relay):** create jobs on the relay's own connection and check that they are rolled back with the transaction and committed with the cursor update. (revised 2026-12-02, R-017)
 7. **Open transaction (added 2026-12-02, R-010):** hold an open write transaction that has a transaction ID, and a long `REPEATABLE READ` export snapshot. While both are open, check that an unrelated task move reaches another browser within the RT-01 target, that an access change closes a subscription within 5 seconds, and that a new export request is admitted. Measure the outbox lock wait under a write burst.
-8. **Slow attempt overlapping a retry (added 2026-12-02, R-019):** stop an attempt's worker heartbeat while the attempt keeps rendering, so Procrastinate retries the job. Check that only one attempt publishes, that the obsolete attempt's file is deleted, and that clean-up removes leftover attempt directories, also with a nearly full export volume.
-9. **Redis loss and restart (added 2026-12-02, R-040):** stop Redis. Check that `/readyz` stays ready, jobs are still created, clients show live updates as paused, and the hub catches up from the outbox when Redis returns. Stop all workers past a clean-up period and check the start-up catch-up.
+8. **Slow attempt overlapping a retry (added 2026-12-02, R-019) (revised 2026-12-02, N-007, N-008, DEC-29):** stop an attempt's worker heartbeat while the attempt keeps rendering, so Procrastinate retries the job. Check that only one attempt publishes, that the obsolete attempt stores no file, and that a late claim by the obsolete attempt does not overwrite the newer attempt number. Check that expiry deletes the file 60 minutes after publication, and that physical and logical backups hold no `export_file` data.
+9. **Redis loss and restart (added 2026-12-02, R-040):** stop Redis. Check that `/readyz` stays ready, jobs are still created, clients show live updates as paused, and the hub catches up from the outbox when Redis returns. Not needed if OI-10 removes Redis. (revised 2026-12-02, DEC-29) Stop all workers past a clean-up period and check the start-up catch-up.
 10. **Render sandbox (added 2026-12-02, R-015):** in the deployed container runtime, check that the render subprocess cannot open a network connection, read secret files or use an inherited file descriptor. If the sandbox cannot run there, choose the separate render container (ARCHITECTURE.md section 7.6).
 
 If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) would conflict with JOB-01's "no additional broker" and would need a recorded decision change. The outbox design stays the same in either case.
@@ -132,3 +132,4 @@ If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | Revised for architecture v0.3: the queue now also runs export jobs. Added the mapping to specification JOB-01–JOB-05, the `exports` queue and export worker, and export validation cases. Removed notifications, automations, attachments and imports as jobs. Webhooks marked as later (DEC-19). Recovery wording aligned with the confirmed RPO |
 | 2026-12-02 | Revised for architecture v0.4: added the nightly rank rebalancing job for manual card order (DEC-23) to the job list and the `default` queue |
 | 2026-12-02 | Revised for architecture v0.5 and the independent review. R-010: the outbox position is allocated just before commit under a short advisory lock, and the "oldest open transaction" gate is removed. R-017: two relay consumers with persisted cursors, and atomic job creation on the relay's connection. R-018: export file clean-up moved to the `export-files` queue in the export-worker container. R-019: Procrastinate is the only retry owner, with per-attempt paths. R-015: sandboxed render subprocess. R-040: start-up catch-up. R-025: rank rebalancing reduced to measured repair. R-027: custom field conversion in one transaction. Validation points 6–10 added or revised |
+| 2026-12-02 | Revised for architecture v0.6, the re-check of the independent review and DEC-29. DEC-29.2: export files stored in the unlogged `export_file` table and published in one transaction with the attempt check. Export volume, per-attempt volume paths, orphan clean-up and the `export-files` queue removed. Expiry is a `DELETE` on the `default` queue. N-008: monotonic attempt claim. DEC-29.6: hourly display-ID high-water mark job. N-018: the export worker runs one worker process. OI-10: validation 4 and 9 note the PostgreSQL fan-out proposal. Validation 8 revised. Related sections updated to v0.6 |

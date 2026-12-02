@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 02-reporting.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
+| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -86,7 +86,7 @@ C: Attention flags apply to permitted, unarchived projects in Planned, Active or
 | M-01 Projects by status | C: Use Planned, Active, On Hold, Completed and Cancelled. Open means the first three states. P: Count distinct project IDs by current manual status. An unarchived project is not necessarily Active. |
 | M-02 Past target | C: Flag an eligible project whose target date is before today. A target of today is not past target. Missing targets satisfy neither date flag; show “No target recorded” as missing data, not a sixth attention flag. |
 | M-03 Upcoming targets | C: Flag an eligible project with a target from today inclusive through today + 29 calendar days: [today, today + 30 days). Display the actual window. The 30-day horizon is confirmed. |
-| M-04 Blocked work | C: Flag an eligible project with at least one Blocked task; count the project once even when several tasks are blocked. P: Exclude archived tasks and count distinct eligible task IDs for task-level blocked totals. |
+| M-04 Blocked work | C: Flag an eligible project with at least one Blocked task; count the project once even when several tasks are blocked. P: Exclude archived tasks and count distinct eligible task IDs for task-level blocked totals. P: An individually archived Blocked task never flags an open project. This applies under every archive scope, also under Include archived. The archive scope (D-06) decides which task rows and counts appear. It does not change the flag. (revised 2026-12-02, N-016, DEC-29) |
 | M-05 Update freshness | C: Separate No written update from Update older than 14 days; task/grant edits do not refresh it. P: Use latest non-withdrawn `progress_published_at`; corrections preserve it. Stale means timestamp < now minus 14 × 24 hours; exactly 14 days is not older. |
 | M-06 Risks and issues | P: Count separate published Risk and Issue records in Open/In Progress; exclude Closed and withdrawn records. Proposed vocabulary and publication rules need approval. Severity/scores are outside the selected fields. |
 | M-07 Tasks by state | P: Count each eligible task once in its confirmed workflow state. Outstanding means To Do/In Progress/Blocked. Done/total are counts, not project completion. A future ratio is N/A when no tasks exist. C: Four workflow labels and manual project lifecycle remain agreed. |
@@ -187,7 +187,7 @@ P: Both PDF options show the RAG rating and its reason in each project section. 
 
 P: Default to unarchived records, show applied filters, provide Clear filters and distinguish a filtered empty result from denied access. A report date range selects present records by their recorded dates. C: Do not provide saved personal views in this release.
 
-P: Archive scope follows 01-work-management, D-06. This applies to report tables, counts, attention flags, CSV rows and PDF entries. The archive mode is a separate choice from the lifecycle status filter. `filters_json` and the CR-01 metadata record the selected archive mode. (added 2026-12-02, R-048)
+P: Archive scope follows 01-work-management, D-06. This applies to report tables, counts, attention flags, CSV rows and PDF entries. The archive mode is a separate choice from the lifecycle status filter. `filters_json` and the CR-01 metadata record the selected archive mode. (added 2026-12-02, R-048) Attention flags use only unarchived tasks, under every archive scope (M-04). (revised 2026-12-02, N-016, DEC-29)
 
 Custom-field filters (RCF-01) follow the same FL-01 rules.
 
@@ -199,6 +199,8 @@ Custom-field filters (RCF-01) follow the same FL-01 rules.
 
 - A mode is one output: Summary PDF, Detailed PDF or CSV. Each report has its own maximum for each mode.
 - Each maximum is a number of matching permitted rows or entries: projects, risks/issues or tasks.
+- The Portfolio status and Project summary PDFs embed the unresolved risks/issues of each project (PDF-01). For these PDFs, the maximum also limits the total number of embedded risk/issue entries. The server counts the projects and the embedded entries before generation. Above either limit, it refuses the request. (revised 2026-12-02, R-011, DEC-29)
+- The tested envelope includes the embedded risk/issue entries, with maximum-length descriptions and action notes in Detailed. (revised 2026-12-02, R-011, DEC-29)
 - The maximum values are to record. The load tests that set them are in 06-delivery-and-acceptance. They use maximum-width rows, maximum-length text and skewed data.
 - The server counts the matching permitted records before generation starts. Above the maximum, it refuses the request. It creates no job and no file.
 - The refusal message names the report and mode, states the supported maximum and suggests narrower filters.
@@ -330,6 +332,8 @@ P: The rules below are proposals for review (open item OI-05 in 07-decision-regi
 - Detailed also shows project custom fields only under an explicit one-project scope, as defined in RCF-03. (revised 2026-12-02, R-029)
 - Retired fields are excluded. Viewer PDFs leave out fields marked “Contributors only” (see 03-access-control, AC-23–AC-26).
 - Long text values follow PDF-02. Detailed must not silently truncate them.
+- A field appears only in a PDF section of its own record type: fields on projects in project sections, risk/issue fields in risk/issue entries, task fields in task entries. (revised 2026-12-02, N-020, DEC-29)
+- PDF display depends on the PDF mode, the "show in summary" flag, the record type and the authorised one-project scope. Filter eligibility (RCF-07) never decides whether a field appears in a PDF. (revised 2026-12-02, N-020, DEC-29)
 
 **RCF-05  P. No custom attention flags.** Custom fields never create attention flags. The five confirmed indicators (DASH-08, M-02–M-05) stay the only flags. A custom date field is not a target date. (added 2026-12-02, DEC-16)
 
@@ -355,12 +359,12 @@ P: The rules below are proposals for review (open item OI-05 in 07-decision-regi
 | Checkbox | True or false | No |
 | Date | Inclusive date range | No |
 | Number | Inclusive number range | No |
-| Text, long text, URL | Not filterable. Shown in CSV and PDF only (RCF-03, RCF-04) | No |
+| Text, long text, URL | Not filterable. Output follows RCF-03 and RCF-04 (revised 2026-12-02, N-020, DEC-29) | No |
 
 - Project custom fields are never report filters. Their board filters are in 01-work-management, CF-13.
 - A promoted field (01-work-management, CF-14) is an organisation field. It follows this matrix by its record type and field type.
-- A promoted text, long text or URL field is display-only and export-only.
-- Every active field type appears in CSV (RCF-03) and PDF (RCF-04), whether or not it is filterable.
+- A promoted text, long text or URL field is not filterable. Its output follows RCF-03 and RCF-04. (revised 2026-12-02, N-020, DEC-29)
+- This matrix defines filter eligibility only. Display and export eligibility are separate. CSV columns follow RCF-03. PDF content follows RCF-04: by mode, "show in summary" flag, applicable record type and authorised project scope. A field that is not filterable can still appear in outputs. A filterable field does not appear in every output. (revised 2026-12-02, N-020, DEC-29)
 - Retired fields are never offered. Portfolio viewers are never offered task fields or fields marked “Contributors only” (RCF-01).
 
 ---
@@ -574,3 +578,13 @@ P: The team report also offers filters on organisation task fields of filterable
 | §2 introduction, FL-01 archive paragraph, §12 archive row | Revised and added. Archive scope by reference to 01-work-management, D-06 | R-048 |
 | §3 report table | Revised. Supersession note moved below the complete four-row table | R-052 |
 | Header, About, related documents, §6.1 | Revised. Version 0.3, new IDs, D-06 and AT-120–AT-139 references | — |
+
+### 13.4 Changes for the re-check (version 0.4)
+
+| ID | Change | Decision or finding |
+| :---- | :---- | :---- |
+| Header | Version 0.4. Decision range DEC-15–DEC-29 | DEC-29 |
+| M-04, FL-01 archive paragraph | An individually archived Blocked task never flags an open project, also under Include archived. Flags use unarchived tasks only | N-016, DEC-29 |
+| EX-02 | Project PDF maxima also limit embedded risk/issue entries. These entries are in the tested envelope | R-011, DEC-29 |
+| RCF-04 | PDF display by mode, summary flag, record type and authorised project scope. Separate from filter eligibility | N-020, DEC-29 |
+| RCF-07 | Filter eligibility separated from display and export eligibility. Overstated output bullet replaced | N-020, DEC-29 |

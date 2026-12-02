@@ -5,7 +5,7 @@
 | **Status** | **Accepted — build** (DEC-20, 2026-12-02; approver to record) |
 | **Date** | 2026-12-02 (revised for specification v1.11, DEC-15–DEC-26 and the independent review) |
 | **Deciders** | Selected by the requester (DEC-20). Approver name: to record |
-| **Related** | ARCHITECTURE.md v0.5 (plan of record for the build); requirements/00–07; 07-decision-register (DEC-15–DEC-26; OI-08 closed by DEC-20) |
+| **Related** | ARCHITECTURE.md v0.6 (plan of record for the build); requirements/00–07; 07-decision-register (DEC-15–DEC-26; OI-08 closed by DEC-20) |
 
 ## Context
 
@@ -105,7 +105,7 @@ Record results in this table:
 
 - Specification v1.11 §13 already records as C that the internal team builds and maintains the service with AI tools.
 - DEC-15 selected the build stack (FastAPI + React).
-- ARCHITECTURE.md v0.5 is the plan of record for the build.
+- ARCHITECTURE.md v0.6 is the plan of record for the build.
 - Options B–E are not adopted. They were not evaluated.
 
 > **Superseded by DEC-20.** The earlier proposed rule was: "If at least one candidate meets every must-have and scores clearly higher than A on cost and time to first use, adopt it (option B, C or D, possibly with E). Build (option A) only if no candidate meets the must-haves, or if the user-acceptance gap is large enough to justify the extra cost. Record which must-haves failed, because they confirm the core requirements of the build."

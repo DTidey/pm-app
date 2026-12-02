@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 06-delivery-and-acceptance.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
+| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Development lead |
@@ -19,7 +19,7 @@ This document defines how the first release is delivered and how it is accepted.
 - every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-139) (revised 2026-12-02, R-044)
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28) The architecture is ARCHITECTURE.md (document number 05).
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28) Version 0.4 applies the re-check of the independent review and DEC-29. Each change is marked with its finding number (N-nnn or R-nnn). Open items OI-09 and OI-10 are in 07-decision-register. (added 2026-12-02, DEC-29) The architecture is ARCHITECTURE.md (document number 05).
 
 All acceptance tests in this document describe future verification. No test has been run on an application. Every application case has the execution state **Not run** (see TEST-01).
 
@@ -33,6 +33,8 @@ The v1.11 decision-register wording of the same gate is also retained: "All ten 
 
 **GATE-I2.P  P.** Passing requires an approved option or explicit approved deferral for each High finding; an adopted Increment 2 default set; and recorded foundation evidence for issuer/subject identity, direct-request non-disclosure and a second developer's clean-checkout sign-in. A deferral needs an owner, reason, impact and replacement gate; it is not automatic acceptance.
 
+Note (added 2026-12-02, DEC-29): open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2 (see 07-decision-register). DEC-29 closes the external document review. The remaining implementation-detail items are tracked engineering items for the foundation spike and the acceptance tests (see ARCHITECTURE.md, "Engineering items for the foundation spike"). Their evidence is recorded with the foundation proof or with the tests that cover them.
+
 Milestones (P). The gate and the increments use three separate milestones. (added 2026-12-02, R-044)
 
 - **Decision approval.** The rules that an increment implements are approved before that increment begins (section 2.2). An approval is not evidence that a feature works.
@@ -43,7 +45,13 @@ The increment sequence in section 2.3 is the delivery plan. The build order in A
 
 The clean-checkout sign-in evidence is the demonstration that LOCAL-02 requires before Increment 2 (see ARCHITECTURE.md, LOCAL-01 and LOCAL-02). AT-40 verifies the related handover outcome.
 
-P: Before Increment 2 begins, approve the export topology, limit strategy and failure boundaries with early feasibility evidence. Feasibility evidence is not a production budget. Before Increment 6 begins, approve the numeric resource budgets for export generation (JOB-02, see ARCHITECTURE.md). Before the Increment 6 release, set the supported maximum for each report and mode from load tests (02-reporting, EX-02, DEC-28, and AT-125). Prove full export capacity and recovery before the Increment 6 release. Later production inputs may remain Open with owners and due gates. A recommendation copied into this document does not close a finding. (revised 2026-12-02, R-055, R-011, DEC-28)
+P: Exports use three milestones. (revised 2026-12-02, N-019)
+
+1. **Design feasibility, before Increment 2 begins.** Approve the export topology, limit strategy and failure boundaries with early feasibility evidence. Feasibility evidence is not a production budget.
+2. **Resource budgets, before Increment 6 begins.** Approve the numeric resource budgets for export generation (JOB-02, see ARCHITECTURE.md).
+3. **Supported maxima, before the release.** Set the supported maximum for each report and mode from the Increment 6 load tests (02-reporting, EX-02, DEC-28, and AT-125). Prove full export capacity and recovery before the Increment 6 release.
+
+P: Later production inputs may remain Open with owners and due gates. A recommendation copied into this document does not close a finding. (revised 2026-12-02, R-055, R-011, DEC-28)
 
 > Superseded: "Approve export topology, limit strategy and failure boundaries with representative feasibility evidence before Increment 2. Approve numeric resource budgets before Increment 6 and prove full capacity/recovery before its release."
 
@@ -52,6 +60,8 @@ P: Before Increment 2 begins, approve the export topology, limit strategy and fa
 Decisions DEC-15–DEC-18 are confirmed (C). Their detail rules are proposals (P) and need approval under OI-05 (see 07-decision-register). The due gates below are proposals.
 
 - P: The real-time rules RT-02–RT-07 (01-work-management) and AC-27 (03-access-control) must be approved before Increment 2 begins.
+- P: The session policy under DEC-09 (idle and absolute limits and the SES-01 idle tolerance in 04-non-functional-and-operations) must be approved before the Increment 1 session build begins. (added 2026-12-02, N-012)
+- P: The live update delivery target (04-non-functional-and-operations) must be approved before Increment 2 begins, because AT-130 first applies there. (added 2026-12-02, N-012)
 - P: The configurable-field rules CF-04–CF-14 (01-work-management) and AC-23–AC-26 (03-access-control) must be approved before Increment 3 begins.
 - P: The field-reporting rules RCF-01–RCF-06 (02-reporting) must be approved before Increment 5 begins.
 - P: RCF-06 also needs the answer to OI-02 before Increment 5 begins. Closed 2026-12-02: DEC-22 answers OI-02, and RCF-06 is revised in 02-reporting. (revised 2026-12-02, DEC-22)
@@ -69,7 +79,7 @@ DEC-27 and DEC-28 are confirmed (C). The DEC-27 clauses are no longer part of th
 - P: The person-field rule CF-16, the project-move rule CF-17 and the archive truth table D-06 (01-work-management) must be approved before Increment 3 begins.
 - P: The report filter matrix RCF-07 (02-reporting) must be approved before Increment 5 begins.
 - P: The export maximum rule EX-02 and the CSV formula-escaping policy RP-09 (02-reporting) must be approved before Increment 6 begins. The numeric maximum values come from the Increment 6 load tests (AT-125).
-- P: The restore reconciliation rule OPS-03, the redaction rule OPS-04 and the live update delivery target (04-non-functional-and-operations) must be approved before Increment 7 begins.
+- P: The restore reconciliation rule OPS-03 and the redaction rule OPS-04 (04-non-functional-and-operations) must be approved before Increment 7 begins. (revised 2026-12-02, N-012) Superseded (N-012): "The restore reconciliation rule OPS-03, the redaction rule OPS-04 and the live update delivery target … before Increment 7 begins."
 
 ### 2.3 Increment sequence
 
@@ -77,13 +87,13 @@ The sequence is P. Increments 1–4 are revised for DEC-15–DEC-18. Increments 
 
 | Increment · P sequence | Deliverable and verification focus |
 | :---- | :---- |
-| 1 · Executable foundation | Compose stack: FastAPI application (API and worker processes from one image), React front end with its TypeScript build, PostgreSQL, Redis (real-time pub/sub only) and Dex as the development-only OIDC provider (LOCAL-01). Persistent model; Okta adapter; explicit administrator bootstrap; canonical authorization selectors; small fixture. Added: the UI uses only the documented, versioned JSON API (OpenAPI), and the service layer enforces all rules (DEC-19). Added: server-side sessions in PostgreSQL with the two SES-01 clocks. The clock values are configuration. They stay the proposed values until DEC-09 is recorded (see 07-decision-register). AT-35 passes finally in Increment 7. (revised 2026-12-02, R-044) Added: AT-134 passes in its Increment 1 part. (added 2026-12-02, R-035) A second developer starts/signs in locally; identity key and basic role/project deny cases pass. GATE-I2 is ready. Superseded by DEC-15: "Compose app/database". (revised 2026-12-02, DEC-15) |
-| 2 · First usable project Kanban | Project/task creation; project board; task detail; status control and drag; stable ordering; selected board filters; selected search/My tasks basics; canonical permission checks and concurrency feedback. Include assignment notifications and activity for the task actions delivered in this increment. Added: live board (RT-01, RT-02, RT-07); open-editor change notice (RT-03); live notifications with the polling fallback (RT-04); live traffic excluded from the idle clock (RT-05); live-event access checks (03-access-control, AC-27). Added: administration screens for user roles, suspension, teams and memberships, because there is no generated admin site (DEC-15). Create project and task, move it, reload persistence, use keyboard/narrow view and deny unauthorized direct requests. Added: a second user sees the move within about 1 second without refresh. Run the atomic I2 catalogue. Added: manual card order per board with drag and non-drag reorder (KX-04 revised, KX-10, DEC-23); board Sort by on standard fields (KX-11, DEC-24); display IDs such as `T-1042` on cards and in search (KX-02, FND-01, DEC-26). Added: AT-92, AT-95, AT-96, AT-97 (standard fields) and AT-98 pass. (revised 2026-12-02, DEC-15, DEC-17, DEC-23, DEC-24, DEC-26) Added: the live slice in this increment covers the project board, task detail and assignment notifications. Live team boards and comment notifications are accepted in Increment 3. The live project page and live archive changes are accepted in Increment 4 (see AT-62 and AT-64 in section 5.2). Added: operation without Redis (04-non-functional-and-operations, OPS-01 note). AT-130 and AT-136 (Increment 2 parts), AT-133, AT-137 (search part) and AT-139 pass. (revised 2026-12-02, R-044, R-024, R-040, R-041, R-049, R-051) |
-| 3 · Daily team working | Mixed team boards; comments; comment/status notification completion; task-change history; approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (proposed Procrastinate, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task works across boards without duplicate counts; selected notifications respect current access; inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) Added: person-field cardinality and the person picker (CF-16, DEC-28). Custom values on a project move (CF-17, DEC-28). Option removal mapping in one transaction (CF-10). AT-122 and AT-123 pass. (revised 2026-12-02, R-007, R-027, R-030, DEC-28) |
-| 4 · Project oversight and content lifecycle | Project overview, dates/status/counts; risks/issues and written updates; correction/withdrawal policy; owner/grant management; approved archive/closed-project rules. Added: organisation fields on projects, organisation risk/issue fields and project custom fields on risks/issues, including "required when created" (CF-05) and the "Contributors only" mark (03-access-control). Owner/responsible-person boundaries and visible/withdrawn content cases pass; correction does not inadvertently refresh progress age. Added: AT-54–AT-58 pass for projects and risks/issues. Added: manual RAG rating with reason and history (PR-02, PR-05, DEC-22). AT-91 and AT-93 pass. (revised 2026-12-02, DEC-16, DEC-22) Added: the action-by-state matrix (LIF-03) and the parent/child archive truth table (D-06). The DEC-27 RAG rules (no change while archived, return to Not rated). AT-120 and AT-121 (boards and counts) pass. (revised 2026-12-02, R-026, R-045, R-048, DEC-28) |
-| 5 · On-screen dashboards and reports | Portfolio/project/team dashboards; four report views; five attention indicators; standard filters; current-state charts/tables and role-specific drill-through. Added: custom field filters and grouping (RCF-01, RCF-02); no attention flags from custom fields (RCF-05, RCF-06); dashboards do not update live (RT-06). Counts and flags reconcile; date boundaries and filter semantics pass; viewers receive only allowed aggregates/records. Added: AT-66 (dashboard part), AT-67 and AT-69 (on-screen part) pass. Added: RAG in standard filters, dashboards and M-09 counts, separate from the attention indicators (DEC-22). AT-47 (revised), AT-94 (on-screen part) and AT-99 (flags) pass. (revised 2026-12-02, DEC-16, DEC-17, DEC-21, DEC-22) Added: the report filter matrix (RCF-07). No dashboard "new changes" hint (RP-08 withdrawn, DEC-28). AT-121 (reports) and AT-124 pass. (revised 2026-12-02, R-016, R-028, R-048, DEC-28) |
-| 6 · PDF and CSV outputs | Chosen export worker; Summary/Detailed PDFs; four CSV mappings; current-permission download checks; bounded temporary output cleanup and rendering protections. Added: `cf_` CSV columns (RCF-03) and custom fields in Summary and Detailed PDFs (RCF-04). Complete matching populations; no silent partial files; long narratives/large input/resource failures; revoked access and renderer-resource denial tested. Added: AT-68 and AT-69 (export part) pass. Added: RAG columns in CSV and RAG with its reason in both PDFs (DEC-22). AT-94 (export part) passes. (revised 2026-12-02, DEC-16, DEC-22) Added: load tests set the supported maximum for each report and mode. A request above it is refused, and there is never a partial file (EX-02, DEC-28). CSV formula-escaping policy (RP-09). Project custom fields only under an explicit one-project scope (RCF-03, RCF-04). AT-121 (exports), AT-125, AT-126, AT-137 (CSV part) and AT-138 pass. (revised 2026-12-02, R-011, R-029, R-034, R-049, DEC-28) |
-| 7 · Pilot and production readiness | Real-Okta staging verification; network/TLS; selected session/offboarding policy; monitoring; deployment/rollback; backup recovery; agreed browser/accessibility/performance tests. Production inputs closed; restoration meets confirmed RPO/RTO; record actual execution evidence and accountable release acceptance. Added: one API replica and one worker, with deploys outside working hours (DEC-28). Restore reconciliation with access-event replay, fresh sign-in and display-ID advance (OPS-03, DEC-28). Performance mix with dashboards and reports. AT-127, AT-128, AT-129, AT-130 (final), AT-131, AT-132, AT-134 (final), AT-135 (only if the OPS-02 automation is selected) and AT-136 (final) pass. (revised 2026-12-02, R-012, R-013, R-033, R-039, R-041, R-042, R-043, R-051, DEC-28) |
+| 1 · Executable foundation | Compose stack: FastAPI application (API and worker processes from one image), React front end with its TypeScript build, PostgreSQL, Redis (real-time pub/sub only) and Dex as the development-only OIDC provider (LOCAL-01). Persistent model; Okta adapter; explicit administrator bootstrap; canonical authorization selectors; small fixture. Added: the UI uses only the documented, versioned JSON API (OpenAPI), and the service layer enforces all rules (DEC-19). Added: server-side sessions in PostgreSQL with the two SES-01 clocks. The clock values are configuration. DEC-09 approves them before the session build begins (section 2.2, see 07-decision-register). AT-35 passes finally in Increment 7. (revised 2026-12-02, N-012) Superseded (N-012): "They stay the proposed values until DEC-09 is recorded." Added: AT-134 passes in its Increment 1 part. (added 2026-12-02, R-035) A second developer starts/signs in locally; identity key and basic role/project deny cases pass. GATE-I2 is ready. Superseded by DEC-15: "Compose app/database". (revised 2026-12-02, DEC-15) |
+| 2 · First usable project Kanban | Project/task creation; project board; task detail; status control and drag; stable ordering; selected board filters; selected search/My tasks basics; canonical permission checks and concurrency feedback. Include assignment notifications and activity for the task actions delivered in this increment. Added: live board (RT-01, RT-02, RT-07); open-editor change notice (RT-03); live notifications with the polling fallback (RT-04); live traffic excluded from the idle clock (RT-05); live-event access checks (03-access-control, AC-27). Added: administration screens for user roles, suspension, teams and memberships, because there is no generated admin site (DEC-15). Create project and task, move it, reload persistence, use keyboard/narrow view and deny unauthorized direct requests. Added: a second user sees the move within about 1 second without refresh. Run the atomic I2 catalogue. Added: manual card order per board with drag and non-drag reorder (KX-04 revised, KX-10, DEC-23); board Sort by on standard fields (KX-11, DEC-24); display IDs such as `T-1042` on cards and in search (KX-02, FND-01, DEC-26). Added: AT-92, AT-95 (project-board parts), AT-96, AT-97 (standard fields) and AT-98 (tasks and projects) pass. (revised 2026-12-02, N-012) Added: the live slice in this increment covers the project board, task detail and assignment notifications. Live team boards and comment notifications are accepted in Increment 3. The live project page and live archive changes are accepted in Increment 4 (see AT-62 and AT-64 in section 5.2). Added: operation without Redis (04-non-functional-and-operations, OPS-01 note). AT-130 and AT-136 (Increment 2 parts), AT-133 (board, page and write parts), AT-137 (search part) and AT-139 (project-board part) pass. (revised 2026-12-02, N-012) |
+| 3 · Daily team working | Mixed team boards; comments; comment/status notification completion; task-change history; approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (proposed Procrastinate, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task works across boards without duplicate counts; selected notifications respect current access; inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) Added: person-field cardinality and the person picker (CF-16, DEC-28). Custom values on a project move (CF-17, DEC-28). Option removal mapping in one transaction (CF-10). AT-122 and AT-123 pass. (revised 2026-12-02, R-007, R-027, R-030, DEC-28) Added: the team-board parts of AT-95 and AT-139 pass. (added 2026-12-02, N-012) |
+| 4 · Project oversight and content lifecycle | Project overview, dates/status/counts; risks/issues and written updates; correction/withdrawal policy; owner/grant management; approved archive/closed-project rules. Added: organisation fields on projects, organisation risk/issue fields and project custom fields on risks/issues, including "required when created" (CF-05) and the "Contributors only" mark (03-access-control). Owner/responsible-person boundaries and visible/withdrawn content cases pass; correction does not inadvertently refresh progress age. Added: AT-54–AT-58 pass for projects and risks/issues. Added: manual RAG rating with reason and history (PR-02, PR-05, DEC-22). AT-91 and AT-93 pass. (revised 2026-12-02, DEC-16, DEC-22) Added: the action-by-state matrix (LIF-03) and the parent/child archive truth table (D-06). The DEC-27 RAG rules (no change while archived, return to Not rated). AT-120 and AT-121 (boards and counts) pass. (revised 2026-12-02, R-026, R-045, R-048, DEC-28) Added: the risk/issue part of AT-98 passes. (added 2026-12-02, N-012) |
+| 5 · On-screen dashboards and reports | Portfolio/project/team dashboards; four report views; five attention indicators; standard filters; current-state charts/tables and role-specific drill-through. Added: custom field filters and grouping (RCF-01, RCF-02); no attention flags from custom fields (RCF-05, RCF-06); dashboards do not update live (RT-06). Counts and flags reconcile; date boundaries and filter semantics pass; viewers receive only allowed aggregates/records. Added: AT-66 (dashboard part), AT-67 and AT-69 (on-screen part) pass. Added: RAG in standard filters, dashboards and M-09 counts, separate from the attention indicators (DEC-22). AT-47 (revised), AT-94 (on-screen part) and AT-99 (flags) pass. (revised 2026-12-02, DEC-16, DEC-17, DEC-21, DEC-22) Added: the report filter matrix (RCF-07). No dashboard "new changes" hint (RP-08 withdrawn, DEC-28). AT-121 (reports) and AT-124 pass. (revised 2026-12-02, R-016, R-028, R-048, DEC-28) Added: the report filter part of AT-61 and the report part of AT-133 pass. (added 2026-12-02, N-012) |
+| 6 · PDF and CSV outputs | Chosen export worker; Summary/Detailed PDFs; four CSV mappings; current-permission download checks; bounded temporary output cleanup and rendering protections. Added: `cf_` CSV columns (RCF-03) and custom fields in Summary and Detailed PDFs (RCF-04). Complete matching populations; no silent partial files; long narratives/large input/resource failures; revoked access and renderer-resource denial tested. Added: AT-68 and AT-69 (export part) pass. Added: RAG columns in CSV and RAG with its reason in both PDFs (DEC-22). AT-94 (export part) passes. (revised 2026-12-02, DEC-16, DEC-22) Added: load tests set the supported maximum for each report and mode. A request above it is refused, and there is never a partial file (EX-02, DEC-28). CSV formula-escaping policy (RP-09). Project custom fields only under an explicit one-project scope (RCF-03, RCF-04). AT-121 (exports), AT-125, AT-126, AT-137 (CSV part) and AT-138 pass. (revised 2026-12-02, R-011, R-029, R-034, R-049, DEC-28) Added: export files are stored in PostgreSQL with 60-minute retention. Expiry is a database delete, and there is no file volume (DEC-29, see ARCHITECTURE.md, JOB-03). The CSV part of AT-61 and the export part of AT-133 pass. (added 2026-12-02, N-012, DEC-29) |
+| 7 · Pilot and production readiness | Real-Okta staging verification; network/TLS; selected session/offboarding policy; monitoring; deployment/rollback; backup recovery; agreed browser/accessibility/performance tests. Production inputs closed; restoration meets confirmed RPO/RTO; record actual execution evidence and accountable release acceptance. Added: one API replica, with deploys outside working hours (DEC-28). The worker containers and their worker processes follow the counts in ARCHITECTURE.md, section 12.1. (revised 2026-12-02, N-018) Superseded (N-018): "one API replica and one worker". Restore reconciliation with access-event replay, fresh sign-in and display-ID advance (OPS-03, DEC-28). Performance mix with dashboards and reports. AT-127, AT-128, AT-129, AT-130 (final), AT-131, AT-132, AT-134 (final), AT-135 (only if the OPS-02 automation is selected) and AT-136 (final) pass. (revised 2026-12-02, R-012, R-013, R-033, R-039, R-041, R-042, R-043, R-051, DEC-28) |
 
 DEC-18 scope boundary: no increment delivers calendar, timeline/Gantt or other view types, automations, formula or relation fields, task dependencies, file attachments, recurring items, time tracking, forms, email notifications, a PWA, saved personal views or Monday.com import (see 07-decision-register, DEC-18). No migration from Monday.com or any other tool is required (DEC-25).
 
@@ -139,6 +149,8 @@ Added (revised 2026-12-02, R-007, R-030, R-034, R-048): The small profile also c
 - every combination of project and task archive flags in D-06, for projects in each lifecycle status
 - text values that start with `=`, `+`, `-`, `@`, `'`, a tab or a carriage return, in titles, names, RAG reasons, option labels and custom text fields (RP-09).
 
+Added (2026-12-02, N-021): The 12 accounts of the small profile cannot supply 20 and 21 distinct people for one person field. Add a dedicated person-field fixture with at least 21 enabled people who are eligible for the person picker (CF-16). AT-122 uses it for the 20-person and 21-person cases. The fixture uses synthetic identities, like FIX-01.
+
 **FIX-02  P.** Provide a separate scale profile: 350 accounts, 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a largest board of 5,000 tasks, tested with 30 mixed active users. Proposed distribution: 40,000 project tasks, 10,000 operational tasks, 1,000 risks/issues and 1,000 updates. Include long text, denied/restricted paths and export/revocation cases. These are workload assumptions, not business limits.
 
 Added (revised 2026-12-02, DEC-16): The scale profile also contains organisation fields of all nine types on projects, tasks and risks/issues, and project custom fields of all nine types on tasks and risks/issues only (CF-02). (revised 2026-12-02, R-047) At least one record type has the CF-11 maximum of 50 active organisation fields. The project with the largest board has the maximum of 30 active project custom fields. Populate values on every record type at realistic density, including long text and multi-select values. Include one select field with 100 options. Use these values for board filter, report filter, grouping, CSV and PDF performance and export checks. The exact value density is a workload assumption to record, not a business limit.
@@ -149,7 +161,7 @@ Added (revised 2026-12-02, R-011, R-042, R-047): The generator derives field app
 
 **FIX-03  P.** Version the generator/schema and refuse production fixture loading. Compute expected actor-specific counts independently of production selectors. Added: also compute expected custom field filter, grouping and export results independently of production selectors. Use the scale fixture for performance/export/recovery gates, not every low-impact edit. No real people, credentials or external messages are required. (revised 2026-12-02, DEC-16)
 
-**TEST-01  P.** Retain AT-01–AT-69, and the access tests from AT-70 onward in 03-access-control, as parent aliases; the build pack splits them into independently verifiable child cases with basis, setup, action, one expected outcome, source requirements and execution state. New cases reference KX/FND/MY/NT/PUB/POL/JOB/LOCAL contracts, and the CF, RT, RCF and AC-23–AC-27 rules. Every application case is Not run. A test plan is not implementation evidence. Superseded: "Retain AT-01–AT-53 as parent aliases". Added: AT-93–AT-99 in this document and AT-91–AT-92 in 03-access-control are also parent aliases. New cases also reference PR-05, KX-10, KX-11, CF-15 and M-09. (revised 2026-12-02, DEC-16, DEC-17, DEC-21–DEC-24, DEC-26) Added: AT-120–AT-139 in this document and AT-100–AT-119 in 03-access-control are also parent aliases. New cases also reference LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, OPS-03, OPS-04, AC-28, AC-29 and DEC-28. Each atomic child case is mapped to the first increment that delivers both its feature and its fixture data. The case record holds that increment. A parent is reported as passed only when all its child cases pass. (revised 2026-12-02, R-044, DEC-28)
+**TEST-01  P.** Retain AT-01–AT-69, and the access tests from AT-70 onward in 03-access-control, as parent aliases; the build pack splits them into independently verifiable child cases with basis, setup, action, one expected outcome, source requirements and execution state. New cases reference KX/FND/MY/NT/PUB/POL/JOB/LOCAL contracts, and the CF, RT, RCF and AC-23–AC-27 rules. Every application case is Not run. A test plan is not implementation evidence. Superseded: "Retain AT-01–AT-53 as parent aliases". Added: AT-93–AT-99 in this document and AT-91–AT-92 in 03-access-control are also parent aliases. New cases also reference PR-05, KX-10, KX-11, CF-15 and M-09. (revised 2026-12-02, DEC-16, DEC-17, DEC-21–DEC-24, DEC-26) Added: AT-120–AT-139 in this document and AT-100–AT-111 in 03-access-control are also parent aliases. AT-112–AT-119 are not used. (revised 2026-12-02, N-013) New cases also reference LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, OPS-03, OPS-04, AC-28, AC-29 and DEC-28. Each atomic child case is mapped to the first increment that delivers both its feature and its fixture data. The case record holds that increment. A parent is reported as passed only when all its child cases pass. (revised 2026-12-02, R-044, DEC-28)
 
 **DOC-01  P.** The repository document set is the Markdown files listed in DEV-03: requirement documents 00–04, 06 and 07, ARCHITECTURE.md (number 05) and the ADRs. Each requirement lives in exactly one document; other documents refer to its ID. Canonical policy, decision and findings data, atomic acceptance cases and delivery/deployment/fixture contracts derive from these documents. Generate review and build views together from them. Adopt one versioned source at handover and regenerate derivatives; never maintain more than one independent permission definition. Preserve C/P/O markers in AI coding prompts and cite requirement/decision IDs for each change. Superseded: "The accompanying repository pack contains section Markdown, canonical policy/decision/findings JSON, atomic acceptance and delivery/deployment/fixture contracts … never maintain three independent permission definitions." (revised 2026-12-02, document-set split)
 
@@ -227,11 +239,11 @@ The planned increment column is P. It shows the first increment in which each te
 | AT-58 | P | Type changes and option removal mapping | This document, 5.10 | 3 |
 | AT-59 | P | Definition limits | This document, 5.10 | 3 |
 | AT-60 | P | Custom field activity and audit | This document, 5.10 | 3 |
-| AT-61 | P | Board filters, search and promotion | This document, 5.10 | 3 |
+| AT-61 | P | Board filters, search and promotion | This document, 5.10 | 3 (report filter in 5, CSV in 6) |
 | AT-62 | P | Live board propagation and drag | This document, 5.11 | 2 (team board in 3; project page and archive in 4) |
 | AT-63 | P | Open editor change notice | This document, 5.11 | 2 |
 | AT-64 | P | Live notifications and polling fallback | This document, 5.11 | 2 (comment notifications in 3) |
-| AT-65 | P | Reconnect catch-up | This document, 5.11 | 2 |
+| AT-65 | P | Reconnect refetch | This document, 5.11 | 2 |
 | AT-66 | P | Live traffic, idle session and dashboards | This document, 5.11 | 2 (dashboards in 5) |
 | AT-67 | P | Custom field report filters and grouping | This document, 5.12 | 5 |
 | AT-68 | P | Custom fields in CSV and PDF | This document, 5.12 | 6 |
@@ -241,12 +253,12 @@ The planned increment column is P. It shows the first increment in which each te
 | AT-92 | P | Reorder denial and restricted-board reorder | 03-access-control | — |
 | AT-93 | P | RAG set, history and reason rules | This document, 5.13 | 4 |
 | AT-94 | P | RAG in filters, dashboards, CSV and PDFs | This document, 5.13 | 5 (exports in 6) |
-| AT-95 | P | Manual reorder and per-board order | This document, 5.13 | 2 |
+| AT-95 | P | Manual reorder and per-board order | This document, 5.13 | 2 (team board in 3) |
 | AT-96 | P | Non-drag reorder, concurrency, live propagation | This document, 5.13 | 2 |
 | AT-97 | P | Board Sort by | This document, 5.13 | 2 (custom fields in 3) |
-| AT-98 | P | Display IDs | This document, 5.13 | 2 |
+| AT-98 | P | Display IDs | This document, 5.13 | 2 (risks/issues in 4) |
 | AT-99 | P | Custom fields as due date, priority and labels | This document, 5.13 | 3 (flags in 5) |
-| AT-100–AT-119 | P | Access tests from the independent review, including AC-28 and AC-29 | 03-access-control | — |
+| AT-100–AT-111 | P | Access tests from the independent review, including AC-28 and AC-29 (AT-112–AT-119 are not used) | 03-access-control | — |
 | AT-120 | P | Action-by-state matrix | This document, 5.14 | 4 |
 | AT-121 | P | Parent/child archive truth table | This document, 5.14 | 4 (reports in 5, exports in 6) |
 | AT-122 | P | Person-field cardinality and picker | This document, 5.14 | 3 |
@@ -260,15 +272,17 @@ The planned increment column is P. It shows the first increment in which each te
 | AT-130 | P | Live-update metric | This document, 5.14 | 2 (final in 7) |
 | AT-131 | P | Performance mix with dashboards and reports | This document, 5.14 | 7 |
 | AT-132 | P | One API replica and deploy downtime | This document, 5.14 | 7 |
-| AT-133 | P | Operation without Redis | This document, 5.14 | 2 |
+| AT-133 | P | Operation without Redis | This document, 5.14 | 2 (reports in 5, exports in 6) |
 | AT-134 | P | Session idle tolerance and several tabs | This document, 5.14 | 1 (final in 7) |
 | AT-135 | P | Automatic leaver handling, if selected | This document, 5.14 | 7 |
 | AT-136 | P | Usability checklist and optimistic feedback | This document, 5.14 | 2 (final in 7) |
 | AT-137 | P | Display-ID lookup and CSV identifier | This document, 5.14 | 2 (CSV in 6) |
 | AT-138 | P | Explicit one-project scope in CSV and PDF | This document, 5.14 | 6 |
-| AT-139 | P | Reorder actions and cross-column drops while sorted | This document, 5.14 | 2 |
+| AT-139 | P | Reorder actions and cross-column drops while sorted | This document, 5.14 | 2 (team board in 3) |
 
 Index revised 2026-12-02 (R-044): AT-62 and AT-64 show the later increments for their team-board, comment, project-page and archive parts. AT-100–AT-139 added.
+
+Index revised 2026-12-02 (N-012, N-013): AT-61, AT-95, AT-98, AT-133 and AT-139 show the later increments for parts whose features come later. The access tests from the independent review are AT-100–AT-111.
 
 ### 5.3 Core workflows
 
@@ -292,7 +306,7 @@ Note (2026-12-02, DEC-17): AT-09 and AT-10 still verify the reloaded state. AT-6
 
 ### 5.4 Access and identity tests
 
-AT-14–AT-24, AT-38, AT-39, AT-41 and AT-43 are in 03-access-control, with the access-control test boundary. New access tests for custom fields (AC-23–AC-26) and live events (AC-27) are AT-70 onward in 03-access-control. Access tests for the RAG rating and manual card order are AT-91–AT-92 in 03-access-control (added 2026-12-02, DEC-22, DEC-23). Access tests for the independent review, including AC-28 (authority inside the write transaction) and AC-29 (client purge), are AT-100–AT-119 in 03-access-control. The RAG history audience is tested there (added 2026-12-02, R-004, R-009, R-014). See the index in 5.2.
+AT-14–AT-24, AT-38, AT-39, AT-41 and AT-43 are in 03-access-control, with the access-control test boundary. New access tests for custom fields (AC-23–AC-26) and live events (AC-27) are AT-70 onward in 03-access-control. Access tests for the RAG rating and manual card order are AT-91–AT-92 in 03-access-control (added 2026-12-02, DEC-22, DEC-23). Access tests for the independent review, including AC-28 (authority inside the write transaction) and AC-29 (client purge), are AT-100–AT-111 in 03-access-control. The RAG history audience is tested there (added 2026-12-02, R-004, R-009, R-014; range revised 2026-12-02, N-013). See the index in 5.2.
 
 ### 5.5 Lifecycle, reliability and delivery checks
 
@@ -440,11 +454,14 @@ These tests verify CF-01–CF-14 in 01-work-management. They are all P, because 
 
 These tests verify RT-01–RT-07 in 01-work-management. They are all P. RT-01 is confirmed, but the measurement method below is proposed. Live-event access tests (AC-27) are in 03-access-control (AT-70 onward). Use two signed-in contributors, A and B, unless the test says otherwise.
 
+Live events carry only identifiers and a coarse change type, never field values (DEC-29). The client refetches the changed data through the normal API. After a reconnect, the client refetches its open views. There is no event replay. The tests below check the visible result of this refetch. (added 2026-12-02, DEC-29)
+
 **AT-62  P. Live board propagation and drag (RT-01, RT-02).**
 - Given A and B view the same project board, A moves a card. B must see the card in its new column within about 1 second, without a manual refresh.
 - The same must apply to task creation, edits of card fields, assignment changes and archive. The same must apply to a team board and to an open task detail or project page.
 - The pass measure is the live update delivery target in 04-non-functional-and-operations (Operating targets). AT-130 tests it. (revised 2026-12-02, R-041)
 - Superseded: "Proposed measure: at least 95% of changes appear on B's screen within 1 second of A's saved acknowledgement. Measure on the agreed LAN/VPN connection at the AT-32 workload."
+- B's client must get the new card data by a refetch through the normal API after the live event. The live event itself must hold no field values. 03-access-control tests the event content (AC-27). (added 2026-12-02, DEC-29)
 - Column counts on B's board must update in place.
 - Given B is dragging a card, A moves that card or other cards. B's dragged card must not move until B drops it. After the drop, the CON-01 rules decide whether B's move saves.
 - Given a filter on B's board, A changes a task so that it no longer matches. The task must leave B's board with a short notice.
@@ -453,24 +470,26 @@ These tests verify RT-01–RT-07 in 01-work-management. They are all P. RT-01 is
 **AT-63  P. Open editor change notice (RT-03).**
 - Given B has a task open in an editor with unsaved text, A changes the same task.
 - B must see "Changed by A" and the new values.
-- B's unsaved text must not be discarded or replaced.
+- B's unsaved text must not be discarded or replaced. Exception: when B loses read access to the task, the client purge in 03-access-control, AC-29 applies. (revised 2026-12-02, R-014)
 - When B saves with the old revision, the CON-01 conflict rules must apply (see AT-28). B's unsaved text must still be available after the conflict message.
 
 **AT-64  P. Live notifications and polling fallback (RT-04).**
 - Given B is signed in, A assigns B to a task and then comments on that task (NT-01). B's notifications and unread count must update without a manual refresh.
 - Given B's live connection is blocked, the client must poll for notifications at most every 60 seconds.
 - While the connection is blocked, a new notification must appear for B within one polling interval.
-- When the live connection returns, live delivery must resume. No notification may appear twice.
+- When the live connection returns, live delivery must resume. The client must refetch the notification list and the unread count. No notification may appear twice. (revised 2026-12-02, DEC-29)
 
-**AT-65  P. Reconnect catch-up (RT-07).**
-- Given B's board loses its connection for a short time while A makes changes, the client must apply the missed events after it reconnects. B's board must then match the saved state.
-- Given B misses more events than the replay limit in ARCHITECTURE.md (Real-time collaboration), the client must reload the board. B's board must then match the saved state.
+**AT-65  P. Reconnect refetch (RT-07).** (revised 2026-12-02, DEC-29)
+- Given B's board and an open task detail lose their connection while A makes changes, the client must refetch both open views after it reconnects. B's board and task detail must then match the saved state.
+- The test must repeat with a long outage and with many changes. The result must be the same. The server must not replay missed events.
+- Superseded by DEC-29: "Given B's board loses its connection for a short time while A makes changes, the client must apply the missed events after it reconnects. B's board must then match the saved state. Given B misses more events than the replay limit in ARCHITECTURE.md (Real-time collaboration), the client must reload the board. B's board must then match the saved state."
 - No presence ("who is viewing") must show, because presence is not in the first release.
 
 **AT-66  P. Live traffic, idle session and dashboards (RT-05, RT-06).**
 - Given B leaves a live board open with no user action, A keeps making changes that B receives.
 - B's session must still reach its idle deadline (SES-01, 04-non-functional-and-operations). The next protected request after the deadline must be rejected.
 - Received events, heartbeats and notification polling must not refresh the idle clock.
+- Refetches that the client makes because of a live event or a reconnect are background requests. They must not refresh the idle clock. (added 2026-12-02, DEC-29)
 - Given B views a dashboard or report, A changes a task in its population. The dashboard values must not change live.
 - The dashboard must not show a "new changes" hint (RP-08 withdrawn, DEC-28). After B selects Refresh or reloads the page, the values must show the current position (DASH-02, RP-05, CR-01 in 02-reporting). (revised 2026-12-02, R-016, DEC-28)
 - Superseded by DEC-28: "The dashboard can show 'New changes available — Refresh'. After B selects Refresh, the values must show the current position."
@@ -578,7 +597,7 @@ These tests verify PR-02 and PR-05, KX-04 (revised), KX-10, KX-11, CF-15, KX-02 
 
 ### 5.14 Independent review rules and DEC-28 (new, 2026-12-02)
 
-These tests verify the rules that the independent review added or revised in 01-work-management, 02-reporting and 04-non-functional-and-operations, and the DEC-28 decisions. They are all P. The DEC-28 outcomes are confirmed (C), but the test methods below are proposed. Access tests for AC-28, AC-29 and the other access findings are AT-100–AT-119 in 03-access-control. Use the FIX-01 data unless a test names FIX-02. (added 2026-12-02, R-044, DEC-28)
+These tests verify the rules that the independent review added or revised in 01-work-management, 02-reporting and 04-non-functional-and-operations, and the DEC-28 decisions. They are all P. The DEC-28 outcomes are confirmed (C), but the test methods below are proposed. Access tests for AC-28, AC-29 and the other access findings are AT-100–AT-111 in 03-access-control (range revised 2026-12-02, N-013). Use the FIX-01 data unless a test names FIX-02. (added 2026-12-02, R-044, DEC-28)
 
 **AT-120  P. Action-by-state matrix (LIF-03).** (added 2026-12-02, R-026)
 - Use every action row and every state column of the LIF-03 matrix in 01-work-management. Test each pair.
@@ -601,7 +620,7 @@ These tests verify the rules that the independent review added or revised in 01-
 
 **AT-122  P. Person-field cardinality and picker (CF-16, DEC-28).** (added 2026-12-02, R-030)
 - Given a person field set to single, saving one person must succeed. Saving two people must be rejected.
-- Given a person field set to multiple, saving 20 people must succeed. Saving 21 people must be rejected.
+- Given a person field set to multiple, saving 20 people must succeed. Saving 21 people must be rejected. Use the dedicated person-field fixture with at least 21 eligible people (section 4, FIX-01). (revised 2026-12-02, N-021)
 - The person picker must show name and team only. Check the API response as well as the screen. Neither may contain an email address.
 - A value must not hold the same person twice.
 - The picker must list only enabled users (CF-08). A picker response must hold only the user ID, the name and the person's team names. It must hold no email, role, account state or project membership.
@@ -629,7 +648,7 @@ These tests verify the rules that the independent review added or revised in 01-
 
 **AT-125  P. Supported export maximum (EX-02, DEC-28).** (added 2026-12-02, R-011)
 - Run load tests for each report and each mode (Summary PDF, Detailed PDF and CSV). Use the FIX-02 export workloads: maximum-width rows, maximum-length text and skewed data.
-- Record the agreed maximum for each report and mode in 02-reporting, EX-02, with the test evidence.
+- Record the agreed maximum for each report and mode in 02-reporting, EX-02, with the test evidence. This is the third export milestone in section 2.1: supported maxima from the Increment 6 tests, before the release. (revised 2026-12-02, N-019)
 - A request at the maximum must produce the complete file. It must contain every matching permitted record and the complete Detailed text (EX-01, RP-02).
 - A request above the maximum must be refused before generation. No job and no file may be created.
 - The refusal message must name the report and mode, state the supported maximum and suggest narrower filters.
@@ -655,7 +674,9 @@ These tests verify the rules that the independent review added or revised in 01-
 
 **AT-128  P. Display-ID sequence after a restore (OPS-03).** (added 2026-12-02, R-033)
 - Given a user saw a display ID such as `T-1042` after the recovery point, restore to that recovery point.
-- Before reopening, each display-ID sequence (tasks `T-`, projects `P-`, risks/issues `RI-`) must advance by 1,000.
+- Given the service writes the high-water mark of each display-ID sequence to the off-host security log every hour, check that the log holds a mark for each sequence (OPS-03, DEC-29). (added 2026-12-02, R-033, DEC-29)
+- Before reopening, each display-ID sequence (tasks `T-`, projects `P-`, risks/issues `RI-`) must be set to its last logged mark plus 1,000. (revised 2026-12-02, R-033, DEC-29)
+- Superseded by DEC-29: "Before reopening, each display-ID sequence (tasks `T-`, projects `P-`, risks/issues `RI-`) must advance by 1,000."
 - After reopening, a new task, a new project and a new risk/issue must each get a display ID that no user saw before the restore.
 
 **AT-129  P. Telemetry and log redaction (OPS-04).** (added 2026-12-02, R-039)
@@ -671,7 +692,9 @@ These tests verify the rules that the independent review added or revised in 01-
 - Start at the saved acknowledgement in A's browser. End at the visible update in B's browser.
 - The sample must include changes on project boards, team boards, task detail and project pages, and changes that affect two boards.
 - Run the measurement at the AT-32 workload, with an export running and with client reconnects.
-- A change that never appears counts as a miss above one second. A late saved acknowledgement must not shorten the measured time.
+- A change that never appears counts as a miss above one second.
+- A paint in B's browser before the saved acknowledgement in A's browser counts as 0 ms. A delayed save must not shorten the interval. The write response target measures the save itself. (revised 2026-12-02, N-011)
+- Superseded (N-011): "A late saved acknowledgement must not shorten the measured time."
 - Record component timings, such as commit to send, as diagnostics only.
 
 **AT-131  P. Performance mix with dashboards and reports.** (added 2026-12-02, R-042)
@@ -682,7 +705,9 @@ These tests verify the rules that the independent review added or revised in 01-
 - Record the measurement that justifies each added index.
 
 **AT-132  P. One API replica and deploy downtime (DEC-28).** (added 2026-12-02, R-043)
-- The production deployment must run one API replica and one worker.
+- The production deployment must run one API replica (DEC-28). (revised 2026-12-02, N-018)
+- Record the container count and the worker process count separately. Both must match ARCHITECTURE.md, section 12.1, including the queue and clean-up topology. (added 2026-12-02, N-018)
+- Superseded (N-018): "The production deployment must run one API replica and one worker."
 - Rehearse a deploy outside working hours. Record the downtime.
 - During the downtime, the UI must show that the service is not available. No saved data may be lost.
 - After the deploy, open boards must reconnect and match the saved state (RT-07).
@@ -698,7 +723,8 @@ These tests verify the rules that the independent review added or revised in 01-
 
 **AT-134  P. Session idle tolerance and several tabs (SES-01).** (added 2026-12-02, R-035)
 - A user action just before the idle deadline must extend the session.
-- With no user action, the session must end no earlier than 30 seconds before the full idle period and no later than the idle deadline (04-non-functional-and-operations, SES-01).
+- With no user action, the session must not end before the full idle period has passed. It must end no later than 30 seconds after the full idle period (04-non-functional-and-operations, SES-01). Test throttled user actions and both clocks. (revised 2026-12-02, N-010)
+- Superseded (N-010): "With no user action, the session must end no earlier than 30 seconds before the full idle period and no later than the idle deadline."
 - Concurrent requests at a deadline must not extend a session that has already expired.
 - A request to a background route must not extend the session, even when it carries the user-action marker.
 - Given a user has two tabs on one session, a user action in either tab must extend the session for both. Background traffic in either tab must not.
@@ -818,6 +844,21 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | AT-97 | Sortable fields not shown on cards; multi-person sort; paging guarantee for unchanged data; pointer to AT-139 | R-022, R-024, R-045 |
 | AT-98 | `P-` and `RI-` prefixes no longer conditional | R-045, R-049 |
 | AT-99 | Labels is not sortable | R-046 |
+| Version 0.4 | Header and section 1 updated for DEC-29, OI-09, OI-10 and the re-check | DEC-29 |
+| GATE-I2.P | Note on OI-09 and on the DEC-29 engineering items for the foundation spike | DEC-29 |
+| Section 2.1 export paragraph | Three export milestones: design feasibility before Increment 2, resource budgets before Increment 6, supported maxima from Increment 6 tests before release | N-019 |
+| Section 2.2 | DEC-09 approved before the Increment 1 session build. Live update delivery target approved before Increment 2, not Increment 7 | N-012 |
+| Increments 1–7 | Increment 1 session values approved under DEC-09 first. AT-95 and AT-139 team-board parts moved to 3, AT-98 risk/issue part to 4, AT-61 report and CSV parts to 5 and 6, AT-133 report and export parts to 5 and 6. Increment 6 export files in PostgreSQL. Increment 7 container and process counts follow the architecture | N-012, N-018, DEC-29 |
+| TEST-01, sections 5.2, 5.4, 5.14 | Access test range corrected to AT-100–AT-111. AT-112–AT-119 not used | N-013 |
+| FIX-01 | Dedicated person-field fixture with at least 21 eligible people | N-021 |
+| Section 5.11, AT-62, AT-64, AT-65, AT-66 | Invalidation-only live events: refetch through the API, refetch of open views after reconnect, no replay. Refetches are background requests | DEC-29 |
+| AT-63 | Unsaved text kept, except when the AC-29 purge applies | R-014 |
+| AT-122 | 20 and 21 cases use the dedicated person-field fixture | N-021 |
+| AT-125 | Linked to the third export milestone | N-019 |
+| AT-128 | Hourly high-water mark. Sequences set to the last mark plus 1,000 | R-033, DEC-29 |
+| AT-130 | Paint before acknowledgement counts as 0 ms. A delayed save does not shorten the interval | N-011 |
+| AT-132 | Container and process counts recorded separately, as in the architecture | N-018 |
+| AT-134 | Session ends up to 30 seconds late, never early | N-010 |
 
 ### 6.3 Added requirements
 
