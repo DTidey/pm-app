@@ -1,0 +1,484 @@
+# Reporting and Dashboards
+
+| | |
+|---|---|
+| **Document** | 02-reporting.md — part of the Project and Portfolio Management Service document set |
+| **Version** | 0.2 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-26) |
+| **Date** | 2026-12-02 |
+| **Status** | Draft for review |
+| **Owner role** | Service product owner |
+
+## About this document
+
+This document holds the reporting requirements: dashboards, metrics, report outputs, PDF and CSV exports, filters, the current-position data contract, the proposed dashboard layouts and the report field mappings. It also holds the new rules for custom fields in reporting (RCF-01–RCF-06) and the reporting rules for the manual RAG rating (DEC-22).
+
+Status markers follow the legend in 00-overview: **C** confirmed, **P** proposed, **O** open.
+
+Related documents:
+
+- Permissions and viewer boundaries: 03-access-control (AC-01–AC-27). This document refers to AC IDs and does not restate them.
+- Projects, tasks, publication, lifecycle, the RAG rating field and its rules (PR-02, PR-05), custom field definitions (CF-01–CF-15), board sorting (KX-11) and real-time behaviour (RT-01–RT-07): 01-work-management.
+- Workload, performance and recovery targets: 04-non-functional-and-operations.
+- Report engine, export jobs and policy boundary (POL-01–POL-03, JOB-01–JOB-05): ARCHITECTURE.md.
+- Acceptance tests for reporting: 06-delivery-and-acceptance (AT-42, AT-44–AT-53, the field-reporting tests in AT-54–AT-69, and the RAG tests AT-93 and AT-94). The reporting access tests AT-43 and AT-91 are in 03-access-control.
+- Decisions and open items: 07-decision-register.
+
+---
+
+## 1 Dashboard audiences and decisions
+
+C: Provide the three dashboards and four reports. Use count cards, current-status bar charts, attention lists and sortable tables with accessible equivalents. Project access rules apply. P: Exact arrangement and fields are proposed in sections 8–12 of this document (dashboard layouts and report field mappings).
+
+| View | Decision supported | Output detail and access |
+| :---- | :---- | :---- |
+| Portfolio | Which projects need attention, and what is the overall position? | For all admitted roles: permitted projects by lifecycle status and priority; dates, latest updates, risk/issue counts and the four task counts. Open a permitted project summary; Portfolio viewers receive no task or board links. The manual RAG rating is shown with its reason and date (DEC-22). (revised 2026-12-02, DEC-22) |
+| Project | What is the current position, what is blocked, and what must the owner address? | Project status, owner, dates, latest written update, risks/issues and task-state counts. The manual RAG rating is shown with its reason and date (DEC-22). Contributors/admins may open permitted tasks or the board. Project changes remain owner/admin actions. (revised 2026-12-02, DEC-22) |
+| Team | What work is waiting, underway, blocked or unassigned? | For contributors/admins: the responsible team’s permitted project and operational tasks, four state counts, blocked items and unassigned outstanding tasks. Links open the matching authorised task list or board. |
+
+Access for each view is defined in 03-access-control: AC-02 (Portfolio viewer reads), AC-03 and AC-04 (project visibility), AC-17 (operational task access) and AC-18 (team board/report entry).
+
+### 1.1 Dashboard presentation
+
+**DB-01  C.** Provide count cards, attention lists and sortable details.
+
+DB-01.P  P. Place filters/refresh time above summaries; charts, attention items and table follow the proposed dashboard arrangement in section 8 (Proposed dashboard layouts).
+
+**DB-02  C.** Use current project/task-state bar charts with accessible equivalents.
+
+DB-02.P  P. Project rows show owner, status, priority, RAG rating, dates, update date, risks/issues and four task counts. (revised 2026-12-02, DEC-22)
+
+**DB-03  C.** For open, unarchived projects, show the five independent indicators defined in M-02–M-05 (section 2). Display every applicable flag. The system never combines the flags into a calculated health rating or score. The flags are shown separately from the manual RAG rating (DEC-22) and are never combined with it. (revised 2026-12-02, DEC-22)
+
+> Superseded in part by DEC-22: “Display every applicable flag without combining them into an overall health rating or score.” The rule against a calculated rating or score still applies.
+
+**DB-04  C.** Provide text/table equivalents with the same permitted chart information.
+
+DB-04.P  P. Use keyboard controls, labelled statuses and responsive layouts with every field reachable.
+
+### 1.2 Confirmed reporting scope
+
+| Decision | Confirmed decision |
+| :---- | :---- |
+| DASH-01 Health | C: Use existing project information and the manual RAG rating (DEC-22). The system never calculates an overall health rating or score. (revised 2026-12-02, DEC-22) |
+| DASH-02 History | C: Current position only; no historical comparisons or analytics capture. |
+| DASH-03 Delivery | C: On-screen reports and PDF/CSV downloads on demand; no scheduled reporting. |
+| DASH-04 Coverage | C: Portfolio, project and team dashboards; all four report types in section 3 (Report outputs and interaction). |
+| DASH-05 PDF detail | C: Choose Summary or Detailed at PDF generation; both options are included. |
+| DASH-06 Filters | C: Standard filters; export all matching permitted records; no saved personal views. |
+| DASH-07 Lifecycle | C: Planned, Active, On Hold, Completed and Cancelled; maintained manually. |
+| DASH-08 Attention | C: Past target; 30-day targets; blocked; no update; update older than 14 days. |
+| DASH-09 Presentation | C: Count cards, current-state bars, attention lists and sortable detail tables. |
+
+> DASH-01 superseded in part by DEC-22: “C: Existing project information; no overall health rating.”
+
+DASH-01 and DASH-08 also apply to custom fields. See RCF-05 and RCF-06 (section 7). The RAG rating is defined in 01-work-management (PR-02, PR-05). Who can set it is in 03-access-control (AC-10).
+
+---
+
+## 2 Metric definitions and counting rules
+
+C: Attention flags apply to permitted, unarchived projects in Planned, Active or On Hold, after filters. Completed/Cancelled projects receive none of these flags. P: Other reports default to unarchived projects/tasks, with archived-parent tasks excluded. Risk labels and remaining calculation details retain their proposed status.
+
+| Metric | Confirmed rules and proposed calculation detail |
+| :---- | :---- |
+| M-01 Projects by status | C: Use Planned, Active, On Hold, Completed and Cancelled. Open means the first three states. P: Count distinct project IDs by current manual status. An unarchived project is not necessarily Active. |
+| M-02 Past target | C: Flag an eligible project whose target date is before today. A target of today is not past target. Missing targets satisfy neither date flag; show “No target recorded” as missing data, not a sixth attention flag. |
+| M-03 Upcoming targets | C: Flag an eligible project with a target from today inclusive through today + 29 calendar days: [today, today + 30 days). Display the actual window. The 30-day horizon is confirmed. |
+| M-04 Blocked work | C: Flag an eligible project with at least one Blocked task; count the project once even when several tasks are blocked. P: Exclude archived tasks and count distinct eligible task IDs for task-level blocked totals. |
+| M-05 Update freshness | C: Separate No written update from Update older than 14 days; task/grant edits do not refresh it. P: Use latest non-withdrawn `progress_published_at`; corrections preserve it. Stale means timestamp < now minus 14 × 24 hours; exactly 14 days is not older. |
+| M-06 Risks and issues | P: Count separate published Risk and Issue records in Open/In Progress; exclude Closed and withdrawn records. Proposed vocabulary and publication rules need approval. Severity/scores are outside the selected fields. |
+| M-07 Tasks by state | P: Count each eligible task once in its confirmed workflow state. Outstanding means To Do/In Progress/Blocked. Done/total are counts, not project completion. A future ratio is N/A when no tasks exist. C: Four workflow labels and manual project lifecycle remain agreed. |
+| M-08 Team work | P: Split eligible work into project/operational origin. Unassigned outstanding means zero stored assignees and not Done; `needs_active_assignee` is separate (see 01-work-management, ON-03). Counts do not imply capacity. C: Task/team detail is unavailable to Viewers. |
+| M-09 Projects by RAG | P: Count distinct permitted projects by current RAG rating: Red, Amber, Green and Not rated. This count is separate from the attention indicators (M-02–M-05). The RAG counts and the attention flag counts must not be combined. (added 2026-12-02, DEC-22) |
+
+Publication and withdrawal rules for progress updates and risks/issues are in 01-work-management (PUB-01–PUB-03).
+
+### 2.1 Filters and totals
+
+**DB-05  C / P. C:** Provide standard filters relevant to each report: project owner, lifecycle status, priority, RAG rating (Red, Amber, Green, Not rated) and target-date range; team reporting also supports team, project, task state and project/operational work. P: Archive controls, exact field mapping and filter defaults remain proposals. Count distinct records; multiple assignees, board appearances and teams must not multiply task or portfolio totals. (revised 2026-12-02, DEC-22)
+
+> Superseded in part by DEC-22: “project owner, lifecycle status, priority and target-date range”. DEC-22 adds the RAG rating filter.
+
+RCF-01 adds custom-field filters to this standard set (section 7).
+
+**DB-06  P.** If a portfolio team filter is added, define it as projects with an eligible task owned by that team; display whole-project task totals and label that scope. Team dashboards show only the selected team’s contribution. Team-group project counts overlap and must not be summed into a portfolio total.
+
+P: Use Europe/London as the reporting timezone for date boundaries. Update age uses elapsed time; the support calendar does not pause it. C: Flags may overlap, so their counts must not be summed as distinct projects. Date filters do not reconstruct earlier states; reporting remains current position only.
+
+---
+
+## 3 Report outputs and interaction
+
+C: Include all four report types below, using current information, standard filters and on-demand PDF/CSV downloads. P: Exact fields and layout remain proposals except the PDF content choices in PDF-01 (section 4). Each output should identify generation time, filters and permitted scope. Date filters select current records.
+
+| Confirmed report | Purpose and proposed field detail |
+| :---- | :---- |
+| Portfolio status | One row per permitted project: owner, lifecycle status, priority, target date, latest update date, task-state counts and separate unresolved risk/issue counts. It also shows the manual RAG rating with its reason (DEC-22). Suitable for portfolio review and spreadsheet analysis. The system shows no calculated health rating or score. (revised 2026-12-02, DEC-22) |
+| Project summary | One project’s purpose, owner, dates, lifecycle status, latest written update, task-state counts and unresolved risks/issues. This report supports either PDF detail option; its name does not limit it to the Summary option. It shows the manual RAG rating with its reason and date (DEC-22). The system shows no calculated health rating or score. (revised 2026-12-02, DEC-22) |
+| Risks and issues | Permitted records grouped by project and kind, with title, responsible person, status and action notes. Provide filters for kind/status/project/owner; severity-based sorting requires a later data-field decision. |
+
+> Portfolio status and Project summary superseded in part by DEC-22: “no overall health rating” and “No overall health rating.”
+| Team work | For contributors/admins: task counts by state and origin, plus permitted blocked and unassigned work. Include team, project/operational origin, task title/state and assignees only where the recipient can read tasks. |
+
+### 3.1 Formats and export behaviour
+
+**RP-01  C / P. C:** Provide standard filters, sortable dashboard detail tables and exports of every matching permitted record across pages. P: Other report tables also support sorting, consistent totals and authorised drill-through. Viewers may open project summaries, updates and risks/issues; tasks, boards and discussions remain inaccessible (see 03-access-control, AC-02).
+
+C: Sorting by custom fields applies only to boards (DEC-24, see 01-work-management, KX-11 and CF-15). Report tables and dashboard tables keep their sort rules in DB-01 and RP-01. They do not offer custom-field sorting. (added 2026-12-02, DEC-24)
+
+**RP-02  C / P. C:** Provide on-demand PDF reports with a Summary or Detailed choice and CSV downloads for analysis. Both PDF options and CSV include the full matching permitted population. P: Preserve Unicode/dates and protect CSVs from formula execution; use readable PDF columns, repeated headings and page numbers. PDF-01 (section 4) defines content options.
+
+**RP-03  P.** Apply current scope at generation/publication/download. JOB-01–JOB-05 (see ARCHITECTURE.md) propose asynchronous generation, short-lived private output and invalidation; no permanent report archive. Viewer exports retain only permitted project/update/risk/aggregate fields. Report-specific limits require benchmark approval; all-matching scope remains confirmed.
+
+**RP-04  C.** Reporting is user initiated. Scheduled report generation and delivery are outside the first reporting release. Recipient lists, delivery schedules and automated distribution are not release requirements.
+
+### 3.2 Refresh and empty states
+
+**RP-05  P / C. P:** Refresh on opening a report, changing a filter or selecting Refresh. Show generation time and clear loading/error states; failed refresh must not label old data as current. Distinguish zero results, missing data and permission denial. Dashboards and reports do not update live and do not poll automatically. They follow 01-work-management, RT-06: the screen can show “New changes available — Refresh”, and the user decides when to refresh. C: Saved personal filter views are outside this release. (revised 2026-12-02, DEC-17)
+
+> Superseded by DEC-17 (via RT-06): “Automatic polling remains proposed.”
+
+**RP-08  P.** The “New changes available” notice must not disclose anything the user cannot read. The server sends it only for changes inside the user’s current authorised report scope, under 03-access-control, AC-27. The notice carries no record names, values or counts. (added 2026-12-02, DEC-17)
+
+---
+
+## 4 PDF content and export rules
+
+**PDF-01  C.** At PDF generation, offer Summary and Detailed. Both use the same report scope and filters, including every permitted matching record. The unresolved lists below apply to project-summary sections. The separate Risks and Issues report includes all records selected by its filters, including closed records if selected.
+
+| PDF option | Confirmed content |
+| :---- | :---- |
+| Summary | Project sections: key fields, dates, task counts, a labelled latest-update extract with its date, and a compact unresolved risk/issue list. Risks and Issues report: concise entries for every matching record, under its selected filters. |
+| Detailed | Applicable summary fields plus the full latest update and its date, and full descriptions/action notes for the included risks/issues. Project-summary sections include unresolved risks/issues; the separate register follows its filters. Text may continue onto additional pages. |
+
+RCF-04 (section 7) defines which custom fields each PDF option shows.
+
+P: Both PDF options show the RAG rating and its reason in each project section. The field mapping is in sections 9.1 and 10.1. (added 2026-12-02, DEC-22)
+
+### 4.1 Content and layout rules
+
+**PDF-02  C / P. C:** The PDF detail choice changes presentation, not record scope or permissions. It does not request earlier updates or task discussion. Detailed text must not be silently truncated. P: Keep project narratives in project sections rather than repeating them for every team task. Report-specific PDF layouts and CSV columns remain proposals.
+
+**PDF-03  P.** For Summary, propose a literal extract of up to 500 Unicode characters, shortened to a word boundary when needed and labelled as an extract. Add an ellipsis only if text is omitted. Use the saved wording rather than an automatically written paraphrase. Show “No update recorded” when absent; do not invent an update. Exact extract length remains proposed.
+
+### 4.2 Filter behaviour
+
+**FL-01  C / P. C:** The standard filter set is confirmed in DB-05. It includes the RAG rating filter (DEC-22). P: Apply relevant filters consistently to the report table, counts and exports. Combine different filter fields with AND; where multiple values in one field are supported, use OR. Propose inclusive target-date bounds, reject a reversed range and exclude undated targets only while a target-date filter is active. Missing targets remain visible without that filter. P: The RAG filter offers Red, Amber, Green and Not rated. Several selected values combine with OR. (revised 2026-12-02, DEC-22)
+
+P: Default to unarchived records, show applied filters, provide Clear filters and distinguish a filtered empty result from denied access. A report date range selects present records by their recorded dates. C: Do not provide saved personal views in this release.
+
+Custom-field filters (RCF-01) follow the same FL-01 rules.
+
+### 4.3 Complete exports
+
+**EX-01  C / P. C:** PDFs and CSVs include all permitted records matching the selected report and filters, independent of screen page and page size. Summary must not become a first-page or top-items export. P: Retain one row or entry per report entity; show totals and generation time. If a size limit is reached, return an explicit explanation rather than a partial file presented as complete.
+
+---
+
+## 5 Current position reporting and data
+
+C: Report the current saved position. The first reporting release does not reconstruct prior states, compare reporting periods or provide team flow trends. It does not require analytics event capture, persisted project snapshots or snapshot schedules. Existing business records and their retention rules remain applicable.
+
+| Current data source | First reporting release |
+| :---- | :---- |
+| Projects and tasks | Read current project fields and task states under the selected scope. Dates support present-day flags and current-record filters. Current Done counts do not describe how many tasks finished during an earlier week or month. |
+| Updates and discussion | Preserve comments and metadata. PUB-01–PUB-03 (see 01-work-management) propose controlled progress revisions and withdrawal; current summaries read the latest non-withdrawn publication time/text. Record audit is separate from historical analytics. |
+| Archived records | An archived view reads the current retained project/task records under the proposed archive rules. It does not reconstruct their values at the archive date. Current permissions apply to archived records and exports. |
+
+Custom field values are current values too. Reports read the value stored now. They do not reconstruct earlier values from task activity (ACT-01, CF-12).
+
+Real-time events (RT-01–RT-07) are not analytics capture under DASH-02. Reports do not read the event stream.
+
+### 5.1 Current report data contract
+
+**CR-01  P.** Use a consistent current-data read for related cards, rows and totals. Include generated-at time, reporting timezone, metric/calculation version, filters, archive mode and the authorised scope. Distinguish the data state used by the report from later changes made by another user.
+
+**CR-02  C / P. C:** Export all matching permitted records across pages. P: Apply permissions before aggregation/export and retain one project per portfolio row, one risk/issue per register row and one task per permitted team-detail row. List multiple assignees within a task row without duplicating task totals.
+
+**CR-03  P.** A download records current results at generation time and labels that time. Later values may differ. JOB-03/JOB-04 (see ARCHITECTURE.md) propose a private 60-minute handoff with disclosure revalidation; this is not historical reporting. Exact quotas/limits remain open pending measured engineering approval.
+
+### 5.2 Reporting features outside this release
+
+C: The former conditional history proposals RH-01–RH-03 are deferred by the current-position decision. Preserve comments, author/time metadata, existing records and the proposed written-update history. The following analytics are not first-release outputs.
+
+| Deferred output | Boundary for this release |
+| :---- | :---- |
+| Period comparisons | No project snapshots, previous-period changes or reconstructed historical portfolio/team states. |
+| Completion and flow trends | No completed-per-period, cycle-time, lead-time or time-in-progress charts. Current counts by workflow state remain available. |
+| Blocked duration | No elapsed or cumulative blocked-time report. Current Blocked counts and permitted blocked-item lists remain available. |
+| Historical delivery | No historical on-time-delivery rate. Current targets and the confirmed past-target flag remain available. |
+
+---
+
+## 6 Reporting implementation
+
+**RP-06  P.** Implement one current-reporting layer in the Python service layer of the FastAPI application and PostgreSQL, reused by dashboards and PDF/CSV generation. Apply role/project filters before aggregation; return report/metric IDs, calculation version, generation time, filters, archive mode and results. No analytics snapshot subsystem is required for this scope. Dashboards and reports use the same documented, versioned internal JSON API as the rest of the web UI (DEC-19). External access to that API by other programs is deferred until after the first release. (revised 2026-12-02, DEC-15, DEC-19)
+
+> Superseded by DEC-15 and DEC-19: “Implement one current-reporting layer in Django and PostgreSQL … No analytics snapshot subsystem or separate public API is required for this scope.”
+
+**RP-07  P.** Use the same current-data state for cards/tables or refresh together; pagination never changes totals. POL-03 (see ARCHITECTURE.md) proposes no application report-result cache initially. Measure indexed PostgreSQL at the representative workload in 04-non-functional-and-operations (Operating targets and recovery), including parallel export work. Introduce caching only after evidence and a reviewed invalidation design.
+
+### 6.1 Verification
+
+The reporting acceptance scenarios from specification v1.11 §25 and §26 are now in other documents. This document does not repeat them.
+
+| Test IDs | Document | Subject |
+| :---- | :---- | :---- |
+| AT-42, AT-44–AT-50 | 06-delivery-and-acceptance | Distinct counting, filters and complete exports, date and update rules, archives, no calculated health rating (AT-47, revised for DEC-22), current position, PDF options, report coverage |
+| AT-51–AT-53 | 06-delivery-and-acceptance | Lifecycle labels, attention boundaries, presentation |
+| AT-43 | 03-access-control | Portfolio viewer reporting boundary |
+| Field-reporting tests within AT-54–AT-69 | 06-delivery-and-acceptance | RCF-01–RCF-06 |
+| AT-94 | 06-delivery-and-acceptance | RAG rating in filters, dashboards, CSV columns and both PDFs (M-09, DEC-22) |
+| AT-91 | 03-access-control | Who can set the RAG rating, and viewer read access to it (DEC-22) |
+
+---
+
+## 7 Custom fields in reporting
+
+C: DEC-16 provides organisation fields and project custom fields. Organisation fields are usable in portfolio filters, reports and exports. Definitions, types, limits and retirement are in 01-work-management (CF-01–CF-14). Viewer access to custom field values is in 03-access-control (AC-23–AC-26, implementing CF-07).
+
+P: The rules below are proposals for review (open item OI-05 in 07-decision-register).
+
+**RCF-01  P. Filters.** Organisation fields on projects and organisation risk/issue fields of filterable types are added to the standard report filters (DB-05, FL-01). Organisation task fields are added to the team report filters. (added 2026-12-02, DEC-16)
+
+- Filterable types are the types listed in 01-work-management, CF-13: single-select, multi-select, person, checkbox, date (range) and number (range).
+- Custom-field filters follow FL-01. Different fields combine with AND. Several selected values in one field combine with OR.
+- A date or number range filter excludes records with no value only while that filter is active.
+- Retired fields are not offered as filters (CF-09).
+- `filters_json` records each custom-field filter by its stable field key (CF-04).
+- A Portfolio viewer is never offered a task field or a field marked “Contributors only” as a filter (see 03-access-control, AC-23–AC-26).
+
+**RCF-02  P. Grouping.** The portfolio dashboard and the portfolio status report can be grouped by one organisation single-select field on projects (for example business area). Group counts are distinct project counts. (added 2026-12-02, DEC-16)
+
+- Projects with no value for the field appear in a group labelled “No value”.
+- Grouping does not change the report population, the totals or the attention flags.
+- Grouping is chosen for the current view only. It is not saved as a personal view (DASH-06).
+
+**RCF-03  P. CSV.** After the standard keys, add one CSV column per active organisation field of the report’s record type. (added 2026-12-02, DEC-16)
+
+- The CSV column key is `cf_<key>`, where `<key>` is the stable field key (CF-04).
+- The CSV columns follow the field display order.
+- Values are written as follows:
+
+| Field type | CSV value |
+| :---- | :---- |
+| Single-select | The option label |
+| Multi-select | A JSON array of option labels |
+| Person | A JSON array of `{user_id, name}` objects, like `assignees_json` |
+| Checkbox | `true` or `false` |
+| Date | `YYYY-MM-DD` |
+| Number | The number as plain digits |
+| Text, long text, URL | The full text |
+| Any type, no value | Blank |
+
+- Project custom fields appear only when the report is filtered to exactly one project.
+- Retired fields are excluded.
+- The common CSV conventions (section 9.2) apply to these values, including Unicode preservation, quoting and formula protection.
+- Viewer CSVs leave out fields marked “Contributors only” (see 03-access-control, AC-23–AC-26).
+
+**RCF-04  P. PDF.** The PDF options show custom fields as follows. (added 2026-12-02, DEC-16)
+
+- Summary shows the organisation fields that an administrator marks “show in summary”.
+- Detailed shows all active organisation fields of the record type.
+- Detailed also shows project custom fields when the report covers exactly one project.
+- Retired fields are excluded. Viewer PDFs leave out fields marked “Contributors only” (see 03-access-control, AC-23–AC-26).
+- Long text values follow PDF-02. Detailed must not silently truncate them.
+
+**RCF-05  P. No custom attention flags.** Custom fields never create attention flags. The five confirmed indicators (DASH-08, M-02–M-05) stay the only flags. A custom date field is not a target date. (added 2026-12-02, DEC-16)
+
+**RCF-06  P. Administrator-defined status fields.** The built-in manual RAG rating (DEC-22) is the official rating. Administrators can still create other select fields. The system reports them like any other field. It does not calculate, combine or highlight them. (added 2026-12-02, DEC-16) (revised 2026-12-02, DEC-22)
+
+> Superseded by DEC-22: “DASH-01 says there is no overall health rating. An administrator can still create a field such as “RAG status”. The system does not calculate, combine or highlight it. It is reported like any other field. This rule needs explicit confirmation (see 07-decision-register, OI-02).” OI-02 is closed by DEC-22.
+
+---
+
+## 8 Proposed dashboard layouts
+
+P: These layouts make the confirmed reporting scope concrete for review. The preview uses illustrative data; its spacing, sample content and field placement are not additional approved business rules. Each panel reads the same authorised, filtered current dataset.
+
+| Dashboard | Proposed screen order and interaction |
+| :---- | :---- |
+| Portfolio | Header and project filters; cards for projects, open projects, project tasks and blocked tasks; project-status and task-state bars; P: a RAG count card or bar (M-09) next to the project-status chart; five attention lists grouped by flag, each with its project count; sortable project table. A project may appear in several lists. Matching Completed/Cancelled projects remain in the chart/table. The project table shows each project’s RAG rating. (revised 2026-12-02, DEC-22) |
+| Project | Project name, owner, manual status, priority and dates; RAG rating with its reason and date, shown apart from the attention labels; applicable attention labels; four task-state cards and bar chart; latest written update; unresolved risks/issues. Contributors/admins may open permitted tasks/board. Viewer access stops at project details, updates, risks/issues and aggregate counts. (revised 2026-12-02, DEC-22) |
+| Team | Team selector plus project, task-state and work-type filters; four task-state cards and bar chart; project/operational task counts; blocked/unassigned lists; sortable matching-task table. Include all matching task states, not only exceptions. This view is for contributors/admins. |
+
+The portfolio dashboard can also be grouped by one organisation single-select field on projects (RCF-02).
+
+P: Show the RAG rating with text and a colour, never colour alone (see 01-work-management, PR-05). (added 2026-12-02, DEC-22)
+
+### 8.1 Interaction and responsive behaviour
+
+P: Keep filters visible and show generated/refreshed time. Use two chart/attention columns when space permits and a single column on small screens; contain horizontal scrolling inside wide tables. Clicking a project opens its permitted summary. Selecting a card shows the filter applied; no hidden health score or automatic lifecycle change is introduced.
+
+P: Dashboards do not update live. They show the “New changes available — Refresh” notice under RP-05 and 01-work-management, RT-06. (revised 2026-12-02, DEC-17)
+
+P: Place report actions beside the scope controls. Users choose the report, PDF or CSV, and a Summary/Detailed PDF option. Viewer choices omit team reports and task details. Preserve the full matching population through every export; section 9.2 defines the proposed common CSV conventions.
+
+---
+
+## 9 Portfolio report fields
+
+P: Field mapping for confirmed reporting choices; no new mandatory capture fields. One CSV row per permitted matching project, using the common prefix followed by table keys in order. After the table keys, add the CSV columns for organisation fields on projects under RCF-03. (revised 2026-12-02, DEC-16)
+
+| Fields and CSV keys | Proposed definition and display rules |
+| :---- | :---- |
+| `project_id`, `project_name` | Stable project ID and full name; linked on screen. Both PDFs show the name; CSV retains the ID. |
+| `description` | Optional existing description: full in project details, Detailed PDF and CSV; omitted from Summary. |
+| `owner_name` | Accountable owner's display name, shown throughout; distinct from risk responsibility or task assignment. |
+| `status`, `priority` | Recorded manual lifecycle and priority. The five lifecycle labels are confirmed; priority labels remain proposed. |
+| `rag`, `rag_reason`, `rag_set_at`, `rag_set_by` | C: The manual RAG rating is shown, filtered and exported (DEC-22). P: `rag` is `red`, `amber` or `green`, or blank when not rated. `rag_reason` is the full reason text. `rag_set_at` is the UTC ISO time when it was set. `rag_set_by` is the display name of the person who set it. Screen and both PDFs show the rating and its reason. Screen and PDF show “Not rated” when there is no rating. (added 2026-12-02, DEC-22) |
+| `start_date`, `target_date` | Optional project dates, date-only. Screen/PDF show missing-date labels; CSV uses blanks for absent dates. |
+| `update_at`, `update_author`, `update_text` | P: Select the latest non-withdrawn update by immutable `progress_published_at` under PUB-02 (see 01-work-management). `update_at` is that publication time; author and current corrected text accompany it. Full text on screen/Detailed/CSV; labelled extract in Summary. Editing time never changes selection or freshness. |
+| `todo_count`, `in_progress_count`, `blocked_count`, `done_count`, `task_total` | Distinct eligible task counts; total is the four-state sum. Numbers/current-state bars do not represent project completion percentages. |
+| `risk_count`, `issue_count` | Separate unresolved risk and issue counts; the Open/In Progress classification remains proposed. |
+| `attention_eligible`, `past_target`, `upcoming_target`, `blocked_tasks`, `no_update`, `stale_update` | Five independent indicator booleans use M-02–M-05 (section 2). Only open, unarchived projects qualify; all five flags are false otherwise. |
+| `archived` | Current archive flag, independent of lifecycle status. Identify included archived projects. |
+| `cf_<key>` (one per active organisation field on projects) | Custom field values under RCF-03. Project custom fields do not apply, because project custom fields never target the project record (CF-02). (added 2026-12-02, DEC-16) |
+
+### 9.1 Screen and PDF mapping
+
+P: Use sortable rows, cards, current-state bars and an attention list. Both PDFs include every matching project. Summary entries contain key fields, the RAG rating and its reason, dates, counts, indicators, latest-update extract/date and every unresolved record's kind/title/responsible person/status. Detailed adds full latest-update text and those records' full descriptions/action notes. Allow page continuation; no top-items substitution. Custom fields appear in each PDF option under RCF-04. Detailed also shows the RAG rating and its reason. (revised 2026-12-02, DEC-16) (revised 2026-12-02, DEC-22)
+
+### 9.2 Common CSV conventions
+
+P: Every CSV starts with `generated_at`, `reporting_tz`, `filters_json`, repeated on data rows; `filters_json` records applied filters and archive scope. Export all matching rows across pages. Use one header, no subtotal rows, UTC ISO timestamps, YYYY-MM-DD dates, true/false booleans, blank absent optional scalars and integer counts. Preserve Unicode/full text with quoting and formula protection. Filenames contain report name and UTC timestamp. Empty CSVs are header-only; the export dialog shows their applied scope. PDF choice never changes CSV content. Viewers receive permitted project/risk records and aggregates, never task IDs/details/assignees/discussion or team reports.
+
+P: Custom field CSV columns follow the standard keys of each report. Their keys, order and value formats are defined in RCF-03. `filters_json` records custom-field filters by field key (RCF-01). Viewer CSVs leave out fields marked “Contributors only” (see 03-access-control, AC-23–AC-26). (added 2026-12-02, DEC-16)
+
+---
+
+## 10 Project summary report fields
+
+P: Reuse the ordered project CSV schema of the portfolio report (section 9) and the common conventions (section 9.2): exactly one row when the selected project matches filters and permissions. Related unresolved records appear on screen/PDF without multiplying the project CSV row. The RCF-03 CSV columns for organisation fields on projects follow the standard keys. (revised 2026-12-02, DEC-16)
+
+| Fields and CSV keys | Proposed definition and display rules |
+| :---- | :---- |
+| Project identity and purpose | `project_id`, `project_name` and optional `description` use existing values. Full description is available on screen and in Detailed/CSV; Summary omits it. |
+| Accountable owner and lifecycle | `owner_name`, `status` and `priority` appear in the header and both PDFs. Task counts cannot change manual project status. |
+| RAG rating | `rag`, `rag_reason`, `rag_set_at` and `rag_set_by`, as in the portfolio report (section 9). The header and both PDFs show the rating, its reason and its date. Task data never changes the rating (see 01-work-management, PR-05). (added 2026-12-02, DEC-22) |
+| Project dates | `start_date` and `target_date` appear together with missing-date labels. These are project dates, never task due dates. |
+| Latest written update | P: `update_at`, `update_author` and `update_text` use the latest non-withdrawn record by `progress_published_at` and its current corrected text (see 01-work-management, PUB-02). Correction metadata does not determine latest. No remaining publication gives an explicit absence label. |
+| Task-state totals | `todo_count`, `in_progress_count`, `blocked_count`, `done_count` and `task_total` use eligible tasks. Viewers receive aggregates; task drill-through requires contributor/admin permissions. |
+| Unresolved record totals | `risk_count` and `issue_count` stay separate, using the proposed unresolved classification from the portfolio report (section 9). |
+| Unresolved records: screen/PDF only | Show every unresolved record's kind, title, responsible person and status. Summary is compact; Detailed includes full descriptions/action notes. No CSV child rows. |
+| Attention and archive fields | `attention_eligible` and five flags follow M-02–M-05 (section 2); `archived` is the current archive flag. Archived projects never qualify; no combined rating. |
+| Organisation fields on projects | `cf_<key>` CSV columns under RCF-03. Screen and PDF follow RCF-04. (added 2026-12-02, DEC-16) |
+
+### 10.1 Screen and PDF mapping
+
+P: Order identity/dates, RAG rating, counts/indicators, latest update, then unresolved records. The RAG rating stays apart from the attention indicators. (revised 2026-12-02, DEC-22) Both PDFs preserve that population. Summary uses a literal latest-update extract of up to 500 Unicode characters, shortened at a word boundary when necessary. Always label it as an extract; add an ellipsis only when text is omitted. Detailed/CSV contain full latest-update text; never silently truncate Detailed narratives. Earlier updates and task discussion are outside these outputs.
+
+### 10.2 CSV, register and scope
+
+P: The project CSV contains full latest-update text and unresolved counts, without a nested register. Obtain individual records through the existing Risks and Issues CSV filtered to this project; initialise its status filter to unresolved when opened here. Users may select Closed in that separate register; embedded project lists remain unresolved. Combine the selected project with relevant standard filters. Explain a mismatch as an empty result instead of ignoring filters. The viewer boundary of the common CSV conventions (section 9.2) applies to all formats.
+
+---
+
+## 11 Risks and issues report fields
+
+P: One CSV row per permitted matching risk/issue, using the common prefix (section 9.2) followed by table keys. Register filters may select Closed records, unlike the unresolved lists embedded in project summaries. After the table keys, add the organisation risk/issue field CSV columns under RCF-03. When the register is filtered to exactly one project, also add that project’s custom fields on risks/issues. (revised 2026-12-02, DEC-16)
+
+| Fields and CSV keys | Proposed definition and display rules |
+| :---- | :---- |
+| `record_id`, `kind`, `title` | Stable record ID, Risk or Issue, and full title. Show kind/title throughout; infer no severity, score or critical classification. |
+| `project_id`, `project_name` | Parent project identity: permitted link on screen and PDF grouping. Group headings are not additional records. |
+| `project_owner_name`, `project_status`, `project_priority`, `project_target_date` | Current project context in CSV and filters. Label the date Project target; PDF group headings show project name/owner. |
+| `responsible_name` | Optional responsible person's display name; Unassigned on screen/PDF, blank in CSV. Never automatically substitute the project owner. |
+| `status` | Record status, distinct from `project_status`. Open/In Progress/Closed remain proposed labels. Show the recorded value throughout. |
+| `description` | Optional description: full through screen expansion, Detailed PDF and CSV; omitted from Summary. |
+| `action_notes` | Full notes reachable on screen. Summary proposes a labelled extract up to 500 characters; Detailed/CSV contain full text. |
+| `created_at`, `updated_at` | Current metadata, not history. Register shows last update; Detailed/CSV include both timestamps. Summary may show the update date. |
+| `project_archived` | Current parent-project archive flag. Apply archive scope and identify archived parents; record closure is independent. |
+| `cf_<key>` (organisation risk/issue fields, and project custom fields on risks/issues for a one-project register) | Custom field values under RCF-03. (added 2026-12-02, DEC-16) |
+
+### 11.1 Filters and ownership
+
+P: Provide project selection, kind and record-status filters alongside project owner, lifecycle status, priority, project RAG rating and target-date range. Label any additional responsible-person filter Risk/issue responsible person, separately from Project owner. Propose an unresolved default, with explicit All/Closed selection available. Selecting Closed must work in both PDF modes and CSV; it does not change project-summary lists. (revised 2026-12-02, DEC-22)
+
+P: The register also offers filters on organisation risk/issue fields and organisation fields on projects of filterable types (RCF-01). A filter on an organisation field on projects selects the records whose parent project matches. (added 2026-12-02, DEC-16)
+
+### 11.2 Screen, PDF and access
+
+P: Sortable rows show project, kind, title, responsible person, record status and last update, with narrative expansion. Summary includes a concise entry for every matching record; Detailed contains those same records with full descriptions/action notes and page continuation. Do not repeat whole project updates per record. CSV always contains full narrative text. Summary extracts use saved wording, never generated paraphrases. Multiple grants never duplicate records. Viewers can read permitted project records under the common viewer boundary (section 9.2 and 03-access-control, AC-02).
+
+---
+
+## 12 Team work report fields
+
+P: Apply 03-access-control AC-18 team entry before AC-04/AC-17 row filtering. Add `needs_active_assignee` to the proposed CSV after `unassigned_outstanding` and label it separately on screen. It overlaps with Unassigned; do not sum the two conditions.
+
+P: Contributors/admins only, with required task/project access; deny Portfolio viewers (see 03-access-control, AC-02 and AC-18). One CSV row per distinct matching task regardless of assignees/board appearances. Use the common prefix (section 9.2) followed by table keys. After the table keys, add the organisation task field CSV columns under RCF-03. When the report is filtered to exactly one project, also add that project’s custom fields on tasks. (revised 2026-12-02, DEC-16)
+
+| Fields and CSV keys | Proposed definition and display rules |
+| :---- | :---- |
+| `task_id`, `title` | Canonical ID and full title: linked on screen, with a concise entry for every matching task in both PDFs. |
+| `description` | Optional description: available in task detail, full in Detailed/CSV, omitted from Summary. Neither mode includes discussion. |
+| `team_id`, `team_name` | One responsible team per task. Show its context and group PDFs by team without duplicating tasks. |
+| `work_origin`, `project_id`, `project_name` | Project or Operational origin. Operational tasks have blank project CSV columns; display Operational explicitly. |
+| `project_owner_name`, `project_status`, `project_priority`, `project_target_date` | Current project context; blank for operational work. CSV includes it. Any displayed date is Project target, never a task deadline. |
+| `status` | To Do, In Progress, Blocked or Done, shown throughout and used for current-state counts/bars. |
+| `assignee_count`, `assignees_json` | Count unique stored assignees. CSV has one JSON array of `{user_id, name}`, sorted by `user_id`, or `[]`. Screen/PDF show all permitted names. Historical inactive references remain stored assignments. |
+| `unassigned_outstanding` | No stored assignee and state not Done. Keep inactive references as stored assignments; separately expose `needs_active_assignee` under ON-03 (see 01-work-management) instead of hiding such work from remediation. |
+| `needs_active_assignee` | P: True when state is not Done and no stored assignee is an enabled eligible Contributor/admin with current task access. Apply archive/filter scope. It may overlap with `unassigned_outstanding`; never sum them as distinct tasks. |
+| `task_archived`, `project_archived` | Current archive flags under parent/child rules. `project_archived` is blank for operational tasks. Display the selected archive scope. |
+| `updated_at` | Current last-updated timestamp; neither completion date nor time spent in the present state. |
+| `cf_<key>` (organisation fields on tasks, and project custom fields on tasks for a one-project report) | Custom field values under RCF-03. Operational tasks have no project custom fields, so those columns are blank. (added 2026-12-02, DEC-16) |
+
+### 12.1 Screen, PDF and counts
+
+P: Show state counts, project/operational split, blocked/unassigned-outstanding lists and a sortable complete task table. Summary includes counts and every matching task, not only exceptions. Detailed adds full optional descriptions for the same population. Calculate totals from distinct task IDs before assignee expansion. Never repeat project narratives/totals per task. Counts measure records, not effort, utilisation or capacity. Viewer denial includes pages, counts and downloads.
+
+### 12.2 Filter semantics
+
+P: Apply team, project, task-state and work-origin filters. An active project owner/lifecycle/priority/RAG/target-date filter excludes operational tasks because they lack a parent project; label this effect. Operational plus a project filter yields an explained empty result, without ignoring either filter. Across fields use AND; within a multi-select use OR. Exports include all matching tasks across screen pages. (revised 2026-12-02, DEC-22)
+
+P: The team report also offers filters on organisation task fields of filterable types (RCF-01). Organisation task fields apply to project and operational tasks alike. (added 2026-12-02, DEC-16)
+
+---
+
+## 13 Changes from specification v1.11
+
+### 13.1 Content moved here
+
+| Source (spec v1.11) | Destination in this document | Notes |
+| :---- | :---- | :---- |
+| §20 Dashboard audiences and decisions (DB-01–DB-04, DASH-01–DASH-09) | Section 1 | Cross-references to AC IDs added |
+| §21 Metric definitions and counting rules (M-01–M-08, DB-05, DB-06) | Section 2 | |
+| §22 Report outputs and interaction (RP-01–RP-05) | Section 3 | RP-05 revised |
+| §23 PDF content and export rules (PDF-01–PDF-03, FL-01, EX-01) | Section 4 | |
+| §24 Current position reporting and data (CR-01–CR-03) | Section 5 | |
+| §25 Development and reporting acceptance (RP-06, RP-07) | Section 6 | RP-06 revised. AT-42, AT-44–AT-50 moved to 06-delivery-and-acceptance. AT-43 moved to 03-access-control |
+| §26 Proposed dashboard layouts | Section 8 | AT-51–AT-53 moved to 06-delivery-and-acceptance |
+| §27 Portfolio report fields, common CSV conventions | Section 9 | Custom field CSV columns added |
+| §28 Project summary report fields | Section 10 | Custom field CSV columns added |
+| §29 Risks and issues report fields | Section 11 | Custom field CSV columns and filters added |
+| §30 Team work report fields | Section 12 | Custom field CSV columns and filters added |
+
+“Section N” references in the source were replaced with document and ID references. Word-conversion escapes were removed.
+
+### 13.2 Revised and added requirements
+
+| ID | Change | Decision |
+| :---- | :---- | :---- |
+| RP-05 | Revised. Automatic polling removed. Dashboards and reports do not update live and show a “New changes available — Refresh” notice (RT-06) | DEC-17 |
+| RP-06 | Revised. “in Django” replaced by the FastAPI application service layer. Reporting uses the documented internal JSON API. External API access deferred | DEC-15, DEC-19 |
+| RP-08 | Added. The change notice discloses nothing outside the user’s authorised scope | DEC-17 |
+| RCF-01 | Added. Custom-field report filters | DEC-16 |
+| RCF-02 | Added. Grouping by one organisation single-select field on projects | DEC-16 |
+| RCF-03 | Added. Custom field CSV columns | DEC-16 |
+| RCF-04 | Added. Custom fields in PDF options | DEC-16 |
+| RCF-05 | Added. Custom fields never create attention flags | DEC-16 |
+| RCF-06 | Added. Administrator-defined status fields alongside DASH-01 (open item OI-02) | DEC-16 |
+| §8.1 interaction text | Revised. Dashboards are not live (RT-06) | DEC-17 |
+| §9–§12 introductions, field tables, filter and PDF mapping text, common CSV conventions | Revised. Reference RCF-01, RCF-03 and RCF-04 | DEC-16 |
+| DASH-01 | Revised. Existing project information plus the manual RAG rating. No calculated health rating or score. Old text kept in a “Superseded in part” note | DEC-22 |
+| DB-03 | Revised. Flags are never combined into a calculated rating and are shown separately from the RAG rating. Old text kept | DEC-22 |
+| DB-02.P | Revised. Project rows show the RAG rating | DEC-22 |
+| DB-05, FL-01 | Revised. RAG rating (Red, Amber, Green, Not rated) added to the standard filters. Old DB-05 text kept | DEC-22 |
+| M-09 | Added. Projects by RAG, separate from the attention indicators | DEC-22 |
+| RCF-06 | Revised. The built-in RAG rating is the official rating. Other select fields are reported without calculation or highlighting. OI-02 closed | DEC-22 |
+| §1 view table, §3 Portfolio status and Project summary rows | Revised. RAG rating shown. “No overall health rating” replaced by “no calculated health rating or score”. Old text kept | DEC-22 |
+| §4 PDF note, §8 layouts, §9–§12 field tables, filters and PDF mapping | Revised. RAG CSV fields `rag`, `rag_reason`, `rag_set_at`, `rag_set_by` after `priority`. RAG in both PDFs, dashboards and filters. RAG count card or bar | DEC-22 |
+| §3.1 sort sentence | Added. Sorting by custom fields applies only to boards. Report and dashboard tables keep DB-01 and RP-01 sorting | DEC-24 |
+| §6.1 verification table | Revised. AT-47 described as “no calculated health rating”. AT-91 and AT-94 added | DEC-22 |
+| Terminology | “Project field” changed to “project custom field”. “Organisation project field” changed to “organisation field on projects”. No rule change | — |

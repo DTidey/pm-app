@@ -1,0 +1,232 @@
+# Non-functional Requirements and Operations
+
+| | |
+|---|---|
+| **Document** | 04-non-functional-and-operations.md — part of the Project and Portfolio Management Service document set |
+| **Version** | 0.1 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-19) |
+| **Date** | 2026-12-02 |
+| **Status** | Draft for review |
+| **Owner role** | Service owner |
+
+## How to read this document
+
+This document holds sign-in and user lifecycle requirements, quality requirements, the Okta configuration, operating targets and recovery, user-interface quality (responsive behaviour, accessibility, browsers, time display), session policy and the operating contracts OPS-01 and OPS-02.
+
+The status markers C (Confirmed), P (Proposed) and O (Open) have the meaning given in 00-overview, requirement-status legend. Numbers in square brackets, for example [4], refer to the shared references list in 00-overview.
+
+Related material in other documents:
+
+- Scope statements SC-06 (Okta sign-in), SC-07 (Linux server) and SC-08 (polished, responsive application): see 01-work-management.
+- UX-01 and the proposed validation and loading limits: see 01-work-management, UX-01 and "Proposed validation and loading limits".
+- Roles, permissions and suspension effects on access: see 03-access-control (AC-01–AC-27).
+- Technical deployment, identity implementation (ID-01), the policy boundary (POL-01–POL-03), background jobs (JOB-01–JOB-05), the SES-01 implementation, CSP-01 and LOCAL-01/02: see ARCHITECTURE.md.
+- Acceptance tests: access and identity tests AT-20–AT-24 are in 03-access-control. Lifecycle, quality and operations tests AT-30–AT-37 are in 06-delivery-and-acceptance.
+- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time) and open item OI-04: see 07-decision-register.
+
+## 1 Okta sign-in and user lifecycle
+
+**AU-01  C.** Use Okta as the organisational sign-in provider.
+
+**AU-02  C.** An assigned Okta user is admitted automatically at the first successful sign-in and receives a service profile. No separate service invitation or admission approval is required.
+
+**AU-03  C.** Maintain application teams and team memberships locally, managed by service administrators. Automatic group-to-team synchronisation is not selected.
+
+### 1.1 Proposed integration and sign-in sequence
+
+P: Use an Okta-hosted redirect with OpenID Connect and the Authorization Code flow for the web application. This is a proposed integration choice; Okta is the confirmed provider. Okta recommends hosted redirect for most integrations. [1]
+
+- Start sign-in through a maintained OIDC integration library. The configured Okta application controls which users are assigned access; confirm the organisation's sign-on policy in deployment. The library choice belongs to ARCHITECTURE.md (DEC-15).
+- On return, validate the authentication response before admitting the user. Verify token signature and expected issuer, audience, expiry and nonce; also validate the request/response state. Do not treat an unverified token payload as proof of identity. [2]
+- P: ID-01 (see ARCHITECTURE.md) requires exact validated issuer/subject matching, database uniqueness and no email fallback in any lookup/create/update path. Email and display name remain mutable profile attributes. Review the chosen library's defaults and run identity separation/concurrency checks. [25] (revised 2026-12-02, DEC-15)
+- C: Create a Portfolio viewer profile. Administrators grant Contributor access locally. P: Admission adds no administrator privilege, team membership or restricted-project grant; repeat/concurrent first sign-ins reuse the same profile.
+- Establish the application session after successful validation and profile handling. Check current local roles and project permissions when serving protected requests.
+
+### 1.2 Administration and account changes
+
+P: Provision the initial administrator explicitly through controlled deployment configuration or an operator command. Do not give administrator privileges to the first person who signs in. Subsequent role changes must be administrator-controlled.
+
+P: Retain references to people who authored comments or owned work after deactivation. Remove inactive users from new-assignment choices. Team creation, membership changes and user administration must preserve existing work references.
+
+P: A suspended local profile cannot establish a new application session or use an existing session for protected requests. Check local state at both points; successful Okta authentication does not clear suspension.
+
+P: Suspension also closes the user's open live-update connections (see 03-access-control, AC-27). (added 2026-12-02, DEC-17)
+
+### 1.3 Session end and offboarding remain deployment decisions
+
+P: Local sign-out ends the application session. Okta and application sessions are distinct; ending one does not automatically establish that the other has ended. [4] Do not promise that removing an Okta assignment instantly ends an existing application session.
+
+P: The Okta configuration in section 3 and SES-01 in section 4 propose a 30-minute idle limit, an 8-hour absolute limit, local logout and coordinated Okta unassignment plus local suspension. O: The organisation must confirm its session policy, offboarding ownership and required revocation window. (DEC-09)
+
+P: Use HTTPS, secure server-managed sessions and protected secret configuration. Do not store Okta passwords in the service. Section 3 of this document defines the proposed identity settings. ARCHITECTURE.md defines the proposed deployment settings.
+
+Verification: AT-20–AT-24 (see 03-access-control) and AT-30, AT-35 (see 06-delivery-and-acceptance).
+
+## 2 Proposed quality requirements
+
+- P: Preserve records across restarts. Back up the database/configuration, protect secrets and document a tested restore procedure. C: Meet the 24-hour RPO and four-business-hour RTO in section 5.
+- P: Use HTTPS and protect state-changing requests and stored text with the controls appropriate to the selected stack. Do not log passwords, tokens, session secrets or restricted comment bodies. Record useful operational errors and access-administration events.
+- P: Support keyboard operation, labelled controls, clear focus and validation messages, and status changes without dragging. Section 6 proposes browser coverage, responsive layouts and WCAG 2.2 AA as the accessibility target.
+- C: Section 5 defines the recovery objectives, support hours and closure exclusions. The development team operates the whole service. P: Workload, performance and availability targets remain proposals. O: Supply annual excluded dates and agree incident-clock rules.
+
+## 3 Okta configuration and session policy
+
+C: Users assigned to this application in Okta are admitted automatically and receive a local profile at their first successful sign-in. Teams and project grants remain locally administered. The settings below are proposed implementation details.
+
+| Setting | Proposed configuration |
+|---|---|
+| Application integration | OIDC Web Application with Okta-hosted redirect sign-in and Authorization Code flow; use PKCE where supported by the chosen maintained integration library. Keep confidential client credentials on the server. [1, 17] |
+| Issuer | Use the built-in org authorization server for this sign-in and local-session design, unless the Okta administrator requires otherwise. Obtain the exact issuer/discovery configuration from IT; do not assume /oauth2/default. [16] |
+| Scopes and token use | Request openid, profile and email. Validate the ID token through the integration library. Use local application sessions for this web service; org-server access tokens are not this application's API access tokens. [2, 16] |
+| Redirect addresses | Register the exact HTTPS callback, for example https://projects.example.org/auth/oidc/callback/. If Okta logout is enabled, also register its return address, for example https://projects.example.org/signed-out/. These hostnames are examples only. The actual callback path follows ARCHITECTURE.md. |
+| Assignments and environments | Assign an approved Okta group or named users for admission. Use separate test/production registrations and secrets. C: Contributor access is assigned locally by administrators; app assignment does not grant it. |
+| MFA and credentials | Apply the organisation's Okta sign-on/MFA policy. Use Okta for user authentication and protect local administrator bootstrap. Do not add ordinary local-password sign-in. |
+| Application session | P: Server-managed session; 30-minute inactivity and eight-hour absolute defaults pending approval. Apply the SES-01 two-clock rule (section 4). Background refresh, polling and live-update traffic never count as activity. Secure HTTP-only cookies and CSRF protection. (revised 2026-12-02, DEC-15, DEC-17) |
+
+### 3.1 Logout and offboarding
+
+P: The normal sign-out action ends the local application session and shows a signed-out page. Leave the broader Okta session unchanged unless organisational policy requires otherwise; a subsequent sign-in may use existing SSO. Okta and local sessions are separate. [4]
+
+P: The initial leaver process performs both Okta unassignment and local profile suspension. Once suspension is committed, the next protected request is denied, including requests using an existing session. Successful Okta authentication must not reactivate that profile. This is a proposed manual operating process, not automatic synchronisation from Okta.
+
+O: The identity owner must approve that process, confirm the required revocation window and identify who performs it. If automatic revocation is required, design the supported integration explicitly. Obtain the real issuer, client settings, assignments, callbacks and secret-delivery method through the organisation's normal channels.
+
+The proposed automation option is described under OPS-02 in section 7.
+
+## 4 Session activity policy
+
+**SES-01 (policy)  P.** This section holds the policy level of SES-01. The implementation contract (storage, server time, concurrency handling) is in ARCHITECTURE.md, SES-01. (revised 2026-12-02, DEC-15, DEC-17)
+
+- Each application session has two separate server-side clocks: the time of authentication (authenticated_at) and the time of the last user activity (last_user_activity_at).
+- The working defaults are 30 minutes idle and eight hours absolute. These defaults need approval under DEC-09.
+- Reject a protected request at either deadline or after local suspension.
+- Only server-classified user navigation, explicit filter/search actions and successful interactive form actions refresh inactivity.
+- Background refresh, notifications, export-status polling and heartbeats do not refresh inactivity.
+- Live-update traffic, received live events and live-connection heartbeats are never user activity (see 01-work-management, RT-05).
+- Never reset the absolute clock during token or background refresh.
+- The web client uses the same API as other callers (DEC-15, DEC-19). The server must therefore tell user actions apart from background requests. Requests that the client makes without a user action count as background.
+- When either deadline passes, the server also closes the session's live-update connections (see 03-access-control, AC-27).
+
+Verification: AT-35 (see 06-delivery-and-acceptance).
+
+## 5 Operating targets and recovery
+
+C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the organisation's observed bank holidays and Christmas closure. O: Supply annual excluded dates. P: Workload, resources, performance, availability and backup procedures remain proposals.
+
+| Area | Target and requirement status |
+|---|---|
+| Representative workload | C: About 50 contributors, 200–300 portfolio readers and 20–30 active users combined. P: Test 350 accounts/30 mixed active users. Use 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board. |
+| Page and board response | P: At least 95% of representative project-list, task-detail, initial board, search and My tasks loads complete within two seconds on the agreed LAN/VPN connection at the proposed workload. Measure browser-visible results, including an export running. |
+| Write response | P: At least 95% of ordinary task edits, comments and moves receive saved acknowledgement within one second. Show pending/failure states. Test Okta sign-in and asynchronous exports separately. |
+| Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload above. This target makes RT-01 measurable (see 01-work-management, RT-01). (added 2026-12-02, DEC-17) |
+| Service availability | P: 99.5% per actual monthly support calendar. O: Service owner approves maintenance treatment/exclusions and the single-VM tradeoff. A full four-hour RTO recovery can meet recovery requirements but miss this objective; OPS-01 separates the measurements. |
+| Recovery point objective | C: At most 24 elapsed hours of lost updates. P: Maintain a restorable recovery point no more than 24 hours old, allowing for export/transfer time. Monitor recovery-point age continuously through weekends/holidays and alert before the target is exceeded. |
+| Recovery time objective | C: Restore usable service within four hours counted only inside the support window above; pause counting outside it. Include infrastructure, configuration, data, access reconciliation and verification. P: Start the clock when failure is detected. O: Confirm incident-clock rules. |
+| Retention proposals | P: Backups 30 days; operational logs 30 days; security/access-administration logs 90 days. Retain business records and protected business revisions without automatic deletion initially. Notifications: proposed 90 days; temporary exports: 60 minutes. O: Information owner approves retention by data class. |
+
+The two-second page target and the one-second write target are unchanged by DEC-15 and DEC-17.
+
+### 5.1 Backup and restore implementation
+
+P: Use an organisational backup service or, for this small database, PostgreSQL logical exports with reconstruction roles/configuration. Copy backups off-host to protected storage; encrypt as policy requires. Validate the schedule against the confirmed 24-hour RPO; daily execution alone is no guarantee. A live database-directory copy is not an adequate default backup. [15, 22]
+
+P: ARCHITECTURE.md proposes continuous archiving (pgBackRest with WAL archiving) as an alternative implementation. It exceeds the confirmed RPO. The selection belongs to the architecture. (added 2026-12-02)
+
+P: Rehearse a clean restore before launch and quarterly. Check business records and the recoverable data timestamp against the confirmed RPO. Before reopening, invalidate restored sessions, reconcile later suspensions/roles/project/team grants and require fresh Okta sign-in. Include this work in the four-business-hour RTO.
+
+### 5.2 Monitoring and capacity review
+
+C: The development team owns monitoring and recovery. P: Monitor service health, errors, disk, certificates and backups. Record annual excluded dates in the operating runbook, using Europe/London local time. Review growth and response times after the pilot; paginate views while preserving complete counts.
+
+P: Also monitor the live-update service and its delivery time against the live update target above. (added 2026-12-02, DEC-17)
+
+Verification: AT-30, AT-32 and AT-34 (see 06-delivery-and-acceptance).
+
+## 6 Product design quality
+
+UX-01 (C) and the proposed validation and loading limits are in 01-work-management.
+
+P: Establish a small reusable design system for typography, spacing, colours, buttons, forms, cards and dialogs. Use clear status labels, project/operational identifiers, readable assignees, useful empty states and explicit saved/error feedback. Review project overview, board and task-detail designs before building all screens.
+
+### 6.1 Responsive behaviour and accessibility
+
+P: Support desktop, tablet and phone layouts. At narrow widths, offer a column selector or grouped task list rather than compressing four columns. Preserve every core task action. Verify 320 CSS-pixel reflow, common phone/tablet/desktop widths and 200% zoom. Tailwind supports responsive styling, but component design and testing remain application work. [23]
+
+P: Target WCAG 2.2 AA. Test keyboard operation, focus, labels, error handling, contrast and screen-reader announcements. Card dragging must have an equivalent "Move to" control usable by keyboard and simple click/tap; keyboard access alone does not satisfy the separate non-drag pointer requirement. [18, 19]
+
+P: Announce live changes to screen-reader users without moving focus (see 01-work-management, RT-02 and RT-03). Live updates must not interrupt a user who is typing or dragging. (added 2026-12-02, DEC-17)
+
+### 6.2 Browsers and time display
+
+P: Support the current and previous stable desktop Edge, Chrome, Firefox and Safari, plus the current Firefox ESR and current mobile Safari/Chrome. Verify against the actual managed device fleet. Bundle frontend assets with the release and use browser features compatible with the selected framework versions. [10]
+
+P: Store event timestamps in UTC and display them in Europe/London by default, using daylight-saving-aware formatting and an explicit timezone label where useful. Keep project start/target dates as date-only values. Use unambiguous dates such as 13 Nov 2026; test daylight-saving boundaries. [20]
+
+Verification: AT-31 and AT-37 (see 06-delivery-and-acceptance).
+
+## 7 Hosting, ownership and operating contracts
+
+### 7.1 Hosting and ownership constraints
+
+C: Deploy on Linux using Docker Compose. The development team operates the whole service.
+
+C: The development team owns the application, hosting, monitoring, backups and recovery. O: Name operators and arrange required host/Docker access.
+
+C: Application access is limited to the organisational network or VPN.
+
+C: The development team owns application and hosting operations.
+
+The technical deployment detail (host, processes, HTTPS, storage, release and update procedure) is in ARCHITECTURE.md. The single VM remains P.
+
+Superseded by DEC-15: the specification v1.11 section 14 "Processes" row said "C: Gunicorn and Docker Compose." Docker Compose is retained. Gunicorn is superseded. ARCHITECTURE.md defines the application processes.
+
+Verification: AT-33 and AT-36 (see 06-delivery-and-acceptance).
+
+### 7.2 Operating contracts
+
+**OPS-01  P.** Treat monthly availability and recovery time as separate measures. The confirmed four-supported-hour RTO remains. Proposed 99.5% monthly availability needs explicit service-owner acceptance of the single-VM tradeoff. At an illustrative 168 support hours it permits 50.4 minutes outage; four in-window hours yield approximately 97.62%. Use actual calendar minutes, record misses and agree maintenance treatment. Do not claim that meeting RTO guarantees the availability target.
+
+**OPS-02  P.** Name the local-suspension/Okta-unassignment operator and agree a revocation window. Suspend immediately for urgent departures, then remediate ownership. If the manual workflow cannot meet the approved window, select and test automation before launch. Removing only the Okta assignment is not a claim of immediate local-session revocation. The next protected request after local suspension must fail.
+
+OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
+
+- The manual process in OPS-02 and section 3.1 stays the baseline.
+- Use this option only if the manual process cannot meet the approved revocation window.
+- A scheduled job reads user status from Okta every hour.
+- The job suspends the local profile of each user who is suspended, deactivated or unassigned in Okta.
+- Local suspension then has its normal effects: sessions and live connections end, and the next protected request fails.
+- The job needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and a read-only user scope.
+- Open item OI-04 must confirm that the Okta licence and identity owner allow this service app.
+- The job design is in ARCHITECTURE.md.
+
+## Changes from specification v1.11
+
+### Content moved here
+
+| Content in this document | Source in specification v1.11 |
+|---|---|
+| AU-01–AU-03, sign-in sequence, administration and account changes, session end and offboarding | §6 |
+| Proposed quality requirements | §12 (the AT-25–AT-30 table and GATE-I2 went to 06-delivery-and-acceptance) |
+| Hosting and ownership constraints (C statements only) | §14 (technical rows and deliverables went to ARCHITECTURE.md) |
+| Okta configuration, logout and offboarding | §15 |
+| Operating targets, backup and restore, monitoring | §16 |
+| Design system, responsive behaviour, accessibility, browsers and time display | §17 (UX-01 and the validation limits went to 01-work-management) |
+| SES-01 policy level | §36 (implementation detail went to ARCHITECTURE.md) |
+| OPS-01, OPS-02 | §36 |
+
+### Requirements revised or added
+
+| Item | Change | Decision |
+|---|---|---|
+| Sign-in sequence, ID-01 bullet | Removed the library-specific reference [26]. ID-01 now lives in ARCHITECTURE.md. Library choice belongs to the architecture | DEC-15 |
+| Sign-in sequence, first bullet | Added that the library choice belongs to ARCHITECTURE.md | DEC-15 |
+| Administration and account changes | Added: suspension closes live-update connections | DEC-17 |
+| Okta table, application session row | "SES-01 two-clock middleware" replaced by "SES-01 two-clock rule". Added live-update traffic as non-activity | DEC-15, DEC-17 |
+| Okta table, redirect addresses row | Added that the callback path follows ARCHITECTURE.md | DEC-15 |
+| SES-01 | Split: policy here, implementation in ARCHITECTURE.md. Added RT-05 reference, client request classification and closure of live connections. Removed Django-specific source [31] | DEC-15, DEC-17 |
+| Operating targets, live update delivery | New P target: 95% of live updates within about one second | DEC-17 |
+| Backup and restore | Added reference to the architecture's continuous-archiving option | Brief reconciliation (recovery) |
+| Monitoring | Added live-update monitoring | DEC-17 |
+| Accessibility | Added screen-reader announcement of live changes | DEC-17 |
+| Hosting constraints | Recorded Gunicorn as superseded. Docker Compose on Linux retained | DEC-15 |
+| OPS-02 automation option | New P option (hourly Okta status check), not approved | OI-04 |
+| Cross-references | "Section N" references replaced by document and ID references | — |

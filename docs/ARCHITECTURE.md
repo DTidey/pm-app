@@ -1,45 +1,68 @@
-# Project Management App — Architecture
+# Project and Portfolio Management Service — Architecture
 
 | | |
 |---|---|
-| **Status** | Draft v0.2 — for review |
+| **Document** | ARCHITECTURE.md — part of the Project and Portfolio Management Service document set (number 05 in the document map) |
+| **Status** | Draft v0.4 — for review (revised for decisions DEC-15–DEC-26) |
 | **Date** | 2026-12-02 |
-| **Changes** | See section 19 (change log) |
-| **Scope** | Technical architecture and technology choices. Functional requirements live in the separate product specification. |
+| **Owner role** | Technical lead |
+| **Changes** | See section 19 (change log) and section 20 (changes from specification v1.11) |
+| **Scope** | Technical architecture, technology choices and the engineering contracts ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 (implementation), CSP-01, LOCAL-01 and LOCAL-02. Functional and policy requirements live in the requirement documents `requirements/00`–`07`. This document refers to their IDs and does not restate them. |
+
+**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-26 (07-decision-register).
 
 ---
 
 ## 1. Context and goals
 
-We are building an internal project management application to replace Monday.com (and, previously, ClickUp). It should feel as **modern, fast, colourful and collaborative** as those tools without copying either of them.
+We are building an internal web service for one organisation to capture projects, manage project and operational tasks on Kanban boards, and report on the portfolio. The requirements are in the document set that was split from the Requirements and Functional Specification v1.11 (see 00-overview).
+
+C (DEC-25): no migration from Monday.com or any other tool is required. 01-work-management SC-01 ("no existing tool to migrate from") stands.
+
+> History. Architecture v0.2 said that the service replaces Monday.com. Architecture v0.3 recorded the difference from SC-01 as open item OI-01. DEC-25 closed OI-01.
+
+### First-release scope (C, DEC-18)
+
+- Kanban: project boards and team boards with the fixed four workflow states To Do, In Progress, Blocked and Done (01-work-management, SC-02, SC-04, KB-01–KB-03).
+- Portfolio reporting: three dashboards, four reports, Summary and Detailed PDFs and CSV downloads (02-reporting).
+- Configurable custom fields on projects, tasks and risks/issues (DEC-16, 01-work-management CF-01–CF-14, 02-reporting RCF-01–RCF-06).
+- Real-time updates within about 1 second (DEC-17, 01-work-management RT-01–RT-07).
+- Manual card order per board and a temporary board Sort by, including custom fields (DEC-23, DEC-24, 01-work-management KX-04, KX-10, KX-11, CF-15).
+- A manual RAG rating on projects, shown, filtered and exported in portfolio reporting (DEC-22, 01-work-management PR-05, 02-reporting M-09).
+- Readable display IDs such as `T-1042` (DEC-26, 01-work-management KX-02, FND-01).
+
+Not in the first release (DEC-18): calendar, timeline/Gantt and other view types, automations, formula and relation fields, task dependencies, file attachments, recurring items, time tracking, forms, email notifications, a PWA, saved personal views and Monday.com import. External API access is deferred (DEC-19, section 11).
 
 ### Constraints
 
 | Constraint | Value |
 |---|---|
-| Users | ~200 named users, ~20 concurrent |
-| Identity | Okta single sign-on |
-| Hosting | On-premises |
-| Preferred languages | Python (backend), PostgreSQL (database) |
-| Data volume (design target) | Up to 5,000 items per board, about 1 million items in total. To be confirmed (open question 12) |
+| Users | C: about 50 contributors and 200–300 portfolio readers, with 20–30 active users combined (04-non-functional-and-operations) |
+| Design workload | P: 350 accounts, 30 mixed active users, 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board (04-non-functional-and-operations, 06-delivery-and-acceptance FIX-02). This is a test workload, not a business limit |
+| Identity | C: Okta sign-in (04-non-functional-and-operations, AU-01) |
+| Hosting | C: Linux with Docker Compose. Access only from the organisational network or VPN |
+| Languages | C: Python and PostgreSQL. TypeScript for the web client (DEC-15) |
+| Team | C: The internal development team builds the service with AI tools and operates it (DEC-15 retains this) |
 
 ### Quality goals (in priority order)
 
-1. **Feels instant.** UI interactions respond in under 100 ms. The UI never waits for the server before showing the result of a user action.
-2. **Collaborative.** Changes made by one user appear for everyone else viewing the same board within about 1 second.
-3. **Secure by default.** SSO only, least-privilege access, auditable changes.
-4. **Simple to operate.** A small team can run it on-prem without specialist knowledge.
-5. **Easy to extend.** New column types, views and automations can be added without schema rewrites.
+1. **Feels instant.** The UI shows the result of a user action at once (optimistic update) and does not wait for the server. Local feedback appears in under 100 ms. The server targets for saved acknowledgement and page loads are in 04-non-functional-and-operations.
+2. **Collaborative.** Changes made by one user appear for other users viewing the same board, task or project within about 1 second (C, DEC-17, RT-01).
+3. **Secure by default.** Okta sign-in only. One server policy boundary for every request, response field and live event (POL-01, 03-access-control AC-27). Auditable changes.
+4. **Recoverable.** C: recovery point objective (RPO) 24 hours and recovery time objective (RTO) 4 business hours (04-non-functional-and-operations). The proposed backup design exceeds these targets (section 12.5).
+5. **Simple to operate.** A small team can run the service on one VM with Docker Compose.
+6. **Easy to extend.** New custom field types need no database schema change. One documented API serves the UI now and other programs later (DEC-19).
 
 ### Non-goals (for now)
 
-- Multi-tenant SaaS. This is a single organisation, though the data model leaves room for it.
-- Native mobile apps. The web UI is responsive, and a PWA is enough.
+- Multi-tenant SaaS. The service is for one organisation.
+- Native mobile apps and a PWA (DEC-18). The web UI is responsive (04-non-functional-and-operations).
 - Offline editing.
+- Access for other programs (DEC-19). Section 11 keeps the design for later.
 
 ### Build vs buy
 
-Whether to build this application or adopt an existing self-hosted product is recorded in **ADR-0000**. This document describes the build option and assumes it is chosen.
+C (DEC-20): build the service. There is no build-vs-buy evaluation. ADR-0000 is **Accepted: build**. Its evaluation plan is withdrawn and kept only as history. This document is the plan of record for the build.
 
 ---
 
@@ -51,121 +74,143 @@ flowchart LR
         B[Browser<br/>React SPA]
     end
 
-    subgraph On-prem host
-        RP[Reverse proxy<br/>Nginx / Traefik<br/>TLS termination]
-        API[API service<br/>FastAPI + Uvicorn]
-        WS[Realtime<br/>WebSocket endpoint<br/>in the API process]
-        WK[Worker<br/>Procrastinate jobs, cron,<br/>outbox relay]
-        AV[ClamAV]
-        PG[(PostgreSQL 18)]
-        RD[(Redis 7)]
-        OBJ[(Object storage<br/>S3-compatible)]
+    subgraph "Linux VM (Docker Compose)"
+        RP[Reverse proxy<br/>organisation proxy or Nginx<br/>TLS termination]
+        API[API service<br/>FastAPI + Uvicorn<br/>REST + WebSocket]
+        WK[Worker<br/>Procrastinate jobs, periodic tasks,<br/>outbox relay]
+        EW[Export worker<br/>same image, exports queue,<br/>one render at a time]
+        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox)]
+        RD[(Redis 7<br/>pub/sub only)]
+        EV[(Private export volume<br/>temporary files)]
     end
 
-    OKTA[Okta<br/>OIDC]
-    SMTP[Internal SMTP relay]
+    OKTA[Okta<br/>org authorization server]
 
     B -- HTTPS --> RP
-    RP -- /api --> API
-    RP -- /ws --> WS
-    RP -- /files presigned --> OBJ
+    RP -- /api/v1 --> API
+    RP -- /api/v1/live WebSocket --> API
     RP -- static assets --> B
     API <--> PG
     API <--> RD
-    API -- signs URLs --> OBJ
-    WS <--> RD
+    API -- authenticated downloads --> EV
     WK <--> PG
     WK -- publishes events --> RD
-    WK --> OBJ
-    WK --> AV
-    WK --> SMTP
-    WK -- user status sync --> OKTA
+    EW <--> PG
+    EW --> EV
     API <-- OIDC code flow --> OKTA
+    WK -. optional OPS-02 automation, not approved .-> OKTA
 ```
 
-**Shape:** a **modular monolith**. There is one Python codebase and one deployable image, run as two kinds of process: the API (which also serves WebSockets) and the worker (which also runs scheduled jobs and the outbox relay). At 20 concurrent users, microservices would add operational cost with no benefit. Internal modules have clear boundaries, so a module can be split out later if needed.
+**Shape:** a **modular monolith**. There is one Python codebase and one deployable image. It runs as three kinds of process:
+
+- the API, which also serves the WebSocket endpoint
+- the worker, which also runs periodic tasks and the outbox relay
+- the export worker, which renders PDFs and CSVs one at a time (JOB-01).
+
+At this scale, microservices add operating cost and no benefit. Internal modules have clear boundaries.
+
+There is no object storage, no virus scanner and no SMTP relay. Attachments and email notifications are out of scope (DEC-18).
 
 ---
 
 ## 3. Technology stack
 
-### 3.1 Backend
+### 3.1 Stack decision (C, DEC-15)
+
+C: Use **FastAPI + React**. Retained from the specification: Python, Tailwind CSS, PostgreSQL, Docker Compose on Linux, one application with shared business rules, built and maintained by the internal team with AI tools.
+
+> **Superseded by DEC-15.** Specification v1.11 section 13 (C): "Adopt Python/Django, Django templates with HTMX, Tailwind CSS, PostgreSQL, Gunicorn and Docker Compose on Linux. Keep one application with shared business rules." The decision table in specification section 18 recorded the same stack. DEC-15 replaces Django, Django templates, HTMX and Gunicorn. The other items stay.
+
+Accepted cost (DEC-15): the team must build the administration screens, because there is no Django admin. The team maintains a TypeScript front end and its build toolchain.
+
+### 3.2 Backend
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | **Python 3.13** | Team preference, mature ecosystem |
-| Web framework | **FastAPI** | Async, typed with Pydantic, auto-generated OpenAPI, native WebSockets |
-| ASGI server | **Uvicorn** (under Gunicorn or as standalone workers) | Production-proven |
-| ORM / SQL | **SQLAlchemy 2.0** (async) | Mature, explicit, works well with Postgres-specific features |
+| Language | **Python 3.14** (P) | Team preference, mature ecosystem |
+| Web framework | **FastAPI** | Async, typed with Pydantic, generates OpenAPI, native WebSockets |
+| ASGI server | **Uvicorn** (standalone workers, or under Gunicorn as a process manager) | Production-proven. Gunicorn is optional after DEC-15 |
+| ORM / SQL | **SQLAlchemy 2.0** (async) | Mature and explicit. Works well with PostgreSQL features such as JSONB |
 | Migrations | **Alembic** | Standard partner to SQLAlchemy |
-| Validation | **Pydantic v2** | Shared request/response schemas and per-column-type validation |
-| OIDC client | **Authlib** | Well-maintained OIDC/OAuth2 library |
-| Background jobs | **Procrastinate** (PostgreSQL-backed, async) | Jobs are rows in the main database: durable, covered by the database backup, inspectable with SQL. Has periodic (cron) tasks. See ADR-0008 |
-| Postgres driver | **psycopg 3** (async) | Required by Procrastinate; one driver for the app and the job queue |
-| Packaging | **uv** | Fast, reproducible dependency management |
-| Lint / format / types | **Ruff**, **mypy** (or pyright) | |
-| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real Postgres in tests) | |
+| Validation | **Pydantic v2** | Request and response schemas, per-field-type validation of custom field values |
+| OIDC client | **Authlib** | Maintained OIDC library. ID-01 adds the identity rules (section 4.2) |
+| Background jobs | **Procrastinate** (PostgreSQL-backed, async) | Implements JOB-01–JOB-04 with durable jobs in the main database and no broker. See ADR-0008 |
+| PostgreSQL driver | **psycopg 3** (async) | Required by Procrastinate. One driver for the application and the job queue |
+| PDF rendering | **WeasyPrint** (pinned, patched release) | Under JOB-05 (section 7.6) |
+| Templates for PDF | **Jinja2** with autoescape | Trusted application templates only (JOB-05) |
+| Packaging | **uv** | Reproducible, locked dependencies |
+| Lint / format / types | **Ruff**, **mypy** (or pyright), **import-linter** | import-linter enforces the policy boundary (POL-02) |
+| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real PostgreSQL) | |
 
-### 3.2 Frontend
+### 3.3 Frontend
 
 | Concern | Choice | Why |
 |---|---|---|
 | Language | **TypeScript** (strict) | Type-safe end to end with the generated API client |
 | Framework | **React 19** | Largest ecosystem for rich interactive UIs |
-| Build | **Vite** | Fast development server and builds |
-| Routing | **TanStack Router** | Type-safe routes and search params, which suit saved views and filters |
-| Server state | **TanStack Query** | Caching, **optimistic updates**, background refetch |
-| Client state | **Zustand** | Small and simple for UI-only state (selection, panels) |
-| Styling | **Tailwind CSS v4** | Fast, consistent, easy to theme |
-| Components | **shadcn/ui** (on Radix primitives) | Accessible and fully owned, so it can be given a distinct visual identity |
-| Tables | **TanStack Table + TanStack Virtual** | Headless, handles thousands of rows smoothly |
-| Drag and drop | **dnd-kit** | Kanban, row reordering, group moves |
-| Animation | **Motion** (Framer Motion) | Micro-interactions and layout transitions |
-| Rich text | **Tiptap** | Comments, descriptions, @mentions |
-| Charts | **Recharts** or **ECharts** | Dashboards |
-| Dates | **date-fns** | |
-| API client | **Generated from OpenAPI** (`openapi-typescript` + `openapi-fetch`, or Orval) | Backend and frontend contracts cannot silently drift |
-| Tests | **Vitest**, **Testing Library**, **Playwright** (end to end) | |
+| Build | **Vite** | Fast development server. Production build has no `eval` (CSP-01) |
+| Routing | **TanStack Router** | Type-safe routes. Board filters live in the URL, so Return to board restores them (01-work-management, KX-07). These are not saved personal views |
+| Server state | **TanStack Query** | Caching, optimistic updates, live-event cache updates |
+| Client state | **Zustand** | Small UI-only state (selection, panels, drag state) |
+| Styling | **Tailwind CSS v4** (C) | Consistent, easy to theme, static CSS output |
+| Components | **shadcn/ui** (on Radix primitives) | Accessible and owned by us, so it can have its own visual identity |
+| Tables | **TanStack Table + TanStack Virtual** | Report tables, lists and administration screens |
+| Drag and drop | **dnd-kit** | Kanban card moves. Always paired with a Move to control (01-work-management, KX-08) |
+| Animation | **Motion** | Small transitions. Respects `prefers-reduced-motion` |
+| Charts | **Recharts** or **ECharts** | Dashboards. The chosen library must work under CSP-01 |
+| Dates | **date-fns** with time zone support | Display in Europe/London by default (04-non-functional-and-operations) |
+| API client | **Generated from OpenAPI** (`openapi-typescript` + `openapi-fetch`, or Orval) | Backend and frontend contracts cannot drift |
+| Tests | **Vitest**, **Testing Library**, **Playwright**, **axe** | |
 
-### 3.3 Data and infrastructure
+Rich text is not used. Comments, descriptions and long-text custom fields are plain text (01-work-management, CO-01 P and CF-11).
+
+### 3.4 Data and infrastructure
 
 | Concern | Choice |
 |---|---|
-| Database | **PostgreSQL 18** |
-| Pub/sub, sessions, presence, rate-limit counters | **Redis 7** (or Valkey). Holds no data that must survive a restart (section 12.4) |
-| File attachments | **S3-compatible object storage**: the organisation's existing service if there is one, otherwise a self-hosted store (e.g. SeaweedFS or Garage). The MinIO open-source edition is in maintenance mode, so it is not the default. A local volume behind the same storage interface is acceptable for v1 |
-| Virus scanning | **ClamAV** (`clamd` container) |
-| Reverse proxy | **Nginx** or **Traefik** (TLS, static files, WebSocket upgrade) |
-| Containers | **Docker** images; **Docker Compose** for v1 deployment |
-| Email | Internal **SMTP** relay |
+| Database | **PostgreSQL 18** (C: PostgreSQL. P: version 18). Holds business data, sessions, jobs, the outbox and export job state |
+| Real-time fan-out | **Redis 7** (or Valkey), **pub/sub only**. No persistence and no backups. It holds no data that must survive a restart |
+| Temporary export files | A **private volume** mounted only in the API and export worker. Storing files in PostgreSQL is the alternative (JOB-03, section 7.5) |
+| Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
+| Containers | **Docker** images. **Docker Compose** for deployment (C) |
+| Development identity provider | **Dex**, development profile only (LOCAL-01) |
 
-### 3.4 Alternatives considered
+### 3.5 Version and maintenance policy (P)
+
+- Pin supported patch releases and lock all Python and npm dependencies.
+- Name an upgrade owner. Review published support dates of Python, PostgreSQL, FastAPI, React, Procrastinate, WeasyPrint and the base image at least quarterly. Upgrade before support ends.
+- FastAPI uses 0.x version numbers and has no long-term-support line. Review its release notes at each monthly dependency review.
+- Confirm the complete version set before use (DEC-11).
+
+### 3.6 Alternatives considered
 
 | Option | Decision |
 |---|---|
-| Django + DRF / Django Ninja | Viable. Rejected mainly because async WebSockets are simpler in FastAPI and its typed OpenAPI output is cleaner. Revisit if a built-in admin site becomes important. |
-| Server-rendered HTML + HTMX | Excellent for forms and CRUD, but it struggles to match Monday-style inline editing, drag and drop and optimistic UI. |
-| Python UI frameworks (Reflex, NiceGUI, Streamlit) | Not suitable for a polished, highly interactive collaborative app. |
-| Next.js | Server rendering and SEO are not needed behind SSO. A plain SPA served as static files is simpler on-prem. |
-| arq | Original choice in v0.1. Rejected: in maintenance-only mode since October 2025 (ADR-0008). |
-| Celery | Needs a separate broker and is heavier than needed. Rejected (ADR-0008). |
-| Postgres LISTEN/NOTIFY instead of Redis pub/sub | Used to wake the outbox relay and job workers. Redis is kept for browser fan-out, presence and rate limits, where TTL keys are simpler. Revisit if removing Redis entirely becomes attractive. |
-| Adopting an existing product (Plane, OpenProject, ...) | See ADR-0000. |
+| Django + Django templates + HTMX (specification v1.11 stack) | Superseded by DEC-15. It suits forms and CRUD. It makes drag and drop, optimistic updates and live updates harder, and it does not give one documented API that the UI and later integrations share |
+| Django + DRF / Django Ninja with a React client | Viable. Not chosen because async WebSockets are simpler in FastAPI and its typed OpenAPI output is cleaner |
+| Python UI frameworks (Reflex, NiceGUI, Streamlit) | Not suitable for a polished, interactive collaborative app |
+| Next.js | Server rendering is not needed behind sign-in. A static SPA is simpler on-prem |
+| arq | Original choice in v0.1. Rejected: maintenance-only since October 2025 (ADR-0008) |
+| Celery | Needs a broker. JOB-01 proposes no broker. Rejected (ADR-0008) |
+| PostgreSQL LISTEN/NOTIFY instead of Redis pub/sub | Already used to wake the relay and the job workers. Redis stays for browser fan-out across API replicas. Revisit if removing Redis becomes attractive. Redis is not a job broker, so it does not conflict with JOB-01 |
+| Adopting an existing product (Plane, OpenProject, ...) | Not evaluated. DEC-20 decided to build. See ADR-0000 (evaluation plan withdrawn, kept as history) |
 
 ---
 
-## 4. Authentication and authorisation
+## 4. Identity, sessions and authorisation
 
-### 4.1 Okta SSO — Backend-for-Frontend (BFF) pattern
+The identity and session **policy** is in 04-non-functional-and-operations (AU-01–AU-03, Okta settings, session and offboarding policy, SES-01 policy, OPS-02). The permission model is the AC catalogue in 03-access-control. This section describes the implementation.
 
-The **backend** is the OIDC client. The browser never holds Okta tokens. It holds only an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie. This is the current recommended pattern for browser apps and avoids storing tokens in browser storage.
+### 4.1 Okta sign-in — backend-for-frontend (BFF) pattern
+
+The **backend** is the OIDC client. The browser never holds Okta tokens. It holds only an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie with the `__Host-` prefix.
 
 ```mermaid
 sequenceDiagram
     participant U as Browser
-    participant A as API (FastAPI)
-    participant O as Okta
-    participant R as Redis (sessions)
+    participant A as API (FastAPI + Authlib)
+    participant O as Okta (org authorization server)
+    participant P as PostgreSQL
 
     U->>A: GET /auth/login
     A->>U: 302 to Okta /authorize (code + PKCE, state, nonce)
@@ -173,41 +218,79 @@ sequenceDiagram
     O->>U: 302 to /auth/callback?code=...
     U->>A: GET /auth/callback?code=...
     A->>O: Exchange code for tokens (back channel)
-    O-->>A: id_token, access_token, refresh_token
-    A->>A: Validate id_token, upsert user, map groups to roles
-    A->>R: Store session (user id, roles, token refs)
-    A->>U: Set-Cookie: session=...; HttpOnly; Secure; SameSite=Lax
+    O-->>A: id_token
+    A->>A: Validate signature, issuer, audience, expiry, nonce, state
+    A->>P: Find or create profile by (issuer, subject) only (ID-01)
+    A->>P: Reject if suspended. Create session row (SES-01)
+    A->>U: Set-Cookie: __Host-session; HttpOnly; Secure; SameSite=Lax
     U->>A: API calls and WebSocket with cookie
 ```
 
-**Details**
+**Details (P)**
 
 - **Okta app type:** OIDC *Web Application* (confidential client), Authorization Code flow with PKCE.
-- **Scopes:** `openid profile email groups offline_access`. The refresh token is used for the session-renewal check under *Leavers* below.
-- **Groups claim:** configure Okta to send group membership. Map Okta groups to app roles (for example `pm-app-admins` → system admin, `pm-app-users` → member).
-- **Session lifetime:** sliding idle timeout (for example 8 hours) with an absolute maximum (for example 7 days). Sessions are stored server-side in Redis, so they can be revoked immediately.
-- **Logout:** clears the local session and redirects to Okta's end-session endpoint (single logout).
-- **CSRF:** `SameSite=Lax` cookie plus a CSRF token header on state-changing requests.
-- **WebSockets:** authenticated with the same session cookie during the upgrade handshake, with an `Origin` check.
-- **User provisioning:** just-in-time on first login. **SCIM** (phase 3) lets Okta push joiners, leavers and deactivations, so departed staff disappear from people pickers automatically.
-- **Leavers before SCIM:** just-in-time provisioning alone never tells the app that someone has left. From phase 1:
-  - an hourly job reads user status from the Okta Users API (through an Okta API service app with read-only user access) and deactivates users who are suspended or deprovisioned in Okta. Deactivation deletes their sessions and invalidates their personal access tokens at once;
-  - when a sliding session is renewed, the API uses the refresh token with Okta. If Okta refuses it, the session ends.
+- **Issuer:** the Okta **org authorization server**. The exact issuer comes from IT. Do not assume `/oauth2/default`.
+- **Scopes:** `openid profile email`. No `groups` scope and no groups claim. No `offline_access`, so the service stores no refresh token.
+- **Tokens:** the API discards Okta tokens after validation. It keeps the ID token only if the organisation requires Okta logout, because Okta needs it as `id_token_hint`. The ID token is stored in the session row and never sent to the browser.
+- **Roles:** the API never derives roles or teams from Okta. Roles, teams and memberships are local (03-access-control, AC-01 and AC-16).
+- **Logout:** deletes the session row and shows a signed-out page. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations).
+- **CSRF:** `SameSite=Lax` cookie, a session-bound CSRF token in a request header on every state-changing request, and an `Origin` check.
+- **WebSockets:** the upgrade request must carry the session cookie and an allowed `Origin`.
 
-  Together these limit a leaver's remaining access to about one hour, instead of up to 7 days (sessions) or 90 days (tokens).
-- **Access for other programs** (integrations, scripts): personal access tokens and Okta client credentials, scoped and revocable. See section 11.
+### 4.2 Identity key — ID-01
 
-### 4.2 Authorisation model
+**ID-01  P.** Find or create a profile exclusively by the exact validated (issuer, subject) pair, protected by a database uniqueness constraint and transaction-safe creation. Email, display name and username are mutable attributes. They are never lookup, fallback, linking or recovery keys. Different subjects with the same reused email remain different people with no transferred roles or history. Authlib validates tokens but does not look up or create users. The application code owns lookup and creation, and must not add an email-based path. Review the Authlib integration's validation and add explicit checks for any of signature, issuer, audience, expiry and nonce that it does not enforce. If the service calls UserInfo, validate that the UserInfo subject equals the ID-token subject. (revised 2026-12-02, DEC-15)
 
-Role-based at the workspace and board level, enforced on the server for every request:
+Implementation notes (P):
 
-| Level | Roles |
-|---|---|
-| System | `admin`, `member`, `guest` (guests see only boards shared with them) |
-| Workspace | `owner`, `member`, `viewer` |
-| Board | `owner`, `editor`, `commenter`, `viewer`; boards can be *open* (inherit workspace) or *private* |
+- `user` has a unique constraint on `(okta_issuer, okta_subject)`.
+- Creation uses `INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ... RETURNING id`. Concurrent first sign-ins therefore resolve to one profile (03-access-control, AT-21).
+- A new profile gets the Portfolio viewer role and nothing else (03-access-control, AC-01).
+- The initial service administrator is created by an operator command, for example `pm admin bootstrap --issuer ... --subject ...`. The first person to sign in never becomes an administrator (04-non-functional-and-operations).
 
-Permission checks sit in one service layer (`can(user, action, resource)`), not in route handlers, and the rules are covered by tests. Postgres row-level security is **not** needed for single-tenant use. It stays an option if multi-tenancy ever arrives.
+### 4.3 Sessions — SES-01 implementation
+
+The SES-01 policy (two clocks, proposed 30 minutes idle and 8 hours absolute, which requests count as user activity) is in 04-non-functional-and-operations. The implementation is as follows.
+
+**SES-01 (implementation)  P.** (revised 2026-12-02, DEC-15, DEC-17)
+
+1. **Storage.** Sessions are rows in PostgreSQL table `session`: `id`, hash of the session token, `user_id`, `authenticated_at`, `last_user_activity_at`, `absolute_expires_at`, `revoked_at`, `created_at`. Redis holds no sessions. The cookie carries only the random token. The database stores only its hash.
+2. **Check on every protected request.** The API rejects the request when the idle deadline or the absolute deadline has passed, when the session is revoked, or when the user is suspended. It uses database server time.
+3. **Client marker.** In a single-page application, the server cannot tell a user action from a background request. The client must therefore mark requests that come directly from a user action with the header `X-PM-Interaction: user`. These are navigation to a view, explicit filter or search actions and interactive form submissions. TanStack Query refetches, polling, live-update recovery, export-status checks and prefetches must not send the marker.
+4. **Server classification.** Each endpoint declares an activity class: `interactive` or `background`. The default is `background`. A request refreshes `last_user_activity_at` only when it has the marker, the endpoint is `interactive` and the request succeeds. The notification poll, export-status, heartbeat and WebSocket endpoints are always `background`, even with the marker.
+5. **No backwards movement.** The update is `SET last_user_activity_at = greatest(last_user_activity_at, now())`. The absolute clock is never reset by any request.
+6. **Write rate.** The API writes `last_user_activity_at` at most once every 30 seconds per session. The idle limit is therefore accurate to about 30 seconds.
+7. **Live connections.** WebSocket messages, received events and heartbeats are never user activity (01-work-management, RT-05). The live hub closes a connection when its session reaches either deadline, is revoked, or its user is suspended (03-access-control, AC-27). The hub re-reads the session deadlines from the database before it closes a connection, because HTTP activity in another tab can extend the idle deadline.
+8. **Suspension and logout.** Suspending a user revokes all of the user's sessions in the same transaction and publishes an access-change event (section 6.4). The next protected request fails.
+9. **Restore.** After a database restore, all session rows are deleted before the service reopens (section 12.5).
+10. **Logging.** Never log session tokens, CSRF tokens or Okta tokens.
+
+The marker is not a security control. A user's own script can send it, but only with that user's valid session. Its purpose is to keep the client's background traffic from extending the idle clock.
+
+### 4.4 Leavers (OPS-02)
+
+The OPS-02 manual process stays the plan of record (04-non-functional-and-operations): Okta unassignment plus local suspension. Local suspension revokes sessions at once (section 4.3).
+
+**Automation option (P, not approved).** If the manual process cannot meet the approved revocation window, an hourly worker job can read user status from the Okta Users API and suspend users who are deactivated or deprovisioned in Okta. It needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and a read-only user scope (`okta.users.read`). Whether this app is allowed is open item **OI-04**. SCIM provisioning is not proposed for the first release.
+
+### 4.5 Authorisation — POL-01, POL-02, POL-03
+
+The AC catalogue in 03-access-control is the only permission model. That includes AC-23–AC-26 for custom fields and AC-27 for live events. Architecture v0.2's workspace and board roles and its Okta-group-to-role mapping are removed.
+
+**POL-01  P.** One explicit-actor application policy module implements the permission catalogue (03-access-control, AC-01–AC-27). Protected selectors return only authorised records and fields. Every API endpoint, list, count, search, autocomplete, board, My tasks, notification, report, export, live event and worker uses those selectors before aggregation, pagination or serialisation. Responses contain only the fields the actor may read. This includes custom field values (01-work-management, CF-07), hidden comment bodies and retained revisions. Missing actor or unsupported action denies access. Do not rely on browser controls, or on thread-local or context-variable identity. Entry points must not query protected models without the policy boundary. Document and review narrow migration and operator exceptions. (revised 2026-12-02, DEC-15, DEC-16, DEC-17)
+
+**POL-02  P.** Mutations retrieve authorised current state, check the specific action and commit atomically. Visibility does not imply project-field, project-link or lifecycle authority. Recheck scope under concurrency. Do not add generic administration tools that bypass the service's intended boundary (for example a database-backed admin site), unless they are subject to the explicit administrator policy. Test negative direct requests across every protected surface, including nested labels, filter choices, output metadata, counts and live events. Architecture review must check for unscoped ORM use. (revised 2026-12-02, DEC-15)
+
+**POL-03  P.** Start with direct indexed PostgreSQL report queries and a consistent current-data read. Do not implement an application report-result cache initially. Load-test before claiming the target is met. Add caching only after a measured need and a reviewed permission/withdrawal invalidation design. Reader-dependent team totals are intentional and labelled Work you can access. No count of inaccessible records is exposed. Custom field filters and groupings use the same selectors and the same rules. (revised 2026-12-02, DEC-16)
+
+Implementation (P):
+
+- An `Actor` object (user ID, role, enabled state, team IDs, current disclosure revision) is built once per request by a FastAPI dependency. It is passed explicitly to every service and selector call.
+- Selectors return SQLAlchemy `Select` objects, for example `visible_projects(actor)`, `visible_tasks(actor)`, `team_board_tasks(actor, team_id)`, `readable_fields(actor, record_type, project_id)`. Services add filters, ordering and pagination to them. Counts are computed from the same selectors before pagination.
+- Action checks are explicit functions, for example `authorize(actor, "task.move", task)`. Unknown actions deny.
+- **Field-level response filtering.** Response models are chosen per audience. For example, a Portfolio viewer receives a viewer project schema without task fields. Custom field values pass through `readable_fields(...)`, which removes fields marked "Contributors only" for viewers and all task fields for viewers (CF-07). The viewer project schema includes the RAG rating and its reason (DEC-22, 03-access-control AC-10 and AC-02). The same serialiser is used for REST responses, live events (section 6), report datasets and exports.
+- **Boundary enforcement.** import-linter contracts forbid route modules, the live hub and job code from importing ORM models directly. Only `policy/` and module `service.py` files may build queries on protected tables. CI fails on a violation.
+- Denials of records the actor cannot see return `404`, so responses do not confirm that a record exists. Denials of visible records the actor may not change return `403`.
 
 ---
 
@@ -215,153 +298,360 @@ Permission checks sit in one service layer (`can(user, action, resource)`), not 
 
 ### 5.1 Core entities
 
+The conceptual model and its integrity rules are in 01-work-management. The physical model below implements them.
+
 ```mermaid
 erDiagram
-    USER ||--o{ WORKSPACE_MEMBER : ""
-    WORKSPACE ||--o{ WORKSPACE_MEMBER : ""
-    WORKSPACE ||--o{ BOARD : contains
-    BOARD ||--o{ BOARD_MEMBER : ""
-    BOARD ||--o{ COLUMN : defines
-    BOARD ||--o{ GROUP : has
-    BOARD ||--o{ VIEW : "saved views"
-    GROUP ||--o{ ITEM : contains
-    ITEM ||--o{ ITEM : subitems
-    ITEM ||--o{ COMMENT : ""
-    ITEM ||--o{ ATTACHMENT : ""
-    ITEM ||--o{ ITEM_DEPENDENCY : ""
-    BOARD ||--o{ AUTOMATION : ""
-    BOARD ||--o{ ACTIVITY : "audit log"
+    USER ||--o{ TEAM_MEMBERSHIP : ""
+    TEAM ||--o{ TEAM_MEMBERSHIP : ""
+    USER ||--o{ PROJECT : owns
+    PROJECT ||--o{ PROJECT_ACCESS_GRANT : ""
+    PROJECT ||--o{ TASK : contains
+    TEAM ||--o{ TASK : "responsible for"
+    TASK ||--o{ TASK_ASSIGNMENT : ""
+    TASK ||--o{ TASK_COMMENT : ""
+    PROJECT ||--o{ PROGRESS_UPDATE : ""
+    PROGRESS_UPDATE ||--o{ PROGRESS_UPDATE_REVISION : "protected"
+    PROJECT ||--o{ RISK_ISSUE : ""
+    RISK_ISSUE ||--o{ RISK_ISSUE_REVISION : "protected"
+    PROJECT ||--o{ FIELD_DEFINITION : "project custom fields"
     USER ||--o{ NOTIFICATION : ""
+    USER ||--o{ EXPORT_JOB : ""
+    USER ||--o{ SESSION : ""
 ```
 
 | Entity | Notes |
 |---|---|
-| `workspace` | Top-level container, typically a team or department |
-| `board` | A project or process. Has columns, groups, views and members |
-| `column` | Typed field definition: `type`, `title`, `settings` (JSONB, e.g. status labels and colours), `position` |
-| `group` | Coloured section within a board (e.g. "This sprint", "Backlog") |
-| `item` | A task or row. Core fields as real columns; custom values in `values JSONB` |
-| `view` | Saved presentation: `type` (table, kanban, calendar, timeline, chart) + `config JSONB` (filters, sort, grouping, visible columns) |
-| `activity` | Append-only event log, used for the update feed, history, real-time catch-up (section 6) and undo (5.5). Partitioned by month. Partitions older than the retention period (configurable, default 2 years) are exported to archive storage and then dropped. Entries are never changed |
-| `outbox` | Events waiting to be published (section 6). Rows are deleted shortly after publishing |
-| `comment` | Rich text (Tiptap JSON), with @mentions |
-| `attachment` | Metadata in Postgres; bytes in object storage |
-| `automation` | Trigger → condition → action rules (JSONB definition) |
-| `notification` | Per-user inbox entries |
+| `user` | Unique `(okta_issuer, okta_subject)` (ID-01). Name, email, role (Portfolio viewer, Contributor, Service administrator) and enabled/suspended state. Never deleted, so historical references stay |
+| `team` | Name, optional description, retired flag. Retired rather than deleted |
+| `team_membership` | Unique (user, team) pair. Maintained locally |
+| `project` | Name, description, owner, start and target dates (date only), priority, lifecycle status, visibility, archive flag, revision and actor/time metadata, display number, `custom_values JSONB`, `card_field_keys` (CF-06). RAG rating (DEC-22, PR-05): `rag` (enum `red`, `amber`, `green`, nullable; null means Not rated), `rag_reason`, `rag_set_at`, `rag_set_by`. These columns hold the current entry. Each RAG change also writes an `activity` entry (project history) in the same transaction |
+| `project_access_grant` | Project plus exactly one grantee: user or team. A check constraint enforces exactly one. Partial unique indexes prevent duplicate grants |
+| `task` | Title, description, responsible team (required), project (optional), workflow state, archive flag, `detail_revision`, `workflow_revision`, `scope_revision` (CON-01), `state_entered_at`, display number, `custom_values JSONB`, `project_board_rank` and `team_board_rank` (manual order, DEC-23, section 5.3) |
+| `task_assignment` | Unique (task, user) pair. No lead flag |
+| `task_comment` | Plain-text body, author, revision, created and edited times, hidden flag, moderation actor and time |
+| `progress_update` | Project, author, immutable `progress_published_at`, current text, `edited_at`, withdrawn state. Revisions in `progress_update_revision`, readable by administrators only (01-work-management, PUB-01–PUB-03) |
+| `risk_issue` | Project (immutable), kind, title, description, optional responsible person, status, action notes, metadata, withdrawn state, display number, `custom_values JSONB`. Revisions in `risk_issue_revision` |
+| `field_definition` | Custom field definitions (section 5.2) |
+| `activity` | Append-only task activity (01-work-management, ACT-01), project history entries for RAG changes (PR-05) and administrator audit entries, with an audience column (task readers, project readers or administrators only). Partitioned by month. Entries are never changed |
+| `outbox` | Events written in the same transaction as each change (section 6). Kept for 24 hours after publication as the replay log for reconnect catch-up |
+| `notification` | Per-user in-app inbox entries. Unique (recipient, event) pair (01-work-management, NT-02) |
+| `export_job` | Export request and state: actor, report, mode, filters, state, attempts, lease expiry, disclosure revision, file reference, safe error (JOB-01–JOB-04) |
+| `disclosure_revision` | Single-row organisation-wide counter (JOB-04) |
+| `session` | Server-side sessions (SES-01, section 4.3) |
 
-### 5.2 Custom columns using JSONB
+Removed from v0.2: `workspace`, `board`, `group`, `view`, `automation`, `attachment`, `item_dependency`, subitems and the generic `item`. A board is not a table. A project board and a team board are queries over `task` (01-work-management, D-01).
 
-Flexible, user-defined columns are the central feature of a Monday-style tool. Approach:
+### 5.2 Custom fields
 
-- `column` rows define the **schema** of a board.
-- `item.values` is a JSONB object keyed by **column id**:
+The rules are in 01-work-management (CF-01–CF-14), 02-reporting (RCF-01–RCF-06) and 03-access-control (AC-23–AC-26). This section describes only the storage and processing design.
 
-  ```json
-  {
-    "c_8f2a": {"label_id": "done"},
-    "c_19bd": {"user_ids": ["u_12", "u_40"]},
-    "c_77e1": {"date": "2027-01-15"},
-    "c_a03c": {"number": 42.5}
-  }
-  ```
+**Definitions.** `field_definition` has:
 
-- Each **column type** is a Python class with a Pydantic schema, validation, sort key, filter operators and a "display as text" function. Adding a new column type means adding a backend class and a frontend cell component, with no database migration.
-- **Indexes:** a GIN index on `item.values` (`jsonb_path_ops`) for containment queries such as "items assigned to me". Add expression indexes for hot paths as they appear.
-- **Cross-board queries** ("My Work", dashboards) use containment queries plus a small denormalised `item_assignee` table if needed for speed.
-- **Writing values:** a cell update changes only its own key, in SQL: `UPDATE item SET values = jsonb_set(values, '{c_8f2a}', :value), version = version + 1 ...` (or `values || :patch` for several keys). Never read `values` into Python, change it and write the whole object back (the default behaviour for an ORM-mapped JSONB attribute): with concurrent edits, that loses updates. This is a code-review rule, backed by a concurrency test in CI.
-- **Deleting and changing columns:** deleting a column soft-deletes the `column` row, and a background job later removes its key from `item.values`. Changing a column's type (e.g. text → number) runs a background job that converts each value with the new type's parser; values that cannot be converted stay visible in the item's history. The column is read-only while the job runs.
-- **Sorting and pagination on custom columns:** each column type provides a sort-key expression (e.g. `(values->'c_77e1'->>'date')::date`). The pagination cursor holds the sort-key value of the last row plus the item `id`, so cursors stay stable when values are equal or null. Nulls sort last.
-- **Dates and time zones:** a date column stores either a date only (`2027-01-15`, no time zone) or a UTC timestamp, depending on the column setting. Each user has a time zone in their profile (default: the organisation's). Reminders such as "due today" are evaluated in the assignee's time zone.
-- **Subitems** are rows in the same `item` table with a `parent_id`. Whether they share the parent board's columns or have their own column set is open question 10.
+- `id` (UUIDv7) and `key`. The key is generated, immutable and unique across both tiers, so promotion of a project custom field to an organisation field (CF-14) keeps it.
+- `tier` (organisation or project), `record_type` (project, task or risk_issue) and `project_id`. A check constraint requires `project_id` for project custom fields, forbids it for organisation fields, and allows project custom fields only on tasks and risks/issues (CF-02).
+- `label`, `help_text`, `type`, `settings JSONB`, `display_order`, `state` (active or retired) and `revision`.
+- Flags: `required_on_create`, `show_on_cards`, `contributors_only`, `show_in_summary`.
 
-Initial column types: text, long text, status/label, people, date, date range (timeline), number, checkbox, dropdown, tags, link, file, priority, progress (computed), dependency, formula (phase 2), relation/mirror (phase 2).
+Select options in `settings` have stable option IDs, so renaming an option changes no stored values.
 
-### 5.3 Ordering
+**Values.** `project`, `task` and `risk_issue` each have `custom_values JSONB NOT NULL DEFAULT '{}'`, keyed by field key:
 
-Items, groups and columns use **fractional indexing** (sortable string keys such as `"a0"`, `"a0V"`). Moving an item between two others writes **one row**, with no renumbering. Libraries: `fractional-indexing` on both the Python and npm side. A periodic job rebalances keys if they grow long.
+```json
+{
+  "f_7k2m9q": "opt_3",
+  "f_x81bc4": ["opt_1", "opt_4"],
+  "f_p02hd7": ["0193d6e2-...-user-uuid"],
+  "f_d55wz1": "2027-01-15",
+  "f_n9a3tt": 42.5,
+  "f_c0ffe1": true
+}
+```
 
-- **Collation:** position columns are declared `COLLATE "C"`, so Postgres compares keys byte by byte, as the libraries do. With a locale collation such as `en_US.UTF-8`, mixed-case keys sort in a different order and items appear in the wrong place.
-- **Ties:** two users who drop items into the same gap at the same time get the same key. Every ordered query sorts by `(position, id)`, so the order is still stable and the same for everyone. The rebalancing job removes duplicates.
-- **Compatibility:** the Python and npm libraries are pinned to versions that use the same algorithm, and a shared test fixture checks that both generate and order keys identically.
+Encoding: text, long text and URL as strings. Number as a JSON number (PostgreSQL stores JSONB numbers as exact `numeric`). Date as `YYYY-MM-DD`. Single-select as one option ID. Multi-select as an array of option IDs. Person as an array of user IDs. Checkbox as a boolean. An absent key means empty.
+
+**No system behaviour (C, DEC-21).** Custom date, single-select and multi-select fields can hold task dates, priority, labels and similar data. No job, query or notification treats them as due dates, priorities or labels. They create no attention flags, reminders or notifications (02-reporting RCF-05, 06-delivery-and-acceptance AT-99).
+
+**Field type registry.** Each field type is a Python class with: a Pydantic value schema and the limits of CF-11, normalisation, a sort-key SQL expression for board Sort by (CF-15, section 5.3) and range filters, filter operators (CF-13), a CSV formatter (RCF-03), a PDF formatter and a display-text function. The frontend has a matching folder per type with card display, editor and filter components. A new type needs a backend class and frontend components, but no database migration.
+
+**Writing values.**
+
+- Edits are detail edits. They carry the expected detail revision and follow the conflict rule of 01-work-management, D-05 and CON-01.
+- A save sends only the changed keys. The SQL updates only those keys: `custom_values = custom_values || :patch` or `jsonb_set(...)`. Code never reads the whole object into Python, changes it and writes it back. A code-review rule and a concurrency test in CI enforce this.
+- The server validates every value against the current definition and rejects values for retired fields, unknown keys and fields the actor may not edit (CF-07).
+
+**Definition changes.**
+
+- Retiring and restoring a field change only its `state` (CF-09). They increment the disclosure revision (JOB-04).
+- Changing the "Contributors only" flag increments the disclosure revision.
+- Safe type conversions and option removal (CF-10) run as worker jobs in batches. Each batch updates the affected key with SQL and increments the record's `detail_revision`. Open editors therefore get a conflict instead of overwriting the converted value. The job writes one activity event per changed record (CF-12). The field is read-only while the job runs.
+- Definition changes write administrator audit entries (CF-12).
+
+**Indexes and queries.**
+
+- A GIN index (`jsonb_path_ops`) on each `custom_values` column serves equality and containment filters (select, multi-select, person, checkbox).
+- Range filters on number and date fields use the type's sort-key expression. Add expression indexes for measured hot paths only.
+- Report filters and groupings (RCF-01, RCF-02) use the same expressions inside the POL-01 selectors.
+- Sorting by custom fields applies only to boards (C, DEC-24, section 5.3). Report tables, dashboards, My tasks and search keep their existing sort rules (02-reporting DB-01, RP-01). (revised in v0.4, DEC-24: v0.3 proposed report-table sorting by custom fields and no board sorting)
+- Board queries return only the fields that are shown on cards for that board (CF-06). Task detail loads all readable fields.
+- Search does not index custom field text (CF-13).
+
+### 5.3 Card order and board sorting
+
+The behaviour is in 01-work-management: KX-04 (revised, DEC-23), KX-10 (manual reorder), KX-11 (board Sort by, DEC-24) and CF-15 (sortable field types). The authority rule is 03-access-control AC-08. This section describes the design (P). (revised in v0.4, DEC-23, DEC-24)
+
+> History. v0.3 implemented the earlier KX-04 rule: each column ordered by `(state_entered_at, id)`, with no manual ranking. Fractional indexing was kept only as a conditional note for open item OI-03. DEC-23 closed OI-03 and reinstates fractional indexing.
+
+#### Manual order (DEC-23)
+
+**Rank columns.** `task` has two rank columns. Each board has its own order, so a reorder on one board never changes the other.
+
+| Column | Present on | Scope of the order |
+|---|---|---|
+| `project_board_rank` | Project tasks only. Null for operational tasks | `(project_id, workflow_state)` |
+| `team_board_rank` | All tasks | `(team_id, workflow_state)` |
+
+- Ranks are fractional-indexing keys: sortable strings, so a reorder writes one row.
+- Both columns are declared `COLLATE "C"`, so PostgreSQL compares keys byte by byte, as the libraries do.
+- Every ordered query sorts by `(rank, id)`. The `id` tie-break gives one stable order when concurrent writes produce equal keys.
+- Board indexes: `(project_id, workflow_state, project_board_rank, id)` and `(team_id, workflow_state, team_board_rank, id)`. The pagination cursor holds `(rank, id)`.
+- `state_entered_at` stays. It feeds the "time entered the current column" sort option (KX-11) and reporting.
+
+**One algorithm.** Use one fractional-indexing algorithm, pinned in Python and in npm. A shared fixture file of neighbour keys and expected results runs in both test suites in CI. The server computes every stored rank. The client uses the npm library only to place the card optimistically before the server responds.
+
+**When a rank is set.**
+
+| Event | New rank on the affected board |
+|---|---|
+| Task created | Bottom of To Do on every board where the task appears (KX-04) |
+| Drag within a column (reorder) | Between the drop neighbours (KX-10) |
+| Drag to another column | At the drop position on the board where the drag happened (KX-04). On the other board, the bottom of the destination column |
+| **Move to** control (non-drag path) | Bottom of the destination column on both boards (KX-04) |
+| Task enters a board again (team change, project-link change, restore) | Bottom of its column on that board (KX-04) |
+| Comment, detail edit, assignee change | No change (KX-04) |
+
+"Bottom" is a key after the current last key of the column, computed in the same transaction as the change.
+
+**Reorder endpoint.** `POST /api/v1/tasks/{id}/reorder` with body `{board: project|team, before_id?, after_id?}`. Move to top and Move to bottom (KX-10) use `{board, to: top|bottom}`.
+
+- Authority is the same as a card move (AC-08). The task must be on that board and in the column of its neighbours.
+- It is a narrow operation. It changes only that board's rank. It does not check or change `detail_revision`, `workflow_revision` or `scope_revision` (CON-01), so it never conflicts with detail edits or workflow moves.
+- Last write wins for rank. Two concurrent reorders both succeed.
+- The server reads the neighbour keys with `FOR SHARE` and computes the new key between them. With filters active, the client sends its visible neighbours (KX-10).
+- If a neighbour has left the column, the server places the card relative to the remaining neighbour. If neither neighbour is still in the column, it returns `409` with the current column, and the client reloads that column.
+- If the neighbour keys are equal (duplicates from concurrent writes), the server respaces that run of equal keys in the same transaction before it places the card.
+- Move to top and Move to bottom compute the key on the server from the first or last key of the **whole column**, including cards that are not loaded and cards that the actor cannot read. The order is therefore the same for every reader.
+- The API never returns rank keys of tasks the actor cannot read.
+- A reorder writes no activity entry (KX-10). It writes an outbox event `task.reordered {id, board, rank}`. Other viewers see the new order live (RT-01). The hub sends it only to subscribers of that board who can read the task (AC-27, 03-access-control AT-92).
+
+**Nightly rebalancing.** A nightly worker job (section 7.2, ADR-0008) finds columns with duplicate keys or keys longer than a configured length. For each such column it rewrites evenly spaced keys in the current `(rank, id)` order, in one short transaction that locks that column's rows. The visible order does not change. The job changes no revisions and writes no activity. It publishes one `board.column_reranked` event per changed column, so open boards reload the keys of that column.
+
+#### Board Sort by (DEC-24)
+
+- The sort is a request parameter on the board column endpoints: `sort` (field or built-in option) and `dir` (`asc` or `desc`). The server stores nothing. The client keeps the choice in the page address and in the KX-07 return-to-board state (KX-11).
+- Options: manual order (default), task ID (display number), title, time entered the current column (`state_entered_at`), last updated (`updated_at`), and the active custom fields of a sortable type available on that board: organisation task fields, plus the project's custom fields on its project board (KX-11).
+- The server offers and accepts only fields that the actor can read on that board (POL-01). It ignores a retired or unreadable field in the address and returns the manual order with a notice.
+- Sort keys come from the field type registry (section 5.2). Text and URL sort case-insensitively. Number, date and checkbox use their typed values. Single-select sorts by the option's position in the field definition, not by label. Person sorts by display name. When a person field holds several people, the key is the first of their display names in alphabetical order (P, to confirm under OI-05). Long text and multi-select are not sortable (CF-15).
+- Empty values come last in both directions. Ties break on `id`.
+- Pagination is per column and keyset-based. The cursor holds `(sort key, id)`. The keyset predicate handles empty values explicitly, because they come last in both directions.
+- No expression indexes are created up front. Add them only for hot paths after measurement with the scale fixture (06-delivery-and-acceptance FIX-02).
+- While a sort is active, the client turns off drag-to-reorder within a column and shows the notice of KX-11. The reorder endpoint is not called. Moves to another column still work, and the moved card goes to the bottom of the destination column in the manual order.
+- Live events while sorted: the client places changed cards by the same sort key. A card whose new key falls beyond the loaded pages leaves the visible list until the user loads more.
 
 ### 5.4 Conventions
 
-- Primary keys: **UUIDv7** (time-ordered, good index locality), generated with PostgreSQL 18's `uuidv7()` or in Python. Clients may supply the ID of a new object, so the optimistic UI can refer to it at once. The server checks that it is a valid UUIDv7 with a timestamp close to the current time, and returns `409 Conflict` if the ID already exists.
-- Every table: `created_at`, `updated_at`, `created_by`. Soft delete (`deleted_at`) for boards, items and comments so they can be restored from a trash bin.
-- Concurrency: updates are applied **per field** (section 5.2), so two people editing different cells of the same row never conflict. A `version` integer on `item` increases on every change and is exposed as the item's `ETag`. The web UI does not send `If-Match` and gets per-field last-write-wins. Programs can send `If-Match` (section 11.5) when they need the stricter rule: *any* newer change to the item, in any field, makes their update fail with `412`.
+- **Primary keys:** UUIDv7, generated by PostgreSQL 18 `uuidv7()` or in Python. The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server checks that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists.
+- **Display numbers (C for tasks, DEC-26. P for projects and risks/issues):** the stable task ID shown on cards and found by search (01-work-management, KX-02 and FND-01) is a short number from a PostgreSQL sequence, shown with the prefix `T-`, for example `T-1042`. P: projects use their own sequence with the prefix `P-`, and risks/issues use their own sequence with the prefix `RI-`. Each table stores the number as a unique `bigint`. The prefix is added for display and is accepted, case-insensitively, in search. A number is never reused or changed, also after archive or withdrawal. Sequence gaps (for example after a rolled-back transaction) are allowed. (revised in v0.4, DEC-26)
+- **Metadata:** every business table has `created_at`, `created_by`, `updated_at` and `updated_by`. Timestamps are stored in UTC.
+- **No deletion of business records.** Projects and tasks are archived, not deleted (01-work-management, D-04). Comments are hidden, not deleted. Progress updates and risks/issues are withdrawn (PUB-01). There is no trash bin.
+- **Concurrency:** CON-01 below.
+- **RAG rating (P, DEC-22):** setting or changing the RAG rating is a project edit under AC-10 (01-work-management PR-05). It carries the project's detail revision in `If-Match` (CON-01). One transaction updates the four `rag` columns, writes the project history entry to `activity` and writes the outbox event. Changing RAG never changes lifecycle status, priority or dates, and task changes never change RAG (PR-05). Portfolio counts by RAG (02-reporting M-09) read the current `rag` column through the POL-01 selectors.
 
-### 5.5 Undo
+**CON-01  P.** Keep optimistic revisions for detail replacement. Give task moves a monotonic workflow revision, plus a scope revision changed by project/team/archive changes. A narrow move compares these revisions and current project lifecycle/permission before saving only workflow fields. Unrelated description edits can coexist. Competing moves, a move away and back, or changed scope reject a stale board action without lost updates. Save the activity event in the same transaction.
 
-Undo covers **the user's own recent changes in the current session** (for example the last 20). Undo writes the previous value back as a new change. It is refused, with a message, if someone else has changed that field since. Undoing a delete restores the object from the trash. Other people's changes are reverted from the item's history, not with undo.
+Implementation (P): the API exposes the detail revision as the `ETag` of a record. Detail edits send it in `If-Match`. A stale revision returns `409` with the current state, so the client can show the reload message (01-work-management, KX-07 and RT-03). The move endpoint takes the expected workflow and scope revisions in its body. Architecture v0.2's per-field last-write-wins rule for the web UI is withdrawn, because it conflicts with D-05 and CON-01.
+
+Architecture v0.2's undo feature is removed. It is not in the specification.
+
+### 5.5 Retention
+
+Retention policy is in 04-non-functional-and-operations. The implementation follows it:
+
+- Business records and protected revisions: no automatic deletion.
+- `activity`: monthly partitions for maintenance only. No partition is dropped unless the information owner approves a retention period.
+- `notification`: purged after the approved period (proposed 90 days, 01-work-management NT-03).
+- Export files: deleted 60 minutes after publication (JOB-03). `export_job` metadata kept under the approved audit policy.
+- `outbox`: deleted 24 hours after publication.
+- `session`: deleted after expiry or revocation.
+- Procrastinate job rows: finished jobs after 14 days, failed jobs after 30 days (ADR-0008).
 
 ---
 
 ## 6. Real-time collaboration
 
+The behaviour is in 01-work-management (RT-01–RT-07, C for RT-01 by DEC-17). The access rule for live events is 03-access-control AC-27. This section describes the design.
+
 ```mermaid
 sequenceDiagram
     participant A as User A (browser)
     participant API as API
-    participant PG as Postgres
+    participant PG as PostgreSQL
     participant RL as Outbox relay (worker)
     participant R as Redis pub/sub
-    participant WS as WebSocket hub
+    participant H as Live hub (in each API process)
     participant B as User B (browser)
 
-    A->>A: Optimistic update (UI changes instantly)
-    A->>API: PATCH /items/{id} {column, value, client_op_id}
-    API->>PG: Write item + activity + outbox row in one transaction
-    API-->>A: 200 (confirms; client reconciles)
+    A->>A: Optimistic update (UI changes at once)
+    A->>API: POST /api/v1/tasks/{id}/move {destination, workflow_rev, scope_rev}
+    API->>PG: Write task + activity + notifications + outbox row in one transaction
+    API-->>A: 200 (new revisions; client reconciles)
     PG-->>RL: NOTIFY outbox
-    RL->>PG: Read new outbox rows in order
-    RL->>R: Publish event on channel board:{id}
-    R-->>WS: Event
-    WS-->>B: {type: item.updated, ...}
-    B->>B: Patch TanStack Query cache
+    RL->>PG: Read committed outbox rows in order, assign seq
+    RL->>R: Publish {seq, type, ids, old/new scope}
+    R-->>H: Event
+    H->>PG: Load current record once
+    H->>H: For each subscribed recipient: check access (POL-01, AC-27), filter fields
+    H-->>B: {seq, type: task.moved, task: {...readable fields}}
+    B->>B: Update TanStack Query cache
 ```
 
-- **Channels** per board (`board:{id}`), per user (`user:{id}` for notifications) and per item (when the item detail panel is open, for comments and typing).
-- **Events** are small, typed deltas (`item.created`, `item.updated`, `item.moved`, `comment.added`, ...) defined once as Pydantic models and exported to TypeScript.
-- **Ordering:** each board has a sequence number, increased in the same transaction as the change (`UPDATE board SET seq = seq + 1 ... RETURNING seq`). This row lock serialises writes per board, which is acceptable at this scale. Each event carries its number.
-- **Gaps and reconnects:** events reach clients in sequence order because a single relay publishes them (below). If a client sees a gap or reconnects, it calls `GET /boards/{id}/activity?after_seq=N` and applies the missing events. It refetches the whole board only if the gap is too old to replay (e.g. more than 1,000 events or 24 hours).
-- **Presence:** "who's viewing" avatars and "is typing" indicators via short-TTL keys in Redis.
-- **Publishing:** every change writes its event to a **transactional outbox** table in the same database transaction. An **outbox relay** in the worker process is woken by `LISTEN/NOTIFY`, reads new rows in sequence order, publishes them to Redis, and creates the jobs that react to them (notifications, automations, and webhook deliveries from phase 3). A Postgres advisory lock keeps exactly one relay active, so events stay in order even with several API replicas. If the relay or Redis is down, events wait in the outbox and are published when it recovers; nothing is lost. The relay adds a few milliseconds, well inside the 1-second goal.
-- **Conflict policy:** last write wins **per field**, which matches the behaviour of Monday and ClickUp. Real-time co-editing of long text (CRDT, e.g. Yjs) is a phase-3 option for item descriptions only.
+### 6.1 Transport and subscriptions
 
-**Scale:** 20 concurrent users is light. A single API process can hold hundreds of WebSocket connections. Redis pub/sub allows running 2+ API replicas behind the proxy without sticky sessions. The WebSocket endpoint runs inside the API process; there is no separate realtime service.
+- One WebSocket per browser tab at `/api/v1/live`, served inside the API process.
+- After connecting, the client subscribes to topics for what it shows: `project-board:{id}`, `team-board:{id}`, `task:{id}`, `project:{id}`, `portfolio` (dashboard hints) and its own `user:{id}` (notifications and access changes).
+- Each subscribe request passes the same policy check as the matching REST read (POL-01). A denied subscription returns a non-disclosing error.
+- The server sends a heartbeat every 25 seconds. Heartbeats never count as user activity (SES-01, RT-05).
+
+### 6.2 Publishing: transactional outbox and relay
+
+- Every change writes its event to the `outbox` table in the same transaction as the data. A rolled-back change never produces an event. A committed change never loses one.
+- Each outbox row records `txid xid8 DEFAULT pg_current_xact_id()`.
+- One **outbox relay** runs in the worker process. A PostgreSQL advisory lock keeps exactly one relay active. `LISTEN/NOTIFY` wakes it.
+- The relay reads only rows whose transaction is older than the oldest running transaction (`txid < pg_snapshot_xmin(pg_current_snapshot())`). It reads them in `(txid, id)` order. A row from a slower, still-open transaction is therefore never skipped.
+- The relay assigns each event a gap-free, increasing `seq` as it publishes. Clients and catch-up use `seq`.
+- The relay publishes to Redis. It also creates the jobs that react to events (section 7). If the relay or Redis is down, events wait in the outbox and are published when it recovers.
+- Redis messages carry only the event type, `seq`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text or field values.
+
+### 6.3 Per-recipient authorisation (AC-27)
+
+- For each event, the hub in each API process finds the local connections whose topics match.
+- It loads the current record once through the policy-scoped selectors. For each recipient it then checks current access and serialises only the fields that recipient may read (POL-01 field-level filtering).
+- Operational-task and restricted-project rules apply as for REST reads (03-access-control, AC-17 and AC-04).
+- **Scope changes.** When a task leaves a board (team change, project-link change, archive), subscribers of the old board receive a content-free `task.left_board {id}` notice. The hub sends it only to recipients who could read the task in its old scope. It evaluates this against the old scope recorded in the event.
+- Withdrawn and hidden content follows the same rules as REST responses, because the hub reads current state.
+- Reorder events (`task.reordered`, section 5.3) follow the same check. A reorder on a restricted project's board, or of an operational task on a team board, reaches only recipients who can read that task (03-access-control AT-92).
+- At 30 active users, one access check per recipient per event is cheap. If measurement shows a need, cache access results per event, never across events.
+
+### 6.4 Access changes and session end
+
+- Changes to roles, suspension, project grants, team membership, ownership, visibility, and every disclosure-revision increment (JOB-04) publish an `access.changed` event. The event names the affected users, or all users for organisation-wide changes.
+- The hub re-checks every open subscription of the affected connections. It closes subscriptions the user can no longer read with `subscription.closed {reason: access}`. The client then reloads that view and gets the normal denial.
+- Session expiry, revocation or suspension closes the whole connection (section 4.3).
+
+### 6.5 Ordering, gaps and reconnect catch-up (RT-07)
+
+- A single relay publishes events in `seq` order. Each event carries its `seq`. The client records the last `seq` it received.
+- On reconnect, the client sends `resume {after: N}` with its subscriptions. The server replays matching events with `seq > N` from the outbox. Each replayed event passes the same per-recipient check as a live event.
+- If more than 1,000 events are missing, or the gap is older than the 24-hour replay window, the server sends `resync_required`. The client then reloads the affected views.
+- If an API process loses its Redis subscription, it replays the outbox from the last `seq` it delivered to each connection when Redis returns. Redis pub/sub can drop messages, so this step matters.
+
+### 6.6 Client behaviour
+
+- Incoming events update the TanStack Query cache. Cards and column counts change in place (RT-02).
+- A card that the user is dragging does not move until the drop ends. Events for it are buffered (RT-02).
+- Reorder events move the card to its new position in place (KX-10). While a board Sort by is active, the client places changed cards by the sort key instead (section 5.3).
+- A task that no longer matches the board filter leaves with a short notice (RT-02).
+- The board shows a connection indicator: Live, or Reconnecting with the time of the last update received (RT-02). This replaces KX-01's last-refresh time.
+- An open editor shows "Changed by <name>" and the new values. It never discards unsaved text. CON-01 still applies on save (RT-03).
+- Notifications and the unread count arrive on the `user:{id}` topic. When the connection is down, the client polls at most every 60 seconds, without the activity marker (RT-04).
+- Dashboards and reports do not update live (RT-06). The `portfolio` topic sends a content-free "new changes available" hint, at most once every 30 seconds per connection, and only for changes to projects the recipient can read.
+- Presence ("who is viewing") is not in the first release (RT-07).
+
+### 6.7 Latency and scale
+
+- Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and publish (target p95 under 100 ms, ADR-0008 validation), Redis, hub access check and send.
+- Live delivery latency is measured from commit to send (section 13).
+- A single API process can hold hundreds of WebSocket connections. Redis pub/sub lets two API replicas run behind the proxy without sticky sessions.
 
 ---
 
 ## 7. Background work
 
-Run by **Procrastinate** workers, with jobs stored in PostgreSQL (ADR-0008). The same worker process runs the periodic (cron) tasks and the outbox relay (section 6). Jobs that react to a change are created by the relay from the outbox, not directly by request handlers, so a job is never created for a change that was rolled back and never lost for one that was committed. Long jobs (imports, exports) run on a separate queue so they cannot delay notifications.
+**Procrastinate** workers run all background work, with jobs stored in PostgreSQL (ADR-0008). Procrastinate implements the durable-job parts of JOB-01–JOB-04: jobs are rows in the main database, workers claim them with `FOR UPDATE SKIP LOCKED`, there is no broker, retries are bounded and stalled jobs are detected. The application adds the export lease, the disclosure revision and the file handling.
 
-| Job | Trigger |
-|---|---|
-| Notifications (in-app + email digests) | Events, mentions, assignments |
-| Due-date and overdue reminders | Cron (every 15 min) |
-| Recurring items | Cron |
-| Automations ("when status → Done, notify owner and move to Completed") | Events |
-| Attachment processing (virus scan via ClamAV, then thumbnails; section 14) | Upload completed |
-| Import from Monday.com / ClickUp (CSV / API) | Admin action |
-| Exports (CSV / Excel) | User action |
-| Okta user-status sync (leavers, section 4.1) | Cron (hourly) |
-| Column clean-up and type conversion (section 5.2) | Column deleted or type changed |
-| Fractional index rebalancing, trash purge, activity partition archiving, outbox and job-table clean-up | Nightly cron |
+### 7.1 How jobs are created
 
-**Automations engine:** rules are stored as JSONB (`trigger`, `conditions[]`, `actions[]`), evaluated in the worker from activity events, with loop protection (maximum depth, and automations cannot re-trigger themselves) and an execution log visible to board owners.
+- Request handlers never enqueue jobs directly. They write data and an `outbox` row in one transaction.
+- The outbox relay creates the job from the event, with a `queueing_lock` derived from the event ID. A job is therefore never created for a rolled-back change and never lost for a committed one.
+- This also applies to jobs that users start, such as exports. The export request writes `export_job` and its outbox event in one transaction.
+- Jobs must be idempotent, because the relay creates them at least once.
+
+Notifications are not jobs. They are written in the same transaction as the business event (01-work-management, NT-02) and delivered live through the outbox.
+
+### 7.2 Jobs and queues
+
+| Job | Trigger | Queue |
+|---|---|---|
+| PDF and CSV exports (JOB-01–JOB-05) | User request | `exports` (export worker only, one at a time) |
+| Custom field option removal and safe type conversion (CF-10) | Definition change | `default` |
+| Expired export file and failed-job file clean-up (JOB-03) | Every 5 minutes | `default` |
+| Outbox purge (24-hour replay window), expired session purge | Hourly | `default` |
+| Notification retention purge, Procrastinate job-table clean-up, activity partition creation | Nightly | `default` |
+| Rank rebalancing: rewrite duplicate and long manual-order keys per board column (DEC-23, section 5.3) | Nightly | `default` |
+| Okta user-status check (OPS-02 automation option, not approved, OI-04) | Hourly, only if approved | `default` |
+
+Removed from v0.2: due-date reminders, recurring items, automations, attachment processing, Monday.com and ClickUp import, email digests and Excel export. Fractional-index rebalancing was removed in v0.3 and is reinstated in v0.4 for manual card order (DEC-23).
+
+### 7.3 JOB-01
+
+**JOB-01  P.** Generate PDFs asynchronously. The API request validates filters and scope, creates a durable PostgreSQL job and returns the job status promptly. Procrastinate provides the durable job. A separate Compose worker service uses the same versioned application image, serves only the `exports` queue and starts with one render at a time. PostgreSQL stores actor, report/mode/filters, state, attempts, lease/expiry and safe error information in `export_job`. Use short lease transactions and recover expired leases after crashes. Rendering never holds a database lock or transaction open. Duplicate attempts must not publish obsolete or duplicate results. No additional broker is proposed. Redis is not used for jobs. (revised 2026-12-02, DEC-15)
+
+Implementation (P):
+
+- The export worker sets `state = running`, increments `attempts` and sets `lease_expires_at` in one short transaction.
+- Publication is a compare-and-set: `UPDATE export_job SET state = 'completed', file_ref = ... WHERE id = :id AND attempts = :attempt AND state = 'running'`. A later attempt or a cancelled job therefore never receives an obsolete file.
+- Procrastinate's worker heartbeats and stalled-job detection re-queue jobs of dead workers. A periodic check also marks jobs with an expired lease as retryable.
+- Job status is available at `GET /api/v1/exports/{id}` (a `background` endpoint) and as a live event on the user's topic.
+
+### 7.4 JOB-02
+
+**JOB-02  P.** Propose at most one queued/running export per user and 20 queued jobs overall. Explicitly configure render wall-time, memory/CPU, input/page/output-size and temporary-disk limits after a representative benchmark. Before the reporting build, approve numeric limits and maximum supported scopes for every report/mode. Before reporting release, prove full-volume, crash/restart and saturation behaviour. Export all matching authorised records or return a clear limit/failure response. Never label a truncated result complete. Queue/status polling does not renew session activity. Approve a bounded maximum attempt count and retry backoff. Validation, permission and disclosure-revision failures are terminal. Retryable infrastructure failures stop at the attempt budget and become a visible failed job. A repeatedly crashing render cannot monopolise the worker indefinitely.
+
+Implementation (P): a partial unique index on `export_job (user_id) WHERE state IN ('queued', 'running')` enforces one export per user. The overall limit of 20 is checked in the request transaction under an advisory lock. The Procrastinate retry strategy sets the attempt budget and exponential backoff. The numbers need approval (DEC-08). Terminal failures raise an exception type that the retry strategy does not retry.
+
+### 7.5 JOB-03 and JOB-04
+
+**JOB-03  P.** Use the same job path for CSV initially. Take a short consistent authorised data snapshot with its disclosure revision, then render outside the transaction. Retain completed files privately for 60 minutes from publication. Serve them only through authenticated downloads by the requesting user only, subject to current authorisation. No public/static file URLs, permanent report history or ordinary backup of generated files. Remove expired/failed files and monitor cleanup/disk failures. Retain only safe job metadata under the approved audit policy.
+
+Implementation (P):
+
+- The snapshot is a `REPEATABLE READ, READ ONLY` transaction through the POL-01 selectors. It reads the disclosure revision in the same transaction.
+- Files go to a private volume (for example `/var/lib/pm/exports`) mounted only in the API and export-worker containers, owned by the application user with mode `0700`. The volume is excluded from backups. Storing the file as `bytea` in a separate PostgreSQL table is the alternative. It would then need exclusion from logical backups.
+- Downloads use `GET /api/v1/exports/{id}/file` with `Content-Disposition: attachment` and `Cache-Control: no-store`. The proxy never serves the volume directly.
+- CSV content rules, including formula protection, are in 02-reporting (RP-02, RCF-03).
+
+**JOB-04  P.** For this deployment, propose one organisation-wide disclosure revision. Increment it in the same transaction as changes to grants, project ownership, membership, roles, suspension, visibility, task scope, published-text correction/withdrawal/restoration, and custom field "Contributors only" flag changes, retirement or restoration. Capture the revision with report data. Recheck requesting actor state, role, current scope and revision before publication and on each download. Refuse obsolete results and invite regeneration. This deliberately invalidates more files than necessary. Maintain and test a complete mutation list, including bulk/admin paths. An already-started authorised response or downloaded copy cannot be recalled. (revised 2026-12-02, DEC-16)
+
+Implementation (P): one service-layer function, `policy.bump_disclosure(tx)`, increments the counter and writes an `access.changed` outbox event (section 6.4). A test enumerates every mutation in the list and checks that it calls the function.
+
+### 7.6 JOB-05
+
+**JOB-05  P.** Select a maintained, pinned and security-patched WeasyPrint release. Render trusted application templates with all user text escaped. No user HTML/CSS/SVG or file attachments. Permit only fixed packaged fonts/images/styles through the selected release's supported fetcher API. Deny all other network/filesystem URLs, redirects, path traversal and symlink escape. Never fall back to a general fetcher. Limit the render subprocess's privileges, filesystem, runtime and memory. A container alone is not a network-fetch prohibition. Test malicious references and long text.
+
+Implementation (P): Jinja2 templates with autoescape. Custom field values are formatted by the field type registry and escaped (section 5.2). The render runs in a child process with `setrlimit` limits on CPU time and address space and a wall-clock timeout. The export-worker container runs as a non-root user with a read-only root file system, a writable directory only for its output, and no outbound network route except to PostgreSQL.
 
 ---
 
 ## 8. Search
 
-**Postgres full-text search** is enough at this scale:
+Search behaviour is 01-work-management FND-01. PostgreSQL is enough at this scale:
 
-- A generated `tsvector` column on items (name + text values) and comments, with a GIN index.
-- `pg_trgm` for fuzzy and typo-tolerant matching in the command palette (⌘K).
-- Results are filtered by permissions inside the query.
+- Case-insensitive exact and prefix matching on display IDs, with or without the prefix (DEC-26, section 5.4). Title and name matching uses `pg_trgm` GIN indexes.
+- No search of comments, retained revisions, withdrawn text or custom field text (FND-01, CF-13).
+- Results come from the POL-01 selectors. Authorisation applies before matching, suggestions, totals and pagination.
+- A command palette (⌘K / Ctrl+K) offers search and navigation.
 
-A dedicated search engine (Meilisearch / OpenSearch) is not needed unless the data grows well beyond about a million items.
+A separate search engine is not needed.
 
 ---
 
@@ -373,248 +663,280 @@ A dedicated search engine (Meilisearch / OpenSearch) is not needed unless the da
 web/src/
   app/              # router, providers, layout shell
   api/              # generated client + TanStack Query hooks
-  realtime/         # WebSocket client, event → cache reducers
+  live/             # WebSocket client, resume/catch-up, event → cache reducers
+  session/          # interaction marker, activity classes, sign-in/out
   features/
-    boards/         # board shell, groups, toolbar
-    views/
-      table/        # virtualised grid, inline cell editors
-      kanban/
-      calendar/
-      timeline/     # Gantt with dependencies
-      dashboard/
-    items/          # item detail side panel, comments, activity
-    columns/        # one folder per column type: cell, editor, filter
-    automations/
-    inbox/          # notifications
+    projects/       # project list, overview, owner and grants, RAG rating, progress updates
+    boards/         # project board and team board (four fixed columns), manual order, Sort by
+    tasks/          # task detail, comments, activity
+    risks-issues/
+    custom-fields/  # one folder per field type: card display, editor, filter
+    my-tasks/
+    inbox/          # in-app notifications
     search/         # command palette
+    dashboards/
+    reports/        # report tables, export requests and downloads
+    admin/          # users, roles, teams, memberships, organisation fields, audit
   components/ui/    # shadcn/ui components (owned and themed)
-  lib/              # fractional indexing, date utilities, formatting
+  lib/              # date utilities, formatting
   styles/           # Tailwind theme tokens
 ```
 
-### 9.2 What makes it feel modern and fast
+The `admin/` area replaces the Django admin site that DEC-15 gives up.
 
-- **Optimistic everything:** every edit updates the TanStack Query cache immediately and rolls back on error with a toast.
-- **Virtualised table** with keyboard navigation (arrow keys, Enter to edit, Esc to cancel) and inline editors for each column type.
-- **Item side panel** opens over the board, so you never lose context.
-- **Command palette (⌘K)** for search and quick actions. **Keyboard shortcuts** throughout.
-- **Micro-interactions:** colour transitions on status pills, spring-based drag and drop, a small celebration when an item is marked done.
-- **Skeleton loaders** instead of spinners. Route-level code splitting.
-- **Responsive** down to tablet and phone (kanban and item panel first). Installable as a **PWA**.
+### 9.2 What makes it feel fast
+
+- **Optimistic edits.** Moves and saves update the TanStack Query cache at once. On failure the client restores the server state and announces the reason (01-work-management, KX-08).
+- **Drag and drop with an equivalent control.** dnd-kit for dragging, and a Move to control usable by keyboard and simple tap (KX-08, 04-non-functional-and-operations accessibility).
+- **Reorder without dragging.** The card menu offers Move up, Move down, Move to top and Move to bottom, usable by keyboard and simple tap (KX-10, WCAG 2.5.7). Drag-to-reorder within a column is off while a board Sort by is active (KX-11).
+- **Task detail** opens in a side panel on desktop and as a full page on narrow screens (KX-07).
+- **Command palette** and keyboard shortcuts.
+- **Live updates** without refresh (section 6).
+- **Skeleton loaders** and route-level code splitting.
+- **Responsive layouts** with a column selector on phones (KX-09). No PWA (DEC-18).
+- **Small animations** that respect `prefers-reduced-motion`.
 
 ### 9.3 Visual design system
 
-- **Design tokens** (CSS variables via Tailwind v4 `@theme`) for colour, radius, spacing and elevation. Light and dark mode from day one.
-- **A vivid label palette** of about 20 accessible colours for statuses, groups and tags, each with a tested foreground and background pair that meets **WCAG AA** contrast in both themes.
-- **Distinct identity:** our own colour palette, typography (e.g. Inter or Geist), iconography (Lucide) and illustration style. We follow familiar *interaction patterns* but do not copy Monday.com or ClickUp's visual design or assets.
-- **Accessibility:** Radix primitives provide focus management and ARIA. Automated checks with axe in Playwright.
+- **Design tokens** (CSS variables through Tailwind v4 `@theme`) for colour, radius, spacing and elevation.
+- **Option colour palette** of about 20 accessible colours for single-select and multi-select options (CF-04). Each colour has a tested foreground and background pair that meets WCAG AA contrast.
+- **Distinct identity:** our own colours, typography, icons (Lucide) and illustration style.
+- **Accessibility target:** WCAG 2.2 AA (04-non-functional-and-operations). Radix primitives provide focus management and ARIA. Playwright runs axe checks.
+
+### 9.4 Content Security Policy — CSP-01
+
+**CSP-01  P.** Enforce a tested Content Security Policy with same-origin packaged scripts, styles and assets. Deny objects, framing and inline or eval scripts. Serve the SPA as packaged static files. Load no runtime CDN scripts, fonts or styles. Render all user text as text. Do not use `dangerouslySetInnerHTML` or any other HTML injection for user content. Render URL custom field values as links only for `http` and `https` schemes, with `rel="noopener noreferrer"`. Prefer components that do not inject `<style>` elements. If one is needed, allow it by hash or nonce, never by `'unsafe-inline'`. Verify the actual Okta redirect, the drag library, the chart library and every interactive screen with the policy enforced. Do not weaken it just to silence component failures. (revised 2026-12-02, DEC-15)
+
+Proposed header (set by the proxy on `index.html` and by the API on its responses):
+
+```
+default-src 'none';
+script-src 'self';
+style-src 'self';
+img-src 'self';
+font-src 'self';
+connect-src 'self' wss://<service-host>;
+manifest-src 'self';
+base-uri 'none';
+form-action 'self';
+frame-ancestors 'none';
+object-src 'none';
+```
+
+Notes (P):
+
+- The SPA HTMX settings of specification v1.11 CSP-01 no longer apply after DEC-15.
+- `connect-src` names the WebSocket origin explicitly, because older browsers do not match `wss:` with `'self'`.
+- React sets inline styles through the DOM style API, which CSP does not block. dnd-kit and Motion use this path.
+- `form-action` must allow the sign-in and sign-out redirects to Okta if those start from form submissions. Verify this in staging.
+- `require-trusted-types-for 'script'` is a candidate hardening step after the libraries are checked.
+- Other headers: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Hashed asset files are cached as immutable. `index.html` is not cached.
+- CI runs the Playwright suite with the policy enforced and fails on any violation report.
 
 ---
 
-## 10. Backend structure
+## 10. Backend structure and API
+
+### 10.1 Structure
 
 ```
 api/src/pm/
   main.py               # FastAPI app factory
-  config.py             # pydantic-settings (env-driven)
+  config.py             # pydantic-settings (environment-driven), production start-up checks
   db/                   # engine, session, base model, Alembic env
-  auth/                 # OIDC (Okta), sessions, CSRF, Okta user sync, SCIM (phase 3)
-  permissions/          # can(user, action, resource)
+  auth/                 # Authlib OIDC, ID-01 profile lookup, sessions (SES-01), CSRF, admin bootstrap command
+  policy/               # actor, selectors, action checks, field filtering, disclosure revision (POL-01–POL-03)
   modules/
-    workspaces/
-    boards/
-    columns/            # column type registry and per-type classes
-    items/
-    views/
+    users/
+    teams/
+    projects/           # projects, grants, ownership, RAG rating, archive
+    tasks/              # tasks, assignments, workflow moves (CON-01), manual order and ranks, board sort, bulk actions
     comments/
-    attachments/
-    automations/
+    progress_updates/
+    risks_issues/
+    custom_fields/      # definitions, field type registry, value validation
     notifications/
     search/
     activity/
-  realtime/             # WebSocket endpoint, Redis pub/sub, event models
+    reporting/          # current-reporting layer for dashboards, reports and exports
+    exports/            # export requests, downloads, renderers (JOB-01–JOB-05)
+  live/                 # WebSocket endpoint, subscriptions, per-recipient filtering, Redis
   worker/               # Procrastinate app, jobs, periodic tasks, outbox relay
-  common/               # errors, pagination, ids (UUIDv7), fractional index
+  common/               # errors, pagination, ids (UUIDv7), activity classes
 ```
 
-Each module has `router.py` (HTTP), `schemas.py` (Pydantic), `models.py` (SQLAlchemy), `service.py` (business logic and permission checks) and `events.py` (real-time events it emits). Route handlers stay thin, and services are tested directly.
+Each module has `router.py` (HTTP), `schemas.py` (Pydantic), `models.py` (SQLAlchemy), `service.py` (business rules and policy calls) and `events.py` (outbox events it writes). Route handlers stay thin. Services are tested directly. The reporting module is the single current-reporting layer of 02-reporting.
 
-**API style:** REST + JSON, versioned under `/api/v1`, cursor-based pagination, RFC 9457 problem-details errors. A bulk endpoint handles multi-select edits. The OpenAPI schema is generated in CI and the TypeScript client is regenerated from it. The full contract for external callers is in section 11.
+### 10.2 API-first internal API (C, DEC-19)
 
----
+C: the web UI uses only the documented, versioned JSON API (OpenAPI). The service layer enforces all rules. There are no private UI-only endpoints for business operations.
 
-## 11. Public API for external programs
-
-The API is a **first-class product**, not an internal detail of the UI. Separate programs, such as scripts, pipelines, reporting tools, other internal systems and chat bots, must be able to read and change project data safely and reliably.
-
-### 11.1 API-first principle
-
-- The web UI uses **exactly the same API** that external programs use. There are no private UI-only endpoints for business operations, so anything a user can do in the UI, a program can do through the API (subject to permissions).
-- The same service layer enforces the same permission checks whether the caller is a browser or a program.
-- The API is designed resource by resource (`/workspaces`, `/boards`, `/boards/{id}/columns`, `/items`, `/items/{id}/comments`, `/views`, `/users`, `/webhooks`, ...), using **stable public IDs** (UUIDs).
-
-```mermaid
-flowchart LR
-    UI[Web UI<br/>session cookie] --> GW
-    SCR[Scripts / CLIs<br/>personal access token] --> GW
-    SVC[Other systems<br/>Okta client credentials] --> GW
-    GW[/api/v1<br/>auth · rate limit · scopes/] --> SVC_LAYER[Service layer<br/>permissions · validation]
-    SVC_LAYER --> PG[(PostgreSQL)]
-    SVC_LAYER --> EV[Events] --> WH[Webhook delivery<br/>worker] --> EXT[External receivers]
-```
-
-### 11.2 Authentication for programs
-
-The API accepts three kinds of credentials. All of them resolve to a **principal** (a user or a service account) that the normal permission rules apply to.
-
-| Caller | Credential | Acts as | Typical use |
-|---|---|---|---|
-| Browser | Session cookie (section 4.1) | The signed-in user | The web UI |
-| A person's own scripts | **Personal access token** (PAT), sent as `Authorization: Bearer pat_...` | That user, limited to the token's scopes | Ad-hoc scripts, spreadsheets, notebooks, CLIs |
-| Another system | **Okta OAuth 2.0 client credentials**: the program gets an access token from Okta and sends it as `Authorization: Bearer <jwt>`. The API validates the JWT signature, issuer, audience and expiry | A **service account** registered in the app | Integrations owned by other teams, scheduled pipelines |
-
-**Details**
-
-- **Personal access tokens** are created and revoked by users in their settings. They carry a name, scopes, an optional expiry (default 90 days, maximum set by admins) and an optional board restriction. Only a hash is stored, and the token is shown once. The prefix (`pat_`) lets secret scanners detect leaked tokens.
-- **Service accounts** are created by admins, mapped to an Okta client ID, and added to workspaces and boards like any other member. Their access is therefore visible and auditable in the same place as people's access.
-- Okta access tokens are validated **locally** against Okta's cached signing keys (JWKS), so the API does not call Okta on every request.
-- **CSRF protection applies only to cookie sessions.** Requests with bearer tokens never use cookies, so they are not vulnerable to CSRF.
-- Leavers: when a user is deactivated (by the Okta sync job, SCIM or an admin; section 4.1), all their sessions and personal access tokens stop working immediately.
-- **Okta licensing:** for our own API, the client credentials flow needs an Okta **custom authorization server**, which comes with Okta's API Access Management feature. Access tokens from the Org authorization server are meant for Okta's own APIs and cannot be validated by ours. If API Access Management is not available, service accounts use app-issued **service tokens** (like personal access tokens, but owned by the service account) instead (open question 11).
-
-### 11.3 Scopes
-
-Tokens are limited by scopes as well as by the principal's permissions. Both must allow an action.
-
-| Scope | Grants |
-|---|---|
-| `boards:read` | Read workspaces, boards, columns, groups, items, views |
-| `boards:write` | Create, update, move and delete items, groups and columns |
-| `comments:read` / `comments:write` | Read / post comments and updates |
-| `files:read` / `files:write` | Download / upload attachments |
-| `users:read` | Look up users (for people columns) |
-| `webhooks:manage` | Create and manage webhook subscriptions |
-| `admin` | Workspace and user administration (service accounts only, admin approval required) |
-
-Phase 1 ships every scope except `admin` (phase 2, with service accounts) and `webhooks:manage` (phase 3, with webhooks).
-
-### 11.4 Contract and stability
-
-- **Versioning:** the major version is in the URL (`/api/v1`). Within a version, only **backward-compatible changes** are allowed (new endpoints, new optional fields, new enum values that clients are told to tolerate).
-- **Breaking changes** go into `/api/v2`, which runs alongside v1. **Deprecation policy:** at least 6 months' notice, `Deprecation` and `Sunset` response headers, and an announcement in the changelog.
-- **Contract testing in CI:** the generated OpenAPI schema is compared with the last released one (e.g. with `oasdiff`), and the build fails on an unapproved breaking change.
-- **Documentation:** interactive API reference at `/api/docs` (Scalar or Redoc), generated from the OpenAPI schema, plus a getting-started guide, authentication guide, examples and a changelog.
-- **Client libraries:** a **Python client** (generated with `openapi-python-client` and published to the internal package index) and the existing TypeScript client. Other languages can generate their own from the published OpenAPI file.
-
-### 11.5 Conventions that make the API pleasant to use
+Conventions (P):
 
 | Concern | Convention |
 |---|---|
-| Format | JSON, `snake_case` field names, ISO 8601 UTC timestamps |
-| Errors | RFC 9457 problem details with a stable `type` code and per-field validation errors |
-| Pagination | Cursor-based (`?cursor=...&limit=...`, max 200), with `next_cursor` in the response. Works when sorting by custom columns (section 5.2) |
-| Filtering and sorting | `?filter[status]=done&filter[assignee]=me&sort=-updated_at`. Saved board views can also be queried directly (`GET /views/{id}/items`) |
-| Custom columns | Item values returned both **keyed by column ID** (stable for programs) and with column **titles and types** available from `/boards/{id}/columns`. An `?expand=columns` option returns readable values |
-| Partial updates | `PATCH` with only the fields to change |
-| Idempotency | `Idempotency-Key` header on `POST` requests, so a retried request never creates duplicates |
-| Concurrency | `ETag` (the item `version`) and optional `If-Match` on items. With `If-Match`, the update fails with `412` if the item has changed in any field since it was read. Without it, updates are per-field last-write-wins, as in the UI (section 5.4) |
-| Bulk operations | `POST /items:batch` for up to 500 creates or updates in one request (one transaction, per-item results) |
-| Incremental sync | `?updated_since=<timestamp>` on item and comment lists, so programs can poll for changes efficiently |
-| Rate limits | Enforced in the application with counters in Redis, per token and per session (default e.g. 600 requests per minute, adjustable per service account). Returned as `RateLimit-*` headers, `429` with `Retry-After` when exceeded |
-| Correlation | Every response has an `X-Request-Id`, which also appears in server logs, making support straightforward |
+| Base path and versioning | `/api/v1`. Within a version, only backward-compatible changes. The UI and API deploy together in the first release |
+| Format | JSON, `snake_case` field names, ISO 8601 UTC timestamps, date-only values as `YYYY-MM-DD` |
+| Errors | RFC 9457 problem details with a stable `type` code and per-field validation errors. Distinguish validation failures, revision conflicts (`409`) and denials |
+| Pagination | Cursor-based. Default 50, maximum 200 per request (limits in 01-work-management). Totals are computed before pagination |
+| Filtering | Board and report filters as query parameters, including custom fields (CF-13, RCF-01) |
+| Custom fields | Values keyed by field key. Definitions available from the custom field endpoints, filtered by the actor's readable fields |
+| Partial updates | `PATCH` with only the fields to change, plus `If-Match` with the detail revision (CON-01) |
+| Moves | A narrow move operation with expected workflow and scope revisions (CON-01, KX-08). A drag can add its drop neighbours for the board where the drag happened (section 5.3) |
+| Reorder | `POST /api/v1/tasks/{id}/reorder` with `{board, before_id?, after_id?}` or `{board, to: top\|bottom}`. No revision check. Last write wins for rank (KX-10, section 5.3) |
+| Board sort | `sort` and `dir` query parameters on board column endpoints. Nothing is stored (KX-11, section 5.3) |
+| Bulk actions | Selected-task operations of at most 100 IDs, in one transaction (01-work-management, BK-01 and BK-02) |
+| Idempotency | `Idempotency-Key` header on create requests, so a retried submit never creates duplicates (KX-06) |
+| Activity class | Every endpoint declares `interactive` or `background` for SES-01 (section 4.3) |
+| Correlation | Every response has an `X-Request-Id`, which also appears in server logs |
 
-### 11.6 Webhooks (push notifications to other programs) — phase 3
+The OpenAPI schema is generated in CI. The TypeScript client is regenerated from it. CI compares the schema with the last release (for example with `oasdiff`) and reports breaking changes. This prepares for external access later (section 11).
 
-Webhooks are designed now and delivered in phase 3 (section 11.10). Instead of polling, external programs can **subscribe to events**:
+---
 
-- Subscriptions are created through the API or the UI: target URL, event types (e.g. `item.created`, `item.updated`, `item.status_changed`, `comment.created`) and scope (a board or workspace).
-- Delivery jobs are created by the **outbox relay** (section 6) from the **transactional outbox** (events are written in the same database transaction as the change), so no event is lost if a process restarts.
-- Each delivery is **signed** (HMAC-SHA256 header with a timestamp, following the Standard Webhooks specification), so receivers can verify that it came from us and is not a replay.
-- **At-least-once delivery** with exponential back-off retries for up to 24 hours. Each event has a unique ID so receivers can ignore duplicates. Subscriptions that keep failing are disabled automatically and their owners notified.
-- A **delivery log** in the UI shows recent attempts, response codes and lets owners redeliver an event.
-- Webhook payloads contain the event and the changed fields. Receivers call the API if they need more, so webhooks never expose data the subscriber's token couldn't read.
+## 11. API for external programs — later design (deferred, DEC-19)
 
-Webhooks also let **automations call external systems** (an automation action "send webhook").
+C: access for other programs (personal access tokens, service accounts, scopes, webhooks, published client libraries) is **deferred until after the first release**. The design must not prevent it. This section keeps the v0.2 design as the starting point for that later work. **Nothing in this section is in the first release.**
 
-### 11.7 Real-time streaming for programs (optional)
+### 11.1 What the first release must do so that this stays possible
 
-Programs that need live updates without exposing a public URL for webhooks can connect to the same WebSocket endpoint with a bearer token. This is optional and lower priority than webhooks.
+- Every business operation is available through `/api/v1` (section 10.2).
+- The policy module works with an `Actor`, not a browser session. A later service-account principal can use the same selectors.
+- Outbox events are typed and versioned. Webhooks can later be fed from the same outbox without a change to how data is written.
+- Stable public IDs, idempotency keys and revision-based concurrency already exist.
+- CSRF protection applies only to cookie sessions, so bearer-token callers can be added without change.
 
-### 11.8 Network exposure
+### 11.2 Authentication for programs (later)
 
-**Decision:** the API (and the whole app) is reachable from the **internal network only**. External programs must run inside the network or connect through the organisation's VPN.
+| Caller | Credential | Acts as |
+|---|---|---|
+| A person's own scripts | Personal access token (PAT), sent as `Authorization: Bearer ...` | That user, limited to the token's scopes |
+| Another system | Okta OAuth 2.0 client credentials. The API validates the JWT signature, issuer, audience and expiry locally against cached signing keys | A service account registered in the service |
 
-- The reverse proxy listens only on internal interfaces, with an internal DNS name (e.g. `pm.internal.example`) and a certificate from the internal certificate authority.
-- Firewall rules allow HTTPS (443) to the proxy from internal subnets only. Postgres, Redis and the object store are not reachable from outside the application host; browsers reach stored files only through presigned URLs on the proxy's `/files` route.
-- Authentication is still required for every call. Being on the internal network never grants access on its own.
-- **Webhooks** may only be sent to internal addresses. An allow-list of permitted hosts or subnets stops webhook URLs from being used to probe other internal services (server-side request forgery).
-- Calls to Okta (sign-in, token validation keys) go outbound to Okta's cloud service, so the application host needs outbound HTTPS to the organisation's Okta domain.
+- PATs: name, scopes, optional expiry (default 90 days, maximum set by administrators), hash-only storage, shown once, `pat_` prefix for secret scanning.
+- Service accounts: created by administrators, mapped to an Okta client ID, given access through the same AC rules as people.
+- Suspension or deactivation stops all tokens of a user at once.
+- **Okta licensing:** client credentials for our own API need an Okta custom authorization server, which comes with API Access Management. Org authorization server access tokens are for Okta's own APIs. See open item **OI-04**. Without it, service accounts would use service-issued tokens.
 
-**If outside access is needed later**, the design does not have to change. Expose only `/api` through the organisation's existing perimeter (DMZ reverse proxy or API gateway, ideally with a web application firewall), require Okta client credentials rather than personal access tokens from outside, and apply stricter rate limits for external callers.
+### 11.3 Scopes (later)
 
-### 11.9 Governance
+Tokens are limited by scopes and by the principal's permissions. Both must allow an action. Candidate scopes: `projects:read`, `tasks:read`, `tasks:write`, `comments:read`, `comments:write`, `reports:read`, `users:read`, `fields:read`, and later `webhooks:manage` and `admin`.
 
-- Every API call is attributed to a principal and token in the activity log ("Updated by *Reporting pipeline* via API").
-- Admins can see all service accounts, personal access tokens (metadata only), their last use and their request volume, and can revoke any of them.
-- Per-token usage metrics are exported to Prometheus.
+### 11.4 Contract and stability (later)
 
-### 11.10 Launch approach (first API users not yet known)
+- Breaking changes go into `/api/v2`, which runs alongside v1. At least 6 months' notice, `Deprecation` and `Sunset` headers and a changelog announcement.
+- CI fails on an unapproved breaking change.
+- Interactive API reference at `/api/docs`, a getting-started guide and an authentication guide.
+- A published Python client (`openapi-python-client`) if users ask for it.
 
-Because we don't yet know which programs will use the API first, v1 is designed for **general-purpose use** rather than tailored to particular integrations:
+### 11.5 Conventions for external callers (later)
 
-- **Full coverage:** every resource the UI uses is available, with the conventions in 11.5, so no likely use case is blocked.
-- **Self-service:** personal access tokens, interactive API reference pages and a getting-started guide let teams start without asking the app's developers for help. Service accounts and the published Python client follow in phase 2, when real users show what they need.
-- **Learn from usage:** per-token metrics (11.9) show which programs appear, which endpoints they call and how heavily. This tells us where to add convenience endpoints, higher rate limits or webhooks.
-- **Webhooks are deferred to phase 3**, but the outbox is built in phase 1 because real-time updates depend on it (section 6). Adding webhooks later therefore needs no changes to how data is written.
-- **Polling in the meantime:** programs that need to follow changes use `?updated_since=` (11.5), which is efficient at this scale.
+| Concern | Convention |
+|---|---|
+| Rate limits | Per token, returned as `RateLimit-*` headers, `429` with `Retry-After` |
+| Incremental sync | `?updated_since=<timestamp>` on lists |
+| Batch | A larger batch endpoint for programs, if needed |
+| Concurrency | `If-Match` as for the UI |
+
+### 11.6 Webhooks (later)
+
+- Subscriptions with target URL, event types and scope (project or team).
+- Delivery jobs created by the outbox relay. Signed with HMAC-SHA256 and a timestamp (Standard Webhooks). At-least-once delivery with retries for up to 24 hours. Unique event IDs. Failing subscriptions disabled automatically.
+- Payloads contain only IDs and changed field keys. Receivers call the API for content, so webhooks never expose data that the subscriber cannot read.
+- Targets restricted to an allow-list of internal hosts to prevent server-side request forgery.
+
+### 11.7 Network exposure for programs (later)
+
+Programs must run inside the organisational network or connect through the VPN (section 12.4). If outside access is ever needed, expose only `/api` through the organisation's perimeter with a web application firewall, require client credentials and apply stricter rate limits.
+
+### 11.8 Governance (later)
+
+Every call is attributed to a principal and token in activity. Administrators can see and revoke tokens and service accounts. Per-token usage metrics go to Prometheus.
 
 ---
 
 ## 12. Deployment (on-prem)
 
-### 12.1 v1 topology — single host with Docker Compose
+C: deploy on Linux using Docker Compose. Access only from the organisational network or VPN. Ownership of operations is recorded in 04-non-functional-and-operations.
 
-Comfortably sufficient for 200 users / 20 concurrent:
+### 12.1 Host and topology
+
+| Setting | Proposal |
+|---|---|
+| Distribution | P: the organisation's supported Linux standard. For a new host with no standard, Ubuntu Server 26.04 LTS after container and tool validation. Existing supported 24.04 hosts need not be upgraded for this project. O: actual host approval |
+| Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth, export files and temporary restore space |
+| Database placement | P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option |
+| Persistent storage | P: named volumes on supported storage for PostgreSQL and for export files. Container replacement must preserve them. A volume still needs independent off-host backups (except the export volume, section 7.5) |
+| HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. Keep database and Redis access private |
+| DNS and network | C: access only from the organisational network or VPN. P: the development team coordinates DNS and network rules with their owners. The host needs outbound HTTPS to the organisation's Okta domain. O: hostname and rules |
+
+Compose services:
 
 | Container | Replicas | Notes |
 |---|---|---|
-| `proxy` (Nginx/Traefik) | 1 | TLS (internal CA certificate), serves SPA static files, proxies `/api` and `/ws` |
-| `api` | 2 | Uvicorn workers; also serves the WebSocket endpoint. Two replicas allow restarting one at a time (section 12.6) |
-| `worker` | 1–2 | Procrastinate jobs, periodic tasks and the outbox relay (one active relay, through an advisory lock) |
-| `clamav` | 1 | Virus-scanning daemon (`clamd`). Needs a few GB of RAM for its signatures |
-| `postgres` | 1 | Data on a dedicated volume. Ideally a **separate VM** or existing managed Postgres service |
-| `redis` | 1 | No persistence needed: it holds only pub/sub, presence, rate-limit counters and sessions. After a restart, users go through Okta sign-in again, which is normally silent |
-| `objectstore` | 0–1 | Only if no existing S3-compatible service is available (section 3.3) |
+| `proxy` (Nginx, unless the organisation's proxy is used) | 1 | TLS, CSP and security headers, serves SPA static files, proxies `/api/v1` and the WebSocket upgrade |
+| `api` | 1–2 | Uvicorn workers. Also serves the WebSocket endpoint. Two replicas allow restarting one at a time |
+| `worker` | 1 | Procrastinate `default` queue, periodic tasks and the outbox relay (one active relay through an advisory lock) |
+| `export-worker` | 1 | Same image. Serves only the `exports` queue with concurrency 1. CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) |
+| `postgres` | 1 | PostgreSQL 18. Data on a named volume |
+| `redis` | 1 | Pub/sub only. Persistence disabled (`save ""`, `appendonly no`). After a restart, live connections resume through catch-up |
+| `dex` | 0 | Development profile only. Never in the production profile (LOCAL-01) |
 
-**Suggested sizing:** application VM with 4 vCPU, 16 GB RAM (ClamAV alone needs several GB), 50 GB disk. Database VM with 4 vCPU, 16 GB RAM, SSD storage sized for data + WAL + 30 days of backups.
+All containers run as non-root users. Restart policies and start at boot are configured.
 
 ### 12.2 Path to Kubernetes
 
-If the organisation already runs Kubernetes (or OpenShift), the same images deploy with a Helm chart. Nothing in the design depends on Compose.
+If the organisation later runs Kubernetes or OpenShift, the same images deploy with a Helm chart. Nothing in the design depends on Compose.
 
 ### 12.3 Configuration and secrets
 
-- Twelve-factor: all configuration via environment variables (`pydantic-settings`).
-- Secrets (Okta client secret, database password, session key) come from the organisation's secret store (e.g. Vault) or Docker secrets, **never** from the repository.
+- All configuration comes from environment variables (`pydantic-settings`).
+- Secrets (Okta client secret, database password, session and CSRF keys) come from the organisation's secret store or Docker secrets. They are never in the image or the repository.
+- **Production start-up checks (LOCAL-01):** the API refuses to start in production if development identity mode is on, if the issuer or a secret matches a known development value, or if the issuer or callback URL is not in the approved configuration.
 
-### 12.4 Backups and recovery
+### 12.4 Network exposure
 
-| What | How | Target |
+- C: the service is reachable from the organisational network or VPN only (04-non-functional-and-operations, AT-33).
+- The proxy listens only on internal interfaces, with an internal DNS name and a certificate the managed browsers trust.
+- Firewall rules allow HTTPS to the proxy from internal subnets only. PostgreSQL and Redis are not reachable from outside the host.
+- Every call needs authentication. Being on the internal network never grants access.
+
+### 12.5 Backups and recovery
+
+C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
+
+| What | How (P) | Expected result |
 |---|---|---|
-| PostgreSQL | **pgBackRest** (or Barman): nightly full + continuous WAL archiving for point-in-time recovery | RPO ≤ 15 min, RTO ≤ 2 h |
-| Object storage | Nightly mirror to secondary storage (or the existing service's own backup) | RPO 24 h |
-| Redis | Not backed up. It holds no durable data; jobs and events live in PostgreSQL | — |
-| Restore test | Automated monthly restore into a staging environment | — |
+| PostgreSQL | **pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO | Exceeds the C targets. Point-in-time recovery to within minutes |
+| Configuration | Compose files and runbook in the repository. Secrets in the secret store | Rebuilds the host within the RTO |
+| Redis | Not backed up. It holds no durable data | — |
+| Export volume | Not backed up (JOB-03) | — |
+| Recovery-point age | Monitored continuously, with an alert before the age approaches 24 hours | — |
+| Restore test | Before launch and at least quarterly (04-non-functional-and-operations). An automated monthly restore into staging is proposed | Evidence for AT-34 |
 
-### 12.5 Environments
+Restore runbook steps after the database is back: delete all `session` rows, delete pending export files and mark their jobs failed, reconcile suspensions, roles, grants and memberships made after the recovery point, and require fresh Okta sign-in. Clients reconnect and receive `resync_required`, because the outbox `seq` has moved.
 
-`dev` (Compose on laptops) → `staging` (on-prem, mirrors production, separate Okta app) → `production`.
+### 12.6 Environments
 
-### 12.6 Deployments and database migrations
+`dev` (Compose on laptops with Dex) → `test`/`staging` (on-prem, separate real Okta test registration) → `production`.
 
-- Docker Compose has no built-in rolling update. Deploys replace the `api` replicas one at a time with a small script (or a tool such as `docker-rollout`), and the proxy routes only to replicas that pass `/readyz`. Until that is in place, a deploy causes a few seconds of downtime, which is acceptable for an internal tool outside working hours.
-- Because old and new versions run side by side during a deploy, migrations follow **expand/contract**: a release only adds tables, columns and indexes in a backward-compatible way. Removing or renaming happens in a later release, once no running code uses the old shape.
-- Migrations run as a one-off step before the new containers start, never automatically at application start-up.
+### 12.7 Releases and database migrations
+
+- One version-controlled repository, locked dependencies, migrations, a release manifest and an operator runbook. Frontend assets are built into the release image.
+- Test each release in the test environment. Take a verified backup before a risky migration. Deploy an immutable release tag. Run sign-in and task-move checks after deployment.
+- Migrations follow **expand/contract**, because old and new versions run side by side during a rolling deploy. A release only adds tables, columns and indexes in a backward-compatible way. Removing or renaming happens in a later release.
+- Migrations run as a one-off step before the new containers start, never at application start-up.
+- Rolling back the image alone cannot undo an incompatible migration. The runbook states the rollback limits.
+- Compose has no built-in rolling update. A small script replaces `api` replicas one at a time, and the proxy routes only to replicas that pass `/readyz`. Until then, a deploy causes a short interruption outside working hours.
+- Review dependencies and OS patches monthly. Apply urgent security fixes under organisational policy.
+
+### 12.8 Local development — LOCAL-01 and LOCAL-02
+
+**LOCAL-01  P.** Use a pinned Dex container as a development-only OIDC provider in an explicit Compose profile, with synthetic local users and stable issuer/subject identities. Exercise the same Authlib authorization-code flow, signed-token validation and profile mapping (ID-01) as production. There is no sign-in bypass. Document a single exact issuer hostname reachable by browser and containers. Seed roles against synthetic identity pairs, never production email. Production startup rejects development identity mode, known development issuers/secrets and unapproved issuer/callback configuration. The production profile excludes Dex. (revised 2026-12-02, DEC-15)
+
+**LOCAL-02  P.** A newcomer must be able to start app, database and local identity from a clean checkout and sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release.
+
+Implementation (P): `docker compose --profile dev up` starts PostgreSQL, Redis, Dex, the API with hot reload and the worker. The Vite development server proxies `/api/v1` and the WebSocket to the API, so cookies stay same-origin. `mock-oauth2-server` from v0.2 is dropped.
 
 ---
 
@@ -622,30 +944,38 @@ If the organisation already runs Kubernetes (or OpenShift), the same images depl
 
 | Concern | Tooling |
 |---|---|
-| Logs | Structured JSON (`structlog`) with request id and user id → organisation's log platform (e.g. ELK/Loki) |
-| Metrics | `prometheus-fastapi-instrumentator`, Postgres/Redis exporters → Prometheus + Grafana |
-| Errors | Self-hosted **GlitchTip** (Sentry-compatible SDKs, much lighter to run than self-hosted Sentry), or the organisation's existing Sentry if there is one |
-| Jobs and outbox | Queue length, age of the oldest waiting job, failed jobs and outbox lag. Alert if outbox lag exceeds 30 seconds |
-| Tracing | OpenTelemetry (optional, phase 2) |
-| Health | `/healthz` (liveness), `/readyz` (database + Redis) |
-| Product analytics | Self-hosted, privacy-respecting (e.g. PostHog self-hosted) — optional |
+| Logs | Structured JSON (`structlog`) with request ID and user ID, sent to the organisation's log platform. Never log passwords, tokens, session secrets, restricted comment bodies or custom field values (04-non-functional-and-operations) |
+| Metrics | `prometheus-fastapi-instrumentator`, PostgreSQL and Redis exporters, Prometheus and Grafana |
+| Errors | Self-hosted **GlitchTip** (Sentry-compatible), or the organisation's existing Sentry |
+| Jobs and outbox | Queue length, age of the oldest waiting job, failed and stalled jobs, outbox lag. Alert if outbox lag exceeds 30 seconds. Columns rebalanced per night and the longest rank key |
+| Exports | Running and queued exports, render time, limit failures, export volume disk use, clean-up failures |
+| Live updates | Open connections, commit-to-send latency (p95 target under 1 second, RT-01), resyncs, closed subscriptions |
+| Backups | Recovery-point age, last successful restore test |
+| Host | Disk, certificate expiry, container restarts |
+| Tracing | OpenTelemetry (optional) |
+| Health | `/healthz` (liveness), `/readyz` (PostgreSQL and Redis) |
+
+Architecture v0.2's optional product analytics is removed. It is not in the specification.
 
 ---
 
 ## 14. Security
 
-- SSO only (no local passwords). MFA enforced by Okta policy.
-- TLS everywhere, including internal service connections where feasible.
-- Server-side authorisation on every request and WebSocket subscription.
-- Content Security Policy, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`.
-- Rich text sanitised on the server (allow-listed Tiptap node types).
-- Uploads: the browser uploads with a presigned URL into a **quarantine** prefix. When the upload completes, a job checks size and content type and scans the file with ClamAV. Only clean files move to the permanent location and become downloadable; infected files are deleted and the uploader is notified. Downloads use presigned URLs through the proxy (`/files`), with `Content-Disposition: attachment` for untrusted types.
-- The app and its API are reachable from the **internal network only** (section 11.8).
-- Rate limiting in the application (per session and per API token, counters in Redis), plus a coarse per-IP connection limit at the proxy.
-- Leavers lose access within about an hour, before SCIM is in place (section 4.1).
-- Dependency scanning (`pip-audit`, `npm audit`/Renovate), container scanning (Trivy) in CI.
-- The append-only `activity` table provides an audit trail. Admin actions are also logged.
-- Data-protection review: personal data is limited to names, emails and work content. Retention rules for activity and trash are configurable.
+- Okta sign-in only. No local passwords. MFA by Okta policy.
+- TLS for browser traffic. Internal connections on the host stay on private networks.
+- One policy boundary for every request, response field, live event, report and export (POL-01, POL-02, 03-access-control AC-27).
+- Identity keyed only by issuer and subject (ID-01).
+- Server-side sessions with two clocks and immediate revocation (SES-01).
+- CSRF protection on cookie requests. `Origin` check on WebSocket upgrades.
+- Content Security Policy and security headers (CSP-01).
+- All user content is plain text. No HTML in comments, descriptions or custom fields (CF-11). URL fields allow only `http` and `https`.
+- No file uploads (DEC-18).
+- PDF rendering under JOB-05. CSV formula protection under 02-reporting RP-02.
+- Rate limiting: coarse per-IP limits at the proxy, and application limits on expensive operations such as search and export creation (JOB-02).
+- Leavers: OPS-02 local suspension, with the automation option of section 4.4.
+- Dependency scanning (`pip-audit`, `npm audit` or Renovate) and container scanning (Trivy) in CI.
+- Audit: `activity` holds task activity and administrator audit. Access administration and custom field definition changes are audited.
+- The service is reachable from the internal network only (section 12.4).
 
 ---
 
@@ -658,86 +988,139 @@ If the organisation already runs Kubernetes (or OpenShift), the same images depl
   api/                  # Python backend (uv project)
   web/                  # React frontend (pnpm)
   deploy/
-    compose/            # docker-compose.yml, .env.example
-    helm/               # (later)
+    compose/            # compose.yaml with dev and prod profiles, .env.example
     nginx/
   docs/
     ARCHITECTURE.md
+    requirements/       # 00–07 requirement documents
     adr/                # Architecture Decision Records
   .github/ or .gitlab/  # CI pipelines
 ```
 
-### 15.2 Local development
+### 15.2 CI pipeline
 
-`docker compose up` starts Postgres, Redis, a local S3-compatible store and a **mock OIDC provider** (e.g. `mock-oauth2-server`), so developers don't need Okta locally. The API runs with hot reload; Vite runs the frontend with hot module replacement.
+1. Lint and type-check (Ruff, mypy, import-linter, ESLint, `tsc`).
+2. Unit and integration tests (pytest with real PostgreSQL through testcontainers, Vitest). Include negative direct-request access tests for every endpoint and live topic (POL-02).
+3. Generate the OpenAPI schema. Fail if the TypeScript client is out of date. Report breaking changes.
+4. Build images, scan them (Trivy), push to the registry.
+5. Playwright end-to-end tests against the Compose stack, with CSP enforced and axe checks.
+6. Deploy to test automatically. Deploy to production manually with approval.
 
-### 15.3 CI pipeline
+Human review of AI-generated changes, fixtures and the acceptance catalogue are in 06-delivery-and-acceptance (DEV-01–DEV-04, FIX-01–FIX-03, TEST-01).
 
-1. Lint and type-check (Ruff, mypy, ESLint, `tsc`).
-2. Unit and integration tests (pytest with a real Postgres via testcontainers; Vitest).
-3. Generate the OpenAPI schema and fail if the generated TypeScript client is out of date.
-4. Build images, scan them (Trivy), push to the internal registry.
-5. Playwright end-to-end tests against the Compose stack.
-6. Deploy to staging automatically; deploy to production manually with approval.
+### 15.3 Decision records
 
-### 15.4 Decision records
-
-Significant decisions are recorded as short ADRs in `docs/adr/`. ADR-0000 records the build-vs-buy decision. The decisions in section 18 become ADRs 0001–0011 (ADR-0008, the job queue, is already drafted).
+Significant technical decisions are short ADRs in `docs/adr/`. ADR-0000 records the build decision (DEC-20). ADR-0008 records the job queue. The decisions in section 18 become further ADRs. Product decisions are in 07-decision-register.
 
 ---
 
-## 16. Delivery phases (indicative)
+## 16. Delivery
 
-| Phase | Scope |
-|---|---|
-| **0 — Foundations** | Repository, CI, Compose stack, Okta login, users/workspaces/boards, design system and app shell, API conventions and OpenAPI contract checks |
-| **1 — Core MVP** | Table view with inline editing, groups, core column types, item panel, comments + @mentions, real-time updates, notifications inbox, search, trash/restore. **Public API v1**: personal access tokens, scopes (except `admin` and `webhooks:manage`), rate limits, API reference docs. Outbox relay, Okta user-status sync |
-| **2 — Views and productivity** | Kanban, calendar, timeline/Gantt with dependencies, saved views, filters, "My Work", templates, email notifications, Monday.com import. **API:** service accounts via Okta client credentials, `admin` scope, published Python client |
-| **3 — Automation and insight** | Automations, recurring items, dashboards and charts, formula and relation columns, SCIM provisioning, **webhooks** |
-| **4 — Polish and scale** | Time tracking, forms, PWA, collaborative description editing, performance tuning |
+The delivery plan is the seven-increment sequence and the GATE-I2 gate in **06-delivery-and-acceptance**. Architecture v0.2's phases 0–4 are withdrawn.
 
-The product specification will refine this.
+Architecture work that must finish before GATE-I2 (see 06-delivery-and-acceptance and 07-decision-register for the decisions):
+
+- ID-01 identity and LOCAL-01/LOCAL-02 clean-checkout sign-in (DEC-06).
+- POL-01–POL-03 policy module, entry-point inventory and first deny cases, and CSP-01 (DEC-07).
+- Export topology and failure contract (JOB-01–JOB-04), including the ADR-0008 validation spike (DEC-08).
+- CON-01 revisions (DEC-05).
+- Rank columns, the reorder endpoint and the shared Python/npm fractional-indexing fixture (section 5.3), and the display-ID sequences (section 5.4). 06-delivery-and-acceptance places manual reorder, display IDs and board Sort by on standard fields in Increment 2 (DEC-23, DEC-24, DEC-26).
 
 ---
 
 ## 17. Open questions
 
-1. Does the organisation have an existing **Kubernetes/OpenShift** platform, or should v1 target a VM with Compose?
-2. Is there an existing **managed PostgreSQL** service and backup tooling we should use?
-3. Are there **object storage** (S3-compatible) and **log/metrics** platforms already available?
-4. Which **Okta groups** should map to app admins and users? Will **SCIM** provisioning be permitted?
-5. Does any data need special classification (personal, sensitive or research data) that affects retention or hosting?
-6. Must existing **Monday.com** history (comments, activity, files) be migrated, or only current boards and items?
-7. Integrations needed at launch (Slack/Teams notifications, calendar sync, email-to-item, Git links)?
-8. ~~Which external programs will call the API first, and do any need webhooks at launch?~~ **Resolved:** no webhooks at launch (they stay in phase 3). The first API users are not yet known, so the API is designed for general use (section 11.10).
-9. ~~Will external programs be on the internal network only?~~ **Resolved:** internal network only for now (section 11.8).
-10. Do **subitems** share the parent board's columns, or have their own column set? (Affects section 5.2.)
-11. Does the organisation's Okta licence include **API Access Management** (custom authorization servers)? It is needed for service accounts through client credentials (section 11.2). Separately, can we have an Okta API service app with read-only user access for the leaver sync (section 4.1)?
-12. Confirm the **data volume** targets in section 1 (items per board, total items).
-13. ADR-0000 (build vs buy) must be accepted before phase 0 starts.
+Open items owned by 07-decision-register:
+
+- **OI-04** — Okta API service app for leaver automation (section 4.4). API Access Management for later external access (section 11.2).
+- **OI-05** — Approval of CF-04–CF-14, RCF-01–RCF-06, RT-02–RT-07 and AC-27, extended to PR-05, KX-10, KX-11, CF-15, M-09, AT-91–AT-99 and this architecture's rank and sort design (section 5.3). This architecture implements them.
+
+Closed on 2026-12-02 (07-decision-register): OI-01 by DEC-25 (no migration), OI-02 by DEC-22 (manual RAG rating), OI-03 by DEC-23 (manual card order), OI-06 by DEC-21 (custom fields for dates, priority and labels), OI-07 by DEC-26 (display IDs) and OI-08 by DEC-20 (build).
+
+Architecture questions (P, to confirm with the development operational lead and the service product owner):
+
+1. Is there an existing managed PostgreSQL service or organisational backup tooling to use instead of pgBackRest?
+2. Are log, metrics and error-tracking platforms already available?
+3. Is the organisation's HTTPS proxy available for this service, or do we run Nginx?
+4. Temporary export files: private volume or PostgreSQL (JOB-03)?
+5. Does any data need special classification that affects retention or hosting?
+6. ~~Display-ID prefixes for projects (`P-`) and risks/issues (`RI-`).~~ Closed: accepted by DEC-27.
+7. ~~Rank placement on the other board after a drag to another column.~~ Closed: bottom of the destination column (DEC-27, KX-04).
+8. ~~Sort semantics of a person field that holds several people.~~ Closed: alphabetically first display name (DEC-27, CF-15).
+
+Closed in v0.4: the display format for tasks (DEC-26) and the build-vs-buy decision (DEC-20, ADR-0000 Accepted: build).
+
+Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storage (no attachments), Okta group mapping (roles are local), Monday.com history migration (no migration, DEC-25), integrations at launch (deferred by DEC-19), subitems (not in scope), data volume targets (now the specification workload).
 
 ---
 
 ## 18. Summary of key decisions
 
-| # | Decision |
-|---|---|
-| 0 | Build rather than adopt an existing product — **pending**, see ADR-0000 |
-| 1 | Modular monolith: one Python codebase, run as API (including WebSockets) and worker processes |
-| 2 | FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2 on Python 3.13 |
-| 3 | PostgreSQL 18 as the system of record; JSONB for custom column values |
-| 4 | React + TypeScript SPA (Vite, TanStack, Tailwind, shadcn/ui), with an API client generated from OpenAPI |
-| 5 | Okta OIDC via a backend-for-frontend; server-side sessions in Redis; no tokens in the browser |
-| 6 | Real-time via WebSockets + Redis pub/sub, fed in order from a transactional outbox; per-field last-write-wins; optimistic UI |
-| 7 | Fractional indexing for all ordering (`COLLATE "C"`, `id` as tie-break) |
-| 8 | Procrastinate (PostgreSQL-backed) for background jobs and scheduled tasks (ADR-0008) |
-| 9 | Postgres full-text search + `pg_trgm`; no separate search engine |
-| 10 | On-prem with Docker Compose for v1; Kubernetes-ready images |
-| 11 | API-first: one public, versioned REST API used by both the UI and external programs, with personal access tokens, Okta service accounts, scopes and rate limits; signed webhooks in phase 3 |
+| # | Decision | Basis |
+|---|---|---|
+| 0 | Build the service. ADR-0000 Accepted: build | C, DEC-20 |
+| 1 | Modular monolith: one Python codebase, run as API (with WebSockets), worker and export-worker processes | P |
+| 2 | FastAPI + React, keeping Python, Tailwind CSS, PostgreSQL and Docker Compose | C, DEC-15 |
+| 3 | FastAPI, SQLAlchemy 2, Alembic and Pydantic v2 on Python 3.14. PostgreSQL 18 | P |
+| 4 | React + TypeScript SPA (Vite, TanStack, Tailwind, shadcn/ui) with a client generated from OpenAPI | P (React is C by DEC-15) |
+| 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | P (ID-01, SES-01) |
+| 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | P (POL-01–POL-03) |
+| 7 | Custom fields as definitions plus JSONB values keyed by field key on projects, tasks and risks/issues | C feature (DEC-16), P design |
+| 8 | Real-time through WebSockets and Redis pub/sub, fed in order from a transactional outbox, with per-recipient authorisation and reconnect catch-up | C target (DEC-17), P design |
+| 9 | Optimistic UI with revision-checked writes (CON-01) | P |
+| 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker | P (JOB-01–JOB-04, ADR-0008) |
+| 11 | WeasyPrint for PDFs under JOB-05 | P |
+| 12 | PostgreSQL search with `pg_trgm`. No search engine | P |
+| 13 | One Linux VM with Docker Compose. Kubernetes-ready images | C (Compose), P (one VM) |
+| 14 | API-first internally. External access deferred, design kept in section 11 | C, DEC-19 |
+| 15 | Manual card order per board with fractional-index ranks (`COLLATE "C"`, `id` tie-break, nightly rebalancing). Temporary board Sort by, including custom fields, with per-column keyset pagination | C feature (DEC-23, DEC-24), P design |
+| 16 | Manual project RAG rating stored on `project`, with each change in project history (`activity`) | C feature (DEC-22), P design |
+| 17 | Readable display IDs from PostgreSQL sequences (`T-` for tasks) | C (DEC-26, tasks), P (project and risk/issue prefixes) |
 
 ---
 
 ## 19. Change log
+
+### v0.4 (2026-12-02)
+
+| Area | Change |
+|---|---|
+| Decisions | Revised for DEC-20–DEC-26. Status line and C-source statement now cite DEC-15–DEC-26 |
+| Build vs buy | Section 1, section 3.6 and decision 0: build is C (DEC-20). ADR-0000 is Accepted: build. Its evaluation plan is withdrawn history |
+| Migration | Remaining "replaces Monday.com" statement replaced by DEC-25 (no migration). Kept as a history note |
+| Scope | Section 1 lists manual card order, board Sort by, the manual RAG rating and display IDs |
+| Data model | `project` gains `rag`, `rag_reason`, `rag_set_at` and `rag_set_by`. RAG changes go to `activity` as project history, with a project-readers audience. `task` gains `project_board_rank` and `team_board_rank`. ER label renamed to "project custom fields" |
+| Ordering | Section 5.3 rewritten: fractional-index ranks per board and column (`COLLATE "C"`, `id` tie-break, one pinned algorithm in Python and npm with a shared fixture), rank reset rules, reorder endpoint (no revision check, last write wins, live event), Move to top/bottom on the server, nightly rebalancing (DEC-23). Board Sort by with per-column keyset pagination and CF-15 sort keys (DEC-24) |
+| Custom fields | DEC-21 note: custom date and select fields have no system behaviour. Report-table sorting by custom fields withdrawn, because DEC-24 limits custom-field sorting to boards |
+| Display IDs | Task format `T-` is C (DEC-26). Project `P-` and risk/issue `RI-` prefixes proposed. Search accepts IDs with or without the prefix |
+| Real-time | `task.reordered` and `board.column_reranked` events. Per-recipient check applies to reorders (AT-92) |
+| Background work | Nightly rank rebalancing job added (also in ADR-0008) |
+| API | Reorder and board sort conventions added to section 10.2 |
+| Open questions | OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 closed. OI-05 extended. New architecture questions on display-ID prefixes, cross-board rank placement and multi-person sort |
+
+### v0.3 (2026-12-02)
+
+| Area | Change |
+|---|---|
+| Document set | Architecture became document 05 of the document set split from specification v1.11. It absorbs specification sections 13 and 14 (technical parts) and the section 36 engineering contracts. Requirement IDs that live in requirement documents are referenced, not restated |
+| Scope | Aligned with DEC-18. Removed calendar, timeline, automations, attachments, object storage, ClamAV, SMTP, Monday.com import, saved views, PWA, presence, recurring items, reminders, formula/relation fields and undo. Monday.com replacement statement recorded as OI-01 |
+| Stack | DEC-15 recorded as C with a superseded note for the specification's Django/HTMX stack. Python 3.13 → 3.14. Added WeasyPrint, Jinja2 and import-linter. Removed Tiptap. Version and maintenance policy added |
+| Identity | Adopted the specification model: org authorization server, scopes `openid profile email`, no groups claim, no refresh token, ID-01 issuer/subject key with Authlib, Portfolio viewer at first sign-in, local roles, explicit administrator bootstrap. Removed the Okta-group-to-role mapping |
+| Authorisation | Removed the workspace/board role model. The AC catalogue in 03-access-control is the permission model. Added POL-01–POL-03 with field-level response filtering and an import-linter boundary |
+| Sessions | Moved from Redis to PostgreSQL. SES-01 implementation with two clocks, an explicit client interaction marker and server activity classes |
+| Leavers | Hourly Okta status sync changed from a phase-1 feature to an unapproved automation option for OPS-02 (OI-04). Refresh-token check removed |
+| Data model | Replaced workspace/board/group/item/view/automation/attachment/dependency entities with the model of 01-work-management. Added field definitions, JSONB custom values on project, task and risk_issue, protected revisions, export jobs, disclosure revision and sessions. "Custom columns" renamed "custom fields" |
+| Ordering | KX-04 entry-time order. Fractional indexing kept only as a conditional note for OI-03 |
+| Concurrency | Per-field last-write-wins replaced by CON-01 revisions |
+| Real-time | Rewritten for DEC-17: subscriptions, relay reading only committed transactions, relay-assigned `seq`, per-recipient authorisation (AC-27), access-change handling, outbox-based catch-up and Redis loss recovery, client rules RT-02–RT-07 |
+| Background work | Procrastinate implements JOB-01–JOB-04. Added export worker, JOB-01–JOB-05 text, all jobs created through the outbox. Removed reminders, automations, imports, attachment processing |
+| API | Section 10 now holds the API-first internal conventions (DEC-19). Section 11 kept as a later design. PATs, service accounts, webhooks and the Python client removed from the plans |
+| CSP | CSP-01 revised for a React SPA. HTMX settings removed |
+| Deployment | Single VM with the specification's starting resources. Separate database VM is an option. Redis pub/sub only. Export volume. Network exposure moved to section 12.4. LOCAL-01/LOCAL-02 with Dex replace `mock-oauth2-server` |
+| Recovery | Targets aligned with the specification: RPO 24 hours and RTO 4 business hours (C). pgBackRest kept as a P design that exceeds them. Restore runbook adds session deletion and access reconciliation |
+| Quality goals | Aligned with the specification. Kept "feels instant" for optimistic UI and the 1-second collaboration goal |
+| Delivery | Phases 0–4 replaced by a pointer to the increments in 06-delivery-and-acceptance |
+| Open questions | Rewritten. References OI-01–OI-05 in 07-decision-register |
 
 ### v0.2 (2026-12-02)
 
@@ -755,3 +1138,46 @@ The product specification will refine this.
 | Consistency | SCIM is phase 3 everywhere; WebSockets run inside the API process; webhooks consistently phase 3 |
 | Phasing | Phase 1 API slimmed: service accounts, `admin` scope and the Python client moved to phase 2 |
 | Scope | Added data-volume design target (section 1) and open questions 10–13 |
+
+---
+
+## 20. Changes from specification v1.11
+
+### Content moved here
+
+| Specification v1.11 section | Moved to |
+|---|---|
+| §13 Application architecture and technology | Sections 3.1 (stack decision, superseded note), 3.2–3.6 |
+| §14 Linux deployment and maintenance (technical parts) | Sections 12.1, 12.3, 12.7. Operations ownership and policy are in 04-non-functional-and-operations |
+| §36 ID-01 | Section 4.2 |
+| §36 SES-01 (implementation) | Section 4.3. The policy level is in 04-non-functional-and-operations |
+| §36 POL-01, POL-02, POL-03 | Section 4.5 |
+| §36 CON-01 | Section 5.4 |
+| §36 JOB-01–JOB-05 | Sections 7.3–7.6 |
+| §36 CSP-01 | Section 9.4 |
+| §36 LOCAL-01, LOCAL-02 | Section 12.8 |
+
+### Requirements revised or added
+
+| ID | Change | Decision |
+|---|---|---|
+| §13 stack (C) | Superseded: FastAPI + React instead of Django, templates, HTMX and Gunicorn. Old text kept in a superseded note | DEC-15 |
+| ID-01 | Authlib instead of mozilla-django-oidc. Application code owns lookup and creation | DEC-15 |
+| SES-01 (implementation) | Explicit client interaction marker and server activity classes. Live traffic never counts as activity. Live connections close at session end | DEC-15, DEC-17 |
+| POL-01 | "HTMX fragment" replaced by API endpoint. Added field-level response filtering, custom fields and live events | DEC-15, DEC-16, DEC-17 |
+| POL-02 | Generic Django admin wording replaced by a rule against bypassing administration tools. Live events added to negative tests | DEC-15 |
+| POL-03 | Custom field filters and groupings use the same selectors | DEC-16 |
+| CON-01 | Unchanged. Implementation note added (ETag, `If-Match`, `409`) | — |
+| JOB-01 | Implemented with Procrastinate. Django image wording replaced. Redis not used for jobs | DEC-15 |
+| JOB-02 | Unchanged. Implementation note added | — |
+| JOB-03 | Unchanged. Implementation note added | — |
+| JOB-04 | Mutation list extended with custom field "Contributors only", retire and restore changes | DEC-16 |
+| JOB-05 | Unchanged. Implementation note added | — |
+| CSP-01 | HTMX settings removed. SPA rules added | DEC-15 |
+| LOCAL-01 | Authlib flow named. Same rules otherwise | DEC-15 |
+| LOCAL-02 | Unchanged | — |
+| §13 build by the internal team (C) | Confirmed as a decision. ADR-0000 Accepted: build. Evaluation plan withdrawn | DEC-20 |
+| KX-04, KX-10, KX-11, CF-15 (01-work-management) | Implemented by rank columns per board, the reorder endpoint, nightly rebalancing and board Sort by (section 5.3). Requirement text is in 01-work-management | DEC-23, DEC-24 |
+| PR-05 (01-work-management), M-09 (02-reporting) | Implemented by RAG columns on `project` and project history in `activity` (sections 5.1, 5.4) | DEC-22 |
+| KX-02, FND-01 display ID | Task display ID `T-` from a sequence. Project and risk/issue prefixes proposed (section 5.4) | DEC-26 |
+| SC-01 (01-work-management) | Monday.com replacement statement removed. No migration | DEC-25 |

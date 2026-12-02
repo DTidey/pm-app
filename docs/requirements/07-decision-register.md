@@ -1,0 +1,297 @@
+# Decision Register
+
+| | |
+|---|---|
+| **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
+| **Version** | 0.2 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-26) |
+| **Date** | 2026-12-02 |
+| **Status** | Draft for review |
+| **Owner role** | Service product owner |
+
+## 1 How to use this register
+
+This register holds the decision table, the Increment 2 gate, the decisions DEC-01–DEC-26, the open items, the deployment responsibilities, the review finding dispositions and the revision ledger.
+
+The status markers C, P and O are defined in 00-overview, section 4.
+
+No approval in this register has been inferred. DEC-01–DEC-14 are still awaiting decision. DEC-15–DEC-27 were selected by the requester on 2026-12-02. The approver name for DEC-15–DEC-27 is to record.
+
+## 2 Decisions and technical acceptance checks (v1.11 section 18)
+
+Version 1.11 preserves the confirmed business, reporting and recovery decisions. The 44-finding review adds corrections and proposals linked to decision IDs. Section 3 of this document records the Increment 2 gate; new policies are not approved merely because the review identified a gap.
+
+| Decision | Agreed decision and remaining input |
+| :---- | :---- |
+| Maintainer and stack | C: FastAPI + React, with Python, Tailwind CSS, PostgreSQL and Docker Compose on Linux. One application with shared business rules. The development team builds with AI tools and owns the whole service. P: Versions and the development handover practices (see 06-delivery-and-acceptance, DEV-01–DEV-04). (revised 2026-12-02, DEC-15) |
+| Hosting and access | C: Docker Compose on Linux; access only through the organisational network/VPN. P: One VM. O: Development team confirms distribution, resources, DNS/HTTPS, network rules, registry and operator access. |
+| Identity operations | P: Proposed org issuer, Web Application, 30-minute idle/eight-hour maximum and coordinated suspension. O: Identity owner confirms settings, session policy, accountable operator and revocation window. DEC-06/DEC-09 separate these decisions. |
+| Scale and recovery | C: 50 contributors, 200–300 readers; 20–30 active users combined. RPO 24 elapsed hours; RTO four business hours under the support calendar (see 04-non-functional-and-operations, Operating targets and recovery). O: Annual excluded dates and clock rules. P: Workload tests and 99.5% availability. |
+| Product and information policy | C: Viewer scope and local Contributor assignment (see 03-access-control, Audience and role decisions). P: Design, WCAG 2.2 AA, browsers, timezone and field limits. O: Branding, device fleet and retention. |
+
+> **Superseded by DEC-15.** The "Maintainer and stack" row read: "C: Python/Django, templates/HTMX, Tailwind, PostgreSQL, Gunicorn and Docker Compose. The development team builds with AI tools and owns the whole service. P: Versions and section 19 handover practices."
+
+P: DEC-01–DEC-14 separate business defaults, technical designs and optional amendments. Before an increment, record each prerequisite's selected option, approver, date and rationale. The confirmed one-team invariant is not an open choice; its creation UX/default is. Do not implement unresolved P/O behaviour as if agreed.
+
+The acceptance scenarios AT-31–AT-37 from v1.11 section 18 are in 06-delivery-and-acceptance.
+
+## 3 Increment 2 gate and High findings (v1.11 section 37)
+
+GATE-I2, GATE-I2.P and the export approval paragraph are defined in 06-delivery-and-acceptance (canonical). This register holds the High findings that the gate checks. The new proposals have no recorded approval yet. Application checks are planned and have not been run.
+
+| High finding | Required disposition / evidence |
+| :---- | :---- |
+| GI-01 | Service product owner. Selected operational-task and team-board visibility matrix, including assignment/transfer implications. |
+| GI-02 | Service product owner and information owner. Selected correction/withdrawal policy, audit audience and freshness semantics; read/export suppression cases defined. |
+| SU-01 | Service product owner. Approved title/ID search scope, eligible record types and actor-scoped results/counts; implementation increment assigned. |
+| SU-02 | Service product owner. Approved fixed My tasks scope/defaults and access behaviour; it is not a saved personal view. |
+| SU-03 | Service product owner. Approved notification channel, event/recipient rules, visibility rules and implementation increment. |
+| TS-01 | Development technical lead with identity owner. Identity design forbids email matching; foundation tests cover issuer/subject identity, email change/reuse and concurrent admission. |
+| TS-02 | Development technical lead. Approved execution topology, limit strategy and failure contract, with representative feasibility evidence. Approve numeric resource limits before Increment 6; full report templates and capacity/recovery checks follow in that increment. |
+| TS-03 | Development technical lead. Canonical policy module/selector contract, entry-point inventory and passing foundation deny/non-disclosure cases. |
+| DR-01 | Service product owner and development technical lead. Accepted Increment 2 default register, with IDs, authority, rationale and decision dates. |
+| DR-02 | Development technical lead. Clean-checkout local sign-in demonstration and production refusal of development identity configuration; real-Okta release test planned. |
+
+Note (2026-12-02): DEC-15 changes the stack. The TS-01, TS-03 and DR-02 evidence must be produced on the FastAPI + React stack. The engineering contracts (ID-01, POL-01–POL-03, LOCAL-01, LOCAL-02) are in ARCHITECTURE.md.
+
+## 4 Decision register DEC-01–DEC-14 (v1.11 section 37)
+
+P: Each DEC entry is awaiting decision. The build pack records affected IDs, recommendation, authority, due gate, approval person/date, selected option and rationale as separate fields. Empty approval fields are intentional; no approval has been inferred.
+
+Status of every entry in this table on 2026-12-02: awaiting decision. Approver, date and selected option: to record.
+
+| Decision / owner | Recommended choice and due gate | Where the affected IDs live |
+| :---- | :---- | :---- |
+| **DEC-01** · Operational visibility and team entry<br>Service product owner | Adopt AC-17/AC-18: team-member Contributors and administrators only; project grants still filter project work; new operational assignees and target teams require eligibility. Due: Before Increment 2. | 03-access-control, AC-17, AC-18 |
+| **DEC-02** · Published-content correction and withdrawal<br>Service product owner and information owner | Adopt PUB-01–PUB-03: owner/admin correction/withdrawal and administrator-only restoration, administrator-only revisions, unchanged progress timestamp on correction, export invalidation. Due: Before Increment 2 policy; implement before publication to viewers. | 01-work-management, PUB-01–PUB-03. 03-access-control, AC-20 |
+| **DEC-03** · Everyday finding and following work<br>Service product owner | Adopt title/ID search, fixed My tasks, in-app assignment/comment/status notifications and the KX interaction baseline. Use no email/push or saved views. Due: Before Increment 2. | 01-work-management, FND-01, MY-01, NT-01–NT-03, KX-01–KX-09. KX-01, KX-09 and NT-03 are revised by DEC-17. KX-02 and FND-01 use the DEC-26 display ID |
+| **DEC-04** · Creation, assignment and lifecycle defaults<br>Service product owner with technical lead | Require nonblank project/task name/title; project status Planned, priority Low/Medium/High default Medium, task status To Do; project dates optional with target not before start; zero or more eligible assignees; explicit/contextual team selection; all four-state transitions; stable entry-time order; 30-day Done display; LIF-01/LIF-02 write locks and explicit exceptions. Preserve confirmed creator-owner rule. Due: Before Increment 2. | 01-work-management, KX-04, KX-05, LIF-01, LIF-02. KX-04 ordering is revised by DEC-23 (manual order). OI-03 is closed |
+| **DEC-05** · Concurrency, task history and bulk actions<br>Product owner and technical lead | Adopt CON-01 move/workflow/scope revisions and ACT-01 activity. Adopt BK-01/BK-02 selected batches of at most 100 for assignee replacement, responsible team and Done archive; no bulk project links. Due: Concurrency/history contract before Increment 2; bulk details before Increment 3. | ARCHITECTURE.md, CON-01. 01-work-management, ACT-01, BK-01, BK-02 |
+| **DEC-06** · Identity and local development<br>Technical lead with identity owner | Approve ID-01 issuer/subject-only identity and selected OIDC adapter; LOCAL-01/02 dev-only Dex; no email fallback or production bypass. Demonstrate local login and identity regressions before Increment 2. Due: Before Increment 2. | ARCHITECTURE.md, ID-01, LOCAL-01, LOCAL-02. The proposed adapter is now Authlib (P, DEC-15) |
+| **DEC-07** · Single policy boundary and CSP<br>Technical lead | Approve POL-01–03 and CSP-01: explicit actor-scoped selectors/action checks, negative cross-surface cases, no initial report-result cache and eval-free enforced browser policy. Due: Policy contract and foundation evidence before Increment 2. | ARCHITECTURE.md, POL-01–POL-03, CSP-01. Live events also pass this boundary (03-access-control, AC-27) |
+| **DEC-08** · Asynchronous exports<br>Technical lead with information owner | Approve same-image Compose worker with durable PostgreSQL jobs, one render, one pending job per user, 20 queued maximum, private 60-minute files and disclosure revalidation. Approve renderer/resources from benchmark before reporting build and verify recovery before release. Approve bounded retries/backoff and terminal failures. Due: Topology/failure contract before Increment 2; numeric resource limits before Increment 6. | ARCHITECTURE.md, JOB-01–JOB-05. Proposed queue: Procrastinate (P, ADR-0008) |
+| **DEC-09** · Session and offboarding policy<br>Service owner with identity owner | Approve proposed 30-minute idle/eight-hour absolute middleware and coordinated local suspension plus Okta unassignment; set a named operator and revocation window. Use automation if manual timing cannot meet that window. Due: Policy before session build; process and staging evidence before pilot. | 04-non-functional-and-operations, SES-01 (policy), OPS-02. ARCHITECTURE.md, SES-01 (implementation). See OI-04 |
+| **DEC-10** · Reporting and publication field defaults<br>Service product owner | Adopt exact field mappings, proposed risk fields/statuses, optional responsibility, filter/archive semantics, Europe/London reporting dates, elapsed update age and 500-character Summary extract after review. Due: Risk/update defaults before Increment 4; reporting defaults before Increment 5. | 02-reporting, field mappings and FL rules. 01-work-management, risk and issue record |
+| **DEC-11** · Operations, versions and acceptance conditions<br>Service owner and development operational lead | Select supported version pins/host, approve performance/browser/accessibility/retention proposals and the availability tradeoff. Preserve 24-elapsed-hour RPO and four-supported-hour RTO. Due: Relevant component before use; production inputs before pilot. | 04-non-functional-and-operations, OPS-01. ARCHITECTURE.md (versions) |
+| **DEC-12** · Delegated risk updates — optional<br>Service product owner | Optionally adopt OPT-01 for eligible responsible Contributors to edit action notes/status only. Otherwise retain owner/admin-only management. Due: Before Increment 4 if selected. | 01-work-management, OPT-01. 03-access-control, AC-11 |
+| **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02; otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 |
+| **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 |
+
+## 5 Decisions DEC-15–DEC-26 (2026-12-02)
+
+These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. The detailed rules that implement them are P until approved (see OI-05).
+
+| ID | Decision (C) |
+|---|---|
+| **DEC-15 Stack** | Use **FastAPI + React** instead of Django + HTMX. This supersedes the confirmed §13 stack row "Python/Django, Django templates with HTMX, Tailwind CSS, PostgreSQL, Gunicorn and Docker Compose". Retained: Python, Tailwind CSS, PostgreSQL, Docker Compose on Linux, one application with shared business rules, built and maintained by the internal team with AI tools. Reason: richer Kanban interaction (drag and drop, optimistic updates, live updates) and one documented API that the UI and later integrations share. Accepted cost: administration screens must be built (no Django admin), and the team maintains a TypeScript front end and its build toolchain |
+| **DEC-16 Configurable fields** | Provide Monday-style **custom fields** so that new data needs no code change. Two tiers: **organisation fields** defined by service administrators, usable in portfolio filters, reports and exports. **Project custom fields** defined by a project's owner (or an administrator) for that project's own records. Custom fields can be attached to **projects, tasks and risks/issues**. First-release field types: **text, long text, number, date, single-select (coloured options), multi-select (tags), person, checkbox, URL** |
+| **DEC-17 Real-time** | Changes made by one user appear for other users who view the same board, task or project **within about 1 second**, without a manual refresh. This supersedes D-01's "appears in the other on its next refresh" and the refresh-only behaviour in KX-01, KX-09 and NT-03 |
+| **DEC-18 Scope** | First-release scope is **Kanban (project boards and team boards) plus portfolio reporting**, as the spec defines, plus configurable fields and real-time updates. Not in the first release: calendar, timeline/Gantt and other view types, automations, formula and relation fields, task dependencies, file attachments, recurring items, time tracking, forms, email notifications, a PWA, saved personal views (already C out of scope) and Monday.com import |
+| **DEC-19 API** | The application is **API-first internally**: the web UI uses only the same documented, versioned JSON API (OpenAPI), and the service layer enforces all rules. External access for other programs (personal access tokens, service accounts, scopes, webhooks, published client libraries) is **deferred until after the first release**. The design must not prevent it |
+
+### 5.1 Record fields for DEC-15–DEC-19
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-15 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md v0.3 (stack, engineering contracts), ADR-0000, ADR-0008, section 2 of this document, 00-overview references [5]–[10], [12], [26], [31], [33] (withdrawn) and [35]–[42] (added) |
+| DEC-16 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, CF-01–CF-14. 02-reporting, RCF-01–RCF-06. 03-access-control, AC-23–AC-26. 06-delivery-and-acceptance, AT-54 onward. ARCHITECTURE.md data model |
+| DEC-17 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, RT-01–RT-07, D-01, KX-01, KX-09, NT-03. 03-access-control, AC-27. 06-delivery-and-acceptance, AT-54 onward. ARCHITECTURE.md real-time design |
+| DEC-18 | Selected (C) | The requester, 2026-12-02 | To record | 00-overview, scope summary. 01-work-management, first-release boundaries. ARCHITECTURE.md (no attachments, object storage or virus scanning) |
+| DEC-19 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md (API-first design, deferred external access). See OI-04 |
+
+### 5.2 Superseded rule text
+
+**DEC-15** supersedes these confirmed rules. The text is kept so the trail stays visible.
+
+- v1.11 section 13 (now ARCHITECTURE.md): "C: Adopt Python/Django, Django templates with HTMX, Tailwind CSS, PostgreSQL, Gunicorn and Docker Compose on Linux. Keep one application with shared business rules. The internal development team builds with LLM/AI tools and maintains the service."
+- v1.11 section 13 component rows: "Language and framework — C: Python and Django." "Page interaction — C: Django templates and HTMX." "Production web process — C: Gunicorn."
+- v1.11 section 18, "Maintainer and stack" row: "C: Python/Django, templates/HTMX, Tailwind, PostgreSQL, Gunicorn and Docker Compose."
+
+Retained as C: Python, Tailwind CSS, PostgreSQL, Docker Compose on Linux, one application with shared business rules, and an internal team that builds with AI tools.
+
+**DEC-17** supersedes these rules. They were P in v1.11. They now live in 01-work-management.
+
+- D-01: "A change made through one view appears in the other on its next refresh."
+- KX-01: "Show last successful refresh time; a failed refresh keeps an explicit stale/error indicator." (RT-02 replaces this with a connection indicator.)
+- KX-09: "Refresh after the actor's own save and on explicit Refresh; do not replace an open editor or move cards underneath an ongoing drag." (The refresh-only part is superseded. The protection of open editors and ongoing drags continues in RT-02 and RT-03.)
+- NT-03: "Refresh on opening and, while the inbox indicator is visible, at most every 60 seconds; pause polling when the page is hidden." (RT-04 keeps the 60-second poll only as the fallback when the live connection is down.)
+
+DEC-16, DEC-18 and DEC-19 supersede no confirmed rule text. DEC-16 interacts with DASH-01 (no overall health rating). See OI-02 (closed by DEC-22, see section 5.5).
+
+### 5.3 Decisions DEC-20–DEC-26 (2026-12-02, afternoon)
+
+These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. The detailed rules that implement them are P until approved (see OI-05).
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-20 Build** | Build the service. No build-vs-buy evaluation. ADR-0000 becomes **Accepted: build**. Its evaluation plan is withdrawn and kept only as history | OI-08 |
+| **DEC-21 Custom fields for dates, priority and labels** | Custom date, single-select and multi-select fields are valid ways to record task dates, priority, labels and similar data. They have no system behaviour: no attention flags, no deadline reminders, no notifications. The v1.11 first-release boundary "task due dates, task priority … labels … have not been requested" stays true for built-in features | OI-06 |
+| **DEC-22 RAG rating** | Add a built-in, **manual RAG rating** on projects: Red, Amber or Green, set by the project owner (or an administrator) with a short reason. It is shown, filtered and exported in portfolio reporting. This supersedes in part the confirmed rule DASH-01 "existing project information; no overall health rating" and related wording in DB-03, AT-47 and the M-rules. Still true: the system never **calculates** a health rating or score, and the five attention indicators stay separate and are never combined | OI-02 |
+| **DEC-23 Manual card order** | Users can reorder cards within a column by drag and drop. Each board has its **own order**: reordering on a project board does not change the team board, and the reverse. This supersedes KX-04's state-entry ordering, "Same-column drops do nothing" and "manual ranking … remain unselected" | OI-03 |
+| **DEC-24 Sort boards by custom fields** | Boards offer a temporary **Sort by** choice, including custom fields. The choice is not saved (saved personal views stay out of scope). While a sort is active, drag-to-reorder is off. Clearing the sort returns the manual order. Sorting by custom fields is **only** on boards: report tables, dashboards, My tasks and search keep their existing sort rules | — (new question) |
+| **DEC-25 No migration** | No migration from Monday.com or any other tool is required. SC-01 ("no existing tool to migrate from") stands. Remove every remaining "replace Monday.com" statement, keeping only history notes | OI-01 |
+| **DEC-26 Display IDs** | Tasks show a readable ID such as `T-1042` from a sequence. KX-02 and FND-01 use it. Project and risk/issue prefixes follow the architecture proposal (P) | OI-07 |
+| **DEC-27 Detail defaults** | Accepted by the requester on 2026-12-02: (1) an archived project's RAG rating cannot change until the project is restored. (2) A rated project can return to Not rated, with a reason. (3) Portfolio viewers see the current RAG rating, reason, date and who set it; full RAG history is for the owner and administrators. (4) Board Sort by offers every sortable custom field available on the board, not only fields shown on cards. (5) A person field with several people sorts by the alphabetically first name. (6) After a drag to another column, the card goes to the bottom of that column on the other board. (7) Display-ID prefixes are `P-` for projects and `RI-` for risks/issues | Parts of OI-05 |
+
+### 5.4 Record fields for DEC-20–DEC-26
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-20 | Selected (C) | The requester, 2026-12-02 | To record | ADR-0000 (Accepted: build, evaluation plan withdrawn as history). ARCHITECTURE.md v0.4. 00-overview, document map |
+| DEC-21 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, first-release boundaries (DEC-21 note), CF-02, CF-03. 02-reporting, RCF-05. 06-delivery-and-acceptance, AT-99 |
+| DEC-22 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, PR-02, PR-05. 02-reporting, DASH-01, DB-03, DB-05, FL-01, M-rules, M-09, RCF-06, dashboards, portfolio and project summary report fields, PDFs. 03-access-control, AC-10, AT-91. 06-delivery-and-acceptance, AT-47, AT-93, AT-94, increments, FIX-01, FIX-02. ARCHITECTURE.md, `project` data model. 00-overview, scope summary and glossary |
+| DEC-23 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, KX-04, KX-10. 03-access-control, AC-08, AT-92. 06-delivery-and-acceptance, AT-95, AT-96, increments, FIX-01, FIX-02. ARCHITECTURE.md, manual order (rank) design. ADR-0008 (rank rebalancing job). 00-overview, scope summary and glossary |
+| DEC-24 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, KX-11, CF-15. 02-reporting (report table sorting unchanged: DB-01, RP-01). 03-access-control, AC-08. 06-delivery-and-acceptance, AT-97, increments. ARCHITECTURE.md, board sort design. 00-overview, scope summary and glossary |
+| DEC-25 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, SC-01 (DEC-25 note). 00-overview, scope summary. ARCHITECTURE.md ("replace Monday.com" text removed) |
+| DEC-26 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, KX-02, FND-01. 06-delivery-and-acceptance, AT-98, increments. ARCHITECTURE.md, display numbers |
+| DEC-27 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, PR-05, KX-04, KX-11, CF-15. 03-access-control, AC-10 note. ARCHITECTURE.md, sections 5.3, 5.4 |
+
+### 5.5 Superseded rule text for DEC-20–DEC-26
+
+**DEC-22** supersedes in part these confirmed rules. The text is kept so the trail stays visible.
+
+- DASH-01 (now 02-reporting): "DASH-01 Health — C: Existing project information; no overall health rating."
+- Related confirmed wording (now 02-reporting and 06-delivery-and-acceptance): DB-03 "without combining them into an overall health rating or score", the portfolio status and project summary report rows "no overall health rating", and AT-47 "Use existing project information without an overall health rating or score."
+
+Retained as C: the system never calculates a health rating or score. The five attention indicators stay separate and are never combined with each other or with the RAG rating.
+
+**DEC-23** supersedes these rules. KX-04 was P in v1.11. It now lives in 01-work-management.
+
+- KX-04: "Order each column by current-state entry timestamp ascending, then task ID ascending. New tasks and cross-column moves append to the destination. Comments, title/description edits and assignee changes do not change position. Same-column drops do nothing; manual ranking and task priority remain unselected."
+
+Retained from KX-04: paging (50 cards per column, Load more, total count). Comments and edits still never change position. Task priority stays unselected as a built-in feature (see DEC-21).
+
+**DEC-20** withdraws the ADR-0000 evaluation plan. The plan stays in ADR-0000 as history. **DEC-25** confirms SC-01 and removes the "replace Monday.com" statements. DEC-21, DEC-24 and DEC-26 supersede no confirmed rule text.
+
+## 6 Open items (2026-12-02)
+
+Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
+
+| ID | Status | Open item | Related IDs |
+|---|---|---|---|
+| OI-01 | **Closed** by DEC-25 (2026-12-02) | SC-01 says there is no existing tool to migrate from. The architecture said the tool replaces Monday.com. Confirm which is true, and whether any existing data must be imported | SC-01, DEC-18, DEC-25 |
+| OI-02 | **Closed** by DEC-22 (2026-12-02) | Confirm that administrator-created fields such as "RAG status" are acceptable alongside DASH-01 (no overall health rating) | DASH-01, RCF-06, DEC-16, DEC-22 |
+| OI-03 | **Closed** by DEC-23 (2026-12-02) | KX-04 has no manual ranking, and a drop within the same column does nothing. Users of Kanban tools usually expect to reorder cards. Recommend reconsidering this under DEC-04 | KX-04, DEC-04, DEC-23 |
+| OI-04 | Open | Okta licence: confirm whether an Okta API service app for automatic leaver handling is allowed (OPS-02 automation option). API Access Management is needed only when external API access (DEC-19) is added later | OPS-02, DEC-09, DEC-19 |
+| OI-05 | Open | Approve the configurable-field detail rules CF-04–CF-14 and RCF-01–RCF-06, and the real-time rules RT-02–RT-07 and AC-27. Proposed due gates: RT-02–RT-07 and AC-27 before Increment 2; CF-04–CF-14 and AC-23–AC-26 before Increment 3; RCF-01–RCF-06 before Increment 5. Also approve the DEC-22–DEC-24 detail rules PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99, and the architecture's rank and sort design. Proposed due gates follow the increments in 06-delivery-and-acceptance: KX-10, KX-11 (standard fields) and the rank design before Increment 2. CF-15 and the custom-field sort design before Increment 3. PR-05 before Increment 4. M-09 before Increment 5 (revised 2026-12-02, DEC-22, DEC-23, DEC-24) | CF-04–CF-14, CF-15, RCF-01–RCF-06, RT-02–RT-07, AC-27, PR-05, KX-10, KX-11, M-09, AT-91–AT-99, DEC-16, DEC-17, DEC-22, DEC-23, DEC-24 |
+| OI-06 | **Closed** by DEC-21 (2026-12-02). Note: DEC-24 lets users sort boards by these fields, so "no ordering" holds only for the default order and outside boards | Task due dates, task priority and labels were "not requested" (01-work-management, first-release boundaries). Custom date, single-select and multi-select fields let administrators or owners add them anyway. Confirm this is acceptable, on the basis that such fields have no system behaviour (no deadline flags, no ordering, no notifications) | DEC-16, DEC-18, CF-02, CF-03, KX-02, RCF-05, DEC-21 |
+| OI-07 | **Closed** by DEC-26 (2026-12-02) | Readable task and project IDs: KX-02 and FND-01 need a stable ID that people can see and search for. The architecture proposes display numbers such as T-1042. Confirm the format | KX-02, FND-01, ARCHITECTURE.md §5, DEC-26 |
+| OI-08 | **Closed** by DEC-20 (2026-12-02) | Build vs buy: v1.11 §13 already recorded as C that the internal team builds the service, and DEC-15 selects a build stack. Decide whether ADR-0000 is closed as "build" or whether the evaluation still runs | ADR-0000, DEC-15, DEC-20 |
+
+## 7 Deployment responsibilities (v1.11 section 37)
+
+O: Actual accountable people and calendar dates must be supplied. The roles and relative due gates below are P; they do not invent organisational assignments, hostnames or credentials. Keep secret values outside the register.
+
+| Input and accountable role | Due gate / required evidence |
+| :---- | :---- |
+| Host distribution/version, VM resources and persistent volumes<br>Development operational lead | Before staging deployment. Approved host specification and available capacity/storage paths |
+| Container registry and image promotion/rollback access<br>Development technical lead | Before first staging build promotion. Repository, image-pinning, operator access and rollback procedure |
+| Operator accounts, secrets location and initial administrator bootstrap<br>Development operational lead | Before staging sign-in; reverified before production. Access ownership and controlled bootstrap procedure; no secret values in the register |
+| Internal DNS name, ingress/VPN rules and HTTPS certificate lifecycle<br>Development operational lead | Before staging integration and before pilot. Approved FQDN, routes, network restrictions and renewal ownership |
+| Okta issuer, Web Application, callback/logout URLs and assignments<br>Organisational identity owner | Before real-Okta staging acceptance. Validated non-secret configuration references and assigned test identities |
+| Session policy and offboarding/revocation window<br>Service owner with identity owner | Policy before relevant middleware build; real process before pilot. Selected idle/absolute/revocation rules and accountable process owner |
+| Backup target, recoverable point monitoring and restore access<br>Development operational lead | Before pilot. Off-host recovery point and executed restore result against confirmed RPO/RTO |
+| Observed holiday/Christmas closure dates and incident-clock rules<br>Service owner | Before support-calendar monitoring is accepted. Annual calendar source, timezone and incident-clock agreement |
+| Business/audit/export/log retention and withdrawal handling<br>Information owner | GI-02 policy before Increment 2; production retention before pilot. Approved data-class retention/disclosure rules |
+| Availability exclusions, browser/accessibility scope and performance test conditions<br>Service owner | Before release acceptance testing. Selected targets and the actual measurement method |
+
+## 8 Review disposition (v1.11 section 38)
+
+All 44 supplied findings are tracked below. Only the ten explicitly rated High are labelled High; the review did not supply ratings for the remaining findings. "Corrected" means document wording or traceability corrected, not a tested application fix. Proposed amendments remain unapproved.
+
+The "References" column gives the new location of each referenced ID (document + ID). Old section references are replaced by the document and heading. Notes marked "2026-12-02" record the effect of DEC-15–DEC-26. The disposition text itself is unchanged.
+
+### 8.1 Gaps and inconsistencies
+
+| Finding | Disposition | Change or retained boundary | References (document + ID) |
+| :---- | :---- | :---- | :---- |
+| GI-01 · High | Decision required | Team-only operational access and team entry proposed; assignment/transfer rules explicit. | 03-access-control, AC-17, AC-18. 07, DEC-01 |
+| GI-02 · High | Decision required | Risk editing already exists; add controlled withdrawal/correction and protected revisions. | 01-work-management, PUB-01–PUB-03. 07, DEC-02 |
+| GI-03 | Optional amendment | Owner/admin-only management is confirmed; limited responsible-person editing needs approval. | 01-work-management, OPT-01. 07, DEC-12 |
+| GI-04 | Decision required | Define closed/archived task write locks and explicit restore/correction exceptions. | 01-work-management, LIF-01, LIF-02. 07, DEC-04 |
+| GI-05 | Proposed remediation | Suspend first; expose orphaned ownership and no-active-assignee work separately. | 01-work-management, ON-02, ON-03. 04-non-functional-and-operations, OPS-02 |
+| GI-06 | New scope proposed | Atomic task activity, safe historical labels and administrator audit; no analytics expansion. | 01-work-management, ACT-01. 07, DEC-05 |
+| GI-07 | Optional amendment | Creator-owner is confirmed; admin-selected initial owner remains optional. | 01-work-management, OPT-02. 07, DEC-13 |
+| GI-08 | Decision required | Corrections retain publication time; withdrawal falls back to remaining published update. | 01-work-management, PUB-02. 07, DEC-02 |
+| GI-09 | Scope clarified | Reader-specific totals are correct. Label scope without revealing hidden counts. | 03-access-control, D-03.P. ARCHITECTURE.md, POL-03 |
+| GI-10 | Editorial correction | Explicit metric/performance bases; mixed clauses separated in build assertions. | 02-reporting, M-06, M-08. 04-non-functional-and-operations, Operating targets and recovery. 06-delivery-and-acceptance, TEST-01 (acceptance catalogue) |
+| GI-11 | Editorial correction | Add truthful v1.10/v1.11 revision and decision ledger; no invented approvals. | 07, section 9 (revision ledger). Build pack decisions.json (DOC-01) |
+| GI-12 | Editorial correction | Use responsible team, distinct from person assignments. | 01-work-management, KB-02. 00-overview, glossary |
+
+### 8.2 Scope and usability
+
+| Finding | Disposition | Change or retained boundary | References (document + ID) |
+| :---- | :---- | :---- | :---- |
+| SU-01 · High | New scope proposed | Permission-scoped title/ID project/task search using PostgreSQL. | 01-work-management, FND-01. 07, DEC-03. 2026-12-02: readable task ID format set by DEC-26 |
+| SU-02 · High | New scope proposed | Fixed My tasks across allowed work; no saved personal views. | 01-work-management, MY-01. 07, DEC-03 |
+| SU-03 · High | New scope proposed | In-app assignment/comment/state notifications; current-scope unread counts. | 01-work-management, NT-01–NT-03. 07, DEC-03. 2026-12-02: NT-03 revised by DEC-17 (live delivery, RT-04) |
+| SU-04 | New scope proposed | Assignment/project/origin/team/text board filters with scoped options/totals. | 01-work-management, KX-03. 07, DEC-03. 2026-12-02: custom-field filters proposed in CF-13 |
+| SU-05 | Default replacement | Stable state-entry order; comments do not reorder; no implicit task priority/rank. | 01-work-management, KX-04. 07, DEC-04. 2026-12-02: KX-04 revised by DEC-23 (manual card order per board). OI-03 closed |
+| SU-06 | Default proposed | Recent Done display with older access; reversible selected Done archive. | 01-work-management, KX-05, BK-01 |
+| SU-07 | Confirmed policy retained | Viewer-first remains; explain onboarding and offer audited local promotion. | 03-access-control, AC-01. 01-work-management, ON-01 |
+| SU-08 | Planning correction | All three dashboards, four reports, two PDF modes and CSV map to increments. | 06-delivery-and-acceptance, Implementation sequence and decision gate. 07, DEC-14 |
+| SU-09 | New scope proposed | Bounded selected-task team/assignee/archive batches, atomic validation. | 01-work-management, BK-01, BK-02. 07, DEC-05 |
+| SU-10 | Boundary retained | Owner writes project-level blocker context; no automatic task-detail disclosure. | 01-work-management, PUB-04. 03-access-control, AC-02 |
+
+### 8.3 Technical and security
+
+| Finding | Disposition | Change or retained boundary | References (document + ID) |
+| :---- | :---- | :---- | :---- |
+| TS-01 · High | Engineering gate | Explicit validated issuer/subject only; library lookup/create paths and unique constraint. | ARCHITECTURE.md, ID-01. 07, DEC-06. 2026-12-02: the library is now Authlib (P, DEC-15) |
+| TS-02 · High | Engineering gate | Same-image worker, durable queue, budgets, crash recovery and private temporary outputs. | ARCHITECTURE.md, JOB-01–JOB-04. 07, DEC-08 |
+| TS-03 · High | Engineering gate | One explicit-actor policy boundary before counts/pagination; prohibit bypass. | ARCHITECTURE.md, POL-01, POL-02. 07, DEC-07. 2026-12-02: live events also pass this boundary (03-access-control, AC-27) |
+| TS-04 | Engineering proposal | Patched renderer, trusted escaped templates, denied arbitrary fetching and resource limits. | ARCHITECTURE.md, JOB-05. 07, DEC-08 |
+| TS-05 | Default replacement | Narrow workflow/scope revisions allow unrelated detail edits to coexist. | ARCHITECTURE.md, CON-01. 07, DEC-05 |
+| TS-06 | Implementation specified | Two server clocks; background requests never renew idle activity. | 04-non-functional-and-operations, SES-01 (policy). ARCHITECTURE.md, SES-01 (implementation). 07, DEC-09. 2026-12-02: live traffic also never renews idle activity (RT-05) |
+| TS-07 | Storage clarified | Temporary 60-minute private handoff proposed; no permanent export-history feature. | ARCHITECTURE.md, JOB-03, JOB-04. 07, DEC-08 |
+| TS-08 | Tradeoff clarified | RTO and availability are separate. Preserve confirmed recovery; decide SLO tradeoff. | 04-non-functional-and-operations, OPS-01. 07, DEC-11 |
+| TS-09 | Operational decision | Name operator and revocation window; local suspension remains necessary. | 04-non-functional-and-operations, OPS-02. 07, DEC-09. See OI-04 |
+| TS-10 | Simplification proposed | No initial report-result cache; benchmark before claiming performance. | ARCHITECTURE.md, POL-03. 02-reporting, RP-07 |
+| TS-11 | Source refreshed | 26.04 proposed for new fallback hosts; supported organisational standard takes priority. | ARCHITECTURE.md, Linux deployment and maintenance. 00-overview, reference [34] |
+| TS-12 | Policy refreshed | Track actual support dates and annual policy; no automatic unreleased upgrade. | ARCHITECTURE.md, Version and maintenance policy. 00-overview, reference [33]. 2026-12-02: [33] is withdrawn by DEC-15 (Django-specific). The policy principle stays and applies to the new stack |
+| TS-13 | Engineering proposal | Enforced CSP and eval-free HTMX conventions before UI implementation. | ARCHITECTURE.md, CSP-01. 07, DEC-07. 2026-12-02: HTMX is superseded by DEC-15. CSP-01 applies to the React front end |
+
+### 8.4 Developer readiness
+
+| Finding | Disposition | Change or retained boundary | References (document + ID) |
+| :---- | :---- | :---- | :---- |
+| DR-01 · High | Decision gate added | Adopt Increment 2 prerequisites explicitly; P is not approval. | 07, GATE-I2 and section 4 (DEC register) |
+| DR-02 · High | Engineering gate | Dev-only genuine OIDC and clean-checkout proof; production rejects development mode. | ARCHITECTURE.md, LOCAL-01, LOCAL-02. 07, DEC-06 |
+| DR-03 | Consolidated | Canonical permission catalogue; other prose references it. | 03-access-control, AC-01–AC-22. ARCHITECTURE.md, POL-01 |
+| DR-04 | Interaction proposed | Board, create form, task detail, narrow screens, paging and conflicts specified. | 01-work-management, KX-01–KX-09 (Daily Kanban interaction contract) |
+| DR-05 | Terminology clarified | Separate Active lifecycle, unarchived records, enabled profiles and active load. | 00-overview, glossary |
+| DR-06 | Catalogue supplied | Split legacy parents into atomic cases; preserve basis and Not run evidence. | 06-delivery-and-acceptance, TEST-01. Build pack |
+| DR-07 | Build pack supplied | Versioned Markdown/JSON by area with source map and canonical policy. | 06-delivery-and-acceptance, DOC-01. Build pack |
+| DR-08 | Ownership register added | Accountable roles and due gates; actual names/dates still Open. | 07, section 7 (deployment responsibilities). Build pack deployment-inputs.json |
+| DR-09 | Fixtures specified | Small CI and separate full-volume fixtures with deterministic boundaries. | 06-delivery-and-acceptance, FIX-01–FIX-03. Build pack fixtures.json |
+
+## 9 Revision ledger (v1.11 section 38)
+
+| Version / date | Change and approval state |
+| :---- | :---- |
+| 1.10 · 13 Nov 2026 | Verified baseline: confirmed lifecycle labels, five attention indicators and dashboard presentation; detailed layouts/fields/defaults retained their stated basis. Source SHA-256: 5cef36bda419bba31420c2e500c917e0b7b1e05c82e3afdfd0273690570cacbe. |
+| 1.11 · 13 Nov 2026 | 44-finding remediation: canonical permissions; Kanban and personal-work proposals; publication/lifecycle proposals; identity/worker/policy/CSP contracts; updated support guidance; decision/deployment registers, fixtures and atomic build handover. Existing C decisions preserved. New P/O choices and implementation evidence remain pending. |
+| Split set 0.1 · 2 Dec 2026 | Split v1.11 into 00-overview, 01-work-management, 02-reporting, 03-access-control, 04-non-functional-and-operations, 06-delivery-and-acceptance, 07-decision-register and ARCHITECTURE.md v0.3 with docs/adr/. Recorded DEC-15–DEC-19 as selected by the requester on 2026-12-02. Approver name: to record. Added open items OI-01–OI-08. Added CF-01–CF-14, RCF-01–RCF-06, RT-01–RT-07, AC-23–AC-27 and new acceptance tests from AT-54. CF-01–CF-03 and RT-01 are C. All other new rules are P. Withdrew the Django/HTMX sources and added sources [35]–[42]. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. Markdown source file (spec-v1.11.md) SHA-256: d986c71bdbcdd88a04c8892bf5fecaceaa7a70198faa1f226ab048e385f6b632. |
+| Split set 0.2 · 2 Dec 2026 | Recorded DEC-20–DEC-27 (DEC-27: accepted detail defaults) as selected by the requester on 2026-12-02. Approver name: to record. Closed OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08. Extended OI-05. ADR-0000 accepted as build (DEC-20). Added the manual RAG rating (DEC-22), manual card order per board (DEC-23), temporary board Sort by (DEC-24), no migration (DEC-25) and display IDs (DEC-26). DASH-01, DB-03, AT-47 and the related report wording are superseded in part by DEC-22. KX-04 ordering is superseded by DEC-23. Added PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99 (all P). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
+
+P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals have been reconstructed.
+
+## 10 Changes from specification v1.11
+
+| What | Came from (v1.11) | Change |
+|---|---|---|
+| Decision table | Section 18 | Moved here. "Maintainer and stack" row revised for DEC-15, with the old text in a Superseded note. "Section 16", "section 19" and "Section 37" references replaced by document + heading |
+| Closing P paragraph on DEC-01–DEC-14 | Section 18 | Moved here unchanged |
+| AT-31–AT-37 | Section 18 | Not here. They are in 06-delivery-and-acceptance |
+| GATE-I2, GATE-I2.P, gate paragraph, High-finding table | Section 37 | Moved here unchanged. Added a 2026-12-02 note on the stack change. The section 12 statement of GATE-I2 is in 06-delivery-and-acceptance |
+| DEC-01–DEC-14 | Section 37 | Moved here unchanged. Added a status line and a column with the new location of the affected IDs |
+| Deployment responsibilities | Section 37 | Moved here unchanged |
+| FIX-01–FIX-03, TEST-01, DOC-01 | Section 37 | Not here. They are in 06-delivery-and-acceptance |
+| 44 finding dispositions | Section 38 | Moved here. Disposition text unchanged. References updated from section numbers to document + ID. 2026-12-02 notes added to SU-03, SU-04, TS-01, TS-03, TS-06, TS-12 and TS-13 |
+| Revision ledger | Section 38 | Moved here. Added the "Split set 0.1" row |
+| DEC-15–DEC-19 | — | Added (C, selected by the requester 2026-12-02, approver to record), with superseded rule text for DEC-15 and DEC-17 |
+| OI-01–OI-08 | — | Added (O) |
+| DEC-20–DEC-26 | — | Added in version 0.2 (C, selected by the requester 2026-12-02, approver to record), with a Closes column, record fields and superseded rule text for DEC-22 (DASH-01 and related wording) and DEC-23 (KX-04) |
+| OI-01, OI-02, OI-03, OI-06, OI-07, OI-08 | — | Closed in version 0.2 by DEC-25, DEC-22, DEC-23, DEC-21, DEC-26 and DEC-20. Status column added. Original text kept as history |
+| OI-05 | — | Extended in version 0.2 to PR-05, KX-10, KX-11, CF-15, M-09, AT-91–AT-99 and the architecture's rank and sort design (DEC-22–DEC-24) |
+| DEC-03, DEC-04 location column. SU-01, SU-05 references | — | 2026-12-02 notes added for DEC-26 and DEC-23 |
+| Revision ledger | — | Added the "Split set 0.2" row |
