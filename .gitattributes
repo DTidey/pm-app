@@ -1,2 +1,8 @@
-*.md -text
+* text=auto eol=lf
+docs/requirements/*.md -text
+docs/ARCHITECTURE.md -text
+docs/adr/*.md -text
+docs/reviews/** -text
+docs/STE-CHECKLIST.md -text
+history/** -text
 *.diff -text

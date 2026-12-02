@@ -33,6 +33,20 @@ Each requirement has a status:
 
 The decision register (07) records every decision and the rule that it replaces.
 
+## Development workflow
+
+Every change follows the spec-first workflow in `AGENTS.md`. Each change is a numbered packet with a spec, a test plan and a PR draft. A packet implements part of the requirement set and must not contradict it.
+
+The tooling uses uv. The make targets are:
+
+| Target | What it does |
+|---|---|
+| `make sync` | Installs the locked dependencies (`uv sync --locked`) |
+| `make lint` | Runs `ruff check` and `ruff format --check` |
+| `make test` | Runs pytest |
+| `make security` | Runs Bandit on `.github/scripts` and pip-audit on the locked dependencies |
+| `make precommit` | Runs the pre-commit hooks on every file |
+
 ## Conventions
 
 - The documents use CRLF line endings. `.gitattributes` keeps them unchanged.

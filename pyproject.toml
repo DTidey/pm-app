@@ -1,0 +1,32 @@
+[project]
+name = "pm-app"
+version = "0.0.0"
+description = "Internal project and portfolio management service: workflow tooling (packet 001)"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "bandit",
+    "pip-audit",
+    "pre-commit",
+    "pytest",
+    "pyyaml",
+    "ruff",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
