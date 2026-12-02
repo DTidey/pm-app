@@ -3,15 +3,15 @@
 | | |
 |---|---|
 | **Document** | ARCHITECTURE.md — part of the Project and Portfolio Management Service document set (number 05 in the document map) |
-| **Status** | Draft v0.6 — for review (revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Status** | Draft v0.7 — for review (revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Owner role** | Technical lead |
 | **Changes** | Refer to section 19 (change log) and section 20 (changes from specification v1.11) |
 | **Scope** | Technical architecture, technology choices and the engineering contracts ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 (implementation), CSP-01, LOCAL-01 and LOCAL-02. Functional and policy requirements live in the requirement documents `requirements/00`–`07`. This document refers to their IDs and does not restate them. |
 
-**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-29 (07-decision-register).
+**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-30 (07-decision-register).
 
-Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). It adds no requirement IDs. It refers to the IDs that the requirement documents own.
+Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). Version 0.7 applies decision DEC-30: PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, and more High findings join GATE-I2 (section 19). It adds no requirement IDs. It refers to the IDs that the requirement documents own.
 
 ---
 
@@ -97,8 +97,7 @@ flowchart LR
         WK[Worker<br/>Procrastinate jobs, periodic tasks,<br/>outbox relay]
         EW[Export worker<br/>same image, exports queue,<br/>one render at a time]
         RS[Render subprocess<br/>no database credentials,<br/>no network]
-        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox,<br/>temporary export files)]
-        RD[(Redis 7<br/>pub/sub only)]
+        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox,<br/>temporary export files,<br/>live-event LISTEN/NOTIFY)]
     end
 
     OKTA[Okta<br/>org authorization server]
@@ -108,9 +107,7 @@ flowchart LR
     RP -- /api/v1/live WebSocket --> API
     RP -- static assets --> B
     API <--> PG
-    API <--> RD
     WK <--> PG
-    WK -- publishes events --> RD
     EW <--> PG
     EW -- input over a pipe --> RS
     API <-- OIDC code flow --> OKTA
@@ -126,6 +123,8 @@ flowchart LR
 At this scale, microservices add operating cost and no benefit. Internal modules have clear boundaries.
 
 There is no object storage, no virus scanner and no SMTP relay. Attachments and email notifications are out of scope (DEC-18).
+
+Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). There is no separate message service (section 6.2). (added 2026-12-02, DEC-30)
 
 ---
 
@@ -187,7 +186,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 | Concern | Choice |
 |---|---|
 | Database | **PostgreSQL 18** (C: PostgreSQL. P: version 18). Holds business data, sessions, jobs, the outbox, export job state and temporary export files |
-| Real-time fan-out | **Redis 7** (or Valkey), **pub/sub only**. No persistence and no backups. It holds no data that must survive a restart. Proposed for removal in favour of PostgreSQL `LISTEN/NOTIFY` (OI-10, section 17, question 9) (revised 2026-12-02, DEC-29) |
+| Real-time fan-out | C (DEC-30.2): **PostgreSQL `LISTEN/NOTIFY`**. There is no separate message service. The relay and the live hub use the database that they already use (section 6.2) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | Temporary export files | C (DEC-29.2): stored in **PostgreSQL**, in the `export_file` table. Expiry is a `DELETE`. There is no export volume (JOB-03, section 7.5) (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, N-008, DEC-29) |
 | Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
 | Containers | **Docker** images. **Docker Compose** for deployment (C) |
@@ -210,7 +209,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 | Next.js | Server rendering is not needed behind sign-in. A static SPA is simpler on-prem |
 | arq | Original choice in v0.1. Rejected: maintenance-only since October 2025 (ADR-0008) |
 | Celery | Needs a broker. JOB-01 proposes no broker. Rejected (ADR-0008) |
-| PostgreSQL LISTEN/NOTIFY instead of Redis pub/sub | Already used to wake the relay and the job workers, and to signal access changes to the live hub (section 6.4). The first release has one API replica (C, DEC-28.6), and live events are invalidation-only (C, DEC-29.1). Redis is therefore optional. P: use `LISTEN/NOTIFY` as the fan-out and drop Redis. This is open item OI-10 (section 17, question 9). Until OI-10 is decided, this document keeps Redis. Redis is not a job broker, so it does not conflict with JOB-01 (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) |
+| Redis pub/sub for the live fan-out (the choice up to v0.6) | Dropped by DEC-30.2 (C). PostgreSQL `LISTEN/NOTIFY` is the fan-out. It is already used to wake the relay and the job workers, and to signal access changes to the live hub (section 6.4). The first release has one API replica (C, DEC-28.6), and live events are invalidation-only (C, DEC-29.1). Redis is therefore not necessary, and one service fewer runs. OI-10 is closed (section 17, question 9) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | Adopting an existing product (Plane, OpenProject, ...) | Not evaluated. DEC-20 decided to build. Refer to ADR-0000 (evaluation plan withdrawn, kept as history) |
 
 ---
@@ -273,7 +272,7 @@ The SES-01 policy (two clocks, proposed 30 minutes idle and 8 hours absolute, wh
 
 **SES-01 (implementation)  P.** (revised 2026-12-02, DEC-15, DEC-17)
 
-1. **Storage.** Sessions are rows in PostgreSQL table `session`: `id`, hash of the session token, `user_id`, `authenticated_at`, `last_user_activity_at`, `absolute_expires_at`, `revoked_at`, `created_at`. Redis holds no sessions. The cookie carries only the random token. The database stores only its hash.
+1. **Storage.** Sessions are rows in PostgreSQL table `session`: `id`, hash of the session token, `user_id`, `authenticated_at`, `last_user_activity_at`, `absolute_expires_at`, `revoked_at`, `created_at`. The cookie carries only the random token. The database stores only its hash. (revised 2026-12-02, DEC-30: the sentence on sessions outside PostgreSQL is removed)
 2. **Check on every protected request.** The API rejects the request when the idle deadline or the absolute deadline is past. It also rejects the request when the session is revoked or the user is suspended. It uses database server time.
 3. **Client marker.** In a single-page application, the server cannot tell a user action from a background request. The client must therefore mark requests that come directly from a user action with the header `X-PM-Interaction: user`. These are navigation to a view, explicit filter or search actions and interactive form submissions. TanStack Query refetches, polling, live-update recovery, export-status checks and prefetches must not send the marker.
 4. **Server classification.** Each endpoint declares an activity class: `interactive` or `background`. The default is `background`. A request refreshes `last_user_activity_at` only when it has the marker, the endpoint is `interactive` and the request succeeds. The notification poll, export-status, heartbeat and WebSocket endpoints are always `background`, even with the marker.
@@ -506,7 +505,7 @@ The client shows an optimistic reorder as a visual move only. It never computes 
 - If the neighbour keys are equal, the server respaces that run of equal keys before it places the card. It does this under the column lock in the same transaction. The column lock makes equal keys rare. (revised 2026-12-02, R-025)
 - Move to top and Move to bottom compute the key on the server from the first or last key of the **whole column**. This includes cards that are not loaded and cards that the actor cannot read. The order is therefore the same for every reader.
 - The API never returns rank keys, of any task. (revised 2026-12-02, R-005)
-- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach Redis or a client. The hub sends `column.changed {board, column, change: order}` only to subscribers of that board who are entitled to read the task (section 6.3, AC-27, 03-access-control AT-92). The event carries no rank and no position. The client refetches the loaded window of the column. Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005) (revised 2026-12-02, DEC-29)
+- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach an internal live message or a client (revised 2026-12-02, DEC-30). The hub sends `column.changed {board, column, change: order}` only to subscribers of that board who are entitled to read the task (section 6.3, AC-27, 03-access-control AT-92). The event carries no rank and no position. The client refetches the loaded window of the column. Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005) (revised 2026-12-02, DEC-29)
 
 **Rank repair.** The server repairs equal keys when it writes them (refer to Reorder endpoint). A nightly worker job (section 7.2, ADR-0008) rewrites the keys of a column only when its longest key exceeds a configured length (P: 64 characters). It processes one column per transaction, under the column lock, in the current `(rank, id)` order. The visible order does not change.
 
@@ -573,7 +572,6 @@ sequenceDiagram
     participant API as API
     participant PG as PostgreSQL
     participant RL as Outbox relay (worker)
-    participant R as Redis pub/sub
     participant H as Live hub (in the API process)
     participant B as User B (browser)
 
@@ -584,8 +582,8 @@ sequenceDiagram
     API-->>A: 200 (new revisions; client reconciles)
     PG-->>RL: NOTIFY outbox
     RL->>PG: Read outbox rows with pos > cursor, in pos order
-    RL->>R: Publish {pos, prev_pos, type, ids, old/new scope} (server-internal)
-    R-->>H: Event
+    RL->>PG: NOTIFY live {pos, prev_pos, type, ids, old/new scope} (server-internal)
+    PG-->>H: Event (LISTEN)
     H->>PG: Just before send: may this recipient read the task in its old or new scope?
     H-->>B: {type: task.changed, task_id, change: workflow}
     B->>API: GET the affected views (REST, POL-01)
@@ -613,7 +611,7 @@ sequenceDiagram
 
 `change` is one coarse value: `created`, `detail`, `workflow`, `scope`, `order`, `comments`, `archive` or `withdrawn`. It never holds field keys or field values.
 
-Control messages are `subscription.closed`, `view.refetch` (section 6.4), `connection.closed`, `live.degraded` and `live.restored` (section 6.8).
+Control messages are `subscription.closed`, `view.refetch` and `connection.closed` (section 6.4). (revised 2026-12-02, DEC-30: `live.degraded` and `live.restored` are removed with the degraded mode, section 6.8)
 
 ### 6.2 Publishing: transactional outbox and relay
 
@@ -642,15 +640,15 @@ The rejected alternative is to order events per board stream only. It removes th
 - One **outbox relay** runs in the worker process. A session-level PostgreSQL advisory lock keeps exactly one relay active. `LISTEN/NOTIFY` wakes it, and a 1-second poll covers a missed notification.
 - The relay has two independent consumers. Each has its own cursor, persisted in `outbox_relay_progress (consumer, last_pos)`.
   - **Jobs consumer.** In one transaction on the relay's own connection, it creates the jobs for a batch of events and advances its cursor (Procrastinate external-connection feature, ADR-0008). The consumer writes a unique `(event_id, job_kind)` row in `outbox_job_effect` in the same transaction. Job creation therefore happens exactly once per event and job kind.
-  - **Live consumer.** It publishes each event to Redis with its `pos` and the previous published `pos` (`prev_pos`). Then it advances its cursor.
-- The consumers never wait for each other. A Redis outage stops only the live consumer. Job creation, including export admission, continues (section 6.8).
+  - **Live consumer.** It sends each event to the live hub through PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). The `NOTIFY` carries the internal message with its `pos` and the previous published `pos` (`prev_pos`). Then it advances its cursor. The other option in section 17, question 9 is that the hub reads the outbox directly when notified (P). (revised 2026-12-02, DEC-30)
+- The consumers never wait for each other. A failure of the live consumer stops only live events. Job creation, including export admission, continues (section 6.8). (revised 2026-12-02, DEC-30)
 - Recovery at each crash point:
   - Before commit: no event exists.
   - After commit, before the relay reads the event: the event waits in the outbox.
   - During job creation: the batch transaction commits completely or not at all.
-  - After a Redis publish, before the cursor update: the event is published again. The hub drops a `pos` that it processed before.
+  - After a `NOTIFY`, before the cursor update: the event is sent again. The hub drops a `pos` that it processed before. (revised 2026-12-02, DEC-30)
   - Hub restart: clients reconnect and refetch their open views (section 6.5). (revised 2026-12-02, DEC-29)
-- Redis messages carry only the event type, event ID, `pos`, `prev_pos`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text, field values or ranks. Only the hub uses the changed field keys (section 6.3). They never reach a client. (revised 2026-12-02, DEC-29) Redis is reachable only on the host's private network (section 12.4).
+- Internal live messages carry only the event type, event ID, `pos`, `prev_pos`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text, field values or ranks. Only the hub uses the changed field keys (section 6.3). They never reach a client. (revised 2026-12-02, DEC-29) They stay inside PostgreSQL and the API process. (revised 2026-12-02, DEC-30)
 
 ### 6.3 Per-recipient check (AC-27)
 
@@ -680,7 +678,7 @@ The rejected alternative is to order events per board stream only. It removes th
 
   This applies to Portfolio viewers as well as Contributors. (added 2026-12-02, N-003)
 - Session expiry, revocation or suspension closes the whole connection (section 4.3).
-- **Signal independent of the relay (P).** `policy.bump_disclosure(tx)` (section 7.5) also issues `NOTIFY disclosure_changed` in the same transaction. PostgreSQL delivers it at commit. The API process listens on that channel and also reads the single `disclosure_revision` row every second. The hub therefore re-checks subscriptions without the relay or Redis. The send step does not depend on this signal, because each frame is checked before send (section 6.3). (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29)
+- **Signal independent of the relay (P).** `policy.bump_disclosure(tx)` (section 7.5) also issues `NOTIFY disclosure_changed` in the same transaction. PostgreSQL delivers it at commit. The API process listens on that channel and also reads the single `disclosure_revision` row every second. The hub therefore re-checks subscriptions without the relay. The send step does not depend on this signal, because each frame is checked before send (section 6.3). (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29) (revised 2026-12-02, DEC-30)
 - **Closure deadline (P).** Within 5 seconds after an access change commits, the hub closes each subscription that the user can no longer read (AC-27, 03-access-control). This deadline limits only how long an unreadable subscription stays open. The release guarantee is the check before send (section 6.3). If the hub cannot read PostgreSQL for 5 seconds, it closes every live connection with `connection.closed {reason: unavailable}`, and clients reconnect with backoff. The hub fails closed. (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29)
 
 ### 6.5 Ordering, gaps and reconnect (RT-07)
@@ -702,11 +700,11 @@ The rejected alternative is to order events per board stream only. It removes th
 - The relay publishes in `pos` order. The hub processes the events in that order. `pos` stays inside the server.
 - **Reconnect (C, DEC-29.1).** After a reconnect, the client subscribes again and refetches every open view through the REST API. There is no event replay. The server keeps no state for a closed connection.
 - **Duplicates.** An event is an idempotent invalidation. A duplicate causes at most one extra refetch. The client does not deduplicate by event ID. One event that affects several open views therefore refetches each of them. (added 2026-12-02, N-022)
-- **Redis gaps.** The hub reads the missing range from the outbox before it continues in these conditions:
-  - A Redis message's `prev_pos` differs from the last `pos` that the hub received.
-  - The hub lost its Redis subscription.
+- **Gaps.** The hub reads the missing range from the outbox before it continues in these conditions: (revised 2026-12-02, DEC-30)
+  - A message's `prev_pos` differs from the last `pos` that the hub received.
+  - The hub lost its `LISTEN` connection to PostgreSQL.
 
-  Redis pub/sub can drop messages, so this step matters. This read is inside the server. It is not a client replay.
+  PostgreSQL does not keep a notification for a listener that is not connected, so this step matters. This read is inside the server. It is not a client replay.
 - Tests: 03-access-control AT-84 and AT-100–AT-111, revised there for the invalidation model. (revised 2026-12-02, N-013, DEC-29)
 
 ### 6.6 Client behaviour
@@ -729,9 +727,9 @@ The rejected alternative is to order events per board stream only. It removes th
 
 ### 6.7 Latency and scale
 
-- Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and publish (target p95 under 100 ms, ADR-0008 validation), Redis, hub access check and send, and the client's REST refetch. (revised 2026-12-02, DEC-29)
+- Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and `NOTIFY` to the hub (target p95 under 100 ms, ADR-0008 validation), hub access check and send, and the client's REST refetch. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - The pass criterion is the single live-update metric in 04-non-functional-and-operations. It measures the time from the saved acknowledgement in one browser to the change shown in another browser, at p95. Commit-to-send and relay lag are recorded only as component timings (section 13). (revised 2026-12-02, R-041)
-- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. If there is a second replica, it will need a shared fan-out: Redis, or PostgreSQL `LISTEN/NOTIFY` (OI-10, section 17). A reconnect to another replica needs no server state, because the client refetches its views. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29)
+- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. If there is a second replica, it also listens on PostgreSQL. PostgreSQL `LISTEN/NOTIFY` is then the shared fan-out (C, DEC-30.2). A reconnect to another replica needs no server state, because the client refetches its views. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 
 ### 6.8 Limits and degraded mode
 
@@ -752,10 +750,13 @@ All numbers are P. The live workload test (06-delivery-and-acceptance) confirms 
 
 Degraded mode:
 
-- `/readyz` checks PostgreSQL only. A Redis outage never takes the API out of service (section 13).
-- When the hub loses Redis, it sends `live.degraded` to its connections. The client shows that live updates are paused. It polls notifications as in RT-04 and reloads a view on Refresh. Access-change signalling continues through PostgreSQL (section 6.4).
-- When Redis returns, the hub reads the missed range from the outbox (section 6.5), sends `live.restored` and continues.
-- Job creation and export admission do not depend on Redis (section 6.2).
+(revised 2026-12-02, DEC-30)
+
+- `/readyz` checks PostgreSQL only (section 13).
+- Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). There is no separate message service, so live events need no separate degraded mode. If the hub cannot read PostgreSQL, the closure rule of section 6.4 applies.
+- Job creation and export admission do not depend on the live consumer (section 6.2).
+
+> Superseded by DEC-30 (v0.7): "A Redis outage never takes the API out of service." When the hub lost Redis, it sent `live.degraded` and the client showed that live updates were paused. When Redis returned, the hub read the missed range from the outbox and sent `live.restored`. Job creation and export admission did not depend on Redis.
 
 ---
 
@@ -799,7 +800,7 @@ Removed from v0.2: due-date reminders, recurring items, automations, attachment 
 
 ### 7.3 JOB-01
 
-**JOB-01  P.** Generate PDFs asynchronously. The API request validates filters and scope, creates a durable PostgreSQL job and returns the job status promptly. Procrastinate provides the durable job. A separate Compose worker service uses the same versioned application image, serves only the `exports` queue and starts with one render at a time. PostgreSQL stores actor, report/mode/filters, state, attempts, lease/expiry and safe error information in `export_job`. Use short lease transactions and recover expired leases after crashes. The render never holds a database lock or transaction open. Duplicate attempts must not publish obsolete or duplicate results. No additional broker is proposed. Redis is not used for jobs. (revised 2026-12-02, DEC-15)
+**JOB-01  P.** Generate PDFs asynchronously. The API request validates filters and scope, creates a durable PostgreSQL job and returns the job status promptly. Procrastinate provides the durable job. A separate Compose worker service uses the same versioned application image, serves only the `exports` queue and starts with one render at a time. PostgreSQL stores actor, report/mode/filters, state, attempts, lease/expiry and safe error information in `export_job`. Use short lease transactions and recover expired leases after crashes. The render never holds a database lock or transaction open. Duplicate attempts must not publish obsolete or duplicate results. No additional broker is proposed. (revised 2026-12-02, DEC-15) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Redis is not used for jobs." DEC-30.2 drops Redis.
 
 Implementation (P):
 
@@ -1107,7 +1108,7 @@ C: deploy on Linux using Docker Compose. Access only from the organisational net
 | Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth, export files and temporary restore space |
 | Database placement | P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option |
 | Persistent storage | P: a named volume on supported storage for PostgreSQL. Container replacement must preserve it. It still needs independent off-host backups. Export files are in PostgreSQL, so there is no export volume (C, DEC-29.2, section 7.5) (revised 2026-12-02, DEC-29) |
-| HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. Keep database and Redis access private |
+| HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. Keep database access private (revised 2026-12-02, DEC-30) |
 | DNS and network | C: access only from the organisational network or VPN. P: the development team coordinates DNS and network rules with their owners. The host needs outbound HTTPS to the organisation's Okta domain. O: hostname and rules |
 
 Compose services:
@@ -1121,8 +1122,9 @@ Container and process counts are stated separately. Acceptance tests use these c
 | `worker` | 1 | 1 Procrastinate worker process | `default` queue, periodic tasks (including export file expiry and the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock) (revised 2026-12-02, N-018, DEC-29) |
 | `export-worker` | 1 | 1 Procrastinate worker process, plus one sandboxed render subprocess while a PDF renders | Same image. Serves the `exports` queue with concurrency 1. Starts each PDF render in a sandboxed subprocess (section 7.6). No volume: a private `tmpfs` holds the files of the running attempt. Published files go to PostgreSQL (section 7.5). CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, N-018, DEC-29) |
 | `postgres` | 1 | PostgreSQL default | PostgreSQL 18. Data on a named volume |
-| `redis` | 1 | 1 | Pub/sub only. Persistence disabled (`save ""`, `appendonly no`). After a restart, the hub reads the missed range from the outbox (section 6.8). The API stays ready while Redis is down (section 6.8). Proposed for removal (OI-10, section 17, question 9) (revised 2026-12-02, R-040) (revised 2026-12-02, DEC-29) |
 | `dex` | 0 | — | Development profile only. Never in the production profile (LOCAL-01) |
+
+There is no separate message-service container. Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2, section 6.2). (revised 2026-12-02, DEC-30)
 
 All containers run as non-root users. Restart policies and start at boot are configured.
 
@@ -1143,7 +1145,7 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
 
 - C: the service is reachable from the organisational network or VPN only (04-non-functional-and-operations, AT-33).
 - The proxy listens only on internal interfaces, with an internal DNS name and a certificate the managed browsers trust.
-- Firewall rules allow HTTPS to the proxy from internal subnets only. PostgreSQL and Redis are not reachable from outside the host.
+- Firewall rules allow HTTPS to the proxy from internal subnets only. PostgreSQL is not reachable from outside the host. (revised 2026-12-02, DEC-30)
 - Every call needs authentication. A location on the internal network never grants access.
 
 ### 12.5 Backups and recovery
@@ -1154,7 +1156,6 @@ C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 |---|---|---|
 | PostgreSQL | **pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO | Exceeds the C targets. Point-in-time recovery to within minutes |
 | Configuration | Compose files and runbook in the repository. Secrets in the secret store | Rebuilds the host within the RTO |
-| Redis | Not backed up. It holds no durable data | — |
 | Export files | In the unlogged `export_file` table, so backups hold no file data. Logical backups exclude its data (JOB-03, section 7.5) (revised 2026-12-02, DEC-29) | — |
 | Recovery-point age | Monitored continuously, with an alert before the age approaches 24 hours | — |
 | Restore test | Before launch and at least quarterly (04-non-functional-and-operations). An automated monthly restore into staging is proposed | Evidence for AT-34 |
@@ -1190,7 +1191,7 @@ C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 
 **LOCAL-02  P.** A newcomer must be able to start app, database and local identity from a clean checkout without organisational secrets. The newcomer must also be able to sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release.
 
-Implementation (P): `docker compose --profile dev up` starts PostgreSQL, Redis, Dex, the API with hot reload, the worker and the export worker. The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert).
+Implementation (P): `docker compose --profile dev up` starts PostgreSQL, Dex, the API with hot reload, the worker and the export worker. The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert). (revised 2026-12-02, DEC-30)
 
 The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live` and `/auth` to the API, as in production. The `__Host-` session cookie therefore keeps its `Secure` attribute, and sign-in, callback and sign-out use the production routes (section 4.1). The Dex redirect URI is `<local origin>/auth/callback`. The repository README documents the exact local origin and the Dex issuer (LOCAL-01). `mock-oauth2-server` from v0.2 is dropped. (revised 2026-12-02, R-037)
 
@@ -1209,7 +1210,7 @@ The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live
 | Backups | Recovery-point age, last successful restore test |
 | Host | Disk, certificate expiry, container restarts |
 | Tracing | Deferred. If it is added later, it uses the OPS-04 attribute allowlist (revised 2026-12-02, R-039, R-043) |
-| Health | `/healthz` (liveness), `/readyz` (PostgreSQL only). Redis status is a metric and a live-degraded alert, not a readiness condition (section 6.8) (revised 2026-12-02, R-040) |
+| Health | `/healthz` (liveness), `/readyz` (PostgreSQL only). Live events also use PostgreSQL, so there is no separate live-service status (section 6.8) (revised 2026-12-02, R-040) (revised 2026-12-02, DEC-30) |
 
 Architecture v0.2's optional product analytics is removed. It is not in the specification.
 
@@ -1284,6 +1285,7 @@ Architecture work that must finish before GATE-I2 (refer to 06-delivery-and-acce
 - CON-01 revisions (DEC-05).
 - The design of the rank columns, server-only ranks and lock order (section 5.3), and of the display-ID sequences (section 5.4). The reorder endpoint, display IDs and board Sort by on standard fields are built and accepted in Increment 2, where 06-delivery-and-acceptance places them (DEC-23, DEC-24, DEC-26). (revised 2026-12-02, R-025, R-044)
 - The outbox ordering and its open-transaction test, the check before send and the single lock order, and the render sandbox decision (sections 4.5, 6.2, 6.3, 7.6, ADR-0008 validation). (added 2026-12-02, R-001, R-010, R-015) (revised 2026-12-02, N-001, N-002, DEC-29: the resume-token scheme is removed)
+- Foundation evidence for the High findings that DEC-30.1 adds to GATE-I2: R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017. Each closes with its document fix and the matching test or spike evidence (section 16.1, 06-delivery-and-acceptance GATE-I2). (added 2026-12-02, DEC-30)
 
 ### 16.1 Engineering items for the foundation spike
 
@@ -1311,8 +1313,8 @@ Open items owned by 07-decision-register:
 
 - **OI-04** — Okta API service app for leaver automation (section 4.4). API Access Management for later external access (section 11.2).
 - **OI-05** — Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.6 relay, live-protocol and export designs (sections 6 and 7). (revised 2026-12-02, R-045) (revised 2026-12-02, DEC-29)
-- **OI-09** — Do the High findings of the independent review (R-001–R-015) and of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Each closes with its document fix and the matching foundation evidence (section 16.1). (added 2026-12-02, DEC-29)
-- **OI-10** — Drop Redis and use PostgreSQL `LISTEN/NOTIFY` as the live fan-out (question 9 in this section). (added 2026-12-02, DEC-29)
+- **OI-09** — Closed by DEC-30.1 (2026-12-02): yes. Do the High findings of the independent review (R-001–R-015) and of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Each closes with its document fix and the matching foundation evidence (section 16.1). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+- **OI-10** — Closed by DEC-30.2 (2026-12-02): PostgreSQL `LISTEN/NOTIFY` is the live fan-out (question 9 in this section). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 
 Accepted risk (07-decision-register): **AR-01** — sequential display IDs allow inference of record counts (section 5.4, DEC-28.4). (added 2026-12-02, R-032, DEC-28)
 
@@ -1328,7 +1330,7 @@ Architecture questions (P, to confirm with the development operational lead and 
 6. ~~Display-ID prefixes for projects (`P-`) and risks/issues (`RI-`).~~ Closed: accepted by DEC-27.
 7. ~~Rank placement on the other board after a drag to another column.~~ Closed: bottom of the destination column (DEC-27, KX-04).
 8. ~~Sort semantics of a person field that holds several people.~~ Closed: alphabetically first display name (DEC-27, CF-15).
-9. Redis. With one API replica (DEC-28.6) and invalidation-only events (DEC-29.1), Redis is optional. P (proposal, open item OI-10): use PostgreSQL `LISTEN/NOTIFY` as the fan-out, and drop Redis. The relay's live consumer then sends `NOTIFY` with the internal message, or the hub reads the outbox directly when notified. One service fewer runs, and the degraded mode without Redis (section 6.8) is no longer needed. If there is a second replica, it will also listen on PostgreSQL. Until OI-10 is decided, this document keeps Redis. (added 2026-12-02, R-043) (revised 2026-12-02, DEC-29)
+9. ~~Live-event fan-out service.~~ Closed by DEC-30.2: PostgreSQL `LISTEN/NOTIFY` is the fan-out (C). The relay's live consumer sends `NOTIFY` with the internal message, or the hub reads the outbox directly when notified (P, section 6.2). One service fewer runs, and the separate degraded mode (section 6.8) is no longer needed. If there is a second replica, it also listens on PostgreSQL. (added 2026-12-02, R-043) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 10. Does the deployed container runtime allow the render sandbox (section 7.6)? If not, use the separate render container. (added 2026-12-02, R-015)
 
 Closed in v0.4: the display format for tasks (DEC-26) and the build-vs-buy decision (DEC-20, ADR-0000 Accepted: build).
@@ -1349,7 +1351,7 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 | 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | P (ID-01, SES-01) |
 | 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | P (POL-01–POL-03) |
 | 7 | Custom fields as definitions plus JSONB values keyed by field key on projects, tasks and risks/issues | C feature (DEC-16), P design |
-| 8 | Real-time through WebSockets, fed in order from a transactional outbox (position allocated just before commit, no oldest-transaction gate). Invalidation-only events, sent only to entitled recipients, checked against committed access state before send. The client refetches through REST, also after a reconnect. No replay. Fan-out through Redis pub/sub, proposed for replacement by PostgreSQL `LISTEN/NOTIFY` (OI-10) | C target (DEC-17). C (DEC-29.1, DEC-29.3). P design (revised 2026-12-02, R-001, R-003, R-010) (revised 2026-12-02, DEC-29) |
+| 8 | Real-time through WebSockets, fed in order from a transactional outbox (position allocated just before commit, no oldest-transaction gate). Invalidation-only events, sent only to entitled recipients, checked against committed access state before send. The client refetches through REST, also after a reconnect. No replay. Fan-out through PostgreSQL `LISTEN/NOTIFY` | C target (DEC-17). C (DEC-29.1, DEC-29.3, DEC-30.2). P design (revised 2026-12-02, R-001, R-003, R-010) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | 9 | Optimistic UI with revision-checked writes (CON-01) | P |
 | 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker. Export files stored in PostgreSQL and published in one transaction with the job state | P (JOB-01–JOB-04, ADR-0008). C (DEC-29.2) (revised 2026-12-02, DEC-29) |
 | 11 | WeasyPrint for PDFs under JOB-05, in a sandboxed render subprocess | P (revised 2026-12-02, R-015) |
@@ -1364,6 +1366,23 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 ---
 
 ## 19. Change log
+
+### v0.7 (2026-12-02)
+
+Applies decision DEC-30 (07-decision-register). The requester accepted the recommendations on OI-09 and OI-10. This document adds no requirement IDs. Status line and C-source statement now cite DEC-15–DEC-30.
+
+| Item | Change | Sections |
+|---|---|---|
+| DEC-30.2, OI-10 | Redis dropped. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, as the question 9 proposal describes. Redis node and edges removed from the context diagram. Redis participant removed from the sequence diagram | 2, 3.4, 6 |
+| DEC-30.2 | Real-time fan-out row: Redis 7 (or Valkey), pub/sub only, replaced by PostgreSQL `LISTEN/NOTIFY`. Alternatives row now records Redis pub/sub as dropped | 3.4, 3.6 |
+| DEC-30.2 | Live consumer sends `NOTIFY` with the internal message. Crash point after a Redis publish now after a `NOTIFY`. "Redis messages" are now internal live messages. Gap reads after a lost `LISTEN` connection instead of a lost Redis subscription | 5.3, 6.2, 6.4, 6.5 |
+| DEC-30.2 | Redis removed from the RT-01 latency budget. A second replica also listens on PostgreSQL, which is the shared fan-out | 6.7 |
+| DEC-30.2 | Degraded mode without Redis removed: `live.degraded`, `live.restored` and the outbox read when Redis returns. `/readyz` still checks PostgreSQL only. Old text in a "Superseded by DEC-30" note | 6.1, 6.8 |
+| DEC-30.2 | `redis` container removed from the Compose services. Redis removed from the HTTPS row, network exposure, the Redis backup row ("Not backed up. It holds no durable data") and the local development stack. Health row: Redis status metric and live-degraded alert removed | 12.1, 12.4, 12.5, 12.8, 13 |
+| DEC-30.2 | Summary decision 8: fan-out through PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2) | 18 |
+| DEC-30.1, OI-09 | OI-09 closed: the High findings R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017 join GATE-I2. Their foundation evidence added to the work before GATE-I2 | 16, 17 |
+| Question 9 | Closed by DEC-30.2 | 17 |
+| ADR-0008 | Live consumer, validation 2, 4 and 9 revised for DEC-30.2 | ADR-0008 |
 
 ### v0.6 (2026-12-02)
 

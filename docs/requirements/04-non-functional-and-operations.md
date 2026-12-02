@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 04-non-functional-and-operations.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service owner |
@@ -30,7 +30,7 @@ Related material in other documents:
 - Technical deployment, identity implementation (ID-01), the policy boundary (POL-01–POL-03), background jobs (JOB-01–JOB-05), the SES-01 implementation, CSP-01 and LOCAL-01/02: refer to ARCHITECTURE.md.
 - Acceptance tests: access and identity tests AT-20–AT-24 are in 03-access-control. Lifecycle, quality and operations tests AT-30–AT-37 are in 06-delivery-and-acceptance.
 - Tests for the 2026-12-02 review changes in this document (OPS-03, OPS-04, SES-01, the OPS-02 automation option and the operating targets) are in 06-delivery-and-acceptance, AT-120–AT-139. (added 2026-12-02, R-012, R-039)
-- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time), DEC-28 (independent review decisions), DEC-29 (re-check decisions) and open item OI-04: refer to 07-decision-register. (revised 2026-12-02, DEC-28, DEC-29)
+- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time), DEC-28 (independent review decisions), DEC-29 (re-check decisions) and open item OI-04: refer to 07-decision-register. (revised 2026-12-02, DEC-28, DEC-29) DEC-30 (live-event fan-out in PostgreSQL) is also in 07-decision-register. (added 2026-12-02, DEC-30)
 
 ## 1 Okta sign-in and user lifecycle
 
@@ -208,15 +208,20 @@ Verification: AT-33 and AT-36 (refer to 06-delivery-and-acceptance).
 
 **OPS-01  P.** Treat monthly availability and recovery time as separate measures. The confirmed four-supported-hour RTO remains. Proposed 99.5% monthly availability needs explicit service-owner acceptance of the single-VM tradeoff. At an illustrative 168 support hours it permits 50.4 minutes outage. Four in-window hours yield approximately 97.62%. Use actual calendar minutes, record misses and agree maintenance treatment. Do not claim that meeting RTO guarantees the availability target.
 
-OPS-01 note: degraded operation without Redis (P, added 2026-12-02, R-040):
+OPS-01 note: degraded live updates (P, added 2026-12-02, R-040) (revised 2026-12-02, DEC-30):
 
-- Redis carries only live updates. A Redis failure must not stop the core service.
-- Pages, writes, reports and exports stay available while Redis is down. Service readiness must not depend on Redis (refer to ARCHITECTURE.md).
+- Live updates use PostgreSQL `LISTEN/NOTIFY` (DEC-30.2). There is no separate live-event service. Service readiness depends on PostgreSQL only (refer to ARCHITECTURE.md).
 - The client shows the live connection as Reconnecting (refer to 01-work-management, RT-02). Notifications change to polling as a fallback (RT-04).
-- Background jobs use PostgreSQL. While Redis is down, they continue or fail with a recorded error.
-- After a Redis, worker or API restart, overdue cleanup and access-change work runs at startup.
+- After a worker or API restart, overdue cleanup and access-change work runs at startup.
 - Record a live-update outage as degraded operation, separately from service unavailability.
 - Deploy downtime outside working hours (section 7.1) is outside the support calendar used for availability.
+
+Superseded by DEC-30 (DEC-30.2 drops Redis). The note was titled "degraded operation without Redis". These bullets read:
+
+- "Redis carries only live updates. A Redis failure must not stop the core service."
+- "Pages, writes, reports and exports stay available while Redis is down. Service readiness must not depend on Redis (refer to ARCHITECTURE.md)."
+- "Background jobs use PostgreSQL. While Redis is down, they continue or fail with a recorded error."
+- "After a Redis, worker or API restart, overdue cleanup and access-change work runs at startup."
 
 **OPS-02  P.** Name the local-suspension/Okta-unassignment operator and agree a revocation window. Suspend immediately for urgent departures, then remediate ownership. If the manual workflow cannot meet the approved window, select automation and do tests of it before launch. Removing only the Okta assignment is not a claim of immediate local-session revocation. The next protected request after local suspension must fail.
 
@@ -318,6 +323,9 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 | OPS-02 automation option | Worst case includes job run time and the manual fallback. End-to-end test of the approved window | R-013 |
 | OPS-03 | C: hourly display-ID high-water mark in the off-host security log. After a restore, each sequence is set to the last mark plus 1,000. P: This margin assumes that fewer than 1,000 display IDs of one type are issued in one hour. Monitoring alerts if the hourly issue count is more than 500. Replaces the plain 1,000 advance | R-033, DEC-29 |
 | OPS-04 | `Cache-Control: no-store` on authenticated responses. Pointer to the AC-29 client purge | N-017, DEC-29 |
+| Version line | Version 0.5, revised for DEC-15–DEC-30, the independent review and its re-check | DEC-30 |
+| Related material | Added DEC-30 | DEC-30 |
+| OPS-01 note | Redis removed. Live updates use PostgreSQL `LISTEN/NOTIFY`. Readiness depends on PostgreSQL only. Start-up catch-up after a worker or API restart kept. Old text kept in a "Superseded by DEC-30" note | DEC-30.2 |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

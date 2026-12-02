@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29) |
-| **Related** | ARCHITECTURE.md v0.6 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08 and DEC-29 (07-decision-register) |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30) |
+| **Related** | ARCHITECTURE.md v0.7 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29 and DEC-30 (07-decision-register) |
 
 ## Context
 
@@ -60,7 +60,7 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 
 | Contract | Procrastinate provides | The application adds |
 |---|---|---|
-| JOB-01 durable PostgreSQL job, no broker | Jobs are rows in PostgreSQL. No broker. Redis is used only for live-update pub/sub, never for jobs | `export_job` table with actor, report, mode, filters, state, attempts and safe error |
+| JOB-01 durable PostgreSQL job, no broker | Jobs are rows in PostgreSQL. No broker. Live updates use PostgreSQL `LISTEN/NOTIFY` (DEC-30.2) (revised 2026-12-02, DEC-30) | `export_job` table with actor, report, mode, filters, state, attempts and safe error |
 | JOB-01 separate same-image worker, one render at a time | Workers select queues and concurrency | `export-worker` Compose service on the same image, `exports` queue only, concurrency 1 |
 | JOB-01 leases and crash recovery | Worker heartbeats and stalled-job detection. Procrastinate is the only retry owner: its worker heartbeat is the lease | Attempt number on `export_job`, claimed monotonically. Publication in one transaction that inserts the file and marks the job done, with the attempt number checked, so an obsolete attempt never publishes. No second lease or expiry check in the application (revised 2026-12-02, N-008, DEC-29) |
 | JOB-02 bounded retries and terminal failures | Retry strategy with a maximum attempt count and backoff | Exception types for validation, permission and disclosure-revision failures that are never retried. One export per user and 20 queued overall, enforced in `export_job` |
@@ -74,9 +74,9 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 2. **Event order.** Each event-writing transaction allocates the outbox position `pos` as its last step, under a short transaction-level advisory lock, and then commits (ARCHITECTURE.md section 6.2). A lower `pos` is therefore always committed or rolled back before a higher one exists. The relay reads `pos > cursor` in order and skips permanent gaps. There is no "oldest open transaction" gate, so a long read-only export snapshot or an unrelated open transaction cannot hold back events, job creation or access-change signals. Trade-off: the advisory lock serialises the final step of every event-writing transaction. At this scale it takes a few milliseconds, and the lock wait is monitored. (revised 2026-12-02, R-010)
 3. The **outbox relay** runs in the worker process. Only one relay is active at a time, enforced by a PostgreSQL advisory lock. It has two consumers with persisted cursors in `outbox_relay_progress`: (revised 2026-12-02, R-017)
    - the **jobs consumer** creates the jobs that react to a batch of events (exports, custom field maintenance, and webhook deliveries if they are added later) and advances its cursor in **one transaction** on its own connection. A unique `(event_id, job_kind)` row is written in the same transaction. An event therefore produces each job exactly once.
-   - the **live consumer** publishes each event to Redis with `pos` and `prev_pos`, then advances its cursor. A crash between the two republishes the event, and the API's live hub drops a `pos` it has already processed.
+   - the **live consumer** sends each event to the API's live hub through PostgreSQL `LISTEN/NOTIFY` (DEC-30.2), with `pos` and `prev_pos`. Then it advances its cursor. A crash between the two sends the event again, and the live hub drops a `pos` it has already processed. (revised 2026-12-02, DEC-30)
 
-   The consumers are independent. A Redis outage stops only live publishing. Jobs, including export admission, are still created.
+   The consumers are independent. A failure of the live consumer stops only live events. Jobs, including export admission, are still created. (revised 2026-12-02, DEC-30)
 
    Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') AND attempt < :attempt` that records the attempt number. A late claim by an older attempt changes nothing. (revised 2026-12-02, N-008)
 4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
@@ -100,7 +100,7 @@ The outbox already guarantees consistency, and creating every job from the relay
 
 ### Positive
 
-- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. The confirmed RPO of 24 hours covers them, and the proposed pgBackRest design exceeds it. Redis holds no durable data, so it needs no persistence or backups. Export files are also in PostgreSQL, in an unlogged table. Thus there is no export volume to mount or clean, and backups hold no file data (DEC-29.2). (revised 2026-12-02, DEC-29)
+- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. The confirmed RPO of 24 hours covers them, and the proposed pgBackRest design exceeds it. Live events also use PostgreSQL `LISTEN/NOTIFY`, so no other stateful service runs (DEC-30.2). Export files are also in PostgreSQL, in an unlogged table. Thus there is no export volume to mount or clean, and backups hold no file data (DEC-29.2). (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - **Meets JOB-01 directly:** durable PostgreSQL jobs and no broker.
 - **Consistency:** jobs always match committed data, through the outbox.
 - **Visibility:** operators can query waiting, failed and stuck jobs with SQL and show them on a Grafana dashboard. Procrastinate also has a command-line tool that examines and retries jobs.
@@ -121,9 +121,9 @@ The outbox already guarantees consistency, and creating every job from the relay
 ## Validation (spike before GATE-I2, about 2–3 days)
 
 1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 18 in testcontainers.
-2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points. Include points after a Redis publish and inside the job-creation transaction. Make sure that every committed event produces exactly one job and exactly one effect. Make sure that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017)
+2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points. Include points after a live `NOTIFY` and inside the job-creation transaction. Make sure that every committed event produces exactly one job and exactly one effect. Make sure that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017) (revised 2026-12-02, DEC-30)
 3. Run two workers. Make sure that periodic tasks are created once per period.
-4. Measure the delay from commit to Redis publish under a simulated burst (target: p95 under 100 ms, to meet the 1-second goal of RT-01). If OI-10 replaces Redis, measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` instead. (revised 2026-12-02, DEC-29)
+4. Measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` under a simulated burst. The target is p95 under 100 ms, to meet the 1-second goal of RT-01. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 5. **Exports:** kill the export worker during a render. Make sure that the job is recovered, retried within the attempt budget and published once. Make sure that a terminal failure (permission or disclosure revision) is not retried. Make sure that a repeatedly crashing render stops at the budget and becomes a visible failed job (JOB-02).
 6. **External connection (required for the relay):** create jobs on the relay's own connection. Make sure that they roll back with the transaction and commit with the cursor update. (revised 2026-12-02, R-017)
 7. **Open transaction (added 2026-12-02, R-010):** hold an open write transaction that has a transaction ID, and a long `REPEATABLE READ` export snapshot. While both are open, make sure that:
@@ -138,13 +138,7 @@ The outbox already guarantees consistency, and creating every job from the relay
    - a late claim by the obsolete attempt does not overwrite the newer attempt number
    - expiry deletes the file 60 minutes after publication
    - physical and logical backups hold no `export_file` data.
-9. **Redis loss and restart (added 2026-12-02, R-040):** stop Redis. Make sure that:
-   - `/readyz` stays ready
-   - jobs are still created
-   - clients show live updates as paused
-   - the hub reads the missed events from the outbox when Redis returns.
-
-   The Redis part is not necessary if OI-10 removes Redis. (revised 2026-12-02, DEC-29) Stop all workers past a clean-up period. Make sure that the start-up catch-up runs.
+9. **Start-up catch-up (added 2026-12-02, R-040) (revised 2026-12-02, DEC-30):** stop all workers past a clean-up period. Make sure that the start-up catch-up runs. DEC-30.2 removes the separate live-event service, so the steps for its loss and restart no longer apply.
 10. **Render sandbox (added 2026-12-02, R-015):** in the deployed container runtime, make sure that the render subprocess cannot:
     - open a network connection
     - read secret files
@@ -163,6 +157,7 @@ If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | Revised for architecture v0.4: added the nightly rank rebalancing job for manual card order (DEC-23) to the job list and the `default` queue |
 | 2026-12-02 | Revised for architecture v0.5 and the independent review. R-010: the outbox position is allocated just before commit under a short advisory lock, and the "oldest open transaction" gate is removed. R-017: two relay consumers with persisted cursors, and atomic job creation on the relay's connection. R-018: export file clean-up moved to the `export-files` queue in the export-worker container. R-019: Procrastinate is the only retry owner, with per-attempt paths. R-015: sandboxed render subprocess. R-040: start-up catch-up. R-025: rank rebalancing reduced to measured repair. R-027: custom field conversion in one transaction. Validation points 6–10 added or revised |
 | 2026-12-02 | Revised for architecture v0.6, the re-check of the independent review and DEC-29. DEC-29.2: export files stored in the unlogged `export_file` table and published in one transaction with the attempt check. Export volume, per-attempt volume paths, orphan clean-up and the `export-files` queue removed. Expiry is a `DELETE` on the `default` queue. N-008: monotonic attempt claim. DEC-29.6: hourly display-ID high-water mark job. N-018: the export worker runs one worker process. OI-10: validation 4 and 9 note the PostgreSQL fan-out proposal. Validation 8 revised. Related sections updated to v0.6 |
+| 2026-12-02 | Revised for architecture v0.7 and DEC-30. DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out. JOB-01 row: "Redis is used only for live-update pub/sub, never for jobs" replaced. The live consumer sends events through `LISTEN/NOTIFY`. Fewer stateful systems: the Redis sentence replaced. Validation 2: "after a Redis publish" is now "after a live `NOTIFY`". Validation 4: measures commit to the hub through `LISTEN/NOTIFY`. The commit-to-Redis-publish measurement is removed. Validation 9: the Redis loss and restart steps are removed. They were: `/readyz` stays ready, jobs still created, live updates shown as paused, outbox read when Redis returns. The start-up catch-up test stays. Related sections updated to v0.7 |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

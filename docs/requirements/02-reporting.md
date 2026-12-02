@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 02-reporting.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -648,3 +648,9 @@ Modals and meanings that the requester must check:
 - PDF-01 table, Detailed row (C): “Text may continue onto additional pages” became “can continue”. The pass read it as a permission.
 - DB-06 (P): “The filter would reveal which teams work in a project” became “The filter shows which teams work in a project”.
 - New subjects for active voice: “Users can group …” (RCF-02, §8), “The view shows …” (§1 view table), “when the user opens a report …” (RP-05, P part). Each subject comes from the context. Please make sure that it is correct.
+
+### 13.6 Changes for DEC-30 (version 0.5)
+
+| ID | Change | Decision or finding |
+| :---- | :---- | :---- |
+| Header | Version 0.5. Decision range DEC-15–DEC-30. No requirement in this document changes | DEC-30 |
