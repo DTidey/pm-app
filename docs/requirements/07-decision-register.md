@@ -3,18 +3,18 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.2 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-26) |
+| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
 
 ## 1 How to use this register
 
-This register holds the decision table, the Increment 2 gate, the decisions DEC-01–DEC-26, the open items, the deployment responsibilities, the review finding dispositions and the revision ledger.
+This register holds the decision table, the High findings that the Increment 2 gate checks, the decisions DEC-01–DEC-28, the accepted risks, the open items, the deployment responsibilities, the review finding dispositions and the revision ledger. The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02, R-053, DEC-28)
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register has been inferred. DEC-01–DEC-14 are still awaiting decision. DEC-15–DEC-27 were selected by the requester on 2026-12-02. The approver name for DEC-15–DEC-27 is to record.
+No approval in this register has been inferred. DEC-01–DEC-14 are still awaiting decision. DEC-15–DEC-28 were selected by the requester on 2026-12-02. The approver name for DEC-15–DEC-28 is to record. (revised 2026-12-02, DEC-28)
 
 ## 2 Decisions and technical acceptance checks (v1.11 section 18)
 
@@ -64,7 +64,7 @@ Status of every entry in this table on 2026-12-02: awaiting decision. Approver, 
 | **DEC-01** · Operational visibility and team entry<br>Service product owner | Adopt AC-17/AC-18: team-member Contributors and administrators only; project grants still filter project work; new operational assignees and target teams require eligibility. Due: Before Increment 2. | 03-access-control, AC-17, AC-18 |
 | **DEC-02** · Published-content correction and withdrawal<br>Service product owner and information owner | Adopt PUB-01–PUB-03: owner/admin correction/withdrawal and administrator-only restoration, administrator-only revisions, unchanged progress timestamp on correction, export invalidation. Due: Before Increment 2 policy; implement before publication to viewers. | 01-work-management, PUB-01–PUB-03. 03-access-control, AC-20 |
 | **DEC-03** · Everyday finding and following work<br>Service product owner | Adopt title/ID search, fixed My tasks, in-app assignment/comment/status notifications and the KX interaction baseline. Use no email/push or saved views. Due: Before Increment 2. | 01-work-management, FND-01, MY-01, NT-01–NT-03, KX-01–KX-09. KX-01, KX-09 and NT-03 are revised by DEC-17. KX-02 and FND-01 use the DEC-26 display ID |
-| **DEC-04** · Creation, assignment and lifecycle defaults<br>Service product owner with technical lead | Require nonblank project/task name/title; project status Planned, priority Low/Medium/High default Medium, task status To Do; project dates optional with target not before start; zero or more eligible assignees; explicit/contextual team selection; all four-state transitions; stable entry-time order; 30-day Done display; LIF-01/LIF-02 write locks and explicit exceptions. Preserve confirmed creator-owner rule. Due: Before Increment 2. | 01-work-management, KX-04, KX-05, LIF-01, LIF-02. KX-04 ordering is revised by DEC-23 (manual order). OI-03 is closed |
+| **DEC-04** · Creation, assignment and lifecycle defaults<br>Service product owner with technical lead | Require nonblank project/task name/title; project status Planned, priority Low/Medium/High default Medium, task status To Do; project dates optional with target not before start; zero or more eligible assignees; explicit/contextual team selection; all four-state transitions; card order as decided by DEC-23 (manual order per board); 30-day Done display; LIF-01/LIF-02 write locks and explicit exceptions. Preserve confirmed creator-owner rule. Due: Before Increment 2. | 01-work-management, KX-04, KX-05, LIF-01, LIF-02. KX-04 ordering is revised by DEC-23 (manual order). OI-03 is closed. Superseded option text: "stable entry-time order" (removed from the recommended choice because DEC-23 replaces it) (revised 2026-12-02, R-055, DEC-23) |
 | **DEC-05** · Concurrency, task history and bulk actions<br>Product owner and technical lead | Adopt CON-01 move/workflow/scope revisions and ACT-01 activity. Adopt BK-01/BK-02 selected batches of at most 100 for assignee replacement, responsible team and Done archive; no bulk project links. Due: Concurrency/history contract before Increment 2; bulk details before Increment 3. | ARCHITECTURE.md, CON-01. 01-work-management, ACT-01, BK-01, BK-02 |
 | **DEC-06** · Identity and local development<br>Technical lead with identity owner | Approve ID-01 issuer/subject-only identity and selected OIDC adapter; LOCAL-01/02 dev-only Dex; no email fallback or production bypass. Demonstrate local login and identity regressions before Increment 2. Due: Before Increment 2. | ARCHITECTURE.md, ID-01, LOCAL-01, LOCAL-02. The proposed adapter is now Authlib (P, DEC-15) |
 | **DEC-07** · Single policy boundary and CSP<br>Technical lead | Approve POL-01–03 and CSP-01: explicit actor-scoped selectors/action checks, negative cross-surface cases, no initial report-result cache and eval-free enforced browser policy. Due: Policy contract and foundation evidence before Increment 2. | ARCHITECTURE.md, POL-01–POL-03, CSP-01. Live events also pass this boundary (03-access-control, AC-27) |
@@ -92,7 +92,7 @@ These decisions are C. The requester selected them on 2026-12-02. The approver n
 
 | ID | Status | Decided by / date | Approver | Affected documents and IDs |
 |---|---|---|---|---|
-| DEC-15 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md v0.3 (stack, engineering contracts), ADR-0000, ADR-0008, section 2 of this document, 00-overview references [5]–[10], [12], [26], [31], [33] (withdrawn) and [35]–[42] (added) |
+| DEC-15 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md v0.3 (stack, engineering contracts), ADR-0000, ADR-0008, section 2 of this document, 00-overview references [5]–[9], [12], [26], [31], [33] (withdrawn), [10] (kept) and [35]–[42] (added) (revised 2026-12-02, R-053) |
 | DEC-16 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, CF-01–CF-14. 02-reporting, RCF-01–RCF-06. 03-access-control, AC-23–AC-26. 06-delivery-and-acceptance, AT-54 onward. ARCHITECTURE.md data model |
 | DEC-17 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, RT-01–RT-07, D-01, KX-01, KX-09, NT-03. 03-access-control, AC-27. 06-delivery-and-acceptance, AT-54 onward. ARCHITECTURE.md real-time design |
 | DEC-18 | Selected (C) | The requester, 2026-12-02 | To record | 00-overview, scope summary. 01-work-management, first-release boundaries. ARCHITECTURE.md (no attachments, object storage or virus scanning) |
@@ -143,7 +143,7 @@ These decisions are C. The requester selected them on 2026-12-02. The approver n
 | DEC-24 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, KX-11, CF-15. 02-reporting (report table sorting unchanged: DB-01, RP-01). 03-access-control, AC-08. 06-delivery-and-acceptance, AT-97, increments. ARCHITECTURE.md, board sort design. 00-overview, scope summary and glossary |
 | DEC-25 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, SC-01 (DEC-25 note). 00-overview, scope summary. ARCHITECTURE.md ("replace Monday.com" text removed) |
 | DEC-26 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, KX-02, FND-01. 06-delivery-and-acceptance, AT-98, increments. ARCHITECTURE.md, display numbers |
-| DEC-27 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, PR-05, KX-04, KX-11, CF-15. 03-access-control, AC-10 note. ARCHITECTURE.md, sections 5.3, 5.4 |
+| DEC-27 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, PR-05, KX-04, KX-11, CF-15. 03-access-control, AC-10 note. 06-delivery-and-acceptance, DEC-27 test outcomes. ARCHITECTURE.md, sections 5.3, 5.4. The accepted clauses are no longer in the OI-05 approval scope (revised 2026-12-02, R-045) |
 
 ### 5.5 Superseded rule text for DEC-20–DEC-26
 
@@ -162,6 +162,51 @@ Retained from KX-04: paging (50 cards per column, Load more, total count). Comme
 
 **DEC-20** withdraws the ADR-0000 evaluation plan. The plan stays in ADR-0000 as history. **DEC-25** confirms SC-01 and removes the "replace Monday.com" statements. DEC-21, DEC-24 and DEC-26 supersede no confirmed rule text.
 
+### 5.6 Decision DEC-28 (2026-12-02, independent review)
+
+DEC-28 is C. The requester selected it on 2026-12-02, when they accepted the triage of the independent review (see section 8.5). The approver name is to record. The detailed rules that implement it are P until approved (see OI-05). (added 2026-12-02, DEC-28)
+
+| ID | Decision (C) | Finding |
+|---|---|---|
+| **DEC-28.1 Project move** | When a task moves to another project, its values in the old project's custom fields are removed from the task. They stay only in the administrator audit. They are never shown in the new project, even after a field promotion | R-007 |
+| **DEC-28.2 Export size** | Each report and mode has a supported maximum, agreed from load tests. A request above it is refused with a clear message that suggests narrower filters. There is never a partial file | R-011 |
+| **DEC-28.3 Person fields** | Each person field has a setting, single or multiple, with at most 20 people. The person picker shows name and team only, never email | R-030 |
+| **DEC-28.4 Sequential display IDs** | The inference risk is accepted and recorded as accepted risk AR-01 (section 5.7) | R-032 |
+| **DEC-28.5 Restore** | The development operational lead replays access-administration events from the off-host security log before reopening. Fresh sign-in is required | R-012 |
+| **DEC-28.6 One API replica** | One API replica in the first release. Deploys cause a brief downtime outside working hours | R-043 |
+| **DEC-28.7 No dashboard hint** | No dashboard "new changes" hint in the first release. RP-08 is withdrawn. Dashboards refresh on load and on Refresh | R-016 |
+
+#### 5.6.1 Record fields for DEC-28
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-28.1 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, CF-17 (and CF-14 promotion). 06-delivery-and-acceptance, tests in AT-120–AT-139. ARCHITECTURE.md, data model |
+| DEC-28.2 | Selected (C) | The requester, 2026-12-02 | To record | 02-reporting, EX-02 (and DASH-06, RP-02, PDF-01, EX-01). 06-delivery-and-acceptance, load tests for the export maximum. ARCHITECTURE.md, JOB-02. DEC-08 (numeric resource limits) |
+| DEC-28.3 | Selected (C) | The requester, 2026-12-02 | To record | 01-work-management, CF-16 (and CF-08, CF-11). 03-access-control, AC-26. ARCHITECTURE.md, data model |
+| DEC-28.4 | Selected (C) | The requester, 2026-12-02 | To record | Section 5.7, AR-01. DEC-26. 01-work-management, FND-01 |
+| DEC-28.5 | Selected (C) | The requester, 2026-12-02 | To record | 04-non-functional-and-operations, OPS-03. Section 7 of this document (restore row). ARCHITECTURE.md, restore procedure |
+| DEC-28.6 | Selected (C) | The requester, 2026-12-02 | To record | 04-non-functional-and-operations (deployment and availability). ARCHITECTURE.md, deployment. DEC-11 (availability tradeoff) |
+| DEC-28.7 | Selected (C) | The requester, 2026-12-02 | To record | 02-reporting, RP-08 (withdrawn). 01-work-management, RT-06. ARCHITECTURE.md, real-time design |
+
+#### 5.6.2 Superseded rule text for DEC-28
+
+**DEC-28.7** withdraws these rules. They were P. The text is kept so the trail stays visible.
+
+- RP-08 (02-reporting): "The “New changes available” notice must not disclose anything the user cannot read. The server sends it only for changes inside the user’s current authorised report scope, under 03-access-control, AC-27. The notice carries no record names, values or counts."
+- RT-06 (01-work-management), last sentence: They can show "New changes available — Refresh".
+
+**DEC-28.6** replaces the architecture proposal (P) of one or two API replicas with a script that replaces them one at a time. It supersedes no confirmed rule text.
+
+DEC-28.2 does not change the confirmed rule that an output contains all matching records. A request above the supported maximum is refused, so no output is ever partial. DEC-28.1 and DEC-28.3–DEC-28.5 supersede no confirmed rule text.
+
+### 5.7 Accepted risks
+
+An accepted risk is a known risk that the requester decided to accept instead of fixing it. It is not a defect. Each entry names the decision that accepted it. (added 2026-12-02, R-032, DEC-28)
+
+| ID | Risk | Source | Accepted by / date | Approver | Basis and conditions |
+|---|---|---|---|---|---|
+| AR-01 | Sequential display IDs such as `T-1042` (DEC-26) let a user who sees two IDs infer roughly how many records were created between them. This includes records outside the user's scope. A gap does not prove that a hidden record exists, because a rolled-back transaction also uses a number | R-032. Accepted by DEC-28.4 | The requester, 2026-12-02 | To record | C: The risk is accepted. The value of the inference is negligible inside one organisation. DEC-26 is unchanged. P: The service must not expose sequence metadata or allocation counts. A display-ID lookup must give the same response for a missing record and a denied record (lookup rules: 01-work-management, FND-01) |
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -172,7 +217,7 @@ Open items are O. Owner and due gate are to record unless stated. Closed items k
 | OI-02 | **Closed** by DEC-22 (2026-12-02) | Confirm that administrator-created fields such as "RAG status" are acceptable alongside DASH-01 (no overall health rating) | DASH-01, RCF-06, DEC-16, DEC-22 |
 | OI-03 | **Closed** by DEC-23 (2026-12-02) | KX-04 has no manual ranking, and a drop within the same column does nothing. Users of Kanban tools usually expect to reorder cards. Recommend reconsidering this under DEC-04 | KX-04, DEC-04, DEC-23 |
 | OI-04 | Open | Okta licence: confirm whether an Okta API service app for automatic leaver handling is allowed (OPS-02 automation option). API Access Management is needed only when external API access (DEC-19) is added later | OPS-02, DEC-09, DEC-19 |
-| OI-05 | Open | Approve the configurable-field detail rules CF-04–CF-14 and RCF-01–RCF-06, and the real-time rules RT-02–RT-07 and AC-27. Proposed due gates: RT-02–RT-07 and AC-27 before Increment 2; CF-04–CF-14 and AC-23–AC-26 before Increment 3; RCF-01–RCF-06 before Increment 5. Also approve the DEC-22–DEC-24 detail rules PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99, and the architecture's rank and sort design. Proposed due gates follow the increments in 06-delivery-and-acceptance: KX-10, KX-11 (standard fields) and the rank design before Increment 2. CF-15 and the custom-field sort design before Increment 3. PR-05 before Increment 4. M-09 before Increment 5 (revised 2026-12-02, DEC-22, DEC-23, DEC-24) | CF-04–CF-14, CF-15, RCF-01–RCF-06, RT-02–RT-07, AC-27, PR-05, KX-10, KX-11, M-09, AT-91–AT-99, DEC-16, DEC-17, DEC-22, DEC-23, DEC-24 |
+| OI-05 | Open | Approve the configurable-field detail rules CF-04–CF-14 and RCF-01–RCF-06, and the real-time rules RT-02–RT-07 and AC-27. Proposed due gates: RT-02–RT-07 and AC-27 before Increment 2; CF-04–CF-14 and AC-23–AC-26 before Increment 3; RCF-01–RCF-06 before Increment 5. Also approve the DEC-22–DEC-24 detail rules PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99, and the architecture's rank and sort design. Proposed due gates follow the increments in 06-delivery-and-acceptance: KX-10, KX-11 (standard fields) and the rank design before Increment 2. CF-15 and the custom-field sort design before Increment 3. PR-05 before Increment 4. M-09 before Increment 5 (revised 2026-12-02, DEC-22, DEC-23, DEC-24). Removed from the approval scope: the clauses that DEC-27 accepted are C. They are the archived-project RAG lock, the return to Not rated and the RAG audience (PR-05), Sort by every sortable custom field and the multi-person sort rule (KX-11, CF-15), bottom placement on the other board (KX-04) and the `P-` and `RI-` display-ID prefixes. The other clauses of those rules stay in scope. Added to the approval scope: the detail rules for the independent review, LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04, the live-update metric in 04-non-functional-and-operations and acceptance tests AT-100–AT-139. The DEC-28 parts themselves are C. Proposed due gates: LIF-03, AC-28 and AC-29 before Increment 2. CF-16, CF-17 and D-06 before Increment 3. RCF-07 before Increment 5. EX-02 (the rule) and RP-09 before Increment 6 begins. The EX-02 numeric maximums come from the Increment 6 load tests (06-delivery-and-acceptance, AT-125) and are approved before the Increment 6 release, with the DEC-08 numeric resource limits. OPS-03, OPS-04 and the live-update metric before Increment 7. Each acceptance test is approved with the rule it checks (revised 2026-12-02, R-045, DEC-27, DEC-28) | CF-04–CF-14, CF-15, CF-16, CF-17, RCF-01–RCF-07, RT-02–RT-07, AC-27, AC-28, AC-29, PR-05, KX-10, KX-11, LIF-03, D-06, EX-02, RP-09, OPS-03, OPS-04, M-09, AT-91–AT-139, DEC-16, DEC-17, DEC-22, DEC-23, DEC-24, DEC-27, DEC-28 |
 | OI-06 | **Closed** by DEC-21 (2026-12-02). Note: DEC-24 lets users sort boards by these fields, so "no ordering" holds only for the default order and outside boards | Task due dates, task priority and labels were "not requested" (01-work-management, first-release boundaries). Custom date, single-select and multi-select fields let administrators or owners add them anyway. Confirm this is acceptable, on the basis that such fields have no system behaviour (no deadline flags, no ordering, no notifications) | DEC-16, DEC-18, CF-02, CF-03, KX-02, RCF-05, DEC-21 |
 | OI-07 | **Closed** by DEC-26 (2026-12-02) | Readable task and project IDs: KX-02 and FND-01 need a stable ID that people can see and search for. The architecture proposes display numbers such as T-1042. Confirm the format | KX-02, FND-01, ARCHITECTURE.md §5, DEC-26 |
 | OI-08 | **Closed** by DEC-20 (2026-12-02) | Build vs buy: v1.11 §13 already recorded as C that the internal team builds the service, and DEC-15 selects a build stack. Decide whether ADR-0000 is closed as "build" or whether the evaluation still runs | ADR-0000, DEC-15, DEC-20 |
@@ -189,7 +234,7 @@ O: Actual accountable people and calendar dates must be supplied. The roles and 
 | Internal DNS name, ingress/VPN rules and HTTPS certificate lifecycle<br>Development operational lead | Before staging integration and before pilot. Approved FQDN, routes, network restrictions and renewal ownership |
 | Okta issuer, Web Application, callback/logout URLs and assignments<br>Organisational identity owner | Before real-Okta staging acceptance. Validated non-secret configuration references and assigned test identities |
 | Session policy and offboarding/revocation window<br>Service owner with identity owner | Policy before relevant middleware build; real process before pilot. Selected idle/absolute/revocation rules and accountable process owner |
-| Backup target, recoverable point monitoring and restore access<br>Development operational lead | Before pilot. Off-host recovery point and executed restore result against confirmed RPO/RTO |
+| Backup target, recoverable point monitoring and restore access<br>Development operational lead | Before pilot. Off-host recovery point and executed restore result against confirmed RPO/RTO. The same role replays access-administration events from the off-host security log before reopening (DEC-28.5, see 04-non-functional-and-operations, OPS-03) (revised 2026-12-02, R-012, DEC-28) |
 | Observed holiday/Christmas closure dates and incident-clock rules<br>Service owner | Before support-calendar monitoring is accepted. Annual calendar source, timezone and incident-clock agreement |
 | Business/audit/export/log retention and withdrawal handling<br>Information owner | GI-02 policy before Increment 2; production retention before pilot. Approved data-class retention/disclosure rules |
 | Availability exclusions, browser/accessibility scope and performance test conditions<br>Service owner | Before release acceptance testing. Selected targets and the actual measurement method |
@@ -197,6 +242,8 @@ O: Actual accountable people and calendar dates must be supplied. The roles and 
 ## 8 Review disposition (v1.11 section 38)
 
 All 44 supplied findings are tracked below. Only the ten explicitly rated High are labelled High; the review did not supply ratings for the remaining findings. "Corrected" means document wording or traceability corrected, not a tested application fix. Proposed amendments remain unapproved.
+
+Section 8.5 records the separate independent review of 2026-12-02 (55 findings). (added 2026-12-02, DEC-28)
 
 The "References" column gives the new location of each referenced ID (document + ID). Old section references are replaced by the document and heading. Notes marked "2026-12-02" record the effect of DEC-15–DEC-26. The disposition text itself is unchanged.
 
@@ -254,7 +301,7 @@ The "References" column gives the new location of each referenced ID (document +
 
 | Finding | Disposition | Change or retained boundary | References (document + ID) |
 | :---- | :---- | :---- | :---- |
-| DR-01 · High | Decision gate added | Adopt Increment 2 prerequisites explicitly; P is not approval. | 07, GATE-I2 and section 4 (DEC register) |
+| DR-01 · High | Decision gate added | Adopt Increment 2 prerequisites explicitly; P is not approval. | 06-delivery-and-acceptance, GATE-I2. 07, section 4 (DEC register) (revised 2026-12-02, R-053) |
 | DR-02 · High | Engineering gate | Dev-only genuine OIDC and clean-checkout proof; production rejects development mode. | ARCHITECTURE.md, LOCAL-01, LOCAL-02. 07, DEC-06 |
 | DR-03 | Consolidated | Canonical permission catalogue; other prose references it. | 03-access-control, AC-01–AC-22. ARCHITECTURE.md, POL-01 |
 | DR-04 | Interaction proposed | Board, create form, task detail, narrow screens, paging and conflicts specified. | 01-work-management, KX-01–KX-09 (Daily Kanban interaction contract) |
@@ -264,6 +311,26 @@ The "References" column gives the new location of each referenced ID (document +
 | DR-08 | Ownership register added | Accountable roles and due gates; actual names/dates still Open. | 07, section 7 (deployment responsibilities). Build pack deployment-inputs.json |
 | DR-09 | Fixtures specified | Small CI and separate full-volume fixtures with deterministic boundaries. | 06-delivery-and-acceptance, FIX-01–FIX-03. Build pack fixtures.json |
 
+### 8.5 Independent review (GPT-6.2 Sol, 2026-12-02)
+
+(added 2026-12-02, DEC-28)
+
+An independent review of the document set (GPT-6.2 Sol, 2026-12-02) raised 55 findings, R-001–R-055: 15 High, 37 Medium and 3 Low. This review is separate from the 44-finding review in sections 8.1–8.4. Raw findings: `work/openai-review-raw.md`.
+
+The findings were triaged in `work/openai-review-triage.md`. The triage agreed with 48 findings, proposed a simpler fix for 6 and disagreed with 1 (R-032, recorded as accepted risk AR-01). Seven findings needed a decision. The requester accepted every triage recommendation on 2026-12-02, including the simpler fixes and the decisions (DEC-28). Where the triage and the raw recommendation differ, the triage applies.
+
+The findings were applied in version 0.3 of the requirement documents and in ARCHITECTURE.md v0.5. Each change is marked "(revised 2026-12-02, R-nnn)" or "(added 2026-12-02, R-nnn)" in the owning document. "Applied" means that document wording changed. It does not mean that an application fix was tested. No other approval is recorded.
+
+| Owning document | Findings applied there |
+|---|---|
+| 00-overview and 07-decision-register | DEC-28 (R-007, R-011, R-012, R-016, R-030, R-032, R-043), AR-01 (R-032), R-045 (OI-05 scope), R-053, R-055 |
+| 01-work-management | R-007, R-008, R-014, R-021, R-022, R-024, R-026, R-027, R-030, R-045, R-048, R-049, R-051 |
+| 02-reporting | R-011, R-016, R-028, R-029, R-031, R-034, R-048, R-049, R-052 |
+| 03-access-control | R-001–R-006, R-008, R-009, R-014, R-031, R-036, R-047, R-053 |
+| 04-non-functional-and-operations | R-012, R-013, R-033, R-035, R-039–R-043 |
+| 06-delivery-and-acceptance | R-011, R-042, R-044–R-047, R-055 |
+| ARCHITECTURE.md and ADRs | R-001–R-006, R-009, R-010, R-015, R-017–R-020, R-022, R-023, R-025, R-027, R-033, R-035, R-037–R-040, R-043, R-050, R-054 |
+
 ## 9 Revision ledger (v1.11 section 38)
 
 | Version / date | Change and approval state |
@@ -272,6 +339,7 @@ The "References" column gives the new location of each referenced ID (document +
 | 1.11 · 13 Nov 2026 | 44-finding remediation: canonical permissions; Kanban and personal-work proposals; publication/lifecycle proposals; identity/worker/policy/CSP contracts; updated support guidance; decision/deployment registers, fixtures and atomic build handover. Existing C decisions preserved. New P/O choices and implementation evidence remain pending. |
 | Split set 0.1 · 2 Dec 2026 | Split v1.11 into 00-overview, 01-work-management, 02-reporting, 03-access-control, 04-non-functional-and-operations, 06-delivery-and-acceptance, 07-decision-register and ARCHITECTURE.md v0.3 with docs/adr/. Recorded DEC-15–DEC-19 as selected by the requester on 2026-12-02. Approver name: to record. Added open items OI-01–OI-08. Added CF-01–CF-14, RCF-01–RCF-06, RT-01–RT-07, AC-23–AC-27 and new acceptance tests from AT-54. CF-01–CF-03 and RT-01 are C. All other new rules are P. Withdrew the Django/HTMX sources and added sources [35]–[42]. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. Markdown source file (spec-v1.11.md) SHA-256: d986c71bdbcdd88a04c8892bf5fecaceaa7a70198faa1f226ab048e385f6b632. |
 | Split set 0.2 · 2 Dec 2026 | Recorded DEC-20–DEC-27 (DEC-27: accepted detail defaults) as selected by the requester on 2026-12-02. Approver name: to record. Closed OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08. Extended OI-05. ADR-0000 accepted as build (DEC-20). Added the manual RAG rating (DEC-22), manual card order per board (DEC-23), temporary board Sort by (DEC-24), no migration (DEC-25) and display IDs (DEC-26). DASH-01, DB-03, AT-47 and the related report wording are superseded in part by DEC-22. KX-04 ordering is superseded by DEC-23. Added PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99 (all P). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
+| Split set 0.3 · 2 Dec 2026 | Applied the independent review (GPT-6.2 Sol, 2026-12-02, 55 findings R-001–R-055) as triaged in work/openai-review-triage.md. The requester accepted every triage recommendation on 2026-12-02. Recorded DEC-28 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Recorded accepted risk AR-01 (R-032, DEC-28.4). Withdrew RP-08 (DEC-28.7). Added LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04 and acceptance tests AT-100–AT-139 (all P). ARCHITECTURE.md moved to v0.5. Revised OI-05: removed the clauses accepted by DEC-27 and added the new P rules. Corrected stale pointers (R-053) and the DEC-04 option text (R-055). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals have been reconstructed.
 
@@ -282,7 +350,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Decision table | Section 18 | Moved here. "Maintainer and stack" row revised for DEC-15, with the old text in a Superseded note. "Section 16", "section 19" and "Section 37" references replaced by document + heading |
 | Closing P paragraph on DEC-01–DEC-14 | Section 18 | Moved here unchanged |
 | AT-31–AT-37 | Section 18 | Not here. They are in 06-delivery-and-acceptance |
-| GATE-I2, GATE-I2.P, gate paragraph, High-finding table | Section 37 | Moved here unchanged. Added a 2026-12-02 note on the stack change. The section 12 statement of GATE-I2 is in 06-delivery-and-acceptance |
+| GATE-I2, GATE-I2.P, gate paragraph, High-finding table | Section 37 | High-finding table moved here unchanged. Added a 2026-12-02 note on the stack change. GATE-I2, GATE-I2.P and the gate paragraph are in 06-delivery-and-acceptance (canonical) (revised 2026-12-02, R-053) |
 | DEC-01–DEC-14 | Section 37 | Moved here unchanged. Added a status line and a column with the new location of the affected IDs |
 | Deployment responsibilities | Section 37 | Moved here unchanged |
 | FIX-01–FIX-03, TEST-01, DOC-01 | Section 37 | Not here. They are in 06-delivery-and-acceptance |
@@ -295,3 +363,12 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | OI-05 | — | Extended in version 0.2 to PR-05, KX-10, KX-11, CF-15, M-09, AT-91–AT-99 and the architecture's rank and sort design (DEC-22–DEC-24) |
 | DEC-03, DEC-04 location column. SU-01, SU-05 references | — | 2026-12-02 notes added for DEC-26 and DEC-23 |
 | Revision ledger | — | Added the "Split set 0.2" row |
+| Version line, section 1 | — | Version 0.3: decision range DEC-15–DEC-28, independent review. Section 1 now says that GATE-I2 is in 06-delivery-and-acceptance (R-053) and lists the accepted risks |
+| DEC-28 | — | Added in version 0.3 (section 5.6, C, selected by the requester 2026-12-02, approver to record), with record fields and superseded text for RP-08 and the RT-06 hint (DEC-28.7) |
+| Accepted risks, AR-01 | — | Added in version 0.3 (section 5.7, R-032, DEC-28.4) |
+| OI-05 | — | Revised in version 0.3: the clauses accepted by DEC-27 removed, the new P rules and AT-100–AT-139 added, with proposed due gates (R-045, DEC-28) |
+| DEC-04 recommended choice | — | Version 0.3: superseded "stable entry-time order" removed from the option. It points to DEC-23. The old text is kept in the location column (R-055) |
+| DEC-15 and DEC-27 record fields | — | Version 0.3: DEC-15 reference range corrected to [5]–[9], [10] kept (R-053). DEC-27 affected IDs extended (R-045) |
+| Deployment responsibilities, restore row | — | Version 0.3: post-restore access replay (R-012, DEC-28.5) |
+| Section 8 introduction, DR-01 references, section 8.5 | — | Version 0.3: DR-01 points to 06-delivery-and-acceptance for GATE-I2 (R-053). Section 8.5 records the independent review and where each finding was applied |
+| Revision ledger | — | Added the "Split set 0.3" row |

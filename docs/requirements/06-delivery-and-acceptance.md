@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 06-delivery-and-acceptance.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.2 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-26) |
+| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Development lead |
@@ -16,10 +16,10 @@ This document defines how the first release is delivered and how it is accepted.
 - the first usable slice
 - development and handover requirements (DEV-01–DEV-04)
 - fixtures and test handover (FIX-01–FIX-03, TEST-01, DOC-01)
-- every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99)
+- every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-139) (revised 2026-12-02, R-044)
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) The architecture is ARCHITECTURE.md (document number 05).
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28) The architecture is ARCHITECTURE.md (document number 05).
 
 All acceptance tests in this document describe future verification. No test has been run on an application. Every application case has the execution state **Not run** (see TEST-01).
 
@@ -33,9 +33,19 @@ The v1.11 decision-register wording of the same gate is also retained: "All ten 
 
 **GATE-I2.P  P.** Passing requires an approved option or explicit approved deferral for each High finding; an adopted Increment 2 default set; and recorded foundation evidence for issuer/subject identity, direct-request non-disclosure and a second developer's clean-checkout sign-in. A deferral needs an owner, reason, impact and replacement gate; it is not automatic acceptance.
 
+Milestones (P). The gate and the increments use three separate milestones. (added 2026-12-02, R-044)
+
+- **Decision approval.** The rules that an increment implements are approved before that increment begins (section 2.2). An approval is not evidence that a feature works.
+- **Foundation proof.** The GATE-I2.P foundation evidence from Increment 1 (identity, direct-request non-disclosure and the clean-checkout sign-in) is recorded before Increment 2 begins.
+- **Feature acceptance.** An increment is accepted when every atomic child case mapped to it passes (TEST-01). A parent test passes only when all its child cases pass. The index in section 5.2 shows the increment for each part.
+
+The increment sequence in section 2.3 is the delivery plan. The build order in ARCHITECTURE.md follows it. For example, manual reorder and display IDs are delivered in Increment 2, after GATE-I2. (added 2026-12-02, R-044)
+
 The clean-checkout sign-in evidence is the demonstration that LOCAL-02 requires before Increment 2 (see ARCHITECTURE.md, LOCAL-01 and LOCAL-02). AT-40 verifies the related handover outcome.
 
-P: Approve export topology, limit strategy and failure boundaries with representative feasibility evidence before Increment 2. Approve numeric resource budgets before Increment 6 and prove full capacity/recovery before its release. Later production inputs may remain Open with owners and due gates. A recommendation copied into this document does not close a finding.
+P: Before Increment 2 begins, approve the export topology, limit strategy and failure boundaries with early feasibility evidence. Feasibility evidence is not a production budget. Before Increment 6 begins, approve the numeric resource budgets for export generation (JOB-02, see ARCHITECTURE.md). Before the Increment 6 release, set the supported maximum for each report and mode from load tests (02-reporting, EX-02, DEC-28, and AT-125). Prove full export capacity and recovery before the Increment 6 release. Later production inputs may remain Open with owners and due gates. A recommendation copied into this document does not close a finding. (revised 2026-12-02, R-055, R-011, DEC-28)
+
+> Superseded: "Approve export topology, limit strategy and failure boundaries with representative feasibility evidence before Increment 2. Approve numeric resource budgets before Increment 6 and prove full capacity/recovery before its release."
 
 ### 2.2 Decision prerequisites for the new scope
 
@@ -53,19 +63,27 @@ Decisions DEC-20–DEC-26 are confirmed (C). Their detail rules are proposals (P
 - P: The RAG rule PR-05 (01-work-management) and the section 2.6 notes in 03-access-control must be approved before Increment 4 begins.
 - P: The RAG reporting rule M-09 (02-reporting) must be approved before Increment 5 begins.
 
+DEC-27 and DEC-28 are confirmed (C). The DEC-27 clauses are no longer part of the OI-05 approval scope. The detail rules added for the independent review are proposals (P), and OI-05 now covers them (see 07-decision-register). The due gates below are proposals. (added 2026-12-02, R-044, R-045, DEC-28)
+
+- P: The authority and client-purge rules AC-28 and AC-29 (03-access-control) and the action-by-state matrix LIF-03 (01-work-management) must be approved before Increment 2 begins.
+- P: The person-field rule CF-16, the project-move rule CF-17 and the archive truth table D-06 (01-work-management) must be approved before Increment 3 begins.
+- P: The report filter matrix RCF-07 (02-reporting) must be approved before Increment 5 begins.
+- P: The export maximum rule EX-02 and the CSV formula-escaping policy RP-09 (02-reporting) must be approved before Increment 6 begins. The numeric maximum values come from the Increment 6 load tests (AT-125).
+- P: The restore reconciliation rule OPS-03, the redaction rule OPS-04 and the live update delivery target (04-non-functional-and-operations) must be approved before Increment 7 begins.
+
 ### 2.3 Increment sequence
 
-The sequence is P. Increments 1–4 are revised for DEC-15–DEC-18. Increments 5–6 are revised for DEC-16. Text added on 2026-12-02 is marked "Added". Text that a decision replaces is kept in a "Superseded" note.
+The sequence is P. Increments 1–4 are revised for DEC-15–DEC-18. Increments 5–6 are revised for DEC-16. Text added on 2026-12-02 is marked "Added". Text that a decision replaces is kept in a "Superseded" note. All increments are also revised for the independent review and DEC-28. (revised 2026-12-02, R-044, DEC-28)
 
 | Increment · P sequence | Deliverable and verification focus |
 | :---- | :---- |
-| 1 · Executable foundation | Compose stack: FastAPI application (API and worker processes from one image), React front end with its TypeScript build, PostgreSQL, Redis (real-time pub/sub only) and Dex as the development-only OIDC provider (LOCAL-01). Persistent model; Okta adapter; explicit administrator bootstrap; canonical authorization selectors; small fixture. Added: the UI uses only the documented, versioned JSON API (OpenAPI), and the service layer enforces all rules (DEC-19). Added: server-side sessions in PostgreSQL with the two SES-01 clocks. A second developer starts/signs in locally; identity key and basic role/project deny cases pass. GATE-I2 is ready. Superseded by DEC-15: "Compose app/database". (revised 2026-12-02, DEC-15) |
-| 2 · First usable project Kanban | Project/task creation; project board; task detail; status control and drag; stable ordering; selected board filters; selected search/My tasks basics; canonical permission checks and concurrency feedback. Include assignment notifications and activity for the task actions delivered in this increment. Added: live board (RT-01, RT-02, RT-07); open-editor change notice (RT-03); live notifications with the polling fallback (RT-04); live traffic excluded from the idle clock (RT-05); live-event access checks (03-access-control, AC-27). Added: administration screens for user roles, suspension, teams and memberships, because there is no generated admin site (DEC-15). Create project and task, move it, reload persistence, use keyboard/narrow view and deny unauthorized direct requests. Added: a second user sees the move within about 1 second without refresh. Run the atomic I2 catalogue. Added: manual card order per board with drag and non-drag reorder (KX-04 revised, KX-10, DEC-23); board Sort by on standard fields (KX-11, DEC-24); display IDs such as `T-1042` on cards and in search (KX-02, FND-01, DEC-26). Added: AT-92, AT-95, AT-96, AT-97 (standard fields) and AT-98 pass. (revised 2026-12-02, DEC-15, DEC-17, DEC-23, DEC-24, DEC-26) |
-| 3 · Daily team working | Mixed team boards; comments; comment/status notification completion; task-change history; approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (proposed Procrastinate, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task works across boards without duplicate counts; selected notifications respect current access; inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) |
-| 4 · Project oversight and content lifecycle | Project overview, dates/status/counts; risks/issues and written updates; correction/withdrawal policy; owner/grant management; approved archive/closed-project rules. Added: organisation fields on projects, organisation risk/issue fields and project custom fields on risks/issues, including "required when created" (CF-05) and the "Contributors only" mark (03-access-control). Owner/responsible-person boundaries and visible/withdrawn content cases pass; correction does not inadvertently refresh progress age. Added: AT-54–AT-58 pass for projects and risks/issues. Added: manual RAG rating with reason and history (PR-02, PR-05, DEC-22). AT-91 and AT-93 pass. (revised 2026-12-02, DEC-16, DEC-22) |
-| 5 · On-screen dashboards and reports | Portfolio/project/team dashboards; four report views; five attention indicators; standard filters; current-state charts/tables and role-specific drill-through. Added: custom field filters and grouping (RCF-01, RCF-02); no attention flags from custom fields (RCF-05, RCF-06); dashboards do not update live (RT-06). Counts and flags reconcile; date boundaries and filter semantics pass; viewers receive only allowed aggregates/records. Added: AT-66 (dashboard part), AT-67 and AT-69 (on-screen part) pass. Added: RAG in standard filters, dashboards and M-09 counts, separate from the attention indicators (DEC-22). AT-47 (revised), AT-94 (on-screen part) and AT-99 (flags) pass. (revised 2026-12-02, DEC-16, DEC-17, DEC-21, DEC-22) |
-| 6 · PDF and CSV outputs | Chosen export worker; Summary/Detailed PDFs; four CSV mappings; current-permission download checks; bounded temporary output cleanup and rendering protections. Added: `cf_` CSV columns (RCF-03) and custom fields in Summary and Detailed PDFs (RCF-04). Complete matching populations; no silent partial files; long narratives/large input/resource failures; revoked access and renderer-resource denial tested. Added: AT-68 and AT-69 (export part) pass. Added: RAG columns in CSV and RAG with its reason in both PDFs (DEC-22). AT-94 (export part) passes. (revised 2026-12-02, DEC-16, DEC-22) |
-| 7 · Pilot and production readiness | Real-Okta staging verification; network/TLS; selected session/offboarding policy; monitoring; deployment/rollback; backup recovery; agreed browser/accessibility/performance tests. Production inputs closed; restoration meets confirmed RPO/RTO; record actual execution evidence and accountable release acceptance. |
+| 1 · Executable foundation | Compose stack: FastAPI application (API and worker processes from one image), React front end with its TypeScript build, PostgreSQL, Redis (real-time pub/sub only) and Dex as the development-only OIDC provider (LOCAL-01). Persistent model; Okta adapter; explicit administrator bootstrap; canonical authorization selectors; small fixture. Added: the UI uses only the documented, versioned JSON API (OpenAPI), and the service layer enforces all rules (DEC-19). Added: server-side sessions in PostgreSQL with the two SES-01 clocks. The clock values are configuration. They stay the proposed values until DEC-09 is recorded (see 07-decision-register). AT-35 passes finally in Increment 7. (revised 2026-12-02, R-044) Added: AT-134 passes in its Increment 1 part. (added 2026-12-02, R-035) A second developer starts/signs in locally; identity key and basic role/project deny cases pass. GATE-I2 is ready. Superseded by DEC-15: "Compose app/database". (revised 2026-12-02, DEC-15) |
+| 2 · First usable project Kanban | Project/task creation; project board; task detail; status control and drag; stable ordering; selected board filters; selected search/My tasks basics; canonical permission checks and concurrency feedback. Include assignment notifications and activity for the task actions delivered in this increment. Added: live board (RT-01, RT-02, RT-07); open-editor change notice (RT-03); live notifications with the polling fallback (RT-04); live traffic excluded from the idle clock (RT-05); live-event access checks (03-access-control, AC-27). Added: administration screens for user roles, suspension, teams and memberships, because there is no generated admin site (DEC-15). Create project and task, move it, reload persistence, use keyboard/narrow view and deny unauthorized direct requests. Added: a second user sees the move within about 1 second without refresh. Run the atomic I2 catalogue. Added: manual card order per board with drag and non-drag reorder (KX-04 revised, KX-10, DEC-23); board Sort by on standard fields (KX-11, DEC-24); display IDs such as `T-1042` on cards and in search (KX-02, FND-01, DEC-26). Added: AT-92, AT-95, AT-96, AT-97 (standard fields) and AT-98 pass. (revised 2026-12-02, DEC-15, DEC-17, DEC-23, DEC-24, DEC-26) Added: the live slice in this increment covers the project board, task detail and assignment notifications. Live team boards and comment notifications are accepted in Increment 3. The live project page and live archive changes are accepted in Increment 4 (see AT-62 and AT-64 in section 5.2). Added: operation without Redis (04-non-functional-and-operations, OPS-01 note). AT-130 and AT-136 (Increment 2 parts), AT-133, AT-137 (search part) and AT-139 pass. (revised 2026-12-02, R-044, R-024, R-040, R-041, R-049, R-051) |
+| 3 · Daily team working | Mixed team boards; comments; comment/status notification completion; task-change history; approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (proposed Procrastinate, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task works across boards without duplicate counts; selected notifications respect current access; inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) Added: person-field cardinality and the person picker (CF-16, DEC-28). Custom values on a project move (CF-17, DEC-28). Option removal mapping in one transaction (CF-10). AT-122 and AT-123 pass. (revised 2026-12-02, R-007, R-027, R-030, DEC-28) |
+| 4 · Project oversight and content lifecycle | Project overview, dates/status/counts; risks/issues and written updates; correction/withdrawal policy; owner/grant management; approved archive/closed-project rules. Added: organisation fields on projects, organisation risk/issue fields and project custom fields on risks/issues, including "required when created" (CF-05) and the "Contributors only" mark (03-access-control). Owner/responsible-person boundaries and visible/withdrawn content cases pass; correction does not inadvertently refresh progress age. Added: AT-54–AT-58 pass for projects and risks/issues. Added: manual RAG rating with reason and history (PR-02, PR-05, DEC-22). AT-91 and AT-93 pass. (revised 2026-12-02, DEC-16, DEC-22) Added: the action-by-state matrix (LIF-03) and the parent/child archive truth table (D-06). The DEC-27 RAG rules (no change while archived, return to Not rated). AT-120 and AT-121 (boards and counts) pass. (revised 2026-12-02, R-026, R-045, R-048, DEC-28) |
+| 5 · On-screen dashboards and reports | Portfolio/project/team dashboards; four report views; five attention indicators; standard filters; current-state charts/tables and role-specific drill-through. Added: custom field filters and grouping (RCF-01, RCF-02); no attention flags from custom fields (RCF-05, RCF-06); dashboards do not update live (RT-06). Counts and flags reconcile; date boundaries and filter semantics pass; viewers receive only allowed aggregates/records. Added: AT-66 (dashboard part), AT-67 and AT-69 (on-screen part) pass. Added: RAG in standard filters, dashboards and M-09 counts, separate from the attention indicators (DEC-22). AT-47 (revised), AT-94 (on-screen part) and AT-99 (flags) pass. (revised 2026-12-02, DEC-16, DEC-17, DEC-21, DEC-22) Added: the report filter matrix (RCF-07). No dashboard "new changes" hint (RP-08 withdrawn, DEC-28). AT-121 (reports) and AT-124 pass. (revised 2026-12-02, R-016, R-028, R-048, DEC-28) |
+| 6 · PDF and CSV outputs | Chosen export worker; Summary/Detailed PDFs; four CSV mappings; current-permission download checks; bounded temporary output cleanup and rendering protections. Added: `cf_` CSV columns (RCF-03) and custom fields in Summary and Detailed PDFs (RCF-04). Complete matching populations; no silent partial files; long narratives/large input/resource failures; revoked access and renderer-resource denial tested. Added: AT-68 and AT-69 (export part) pass. Added: RAG columns in CSV and RAG with its reason in both PDFs (DEC-22). AT-94 (export part) passes. (revised 2026-12-02, DEC-16, DEC-22) Added: load tests set the supported maximum for each report and mode. A request above it is refused, and there is never a partial file (EX-02, DEC-28). CSV formula-escaping policy (RP-09). Project custom fields only under an explicit one-project scope (RCF-03, RCF-04). AT-121 (exports), AT-125, AT-126, AT-137 (CSV part) and AT-138 pass. (revised 2026-12-02, R-011, R-029, R-034, R-049, DEC-28) |
+| 7 · Pilot and production readiness | Real-Okta staging verification; network/TLS; selected session/offboarding policy; monitoring; deployment/rollback; backup recovery; agreed browser/accessibility/performance tests. Production inputs closed; restoration meets confirmed RPO/RTO; record actual execution evidence and accountable release acceptance. Added: one API replica and one worker, with deploys outside working hours (DEC-28). Restore reconciliation with access-event replay, fresh sign-in and display-ID advance (OPS-03, DEC-28). Performance mix with dashboards and reports. AT-127, AT-128, AT-129, AT-130 (final), AT-131, AT-132, AT-134 (final), AT-135 (only if the OPS-02 automation is selected) and AT-136 (final) pass. (revised 2026-12-02, R-012, R-013, R-033, R-039, R-041, R-042, R-043, R-051, DEC-28) |
 
 DEC-18 scope boundary: no increment delivers calendar, timeline/Gantt or other view types, automations, formula or relation fields, task dependencies, file attachments, recurring items, time tracking, forms, email notifications, a PWA, saved personal views or Monday.com import (see 07-decision-register, DEC-18). No migration from Monday.com or any other tool is required (DEC-25).
 
@@ -114,15 +132,24 @@ Added (revised 2026-12-02, DEC-21, DEC-22, DEC-23): The small profile also conta
 - manual card orders on project boards and on team boards, where the two orders differ for the same tasks
 - task custom fields used as a due date (date), priority (single-select) and labels (multi-select), with past, today and future dates (AT-99).
 
+Added (revised 2026-12-02, R-007, R-030, R-034, R-048): The small profile also contains:
+
+- person fields set to single and set to multiple, including a multiple field with 20 people (CF-16)
+- tasks with values in project custom fields, ready to move to another project whose readers cannot read the source project (CF-17)
+- every combination of project and task archive flags in D-06, for projects in each lifecycle status
+- text values that start with `=`, `+`, `-`, `@`, `'`, a tab or a carriage return, in titles, names, RAG reasons, option labels and custom text fields (RP-09).
+
 **FIX-02  P.** Provide a separate scale profile: 350 accounts, 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a largest board of 5,000 tasks, tested with 30 mixed active users. Proposed distribution: 40,000 project tasks, 10,000 operational tasks, 1,000 risks/issues and 1,000 updates. Include long text, denied/restricted paths and export/revocation cases. These are workload assumptions, not business limits.
 
-Added (revised 2026-12-02, DEC-16): The scale profile also contains custom field definitions and values of both tiers and all nine types on projects, tasks and risks/issues. At least one record type has the CF-11 maximum of 50 active organisation fields. The project with the largest board has the maximum of 30 active project custom fields. Populate values on every record type at realistic density, including long text and multi-select values. Include one select field with 100 options. Use these values for board filter, report filter, grouping, CSV and PDF performance and export checks. The exact value density is a workload assumption to record, not a business limit.
+Added (revised 2026-12-02, DEC-16): The scale profile also contains organisation fields of all nine types on projects, tasks and risks/issues, and project custom fields of all nine types on tasks and risks/issues only (CF-02). (revised 2026-12-02, R-047) At least one record type has the CF-11 maximum of 50 active organisation fields. The project with the largest board has the maximum of 30 active project custom fields. Populate values on every record type at realistic density, including long text and multi-select values. Include one select field with 100 options. Use these values for board filter, report filter, grouping, CSV and PDF performance and export checks. The exact value density is a workload assumption to record, not a business limit.
 
 Added (revised 2026-12-02, DEC-22, DEC-23): The scale profile also contains RAG ratings in all four states with history, and manual card orders on project boards and team boards, including the largest board. Use them for RAG filter, M-09, reorder and board sort performance checks.
 
+Added (revised 2026-12-02, R-011, R-042, R-047): The generator derives field applicability from CF-02. A separate fixture check confirms that no project custom field targets a project record. The scale profile also contains the export load-test workloads for EX-02: maximum-width rows (every active organisation field of the record type), text at the CF-11 maximum lengths in Detailed content, and skewed data with one very large project and one very large team. Use the scale profile for the performance mix in AT-131.
+
 **FIX-03  P.** Version the generator/schema and refuse production fixture loading. Compute expected actor-specific counts independently of production selectors. Added: also compute expected custom field filter, grouping and export results independently of production selectors. Use the scale fixture for performance/export/recovery gates, not every low-impact edit. No real people, credentials or external messages are required. (revised 2026-12-02, DEC-16)
 
-**TEST-01  P.** Retain AT-01–AT-69, and the access tests from AT-70 onward in 03-access-control, as parent aliases; the build pack splits them into independently verifiable child cases with basis, setup, action, one expected outcome, source requirements and execution state. New cases reference KX/FND/MY/NT/PUB/POL/JOB/LOCAL contracts, and the CF, RT, RCF and AC-23–AC-27 rules. Every application case is Not run. A test plan is not implementation evidence. Superseded: "Retain AT-01–AT-53 as parent aliases". Added: AT-93–AT-99 in this document and AT-91–AT-92 in 03-access-control are also parent aliases. New cases also reference PR-05, KX-10, KX-11, CF-15 and M-09. (revised 2026-12-02, DEC-16, DEC-17, DEC-21–DEC-24, DEC-26)
+**TEST-01  P.** Retain AT-01–AT-69, and the access tests from AT-70 onward in 03-access-control, as parent aliases; the build pack splits them into independently verifiable child cases with basis, setup, action, one expected outcome, source requirements and execution state. New cases reference KX/FND/MY/NT/PUB/POL/JOB/LOCAL contracts, and the CF, RT, RCF and AC-23–AC-27 rules. Every application case is Not run. A test plan is not implementation evidence. Superseded: "Retain AT-01–AT-53 as parent aliases". Added: AT-93–AT-99 in this document and AT-91–AT-92 in 03-access-control are also parent aliases. New cases also reference PR-05, KX-10, KX-11, CF-15 and M-09. (revised 2026-12-02, DEC-16, DEC-17, DEC-21–DEC-24, DEC-26) Added: AT-120–AT-139 in this document and AT-100–AT-119 in 03-access-control are also parent aliases. New cases also reference LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, OPS-03, OPS-04, AC-28, AC-29 and DEC-28. Each atomic child case is mapped to the first increment that delivers both its feature and its fixture data. The case record holds that increment. A parent is reported as passed only when all its child cases pass. (revised 2026-12-02, R-044, DEC-28)
 
 **DOC-01  P.** The repository document set is the Markdown files listed in DEV-03: requirement documents 00–04, 06 and 07, ARCHITECTURE.md (number 05) and the ADRs. Each requirement lives in exactly one document; other documents refer to its ID. Canonical policy, decision and findings data, atomic acceptance cases and delivery/deployment/fixture contracts derive from these documents. Generate review and build views together from them. Adopt one versioned source at handover and regenerate derivatives; never maintain more than one independent permission definition. Preserve C/P/O markers in AI coding prompts and cite requirement/decision IDs for each change. Superseded: "The accompanying repository pack contains section Markdown, canonical policy/decision/findings JSON, atomic acceptance and delivery/deployment/fixture contracts … never maintain three independent permission definitions." (revised 2026-12-02, document-set split)
 
@@ -201,9 +228,9 @@ The planned increment column is P. It shows the first increment in which each te
 | AT-59 | P | Definition limits | This document, 5.10 | 3 |
 | AT-60 | P | Custom field activity and audit | This document, 5.10 | 3 |
 | AT-61 | P | Board filters, search and promotion | This document, 5.10 | 3 |
-| AT-62 | P | Live board propagation and drag | This document, 5.11 | 2 |
+| AT-62 | P | Live board propagation and drag | This document, 5.11 | 2 (team board in 3; project page and archive in 4) |
 | AT-63 | P | Open editor change notice | This document, 5.11 | 2 |
-| AT-64 | P | Live notifications and polling fallback | This document, 5.11 | 2 |
+| AT-64 | P | Live notifications and polling fallback | This document, 5.11 | 2 (comment notifications in 3) |
 | AT-65 | P | Reconnect catch-up | This document, 5.11 | 2 |
 | AT-66 | P | Live traffic, idle session and dashboards | This document, 5.11 | 2 (dashboards in 5) |
 | AT-67 | P | Custom field report filters and grouping | This document, 5.12 | 5 |
@@ -219,6 +246,29 @@ The planned increment column is P. It shows the first increment in which each te
 | AT-97 | P | Board Sort by | This document, 5.13 | 2 (custom fields in 3) |
 | AT-98 | P | Display IDs | This document, 5.13 | 2 |
 | AT-99 | P | Custom fields as due date, priority and labels | This document, 5.13 | 3 (flags in 5) |
+| AT-100–AT-119 | P | Access tests from the independent review, including AC-28 and AC-29 | 03-access-control | — |
+| AT-120 | P | Action-by-state matrix | This document, 5.14 | 4 |
+| AT-121 | P | Parent/child archive truth table | This document, 5.14 | 4 (reports in 5, exports in 6) |
+| AT-122 | P | Person-field cardinality and picker | This document, 5.14 | 3 |
+| AT-123 | P | Custom values on a project move | This document, 5.14 | 3 |
+| AT-124 | P | Report and field-type filter matrix | This document, 5.14 | 5 |
+| AT-125 | P | Supported export maximum | This document, 5.14 | 6 |
+| AT-126 | P | CSV formula escaping | This document, 5.14 | 6 |
+| AT-127 | P | Restore reconciliation and access replay | This document, 5.14 | 7 |
+| AT-128 | P | Display-ID sequence after a restore | This document, 5.14 | 7 |
+| AT-129 | P | Telemetry and log redaction | This document, 5.14 | 7 |
+| AT-130 | P | Live-update metric | This document, 5.14 | 2 (final in 7) |
+| AT-131 | P | Performance mix with dashboards and reports | This document, 5.14 | 7 |
+| AT-132 | P | One API replica and deploy downtime | This document, 5.14 | 7 |
+| AT-133 | P | Operation without Redis | This document, 5.14 | 2 |
+| AT-134 | P | Session idle tolerance and several tabs | This document, 5.14 | 1 (final in 7) |
+| AT-135 | P | Automatic leaver handling, if selected | This document, 5.14 | 7 |
+| AT-136 | P | Usability checklist and optimistic feedback | This document, 5.14 | 2 (final in 7) |
+| AT-137 | P | Display-ID lookup and CSV identifier | This document, 5.14 | 2 (CSV in 6) |
+| AT-138 | P | Explicit one-project scope in CSV and PDF | This document, 5.14 | 6 |
+| AT-139 | P | Reorder actions and cross-column drops while sorted | This document, 5.14 | 2 |
+
+Index revised 2026-12-02 (R-044): AT-62 and AT-64 show the later increments for their team-board, comment, project-page and archive parts. AT-100–AT-139 added.
 
 ### 5.3 Core workflows
 
@@ -242,7 +292,7 @@ Note (2026-12-02, DEC-17): AT-09 and AT-10 still verify the reloaded state. AT-6
 
 ### 5.4 Access and identity tests
 
-AT-14–AT-24, AT-38, AT-39, AT-41 and AT-43 are in 03-access-control, with the access-control test boundary. New access tests for custom fields (AC-23–AC-26) and live events (AC-27) are AT-70 onward in 03-access-control. Access tests for the RAG rating and manual card order are AT-91–AT-92 in 03-access-control (added 2026-12-02, DEC-22, DEC-23). See the index in 5.2.
+AT-14–AT-24, AT-38, AT-39, AT-41 and AT-43 are in 03-access-control, with the access-control test boundary. New access tests for custom fields (AC-23–AC-26) and live events (AC-27) are AT-70 onward in 03-access-control. Access tests for the RAG rating and manual card order are AT-91–AT-92 in 03-access-control (added 2026-12-02, DEC-22, DEC-23). Access tests for the independent review, including AC-28 (authority inside the write transaction) and AC-29 (client purge), are AT-100–AT-119 in 03-access-control. The RAG history audience is tested there (added 2026-12-02, R-004, R-009, R-014). See the index in 5.2.
 
 ### 5.5 Lifecycle, reliability and delivery checks
 
@@ -261,13 +311,13 @@ The proposed quality requirements that these checks support are in 04-non-functi
 
 P: Apply these checks when the corresponding proposals are adopted. They supplement AT-01 to AT-30 and do not represent tests already run on an application.
 
-**AT-31  P.** Complete project/task/comment/status journeys on the supported screen sizes, with keyboard and simple-pointer alternatives. Evaluate applicable WCAG 2.2 A and AA criteria.
+**AT-31  P.** Complete project/task/comment/status journeys on the supported screen sizes, with keyboard and simple-pointer alternatives. Evaluate applicable WCAG 2.2 A and AA criteria. Added: include live updates from another user in the manual keyboard, pointer and screen-reader sessions. Check the live announcements during a drag and during editing. Live announcements must not move focus or interrupt the user's input (UX-01). (revised 2026-12-02, R-051)
 
-**AT-32  P.** Test the representative workload dataset (04-non-functional-and-operations, Operating targets and recovery) with 30 active users total across contributors and viewers, using realistic reads/writes and large/restricted boards. Verify response targets; idle sessions do not count as active load.
+**AT-32  P.** Test the representative workload dataset (04-non-functional-and-operations, Operating targets and recovery) with 30 active users total across contributors and viewers, using realistic reads/writes and large/restricted boards. Verify response targets; idle sessions do not count as active load. Added: use the performance mix in AT-131, which includes dashboards and on-screen reports. (revised 2026-12-02, R-042)
 
 **AT-33  C / P.** P: A second operator deploys from the runbook; restarts/replacement preserve records and configuration. C: Use is permitted from the organisational network/VPN and denied from outside, even for an assigned Okta user.
 
-**AT-34  C / P.** C: Verify at most 24 elapsed hours of data loss, and recovery within four supported business hours. P: Restore cleanly; check data/timestamps, invalidate restored sessions and reconcile later access changes before reopening.
+**AT-34  C / P.** C: Verify at most 24 elapsed hours of data loss, and recovery within four supported business hours. P: Restore cleanly; check data/timestamps, invalidate restored sessions and reconcile later access changes before reopening. P detail: OPS-03 (04-non-functional-and-operations) defines the reconciliation. AT-127 and AT-128 test it. (revised 2026-12-02, R-012, R-033, DEC-28)
 
 **AT-35  P.** Verify idle/absolute session limits, logout scope and denial after local suspension. Background refresh does not keep an inactive session alive.
 
@@ -291,7 +341,7 @@ C criteria verify the selected reporting scope. P criteria verify proposed imple
 
 **AT-45  C / P.** C: A target of today is not past target. Missing dates and missing written updates stay distinct; task or grant edits do not refresh a written update. P: Preserve zero-task handling and apply the agreed reporting timezone and elapsed-time interpretation.
 
-**AT-46  P.** Archive/restore obeys the independent project/task rules and does not count as task completion. Team/project moves affect the next current report without duplicating tasks. Archived reports show current retained records, not the records as they stood on the archive date.
+**AT-46  P.** Archive/restore obeys the independent project/task rules and does not count as task completion. Team/project moves affect the next current report without duplicating tasks. Archived reports show current retained records, not the records as they stood on the archive date. The parent/child archive truth table D-06 (01-work-management) defines the expected rows and counts. AT-121 tests each combination. (revised 2026-12-02, R-048)
 
 **AT-47  C.** The system shows no calculated health rating or score. The manual RAG rating (DEC-22) and the five attention indicators are shown separately and are never combined. Preserve manually maintained project status. Completed, Cancelled and archived projects receive no attention flags, even if their targets or updates would otherwise qualify. (revised 2026-12-02, DEC-22)
 
@@ -317,9 +367,9 @@ These tests verify CF-01–CF-14 in 01-work-management. They are all P, because 
 
 **AT-54  P. Tiers and record types (CF-01, CF-02, CF-04).**
 - Given an administrator, they create an organisation field for each record type: project, task and risk/issue.
-- Each organisation field must appear on every record of its target type, in every project.
-- Given a project owner, they create a project custom field on tasks and a project custom field on risks/issues of their project.
-- Each project custom field must appear only on records of that project.
+- Given the administrator reads the records, each active organisation field must appear on every record of its target type, in every project. It must not appear on records of another type. (revised 2026-12-02, R-047)
+- Given the owner of project P1 (a contributor), they create a project custom field on tasks and a project custom field on risks/issues of P1. (revised 2026-12-02, R-047)
+- Each project custom field must appear only on records of P1. It must not appear on records of another project. (revised 2026-12-02, R-047)
 - An attempt to create a project custom field that targets the project record must be rejected.
 - Each new field must get a generated key. The key must not change when the label, help text or display order changes.
 - An attempt to change a field key must be rejected.
@@ -359,7 +409,7 @@ These tests verify CF-01–CF-14 in 01-work-management. They are all P, because 
 - Every other type change must be rejected with a message that a new field is needed.
 - Renaming a select option must show the new label everywhere the option is used. Stored values must not change.
 - Removing an option that has values must require a mapping to another option or to empty.
-- A background job must apply the mapping. Each changed record must get exactly one activity event.
+- A background job must apply the mapping to all affected records in one database transaction (CF-10). A read during the job must show either all old values or all new values, never a mix. Each changed record must get exactly one activity event. (revised 2026-12-02, R-027)
 - After the job ends, no record may hold the removed option.
 
 **AT-59  P. Definition limits (CF-11).**
@@ -382,7 +432,9 @@ These tests verify CF-01–CF-14 in 01-work-management. They are all P, because 
 - Filtered column counts must be computed before pagination.
 - A search (FND-01) for text that exists only in a custom field value must not return the record.
 - Given a project custom field with values, an administrator promotes it to an organisation field. All stored values must stay unchanged.
-- After promotion, the field must be available in organisation board filters and in report filters (see AT-67).
+- Given the promoted field is a single-select field on tasks, after promotion it must be available in organisation board filters and in the Team work report filters (02-reporting, RCF-07, see AT-67 and AT-124). (revised 2026-12-02, R-028)
+- Given a promoted text field on tasks, it must not be offered as a board or report filter. It must still appear in task detail and as a `cf_` column in the Team work CSV. (added 2026-12-02, R-028)
+- Superseded: "After promotion, the field must be available in organisation board filters and in report filters (see AT-67)."
 
 ### 5.11 Real-time updates (new, DEC-17)
 
@@ -391,7 +443,8 @@ These tests verify RT-01–RT-07 in 01-work-management. They are all P. RT-01 is
 **AT-62  P. Live board propagation and drag (RT-01, RT-02).**
 - Given A and B view the same project board, A moves a card. B must see the card in its new column within about 1 second, without a manual refresh.
 - The same must apply to task creation, edits of card fields, assignment changes and archive. The same must apply to a team board and to an open task detail or project page.
-- Proposed measure: at least 95% of changes appear on B's screen within 1 second of A's saved acknowledgement. Measure on the agreed LAN/VPN connection at the AT-32 workload.
+- The pass measure is the live update delivery target in 04-non-functional-and-operations (Operating targets). AT-130 tests it. (revised 2026-12-02, R-041)
+- Superseded: "Proposed measure: at least 95% of changes appear on B's screen within 1 second of A's saved acknowledgement. Measure on the agreed LAN/VPN connection at the AT-32 workload."
 - Column counts on B's board must update in place.
 - Given B is dragging a card, A moves that card or other cards. B's dragged card must not move until B drops it. After the drop, the CON-01 rules decide whether B's move saves.
 - Given a filter on B's board, A changes a task so that it no longer matches. The task must leave B's board with a short notice.
@@ -419,7 +472,8 @@ These tests verify RT-01–RT-07 in 01-work-management. They are all P. RT-01 is
 - B's session must still reach its idle deadline (SES-01, 04-non-functional-and-operations). The next protected request after the deadline must be rejected.
 - Received events, heartbeats and notification polling must not refresh the idle clock.
 - Given B views a dashboard or report, A changes a task in its population. The dashboard values must not change live.
-- The dashboard can show "New changes available — Refresh". After B selects Refresh, the values must show the current position (DASH-02, RP-05, CR-01 in 02-reporting).
+- The dashboard must not show a "new changes" hint (RP-08 withdrawn, DEC-28). After B selects Refresh or reloads the page, the values must show the current position (DASH-02, RP-05, CR-01 in 02-reporting). (revised 2026-12-02, R-016, DEC-28)
+- Superseded by DEC-28: "The dashboard can show 'New changes available — Refresh'. After B selects Refresh, the values must show the current position."
 
 ### 5.12 Custom fields in reporting (new, DEC-16)
 
@@ -434,12 +488,13 @@ These tests verify RCF-01–RCF-06 in 02-reporting. They are all P. Viewer exclu
 - Group counts must be distinct project counts. Every matching project must appear in exactly one group, including projects with no value.
 
 **AT-68  P. Custom fields in CSV and PDF (RCF-03, RCF-04).**
-- A CSV must contain the standard keys first. Then it must contain one `cf_<key>` column per active organisation field of the report's record type, in display order.
+- Given an administrator generates the report, a CSV must contain the standard keys first. Then it must contain one `cf_<key>` column per active organisation field of the report's record type, in display order. (revised 2026-12-02, R-047)
 - CSV values must use these formats: select = option label; multi-select and person = a JSON array (person as `{user_id, name}`); checkbox `true` or `false`; date `YYYY-MM-DD`; number as plain digits; empty = blank.
-- Project custom fields must appear in the CSV only when the report is filtered to exactly one project.
+- Project custom fields must appear in the CSV only under an explicit one-project scope: a project filter that selects exactly one project (02-reporting, RCF-03). AT-138 tests results that happen to contain one project. (revised 2026-12-02, R-029)
 - Retired fields must not appear in the CSV.
+- Fields marked "Contributors only" must not appear for a Portfolio viewer. 03-access-control tests this (AT-70 onward). (added 2026-12-02, R-047)
 - A Summary PDF must show only the organisation fields marked "show in summary".
-- A Detailed PDF must show all active organisation fields of the record type. It must also show project custom fields when the report covers exactly one project.
+- A Detailed PDF must show all active organisation fields of the record type. It must also show project custom fields under an explicit one-project scope (RCF-03). (revised 2026-12-02, R-029)
 - Long text values of 10,000 characters must appear complete in the Detailed PDF and the CSV.
 
 **AT-69  P. No attention flags from custom fields (RCF-05, RCF-06).**
@@ -461,6 +516,8 @@ These tests verify PR-02 and PR-05, KX-04 (revised), KX-10, KX-11, CF-15, KX-02 
 - Each change must add a new project history entry with value, reason, actor and time. Earlier entries must stay unchanged. The latest entry must be the current RAG.
 - Changing RAG must not change lifecycle status, priority or dates. Changing tasks must not change RAG.
 - Given a Completed or a Cancelled project, it must keep its last RAG. The owner must still be able to change it.
+- Given an archived project, setting or changing its RAG must be rejected for the owner and for an administrator, through the UI and by direct API request. After the project is restored, the owner must be able to change it. (added 2026-12-02, R-045, DEC-27)
+- Given a rated project, the owner returns it to Not rated with a reason. The project must show Not rated. A new history entry must hold Not rated, the reason, the actor and the time. A return to Not rated without a reason must be rejected. (added 2026-12-02, R-045, DEC-27)
 - RAG must show as text and colour together, never colour alone.
 
 **AT-94  P. RAG in filters, dashboards, CSV and PDFs (DEC-22, M-09).**
@@ -474,7 +531,7 @@ These tests verify PR-02 and PR-05, KX-04 (revised), KX-10, KX-11, CF-15, KX-02 
 **AT-95  P. Manual reorder and per-board order (KX-04 revised, KX-10, DEC-23).**
 - Given a project task that is also on a team board, reordering it on the project board must not change the team board order. Reordering it on the team board must not change the project board order.
 - A new task must appear at the bottom of To Do on every board where it appears.
-- A drag to another column must place the card at the drop position.
+- A drag to another column must place the card at the drop position on the board where the drag happened. On the other board where the task appears, the card must go to the bottom of the destination column (DEC-27). Test a drag on a project board and a drag on a team board. (revised 2026-12-02, R-045)
 - The non-drag Move to control must place the card at the bottom of the destination column.
 - Comments, edits and assignee changes must not change a card's position.
 - Given a task that leaves a board and later returns (team change, project-link change or restore), it must appear at the bottom of its column on that board.
@@ -484,17 +541,20 @@ These tests verify PR-02 and PR-05, KX-04 (revised), KX-10, KX-11, CF-15, KX-02 
 - Move up, Move down, Move to top and Move to bottom in the card menu must work with the keyboard only and with a simple tap.
 - Move to top and Move to bottom must work on the whole column, including cards that are not loaded yet.
 - Given A and B reorder cards in the same column at the same moment, both requests must succeed. The final position must follow the last write.
-- A reorder must not conflict with a detail edit or a workflow move of the same task. It must not be recorded in task activity.
+- A reorder must not conflict with a detail edit of the same task. It must not be recorded in task activity. (revised 2026-12-02, R-021)
+- Each reorder request names the board and the column that the user saw (KX-10). Given B moved the task to another column first, A's reorder must not change the order of any other column. The reorder must be rejected, and A must see a reload notice. (added 2026-12-02, R-021)
+- Superseded: "A reorder must not conflict with a detail edit or a workflow move of the same task."
 - Given another user viewing the same board, the new order must appear within about 1 second without a manual refresh.
 - Given an active board filter, a reorder must place the card relative to its visible neighbours.
 
 **AT-97  P. Board Sort by (KX-11, CF-15, DEC-24).**
-- Sort by must offer manual order (default), task ID, title, time entered the current column, last updated, and every active sortable custom field shown on that board. Team boards must offer organisation fields only.
+- Sort by must offer manual order (default), task ID, title, time entered the current column, last updated, and every active sortable custom field available on that board, including fields that are not shown on cards (DEC-27). Team boards must offer organisation fields only. (revised 2026-12-02, R-045)
 - For each sortable type, ascending and descending sorts must follow CF-15: text and URL case-insensitive, number, date, checkbox (unchecked first in ascending order), single-select by the field's option order (not alphabetically), person by display name.
+- Given a person field with several people on a card, the sort must use the alphabetically first display name among the selected people (DEC-27). (added 2026-12-02, R-045)
 - Long text and multi-select fields must not be offered.
 - Empty values must always be last, in both directions.
-- The sort must apply within each column and across paging, with no card missing or repeated.
-- While a sort is active, drag-to-reorder within a column must be off and the board must say so. Moving a card to another column must still work.
+- With unchanged data, the sort must apply within each column and across paging, with no card missing or repeated. (revised 2026-12-02, R-022)
+- While a sort is active, drag-to-reorder within a column must be off and the board must say so. Moving a card to another column must still work. AT-139 tests the non-drag actions and the cross-column placement while sorted. (revised 2026-12-02, R-024)
 - Clearing the sort must return the manual order unchanged.
 - The sort must stay in the page address and in the return-to-board state (KX-07). It must not be saved for the user. A new visit to the board must show the manual order.
 - Report tables, dashboards, My tasks and search must not offer sorting by custom fields.
@@ -504,13 +564,181 @@ These tests verify PR-02 and PR-05, KX-04 (revised), KX-10, KX-11, CF-15, KX-02 
 - Cards and task detail must show the display ID.
 - Search for an exact display ID must return that task. Search for an ID prefix must return the matching tasks.
 - Search by ID must return only tasks the user can read (AC-21).
-- If the architecture proposal for project and risk/issue prefixes is adopted, the same checks apply to them.
+- Each new project must get a display ID with the prefix `P-`, and each new risk/issue a display ID with the prefix `RI-` (DEC-27). The uniqueness and no-change checks above must apply to them. (revised 2026-12-02, R-045)
+- Superseded by DEC-27: "If the architecture proposal for project and risk/issue prefixes is adopted, the same checks apply to them."
+- AT-137 tests the search matching rules and the CSV identifier. (added 2026-12-02, R-049)
 
 **AT-99  P. Custom fields used as due date, priority and labels (DEC-21).**
-- Given task custom fields "Due date" (date), "Priority" (single-select) and "Labels" (multi-select), users can set, filter and sort by them like any other custom field.
+- Given task custom fields "Due date" (date), "Priority" (single-select) and "Labels" (multi-select), users can set all three and filter by all three. (revised 2026-12-02, R-046)
+- Users can sort a board by "Due date" and by "Priority". "Labels" must not appear in Sort by, because multi-select fields are not sortable (CF-15). (added 2026-12-02, R-046)
+- Superseded: "Given task custom fields 'Due date' (date), 'Priority' (single-select) and 'Labels' (multi-select), users can set, filter and sort by them like any other custom field."
 - A past, today or near "Due date" must create no attention flag, no deadline reminder and no notification.
 - A change to "Priority" or "Labels" must create no notification.
 - The system must not treat these fields as the built-in task due date, task priority or labels. Reports must not count them as target dates (RCF-05).
+
+### 5.14 Independent review rules and DEC-28 (new, 2026-12-02)
+
+These tests verify the rules that the independent review added or revised in 01-work-management, 02-reporting and 04-non-functional-and-operations, and the DEC-28 decisions. They are all P. The DEC-28 outcomes are confirmed (C), but the test methods below are proposed. Access tests for AC-28, AC-29 and the other access findings are AT-100–AT-119 in 03-access-control. Use the FIX-01 data unless a test names FIX-02. (added 2026-12-02, R-044, DEC-28)
+
+**AT-120  P. Action-by-state matrix (LIF-03).** (added 2026-12-02, R-026)
+- Use every action row and every state column of the LIF-03 matrix in 01-work-management. Test each pair.
+- Given an action that LIF-03 allows in a state, an actor with the authority in 03-access-control must be able to do it.
+- Given an action that LIF-03 blocks in a state, the UI must not offer it. A direct API request for it must be rejected, and no data may change.
+- The pairs must include normal edits, manual reorder, comment edits and moderation, bulk actions, custom field definition changes and restore.
+- A worker job that changes a record must follow the same matrix as a direct request, for example option removal mapping (CF-10).
+
+**AT-121  P. Parent/child archive truth table (D-06).** (added 2026-12-02, R-048)
+- Use every row of the D-06 table: each combination of parent project archive flag and task archive flag, including operational tasks.
+- For each row, check the three archive scopes: Unarchived only, Include archived and Archived only.
+- Check active boards, the archived view, My tasks, search, dashboards, on-screen reports, CSV and both PDFs.
+- Counts, rows, attention flags, CSV rows and PDF entries must match the D-06 outcome. Counts, rows and downloads of one view or output must use the same set of records.
+- Each task must show the label in the D-06 table (Archived, Project archived, or both).
+- Include archived must add archived records to the unarchived records. It must not select archived records only.
+- Active boards must always use Unarchived only.
+- The lifecycle status filter must not change the archive outcome. The archive mode must not change the lifecycle status shown (02-reporting).
+- `filters_json` and the report metadata must record the selected archive mode (CR-01).
+- Archive and restore must not count as task completion (AT-46).
+
+**AT-122  P. Person-field cardinality and picker (CF-16, DEC-28).** (added 2026-12-02, R-030)
+- Given a person field set to single, saving one person must succeed. Saving two people must be rejected.
+- Given a person field set to multiple, saving 20 people must succeed. Saving 21 people must be rejected.
+- The person picker must show name and team only. Check the API response as well as the screen. Neither may contain an email address.
+- A value must not hold the same person twice.
+- The picker must list only enabled users (CF-08). A picker response must hold only the user ID, the name and the person's team names. It must hold no email, role, account state or project membership.
+- A change from single to multiple must succeed and keep the values. A change from multiple to single must be rejected with a message that a new field is needed (CF-10).
+- No rejected value may be silently truncated (AT-55).
+
+**AT-123  P. Custom values on a project move (CF-17, DEC-28).** (added 2026-12-02, R-007)
+- Given a task in project P1 with values in P1's project custom fields, an authorised user moves it to project P2.
+- Before the move, the move preview must state that these values will be removed.
+- After the move, the task must hold no values of P1's project custom fields. Its organisation field values must stay unchanged.
+- Task activity must record that the values were removed, without the removed values.
+- Task detail, the API, board filters, CSV and PDF output must not show the removed values to any reader of P2.
+- The administrator audit must hold the removed values.
+- Given an administrator then promotes P1's field to an organisation field, the moved task must still have no value in it. The removed values must never show in P2.
+- Moving the task back to P1 must not restore the removed values.
+- A move to no project (operational work) must also remove the values.
+
+**AT-124  P. Report and field-type filter matrix (RCF-07).** (added 2026-12-02, R-028)
+- For each report or dashboard and each field type in RCF-07 (02-reporting), the filters must offer the field only where the matrix says "Filter".
+- Each offered filter must use the filter form in RCF-07: options with OR, any-match for multi-select and person, true or false, inclusive date and number ranges.
+- A direct request that uses a field the matrix does not offer for that report must be rejected.
+- Text, long text and URL fields must not be offered as filters. They must still appear in CSV and PDF (RCF-03, RCF-04).
+- Project custom fields must never be offered as report filters.
+- Given a promoted field, it must follow the matrix by its record type and field type (see AT-61).
+
+**AT-125  P. Supported export maximum (EX-02, DEC-28).** (added 2026-12-02, R-011)
+- Run load tests for each report and each mode (Summary PDF, Detailed PDF and CSV). Use the FIX-02 export workloads: maximum-width rows, maximum-length text and skewed data.
+- Record the agreed maximum for each report and mode in 02-reporting, EX-02, with the test evidence.
+- A request at the maximum must produce the complete file. It must contain every matching permitted record and the complete Detailed text (EX-01, RP-02).
+- A request above the maximum must be refused before generation. No job and no file may be created.
+- The refusal message must name the report and mode, state the supported maximum and suggest narrower filters.
+- Given a generation failure at or below the maximum, the job must end with an error message and no file. A failed job must never be shown as a complete file.
+- No request may produce a partial, truncated, sampled or first-pages file.
+
+**AT-126  P. CSV formula escaping (RP-09).** (added 2026-12-02, R-034)
+- Use the FIX-01 text values that start with `=`, `+`, `-`, `@`, `'`, a tab or a carriage return.
+- Export every CSV mapping. Check every text column, including titles, names, RAG reasons, option labels, custom text values, `filters_json` and JSON array cells.
+- Each such text cell must start with one added apostrophe. Typed columns (IDs, display IDs, counts, booleans, dates, timestamps, `rag` and number custom fields) must not be escaped. A negative number must stay unescaped.
+- Open each CSV in every supported spreadsheet client recorded in RP-09. No formula may run.
+- Read each CSV with a reference CSV parser. Removing one leading apostrophe must give the original value. Apart from that apostrophe, the full text must be unchanged.
+- Screen and PDF outputs must show the original value without the apostrophe.
+
+**AT-127  P. Restore reconciliation and access replay (OPS-03, DEC-28).** (added 2026-12-02, R-012)
+- Take a backup. After it, suspend a user, reactivate another, lower a role, remove a project grant and remove a team membership.
+- Restore to the backup point.
+- Before reopening, the development operational lead must replay the access-administration events after the recovery point from the off-host security log.
+- After reopening, every access change must have its post-backup effect. The suspended user must not sign in. The other users must not read what they lost.
+- Every restored session must be invalid. Every user must sign in again through Okta.
+- Given the security log cannot be read, the service must stay closed.
+- The runbook must record each step, who did it and when. The whole restore, including the replay, must finish within the confirmed RTO (AT-34).
+
+**AT-128  P. Display-ID sequence after a restore (OPS-03).** (added 2026-12-02, R-033)
+- Given a user saw a display ID such as `T-1042` after the recovery point, restore to that recovery point.
+- Before reopening, each display-ID sequence (tasks `T-`, projects `P-`, risks/issues `RI-`) must advance by 1,000.
+- After reopening, a new task, a new project and a new risk/issue must each get a display ID that no user saw before the restore.
+
+**AT-129  P. Telemetry and log redaction (OPS-04).** (added 2026-12-02, R-039)
+- Send synthetic sensitive values through board and report filters in URLs, an OIDC sign-in callback, custom field values, comments and request bodies.
+- Check the reverse-proxy access log, the application logs, tracing and error reports, including error breadcrumbs.
+- No record may contain a synthetic value. Request paths must be recorded without the query string. The OIDC callback query string must never be recorded.
+- No record may contain request or response bodies, cookies, authorization headers or CSRF tokens.
+- Responses with authenticated data must tell the browser and proxies not to store them.
+- Run the check in staging with the production-style ingress.
+
+**AT-130  P. Live-update metric (RT-01).** (added 2026-12-02, R-041)
+- Measure the live update delivery target in 04-non-functional-and-operations (Operating targets). That row is the only pass criterion.
+- Start at the saved acknowledgement in A's browser. End at the visible update in B's browser.
+- The sample must include changes on project boards, team boards, task detail and project pages, and changes that affect two boards.
+- Run the measurement at the AT-32 workload, with an export running and with client reconnects.
+- A change that never appears counts as a miss above one second. A late saved acknowledgement must not shorten the measured time.
+- Record component timings, such as commit to send, as diagnostics only.
+
+**AT-131  P. Performance mix with dashboards and reports.** (added 2026-12-02, R-042)
+- Use the FIX-02 scale profile with 30 mixed active users (AT-32).
+- The mix must include project-list, task-detail, initial board, search and My tasks loads. It must also include portfolio dashboard and on-screen report loads, custom field sorts and range filters, deep pages and skewed data, with an export running.
+- Each load type must meet the page and board response target in 04-non-functional-and-operations.
+- Record browser-visible latency, database query plans for the slowest queries and resource headroom.
+- Record the measurement that justifies each added index.
+
+**AT-132  P. One API replica and deploy downtime (DEC-28).** (added 2026-12-02, R-043)
+- The production deployment must run one API replica and one worker.
+- Rehearse a deploy outside working hours. Record the downtime.
+- During the downtime, the UI must show that the service is not available. No saved data may be lost.
+- After the deploy, open boards must reconnect and match the saved state (RT-07).
+- The runbook must state the deploy window (AT-33, AT-36).
+
+**AT-133  P. Operation without Redis (OPS-01 note).** (added 2026-12-02, R-040)
+- Stop Redis while A and B use a board.
+- Pages, writes, reports and exports must stay available. The readiness check must still pass.
+- B's board must show Reconnecting with the time of the last update received (RT-02). Notifications must use the polling fallback (RT-04).
+- Background jobs must continue or fail with a recorded error.
+- When Redis returns, live updates must resume, and B's board must match the saved state (RT-07).
+- After a restart of Redis, the worker or the API, overdue cleanup and access-change work must run at startup.
+
+**AT-134  P. Session idle tolerance and several tabs (SES-01).** (added 2026-12-02, R-035)
+- A user action just before the idle deadline must extend the session.
+- With no user action, the session must end no earlier than 30 seconds before the full idle period and no later than the idle deadline (04-non-functional-and-operations, SES-01).
+- Concurrent requests at a deadline must not extend a session that has already expired.
+- A request to a background route must not extend the session, even when it carries the user-action marker.
+- Given a user has two tabs on one session, a user action in either tab must extend the session for both. Background traffic in either tab must not.
+- After expiry, every tab must require sign-in again.
+
+**AT-135  P. Automatic leaver handling, if selected (OPS-02).** (added 2026-12-02, R-013)
+- Run this test only if the OPS-02 automation option is selected (OI-04).
+- Unassign a user from the application directly while the Okta account stays active. Repeat with an unassignment through a group.
+- In both cases the job must suspend the local profile. Sessions and live connections must end, and the next protected request must fail.
+- The job must find a deprovisioned user and must read every page of results.
+- Given Okta is unavailable or a run fails, the job must alert the operator and make no change from partial results.
+
+**AT-136  P. Usability checklist and optimistic feedback (UX-01).** (added 2026-12-02, R-051)
+- Complete the UX-01 usability checklist (01-work-management) for the first usable slice and the board journeys. Record each item as passed or failed, with evidence.
+- Measure the optimistic feedback target on the actions and devices that UX-01 names.
+- Pending feedback must look different from a saved confirmation. A failed save must replace pending feedback with the failure state.
+
+**AT-137  P. Display-ID lookup and CSV identifier (FND-01, DEC-28).** (added 2026-12-02, R-049, R-032)
+- Search with `T-1042`, `t-1042` and `T-104`. The results must hold task display IDs only, exact match first. Repeat with a `P-` term for projects only.
+- Search with a number alone. The results must include task and project display numbers and title or name matches, in the FND-01 order.
+- A term with the `RI-` prefix must be treated as ordinary text. Risks/issues must not appear in search.
+- A canonical ID must not work as a search term.
+- A search or direct lookup for a display ID that does not exist, and for one the user cannot read, must give the same response.
+- No response may show sequence positions or how many numbers were issued. AR-01 accepts only the inference from visible display IDs (07-decision-register).
+- The Team work CSV must contain `task_display_id` with the readable display ID, and `task_id` with the canonical ID (02-reporting).
+- A Portfolio viewer must never receive `task_display_id` (03-access-control tests the denial).
+
+**AT-138  P. Explicit one-project scope in CSV and PDF (RCF-03, RCF-04).** (added 2026-12-02, R-029)
+- Given a report with a project filter that selects exactly one project the user can read, the CSV and the Detailed PDF must include that project's custom fields.
+- Given a report without a project filter whose results happen to contain one project, the CSV and the Detailed PDF must not include project custom fields.
+- Given an explicit one-project scope with no matching records, the CSV must be header-only, with the same header as when records match.
+- Check headers, field definitions and report metadata, not only values.
+- A Team work row for an operational task must never carry project custom field columns.
+
+**AT-139  P. Reorder actions and cross-column drops while sorted (KX-10, KX-11).** (added 2026-12-02, R-024)
+- Given an active Sort by on a project board, Move up, Move down, Move to top and Move to bottom must be off.
+- A drag to another column must place the card at the bottom of the destination column on that board. Move to must do the same.
+- On the other board where the task appears, the card must go to the bottom of the destination column (DEC-27).
+- Clearing the sort must show the manual order, with the moved card at the bottom of its new column.
+- Repeat the test on a team board.
 
 ## 6. Changes from specification v1.11
 
@@ -566,6 +794,30 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | AT-69 | OI-02 condition closed. RAG no-flag bullet added | DEC-22 |
 | Section 5.2 index | AT-91–AT-92 (03-access-control) and AT-93–AT-99 added. AT-47 subject revised | DEC-22–DEC-24, DEC-26 |
 | Sections 4–5 | "Project field" changed to "project custom field" for the second custom field tier. Meaning unchanged | Brief addendum 2 |
+| Version 0.3 | Header and section 1 updated for DEC-27, DEC-28, AR-01 and the independent review | DEC-28 |
+| Section 2.1 export paragraph | Prerequisites for capacity numbers named. Feasibility evidence separated from production budgets. Export maximum from load tests before the Increment 6 release | R-055, R-011, DEC-28 |
+| Increments 1–7 | SES-01 values stay proposed until DEC-09. Live parts mapped to the increments that deliver them. New rules and tests AT-120–AT-139 added to the increments | R-044, R-007, R-011, R-012, R-016, R-024, R-026, R-027, R-028, R-029, R-030, R-033, R-034, R-035, R-039, R-040, R-041, R-042, R-043, R-048, R-049, R-051, DEC-28 |
+| FIX-01 | Person fields single and multiple, tasks ready for a project move, archive-flag combinations and formula-leading text added | R-007, R-030, R-034, R-048 |
+| FIX-02 | Field applicability derived from CF-02 and checked separately. Export load-test workloads added | R-011, R-042, R-047 |
+| TEST-01 | AT-100–AT-139 and the new rule references added. Child cases mapped to the first increment with their feature and fixtures | R-044, DEC-28 |
+| Section 5.2 index | AT-100–AT-139 added. AT-62 and AT-64 increments split | R-044 |
+| Section 5.4 | AT-100–AT-119 in 03-access-control noted | R-004, R-009, R-014 |
+| AT-31 | Live updates in the manual accessibility sessions | R-051 |
+| AT-32 | Performance mix (AT-131) referenced | R-042 |
+| AT-34 | OPS-03 and AT-127, AT-128 referenced | R-012, R-033, DEC-28 |
+| AT-46 | D-06 and AT-121 referenced | R-048 |
+| AT-54, AT-68 | Actors named. Negative checks added for other record types, other projects and "Contributors only" fields | R-047 |
+| AT-58 | Option mapping in one transaction, no mixed reads | R-027 |
+| AT-61 | Promotion case uses a filterable type and destination report. Display-only promoted field case added | R-028 |
+| AT-62 | Measure refers to the live update delivery target and AT-130 | R-041 |
+| AT-66 | Dashboard "new changes" hint removed | R-016, DEC-28 |
+| AT-68 | Explicit one-project scope | R-029 |
+| AT-93 | Archived RAG denial and return to Not rated added | R-045 |
+| AT-95 | Other-board placement after a cross-column drag added | R-045 |
+| AT-96 | Reorder against a concurrent workflow move: intended column, no change to another column | R-021 |
+| AT-97 | Sortable fields not shown on cards; multi-person sort; paging guarantee for unchanged data; pointer to AT-139 | R-022, R-024, R-045 |
+| AT-98 | `P-` and `RI-` prefixes no longer conditional | R-045, R-049 |
+| AT-99 | Labels is not sortable | R-046 |
 
 ### 6.3 Added requirements
 
@@ -577,3 +829,6 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | AT-62–AT-66 | Real-time tests (P) | DEC-17 |
 | AT-67–AT-69 | Field reporting tests (P) | DEC-16 |
 | AT-93–AT-99 | RAG, manual card order, board sort, display ID and DEC-21 custom field tests (P) | DEC-21, DEC-22, DEC-23, DEC-24, DEC-26 |
+| Section 2.1 milestones | Decision approval, foundation proof and feature acceptance as separate milestones (P) | R-044 |
+| Section 2.2 gates | Approval gates for AC-28, AC-29, LIF-03, CF-16, CF-17, D-06, RCF-07, EX-02, RP-09, OPS-03, OPS-04 and the live update delivery target (P) | R-044, DEC-28 |
+| AT-120–AT-139 | Tests for the independent review rules and DEC-28 (P), section 5.14 | R-007, R-011, R-012, R-013, R-024, R-026, R-028, R-029, R-030, R-032, R-033, R-034, R-035, R-039, R-040, R-041, R-042, R-043, R-048, R-049, R-051, DEC-28 |

@@ -3,14 +3,14 @@
 | | |
 |---|---|
 | **Document** | 04-non-functional-and-operations.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.1 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-19) |
+| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service owner |
 
 ## How to read this document
 
-This document holds sign-in and user lifecycle requirements, quality requirements, the Okta configuration, operating targets and recovery, user-interface quality (responsive behaviour, accessibility, browsers, time display), session policy and the operating contracts OPS-01 and OPS-02.
+This document holds sign-in and user lifecycle requirements, quality requirements, the Okta configuration, operating targets and recovery, user-interface quality (responsive behaviour, accessibility, browsers, time display), session policy and the operating contracts OPS-01–OPS-04. (revised 2026-12-02, R-012, R-039)
 
 The status markers C (Confirmed), P (Proposed) and O (Open) have the meaning given in 00-overview, requirement-status legend. Numbers in square brackets, for example [4], refer to the shared references list in 00-overview.
 
@@ -21,7 +21,8 @@ Related material in other documents:
 - Roles, permissions and suspension effects on access: see 03-access-control (AC-01–AC-27).
 - Technical deployment, identity implementation (ID-01), the policy boundary (POL-01–POL-03), background jobs (JOB-01–JOB-05), the SES-01 implementation, CSP-01 and LOCAL-01/02: see ARCHITECTURE.md.
 - Acceptance tests: access and identity tests AT-20–AT-24 are in 03-access-control. Lifecycle, quality and operations tests AT-30–AT-37 are in 06-delivery-and-acceptance.
-- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time) and open item OI-04: see 07-decision-register.
+- Tests for the 2026-12-02 review changes in this document (OPS-03, OPS-04, SES-01, the OPS-02 automation option and the operating targets) are in 06-delivery-and-acceptance, AT-120–AT-139. (added 2026-12-02, R-012, R-039)
+- Decisions DEC-09 (session and offboarding), DEC-11 (operations), DEC-15 (stack), DEC-17 (real-time), DEC-28 (independent review decisions) and open item OI-04: see 07-decision-register. (revised 2026-12-02, DEC-28)
 
 ## 1 Okta sign-in and user lifecycle
 
@@ -64,7 +65,7 @@ Verification: AT-20–AT-24 (see 03-access-control) and AT-30, AT-35 (see 06-del
 ## 2 Proposed quality requirements
 
 - P: Preserve records across restarts. Back up the database/configuration, protect secrets and document a tested restore procedure. C: Meet the 24-hour RPO and four-business-hour RTO in section 5.
-- P: Use HTTPS and protect state-changing requests and stored text with the controls appropriate to the selected stack. Do not log passwords, tokens, session secrets or restricted comment bodies. Record useful operational errors and access-administration events.
+- P: Use HTTPS and protect state-changing requests and stored text with the controls appropriate to the selected stack. Do not log passwords, tokens, session secrets or restricted comment bodies. Record useful operational errors and access-administration events. Access-administration events also go to the off-host security log (OPS-03, section 7.2). Telemetry and log redaction is defined in OPS-04 (section 7.2). (revised 2026-12-02, R-012, R-039)
 - P: Support keyboard operation, labelled controls, clear focus and validation messages, and status changes without dragging. Section 6 proposes browser coverage, responsive layouts and WCAG 2.2 AA as the accessibility target.
 - C: Section 5 defines the recovery objectives, support hours and closure exclusions. The development team operates the whole service. P: Workload, performance and availability targets remain proposals. O: Supply annual excluded dates and agree incident-clock rules.
 
@@ -105,6 +106,11 @@ The proposed automation option is described under OPS-02 in section 7.
 - Never reset the absolute clock during token or background refresh.
 - The web client uses the same API as other callers (DEC-15, DEC-19). The server must therefore tell user actions apart from background requests. Requests that the client makes without a user action count as background.
 - When either deadline passes, the server also closes the session's live-update connections (see 03-access-control, AC-27).
+- The idle clock measures activity in the first-party web client. It does not prove that a person is present. (added 2026-12-02, R-035)
+- A request to a background route never counts as user activity, even when it carries the client's user-action marker (see ARCHITECTURE.md, SES-01). (added 2026-12-02, R-035)
+- The recorded activity time can lag the last user action by up to 30 seconds (see ARCHITECTURE.md, SES-01). A session can therefore end up to 30 seconds before a full idle period has passed. This tolerance needs approval under DEC-09. (added 2026-12-02, R-035)
+- All browser tabs that use one session share its clocks. A user action in any tab refreshes the idle clock for the session. Background traffic in any tab never does. (added 2026-12-02, R-035)
+- Tests must cover user actions near each deadline, concurrent requests, background routes that carry the marker and user actions in another tab (see 06-delivery-and-acceptance). (added 2026-12-02, R-035)
 
 Verification: AT-35 (see 06-delivery-and-acceptance).
 
@@ -115,13 +121,13 @@ C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the
 | Area | Target and requirement status |
 |---|---|
 | Representative workload | C: About 50 contributors, 200–300 portfolio readers and 20–30 active users combined. P: Test 350 accounts/30 mixed active users. Use 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board. |
-| Page and board response | P: At least 95% of representative project-list, task-detail, initial board, search and My tasks loads complete within two seconds on the agreed LAN/VPN connection at the proposed workload. Measure browser-visible results, including an export running. |
+| Page and board response | P: At least 95% of representative project-list, task-detail, initial board, search and My tasks loads complete within two seconds on the agreed LAN/VPN connection at the proposed workload. Measure browser-visible results, including an export running. The test mix must also include portfolio dashboard and on-screen report loads, against the same two-second target. It must include custom-field sorts and range filters, deep pages, skewed data and dense custom fields. Record browser latency, database query plans and resource headroom. Add indexes only where measurements show a need. Load tests are in 06-delivery-and-acceptance. (revised 2026-12-02, R-042) |
 | Write response | P: At least 95% of ordinary task edits, comments and moves receive saved acknowledgement within one second. Show pending/failure states. Test Okta sign-in and asynchronous exports separately. |
-| Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload above. This target makes RT-01 measurable (see 01-work-management, RT-01). (added 2026-12-02, DEC-17) |
+| Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload above. This target makes RT-01 measurable (see 01-work-management, RT-01). (added 2026-12-02, DEC-17) P: This row is the only pass criterion for live delivery. The pass value is the 95th percentile, at most one second. The start is the saved acknowledgement in the acting browser. The end is the visible update in the other browser. The sample mix includes changes on project boards, team boards, task detail and project pages, and changes that affect two boards. Run it with an export running and with client reconnects. Every change that should appear is in the sample. A change that never appears counts as a miss above one second. A late saved acknowledgement does not shorten the measured time. Component timings, such as commit to send, are diagnostics only (section 5.2). (revised 2026-12-02, R-041) |
 | Service availability | P: 99.5% per actual monthly support calendar. O: Service owner approves maintenance treatment/exclusions and the single-VM tradeoff. A full four-hour RTO recovery can meet recovery requirements but miss this objective; OPS-01 separates the measurements. |
 | Recovery point objective | C: At most 24 elapsed hours of lost updates. P: Maintain a restorable recovery point no more than 24 hours old, allowing for export/transfer time. Monitor recovery-point age continuously through weekends/holidays and alert before the target is exceeded. |
 | Recovery time objective | C: Restore usable service within four hours counted only inside the support window above; pause counting outside it. Include infrastructure, configuration, data, access reconciliation and verification. P: Start the clock when failure is detected. O: Confirm incident-clock rules. |
-| Retention proposals | P: Backups 30 days; operational logs 30 days; security/access-administration logs 90 days. Retain business records and protected business revisions without automatic deletion initially. Notifications: proposed 90 days; temporary exports: 60 minutes. O: Information owner approves retention by data class. |
+| Retention proposals | P: Backups 30 days; operational logs 30 days; security/access-administration logs 90 days, held off-host (OPS-03, section 7.2; revised 2026-12-02, R-012). Retain business records and protected business revisions without automatic deletion initially. Notifications: proposed 90 days; temporary exports: 60 minutes. O: Information owner approves retention by data class. |
 
 The two-second page target and the one-second write target are unchanged by DEC-15 and DEC-17.
 
@@ -131,13 +137,15 @@ P: Use an organisational backup service or, for this small database, PostgreSQL 
 
 P: ARCHITECTURE.md proposes continuous archiving (pgBackRest with WAL archiving) as an alternative implementation. It exceeds the confirmed RPO. The selection belongs to the architecture. (added 2026-12-02)
 
-P: Rehearse a clean restore before launch and quarterly. Check business records and the recoverable data timestamp against the confirmed RPO. Before reopening, invalidate restored sessions, reconcile later suspensions/roles/project/team grants and require fresh Okta sign-in. Include this work in the four-business-hour RTO.
+P: Rehearse a clean restore before launch and quarterly. Check business records and the recoverable data timestamp against the confirmed RPO. Before reopening, invalidate restored sessions, reconcile later suspensions/roles/project/team grants and require fresh Okta sign-in. Include this work in the four-business-hour RTO. P: OPS-03 (section 7.2) defines the reconciliation and the display-ID sequence advance. Each rehearsal must include access removals made after the backup. (revised 2026-12-02, R-012, R-033)
 
 ### 5.2 Monitoring and capacity review
 
 C: The development team owns monitoring and recovery. P: Monitor service health, errors, disk, certificates and backups. Record annual excluded dates in the operating runbook, using Europe/London local time. Review growth and response times after the pilot; paginate views while preserving complete counts.
 
-P: Also monitor the live-update service and its delivery time against the live update target above. (added 2026-12-02, DEC-17)
+P: Also monitor the live-update service and its delivery time against the live update target above. (added 2026-12-02, DEC-17) P: Server-side monitoring records component timings, such as commit to send. These timings help diagnosis. The browser-visible measure in the live update delivery row stays the only pass criterion. (revised 2026-12-02, R-041)
+
+P: Reuse the monitoring that is already available. Extra observability services are deferred from the first release (see ARCHITECTURE.md). (added 2026-12-02, R-043)
 
 Verification: AT-30, AT-32 and AT-34 (see 06-delivery-and-acceptance).
 
@@ -177,6 +185,10 @@ C: The development team owns application and hosting operations.
 
 The technical deployment detail (host, processes, HTTPS, storage, release and update procedure) is in ARCHITECTURE.md. The single VM remains P.
 
+C: The first release runs one API replica. Deploys cause a brief downtime outside working hours. (added 2026-12-02, R-043, DEC-28)
+
+P: Working hours here means the support hours in section 5. Reconsider a second API replica only if the approved availability target needs it. Activity partitioning, Helm and rolling-deploy automation are deferred (see ARCHITECTURE.md). (added 2026-12-02, R-043)
+
 Superseded by DEC-15: the specification v1.11 section 14 "Processes" row said "C: Gunicorn and Docker Compose." Docker Compose is retained. Gunicorn is superseded. ARCHITECTURE.md defines the application processes.
 
 Verification: AT-33 and AT-36 (see 06-delivery-and-acceptance).
@@ -184,6 +196,16 @@ Verification: AT-33 and AT-36 (see 06-delivery-and-acceptance).
 ### 7.2 Operating contracts
 
 **OPS-01  P.** Treat monthly availability and recovery time as separate measures. The confirmed four-supported-hour RTO remains. Proposed 99.5% monthly availability needs explicit service-owner acceptance of the single-VM tradeoff. At an illustrative 168 support hours it permits 50.4 minutes outage; four in-window hours yield approximately 97.62%. Use actual calendar minutes, record misses and agree maintenance treatment. Do not claim that meeting RTO guarantees the availability target.
+
+OPS-01 note: degraded operation without Redis (P, added 2026-12-02, R-040):
+
+- Redis carries only live updates. A Redis failure must not stop the core service.
+- Pages, writes, reports and exports stay available while Redis is down. Service readiness must not depend on Redis (see ARCHITECTURE.md).
+- The client shows the live connection as Reconnecting (see 01-work-management, RT-02). Notifications fall back to polling (RT-04).
+- Background jobs use PostgreSQL. While Redis is down, they continue or fail with a recorded error.
+- After a Redis, worker or API restart, overdue cleanup and access-change work runs at startup.
+- Record a live-update outage as degraded operation, separately from service unavailability.
+- Deploy downtime outside working hours (section 7.1) is outside the support calendar used for availability.
 
 **OPS-02  P.** Name the local-suspension/Okta-unassignment operator and agree a revocation window. Suspend immediately for urgent departures, then remediate ownership. If the manual workflow cannot meet the approved window, select and test automation before launch. Removing only the Okta assignment is not a claim of immediate local-session revocation. The next protected request after local suspension must fail.
 
@@ -193,10 +215,37 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 - Use this option only if the manual process cannot meet the approved revocation window.
 - A scheduled job reads user status from Okta every hour.
 - The job suspends the local profile of each user who is suspended, deactivated or unassigned in Okta.
+- The job checks two things separately: the Okta account status, and the effective assignment to this application (direct or through a group). A user with an active Okta account can still be unassigned. (added 2026-12-02, R-013)
+- The job must read every page of results. It must also find deprovisioned users, which the default Okta user list omits. (added 2026-12-02, R-013)
+- The worst-case delay is the schedule interval plus job queue delay. The hourly job cannot meet a revocation window shorter than that. (added 2026-12-02, R-013)
+- If a run fails or Okta is unavailable, the job alerts the operator and makes no change from partial results. The manual process applies until a run succeeds. (added 2026-12-02, R-013)
 - Local suspension then has its normal effects: sessions and live connections end, and the next protected request fails.
-- The job needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and a read-only user scope.
+- The job needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and a read-only user scope. It also needs read-only access to application assignments, and no other permission. (revised 2026-12-02, R-013)
 - Open item OI-04 must confirm that the Okta licence and identity owner allow this service app.
 - The job design is in ARCHITECTURE.md.
+- Tests must cover direct and group-derived unassignment of a user whose Okta account stays active (see 06-delivery-and-acceptance). (added 2026-12-02, R-013)
+
+**OPS-03  C/P.** Restore reconciliation and display-ID sequence advance. (added 2026-12-02, R-012, R-033, DEC-28)
+
+- C: After a restore, the development operational lead replays access-administration events from the off-host security log before reopening. Fresh sign-in is required. (DEC-28)
+- P: The service copies each access-administration audit event off-host when it occurs. This is the 90-day security log in section 5. It is outside the database failure domain.
+- P: The replay covers every event after the recovery point. Examples are suspensions, reactivations, role changes, project grants and team memberships.
+- P: The service stays closed until the replay is complete. If the log cannot be read, the service does not reopen.
+- P: Delete all restored sessions before reopening (see ARCHITECTURE.md, SES-01). Every user then signs in again through Okta.
+- P: Before reopening, advance each display-ID sequence by 1,000 (see 07-decision-register, DEC-26, and ARCHITECTURE.md). This prevents the reuse of a display ID that users saw before the failure. (R-033)
+- P: The operating runbook records each step, who did it and when.
+- P: This work counts inside the four-business-hour RTO (section 5).
+- Verification: the restore rehearsal (section 5.1) and tests in 06-delivery-and-acceptance, AT-120–AT-139.
+
+**OPS-04  P.** Telemetry and log redaction. (added 2026-12-02, R-039)
+
+- Logs, traces and error reports record only allowlisted fields. Every other field is dropped.
+- This rule applies to reverse-proxy access logs, application logs, tracing and error reporting, including error breadcrumbs.
+- Record the request path without the query string. Board and report filters in URLs can contain protected values.
+- Never record the OIDC callback query string. It carries the authorization code and state.
+- Never record request or response bodies, cookies, authorization headers or CSRF tokens.
+- Responses with authenticated data must not be stored by the browser or by proxies. Export downloads follow JOB-03 (see ARCHITECTURE.md).
+- Tests send synthetic sensitive values through the configured proxy and telemetry sinks. No value may appear in the recorded output (see 06-delivery-and-acceptance).
 
 ## Changes from specification v1.11
 
@@ -230,3 +279,17 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 | Hosting constraints | Recorded Gunicorn as superseded. Docker Compose on Linux retained | DEC-15 |
 | OPS-02 automation option | New P option (hourly Okta status check), not approved | OI-04 |
 | Cross-references | "Section N" references replaced by document and ID references | — |
+| Version line | Version 0.3, revised for DEC-15–DEC-28 and the independent review | DEC-28 |
+| Related material | Added DEC-28 and the AT-120–AT-139 test range | R-012, R-039, DEC-28 |
+| Proposed quality requirements, logging bullet | Added pointers to the off-host security log (OPS-03) and to OPS-04 | R-012, R-039 |
+| SES-01 | Added: the idle clock is not proof of presence, background routes ignore the marker, 30-second tolerance for approval, shared clocks across tabs, test cases | R-035 |
+| Operating targets, page and board response | Test mix now includes dashboards, on-screen reports, custom-field sorts and range filters, deep pages and skewed data | R-042 |
+| Operating targets, live update delivery | One browser-visible pass criterion: start, end, p95, sample mix and treatment of misses | R-041 |
+| Operating targets, retention | Security log held off-host | R-012 |
+| Backup and restore | Restore refers to OPS-03. Rehearsal includes access removals after the backup | R-012, R-033 |
+| Monitoring | Component timings are diagnostics only. Reuse available monitoring; extra observability services deferred | R-041, R-043 |
+| Hosting constraints | C: one API replica, brief deploy downtime outside working hours. P: partitioning, Helm and rolling-deploy automation deferred | R-043, DEC-28 |
+| OPS-01 | Added note on degraded operation without Redis | R-040 |
+| OPS-02 automation option | Separate checks of account status and app assignment, paging, worst-case delay, failure handling, least privilege, tests | R-013 |
+| OPS-03 | New: restore reconciliation from the off-host security log (C) and display-ID sequence advance by 1,000 (P) | R-012, R-033, DEC-28 |
+| OPS-04 | New P: telemetry and log redaction | R-039 |

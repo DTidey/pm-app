@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 03-access-control.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.2 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-26) |
+| **Version** | 0.3 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-28 and the independent review) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner + security |
@@ -12,7 +12,7 @@
 
 This document is the canonical permission source for the service. It contains:
 
-- the permission catalogue AC-01–AC-27 (section 2), with notes on the manual RAG rating and manual card order (section 2.6)
+- the permission catalogue AC-01–AC-29 (section 2), with notes on the manual RAG rating and manual card order (section 2.6), administrator bootstrap and recovery (section 2.7), write authority under concurrency (section 2.8) and client purge (section 2.9) (revised 2026-12-02, R-009, R-014, R-036)
 - the visibility rules VS-01, VS-02, D-02 and D-03 (section 3)
 - the audience and role decisions (section 4)
 - the access and identity acceptance tests (section 5).
@@ -20,6 +20,8 @@ This document is the canonical permission source for the service. It contains:
 Other documents describe workflows and refer to the AC IDs here. They must not define separate permission conditions.
 
 Status markers C (Confirmed), P (Proposed) and O (Open) follow the legend in 00-overview. Decisions DEC-01–DEC-26 are recorded in 07-decision-register. Open items OI-01–OI-08 are also recorded there. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26)
+
+P: Version 0.3 applies DEC-28 and the findings of the independent review that concern this document. DEC-27 and DEC-28 are recorded in 07-decision-register. Section 7.3 lists the changes. (added 2026-12-02, R-001–R-053, DEC-28)
 
 Related documents:
 
@@ -36,6 +38,8 @@ Related documents:
 C: Existing role and action decisions are preserved in the C rows below. P rows identify unresolved implementation or product policies. This is the canonical policy source; other sections describe workflows and refer here. A proposal cannot override a confirmed rule until its linked decision is recorded.
 
 P: AC-23–AC-27 are new proposed rows. They implement the confirmed decisions DEC-16 (configurable fields) and DEC-17 (real-time). Their detailed rules are in sections 2.4 and 2.5. They do not change any C row. (added 2026-12-02, DEC-16, DEC-17)
+
+P: AC-28 and AC-29 are new proposed rows from the independent review. AC-28 orders protected writes against concurrent policy changes. AC-29 makes the client remove data that the user can no longer read. Their detailed rules are in sections 2.8 and 2.9. They do not change any C row. (added 2026-12-02, R-009, R-014)
 
 | ID | Basis | Policy | Actor, resource and action rule |
 | :---- | :---: | :---- | :---- |
@@ -65,15 +69,23 @@ P: AC-23–AC-27 are new proposed rows. They implement the confirmed decisions D
 | AC-24 | P | Define project custom fields | Only the project owner and service administrators can create, change, retire or restore that project's custom field definitions. The owner must be an enabled Contributor/admin (AC-04). Only users who can read the project can read its field definitions. Detail in section 2.4. (added 2026-12-02, DEC-16) |
 | AC-25 | P | Read and edit custom field values | A custom field value follows its record. Editing a value needs the same authority as editing the record: task values AC-08, project values AC-10, risk/issue values AC-11. Portfolio viewers can read values on projects and risks/issues they can read, except fields marked "Contributors only". Viewers never see task field values or task field definitions. Detail in section 2.4. (added 2026-12-02, DEC-16) |
 | AC-26 | P | Person custom fields | A person field can list only enabled users. Selecting a person in a field never grants access to the record, the same as assignment (AC-04). Inactive people stay stored and show as inactive. Detail in section 2.4. (added 2026-12-02, DEC-16) |
-| AC-27 | P | Real-time event authorisation | Every live event goes through the same policy boundary as a request (POL-01). The server checks the recipient's current access before it sends each event. It sends only the fields that the recipient can read. Operational-task and restricted-project rules apply. When access changes, the server re-checks open subscriptions and closes those that the user can no longer read. Session expiry or suspension closes the connection. Detail in section 2.5. (added 2026-12-02, DEC-17) |
+| AC-27 | P | Real-time event authorisation | Every live event goes through the same policy boundary as a request (POL-01). The server checks the recipient's current access before it sends each event. It sends only the fields that the recipient can read. Operational-task and restricted-project rules apply. When access changes, the server re-checks open subscriptions and closes those that the user can no longer read. Session expiry or suspension closes the connection. Detail in section 2.5. (added 2026-12-02, DEC-17) The server checks access again when it releases each event to a connection. Closure completes within 5 seconds after the access change commits. Clients never receive global sequence numbers. (revised 2026-12-02, R-001, R-003) |
+| AC-28 | P | Write authority under concurrent policy change | The server must check the authority for a protected write inside the transaction that makes the write. A concurrent change to suspension, role, membership, grant, ownership or lifecycle state must be ordered with the write. The result must never depend on timing. Detail in section 2.8. (added 2026-12-02, R-009) |
+| AC-29 | P | Client purge of unreadable data | When a user loses read access to a card, field or protected historical value, the client must remove it from every cache, open view, queued update and tab. Sign-out and account switch must remove all cached application data. Detail in section 2.9. (added 2026-12-02, R-014) |
 
 P: Section 2.6 adds notes on AC-10 for the manual RAG rating (DEC-22) and on AC-08 for manual card order and board sorting (DEC-23, DEC-24). These notes do not change the C rows. (added 2026-12-02, DEC-22, DEC-23, DEC-24)
+
+P: Section 2.7 adds a note on AC-16 for administrator bootstrap and last-administrator recovery. The note does not change the C row. (added 2026-12-02, R-036)
 
 ### 2.1 Applying the project-link exception
 
 C: AC-15 defines the three project-link cases. Every ordinary task-edit pathway remains subject to that action-specific authority.
 
 P: Preserve task identity and discussion during an authorised project-link move; apply destination visibility and re-evaluate assignment eligibility. Show the destination scope before saving, especially when access broadens. Operational destination rules remain subject to DEC-01; current closed/archive state follows DEC-04 (see 07-decision-register).
+
+P: The actor must be able to read the task before any project-link change. This applies in all three AC-15 directions. It applies to the link endpoint and to a general task update. Ownership of the target project alone is not enough. For an operational source task, AC-17 also applies. A denied request gets the same response as for a missing task. (added 2026-12-02, R-008)
+
+P: When a move widens the task's audience, the confirmation must show what becomes visible to the destination readers before the move saves. This includes the description and comments. The preview must show only content that the actor can read. 01-work-management defines the preview. (added 2026-12-02, R-008)
 
 ### 2.2 Consequences of the accepted model
 
@@ -120,7 +132,7 @@ All rules in this section are P. They implement CF-07 and CF-08 (see 01-work-man
 6. A user who cannot read the project must not receive any of its field definitions. This applies to API responses, filter choices, team boards, search, reports, exports, error messages and live events.
 7. Team boards and organisation-wide filters must not offer project custom fields (CF-06, CF-13).
 8. A project custom field definition can never apply to a task or risk/issue of another project.
-9. Definition changes follow the project's lifecycle state under AC-19. On an archived project, definition changes are blocked. The rule for Completed and Cancelled projects is not decided (see section 6).
+9. Definition changes follow the project's lifecycle state under AC-19. On an archived project, definition changes are blocked. On Completed and Cancelled projects, the action-by-state matrix LIF-03 applies (see 01-work-management). (revised 2026-12-02, R-026, R-053)
 10. Promotion to an organisation custom field (CF-14) is an administrator action under AC-23. The promotion preview must state that the label and options become visible across the organisation. Stored values stay on their records and keep the record's visibility.
 
 #### AC-25 Reading and editing custom field values
@@ -155,13 +167,16 @@ Disclosure revision:
 20. These changes must increment the disclosure revision (JOB-04, see ARCHITECTURE.md) in the same transaction:
     - setting or clearing the "Contributors only" mark
     - retiring or restoring a field
-    - promoting a project custom field to an organisation custom field.
-21. A report or export that was generated before the change must be refused at download. The user is invited to regenerate it (JOB-04).
+    - promoting a project custom field to an organisation custom field
+    - archiving or restoring a task or a project, including the effect on child records (D-06, see 01-work-management).
+
+    A change made by a bulk action (BK-01) or as a parent archive effect counts the same as a single change. (revised 2026-12-02, R-006)
+21. A report or export that was generated before the change must be refused at download. The user is invited to regenerate it (JOB-04). A report or export requested before the change must never be published or downloaded under the old revision. This applies to queued, running and completed jobs. The server checks the revision and the requesting actor at publication and at download (JOB-04). (revised 2026-12-02, R-006)
 
 Activity:
 
 22. Value changes in task activity (CF-12, ACT-01) follow AC-22. A reader sees the before and after values only when the reader can read that field now.
-23. After an authorised project-link move (AC-15), values of the source project's custom fields must not be shown to readers who lack current access to the source project. This includes task detail, activity and API responses. Administrators can inspect them in the full retained audit. The storage behaviour after a move is for 01-work-management to define (section 6).
+23. After an authorised project-link move (AC-15), the values of the source project's custom fields are removed from the task (CF-17, DEC-28). Only administrators can inspect them, in the full retained audit. Task detail, activity, API responses, exports and live events must not show them to any other reader. This holds even after a field promotion. (revised 2026-12-02, R-007, R-053, DEC-28)
 
 #### AC-26 Person custom fields
 
@@ -186,16 +201,16 @@ Subscriptions:
 
 Event delivery:
 
-5. The server must check each recipient's current access before it sends each event. A channel subscription alone is not authority to receive an event.
+5. The server must check each recipient's current access before it sends each event. A channel subscription alone is not authority to receive an event. The check happens when the server releases the event to the connection, which means when it hands the frame to that connection's socket. A queued frame that is not yet released must be checked against the access in force at release. (revised 2026-12-02, R-003)
 6. An event must contain only the records and fields that the recipient can read at send time. AC-25 field rules apply, including "Contributors only".
 7. A team board event for a task in a restricted project must go only to recipients who can read that project (AC-18).
 8. An operational task event must go only to Contributor members of the responsible team and to service administrators (AC-17).
 9. A project page event for a Portfolio viewer can carry changes to project information, progress updates, risks/issues, readable custom field values and aggregate task counts (D-03.C). It must not carry task IDs, titles or any other task data.
 10. A comment event must apply the hidden-comment rule. Readers receive a placeholder. Retained text stays administrator-only (AC-09, AC-20).
 11. A withdrawn progress update or risk/issue must arrive as a removal. Its text must not be sent (AC-20, PUB-01).
-12. When a task leaves a recipient's readable scope (move to another project or team, archive or access change), the recipient can receive a removal event. A removal event carries only the task ID that the recipient already had. It must not name the destination project or team.
+12. When a task leaves a recipient's readable scope (move to another project or team, archive or access change), the recipient can receive a removal event. A removal event carries only the task ID that the recipient already had. It must not name the destination project or team. A removal event that names the task goes only to a connection that the server has already sent that card to in the current view. For any other connection, the server updates the authorised projection without naming the task, for example a changed column count. (revised 2026-12-02, R-002)
 13. Notification events and the unread count go only to the recipient's own inbox (AC-21). The unread count must use current task access.
-14. Sequence numbers, event counts and replay gaps visible to a recipient must not disclose the number or timing of events that were filtered out for that recipient. The architecture must define a sequence scheme that meets this rule (section 6).
+14. Sequence numbers, event counts and replay gaps visible to a recipient must not disclose the number or timing of events that were filtered out for that recipient. The server must not send a global or per-board sequence number to a client. A client resumes with an opaque resume token. The token is bound to the user, the session and the subscription. Resume tokens, replay content and the choice between replay and reload must not depend on events that were filtered out. ARCHITECTURE.md defines the token scheme. (revised 2026-12-02, R-001)
 15. Activity replay after a reconnect (RT-07) must apply the recipient's current access at replay time. It must not replay events that the recipient can no longer read.
 16. The server can cache an authorisation result for a subscription only while the disclosure revision (JOB-04) and the user's session state are unchanged.
 
@@ -208,8 +223,8 @@ Access change and session end:
     - a team membership change
     - a project owner or visibility change
     - an increment of the disclosure revision.
-18. The server must close each subscription that the user can no longer read. After the access change commits, the server must not send another event under the old authority. The per-event check in rule 5 is the primary control. Closing the subscription is the second control.
-19. When a subscription is closed for access loss, the client must show a non-disclosing message and reload the view.
+18. The server must close each subscription that the user can no longer read. After the access change commits, the server must not send another event under the old authority. The per-event check in rule 5 is the primary control. Closing the subscription is the second control. The server must close the subscription within 5 seconds after the access change commits. This deadline also applies when the relay is slow or unavailable. If the server cannot confirm current access within the deadline, it must close the connection. Frames released before the commit are covered by rule 24. (revised 2026-12-02, R-003)
+19. When a subscription is closed for access loss, the client must show a non-disclosing message and reload the view. The client also purges cached data under AC-29. (revised 2026-12-02, R-014)
 20. Removing one access route keeps a subscription that another valid route still allows (D-02).
 21. When the idle or absolute session deadline passes, the server must close the connection without waiting for the next event (SES-01).
 22. Suspension must close the user's connections. Local logout must close the session's connections.
@@ -232,20 +247,63 @@ All rules in this section are P. They apply AC-10 and AC-08 to the confirmed dec
 3. The owner can exercise this power only while they are an enabled Contributor/admin (AC-04).
 4. A non-owner Contributor and a Portfolio viewer cannot set or change the RAG rating. This includes direct API requests.
 5. A RAG change follows the lifecycle rules in AC-19. PR-05 allows RAG changes on Completed and Cancelled projects. An archived project's RAG rating cannot be changed until the project is restored (DEC-27).
-6. Portfolio viewers can read the current RAG rating, its reason, the date and who set it, wherever they can read the project (AC-02). Only the project owner and administrators can read the full RAG history (DEC-27). This includes dashboards, reports, PDFs, CSVs and live project page events (AC-27).
+6. Portfolio viewers can read the current RAG rating, its reason, the date and who set it, wherever they can read the project (AC-02). Only the project owner and administrators can read the full RAG history (DEC-27). This includes dashboards, reports, PDFs, CSVs and live project page events (AC-27). The current-rating rule applies to all these outputs. RAG history means the earlier RAG entries. The server checks the RAG history audience against current ownership at each request. Non-owner Contributors, Portfolio viewers and former owners must not receive RAG history. This applies to direct API reads, project activity, exports and live-event replay. (revised 2026-12-02, R-004)
 7. A user who cannot read the project must not receive its RAG rating or reason. This includes RAG filter results, M-09 counts and exports.
 8. Setting or changing the RAG rating never grants or removes access.
 
 #### AC-08 note: manual reorder and board Sort by (DEC-23, DEC-24)
 
-9. A manual reorder (KX-10) is a card move for authority purposes. It needs AC-08 authority: any Contributor/admin who can view the task.
+9. A manual reorder (KX-10) is a card move for authority purposes. It needs AC-08 authority: any Contributor/admin who can view the task. Lifecycle state follows AC-19 and the action-by-state matrix LIF-03 (see 01-work-management). (revised 2026-12-02, R-026)
 10. On operational tasks, AC-17 also applies. On team boards, AC-18 also applies.
 11. A Portfolio viewer cannot reorder or move cards. This includes direct API requests (AC-02).
 12. A request that names a neighbour card that the actor cannot read must get the same response as for a missing card.
-13. A reorder response or live event must not disclose hidden cards, their positions or their number. This applies also to "Move to top" and "Move to bottom", which work on the whole column.
+13. A reorder response or live event must not disclose hidden cards, their positions or their number. This applies also to "Move to top" and "Move to bottom", which work on the whole column. Responses and live events must not carry rank values or rerank data. The server sends the order of the cards that the actor can read, for example the neighbouring readable card IDs. A hidden insert, a hidden reorder or rank maintenance must not change anything that a user can observe while the user's readable order is unchanged. (revised 2026-12-02, R-005)
 14. Live reorder events follow AC-27. Only recipients who can read the task receive them.
 15. Board Sort by (KX-11) changes nothing stored. It needs only read access to the board.
 16. Sort by offers only fields that the user can read on that board (AC-24 rule 7, AC-25). A sort must not disclose hidden records or hidden values.
+
+### 2.7 Administrator bootstrap and recovery (AC-16 note)
+
+All rules in this section are P. They apply AC-16 and AC-01 to the first administrator and to the loss of the last administrator. ARCHITECTURE.md describes the operator command (ID-01). The C rows do not change. (added 2026-12-02, R-036)
+
+1. The first service administrator is created only by an operator command on the host. Sign-in never creates an administrator.
+2. This command is the only exception to Viewer-first admission (AC-01). An ordinary first sign-in never grants administrator privilege, even when no administrator exists.
+3. The operator gives the Okta issuer and subject of the person. The command must reject an issuer that is not the configured Okta issuer.
+4. The operator must confirm the subject in the Okta administration console before running the command.
+5. If no profile exists for that issuer and subject, the command creates one with the administrator role. If a profile exists, the command gives it the administrator role.
+6. The command must not change any other user. A rerun with the same issuer and subject must not create a second profile.
+7. The command must refuse a suspended profile. Lifting a suspension is a separate, audited administrator action.
+8. The administrator audit records each run, with the host account, the time, the issuer and the subject.
+9. An administrator can suspend or downgrade any administrator, including the last enabled one. The service must never block an urgent suspension. The UI must warn before the last enabled administrator is removed.
+10. When no enabled administrator remains, the operator restores administrator access with the same command for a named person.
+
+### 2.8 Write authority under concurrent policy changes (AC-28)
+
+All rules in this section are P. They apply to every protected write: API requests, bulk actions and background jobs that act for a user. ARCHITECTURE.md defines the mechanism (POL-01, POL-02, CON-01). (added 2026-12-02, R-009)
+
+1. The server must evaluate the actor's authority inside the same database transaction that makes the write.
+2. The evaluation must cover every policy input that the action depends on. These inputs are suspension, application role, team membership, project grant, project owner, project visibility, lifecycle state and archive state.
+3. A concurrent change to one of these inputs must be ordered with the write. Either the write commits first, or the policy change commits first and the write is checked against it.
+4. The write must never be checked against a policy that a committed change has already replaced.
+5. When the policy change commits first and the actor loses authority, the server must reject the whole write with a non-disclosing error.
+6. A write that commits before a revocation stays committed. The revocation applies from the next request (D-02).
+7. A bulk action checks every selected task in the same transaction (BK-02). If one item fails, the server rejects the whole batch.
+8. Owner-only actions (AC-10–AC-13, AC-15) must be ordered against a concurrent owner transfer in the same way.
+9. A task revision check (CON-01) alone does not meet this rule, because the policy inputs are held in other records.
+
+### 2.9 Client purge on access loss, sign-out and account switch (AC-29)
+
+All rules in this section are P. They complete AC-27 rules 18, 19 and 24 for data that is already in the browser. 01-work-management defines the board and editor behaviour (RT-02, RT-03). (added 2026-12-02, R-014)
+
+1. Partial access loss means that the user can still read a board, task or project page, but can no longer read part of it. That part can be a card, a field, a comment or a protected historical value.
+2. On partial access loss, the server must tell the affected connection to refresh its authorised projection. The message must not disclose the unreadable data. It can name only items that the connection already received (AC-27 rule 12).
+3. The client must then remove the unreadable data from its caches, open views, loaded pages, pending drag operations and open editors.
+4. The client must discard live updates that it received under the old authority and has not yet applied.
+5. Every other tab of the same session must apply the same purge.
+6. An open editor can keep the user's own unsaved input only when that input shows no data that the user can no longer read.
+7. On sign-out, session expiry or account switch, the client must remove all cached application data in every tab. This includes browser storage and in-memory caches.
+8. After an account switch, no data from the previous account must appear, even briefly.
+9. Content already shown and files already downloaded cannot be recalled (D-02). The purge applies to everything that the application still holds.
 
 ## 3 Visibility and shared records
 
@@ -269,13 +327,15 @@ P: An owner transfer requires an active contributor/admin and preserves owner ac
 
 D-03.P · P. Count each eligible task once, regardless of assignees or board appearances. Project totals use the project's tasks; team totals use permitted tasks whose responsible team matches. Empty totals show zero. Label reader-specific team outputs Work you can access; never expose hidden-work counts.
 
+P: A Portfolio viewer must not have a portfolio team filter (DB-06, see 02-reporting). The filter would show which teams have work in a project, which is more than the D-03.C counts. The server must treat a team filter in a viewer request as an unknown parameter. (added 2026-12-02, R-031)
+
 ## 4 Audience and role decisions
 
 C: About 50 people create projects/manage tasks and 200–300 may read the portfolio. The 20–30 concurrent-active-user estimate includes both groups. P: Test 350 distinct accounts, assuming the groups are additional, and 30 active users total with a realistic read/write mix.
 
 C: AC-01–AC-16 are the sole permission catalogue for these audiences. P: Implementation views and acceptance cases must reference the canonical policy IDs; do not introduce independent conditions in this handover section.
 
-P: The proposed rows AC-17–AC-27 extend the catalogue in section 2. They do not change the C rows. Implementation, tests and other documents must cite these IDs and must not define separate conditions. (added 2026-12-02, DEC-16, DEC-17)
+P: The proposed rows AC-17–AC-29 extend the catalogue in section 2. They do not change the C rows. Implementation, tests and other documents must cite these IDs and must not define separate conditions. (added 2026-12-02, DEC-16, DEC-17) (revised 2026-12-02, R-009, R-014)
 
 C: Viewer-first admission and local Contributor promotion follow AC-01. P: ON-01 improves onboarding; ON-02 handles owner/assignee remediation (see 01-work-management). For planned role downgrades transfer ownership first; urgent suspension must never wait for transfer.
 
@@ -311,7 +371,7 @@ These tests describe future verification. They are not tests already run on an a
 
 A hidden button is insufficient evidence of protection. For denied actors, repeat reads and writes using known record identifiers. Verify there are no restricted names, bodies or counts in responses. Test administrators' explicitly accepted access separately from ordinary grant evaluation.
 
-P: Under DEC-15 and DEC-19, repeat each denied case as a direct JSON API request and, where relevant, as a direct live-event subscription. Do not rely on the React UI hiding a control. Check response bodies, error messages, filter choices, field definitions, live event payloads and sequence numbers for restricted names, values and counts. (added 2026-12-02, DEC-15, DEC-17, DEC-19)
+P: Under DEC-15 and DEC-19, repeat each denied case as a direct JSON API request and, where relevant, as a direct live-event subscription. Do not rely on the React UI hiding a control. Check response bodies, error messages, filter choices, field definitions, live event payloads and sequence numbers for restricted names, values and counts. (added 2026-12-02, DEC-15, DEC-17, DEC-19) Clients no longer receive sequence numbers. Check resume tokens and replay instead (AC-27 rule 14). (revised 2026-12-02, R-001)
 
 ### 5.3 New access tests for custom fields and real-time events
 
@@ -327,17 +387,17 @@ All tests in this section are P. They verify AC-23–AC-27. Each test must inclu
 | AT-75 | P | Given a general task update with two custom field values, where the actor can edit one and the second key belongs to another project, the whole update is rejected. No value changes. The error does not disclose the other project's field. (AC-25) |
 | AT-76 | P | Given a Portfolio viewer, the viewer reads project detail, risk/issue detail, the project list, a viewer dashboard, a PDF and a CSV. Readable custom field values appear. No "Contributors only" field and no task custom field appears in any of them. The field is not present as an empty value. (AC-25) |
 | AT-77 | P | Given a Portfolio viewer, the viewer sends a report or list request that filters, sorts or groups by a "Contributors only" field key. The server treats it as an unknown field. The result does not differ in a way that reveals values. (AC-25) |
-| AT-78 | P | Given a completed CSV and a pending PDF export, an administrator sets the "Contributors only" mark on a field in the export. The disclosure revision increments. Both downloads are refused with an invitation to regenerate. The test is repeated for retire, restore and promotion. (AC-25, JOB-04) |
+| AT-78 | P | Given a completed CSV and a pending PDF export, an administrator sets the "Contributors only" mark on a field in the export. The disclosure revision increments. Both downloads are refused with an invitation to regenerate. The test is repeated for retire, restore and promotion. It is also repeated for a task archive, a project archive with its effect on child tasks, and a bulk archive. Each case covers a queued, a running and a completed job. No job publishes or serves a file under the old revision. (AC-25, JOB-04) (revised 2026-12-02, R-006) |
 | AT-79 | P | Given an operational task with organisation custom field values, a Contributor who is not a member of the responsible team requests the task, its values, its activity and the team CSV directly. Every request is denied or omits the task. A team member and an administrator can read and edit the values. (AC-25, AC-17) |
 | AT-80 | P | Given a restricted project task, a user selects an ungranted Contributor in a person field. That person still cannot read the task, gets no notification and does not see the task in My tasks. The candidate list contains no suspended or deactivated users and no hidden project details. (AC-26) |
 | AT-81 | P | Given a person field value that names a user who is later deactivated, the value stays stored and shows the user as inactive. A new selection of that user is rejected. (AC-26) |
 | AT-82 | P | Given a task moved from project A to project B under AC-15, a Contributor who can read B but not A opens the task, its activity and its API response. No value or label of A's project custom fields appears. An administrator can see them in the full retained audit. (AC-25, AC-22) |
 | AT-83 | P | Given a Portfolio viewer who knows board, task and project IDs, the viewer subscribes directly to a project board, a team board, a task and a readable project page. The board and task subscriptions are denied with the same response as for a missing record. The project page subscription succeeds. (AC-27, AC-02) |
-| AT-84 | P | Given a team board watched by a team member who has no grant to restricted project R, another user creates, edits, comments on and moves an R task with that team. The watcher receives no event about it. Sequence numbers and replay give no sign of the hidden events. A granted watcher receives each change within about 1 second. (AC-27, AC-18) |
-| AT-85 | P | Given a Portfolio viewer on a project page, a Contributor changes task states, a "Contributors only" project value and a readable project value. The viewer receives the updated counts and the readable value only. No event carries a task ID, title or the "Contributors only" value. (AC-27, AC-25, D-03.C) |
-| AT-86 | P | Given an operational task, live events reach only Contributor members of the responsible team and administrators. When the task moves to another team, a former-team member who is not an administrator receives a removal event that carries no destination team label. (AC-27, AC-17) |
+| AT-84 | P | Given a team board watched by a team member who has no grant to restricted project R, another user creates, edits, comments on and moves an R task with that team. The watcher receives no event about it. Resume tokens, replay and the choice between replay and reload give no sign of the hidden events. A granted watcher receives each change within about 1 second. (AC-27, AC-18) (revised 2026-12-02, R-001) |
+| AT-85 | P | Given a Portfolio viewer on a project page, a non-owner Contributor with task access changes task states. Then the project owner, an enabled Contributor, changes a "Contributors only" organisation custom field value and a readable organisation custom field value on the project. The viewer receives the updated counts and the readable value only. No event carries a task ID, title or the "Contributors only" value. (AC-27, AC-25, D-03.C) (revised 2026-12-02, R-047) |
+| AT-86 | P | Given an operational task, live events reach only Contributor members of the responsible team and administrators. When the task moves to another team, a former-team member whose connection already received the card receives a removal event that carries no destination team label. A former-team member whose connection never received the card receives no event that names the task. (AC-27, AC-17) (revised 2026-12-02, R-002) |
 | AT-87 | P | Given a hidden comment and a withdrawn progress update, task and project page watchers receive a placeholder and a removal. No retained text is sent. (AC-27, AC-20) |
-| AT-88 | P | Given a user with an open subscription to a restricted project board, the test removes the user's last grant, then repeats with team membership removal, downgrade to Portfolio viewer and suspension. Each time the server closes the subscription. No event is delivered after the change commits. The client shows a non-disclosing message. When another valid route remains, the subscription stays open. (AC-27, D-02, AT-15) |
+| AT-88 | P | Given a user with an open subscription to a restricted project board, the test removes the user's last grant, then repeats with team membership removal, downgrade to Portfolio viewer and suspension. Each time the server closes the subscription within 5 seconds after the change commits. No event is released under the old authority after the change commits. The client shows a non-disclosing message. When another valid route remains, the subscription stays open. (AC-27, D-02, AT-15) (revised 2026-12-02, R-003) |
 | AT-89 | P | Given an open live connection, the session reaches its idle deadline while events and heartbeats continue. The server closes the connection at the deadline. The test is repeated for the absolute deadline, local logout and suspension. (AC-27, SES-01, RT-05) |
 | AT-90 | P | Given a client that disconnects, loses access to a project while disconnected, and then reconnects, the replay of missed events contains no event about that project. The client reloads views that it can no longer read. (AC-27, RT-07) |
 
@@ -350,25 +410,44 @@ All tests in this section are P. They verify section 2.6. Each test must include
 | AT-91 | P | Given a project, a Portfolio viewer and a non-owner Contributor with project access try to set and change its RAG rating, through the UI and by direct API request. Every attempt is denied and the rating does not change. The project owner and a service administrator can set and change it. A former owner who is now a Portfolio viewer or suspended is denied. A Portfolio viewer can read the current RAG rating and its reason on project detail, dashboards, reports, PDF and CSV. A user who cannot read a restricted project receives no RAG value or reason for it. (AC-10, AC-02, AC-04, DEC-22) |
 | AT-92 | P | Given a Portfolio viewer who knows task and board IDs, the viewer sends reorder, Move to top/bottom and column-move requests directly. Every request is denied and no order changes. Given a restricted project, a granted Contributor reorders cards on its project board and on a team board. A Contributor without access to the project receives no live event about the reorder. On reload, that Contributor sees no change and no sign of the hidden cards, their positions or their number. A reorder request that names a hidden neighbour card gets the same response as for a missing card. (AC-08, AC-02, AC-18, AC-27, DEC-23) |
 
+### 5.5 New access tests from the independent review
+
+All tests in this section are P. They verify the review changes to AC-08, AC-10, AC-15, AC-16, AC-27, AC-28, AC-29 and D-03. Each test must include direct API requests, as in section 5.2. (added 2026-12-02, R-001–R-036)
+
+| ID | Basis | Given / action / expected result |
+| :---- | :---: | :---- |
+| AT-100 | P | Given a team board watcher who cannot read restricted project R, the test runs the same session twice. In the second run, another user makes 50 changes to R tasks with that team. The watcher disconnects and reconnects in both runs. The watcher receives the same frames and the same replay or reload decision in both runs. No frame carries a global or per-board sequence number. The resume tokens reveal no count. (AC-27 rule 14) (added 2026-12-02, R-001) |
+| AT-101 | P | Given task T on a team board, four watchers can read T. Watcher 1 has loaded T. Watcher 2 has a filter that excludes T. Watcher 3 has not loaded the page that holds T. Watcher 4 loaded T and then reconnected with a resume token. T moves to a project that none of them can read. Only watchers 1 and 4 receive a removal event that names T. Watchers 2 and 3 receive at most a changed count. No event names the destination. (AC-27 rule 12) (added 2026-12-02, R-002) |
+| AT-102 | P | Given a user with an open subscription to a restricted project board, the test removes the user's last grant at three points. The first is after an event's access check and before its release. The second is while events are queued. The third is while the relay is stopped. Each time, no event is released under the old authority after the change commits. The server closes the subscription or the connection within 5 seconds after the commit. (AC-27 rules 5 and 18) (added 2026-12-02, R-003) |
+| AT-103 | P | Given a project with three RAG changes, a non-owner Contributor, a Portfolio viewer and a former owner request the RAG history. They use direct API reads, project activity, CSV and PDF exports and live-event replay. None receives an earlier RAG entry. Each still reads the current rating where AC-02 or project access allows. The current owner and an administrator read the full history. After an owner transfer, the new owner reads it and the former owner does not. (AC-10 note 6, DEC-27) (added 2026-12-02, R-004) |
+| AT-104 | P | Given a team board column with readable and hidden cards, a reader watches the column. Another user inserts and reorders hidden cards and moves them to the top and bottom. Rank maintenance then runs. The reader receives no frame, and the reader's order does not change. No response or event contains a rank value. A Move to top by the reader still puts the card first in the whole column, as an administrator sees it. (AC-08 note 13, AC-27) (added 2026-12-02, R-005) |
+| AT-105 | P | Given an operational task of team X, the owner of project P is not a member of X. The owner tries to attach the task to P through the link endpoint and through a general task update. Both requests get the same response as for a missing task. An administrator can attach it. Given a move by an owner of both projects from restricted project A to organisation-visible project B, the confirmation shows the description and comments that become visible to B's readers. (AC-15, AC-17, section 2.1) (added 2026-12-02, R-008) |
+| AT-106 | P | The test uses controlled pauses to run each write against a concurrent revocation in both orders. The writes are a project-link move, a bulk team change of three tasks and an owner-only RAG change. The revocations are a grant removal, a downgrade to Portfolio viewer and an owner transfer. When the revocation commits first, the write is rejected and nothing commits. When the write commits first, it stays and the next request is denied. (AC-28) (added 2026-12-02, R-009) |
+| AT-107 | P | Given a Contributor with two tabs on a team board, a drag in progress on a task of restricted project R and an open editor on another R task, an administrator removes the user's grant to R. The team board stays readable. Both tabs remove every R card and value from views and caches. The drag is cancelled, and the editor shows no R data. Repeat with a Portfolio viewer on a project page when a field becomes "Contributors only". (AC-29, AC-27) (added 2026-12-02, R-014) |
+| AT-108 | P | Given user A signed in with two tabs and cached board data, A signs out in one tab. Both tabs remove all cached application data. User B then signs in in the same browser. No data from A appears in any view, browser storage or cache, even briefly. Repeat with session expiry instead of sign-out. (AC-29) (added 2026-12-02, R-014) |
+| AT-109 | P | Given a Portfolio viewer, the portfolio dashboard and reports offer no team filter. A direct request with a team filter gets the same response as a request with an unknown parameter. No response shows whether a team has work in a project. (D-03.C, DB-06) (added 2026-12-02, R-031) |
+| AT-110 | P | Given a new installation with no administrator, the first person who signs in becomes a Portfolio viewer only. The operator runs the bootstrap command with a person's issuer and subject. That person becomes an administrator, and the audit records the run. A rerun creates no second profile and changes no other user. A command with an issuer other than the configured Okta issuer is rejected. (Section 2.7, AC-01, AT-22) (added 2026-12-02, R-036) |
+| AT-111 | P | Given administrators A and B, A suspends B at once, without any transfer step. A then downgrades their own role after a warning, so no enabled administrator remains. A new first sign-in still creates only a Portfolio viewer. The operator command refuses B's suspended profile. It restores administrator access for another named person. Each step is in the administrator audit. (Section 2.7, AC-16) (added 2026-12-02, R-036) |
+
 ## 6 Open items and points for review
 
 These items need a decision or a reply from another document owner. They are recorded here so that the trail is visible. The coordinator records them in 07-decision-register.
 
 | Item | Detail |
 |---|---|
-| OI-05 | Approval of AC-23–AC-27 and AT-70–AT-90 is part of open item OI-05 (approve CF-04–CF-14, RCF-01–RCF-06, RT-02–RT-07 and AC-27). OI-05 now also covers the section 2.6 notes and AT-91–AT-92 (revised 2026-12-02, DEC-22, DEC-23). |
+| OI-05 | Approval of AC-23–AC-27 and AT-70–AT-90 is part of open item OI-05 (approve CF-04–CF-14, RCF-01–RCF-06, RT-02–RT-07 and AC-27). OI-05 now also covers the section 2.6 notes and AT-91–AT-92 (revised 2026-12-02, DEC-22, DEC-23). OI-05 also covers AC-28, AC-29, the section 2.7 note and AT-100–AT-111 (revised 2026-12-02, R-009, R-014, R-036). |
 | "Project fields" wording | AC-10 (C) uses "project fields" for built-in project information. DEC-16 uses "project fields" for the project custom field tier. Section 2.3 separates the meanings. The glossary in 00-overview must use the same split. Update 2026-12-02: the set now uses "standard project fields" and "project custom field" (Brief addendum 2). |
 | Catalogue range in section 4 | The C statement "AC-01–AC-16 are the sole permission catalogue" is kept unchanged. The catalogue now holds proposed rows up to AC-27. A P note explains this. The decision owner can confirm whether the C wording needs a formal amendment. |
-| "Contributors only" attribute | CF-04 does not list a "Contributors only" attribute in the field definition. 01-work-management must add it, or AC-25 must be the only place that defines it. |
-| Project custom fields on closed projects | AC-24 rule 9 blocks definition changes on archived projects. LIF-01 allows owner/admin "project fields" changes on Completed and Cancelled projects. It is not decided whether project custom field definitions follow the same exception. |
-| Project-link move and custom values | CF-xx does not say what happens to source-project custom field values after a project-link move. AC-25 rule 23 only defines who can read them. 01-work-management must define storage. |
+| "Contributors only" attribute | CF-04 does not list a "Contributors only" attribute in the field definition. 01-work-management must add it, or AC-25 must be the only place that defines it. Closed 2026-12-02: 01-work-management section 7.2 now lists the attribute (R-053). |
+| Project custom fields on closed projects | AC-24 rule 9 blocks definition changes on archived projects. LIF-01 allows owner/admin "project fields" changes on Completed and Cancelled projects. It is not decided whether project custom field definitions follow the same exception. Update 2026-12-02: the action-by-state matrix LIF-03 in 01-work-management must decide it. AC-24 rule 9 refers to LIF-03 (R-026, R-053). |
+| Project-link move and custom values | CF-xx does not say what happens to source-project custom field values after a project-link move. AC-25 rule 23 only defines who can read them. 01-work-management must define storage. Closed 2026-12-02: DEC-28 decides. CF-17 removes the values from the task. AC-25 rule 23 refers to it (R-007, R-053). |
 | OPT-01 and custom fields | If DEC-12 adopts OPT-01, it is not decided whether the responsible person can edit risk/issue custom field values. AC-25 assumes no. |
-| Live-event sequence numbers | The architecture uses one sequence number per board. Per-recipient filtering creates gaps that can disclose hidden activity and trigger needless replay. AC-27 rule 14 requires a non-disclosing scheme. ARCHITECTURE.md must define it. |
-| Architecture conflict policy | ARCHITECTURE.md v0.2 uses last write wins per field. CON-01 and D-05 require optimistic revision checks. This affects access only indirectly, but the architecture must reconcile it. |
-| Suspension closure time | AC-27 requires suspension to close connections. No closure time is set. It must follow the revocation window that OPS-02 and DEC-09 will set. |
-| RAG history for viewers | DEC-22 lets viewers read the RAG rating and its reason. It does not say whether viewers can read earlier RAG entries in project history, or who set the rating. Section 2.6 assumes the current entry only. 01-work-management and 02-reporting must confirm. The CSV column `rag_set_by` appears in viewer exports under 02-reporting. |
-| Return to Not rated | PR-02 lists Not rated as a value. It is not stated whether an owner can set a rated project back to Not rated. This affects AC-10 only as an action to allow or deny. |
-| Hidden cards and column order | KX-10 "Move to top/bottom" works on the whole column, and team board columns can hold restricted-project tasks that the actor cannot read. Section 2.6 rule 13 requires non-disclosure. ARCHITECTURE.md must confirm that server-computed ranks do not leak through responses or events. |
+| Live-event sequence numbers | The architecture uses one sequence number per board. Per-recipient filtering creates gaps that can disclose hidden activity and trigger needless replay. AC-27 rule 14 requires a non-disclosing scheme. ARCHITECTURE.md must define it. Closed 2026-12-02: AC-27 rule 14 now requires opaque resume tokens and no sequence numbers to clients. ARCHITECTURE.md must implement this (R-001). |
+| Architecture conflict policy | ARCHITECTURE.md v0.2 uses last write wins per field. CON-01 and D-05 require optimistic revision checks. This affects access only indirectly, but the architecture must reconcile it. Closed 2026-12-02: ARCHITECTURE.md withdraws per-field last write wins for CON-01 revisions (R-053). |
+| Suspension closure time | AC-27 requires suspension to close connections. No closure time is set. It must follow the revocation window that OPS-02 and DEC-09 will set. Closed 2026-12-02: AC-27 rule 18 sets a closure deadline of 5 seconds after the access change commits (R-003). |
+| RAG history for viewers | DEC-22 lets viewers read the RAG rating and its reason. It does not say whether viewers can read earlier RAG entries in project history, or who set the rating. Section 2.6 assumes the current entry only. 01-work-management and 02-reporting must confirm. The CSV column `rag_set_by` appears in viewer exports under 02-reporting. Closed 2026-12-02: DEC-27 decides. Viewers read the current entry and who set it. RAG history is for the owner and administrators (AC-10 note 6, R-004). |
+| Return to Not rated | PR-02 lists Not rated as a value. It is not stated whether an owner can set a rated project back to Not rated. This affects AC-10 only as an action to allow or deny. Closed 2026-12-02: DEC-27 allows a return to Not rated, with a reason. AC-10 notes 2–4 govern who can do it (R-053). |
+| Hidden cards and column order | KX-10 "Move to top/bottom" works on the whole column, and team board columns can hold restricted-project tasks that the actor cannot read. Section 2.6 rule 13 requires non-disclosure. ARCHITECTURE.md must confirm that server-computed ranks do not leak through responses or events. Closed 2026-12-02: AC-08 note 13 now forbids rank values in responses and events (R-005). |
 
 ## 7 Changes from specification v1.11
 
@@ -416,3 +495,31 @@ There were no "HTMX fragment" references in the moved content. The equivalent st
 | Section 2.6 (AC-08 note) | Added (P): manual reorder is a card move under AC-08. Board Sort by needs only read access | DEC-23, DEC-24 |
 | AT-91–AT-92 | Added (P): access tests for RAG and manual card order | DEC-22, DEC-23 |
 | Section 6 | OI-05 row extended. Terminology row updated. Added review points: RAG history for viewers, return to Not rated, hidden cards and column order | DEC-22, DEC-23 |
+
+### 7.3 Changes in version 0.3 (2026-12-02, independent review)
+
+| ID or text | Change | Finding or decision |
+|---|---|---|
+| Version 0.3 | Header, section 1 list and status note updated | DEC-28, review |
+| AC-27 row, section 2.5 rules 5, 18 | Revised (P): access check at release to the connection, closure within 5 seconds, fail closed when access cannot be confirmed | R-003 |
+| Section 2.5 rule 12 | Revised (P): a removal event names a task only for a connection that already received it | R-002 |
+| Section 2.5 rule 14 | Revised (P): no sequence numbers to clients, opaque resume tokens | R-001 |
+| Section 2.5 rule 19 | Revised (P): client purge under AC-29 | R-014 |
+| AC-28 and section 2.8 | Added (P): write authority checked inside the write transaction and ordered against concurrent policy changes | R-009 |
+| AC-29 and section 2.9 | Added (P): client purge on partial access loss, sign-out or account switch | R-014 |
+| Section 2 introduction | Added P notes for AC-28, AC-29 and the section 2.7 note | R-009, R-014, R-036 |
+| Section 2.1 | Added P notes: the actor must read the task for any project-link change. A move that widens the audience shows what becomes visible | R-008 |
+| AC-24 rule 9 | Revised (P): Completed and Cancelled projects follow LIF-03 | R-026, R-053 |
+| AC-25 rules 20, 21 | Revised (P): archive and parent effects and bulk changes increment the disclosure revision. No queued, running or completed job delivers under the old revision | R-006 |
+| AC-25 rule 23 | Revised (P): source-project values are removed on a move (CF-17). Only the administrator audit keeps them | R-007, R-053, DEC-28 |
+| Section 2.6 note 6 | Revised (P): RAG history audience is the current owner and administrators, on every output | R-004 |
+| Section 2.6 note 9 | Revised (P): pointer to LIF-03 | R-026 |
+| Section 2.6 note 13 | Revised (P): no rank values in responses or events. Hidden changes cause no observable change | R-005 |
+| Section 2.7 | Added (P): AC-16 note on operator bootstrap and last-administrator recovery | R-036 |
+| D-03 | Added P note: no portfolio team filter for viewers | R-031 |
+| Section 4 | P note now covers AC-17–AC-29 | R-009, R-014 |
+| Section 5.2 | Revised P paragraph: check resume tokens and replay instead of sequence numbers | R-001 |
+| AT-78, AT-84, AT-86, AT-88 | Revised (P) for the changes above | R-006, R-001, R-002, R-003 |
+| AT-85 | Revised (P): named actors (project owner for project values) | R-047 |
+| AT-100–AT-111 | Added (P): access tests for the review changes | R-001–R-036 |
+| Section 6 | Closed stale or resolved rows. Updated OI-05 and the closed-project row | R-001, R-003, R-004, R-005, R-007, R-053 |

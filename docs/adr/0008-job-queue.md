@@ -3,17 +3,17 @@
 | | |
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.4) |
-| **Related** | ARCHITECTURE.md v0.4 sections 5.3 (manual card order and rank rebalancing), 6 (real-time and outbox), 7 (background work and JOB-01–JOB-05), 12 (deployment). Specification contracts JOB-01–JOB-05, decision DEC-08 (07-decision-register) |
+| **Date** | 2026-12-02 (revised for architecture v0.5 and the independent review) |
+| **Related** | ARCHITECTURE.md v0.5 sections 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment). Specification contracts JOB-01–JOB-05, decision DEC-08 (07-decision-register) |
 
 ## Context
 
 The application needs background work for:
 
 - **PDF and CSV exports** (JOB-01–JOB-05). These can take minutes, must survive crashes and must respect resource limits;
-- custom field maintenance: option removal and safe type conversions, in batches (01-work-management, CF-10);
-- scheduled jobs: export file clean-up every few minutes, outbox and session purges, nightly retention and job-table clean-up;
-- nightly rank rebalancing for manual card order: rewrite duplicate and long fractional-index keys per board column (DEC-23, ARCHITECTURE.md section 5.3);
+- custom field maintenance: option removal and safe type conversions, each in one transaction (01-work-management, CF-10);
+- scheduled jobs: export file clean-up every few minutes (run by the export worker, which has the volume mount), outbox and session purges, stalled-job retry, nightly retention and job-table clean-up;
+- nightly rank repair for manual card order: rewrite long fractional-index keys per board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3);
 - later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04);
 - later, after the first release: webhook delivery with retries (DEC-19).
 
@@ -57,34 +57,36 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 |---|---|---|
 | JOB-01 durable PostgreSQL job, no broker | Jobs are rows in PostgreSQL. No broker. Redis is used only for live-update pub/sub, never for jobs | `export_job` table with actor, report, mode, filters, state, attempts and safe error |
 | JOB-01 separate same-image worker, one render at a time | Workers select queues and concurrency | `export-worker` Compose service on the same image, `exports` queue only, concurrency 1 |
-| JOB-01 leases and crash recovery | Worker heartbeats and stalled-job detection | `lease_expires_at` on `export_job`. Compare-and-set publication, so a duplicate attempt never publishes an obsolete or duplicate file |
+| JOB-01 leases and crash recovery | Worker heartbeats and stalled-job detection. Procrastinate is the only retry owner: its worker heartbeat is the lease | Attempt number on `export_job`. Per-attempt temporary paths. Compare-and-set publication, so an obsolete attempt never publishes. No second lease or expiry check in the application |
 | JOB-02 bounded retries and terminal failures | Retry strategy with a maximum attempt count and backoff | Exception types for validation, permission and disclosure-revision failures that are never retried. One export per user and 20 queued overall, enforced in `export_job` |
-| JOB-03 consistent snapshot and private files | — | Snapshot transaction, private volume, authenticated download, clean-up job |
-| JOB-04 disclosure revision | — | Revision captured with the data and checked before publication and on download |
-| JOB-05 safe rendering | — | WeasyPrint fetcher restrictions and subprocess limits |
+| JOB-03 consistent snapshot and private files | — | Bounded read-only snapshot, private volume, authenticated download. Clean-up job on the `export-files` queue, served in the export-worker container |
+| JOB-04 disclosure revision | — | Revision captured at request and with the data. Checked at snapshot, at publication (under the revision row lock) and on download |
+| JOB-05 safe rendering | — | Render subprocess with no database credentials and no network, input over a pipe. WeasyPrint fetcher restrictions and resource limits |
 
 ### How it is used
 
 1. **Request handlers do not create jobs directly.** They write data, `activity` and `outbox` rows in one transaction (section 6). This applies to user-started jobs too: an export request writes the `export_job` row and its outbox event together.
-2. The **outbox relay** runs in the worker process. Only one relay is active at a time, enforced by a PostgreSQL advisory lock. For each new outbox event it:
-   - publishes the event to Redis for live UI updates;
-   - creates the jobs that react to it (exports, custom field maintenance, and webhook deliveries if they are added later), each with a `queueing_lock` derived from the event ID so an event never produces duplicate jobs;
-   - marks the event as relayed.
+2. **Event order.** Each event-writing transaction allocates the outbox position `pos` as its last step, under a short transaction-level advisory lock, and then commits (ARCHITECTURE.md section 6.2). A lower `pos` is therefore always committed or rolled back before a higher one exists. The relay reads `pos > cursor` in order and skips permanent gaps. There is no "oldest open transaction" gate, so a long read-only export snapshot or an unrelated open transaction cannot hold back events, job creation or access-change signals. Trade-off: the final step of every event-writing transaction is serialised. At this scale it takes a few milliseconds, and the lock wait is monitored. (revised 2026-12-02, R-010)
+3. The **outbox relay** runs in the worker process. Only one relay is active at a time, enforced by a PostgreSQL advisory lock. It has two consumers with persisted cursors in `outbox_relay_progress`: (revised 2026-12-02, R-017)
+   - the **jobs consumer** creates the jobs that react to a batch of events (exports, custom field maintenance, and webhook deliveries if they are added later) and advances its cursor in **one transaction** on its own connection. A unique `(event_id, job_kind)` row is written in the same transaction. An event therefore produces each job exactly once;
+   - the **live consumer** publishes each event to Redis with `pos` and `prev_pos`, then advances its cursor. A crash between the two republishes the event, and the API's live hub drops a `pos` it has already processed.
 
-   If the relay crashes part-way, it starts again from the first unrelayed event. Jobs are therefore created **at least once**, and every job must be **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state = 'queued' RETURNING ...`.
-3. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC.
-4. **Queues:**
-   - `default`: custom field maintenance, rank rebalancing, clean-up and other periodic tasks;
+   The consumers are independent. A Redis outage stops only live publishing. Jobs, including export admission, are still created. Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') ...` that records the attempt number.
+4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
+5. **Queues:** (revised 2026-12-02, R-018)
+   - `default`: custom field maintenance, rank repair, stalled-job retry, outbox and session purges and other periodic tasks;
    - `exports`: PDF and CSV exports, served only by the export worker, one at a time;
+   - `export-files`: export file clean-up, served by a second worker process in the export-worker container, because only that container mounts the export volume read-write;
    - `webhooks`: only if webhooks are added after the first release (DEC-19).
 
-   A long export never delays `default`, because separate workers serve the two queues.
-5. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. Avoid `lock` (one *running* copy at a time) unless it is really needed: if a worker is killed during a job, that job stays marked as running and blocks every later job with the same lock until someone deals with it.
-6. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. Export files follow JOB-03 (60 minutes), not this rule.
+   A long export never delays `default` or `export-files`, because separate worker processes serve the queues.
+6. **Retries (revised 2026-12-02, R-019):** Procrastinate is the **only** retry owner. Its worker heartbeat is the lease. A slow attempt keeps its lease while its worker sends heartbeats. A periodic stalled-job retry re-queues jobs whose worker heartbeat has stopped, within the JOB-02 attempt budget. The application has no second lease or expiry check. Each attempt writes only to its own temporary path. Publication is a compare-and-set on the attempt number, so an attempt that Procrastinate has replaced cannot publish. The clean-up job removes the files of obsolete attempts.
+7. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. Event-driven job creation is deduplicated by the relay's `(event_id, job_kind)` row, not by `queueing_lock`. Avoid `lock` (one *running* copy at a time) unless it is really needed: if a worker is killed during a job, that job stays marked as running and blocks every later job with the same lock until someone deals with it.
+8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. Export files follow JOB-03 (60 minutes), not this rule.
 
 ### Why not create jobs in the same transaction?
 
-Since April 2026, Procrastinate can create a job on a database connection that you manage yourself (PR #1508), which allows jobs to commit atomically with application data. With a SQLAlchemy `AsyncSession` this means passing the session's underlying psycopg connection to `configure(connection=...)`. We do **not** rely on this for now. The outbox already guarantees consistency, and creating every job from the relay keeps one path for all jobs. The validation spike checks whether the feature works with our setup, in case a later feature needs it.
+Since April 2026, Procrastinate can create a job on a database connection that you manage yourself (PR #1508), which allows jobs to commit atomically with application data. With a SQLAlchemy `AsyncSession` this means passing the session's underlying psycopg connection to `configure(connection=...)`. Request handlers do **not** use this. The outbox already guarantees consistency, and creating every job from the relay keeps one path for all jobs. The relay's jobs consumer **does** use it on its own connection, so that job creation and the consumer's cursor commit together (revised 2026-12-02, R-017). If the validation spike shows that the feature does not work with our setup, the consumer keeps the unique `(event_id, job_kind)` row and jobs check state before they act. Creation is then at least once, and the effect is still once.
 
 ## Consequences
 
@@ -103,19 +105,24 @@ Since April 2026, Procrastinate can create a job on a database connection that y
 - **Smaller community than Celery,** and fewer ready-made integrations. Mitigation: the job code is wrapped in our own thin `worker/` module, so a later switch would affect only that module.
 - **No built-in workflows** (chains, chords). We do not need them.
 - **psycopg 3 instead of asyncpg:** asyncpg is slightly faster in benchmarks, but that does not matter at this scale.
-- **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and retry, keep the export lease in `export_job`, and alert on jobs that run longer than expected.
-- **Render resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits and a limited render subprocess (JOB-05).
+- **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and the periodic stalled-job retry, and alert on jobs that run longer than expected. Procrastinate is the only retry owner. The application keeps no second lease. (revised 2026-12-02, R-019)
+- **Render isolation and resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits and a sandboxed render subprocess with no database credentials and no network, fed over a pipe (JOB-05, ARCHITECTURE.md section 7.6). (revised 2026-12-02, R-015)
+- **Outbox commit lock:** every event-writing transaction takes one advisory lock just before commit (item 2). Lock wait is monitored. Per-stream ordering is the fallback if the wait becomes significant. (added 2026-12-02, R-010)
 
 ## Validation (spike before GATE-I2, about 2–3 days)
 
 1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 18 in testcontainers.
-2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points and check that every committed event produces exactly one *effective* job (duplicate attempts allowed; side effects not duplicated).
+2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points, including after a Redis publish and inside the job-creation transaction. Check that every committed event produces exactly one job and exactly one effect, and that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017)
 3. Run two workers and check that periodic tasks are created once per period.
 4. Measure the delay from commit to Redis publish under a simulated burst (target: p95 under 100 ms, to fit the 1-second goal of RT-01).
 5. **Exports:** kill the export worker during a render and check that the job is recovered, retried within the attempt budget and published once. Check that a terminal failure (permission or disclosure revision) is not retried. Check that a repeatedly crashing render stops at the budget and becomes a visible failed job (JOB-02).
-6. Optional: create a job on the `AsyncSession`'s connection (external-connection feature) and check that it is rolled back with the transaction.
+6. **External connection (required for the relay):** create jobs on the relay's own connection and check that they are rolled back with the transaction and committed with the cursor update. (revised 2026-12-02, R-017)
+7. **Open transaction (added 2026-12-02, R-010):** hold an open write transaction that has a transaction ID, and a long `REPEATABLE READ` export snapshot. While both are open, check that an unrelated task move reaches another browser within the RT-01 target, that an access change closes a subscription within 5 seconds, and that a new export request is admitted. Measure the outbox lock wait under a write burst.
+8. **Slow attempt overlapping a retry (added 2026-12-02, R-019):** stop an attempt's worker heartbeat while the attempt keeps rendering, so Procrastinate retries the job. Check that only one attempt publishes, that the obsolete attempt's file is deleted, and that clean-up removes leftover attempt directories, also with a nearly full export volume.
+9. **Redis loss and restart (added 2026-12-02, R-040):** stop Redis. Check that `/readyz` stays ready, jobs are still created, clients show live updates as paused, and the hub catches up from the outbox when Redis returns. Stop all workers past a clean-up period and check the start-up catch-up.
+10. **Render sandbox (added 2026-12-02, R-015):** in the deployed container runtime, check that the render subprocess cannot open a network connection, read secret files or use an inherited file descriptor. If the sandbox cannot run there, choose the separate render container (ARCHITECTURE.md section 7.6).
 
-If the spike fails on points 2–5, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) would conflict with JOB-01's "no additional broker" and would need a recorded decision change. The outbox design stays the same in either case.
+If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) would conflict with JOB-01's "no additional broker" and would need a recorded decision change. The outbox design stays the same in either case.
 
 ## Change history
 
@@ -124,3 +131,4 @@ If the spike fails on points 2–5, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | First draft, for architecture v0.2 |
 | 2026-12-02 | Revised for architecture v0.3: the queue now also runs export jobs. Added the mapping to specification JOB-01–JOB-05, the `exports` queue and export worker, and export validation cases. Removed notifications, automations, attachments and imports as jobs. Webhooks marked as later (DEC-19). Recovery wording aligned with the confirmed RPO |
 | 2026-12-02 | Revised for architecture v0.4: added the nightly rank rebalancing job for manual card order (DEC-23) to the job list and the `default` queue |
+| 2026-12-02 | Revised for architecture v0.5 and the independent review. R-010: the outbox position is allocated just before commit under a short advisory lock, and the "oldest open transaction" gate is removed. R-017: two relay consumers with persisted cursors, and atomic job creation on the relay's connection. R-018: export file clean-up moved to the `export-files` queue in the export-worker container. R-019: Procrastinate is the only retry owner, with per-attempt paths. R-015: sandboxed render subprocess. R-040: start-up catch-up. R-025: rank rebalancing reduced to measured repair. R-027: custom field conversion in one transaction. Validation points 6–10 added or revised |

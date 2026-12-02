@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | **Accepted — build** (DEC-20, 2026-12-02; approver to record) |
-| **Date** | 2026-12-02 (revised for specification v1.11 and DEC-15–DEC-26) |
+| **Date** | 2026-12-02 (revised for specification v1.11, DEC-15–DEC-26 and the independent review) |
 | **Deciders** | Selected by the requester (DEC-20). Approver name: to record |
-| **Related** | ARCHITECTURE.md v0.4 (plan of record for the build); requirements/00–07; 07-decision-register (DEC-15–DEC-26; OI-08 closed by DEC-20) |
+| **Related** | ARCHITECTURE.md v0.5 (plan of record for the build); requirements/00–07; 07-decision-register (DEC-15–DEC-26; OI-08 closed by DEC-20) |
 
 ## Context
 
@@ -15,13 +15,13 @@ The first release covers Kanban (project boards and team boards), portfolio repo
 
 Earlier drafts of this ADR said that the service replaces Monday.com (and, before it, ClickUp). The specification says that there is no existing tool to migrate from (SC-01, C). This difference was open item OI-01. DEC-25 closed it: no migration is required, and SC-01 stands.
 
-The specification records as C that the internal team builds and maintains the service with AI tools, and DEC-15 selected the build stack (FastAPI + React). This ADR tests that direction against self-hostable products before Increment 1 starts. If the deciders treat the build decision as already made, they record that here and close the ADR.
-
-Several open-source project management products can be self-hosted. If one of them meets our must-haves, adopting it may cost less than building, in time to first use and in long-term maintenance. If none does, building is justified, and the evaluation will have sharpened the requirements.
+The specification records as C that the internal team builds and maintains the service with AI tools. DEC-15 selected the build stack (FastAPI + React). DEC-20 accepted the build (see Decision). There is no build-vs-buy evaluation, and no evaluation gate applies before Increment 1. The effort estimate for the build is still outstanding (see "Indicative cost of option A"). It is a planning input, not a condition of the decision. (revised 2026-12-02, R-054)
 
 ## Decision drivers
 
 > **History.** The decision drivers, options and evaluation plan below were written for a build-vs-buy evaluation. DEC-20 withdrew that evaluation on 2026-12-02. They are kept unchanged as history. Must-have 6 ("No overall health rating") is superseded in part by DEC-22: projects now have a manual RAG rating, and the system still never calculates a health rating.
+>
+> The earlier Context also said (moved here 2026-12-02, R-054; not an operative gate): "This ADR tests that direction against self-hostable products before Increment 1 starts. If the deciders treat the build decision as already made, they record that here and close the ADR." and "Several open-source project management products can be self-hosted. If one of them meets our must-haves, adopting it may cost less than building, in time to first use and in long-term maintenance. If none does, building is justified, and the evaluation will have sharpened the requirements."
 
 ### Must-haves (an option that fails one of these is out)
 
@@ -105,7 +105,7 @@ Record results in this table:
 
 - Specification v1.11 §13 already records as C that the internal team builds and maintains the service with AI tools.
 - DEC-15 selected the build stack (FastAPI + React).
-- ARCHITECTURE.md v0.4 is the plan of record for the build.
+- ARCHITECTURE.md v0.5 is the plan of record for the build.
 - Options B–E are not adopted. They were not evaluated.
 
 > **Superseded by DEC-20.** The earlier proposed rule was: "If at least one candidate meets every must-have and scores clearly higher than A on cost and time to first use, adopt it (option B, C or D, possibly with E). Build (option A) only if no candidate meets the must-haves, or if the user-acceptance gap is large enough to justify the extra cost. Record which must-haves failed, because they confirm the core requirements of the build."
@@ -129,3 +129,4 @@ Record results in this table:
 | 2026-12-02 | First draft, for architecture v0.2 |
 | 2026-12-02 | Revised for specification v1.11 and DEC-15–DEC-19. Must-haves derived from confirmed requirements plus DEC-16 configurable fields. Out-of-scope features (DEC-18) removed from the criteria. Monday.com statements replaced by OI-01. Effort figures for the old scope withdrawn. Evaluation method kept |
 | 2026-12-02 | Accepted: build (DEC-20, approver to record). Decision section replaced. The earlier rule is kept in a superseded note. Evaluation plan, drivers and options marked as withdrawn history. Must-have 6 noted as superseded in part by DEC-22. OI-01 reference closed by DEC-25. Consequences rewritten for the build. Related document set to ARCHITECTURE.md v0.4 |
+| 2026-12-02 | Independent review, R-054: the evaluation wording in Context moved into the history note under "Decision drivers". Context now states the accepted build and keeps the outstanding effort estimate separate from the decision. Related document set to ARCHITECTURE.md v0.5. Decision and options unchanged |
