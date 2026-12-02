@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 03-access-control.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner + security |
@@ -23,7 +23,7 @@ This document is the canonical permission source for the service. It contains:
 
 Other documents describe workflows and refer to the AC IDs here. They must not define separate permission conditions.
 
-The legend in 00-overview defines the status markers C (Confirmed), P (Proposed) and O (Open). Decisions DEC-01–DEC-29 are recorded in 07-decision-register. Open items OI-01–OI-08 are also recorded there. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26)
+The legend in 00-overview defines the status markers C (Confirmed), P (Proposed) and O (Open). Decisions DEC-01–DEC-30 are recorded in 07-decision-register. (revised 2026-12-02, DEC-30) Open items OI-01–OI-08 are also recorded there. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26)
 
 P: Version 0.3 applies DEC-28 and the findings of the independent review that concern this document. DEC-27 and DEC-28 are recorded in 07-decision-register. Section 7.3 lists the changes. (added 2026-12-02, R-001–R-053, DEC-28)
 
@@ -473,7 +473,7 @@ These items need a decision or a reply from another document owner. They are rec
 | Return to Not rated | PR-02 lists Not rated as a value. It is not stated whether an owner can set a rated project back to Not rated. This affects AC-10 only as an action to allow or deny. Closed 2026-12-02: DEC-27 allows a return to Not rated, with a reason. AC-10 notes 2–4 govern who can do it (R-053). |
 | Hidden cards and column order | KX-10 "Move to top/bottom" works on the whole column, and team board columns can hold restricted-project tasks that the actor cannot read. Section 2.6 rule 13 requires non-disclosure. ARCHITECTURE.md must confirm that server-computed ranks do not leak through responses or events. Closed 2026-12-02: AC-08 note 13 now forbids rank values in responses and events (R-005). |
 | Engineering items (DEC-29.7) | External document review is closed. N-004 (live connection bounds), N-006 (paging across rank maintenance) and N-009 (replay retention) are tracked as engineering items for the foundation spike and acceptance tests in ARCHITECTURE.md. They are not re-specified here. N-009 no longer applies to this document, because there is no replay. |
-| OI-09 | Open, recorded in 07-decision-register. Do the High findings of the independent review (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Several of them concern this document. Recommended: yes. Each is closed by its document fix plus the matching foundation evidence. |
+| OI-09 | Closed by DEC-30.1 (2026-12-02), recorded in 07-decision-register. Do the High findings of the independent review (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Several of them concern this document. Recommended: yes. Each is closed by its document fix plus the matching foundation evidence. Closed 2026-12-02: DEC-30.1 decides yes. These findings join GATE-I2 (06-delivery-and-acceptance). Superseded by DEC-30: "Open, recorded in 07-decision-register." (revised 2026-12-02, DEC-30) |
 
 ## 7 Changes from specification v1.11
 
@@ -642,3 +642,10 @@ Changed C statements (the approver must check each one):
 | AT-22 (C part) | First-time admission creates a Portfolio viewer; an administrator grants Contributor access locally. | First-time admission creates a Portfolio viewer. An administrator grants Contributor access locally. |
 
 Other changes: section 2.1 heading "Applying the project-link exception" became "How to apply the project-link exception" (the number stays, and the section 7.1 row agrees). The section 1 list item for the catalogue is now a nested list. There are no quoted "Superseded by" texts in this document.
+
+### 7.6 Changes in version 0.5 (2026-12-02, DEC-30)
+
+| ID or text | Change | Finding or decision |
+|---|---|---|
+| Version 0.5 | Header and section 1 decision range updated | DEC-30 |
+| Section 6, OI-09 row | Closed by DEC-30.1. The findings join GATE-I2. Original text kept | DEC-30.1 |

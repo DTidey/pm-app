@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 01-work-management.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -24,7 +24,7 @@ Related documents:
 | Sign-in, sessions (SES-01 policy), responsive design, accessibility, browsers, time display, operating targets | 04-non-functional-and-operations |
 | Stack, deployment and engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, CSP-01, LOCAL-01/02) | ARCHITECTURE (document number 05) |
 | Delivery increments, GATE-I2, first usable slice, functional acceptance tests, fixtures | 06-delivery-and-acceptance |
-| Decisions DEC-01–DEC-29, accepted risks (AR-01), findings and open items (OI-01–OI-10) | 07-decision-register |
+| Decisions DEC-01–DEC-30, accepted risks (AR-01), findings and open items (OI-01–OI-10). OI-09 and OI-10 are closed by DEC-30 (revised 2026-12-02, DEC-30) | 07-decision-register |
 
 This document does not restate permissions. Where a rule depends on who can act, it refers to the AC-xx rule in 03-access-control. Acceptance tests are in 06-delivery-and-acceptance and 03-access-control.
 
@@ -1082,3 +1082,9 @@ Modals and meanings that the requester must examine:
 * UX-01 checklist: "The number of participants is to record" changed to "The review records the number of participants". The source can possibly mean that the number is not decided at this time.
 * CF-05: "can be marked" changed to "The authority that defines an organisation field … can mark it". The actor comes from CF-04 ("The authority that defines the field sets them").
 * CF-10 and RT-03: the actor "the server" or "the client" is added to passive sentences. The surrounding text names that actor.
+
+### 14.7 Changes in version 0.5 (2026-12-02, DEC-30)
+
+| ID or text | Change | Decision or finding |
+|---|---|---|
+| Header, related documents | Version 0.5. Decision range DEC-01–DEC-30. OI-09 and OI-10 closed by DEC-30. No requirement in this document changes | DEC-30 |

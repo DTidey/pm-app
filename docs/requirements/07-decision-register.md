@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.4 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-29, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-29
+- the decisions DEC-01–DEC-30 (revised 2026-12-02, DEC-30)
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,7 +26,7 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-29 on 2026-12-02. The approver name for DEC-15–DEC-29 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29)
+No approval in this register is inferred. DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 
 ## 2 Decisions and technical acceptance checks (v1.11 section 18)
 
@@ -65,7 +65,7 @@ GATE-I2, GATE-I2.P and the export approval paragraph are defined in 06-delivery-
 
 Note (2026-12-02): DEC-15 changes the stack. The TS-01, TS-03 and DR-02 evidence must come from the FastAPI + React stack. The engineering contracts (ID-01, POL-01–POL-03, LOCAL-01, LOCAL-02) are in ARCHITECTURE.md.
 
-Note (2026-12-02): The independent review and its re-check raised more High findings (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017). This table does not list them. Open item OI-09 asks whether they join GATE-I2. (added 2026-12-02, DEC-29)
+Note (2026-12-02): The independent review and its re-check raised more High findings (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017). This table does not list them. By DEC-30.1 (section 5.9), they join GATE-I2, alongside the ten original High findings in this table. Each of them closes with its document fix and the matching foundation evidence (a test result or spike evidence). OI-09 is closed. (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Open item OI-09 asks whether they join GATE-I2."
 
 ## 4 Decision register DEC-01–DEC-14 (v1.11 section 37)
 
@@ -90,7 +90,7 @@ Status of every entry in this table on 2026-12-02: awaiting decision. Approver, 
 | **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02. Otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 |
 | **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 |
 
-## 5 Decisions DEC-15–DEC-29 (2026-12-02)
+## 5 Decisions DEC-15–DEC-30 (2026-12-02)
 
 These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. The detailed rules that implement them are P until approved (refer to OI-05).
 
@@ -267,6 +267,36 @@ DEC-29.1 and DEC-29.3 replace these proposed (P) rules. The owning documents kee
 
 DEC-29.2 selects PostgreSQL storage for the temporary export files. JOB-03 (P) allowed a private volume or PostgreSQL. The private volume option is withdrawn.
 
+### 5.9 Decision DEC-30 (2026-12-02, open items OI-09 and OI-10)
+
+DEC-30 is C. The requester (the service product owner) accepted the recommendations on open items OI-09 and OI-10 on 2026-12-02. The approver name is to record. The detailed rules that implement it are P until approved (refer to OI-05). (added 2026-12-02, DEC-30)
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-30.1 More High findings in GATE-I2** | The High findings of the independent review (R-001–R-015) join GATE-I2. The High findings of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) also join GATE-I2. They join alongside the ten original High findings (section 3). Each of these findings closes with its document fix and the matching foundation evidence (a test result or spike evidence) | OI-09 |
+| **DEC-30.2 No Redis** | Redis is dropped. PostgreSQL `LISTEN/NOTIFY` becomes the fan-out of live events, as the proposal in ARCHITECTURE.md section 17, question 9 describes. The relay's live consumer sends `NOTIFY` with the internal message, or the hub reads the outbox directly when notified. If there is a second API replica, it also listens on PostgreSQL | OI-10 |
+
+#### 5.9.1 Record fields for DEC-30
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-30.1 | Selected (C) | The requester, 2026-12-02 | To record | 06-delivery-and-acceptance, GATE-I2 and the GATE-I2.P note. Section 3 of this document. OI-09. 00-overview, review position. 03-access-control, section 6 (OI-09 row). ARCHITECTURE.md Draft v0.7, sections 16 and 17 |
+| DEC-30.2 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md Draft v0.7, sections 2, 3.4, 3.6, 5.3, 6, 12, 13, 17 and 18. ADR-0008, validation 2, 4 and 9. 04-non-functional-and-operations, OPS-01 note. 06-delivery-and-acceptance, Increments 1, 2, 5 and 6, DEV-02 and AT-133. OI-10. DEC-28.6, DEC-29.1 |
+
+#### 5.9.2 Superseded rule text for DEC-30
+
+DEC-30.1 revises confirmed rule text. GATE-I2 (C, 06-delivery-and-acceptance) read: "Settle all ten High review findings before Increment 2 begins." GATE-I2 now also names the High findings that DEC-30.1 adds. 06-delivery-and-acceptance keeps the old text in a "Superseded by DEC-30" note.
+
+DEC-30.2 supersedes no confirmed rule text. DEC-15 named no Redis. DEC-30.2 replaces these proposed (P) rules. The owning documents keep the old text in "Superseded by DEC-30" notes:
+
+- 04-non-functional-and-operations, OPS-01 note: degraded operation without Redis.
+- 06-delivery-and-acceptance:
+  - Redis in the Increment 1 stack and in the DEV-02 local stack
+  - the operation without Redis in Increment 2
+  - AT-133 (operation without Redis) and its parts in Increments 2, 5 and 6.
+- ARCHITECTURE.md: Redis pub/sub, the `redis` container and the degraded mode without Redis. The architecture edits its prose in place. Its change log (section 19) keeps the trail.
+- ADR-0008: validation 2, 4 and 9.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -281,8 +311,8 @@ Open items are O. Owner and due gate are to record unless stated. Closed items k
 | OI-06 | **Closed** by DEC-21 (2026-12-02). Note: DEC-24 lets users sort boards by these fields, so "no ordering" holds only for the default order and outside boards | Task due dates, task priority and labels were "not requested" (01-work-management, first-release boundaries). Custom date, single-select and multi-select fields let administrators or owners add them anyway. Confirm this is acceptable, on the basis that such fields have no system behaviour (no deadline flags, no ordering, no notifications) | DEC-16, DEC-18, CF-02, CF-03, KX-02, RCF-05, DEC-21 |
 | OI-07 | **Closed** by DEC-26 (2026-12-02) | Readable task and project IDs: KX-02 and FND-01 need a stable ID that people can see and search for. The architecture proposes display numbers such as T-1042. Confirm the format | KX-02, FND-01, ARCHITECTURE.md §5, DEC-26 |
 | OI-08 | **Closed** by DEC-20 (2026-12-02) | Build vs buy: v1.11 §13 already recorded as C that the internal team builds the service, and DEC-15 selects a build stack. Decide whether ADR-0000 is closed as "build" or whether the evaluation still runs | ADR-0000, DEC-15, DEC-20 |
-| OI-09 | Open | Do the High findings of the independent review (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Its document fix and the matching foundation evidence close each finding (added 2026-12-02, DEC-29) | GATE-I2 (06-delivery-and-acceptance), section 3, section 8.5, section 8.6 |
-| OI-10 | Open | Redis (architecture question 9). With one API replica (DEC-28.6) and invalidation-only events (DEC-29.1), Redis is optional. P proposal: use PostgreSQL LISTEN/NOTIFY for the fan-out of live events and drop Redis. Confirm or reject (added 2026-12-02, DEC-29) | ARCHITECTURE.md, question 9. DEC-28.6, DEC-29.1. 04-non-functional-and-operations, OPS-01 |
+| OI-09 | **Closed** by DEC-30.1 (2026-12-02) | Do the High findings of the independent review (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Its document fix and the matching foundation evidence close each finding (added 2026-12-02, DEC-29) | GATE-I2 (06-delivery-and-acceptance), section 3, section 8.5, section 8.6, DEC-30.1 |
+| OI-10 | **Closed** by DEC-30.2 (2026-12-02) | Redis (architecture question 9). With one API replica (DEC-28.6) and invalidation-only events (DEC-29.1), Redis is optional. P proposal: use PostgreSQL LISTEN/NOTIFY for the fan-out of live events and drop Redis. Confirm or reject (added 2026-12-02, DEC-29) | ARCHITECTURE.md, question 9. DEC-28.6, DEC-29.1. 04-non-functional-and-operations, OPS-01. DEC-30.2 |
 
 ## 7 Deployment responsibilities (v1.11 section 37)
 
@@ -438,6 +468,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.2 · 2 Dec 2026 | Recorded DEC-20–DEC-27 (DEC-27: accepted detail defaults) as selected by the requester on 2026-12-02. Approver name: to record. Closed OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08. Extended OI-05. ADR-0000 accepted as build (DEC-20). Added the manual RAG rating (DEC-22), manual card order per board (DEC-23), temporary board Sort by (DEC-24), no migration (DEC-25) and display IDs (DEC-26). DEC-22 supersedes DASH-01, DB-03, AT-47 and the related report wording in part. DEC-23 supersedes KX-04 ordering. Added PR-05, KX-10, KX-11, CF-15, M-09 and acceptance tests AT-91–AT-99 (all P). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.3 · 2 Dec 2026 | Applied the independent review (GPT-6.2 Sol, 2026-12-02, 55 findings R-001–R-055) as triaged in work/openai-review-triage.md. The requester accepted every triage recommendation on 2026-12-02. Recorded DEC-28 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Recorded accepted risk AR-01 (R-032, DEC-28.4). Withdrew RP-08 (DEC-28.7). Added LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04 and acceptance tests AT-100–AT-139 (all P). ARCHITECTURE.md moved to v0.5. Revised OI-05: removed the clauses accepted by DEC-27 and added the new P rules. Corrected stale pointers (R-053) and the DEC-04 option text (R-055). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.4 · 2 Dec 2026 | Applied the re-check of the independent review (GPT-6.2 Sol, 2026-12-02) as triaged in work/openai-recheck-triage.md. The requester approved the triage in full on 2026-12-02. Recorded DEC-29 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Live events became invalidation-only (DEC-29.1). Export files moved to PostgreSQL (DEC-29.2). External document review closed (DEC-29.7). Added open items OI-09 and OI-10. Revised the DEC-08 milestones (N-019), the DEC-26 prefix wording (R-045) and the DEC-19 interpretation (R-050). ARCHITECTURE.md moved to Draft v0.6. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
+| Split set 0.5 · 2 Dec 2026 | Recorded DEC-30 (two parts) as accepted by the requester on 2026-12-02. Approver name: to record. DEC-30.1 adds the High findings R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017 to GATE-I2 (closes OI-09). DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out (closes OI-10). GATE-I2 (C) revised, with the old text kept. The Redis rules in 04, 06 and ADR-0008 superseded. ARCHITECTURE.md moved to Draft v0.7. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -479,6 +510,11 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | OI-05, OI-09, OI-10 | — | Version 0.4: OI-05 states the DEC-08 milestones and the DEC-29 scope (N-019). OI-09 (High findings and GATE-I2) and OI-10 (Redis) added (O) |
 | TS-07 references, section 8 introduction, section 8.6 | — | Version 0.4: TS-07 note for DEC-29.2. Section 8.6 records the re-check, its verdict counts, the triage and the closure of external review (DEC-29.7) |
 | Revision ledger | — | Added the "Split set 0.4" row |
+| Version line, section 1, section 5 heading | — | Version 0.5: decision range DEC-15–DEC-30 (DEC-30) |
+| Section 3 | — | Version 0.5: the note on the High findings of the independent review and its re-check now records DEC-30.1. Old text kept in a "Superseded by DEC-30" note |
+| DEC-30 | — | Added in version 0.5 (section 5.9, C, accepted by the requester 2026-12-02, approver to record), with record fields and the superseded rule text |
+| OI-09, OI-10 | — | Version 0.5: closed by DEC-30.1 and DEC-30.2. Original text kept as history |
+| Revision ledger | — | Added the "Split set 0.5" row |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
