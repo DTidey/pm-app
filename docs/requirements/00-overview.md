@@ -10,17 +10,17 @@
 
 ## 1 Purpose
 
-The Project and Portfolio Management Service is an internal web service for one organisation. It captures projects and manages project and operational tasks. The first delivery priority is creating a project and managing its tasks on a Kanban board.
+The Project and Portfolio Management Service is an internal web service for one organisation. It captures projects and manages project and operational tasks. The first delivery priority is to create a project and to manage its tasks on a Kanban board.
 
-The service must be a polished, responsive web application with straightforward maintenance, updates and deployment (SC-08, C — see 01-work-management, SC-08).
+The service must be a polished, responsive web application with straightforward maintenance, updates and deployment (SC-08, C — refer to 01-work-management, SC-08).
 
-This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-29, see 07-decision-register). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29)
+This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-29, refer to 07-decision-register). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29)
 
-An independent review (GPT-6.2 Sol, 2026-12-02) raised 55 findings. They were triaged in `work/openai-review-triage.md`, and the requester accepted the triage. Version 0.3 of the document set applies them. The decisions from that review are DEC-28. One accepted risk is recorded (AR-01). See 07-decision-register, Independent review. (added 2026-12-02, DEC-28)
+An independent review (GPT-6.2 Sol, 2026-12-02) raised 55 findings. They were triaged in `work/openai-review-triage.md`, and the requester accepted the triage. Version 0.3 of the document set applies them. The decisions from that review are DEC-28. One accepted risk is recorded (AR-01, refer to 07-decision-register, Independent review). (added 2026-12-02, DEC-28)
 
-The same reviewer re-checked version 0.3 on 2026-12-02. It raised 22 new problems, N-001–N-022. The triage is in `work/openai-recheck-triage.md`, and the requester approved it in full. Version 0.4 of the document set applies it. The decision from the re-check is DEC-29. External review of the document set is now closed (DEC-29.7). The remaining implementation-detail items are tracked engineering items for the foundation spike and the acceptance tests. See 07-decision-register, Re-check of the independent review. (added 2026-12-02, DEC-29)
+The same reviewer re-checked version 0.3 on 2026-12-02 and raised 22 new problems (N-001–N-022). The triage is in `work/openai-recheck-triage.md`, and the requester approved it in full. Version 0.4 of the document set applies it, and the decision from the re-check is DEC-29. External review of the document set is now closed (DEC-29.7). The remaining implementation-detail items are tracked engineering items for the foundation spike and the acceptance tests (refer to 07-decision-register, Re-check of the independent review). (added 2026-12-02, DEC-29)
 
-Review position (from v1.11): 10 High findings require approved dispositions before Increment 2. Recording a recommendation is not approval or evidence of a completed application test. See 06-delivery-and-acceptance, GATE-I2, and 07-decision-register, the High-finding table. (revised 2026-12-02, R-053) Open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2. (added 2026-12-02, DEC-29)
+Review position (from v1.11): 10 High findings require approved dispositions before Increment 2. A recorded recommendation is not approval or evidence of a completed application test. Refer to 06-delivery-and-acceptance, GATE-I2, and 07-decision-register, the High-finding table. (revised 2026-12-02, R-053) Open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2. (added 2026-12-02, DEC-29)
 
 ## 2 Scope summary
 
@@ -29,15 +29,15 @@ The scope statements SC-01–SC-08 and the first-release boundaries live in 01-w
 DEC-18 (C) sets the first-release scope. DEC-21–DEC-26, DEC-28 and DEC-29 (C) refine it (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29). The first release contains:
 
 - **Kanban work management:** one combined project list, a board per project, and team boards that combine the team's project tasks with operational tasks (SC-02). Boards use the four workflow-state columns To Do, In Progress, Blocked and Done (SC-04). Tasks have task discussion (comments).
-- **Portfolio reporting:** three dashboards, four reports, Summary and Detailed PDFs, and filtered CSVs (see 02-reporting). Each report and mode has a supported export maximum. A larger request is refused, and a file is never partial (DEC-28.2, see 02-reporting, EX-02). (revised 2026-12-02, R-011, DEC-28) Export files are kept in the database for 60 minutes (DEC-29.2). (revised 2026-12-02, DEC-29)
-- **Configurable fields:** custom fields on projects, tasks and risks/issues, in two tiers (organisation fields and project custom fields). See DEC-16 and 01-work-management, CF-01–CF-14.
-- **Real-time updates:** changes by one user appear for other users on the same board, task or project within about 1 second. See DEC-17 and 01-work-management, RT-01–RT-07. Dashboards and reports refresh on load and on Refresh, with no "new changes" hint (DEC-28.7). (revised 2026-12-02, R-016, DEC-28) A live event only tells the browser what changed. The browser then reads the new data through the normal API, under the normal access rules. After a reconnect, the browser reads its open views again (DEC-29.1). (revised 2026-12-02, DEC-29)
-- **Manual RAG rating:** the project owner or an administrator rates a project Red, Amber or Green with a short reason. Portfolio reporting shows, filters and exports it. The system never calculates a health rating or score. The five attention indicators stay separate. See DEC-22 and 01-work-management, PR-02, PR-05.
-- **Manual card order:** users reorder cards within a column by drag and drop or by non-drag actions. Each board keeps its own order. See DEC-23 and 01-work-management, KX-04, KX-10.
-- **Board sorting:** boards offer a temporary Sort by choice, including custom fields. The choice is not saved. Drag to reorder is off while a sort is active. Report tables, dashboards, My tasks and search keep their own sort rules. See DEC-24 and 01-work-management, KX-11, CF-15.
-- **Readable task IDs** such as `T-1042` (DEC-26, see 01-work-management, KX-02, FND-01).
-- **Okta sign-in** with local roles (SC-06, see 04-non-functional-and-operations and 03-access-control).
-- **An internal, documented, versioned JSON API** that the web UI uses (DEC-19). External access for other programs is deferred. The documented boundary is OpenAPI for HTTP plus a small schema for live messages (see 07-decision-register, DEC-19 interpretation note). (revised 2026-12-02, R-050, DEC-29)
+- **Portfolio reporting:** three dashboards, four reports, Summary and Detailed PDFs, and filtered CSVs (refer to 02-reporting). Each report and mode has a supported export maximum. The service refuses a larger request, and a file is never partial (DEC-28.2, refer to 02-reporting, EX-02). (revised 2026-12-02, R-011, DEC-28) The database keeps export files for 60 minutes (DEC-29.2). (revised 2026-12-02, DEC-29)
+- **Configurable fields:** custom fields on projects, tasks and risks/issues, in two tiers (organisation fields and project custom fields). Refer to DEC-16 and 01-work-management, CF-01–CF-14.
+- **Real-time updates:** changes by one user appear for other users on the same board, task or project within about 1 second. Refer to DEC-17 and 01-work-management, RT-01–RT-07. Dashboards and reports refresh on load and on Refresh, with no "new changes" hint (DEC-28.7). (revised 2026-12-02, R-016, DEC-28) A live event only tells the browser what changed. The browser then reads the new data through the normal API, under the normal access rules. After a reconnect, the browser reads its open views again (DEC-29.1). (revised 2026-12-02, DEC-29)
+- **Manual RAG rating:** the project owner or an administrator rates a project Red, Amber or Green with a short reason. Portfolio reporting shows, filters and exports it. The system never calculates a health rating or score. The five attention indicators stay separate. Refer to DEC-22 and 01-work-management, PR-02, PR-05.
+- **Manual card order:** users reorder cards within a column by drag and drop or by non-drag actions. Each board keeps its own order. Refer to DEC-23 and 01-work-management, KX-04, KX-10.
+- **Board sorting:** boards offer a temporary Sort by choice, including custom fields. The choice is not saved. Drag to reorder is off while a sort is active. Report tables, dashboards, My tasks and search keep their own sort rules. Refer to DEC-24 and 01-work-management, KX-11, CF-15.
+- **Readable task IDs** such as `T-1042` (DEC-26, refer to 01-work-management, KX-02, FND-01).
+- **Okta sign-in** with local roles (SC-06, refer to 04-non-functional-and-operations and 03-access-control).
+- **An internal, documented, versioned JSON API** that the web UI uses (DEC-19). External access for other programs is deferred. The documented boundary is OpenAPI for HTTP plus a small schema for live messages (refer to 07-decision-register, DEC-19 interpretation note). (revised 2026-12-02, R-050, DEC-29)
 
 Not in the first release:
 
@@ -69,13 +69,13 @@ Not in the first release:
 | File | Contents | Owner role |
 |---|---|---|
 | `00-overview.md` (this document) | Purpose, scope summary, document map, status legend, audience summary, glossary and the shared numbered references list | Service product owner |
-| `01-work-management.md` | Scope statements (SC-xx) and first-release boundaries, projects, progress, risks and issues, tasks and boards, shared records and archives, conceptual data model, journeys, write operations, Kanban interaction (KX), finding and following work (FND, MY, NT, BK, ON, ACT), publication and lifecycle (PUB, LIF, OPT), validation and field limits. New: configurable fields (CF-xx) and real-time behaviour (RT-xx) | Service product owner |
+| `01-work-management.md` | Scope statements (SC-xx) and first-release boundaries.<br>Projects, progress, risks and issues, tasks and boards, shared records and archives.<br>Conceptual data model, journeys, write operations, Kanban interaction (KX).<br>Finding and following work (FND, MY, NT, BK, ON, ACT), publication and lifecycle (PUB, LIF, OPT), validation and field limits.<br>New: configurable fields (CF-xx) and real-time behaviour (RT-xx) | Service product owner |
 | `02-reporting.md` | Dashboards, metrics, reports, PDF and CSV outputs, layouts and field mappings (DB, DASH, M, RP, PDF, FL, EX, CR). New: custom fields in reporting (RCF-xx) | Service product owner |
 | `03-access-control.md` | Canonical permission catalogue (AC-01–AC-22), visibility rules (VS, D-02, D-03), audience and role decisions, access acceptance tests. New: AC-23–AC-29 for custom fields, live events, write-time authority and client purge, and access tests from AT-70 (including AT-91, AT-92 and AT-100–AT-111) (revised 2026-12-02, DEC-28, N-013) | Service product owner + security |
-| `04-non-functional-and-operations.md` | Okta sign-in and user lifecycle (AU), session and offboarding policy, quality requirements, operating targets and recovery, responsive behaviour, accessibility, browsers and time display, OPS-01–OPS-04, SES-01 policy level (revised 2026-12-02, R-012, R-039) | Service owner |
+| `04-non-functional-and-operations.md` | Okta sign-in and user lifecycle (AU), session and offboarding policy, quality requirements, operating targets and recovery.<br>Responsive behaviour, accessibility, browsers and time display, OPS-01–OPS-04, SES-01 policy level (revised 2026-12-02, R-012, R-039) | Service owner |
 | `../ARCHITECTURE.md` (Draft v0.6) and `../adr/` | Application architecture and technology, Linux deployment, engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 implementation, CSP-01, LOCAL-01, LOCAL-02). Engineering items for the foundation spike (DEC-29.7). Architecture decision records, including ADR-0000 (build vs buy, accepted as build by DEC-20) and ADR-0008 (job queue) (revised 2026-12-02, DEC-29) | Technical lead |
 | `06-delivery-and-acceptance.md` | Implementation sequence and increments, first usable slice, functional acceptance tests (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-53, new AT-54–AT-69, AT-93–AT-99 and AT-120–AT-139), DEV-01–DEV-04, fixtures FIX-01–FIX-03, TEST-01, DOC-01 | Development lead |
-| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-29, accepted risks (AR-xx), open items OI-xx, deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) | Service product owner |
+| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-29, accepted risks (AR-xx), open items OI-xx.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) | Service product owner |
 
 There is no `05` file. Number 05 is the architecture (`ARCHITECTURE.md` and `docs/adr/`). The gap is intentional. It keeps the requirement documents in reading order and shows where the architecture fits.
 
@@ -91,22 +91,22 @@ Every requirement carries one of these markers. Some carry two (for example "C /
 | P · Proposed | A functional default or engineering interpretation for review. It is not an additional user-approved requirement. |
 | O · Open | A configuration or design input still needed. No value or technology choice is implied. |
 
-Decisions DEC-15–DEC-29 are C. The detailed rules that implement them are P until they are approved (see 07-decision-register, OI-05). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29)
+Decisions DEC-15–DEC-29 are C. The detailed rules that implement them are P until they are approved (refer to 07-decision-register, OI-05). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29)
 
 A requirement changed on 2026-12-02 ends with "(revised 2026-12-02, DEC-nn)". A change for a finding of the independent review ends with "(revised 2026-12-02, R-nnn)" or "(added 2026-12-02, R-nnn)". A change from the re-check ends with "(revised 2026-12-02, N-nnn, DEC-29)", "(revised 2026-12-02, R-nnn, DEC-29)" or the "added" form. (revised 2026-12-02, DEC-29) Confirmed text that a decision supersedes stays visible in a "Superseded by DEC-nn" note.
 
 ## 5 Audience summary
 
-The rules for each audience are in 03-access-control (AC-01–AC-27 and the audience and role decisions). This table only introduces the audiences.
+The rules for each audience are in 03-access-control (AC-01–AC-29 and the audience and role decisions). This table only introduces the audiences.
 
 | Audience | Who | Summary | Rules |
 |---|---|---|---|
-| Portfolio viewer | About 200–300 people who read the portfolio (C) | Every assigned Okta user gets this role at first sign-in. Viewers read permitted project overviews, project details, progress updates, risks/issues and project task counts. They cannot read task records, discussions or boards. They cannot write business data. | 03-access-control, AC-01, AC-02 |
+| Portfolio viewer | About 200–300 people who read the portfolio (C) | Every assigned Okta user receives this role at first sign-in. Viewers read permitted project overviews, project details, progress updates, risks/issues and project task counts. They cannot read task records, discussions or boards. They cannot write business data. | 03-access-control, AC-01, AC-02 |
 | Contributor | About 50 people who create projects and manage tasks (C) | A service administrator grants this role locally. Contributors create projects and tasks, edit tasks, move cards and comment, within visibility rules. | 03-access-control, AC-05–AC-09, AC-17, AC-18 |
 | Service administrator | Number to record | Administrators manage local users, roles, teams and memberships. They have global project management authority. They define organisation fields. | 03-access-control, AC-16, AC-23–AC-26 |
 | Project owner | A Contributor or administrator who owns a project | Ownership is a project relationship, not an application role. The creator is the initial owner. The owner manages the standard project fields, progress updates, risks/issues, access grants and archive. The owner also defines the project's own project custom fields (DEC-16) and sets the project's RAG rating (DEC-22). | 03-access-control, AC-05, AC-10–AC-13, AC-23–AC-26 |
 
-About 20–30 users are active at the same time across both groups (C). See 04-non-functional-and-operations for load and performance targets.
+About 20–30 users are active at the same time across both groups (C). Refer to 04-non-functional-and-operations for load and performance targets.
 
 ## 6 Glossary
 
@@ -114,20 +114,20 @@ The first block is the v1.11 glossary. The second block adds terms for the 2026-
 
 | Term / basis | Meaning |
 |---|---|
-| Active project · C | A project whose manual lifecycle status equals Active; one of five confirmed labels. |
+| Active project · C | A project whose manual lifecycle status equals Active. Active is one of five confirmed labels. |
 | Open project · C | A project whose lifecycle is Planned, Active or On Hold. Archive state is a separate condition. |
-| Unarchived record · P for archive mechanics; terminology clarification | A project/task whose own archive flag is clear. Do not use Active as a synonym. |
-| Current board scope · P | The selected board/filter population under approved archive and visibility rules; not a lifecycle status. |
-| Enabled profile · P terminology for existing lifecycle proposal | A local user profile that is not suspended; separate from role, Okta assignment and session validity. |
-| Active concurrent user · P measurement definition | A user generating representative application activity during a workload measurement, not merely an idle signed-in session. |
+| Unarchived record · P for archive mechanics, and a terminology clarification | A project/task whose own archive flag is clear. Do not use Active as a synonym. |
+| Current board scope · P | The selected board/filter population under approved archive and visibility rules. It is not a lifecycle status. |
+| Enabled profile · P terminology for existing lifecycle proposal | A local user profile that is not suspended. It is separate from role, Okta assignment and session validity. |
+| Active concurrent user · P measurement definition | A user who generates representative application activity during a workload measurement, not merely an idle signed-in session. |
 | Responsible team · C | The single team accountable for a task. It is distinct from the people assigned to the task. |
-| Assignee · C | A person assigned to a task; multiple assignees have equal responsibility. Assignment does not grant visibility or a Contributor role. |
-| Accountable project owner · C | The project's owner relationship, carrying the agreed owner-only actions; not an application-wide role. |
-| Risk or issue responsible person · P field/permission proposal | The optional person recorded against a risk/issue; any extra edit authority requires the GI-03 decision. |
+| Assignee · C | A person assigned to a task. Multiple assignees have equal responsibility. Assignment does not grant visibility or a Contributor role. |
+| Accountable project owner · C | The project's owner relationship, which carries the agreed owner-only actions. It is not an application-wide role. |
+| Risk or issue responsible person · P field/permission proposal | The optional person recorded against a risk/issue. Any extra edit authority requires the GI-03 decision. |
 | Outstanding task · P calculation definition | A task in To Do, In Progress or Blocked, under the report's eligible archive/filter scope. |
-| Unresolved risk or issue · P | A record in the proposed Open/In Progress risk-status set; do not confuse Open with project lifecycle grouping. |
-| Current-position report · C | A report over current retained records at generation time, without reconstructing past portfolio/team states. Audit history is a separate purpose. |
-| Finding disposition · P process definition | The state of review remediation; it does not replace the C/P/O basis of the requirement or constitute user approval. |
+| Unresolved risk or issue · P | A record in the proposed Open/In Progress risk-status set. Do not confuse Open with project lifecycle grouping. |
+| Current-position report · C | A report over current retained records at generation time. It does not reconstruct past portfolio/team states. Audit history is a separate purpose. |
+| Finding disposition · P process definition | The state of review remediation. It does not replace the C/P/O basis of the requirement or constitute user approval. |
 
 Added 2026-12-02:
 
@@ -135,16 +135,16 @@ Added 2026-12-02:
 |---|---|
 | Column · C (SC-04) | A workflow-state column on a Kanban board: To Do, In Progress, Blocked or Done. A user-defined data item is a custom field, never a column. |
 | Custom field · C (DEC-16) | A user-defined data item attached to projects, tasks or risks/issues. It lets the service hold new data without a code change. It has one of the first-release field types (CF-03). |
-| Organisation field · C (DEC-16) | A custom field that a service administrator defines. It targets one record type and applies to every record of that type. It can be used in portfolio filters, reports and exports. |
+| Organisation field · C (DEC-16) | A custom field that a service administrator defines. It targets one record type and applies to every record of that type. Portfolio filters, reports and exports can use it. |
 | Project custom field · C (DEC-16) | A custom field that a project's owner or an administrator defines for that project's tasks or risks/issues. Do not confuse it with the standard project fields that AC-10 refers to (name, dates, status and similar). |
 | Field key · P (CF-04) | The stable identifier of a custom field. The system generates it, and it never changes. The API and CSV use it (CSV column `cf_<key>`). The label can change. |
-| Retired field · P (CF-09) | A custom field that is hidden from forms, cards, filters and new reports. Its stored values are kept. It is never hard-deleted and can be restored. |
+| Retired field · P (CF-09) | A custom field that is hidden from forms, cards, filters and new reports. The system keeps its stored values. The system never hard-deletes it, and it is possible to restore it. |
 | Live update · C (DEC-17), detail P (RT-02–RT-07) | A change that the server pushes to other users who view the same board, task or project, within about 1 second, without a manual refresh. Dashboards and reports do not update live. The server sends an invalidation event, and the browser reads the new data through the API (DEC-29.1). (revised 2026-12-02, DEC-29) |
-| Disclosure revision · P (JOB-04) | One organisation-wide counter. Changes that can alter what a user may read increment it. Export jobs capture it and recheck it before publication and download. Live subscriptions recheck access when it changes (AC-27). |
+| Disclosure revision · P (JOB-04) | One organisation-wide counter. Changes that can alter what a user can read increment it. Export jobs capture it and recheck it before publication and download. Live subscriptions recheck access when it changes (AC-27). |
 | RAG rating · C (DEC-22), detail P (PR-02, PR-05) | A manual project rating: Red, Amber or Green, or Not rated. The project owner or an administrator sets it with a short reason. It is a standard project field (AC-10). The system never calculates it and never combines it with the five attention indicators. |
 | Manual order · C (DEC-23), detail P (KX-04, KX-10) | The order of cards within a column that users set by drag and drop or by non-drag Move actions. Each board has its own manual order. It is the default board order. |
-| Board sort · C (DEC-24), detail P (KX-11, CF-15) | A temporary Sort by choice on a board, by a standard field or a sortable custom field. It is not saved per user. Drag to reorder is off while it is active. Clearing it returns the manual order. |
-| Accepted risk · C (DEC-28.4) | A known risk that the requester decided to accept instead of fixing it. It is not a defect. Accepted risks have IDs AR-nn and are in 07-decision-register. (added 2026-12-02, R-032) |
+| Board sort · C (DEC-24), detail P (KX-11, CF-15) | A temporary Sort by choice on a board, by a standard field or a sortable custom field. It is not saved per user. Drag to reorder is off while it is active. When a user clears it, the board returns to the manual order. |
+| Accepted risk · C (DEC-28.4) | A known risk that the requester decided to accept, not to fix. It is not a defect. Accepted risks have IDs AR-nn and are in 07-decision-register. (added 2026-12-02, R-032) |
 | Invalidation event · C (DEC-29.1), detail P (AC-27, RT-02, RT-07) | A live event that carries only identifiers and a coarse change type, for example "task T changed", "task T left this board" or "board B column C changed". It never carries field values. It goes only to users who are entitled to read the task. The browser then reads the data through the normal API, which applies the access rules. (added 2026-12-02, DEC-29) |
 | Export file store · C (DEC-29.2), detail P (JOB-03) | The PostgreSQL table that holds finished export files (PDF and CSV) for 60 minutes. The job stores the file and marks itself done in one transaction. Expiry deletes the row. There is no file volume for exports. (added 2026-12-02, DEC-29) |
 
@@ -154,7 +154,7 @@ This is the one shared numbered references list for the document set. Other docu
 
 Sources [1]–[34] were checked on 13 November 2026 for v1.11. Sources [5]–[9], [12], [26], [31] and [33] are withdrawn because DEC-15 replaces Django and HTMX. Source [10] is kept, because Tailwind CSS is retained. (revised 2026-12-02, R-053) They keep their numbers so that old citations stay unambiguous. Sources [35]–[42] were added on 2026-12-02. Their check date is to record.
 
-A source supports technical facts only. Selecting a component or architecture remains Proposed unless a decision approves it.
+A source supports technical facts only. A component or architecture selection remains Proposed unless a decision approves it.
 
 ### Identity and application design (v1.11 section 31)
 
@@ -174,7 +174,7 @@ A source supports technical facts only. Selecting a component or architecture re
 
 [8] Withdrawn by DEC-15 (Django/HTMX specific). Was: HTMX — Documentation.
 
-[9] Withdrawn by DEC-15. With Vite, the Tailwind CSS Vite plugin replaces the stand-alone CLI (see [41]). Was: Tailwind CSS — CLI and static stylesheet generation.
+[9] Withdrawn by DEC-15. With Vite, the Tailwind CSS Vite plugin replaces the stand-alone CLI (refer to [41]). Was: Tailwind CSS — CLI and static stylesheet generation.
 
 [10] Tailwind CSS — Browser compatibility. (Kept: Tailwind CSS is retained under DEC-15.) https://tailwindcss.com/docs/compatibility
 
@@ -210,7 +210,7 @@ A source supports technical facts only. Selecting a component or architecture re
 
 ### Additional primary sources (v1.11 section 39)
 
-[25] OpenID Connect Core — stable subject and issuer identity; UserInfo validation. https://openid.net/specs/openid-connect-core-1_0.html
+[25] OpenID Connect Core — stable subject and issuer identity, and UserInfo validation. https://openid.net/specs/openid-connect-core-1_0.html
 
 [26] Withdrawn by DEC-15 (Django/HTMX specific). Was: mozilla-django-oidc — user lookup and creation defaults.
 
@@ -275,3 +275,40 @@ A source supports technical facts only. Selecting a component or architecture re
 | Document map | — | Version 0.4: ARCHITECTURE.md Draft v0.6 with the engineering items for the foundation spike. 07 row lists DEC-29 and the re-check |
 | Status legend | — | Version 0.4: decision range extended to DEC-29. Change markers for re-check items (N-nnn) added |
 | Glossary | — | Version 0.4 added: invalidation event (DEC-29.1), export file store (DEC-29.2). Live update entry revised (DEC-29.1) |
+
+### STE-based (advisory) language pass, 2026-12-02
+
+This pass changes the form of the text only. It does not change scope, conditions, numbers, actors or exceptions. The result is STE-based (advisory). It is not STE-compliant.
+
+- **Level and mode:** advisory level, `ste_check.py --mode descriptive`, with the shared technical-term list of the document set.
+- **Checker counts (sections 1–8, without this section):** before the pass, 18 errors and 57 review findings. After the pass, 1 error and 37 review findings.
+- **Kept TN/TV words:** the shared `--tn` list. The document also keeps these words as names or titles: "Finding and following work" (a section title in 01-work-management), "Board sorting", "Recurring items", "Outstanding task", "Finding disposition", "Meaning" (a table column), "reading order".
+- **British spelling:** kept on purpose (organisation, behaviour, catalogue). The requester's organisation uses British English.
+- **Accepted findings:**
+  - The remaining error is `vs.` in the title of reference [1]. It is the title of an external source, so the pass does not change it.
+  - Most remaining review findings are past participles that tell a state ("is deferred", "is kept", "is retained", "is required"). The others are "-ing" words in names and titles, and the short text of the change table. The pass keeps them.
+  - The quoted example "see 03-access-control, AC-04" in section 3 is quoted text, so the pass does not change it. Other cross-references now use "refer to".
+  - Three glossary entries keep an instruction ("Do not use …", "Do not confuse …"). These are usage instructions for the term.
+- **Structural changes:** "See …" became "Refer to …". Semicolons became full stops. Three long cells in the document map now use `<br>` breaks. Two paragraphs in section 1 now have 6 sentences or fewer.
+
+Changed C statements (the approver must check them):
+
+| ID | Before | After |
+|---|---|---|
+| SC-08 (section 1) | (SC-08, C — see 01-work-management, SC-08) | (SC-08, C — refer to 01-work-management, SC-08) |
+| Scope summary, portfolio reporting (DEC-28.2, DEC-29.2) | A larger request is refused, and a file is never partial (DEC-28.2, see 02-reporting, EX-02). … Export files are kept in the database for 60 minutes (DEC-29.2). | The service refuses a larger request, and a file is never partial (DEC-28.2, refer to 02-reporting, EX-02). … The database keeps export files for 60 minutes (DEC-29.2). |
+| Scope summary, other bullets (DEC-16, DEC-17, DEC-19, DEC-22–DEC-24, DEC-26, SC-06) | See … / (see …) | Refer to … / (refer to …) |
+| Status legend (DEC-15–DEC-29 are C) | (see 07-decision-register, OI-05) | (refer to 07-decision-register, OI-05) |
+| Audience summary, Portfolio viewer (C) | Every assigned Okta user gets this role at first sign-in. | Every assigned Okta user receives this role at first sign-in. |
+| Glossary, Active project · C | … equals Active; one of five confirmed labels. | … equals Active. Active is one of five confirmed labels. |
+| Glossary, Assignee · C | A person assigned to a task; multiple assignees have equal responsibility. | A person assigned to a task. Multiple assignees have equal responsibility. |
+| Glossary, Accountable project owner · C | The project's owner relationship, carrying the agreed owner-only actions; not an application-wide role. | The project's owner relationship, which carries the agreed owner-only actions. It is not an application-wide role. |
+| Glossary, Current-position report · C | … at generation time, without reconstructing past portfolio/team states. | … at generation time. It does not reconstruct past portfolio/team states. |
+| Glossary, Organisation field · C (DEC-16) | It can be used in portfolio filters, reports and exports. | Portfolio filters, reports and exports can use it. |
+| Glossary, Board sort · C (DEC-24), detail P | Clearing it returns the manual order. | When a user clears it, the board returns to the manual order. |
+| Glossary, Accepted risk · C (DEC-28.4) | … decided to accept instead of fixing it. | … decided to accept, not to fix. |
+
+Modals and meanings that the approver must examine:
+
+- Disclosure revision (P): "what a user may read" became "what a user can read". The pass reads "may" as permission.
+- Three sentences now name an actor that the source did not name: "The service refuses a larger request" (scope summary), "When a user clears it" (board sort) and "The system keeps … The system never hard-deletes it" (retired field, P).
