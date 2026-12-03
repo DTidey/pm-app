@@ -253,7 +253,6 @@ def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[st
         ("httpx", "httpx==0.28.1"),
         ("uvicorn", None),
         ("psycopg", "psycopg==3.3.9"),
-        ("sqlalchemy", "sqlalchemy[asyncio]==2.2.0"),
         ("sqlalchemy", "sqlalchemy==2.1.9"),
         ("pydantic", "pydantic==3.0.0"),
         ("alembic", "alembic==2.0.0"),
@@ -275,9 +274,10 @@ def _with_locked_sqlalchemy(version: str) -> tuple[list[str], dict[str, str]]:
     return dependencies, locked
 
 
-# Packet 004 AC1 adversarial: a return to the 2.0 line fails, even when uv.lock agrees
-@pytest.mark.parametrize("version", ["2.0.58", "2.0.99", "2.0.0"])
-def test_adversarial_sqlalchemy_2_0_pin_rejected(version: str) -> None:
+# Packet 004 AC1 adversarial: a return to the 2.0 line, or a jump to 2.2, fails, even when uv.lock
+# agrees. Only the line check fails.
+@pytest.mark.parametrize("version", ["2.0.58", "2.0.99", "2.0.0", "2.2.0"])
+def test_adversarial_sqlalchemy_off_line_pin_rejected(version: str) -> None:
     dependencies, locked = _with_locked_sqlalchemy(version)
     assert _runtime_pin_problems(dependencies, locked) == [
         f"sqlalchemy: {version} is not on line 2.1"
