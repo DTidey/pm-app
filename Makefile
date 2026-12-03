@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit
+.PHONY: sync lint test security precommit dev-certs
 
 sync:
 	uv sync --locked
@@ -28,3 +28,12 @@ security:
 
 precommit:
 	uv run pre-commit run --all-files
+
+# Development certificate for https://pm.localhost:8443 (packet 003). Run `mkcert -install` once
+# first. The key gets mode 644 so that the proxy user (UID 101) can read the mounted file. The
+# folder has mode 700 and git ignores it.
+dev-certs:
+	@command -v mkcert >/dev/null || { echo "mkcert is not installed. See README.md." >&2; exit 1; }
+	install -d -m 700 .dev-certs
+	mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost
+	chmod 644 .dev-certs/key.pem
