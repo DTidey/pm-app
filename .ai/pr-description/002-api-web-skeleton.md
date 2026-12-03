@@ -1,17 +1,21 @@
 ## Summary
-- Adds the backend skeleton in `api/`: FastAPI on Python 3.14, settings from `PM_` environment variables only, a SQLAlchemy 2.0 async engine on psycopg 3, `/healthz`, `/readyz` (PostgreSQL only) and an empty Alembic baseline.
+- Adds the backend skeleton in `api/`. It has FastAPI on Python 3.14 and a SQLAlchemy 2.0 async engine on psycopg 3. Settings come from `PM_` environment variables only. It adds `/healthz`, `/readyz` (PostgreSQL only) and an empty Alembic baseline.
 - Keeps the runtime role and the migration role apart (OI-12). The API reads only `PM_DATABASE_URL`. Only Alembic reads `PM_MIGRATION_DATABASE_URL`. Both URLs need TLS, unless a test-only setting is on in the test environment.
-- Adds the frontend skeleton in `web/`: Vite, React 19 and TypeScript strict, one placeholder page, a Vitest smoke test and a check that the bundle has no `eval` (CSP-01).
+- Adds the frontend skeleton in `web/`: Vite, React 19 and TypeScript strict, with one placeholder page and a Vitest smoke test. A check makes sure that the bundle has no `eval` (CSP-01).
 - Extends `make`, CI, CodeQL (`python`, `javascript-typescript`) and Dependabot (`npm` in `/web`) to both parts. The Dependabot allowlist adds exactly `web/package.json` and `web/package-lock.json`.
 
 ## Spec
 - Spec: `docs/specs/002-api-web-skeleton.md`
 - Test plan: `docs/test-plans/002-api-web-skeleton.md`
 - PR draft path: `.ai/pr-description/002-api-web-skeleton.md`
-- Requirements covered: DEC-15 (C), DEC-31.5 (C, part), DEC-11 (C, version pins), OI-12 (O, part), OI-14 (O, part), DEV-02 (P, part), LOCAL-02 (P, part), CSP-01 (P, part). Supports AT-40 (P) in part.
+- Requirements covered:
+  - DEC-15 (C), DEC-31.5 (C, part), DEC-11 (C, version pins)
+  - OI-12 (O, part), OI-14 (O, part)
+  - DEV-02 (P, part), LOCAL-02 (P, part), CSP-01 (P, part)
+  - supports AT-40 (P) in part.
 
 ## Acceptance Criteria
-- [x] AC1: `RuntimeSettings` reads the environment only, has no default URL, requires the psycopg scheme and a TLS `sslmode`, accepts the test-only TLS setting only in `test`, and hides the password in errors.
+- [x] AC1: `RuntimeSettings` reads the environment only and has no default URL. It requires the psycopg scheme and a TLS `sslmode`. Only `test` accepts the test-only TLS setting. Errors hide the password.
 - [x] AC2: `RuntimeSettings` has no migration field. Only `db/migrations/env.py` uses `MigrationSettings`, which applies the same URL rules.
 - [x] AC3: `create_app()` builds a FastAPI application with an async psycopg 3 engine. `python -m pm` starts Uvicorn with the factory.
 - [x] AC4: `/healthz` returns 200 `{"status": "ok"}` with no database call.

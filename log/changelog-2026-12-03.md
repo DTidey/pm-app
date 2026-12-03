@@ -6,7 +6,7 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 
 - The `pm` package lives in `api/src/pm/` (ARCHITECTURE.md section 10.1). The root `pyproject.toml` builds it with `uv_build` and `module-root = "api/src"`.
 - We did not use a uv workspace with `api/pyproject.toml`, for these reasons:
-  - A Dependabot uv update would then change `api/pyproject.toml`. The Dependabot allowlist and the `validate_pr.py` exemption accept only the root uv files. Such a PR would fail CI.
+  - A Dependabot uv update then changes `api/pyproject.toml`. The Dependabot allowlist and the `validate_pr.py` exemption accept only the root uv files. CI then fails for such a PR.
   - `make sync` stays `uv sync --locked`, with no `--all-packages` flag.
   - One `uv.lock` holds the backend and the tooling.
 - The cost: the root project is now a package. `uv sync` builds it in editable mode, so `import pm` works everywhere without path settings.
@@ -43,7 +43,7 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - `hide_input_in_errors=True`. Without it, a pydantic validation error repeats the URL with the password.
 - No `env_file`. A `.env` file in the working directory has no effect. A test covers this.
 - `PM_ENVIRONMENT` defaults to `production`, so a missing value fails closed.
-- Accepted `sslmode` values: `require`, `verify-ca` and `verify-full`. The brief names `require` and `verify-full`. `verify-ca` is stronger than `require`, so a rejection would surprise operators.
+- Accepted `sslmode` values: `require`, `verify-ca` and `verify-full`. The brief names `require` and `verify-full`. `verify-ca` is stronger than `require`. A rejection of `verify-ca` gives no security gain.
 - A repeated `sslmode` fails. SQLAlchemy gives a tuple for a repeated query key, and libpq uses only one of the values.
 - The test-only TLS setting needs `PM_ENVIRONMENT=test`. The brief requires that production refuses it. Development refuses it too, because development connects to the central instance with TLS.
 

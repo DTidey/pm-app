@@ -140,7 +140,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC6: Alembic reads only `PM_MIGRATION_DATABASE_URL`. It has one empty baseline revision `0001` and keeps its version table in the `public` schema. `alembic upgrade head` and `alembic downgrade base` pass on PostgreSQL 17.
 - AC7: The database tests use testcontainers with `postgres:17`. Without Docker, they skip with a clear reason when `CI` is not set, and they fail when `CI` is set. A test covers this rule.
 - AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff.
-- AC9: `web/` has Vite, React 19 and TypeScript strict, one placeholder page, one Vitest and Testing Library smoke test, `.nvmrc` with Node 22 and a committed `package-lock.json`. It has no routing, state or UI library.
+- AC9: `web/` has Vite, React 19 and TypeScript strict, with one placeholder page and one Vitest and Testing Library smoke test. `web/.nvmrc` names Node 22. `package-lock.json` is committed. There is no routing, state or UI library.
 - AC10: `make test` builds the production bundle and fails when the bundle calls `eval(` or `Function(`, with or without `new`. The check also fails for an empty or missing bundle. Tests cover the check script.
 - AC11: `make sync` installs both parts. `make test` runs pytest and Vitest. `make security` runs Bandit on `.github/scripts` and `api/src`, pip-audit, and `npm audit --omit=dev --audit-level=high`. The old targets keep their behaviour.
 - AC12: CI sets up Node 22 from `web/.nvmrc` and runs the same make targets. The job name stays `test`. The `pull_request` types stay `[opened, edited, synchronize, reopened]`.
