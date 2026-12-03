@@ -9,6 +9,7 @@ Path: `docs/test-plans/003-local-stack.md`
 - Nginx configuration for production and development in `deploy/nginx/`. Dex configuration in `deploy/dex/`.
 - `make dev-certs`, `.gitignore`, Dependabot `docker` and `docker-compose`, the Dependabot allowlist, and the image build in CI.
 - `engines.node` is `^22.18.0`.
+- TypeScript is pinned to 6.0.3. ESLint uses the `typescript-eslint` parser. Dependabot ignores TypeScript major updates.
 - `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and the log.
 
 ## Acceptance tests (06)
@@ -45,6 +46,14 @@ Path: `docs/test-plans/003-local-stack.md`
 - AC15: `tests/test_workflow_docs.py`: `test_readme_local_stack`, `test_claude_md_local_stack`, `test_agents_github_enforcement`. `tests/test_dex_config.py::test_readme_documents_dex`. Review of `CHANGELOG.md` and the log.
 - AC16: `tests/test_container_support.py`: `test_skip_outside_ci`, `test_fail_in_ci`, `test_run_with_docker`, `test_adversarial_missing_docker_program`, `test_unique_names`. The run with a missing Docker socket in the PR draft.
 
+- AC17:
+  - `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_typescript_pin_excludes_version_7`, `test_package_lock_matches_package_json`.
+  - `tests/test_repo_config.py::test_dependabot_config` (the `typescript` major ignore rule on `/web` only).
+  - The `make lint` run (`tsc --noEmit`) and the `make test` run (`vite build`).
+- AC18:
+  - `tests/test_web_config.py`: `test_eslint_rules_are_errors`, `test_adversarial_eslint_rule_mutation_detected`, `test_eslint_uses_typescript_eslint_parser`, `test_engines_node_agrees_with_lock`.
+  - `web/scripts/eslint-config.test.mjs` (Vitest, 6 tests): the eval fixture and the four source snippets.
+
 ## Edge cases
 - From spec:
   - No profile selects no service.
@@ -70,6 +79,7 @@ Path: `docs/test-plans/003-local-stack.md`
   - `tests/test_dex_config.py::test_adversarial_bad_password_refused`: another user's password and an unknown user give no code.
   - `tests/test_dependabot_filter.py`: an extra `deploy/` file in the allowlist and a `deploy/` prefix rule each fail a file-list case. `deploy/compose/compose.override.yaml`, `web/Dockerfile`, `Dockerfile.dev` and `.dockerignore` are not eligible.
   - `tests/test_container_support.py`: a missing `docker` program counts as "not available", also in CI.
+  - `tests/test_web_config.py::test_adversarial_typescript_pin_allowing_7_detected`: `7.0.2`, `^6.0.3`, `>=6.0.3`, `6.x`, `*`, `latest`, `6.1.0` and `~6.0.3` each fail the pin check.
 
 ## Notes
 - Flaky risks:

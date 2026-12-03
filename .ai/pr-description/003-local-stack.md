@@ -8,6 +8,7 @@
 - Adds Dex as the development-only identity provider, with the issuer `https://pm.localhost:8443/dex` and four synthetic users.
 - Adds `make dev-certs`, Dependabot `docker` and `docker-compose`, and the image build in CI. The Dependabot allowlist adds exactly `Dockerfile` and `deploy/compose/compose.yaml`.
 - Raises `engines.node` to `^22.18.0`.
+- Pins TypeScript to 6.0.3 instead of 7.0.2 (David's decision: TypeScript 7 compatibility). ESLint parses TS and TSX with `typescript-eslint` 8.74.0. The Babel parser packages are gone. Dependabot ignores TypeScript major updates.
 
 ## Spec
 - Spec: `docs/specs/003-local-stack.md`
@@ -36,6 +37,8 @@
 - [x] AC14: `engines.node` is `^22.18.0` in `web/package.json` and in `web/package-lock.json`.
 - [x] AC15: `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and the log are updated.
 - [x] AC16: The container tests skip outside CI and fail in CI without Docker. Every test resource has a unique name and the tests remove it.
+- [x] AC17: `typescript` is an exact 6.0.x pin in `package.json` and the lock file. A test refuses a 7.x version. Dependabot ignores TypeScript major updates. `tsc --noEmit` and `vite build` pass.
+- [x] AC18: ESLint parses TS and TSX with the `typescript-eslint` parser. The three rules stay errors. The Babel packages are gone, and `engines.node` agrees with every locked package.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -50,17 +53,20 @@
   - `deploy/nginx/05-pm-check-service-host.sh`: the host name check before the value goes into the CSP header.
   - `deploy/dex/config.dev.yaml`: development-only values, `.invalid` emails.
   - `.dockerignore` and the Dependabot allowlist.
+  - `web/eslint.config.js`, `web/package.json` and the `typescript` ignore rule in `.github/dependabot.yml`.
 
 ## Validation
 - [x] `make lint`:
-  - ruff check "All checks passed!", ruff format "82 files already formatted".
+  - ruff check "All checks passed!", ruff format "84 files already formatted".
   - mypy "Success: no issues found in 19 source files".
   - `tsc --noEmit` and ESLint pass.
 - [x] `make test`:
-  - pytest: 592 passed, 0 skipped. That is 447 in `tests/` and 145 in `api/tests/`.
+  - pytest: 603 passed, 0 skipped. That is 458 in `tests/` and 145 in `api/tests/`.
   - The 83 Compose, image, proxy and Dex tests ran on local Docker 29.10 with Compose v5.8. They did not skip.
   - Vitest: 3 files, 36 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
+- [x] `npm --prefix web audit` with the dev dependencies (TypeScript 6.0.3, typescript-eslint 8.74.0): 0 vulnerabilities.
+- [x] TypeScript 6.0.3: `tsc --noEmit`, ESLint, Vitest (36 tests) and `vite build` pass without a `tsconfig.json` change.
 - [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
 - [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
   - Without `CI`: 35 container tests skip with "Docker is not available, so the image, proxy and Dex container tests are skipped."
@@ -97,4 +103,6 @@
 - The development proxy sets no CSP header, because Vite injects an inline script. The Playwright CSP test (a follow-up) covers production.
 - Nginx error lines hold the query string. The API locations log errors at level `crit` only, so the proxy hides most upstream errors.
 - The API container does not trust the mkcert root yet. The identity packet adds it, when the API fetches the Dex discovery document.
+- TypeScript 6.1 is outside the typescript-eslint peer range. A Dependabot 6.1 PR fails the pin test until typescript-eslint accepts 6.1.
+- David's checkout needs `npm --prefix web ci` after the merge, because the web dependencies changed.
 - ARCHITECTURE.md 12.8 and 15.1 need the profile names, the origin and the issuer. The spec lists these follow-ups.

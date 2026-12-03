@@ -257,5 +257,21 @@ Packet: `docs/specs/003-local-stack.md`
 
 ## Other
 
-- `engines.node` is `^22.18.0`, because Babel 8 needs it. The local Node is 22.22.1.
+- `engines.node` is `^22.18.0`. Babel 8 needed it first. Babel is now gone (refer to "TypeScript 6"), but the floor stays. The local Node is 22.22.1.
 - This worktree had no `web/node_modules`. `npm --prefix web ci` installed a separate copy here. David's copy is unchanged.
+
+## TypeScript 6 (David's decision, 2026-12-03)
+
+- David decided to pin TypeScript 6, because TypeScript 7 has compatibility problems. typescript-eslint does not support TypeScript 7.
+- `typescript` moves from 7.0.2 to 6.0.3, the newest 6.0 release on npm.
+- ESLint now uses the `typescript-eslint` 8.74.0 parser for `.ts` and `.tsx`. Its peer ranges accept `typescript >=4.8.4 <6.1.0` and ESLint 10.
+- The pin is exact 6.0.x, not 6.x. TypeScript 6.1 is outside the typescript-eslint peer range. A test refuses any version outside 6.0.x.
+- `@babel/eslint-parser` and `@babel/core` are removed. The lock still holds `@babel/code-frame`, `@babel/helper-validator-identifier` and `@babel/runtime` for other packages.
+- The config uses `tseslint.parser` only. The typed rule sets (`recommendedTypeChecked`) need `parserOptions.projectService`. They are a follow-up.
+- `ecmaFeatures.jsx` is on for both `.ts` and `.tsx`. The parser decides by file extension, so `.ts` files keep the TypeScript type assertion syntax.
+- The four declared globals stay. `no-implied-eval` still finds nothing without them.
+- `tsconfig.json` needs no change. `tsc --noEmit`, `vite build` and the eval check pass with 6.0.3.
+- `engines.node` stays `^22.18.0`. A new test checks Node 22.18.0 and the `.nvmrc` release against every locked `engines.node` range. It uses `semver`, which typescript-eslint installs.
+- Dependabot ignores `typescript` major updates for `/web`. Minor and patch updates still arrive. A 6.1 PR fails the pin test until typescript-eslint accepts 6.1.
+- This completes the packet 002 follow-up "move ESLint to typescript-eslint". The packet 002 spec stays unchanged, because it is merged history.
+- `npm --prefix web install` changed the worktree copy of `node_modules`. David's checkout needs `npm --prefix web ci` after the merge.
