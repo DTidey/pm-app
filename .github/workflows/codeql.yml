@@ -22,11 +22,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # CodeQL analysis fails for a language with no source files, and the repository has no
-        # Python or TypeScript yet. Packet 002 adds `python` and `javascript-typescript`
-        # (both with build-mode none) together with the api/ and web/ skeleton.
         include:
           - language: actions
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: javascript-typescript
             build-mode: none
 
     steps:

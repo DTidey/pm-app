@@ -1,4 +1,7 @@
-"""CI, Dependabot, tooling and line-ending configuration -- packet 001-adopt-spec-first-workflow."""
+"""CI, Dependabot, tooling and line-ending configuration.
+
+Packet 001-adopt-spec-first-workflow, extended by packet 002-api-web-skeleton.
+"""
 
 from __future__ import annotations
 
@@ -40,7 +43,8 @@ def _runs(steps: list[dict]) -> list[str]:
     return [step["run"].strip() for step in steps if "run" in step]
 
 
-# AC5: the CI workflow has job `test`, read-only permissions and the required step order
+# AC5 (packet 001), packet 002 AC12: job `test`, read-only permissions, Node 22 from
+# web/.nvmrc and the required step order
 def test_ci_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "ci.yml")
     assert workflow["name"] == "CI"
@@ -50,8 +54,18 @@ def test_ci_workflow_shape() -> None:
     assert list(workflow["jobs"]["test"]) == ["runs-on", "steps"], "the job must not set a name"
     assert list(workflow["jobs"]) == ["test"]
     steps = workflow["jobs"]["test"]["steps"]
-    assert _uses(steps) == ["actions/checkout@v7", "astral-sh/setup-uv@v10.4.1"]
+    assert _uses(steps) == [
+        "actions/checkout@v7",
+        "astral-sh/setup-uv@v10.4.1",
+        "actions/setup-node@v7",
+    ]
     assert steps[0]["with"] == {"fetch-depth": 0}
+    (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
+    assert node["with"] == {
+        "node-version-file": "web/.nvmrc",
+        "cache": "npm",
+        "cache-dependency-path": "web/package-lock.json",
+    }
     assert _runs(steps) == [
         "make sync",
         "uv run python .github/scripts/validate_pr.py",
@@ -93,11 +107,17 @@ def test_codeql_job_name_is_language_only() -> None:
     assert job["name"] == "analyze (${{ matrix.language }})"
 
 
-# AC5: CodeQL runs `analyze (actions)` with build-mode none and no autobuild step
+# AC5 (packet 001), packet 002 AC13: CodeQL analyses actions, python and
+# javascript-typescript, all with build-mode none and no autobuild step
 def test_codeql_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "codeql.yml")
     job = workflow["jobs"]["analyze"]
-    assert job["strategy"]["matrix"]["include"] == [{"language": "actions", "build-mode": "none"}]
+    assert job["strategy"]["matrix"]["include"] == [
+        {"language": "actions", "build-mode": "none"},
+        {"language": "python", "build-mode": "none"},
+        {"language": "javascript-typescript", "build-mode": "none"},
+    ]
+    assert "Packet 002" not in (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
     uses = _uses(job["steps"])
     assert "github/codeql-action/init@v4" in uses
     assert "github/codeql-action/analyze@v4" in uses
@@ -112,12 +132,16 @@ def test_pr_title_workflow_job_name() -> None:
     assert list(_trigger(workflow)) == ["pull_request"]
 
 
-# AC7: Dependabot watches uv and GitHub Actions weekly with the agreed label and limit
+# AC7 (packet 001), packet 002 AC14: Dependabot watches uv, GitHub Actions and npm in /web,
+# weekly, with the agreed label and limit
 def test_dependabot_config() -> None:
     updates = _load(Path(".github/dependabot.yml"))["updates"]
-    assert [u["package-ecosystem"] for u in updates] == ["uv", "github-actions"]
+    assert [(u["package-ecosystem"], u["directory"]) for u in updates] == [
+        ("uv", "/"),
+        ("github-actions", "/"),
+        ("npm", "/web"),
+    ]
     for update in updates:
-        assert update["directory"] == "/"
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
         assert update["open-pull-requests-limit"] == 10
@@ -150,7 +174,7 @@ def test_pyproject_tooling() -> None:
     assert Path("uv.lock").is_file()
 
 
-# Packet 002 AC3 adversarial: no unnamed library sneaks into the runtime dependencies (ARCHITECTURE.md 3.2)
+# Packet 002 AC3 adversarial: only libraries named in ARCHITECTURE.md 3.2 are runtime deps
 def test_adversarial_runtime_dependencies_are_named_libraries() -> None:
     data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     names = {re.split(r"[\[=<>]", dep)[0] for dep in data["project"]["dependencies"]}
@@ -159,14 +183,55 @@ def test_adversarial_runtime_dependencies_are_named_libraries() -> None:
     assert "httpx" not in Path("uv.lock").read_text(encoding="utf-8")
 
 
-# AC7: the Makefile has the aidev target names and uses uv, with no venv or compile target
+def _recipes(text: str) -> dict[str, list[str]]:
+    """Map each Makefile target to its recipe lines, with continuation lines joined."""
+    recipes: dict[str, list[str]] = {}
+    current: list[str] = []
+    for line in text.replace("\\\n", " ").splitlines():
+        match = re.match(r"^([a-z]+):", line)
+        if match:
+            current = recipes.setdefault(match.group(1), [])
+        elif line.startswith("\t"):
+            current.append(" ".join(line.split()))
+    return recipes
+
+
+# AC7 (packet 001), packet 002 AC8, AC10, AC11: the targets cover api/ and web/ in order
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z]+):", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
-    assert "uv sync --locked" in text
-    assert "pip-audit" in text and "bandit -q -r .github/scripts" in text
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
+    assert _recipes(text) == {
+        "sync": ["uv sync --locked", "npm --prefix web ci"],
+        "lint": [
+            "uv run ruff check .",
+            "uv run ruff format --check .",
+            "uv run mypy",
+            "npm --prefix web run typecheck",
+        ],
+        "test": [
+            "uv run pytest",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run check:no-eval",
+        ],
+        "security": [
+            "uv run bandit -q -r .github/scripts api/src",
+            "uv export --locked --format requirements-txt --no-hashes --no-emit-project"
+            " | uv run pip-audit --no-deps --disable-pip -r /dev/stdin",
+            "npm --prefix web audit --omit=dev --audit-level=high",
+        ],
+        "precommit": ["uv run pre-commit run --all-files"],
+    }
+
+
+# Packet 002 AC10 adversarial: the eval check runs after the build, so it never checks a stale
+# or missing bundle without failing
+def test_adversarial_eval_check_follows_build() -> None:
+    test_recipe = _recipes(Path("Makefile").read_text(encoding="utf-8"))["test"]
+    build = test_recipe.index("npm --prefix web run build")
+    assert test_recipe.index("npm --prefix web run check:no-eval") == build + 1
 
 
 # AC8: .gitattributes keeps only the requirement documents untouched

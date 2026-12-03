@@ -15,10 +15,12 @@ NON_CODE_ROOT_FILES = {
     "CHANGELOG.md",
 }
 NON_CODE_TEXT_EXTENSIONS = {".md", ".rst", ".txt"}
-# Packet 002 adds the web dependency files.
+# Exact paths only. Keep in sync with allowedRootFiles in auto-manage-dependabot-prs.yml.
 DEPENDABOT_ALLOWED_ROOT_FILES = {
     "pyproject.toml",
     "uv.lock",
+    "web/package.json",
+    "web/package-lock.json",
 }
 # Packet names: three ASCII digits, a hyphen, a lowercase ASCII slug, `.md`. Explicit ASCII
 # classes and no IGNORECASE, so Unicode digits and case folding (for example "ſ" to "s") fail.

@@ -1,5 +1,5 @@
 version: 2
-# Packet 002 adds the `npm` (web/) and `docker` ecosystems.
+# A later packet adds the `docker` ecosystem with the first Dockerfile.
 updates:
   - package-ecosystem: "uv"
     directory: "/"
@@ -11,6 +11,14 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "npm"
+    directory: "/web"
     schedule:
       interval: "weekly"
     labels:
