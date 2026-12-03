@@ -14,7 +14,7 @@
   - new `deploy/` folder: `deploy/compose/compose.yaml`, `deploy/nginx/`, `deploy/dex/` and `deploy/app/entrypoint.sh`
   - `Makefile` (a new `dev-certs` target), `.gitignore`, `.github/dependabot.yml`, `.github/workflows/ci.yml`
   - the Dependabot allowlist in `.github/workflows/auto-manage-dependabot-prs.yml` and `.github/scripts/validate_pr.py`
-  - `web/package.json` and `web/package-lock.json` (`engines.node` only)
+  - `web/package.json`, `web/package-lock.json` and `web/eslint.config.js` (`engines.node`, the TypeScript 6 pin and the ESLint parser)
   - `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and `log/changelog-2026-12-03.md`.
 - Expected outcome:
   - `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build` starts Dex, the API with hot reload, the Vite development server and the development proxy.
@@ -49,6 +49,8 @@ In scope:
 - Dependabot `docker` and `docker-compose` updates. The Dependabot allowlist adds `Dockerfile` and `deploy/compose/compose.yaml`.
 - CI builds the image in the `test` job.
 - `engines.node` in `web/package.json` changes to `^22.18.0`.
+- TypeScript moves from 7.0.2 to the newest 6.0 release (David's decision, 2026-12-03). Dependabot ignores TypeScript major updates.
+- ESLint parses TS and TSX with the `typescript-eslint` parser. The Babel parser packages go.
 - Tests, documentation, `CHANGELOG.md` and the log.
 
 Out of scope / non-goals:
@@ -59,6 +61,7 @@ Out of scope / non-goals:
 - An image registry push, Trivy and Playwright.
 - Changes to `docs/requirements/`, `docs/ARCHITECTURE.md` and `docs/adr/`. "Follow-ups" lists the document changes that this packet makes necessary.
 - GitHub ruleset and repository settings.
+- The typed rule sets of typescript-eslint, for example `recommendedTypeChecked`. This packet changes only the parser.
 
 ## Assumptions
 - Compose always starts a service that has no `profiles` key. The production services therefore get the profile `prod`. Without it, `--profile dev up` also starts the production proxy and API. ARCHITECTURE.md section 15.1 names "dev and prod profiles". The packet brief called the production services "default" services.
@@ -154,6 +157,8 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 | uv | `ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d` | The uv release that made `uv.lock`. Build stage only |
 | Nginx | `nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03` | Newest image of the 1.30 stable line. Runs as UID 101 on unprivileged ports |
 | Dex | `ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab` | Newest Dex release. Runs as UID 1001 |
+| TypeScript | 6.0.3 (was 7.0.2) | David's decision: TypeScript 7 compatibility. typescript-eslint does not support TypeScript 7. 6.0.3 is the newest 6.0 release |
+| typescript-eslint | 8.74.0 (replaces `@babel/eslint-parser` 8.1.5 and `@babel/core` 8.1.5) | Newest release. Its peer ranges accept TypeScript `>=4.8.4 <6.1.0` and ESLint 10 |
 
 Each digest is the digest of the multi-platform image index. The images that Compose builds use the tag `${PM_IMAGE_TAG:-local}`, never `latest`.
 
@@ -174,6 +179,8 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC14: `web/package.json` has `engines.node` `^22.18.0`, and `web/package-lock.json` agrees.
 - AC15: `README.md` names the prerequisites, the credentials file, the certificate step and the start command. It also names the local origin, the Dex issuer, the synthetic users and their development-only passwords, the migration command and the stop command. `CLAUDE.md` and `AGENTS.md` no longer describe the Dockerfile as future work. `CHANGELOG.md` and the log record the packet.
 - AC16: The Docker tests skip with a clear reason when Docker is missing and `CI` is not set. They fail when `CI` is set. Every container, network and image tag that a test starts has a unique name, and the test removes it.
+- AC17: `web/package.json` pins `typescript` to an exact 6.0.x release, and `web/package-lock.json` agrees. A test fails when the pin allows a 7.x version. Dependabot ignores `typescript` major updates for `/web` and keeps minor and patch updates. `tsc --noEmit` and `vite build` pass.
+- AC18: ESLint parses `.ts` and `.tsx` files with the `typescript-eslint` parser. `no-eval`, `no-implied-eval` and `no-new-func` stay errors for TSX, TS and MJS files. `@babel/eslint-parser` and `@babel/core` are not in `web/package.json`. `engines.node` agrees with every locked package.
 
 ## Security considerations
 - Auth/authz impact: none in the application. Dex is a development-only identity provider in the `dev` profile. Its passwords and client secret are public development values. The production profile has no Dex. The production start-up checks of LOCAL-01 arrive with the identity packet.
@@ -230,6 +237,8 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC14 -> `tests/test_web_config.py`
 - AC15 -> `tests/test_workflow_docs.py`
 - AC16 -> `tests/test_container_support.py`
+- AC17 -> `tests/test_web_config.py` (`test_web_dependencies_are_exact_and_agreed`, `test_typescript_pin_excludes_version_7`, `test_engines_node_agrees_with_lock`), `tests/test_repo_config.py::test_dependabot_config`, the `make lint` and `make test` runs
+- AC18 -> `tests/test_web_config.py` (`test_eslint_rules_are_errors`, `test_eslint_uses_typescript_eslint_parser`, `test_adversarial_eslint_rule_mutation_detected`), `web/scripts/eslint-config.test.mjs`
 
 ## Follow-ups
 - Add the `worker` and `export-worker` services and the `worker` entry point command with the job queue packet (ADR-0008).
@@ -242,6 +251,8 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - Playwright tests against the Compose stack with CSP enforced (CSP-01, ARCHITECTURE.md 15.2, step 5).
 - The CSP header on API responses (ARCHITECTURE.md 9.4 says that the API also sets it).
 - Run the API with a read-only root file system, and drop Linux capabilities in Compose.
+- Turn on the typed rule sets of typescript-eslint, for example `recommendedTypeChecked`. They need `parserOptions.projectService`.
+- Move to TypeScript 7 only after typescript-eslint supports it, and with a new decision.
 These document changes need a separate packet, because this packet must not edit `docs/requirements/`, `docs/ARCHITECTURE.md` or `docs/adr/`:
 - ARCHITECTURE.md 12.8 and 15.1: record the profile names `prod`, `dev` and `migrate`, the local origin `https://pm.localhost:8443` and the Dex issuer `https://pm.localhost:8443/dex`.
 - ARCHITECTURE.md 12.3: record the Compose variables in "Inputs / outputs".
@@ -250,6 +261,7 @@ These document changes need a separate packet, because this packet must not edit
 - ARCHITECTURE.md 12.8 says that `--profile dev up` also starts the worker and the export worker. This packet has no workers yet.
 
 ## Decision log
+- 2026-12-03 (David's decision): pin TypeScript 6, because TypeScript 7 has compatibility problems. ESLint now uses the `typescript-eslint` parser. This completes the packet 002 follow-up "move ESLint to typescript-eslint when it supports TypeScript 7, or when the project moves TypeScript back to 6.x". ARCHITECTURE.md 3.3 names no TypeScript version, so it needs no change.
 - 2026-12-03: production services use the profile `prod`, because Compose always starts services without a profile.
 - 2026-12-03: the proxy image is a `Dockerfile` target that copies the web bundle from the build stage. The `app` image holds no web assets.
 - 2026-12-03: the Dex issuer goes through the development proxy at `https://pm.localhost:8443/dex`. The browser and the containers reach one host name, and no hosts file change is necessary.
