@@ -26,25 +26,35 @@ Run a single test:
 uv run pytest tests/test_validate_pr.py::test_spec_link_accepts_three_digit_prefix -q
 ```
 
+Run the application (refer to README.md for the environment variables):
+```bash
+uv run python -m pm                              # API on 127.0.0.1:8000
+uv run alembic -c api/alembic.ini upgrade head   # migrations, migration role
+npm --prefix web run dev                         # web development server
+```
+
 ## Architecture
 
 ### What the repository holds now
 
-This repository holds the documents for an internal project and portfolio management service. There is no application code yet.
+This repository holds the documents for an internal project and portfolio management service, and the application skeleton from packet 002.
 
 - `docs/requirements/` (00-07): the requirement set. Start with `00-overview.md`. There is no `05` document.
 - `docs/ARCHITECTURE.md` (document number 05) and `docs/adr/`: the architecture and the ADRs.
 - `docs/reviews/`, `docs/STE-CHECKLIST.md` and `history/`: review records, wording points and the original sources.
 - `.ai/`, `docs/specs/`, `docs/test-plans/`, `.github/` and `tests/`: the spec-first workflow and its checks (packet 001).
+- `api/`: the backend skeleton (packet 002). The `pm` package is in `api/src/pm/`, the Alembic files in `api/alembic.ini` and `api/src/pm/db/migrations/`, the tests in `api/tests/`.
+- `web/`: the frontend skeleton (packet 002). One placeholder page and a Vitest smoke test.
 
 These documents are the product source of truth. A packet must not contradict them. Refer to "Product requirements and decisions" in AGENTS.md.
 
-### Planned stack (ARCHITECTURE.md sections 3 and 15)
+### Stack (ARCHITECTURE.md sections 3 and 15)
 
-- Backend: Python with uv and FastAPI, in `api/`. The tooling requires Python 3.13 or later. ARCHITECTURE.md section 3.2 proposes Python 3.14 (P).
-- Frontend: React and TypeScript with pnpm, in `web/`.
-- Database: PostgreSQL.
-- Packet 002 adds the `api/` and `web/` skeleton. Until then, the only Python code is the PR validator and its tests.
+- Backend: Python 3.14 (`.python-version` pins 3.14.10), uv, FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic and pydantic-settings, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
+- Frontend: React 19, TypeScript strict and Vite, with npm and `web/package-lock.json`, in `web/`. Node 22 (`web/.nvmrc`).
+- Database: the central PostgreSQL 17 instance, with TLS (DEC-31.5). There is no database container. Tests use PostgreSQL 17 in testcontainers.
+- Settings come from `PM_` environment variables only. The API reads `PM_DATABASE_URL` (runtime role). Only Alembic reads `PM_MIGRATION_DATABASE_URL` (migration role, OI-12).
+- Spec 002 lists the pinned versions (DEC-11).
 
 ### Numbered packet system
 
@@ -75,14 +85,15 @@ The roles are in `.ai/roles/`. Run them in this order:
 - the PR changes the linked spec, its test plan and its PR draft
 - the PR body and the PR draft check every AC of the linked spec.
 
-A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock` or workflow YAML files needs no spec.
+A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json` or workflow YAML files needs no spec.
 
 The other workflows are `PR Title Check`, `CodeQL`, `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs`. Refer to "GitHub Enforcement" in AGENTS.md for the required checks.
 
 ### Tooling
 
 - uv manages Python and the dependencies. Edit `pyproject.toml`, then run `uv lock` and `make sync`. Commit `uv.lock`.
-- Ruff: line length 100, rule sets `E F I B UP`.
+- Ruff: line length 100, rule sets `E F I B UP`. mypy runs in strict mode on `api/`.
+- npm manages the frontend. Edit `web/package.json` with exact versions, then run `npm --prefix web install` and commit `web/package-lock.json`.
 - The pre-commit hooks run `ruff check --fix` and `ruff format` through `uv run`.
 - `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Keep changes under `## Unreleased` until a release is requested.
 - Record the reasoning for non-obvious decisions in `log/changelog-YYYY-MM-DD.md`.

@@ -1,0 +1,89 @@
+# Changelog 2026-12-03: packet 002, the api/ and web/ skeleton
+
+Packet: `docs/specs/002-api-web-skeleton.md`
+
+## Layout: one root pyproject.toml
+
+- The `pm` package lives in `api/src/pm/` (ARCHITECTURE.md section 10.1). The root `pyproject.toml` builds it with `uv_build` and `module-root = "api/src"`.
+- We did not use a uv workspace with `api/pyproject.toml`, for these reasons:
+  - A Dependabot uv update would then change `api/pyproject.toml`. The Dependabot allowlist and the `validate_pr.py` exemption accept only the root uv files. Such a PR would fail CI.
+  - `make sync` stays `uv sync --locked`, with no `--all-packages` flag.
+  - One `uv.lock` holds the backend and the tooling.
+- The cost: the root project is now a package. `uv sync` builds it in editable mode, so `import pm` works everywhere without path settings.
+- Ruff gets `src = [".", "api/src", "api/tests"]`, so it sorts `pm` and the test helpers as first-party imports.
+
+## Version pins (DEC-11)
+
+- Python: `.python-version` pins 3.14.10, the newest 3.14 release that uv provides. `requires-python = ">=3.14,<3.15"`. The machine has a system Python 3.14.4. uv uses the pinned managed 3.14.10 instead.
+- Node: `web/.nvmrc` pins 22.23.5, the newest 22 release on the npm mirror. CI installs it through `actions/setup-node@v7`. The local machine has Node 22.22.1, so `engines.node` is `^22.13.0`, not the exact patch.
+- jsdom: version 30 and later need Node 22.22.2 or later. jsdom 29.1.1 works on the local Node 22.22.1 and on CI.
+- SQLAlchemy: the resolver picks 2.1.9. ARCHITECTURE.md section 3.2 and the brief name SQLAlchemy 2.0, so the packet pins 2.0.58. The move to 2.1 is a follow-up.
+- TypeScript: 7.0.2 is the newest release. It is the native compiler. `tsc --noEmit` works with the `tsconfig.json` of this packet. A later library can possibly need TypeScript 6. Then the pin moves back.
+- The runtime Python libraries use exact `==` pins in `pyproject.toml`. The dev tools stay unpinned there and are locked in `uv.lock`, like the packet 001 tools.
+- `web/.npmrc` sets `save-exact=true`, so `npm install` writes exact versions.
+
+## Libraries that ARCHITECTURE.md 3.2 and 3.3 do not name
+
+- No `httpx`. FastAPI's `TestClient` needs it. The tests call the ASGI application through `api/tests/asgi_client.py` (about 40 lines) instead.
+- `pydantic-settings`: the brief requires it. ARCHITECTURE.md 10.1 and 12.3 name it.
+- `@vitejs/plugin-react`: the official React plugin of the Vite project. It gives the automatic JSX runtime and Fast Refresh.
+- `jsdom`: Testing Library needs a DOM in Vitest. happy-dom is not named either. Vitest browser mode needs Playwright browsers in CI.
+- `@types/react`, `@types/react-dom`: type declarations. TypeScript strict needs them.
+- A test (`test_adversarial_runtime_dependencies_are_named_libraries`) fails if a runtime Python dependency outside the named set arrives. `tests/test_web_config.py` does the same for npm.
+
+## npm, not pnpm
+
+- ARCHITECTURE.md section 15.1 says pnpm. That section is P, because the document marks technical design P unless it says C.
+- The brief selects npm with `package-lock.json`. This is not a conflict with a C requirement. The spec lists the document change as a follow-up.
+
+## Settings
+
+- Two classes, `RuntimeSettings` and `MigrationSettings`. The API loads only `RuntimeSettings`, which has no migration field. A test scans `api/src/pm/` and allows the migration names only in `config.py` and `db/migrations/env.py`.
+- Both URLs use the `PM_` prefix. `extra="ignore"` lets each class ignore the other URL.
+- `hide_input_in_errors=True`. Without it, a pydantic validation error repeats the URL with the password.
+- No `env_file`. A `.env` file in the working directory has no effect. A test covers this.
+- `PM_ENVIRONMENT` defaults to `production`, so a missing value fails closed.
+- Accepted `sslmode` values: `require`, `verify-ca` and `verify-full`. The brief names `require` and `verify-full`. `verify-ca` is stronger than `require`, so a rejection would surprise operators.
+- A repeated `sslmode` fails. SQLAlchemy gives a tuple for a repeated query key, and libpq uses only one of the values.
+- The test-only TLS setting needs `PM_ENVIRONMENT=test`. The brief requires that production refuses it. Development refuses it too, because development connects to the central instance with TLS.
+
+## Readiness probe
+
+- `/readyz` catches `SQLAlchemyError`, `OSError` and `TimeoutError` only. A programming error still raises and gives a 500. A test covers this, so the probe does not hide bugs.
+- A 5-second time-out wraps the check. psycopg also gets `connect_timeout=5`.
+- The log line has the exception class name only. psycopg messages can hold the host, the user and the database name.
+
+## Tests on PostgreSQL 17
+
+- The test container starts PostgreSQL with `ssl=on` and the Debian snakeoil certificate from the `postgres:17` image. The tests connect with `sslmode=require` and check `pg_stat_ssl`.
+- The container superuser stands for the migration role. The fixture creates a `pm_runtime` login role for the runtime URL. PostgreSQL 15 and later give no `CREATE` on `public` to other roles. A test shows that the runtime role cannot create a table.
+- The Docker rule: `"CI" in os.environ`, with any value, means "fail without Docker". An empty or `false` value still counts. This fails closed.
+- testcontainers 4.15 moved the class to `testcontainers.community.postgres`. The old import path gives a deprecation warning.
+
+## Alembic
+
+- `alembic.ini` has no `sqlalchemy.url`. `env.py` reads `MigrationSettings`.
+- `env.py` sets `search_path` to `public` and `version_table_schema="public"`. The owner role on the central instance can possibly have its own schema first in `search_path`.
+- The `SET` statement starts a transaction. Alembic then does not commit by itself, so `env.py` commits explicitly.
+- `fileConfig(..., disable_existing_loggers=False)` keeps the loggers of the caller, for example pytest.
+
+## Frontend eval check
+
+- The pattern finds `eval(` and `Function(`, with or without `new`. CSP-01 blocks both.
+- The check fails for an empty or missing `dist/` folder, so a skipped build cannot pass.
+- `make test` runs the check directly after `npm run build`. A test checks this order.
+
+## Formatting on Python 3.14
+
+- With `target-version = "py314"`, `ruff format` rewrites `except (A, B):` to the PEP 758 form `except A, B:`. That form is valid on 3.14, but it reads like Python 2 and other tools possibly cannot parse it. `docker_gate.py` uses a named tuple, `UNAVAILABLE_ERRORS`, instead.
+
+## Workflow files
+
+- The Dependabot script keeps the name `allowedRootFiles`, although two entries are now in `web/`. The tests parse that name. A comment says that the set holds exact paths.
+- `CLAUDE.md` and `AGENTS.md` also describe the Dependabot allowlist. This packet changes the allowlist, so the two lines now name the web files too.
+- The Dependabot `docker` ecosystem waits for the first Dockerfile. Without a Dockerfile, it has nothing to watch.
+
+## Local environment
+
+- `make sync` created a new `.venv/` in this worktree with Python 3.14.10. The worktree has no shared `.venv/`.
+- The database tests ran on the local Docker 29.10 host. They did not skip.

@@ -2,7 +2,7 @@
 
 The requirements, architecture and decision records for the internal project and portfolio management service: Kanban boards plus portfolio reporting, with configurable fields and live updates.
 
-The service is not built yet. This repository holds the document set that the build starts from.
+The service is not built yet. This repository holds the document set that the build starts from, and the application skeleton in `api/` and `web/` (packet 002).
 
 ## Contents
 
@@ -20,6 +20,8 @@ The service is not built yet. This repository holds the document set that the bu
 | `docs/reviews/` | The independent review, the re-check, and their triage |
 | `docs/STE-CHECKLIST.md` | Wording points from the language pass that need a decision |
 | `history/source/` | The original architecture (v0.1) and specification (v1.11) |
+| `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic |
+| `web/` | The frontend skeleton: React 19, TypeScript and Vite |
 
 There is no `05` document. The architecture fills that place.
 
@@ -37,15 +39,56 @@ The decision register (07) records every decision and the rule that it replaces.
 
 Every change follows the spec-first workflow in `AGENTS.md`. Each change is a numbered packet with a spec, a test plan and a PR draft. A packet implements part of the requirement set and must not contradict it.
 
-The tooling uses uv. The make targets are:
+The tooling uses uv for Python and npm for the frontend. You need:
+
+- uv. It installs Python 3.14.10 from `.python-version`.
+- Node 22 LTS with npm. `web/.nvmrc` names the version that CI uses.
+- Docker, for the PostgreSQL 17 tests. Without Docker, these tests skip on your machine. In CI they must run.
+
+The make targets are:
 
 | Target | What it does |
 |---|---|
-| `make sync` | Installs the locked dependencies (`uv sync --locked`) |
-| `make lint` | Runs `ruff check` and `ruff format --check` |
-| `make test` | Runs pytest |
-| `make security` | Runs Bandit on `.github/scripts` and pip-audit on the locked dependencies |
+| `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
+| `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`) and `tsc --noEmit` (`web/`) |
+| `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
+| `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies, and `npm audit` on the web runtime dependencies |
 | `make precommit` | Runs the pre-commit hooks on every file |
+
+A new clone needs these commands:
+
+```bash
+make sync
+make lint
+make test
+make security
+```
+
+## Run the application
+
+Development connects to the existing development PostgreSQL 17 instance (DEC-31.5). There is no local database container. Each developer uses personal, development-only credentials for that instance (OI-14).
+
+The API reads its settings from environment variables only. `.env.example` names them:
+
+| Variable | Use |
+|---|---|
+| `PM_DATABASE_URL` | Runtime role. The API reads only this database URL |
+| `PM_MIGRATION_DATABASE_URL` | Migration (owner) role. Only Alembic reads it |
+| `PM_ENVIRONMENT` | `production` (default), `development` or `test` |
+| `PM_DATABASE_TLS_DISABLED_FOR_TESTS` | Test-only. Only `PM_ENVIRONMENT=test` accepts `true` |
+
+The URLs use the form `postgresql+psycopg://<user>:<password>@<host>:5432/<database>?sslmode=verify-full`. The API refuses a URL without `sslmode=require`, `verify-ca` or `verify-full`.
+
+Keep your credentials file outside the repository, for example `~/.config/pm-app/dev.env` with mode 600. Never commit a `.env` file. Load the file into your shell, then start the parts:
+
+```bash
+set -a; source ~/.config/pm-app/dev.env; set +a
+uv run alembic -c api/alembic.ini upgrade head   # applies the migrations
+uv run python -m pm                              # API on http://127.0.0.1:8000
+npm --prefix web run dev                         # web development server
+```
+
+The API answers `GET /healthz` (the process is alive) and `GET /readyz` (PostgreSQL answers).
 
 ## Conventions
 

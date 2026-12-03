@@ -32,7 +32,7 @@
 | DEV-02 | P | docs/requirements/06-delivery-and-acceptance.md | Part: migrations, documented app and check commands, tests on PostgreSQL 17 in testcontainers. No Compose, no Dex and no fixtures |
 | AT-40 | P | docs/requirements/06-delivery-and-acceptance.md | Part: the README tells a newcomer how to install, check and start the API and the web application |
 | LOCAL-02 | P | ARCHITECTURE.md section 12.8 | Part: development connects to the existing development PostgreSQL 17 instance with personal credentials. No local database container |
-| CSP-01 | P | ARCHITECTURE.md section 9.4 | Part: `make test` fails when the production build contains `eval` or `new Function` |
+| CSP-01 | P | ARCHITECTURE.md section 9.4 | Part: `make test` fails when the production build calls `eval` or the `Function` constructor. The page has no inline script |
 | ARCHITECTURE.md 3.2, 3.3, 10.1, 12.3, 13 | P | docs/ARCHITECTURE.md | The named libraries, the `api/src/pm/` layout, settings from environment variables only, `/healthz` and `/readyz` (PostgreSQL only) |
 
 ## Scope
@@ -62,7 +62,7 @@ Out of scope / non-goals:
 ### Public interface
 - Modules:
   - `pm.config`: `RuntimeSettings`, `MigrationSettings`, `Environment`, `check_database_url()`.
-  - `pm.db.engine`: `create_engine(settings)`.
+  - `pm.db.engine`: `create_runtime_engine(settings)`.
   - `pm.health`: the `/healthz` and `/readyz` routes.
   - `pm.main`: `create_app(settings=None)`.
   - `pm.__main__`: `python -m pm` starts Uvicorn with the factory.
@@ -141,7 +141,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC7: The database tests use testcontainers with `postgres:17`. Without Docker, they skip with a clear reason when `CI` is not set, and they fail when `CI` is set. A test covers this rule.
 - AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff.
 - AC9: `web/` has Vite, React 19 and TypeScript strict, one placeholder page, one Vitest and Testing Library smoke test, `.nvmrc` with Node 22 and a committed `package-lock.json`. It has no routing, state or UI library.
-- AC10: `make test` builds the production bundle and fails when the bundle contains `eval(` or `new Function(`. Tests cover the check script.
+- AC10: `make test` builds the production bundle and fails when the bundle calls `eval(` or `Function(`, with or without `new`. The check also fails for an empty or missing bundle. Tests cover the check script.
 - AC11: `make sync` installs both parts. `make test` runs pytest and Vitest. `make security` runs Bandit on `.github/scripts` and `api/src`, pip-audit, and `npm audit --omit=dev --audit-level=high`. The old targets keep their behaviour.
 - AC12: CI sets up Node 22 from `web/.nvmrc` and runs the same make targets. The job name stays `test`. The `pull_request` types stay `[opened, edited, synchronize, reopened]`.
 - AC13: CodeQL analyses `actions`, `python` and `javascript-typescript`, all with `build-mode: none`. The check names keep the form `analyze (<language>)`. The packet 001 comment about later languages is gone.
@@ -176,7 +176,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - Only the migration URL is set and the runtime URL is not.
 - The database host does not resolve, or the port refuses the connection.
 - Docker is missing with `CI` set to `true`, to an empty string or to `false`.
-- A production bundle with `eval(` or `new Function(`, and an empty or missing `dist/` folder.
+- A production bundle with `eval(`, `new Function(` or `Function(`, and an empty or missing `dist/` folder.
 - A Dependabot PR that changes `web/package.json` together with a source file, or another file in `web/`.
 
 ## Test guidance

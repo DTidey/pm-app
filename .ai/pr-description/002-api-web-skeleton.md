@@ -1,0 +1,80 @@
+## Summary
+- Adds the backend skeleton in `api/`: FastAPI on Python 3.14, settings from `PM_` environment variables only, a SQLAlchemy 2.0 async engine on psycopg 3, `/healthz`, `/readyz` (PostgreSQL only) and an empty Alembic baseline.
+- Keeps the runtime role and the migration role apart (OI-12). The API reads only `PM_DATABASE_URL`. Only Alembic reads `PM_MIGRATION_DATABASE_URL`. Both URLs need TLS, unless a test-only setting is on in the test environment.
+- Adds the frontend skeleton in `web/`: Vite, React 19 and TypeScript strict, one placeholder page, a Vitest smoke test and a check that the bundle has no `eval` (CSP-01).
+- Extends `make`, CI, CodeQL (`python`, `javascript-typescript`) and Dependabot (`npm` in `/web`) to both parts. The Dependabot allowlist adds exactly `web/package.json` and `web/package-lock.json`.
+
+## Spec
+- Spec: `docs/specs/002-api-web-skeleton.md`
+- Test plan: `docs/test-plans/002-api-web-skeleton.md`
+- PR draft path: `.ai/pr-description/002-api-web-skeleton.md`
+- Requirements covered: DEC-15 (C), DEC-31.5 (C, part), DEC-11 (C, version pins), OI-12 (O, part), OI-14 (O, part), DEV-02 (P, part), LOCAL-02 (P, part), CSP-01 (P, part). Supports AT-40 (P) in part.
+
+## Acceptance Criteria
+- [x] AC1: `RuntimeSettings` reads the environment only, has no default URL, requires the psycopg scheme and a TLS `sslmode`, accepts the test-only TLS setting only in `test`, and hides the password in errors.
+- [x] AC2: `RuntimeSettings` has no migration field. Only `db/migrations/env.py` uses `MigrationSettings`, which applies the same URL rules.
+- [x] AC3: `create_app()` builds a FastAPI application with an async psycopg 3 engine. `python -m pm` starts Uvicorn with the factory.
+- [x] AC4: `/healthz` returns 200 `{"status": "ok"}` with no database call.
+- [x] AC5: `/readyz` returns 200 against PostgreSQL 17 over TLS, and 503 with exactly `{"status": "unavailable"}` when the database is unreachable. The body never shows connection details.
+- [x] AC6: Alembic reads only the migration URL, has the empty baseline `0001` in `public`, and upgrades and downgrades on PostgreSQL 17.
+- [x] AC7: The database tests use `postgres:17` in testcontainers. Without Docker they skip outside CI and fail in CI. A test covers the rule.
+- [x] AC8: `make lint` runs mypy strict on `api/` and `tsc --noEmit` on `web/`.
+- [x] AC9: `web/` has Vite, React 19, TypeScript strict, one placeholder page, a Vitest smoke test, `.nvmrc` with Node 22 and `package-lock.json`. It has no routing, state or UI library.
+- [x] AC10: `make test` builds the bundle and fails on `eval(` or `Function(`, and on an empty or missing bundle.
+- [x] AC11: `make sync`, `make test` and `make security` cover both parts. The old commands still run.
+- [x] AC12: CI sets up Node 22 from `web/.nvmrc`, keeps the job name `test` and keeps the `pull_request` types.
+- [x] AC13: CodeQL analyses `actions`, `python` and `javascript-typescript` with `build-mode: none`. The old comment is gone.
+- [x] AC14: Dependabot watches `npm` in `/web`. The allowlist is exact in the workflow and in `validate_pr.py`. Mutation tests catch an extra path and a wider web pattern.
+- [x] AC15: `.gitignore` ignores `.env`, `.env.*`, `node_modules/` and `web/dist/` and keeps `.env.example`. `.env.example` holds placeholders only.
+- [x] AC16: `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and `log/changelog-2026-12-03.md` are updated.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [ ] No meaningful security impact
+- [ ] Auth/authz behavior changed
+- [x] Secrets or credential handling changed
+- [x] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - `api/src/pm/config.py`: the TLS rule, the production default and `hide_input_in_errors`.
+  - `api/src/pm/health.py`: the fixed 503 body and the class-name-only log line.
+  - `api/src/pm/db/migrations/env.py`: the only reader of the migration URL.
+  - The Dependabot allowlist in the workflow and in `validate_pr.py`.
+  - The new dependencies in `uv.lock` and `web/package-lock.json`.
+
+## Validation
+- [x] `make sync`: `uv sync --locked` on Python 3.14.10, and `npm ci` with 0 vulnerabilities.
+- [x] `make lint`: ruff check "All checks passed!", ruff format "66 files already formatted", mypy "Success: no issues found in 16 source files", `tsc --noEmit` passes.
+- [x] `make test`:
+  - pytest: 318 passed, 0 skipped. That is 258 in `tests/` and 60 in `api/tests/`.
+  - The 5 PostgreSQL 17 testcontainers tests ran on local Docker 29.10. They did not skip.
+  - Vitest: 2 files, 9 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
+- [x] `make security`: Bandit reports no issues on `.github/scripts` and `api/src`. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
+- [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
+- [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
+  - Without `CI`: the database tests skip with the reason "Docker is not available, so the PostgreSQL 17 testcontainers tests are skipped."
+  - With `CI=true`: the database tests fail with "Docker is not available, but CI is set."
+- [x] Start-up smoke run of `python -m pm` with an unreachable database:
+  - `/healthz` returned 200 `{"status":"ok"}`.
+  - `/readyz` returned 503 `{"status":"unavailable"}`.
+  - The log did not contain the password.
+  - Without `PM_DATABASE_URL`, the process stopped with exit status 1.
+- [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+- This packet adds Python and TypeScript source. `analyze (python)` and `analyze (javascript-typescript)` report from now on. Add them to the `protect-main` ruleset after this PR merges.
+
+## Changelog
+- [x] Added to `CHANGELOG.md` under `## Unreleased`.
+
+## Open Risks
+- The CodeQL `python` and `javascript-typescript` jobs and the CI Node setup ran only locally as configuration tests. Their first real run is on this PR.
+- `postgres:17` is a moving tag. A new 17.x image can change the test results. We recommend a digest pin in a later packet.
+- TypeScript 7.0.2 is the new native compiler. A later library possibly needs TypeScript 6.
+- The local Node is 22.22.1. CI uses 22.23.5 from `web/.nvmrc`.
+- ARCHITECTURE.md still names pnpm (section 15.1) and marks Python 3.14 as P. The spec lists these follow-ups.

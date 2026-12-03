@@ -1,0 +1,80 @@
+# Test Plan: api-web-skeleton
+
+Path: `docs/test-plans/002-api-web-skeleton.md`
+
+## What changed
+- `api/`: the `pm` package with settings, the async engine, `/healthz`, `/readyz`, the Uvicorn entry point and an empty Alembic baseline.
+- `web/`: Vite, React 19 and TypeScript strict, one placeholder page and the `eval` check script.
+- The make targets, CI, CodeQL, Dependabot and the Dependabot allowlist cover both parts.
+- `.gitignore`, `.env.example`, `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and the log.
+
+## Acceptance tests (06)
+- Acceptance tests: AT-40 (P), in part. `tests/test_workflow_docs.py::test_readme_development_workflow` and `test_readme_names_database_variables` check that the README names the check commands and the start commands. The `make` runs in the PR draft show that the commands work. Dex, Compose and the fixtures of AT-40 arrive with later packets. No other acceptance test in 06 applies.
+
+## Acceptance criteria coverage
+- AC1: `api/tests/test_settings.py`:
+  - `test_runtime_settings_reads_environment` (three TLS modes)
+  - `test_runtime_settings_requires_url`, `test_runtime_settings_rejects_empty_url`
+  - `test_runtime_settings_rejects_other_schemes` (five schemes)
+  - `test_runtime_settings_requires_tls_by_default` (no `sslmode`, `disable`, `allow`, `prefer`)
+  - `test_environment_defaults_to_production`, `test_unknown_environment_rejected`
+  - `test_tls_disabled_setting_works_in_test_environment`, `test_tls_disabled_setting_refused_outside_tests`
+  - `test_adversarial_ambiguous_sslmode_rejected`, `test_adversarial_errors_hide_password`, `test_adversarial_dotenv_file_ignored`
+  - `api/tests/test_app.py::test_create_app_without_url_fails`.
+- AC2: `api/tests/test_settings.py`:
+  - `test_runtime_settings_has_no_migration_field`, `test_runtime_ignores_migration_url`
+  - `test_migration_settings_reads_migration_url`, `test_migration_settings_ignore_runtime_url`
+  - `test_only_alembic_env_uses_migration_settings`, `test_adversarial_scan_finds_new_reader`.
+- AC3: `api/tests/test_app.py`: `test_create_app_uses_async_psycopg_engine`, `test_create_app_reads_settings_from_environment`, `test_main_module_runs_uvicorn_factory`. `tests/test_repo_config.py`: `test_pyproject_tooling`, `test_adversarial_runtime_dependencies_are_named_libraries`. The start-up smoke run in the PR draft.
+- AC4: `api/tests/test_app.py::test_healthz_without_database` (an engine stand-in fails on any database call). `api/tests/test_database.py::test_healthz_with_database`.
+- AC5:
+  - `api/tests/test_database.py::test_readyz_ready_over_tls`: status 200, the `pm_runtime` role, `pg_stat_ssl.ssl` is true.
+  - `api/tests/test_app.py`: `test_readyz_unavailable_connection_refused`, `test_readyz_unavailable_unknown_host`, `test_readyz_unavailable_on_timeout`, `test_readyz_log_has_no_connection_details`, `test_readyz_does_not_hide_programming_errors`.
+- AC6: `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade`, `test_alembic_ignores_runtime_url`, `test_runtime_role_cannot_create_tables`. `api/tests/test_settings.py::test_alembic_ini_has_no_url`.
+- AC7: `api/tests/test_docker_gate.py`: `test_docker_decision`, `test_require_docker_skips_outside_ci`, `test_require_docker_fails_in_ci`, `test_adversarial_any_ci_value_fails`, `test_adversarial_lowercase_ci_is_not_ci`, `test_adversarial_unreachable_docker_host`. The two manual runs with a missing Docker socket in the PR draft.
+- AC8: `tests/test_repo_config.py`: `test_makefile_targets`, `test_pyproject_tooling` (mypy strict on `api/src` and `api/tests`). The `make lint` run.
+- AC9: `web/src/App.test.tsx` (Vitest). `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_adversarial_dependency_drift_detected`, `test_package_lock_matches_package_json`, `test_node_version_and_scripts`, `test_tsconfig_is_strict`, `test_index_html_has_no_inline_script`.
+- AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 8 tests). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
+- AC11: `tests/test_repo_config.py::test_makefile_targets` (exact recipe of every target). The runs of `make sync`, `make lint`, `make test`, `make security` and `make precommit`.
+- AC12: `tests/test_repo_config.py`: `test_ci_workflow_shape`, `test_ci_pull_request_types_include_edited`, `test_adversarial_ci_default_pull_request_types_miss_edited`.
+- AC13: `tests/test_repo_config.py`: `test_codeql_workflow_shape`, `test_codeql_job_name_is_language_only`.
+- AC14:
+  - `tests/test_dependabot_filter.py`: `test_allowlist_is_exact`, `test_filter_eligible`, `test_filter_not_eligible`, `test_filter_matches_validate_pr`, `test_adversarial_widened_filter_detected`, `test_adversarial_extra_allowed_path_breaks_exact_set`
+  - `tests/test_validate_pr.py::test_dependabot_allowed_root_files_are_exact`
+  - `tests/test_repo_config.py::test_dependabot_config`.
+- AC15: `tests/test_web_config.py`: `test_gitignore_entries`, `test_env_example_has_placeholders_only`, `test_adversarial_no_env_file_tracked`.
+- AC16: `tests/test_workflow_docs.py`: `test_claude_md`, `test_agents_github_enforcement`, `test_readme_development_workflow`, `test_readme_names_database_variables`. Review of `CHANGELOG.md` and `log/changelog-2026-12-03.md`.
+
+## Edge cases
+- From spec:
+  - Missing, empty and wrong-scheme URLs fail at start-up.
+  - A URL without TLS fails. A repeated `sslmode` fails.
+  - The test-only TLS setting fails in production and development.
+  - Only the migration URL set: the API does not start.
+  - An unknown host and a refused port give 503 with the fixed body.
+  - Docker missing with `CI` set to `true`, an empty string or `false`: the tests fail.
+  - An `eval(`, `new Function(` or `Function(` call, an empty `dist/` and a missing `dist/` fail the check.
+  - A Dependabot PR with `web/package.json` and a source file, or another `web/` file, is not eligible.
+- Additional adversarial cases:
+  - `sslmode=REQUIRE` (upper case) is not accepted as TLS.
+  - A `.env` file in the working directory has no effect.
+  - The validation error and the settings repr never show the password or the host.
+  - A new module that reads `PM_MIGRATION_DATABASE_URL` is found by the source scan.
+  - Alembic with only the runtime URL fails. It never falls back.
+  - The runtime role cannot create a table in `public`.
+  - A hanging connection gives 503 after the time-out. A programming error is not reported as "unavailable".
+  - The readiness log line holds the exception class only.
+  - A lowercase `ci` variable is not `CI`. An unreachable Docker socket counts as "not available".
+  - A range version, a routing library, a state library or Tailwind CSS in `web/package.json` is detected.
+  - An inline `eval` in `index.html` fails the check. The check runs directly after the build.
+  - Dependabot filter mutations: an extra web source path and a `web/` prefix rule each fail a file-list case.
+  - No `.env` file is tracked by git.
+
+## Notes
+- Flaky risks:
+  - The database tests pull `postgres:17` and start a container. The first run needs the network and takes longer.
+  - `test_readyz_unavailable_unknown_host` depends on the resolver. It fails fast or after the 5-second time-out. Both give 503.
+- Determinism considerations:
+  - The database tests use one session-scoped container. Each test creates and disposes its own engine.
+  - An autouse fixture removes all `PM_` variables before each API test, so the shell of the developer has no effect.
+  - pip-audit and `npm audit` use the network and changing vulnerability databases.
