@@ -20,7 +20,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `docs/reviews/` | The independent review, the re-check, and their triage |
 | `docs/STE-CHECKLIST.md` | Wording points from the language pass that need a decision |
 | `history/source/` | The original architecture (v0.1) and specification (v1.11) |
-| `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic |
+| `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic |
 | `web/` | The frontend skeleton: React 19, TypeScript and Vite |
 | `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
 

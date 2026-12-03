@@ -10,7 +10,7 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "sqlalchemy[asyncio]==2.0.58",
+    "sqlalchemy[asyncio]==2.1.9",
     "uvicorn==0.55.0",
 ]
 
@@ -51,6 +51,11 @@ testpaths = ["tests", "api/tests"]
 addopts = "-q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# Packet 004 AC3: a SQLAlchemy deprecation fails the test run, so the next line change is safe.
+filterwarnings = [
+    "error::sqlalchemy.exc.SADeprecationWarning",
+    "error::sqlalchemy.exc.SAPendingDeprecationWarning",
+]
 
 [tool.mypy]
 strict = true
