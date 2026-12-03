@@ -53,6 +53,10 @@ Path: `docs/test-plans/003-local-stack.md`
 - AC18:
   - `tests/test_web_config.py`: `test_eslint_rules_are_errors`, `test_adversarial_eslint_rule_mutation_detected`, `test_eslint_uses_typescript_eslint_parser`, `test_engines_node_agrees_with_lock`.
   - `web/scripts/eslint-config.test.mjs` (Vitest, 6 tests): the eval fixture and the four source snippets.
+- AC19:
+  - `tests/test_nginx_config.py::test_proxy_pass_targets_resolving_upstreams` (both configurations).
+  - `tests/test_proxy_image.py`: `test_prod_config_passes_nginx_t` and `test_dev_config_passes_nginx_t`, now without `--add-host`. The backend names do not need to resolve at start-up.
+  - `tests/test_proxy_image.py::test_adversarial_replaced_upstream_reached` (refer to "Additional adversarial cases").
 
 ## Edge cases
 - From spec:
@@ -80,6 +84,21 @@ Path: `docs/test-plans/003-local-stack.md`
   - `tests/test_dependabot_filter.py`: an extra `deploy/` file in the allowlist and a `deploy/` prefix rule each fail a file-list case. `deploy/compose/compose.override.yaml`, `web/Dockerfile`, `Dockerfile.dev` and `.dockerignore` are not eligible.
   - `tests/test_container_support.py`: a missing `docker` program counts as "not available", also in CI.
   - `tests/test_web_config.py::test_adversarial_typescript_pin_allowing_7_detected`: `7.0.2`, `^6.0.3`, `>=6.0.3`, `6.x`, `*`, `latest`, `6.1.0` and `~6.0.3` each fail the pin check.
+  - `tests/test_nginx_config.py::test_adversarial_static_upstream_detected`: each of these changes fails the check:
+    - a `server` line without `resolve`, in the production or the development configuration
+    - a `proxy_pass` straight to `http://api:8000` or `http://web-dev:5173`
+    - an upstream group without its `zone`
+    - a missing `resolver`.
+  - `tests/test_proxy_image.py::test_adversarial_replaced_upstream_reached` (AC19):
+    - The production proxy runs with a stub backend `api` at address `.10`.
+    - The test removes the stub and starts a new stub `api` at address `.20`. The proxy keeps running.
+    - The next requests through the proxy reach the new stub within 60 seconds. The proxy did not restart.
+    - Against the proxy image of commit 8879996 (no `resolve`), the test failed: "timed out after 60 s waiting for the new stub".
+  - `tests/test_compose_config.py`:
+    - `test_compose_environment_is_clean`: the `docker compose` child gets `PATH`, `HOME`, `CI` and the Docker connection settings only.
+    - `test_adversarial_shell_variables_ignored`: exported `PM_DATABASE_URL`, `PM_MIGRATION_DATABASE_URL`, `PM_COMPOSE_NETWORK_PREFIX`, `COMPOSE_PROFILES`, `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` do not change the result of any profile.
+    - `test_adversarial_shell_url_does_not_fill_missing`: an exported `PM_DATABASE_URL` does not hide a URL that is missing from the env file.
+    - With the old helper, which passed the shell to Compose, these tests failed.
 
 ## Notes
 - Flaky risks:
@@ -87,6 +106,8 @@ Path: `docs/test-plans/003-local-stack.md`
   - The tests wait at most 60 seconds for a container. A slow machine can reach this limit on the first run.
   - The tests need `openssl` for the throwaway certificates.
 - Determinism considerations:
+  - The `docker compose` child processes get a clean environment. Exported `PM_*` and `COMPOSE_*` variables of the developer have no effect.
+  - The replacement test creates its network with a random free /24, so that it can set the two stub addresses.
   - Every container, network and image tag has a unique name. The fixtures remove them, also after a failure.
   - The Compose tests use an env file with placeholder URLs. They never connect to a database.
   - The API containers use the host `db.invalid`, which never resolves.

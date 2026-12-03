@@ -275,3 +275,26 @@ Packet: `docs/specs/003-local-stack.md`
 - Dependabot ignores `typescript` major updates for `/web`. Minor and patch updates still arrive. A 6.1 PR fails the pin test until typescript-eslint accepts 6.1.
 - This completes the packet 002 follow-up "move ESLint to typescript-eslint". The packet 002 spec stays unchanged, because it is merged history.
 - `npm --prefix web install` changed the worktree copy of `node_modules`. David's checkout needs `npm --prefix web ci` after the merge.
+
+## Review round 2 (Codex review of 8879996)
+
+### Upstream names resolved at run time
+
+- Before: `proxy_pass http://api:8000` and the other plain names. Nginx resolves such a name once, at start-up. A recreated backend with a new address then failed until the proxy restarted.
+- After: one `upstream` group for each backend, with a `zone` and `server <name>:<port> resolve`. `resolver 127.0.0.11 valid=10s ipv6=off` in `nginx.conf` points at the Docker DNS server.
+- The Nginx documentation says that open-source Nginx supports `resolve` since 1.27.3. Before that version, only the commercial subscription had it. The image is 1.30.6.
+- `resolve` needs the group in shared memory (`zone`) and a `resolver` in the http or upstream block.
+- `valid=10s` overrides the DNS time to live. `ipv6=off`, because the Compose network has IPv4 addresses only.
+- The documentation does not say what happens when a name does not resolve at start-up. We tested it:
+  - `nginx -t` passes without `--add-host`.
+  - A proxy without its backend starts and keeps running. It logs `api could not be resolved`.
+- We chose upstream groups, not a variable in `proxy_pass`. A variable changes how Nginx builds the request URI, so every route needs a review. An upstream name keeps every route as it was.
+- `proxy_set_header Host $host` was already in the proxy snippet, so the API does not see the group name as the host.
+- The proxies keep their fixed addresses. The API trusts the forwarded headers from these addresses only. The backends have no fixed addresses.
+- Other places: the health check uses `127.0.0.1`. psycopg resolves the database host for each new connection. Vite and Dex proxy to no other service. The entry point uses no host names.
+
+### Clean environment for docker compose in the tests
+
+- Compose takes a shell variable before a value from `--env-file`. `COMPOSE_PROFILES`, `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` change the result too.
+- The child process now gets only `PATH`, `HOME`, `CI` and the Docker connection settings. An allowlist also drops variables that we do not know about.
+- The other Docker commands in the tests read no `PM_*` or `COMPOSE_*` variable, so they keep the normal environment.
