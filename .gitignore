@@ -31,3 +31,12 @@ dist/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Local environment files hold credentials. Only the placeholder example is tracked.
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and build output
+node_modules/
+web/dist/
