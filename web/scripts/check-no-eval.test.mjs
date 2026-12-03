@@ -55,6 +55,11 @@ test.each([
   ["newline before the call", 'Function\n("return 1");'],
   ["eval.call", 'eval.call(null, "1");'],
   ["Function.apply", 'Function.apply(null, ["return 1"]);'],
+  ["line comment before the call", 'eval // x\n("1");'],
+  ["line comment without a space", 'eval//x\n("1");'],
+  ["line comment before Function", 'new Function // x\n("return 1");'],
+  ["extra parentheses around indirect eval", '((0,eval))("1");'],
+  ["extra parentheses with spaces", '((0, eval)) ("1");'],
 ])("adversarial: %s fails", (_label, code) => {
   write("assets/index.js", "console.log(1);");
   write("assets/chunk.js", code);

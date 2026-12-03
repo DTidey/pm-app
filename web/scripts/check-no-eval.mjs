@@ -4,14 +4,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The name `eval` or `Function` as a whole word, then optional whitespace or block comments,
-// then a call: direct `eval(`, optional `eval?.(`, `eval.call(` or `eval.apply(`, or an indirect
-// call where `)` closes a group first, as in `(0, eval)(`. `new Function(` contains `Function(`.
-const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`;
+// The name `eval` or `Function` as a whole word, then optional whitespace, block comments or
+// line comments, then a call: direct `eval(`, optional `eval?.(`, `eval.call(` or `eval.apply(`,
+// or an indirect call where one or more `)` close groups first, as in `(0, eval)(` and
+// `((0, eval))(`. `new Function(` contains `Function(`.
+const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*)*`;
 export const EVAL_PATTERN = new RegExp(
   String.raw`\b(?:eval|Function)\b` +
     GAP +
-    String.raw`(?:\)|\.` + GAP + String.raw`(?:call|apply))?` +
+    String.raw`(?:(?:\)` + GAP + String.raw`)+|\.` + GAP + String.raw`(?:call|apply))?` +
     GAP +
     String.raw`(?:\?\.)?` +
     GAP +
