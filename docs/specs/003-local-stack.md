@@ -36,7 +36,7 @@
 | LOCAL-02 | P | ARCHITECTURE.md section 12.8 | Part: the stack part. The sign-in as each synthetic role needs the identity packet |
 | CSP-01 | P | ARCHITECTURE.md section 9.4 | Part: the production proxy sets the proposed header and the other headers. The Playwright check of the policy is a follow-up |
 | AT-40 | P | docs/requirements/06-delivery-and-acceptance.md | Part: the README tells a newcomer how to start the local stack |
-| ARCHITECTURE.md 4.1, 12.1, 12.3, 12.7, 13, 15.1 | P | docs/ARCHITECTURE.md | The proxy routes, `--forwarded-allow-ips`, the container table rows `proxy`, `api` and `dex`, non-root containers, restart policies, configuration from the environment, migrations as a one-off step, access logs without the query string, and the `deploy/` layout |
+| ARCHITECTURE.md 4.1, 12.1, 12.3, 12.7, 13, 15.1 | P | docs/ARCHITECTURE.md | These parts:<br>- the proxy routes and `--forwarded-allow-ips`<br>- the container table rows `proxy`, `api` and `dex`<br>- non-root containers and restart policies<br>- configuration from the environment<br>- migrations as a one-off step<br>- access logs without the query string<br>- the `deploy/` layout |
 
 ## Scope
 In scope:
@@ -124,6 +124,10 @@ Out of scope / non-goals:
   - `/api/v1`, `/api/v1/live` (with the WebSocket upgrade) and `/auth` go to `api:8000`.
   - Every response gets the CSP-01 proposed header from ARCHITECTURE.md 9.4, with `wss://$PM_SERVICE_HOST` in `connect-src`. Every response also gets `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
   - The proxy sets `X-Forwarded-For` to the client address and `X-Forwarded-Proto` to `https`. It replaces a client value. It does not append to it.
+- Upstream names (both proxies):
+  - Each backend is an `upstream` group with a shared-memory `zone` and one `server <name>:<port> resolve` line.
+  - `resolver 127.0.0.11 valid=10s ipv6=off` in `nginx.conf` points at the embedded DNS server of Docker.
+  - Nginx resolves the names again at run time, at least every 10 seconds. A recreated backend with a new address gets requests without a proxy restart.
 - Development proxy (`deploy/nginx/dev.conf`):
   - `pm.localhost` on port 8443, published on `127.0.0.1:8443` only.
   - `/` goes to `web-dev:5173` with the WebSocket upgrade, for Vite HMR. `/api/v1`, `/api/v1/live` and `/auth` go to `api-dev:8000`, as in production. `/dex/` goes to `dex:5556`.
@@ -181,6 +185,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC16: The Docker tests skip with a clear reason when Docker is missing and `CI` is not set. They fail when `CI` is set. Every container, network and image tag that a test starts has a unique name, and the test removes it.
 - AC17: `web/package.json` pins `typescript` to an exact 6.0.x release, and `web/package-lock.json` agrees. A test fails when the pin allows a 7.x version. Dependabot ignores `typescript` major updates for `/web` and keeps minor and patch updates. `tsc --noEmit` and `vite build` pass.
 - AC18: ESLint parses `.ts` and `.tsx` files with the `typescript-eslint` parser. `no-eval`, `no-implied-eval` and `no-new-func` stay errors for TSX, TS and MJS files. `@babel/eslint-parser` and `@babel/core` are not in `web/package.json`. `engines.node` agrees with every locked package.
+- AC19: Every `proxy_pass` in both Nginx configurations targets an `upstream` group. Every `server` line in these groups has `resolve`, and `nginx.conf` sets the Docker `resolver`. When a backend container is replaced by a container with another address, the running proxy sends the next requests to the new container.
 
 ## Security considerations
 - Auth/authz impact: none in the application. Dex is a development-only identity provider in the `dev` profile. Its passwords and client secret are public development values. The production profile has no Dex. The production start-up checks of LOCAL-01 arrive with the identity packet.
@@ -239,6 +244,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC16 -> `tests/test_container_support.py`
 - AC17 -> `tests/test_web_config.py` (`test_web_dependencies_are_exact_and_agreed`, `test_typescript_pin_excludes_version_7`, `test_engines_node_agrees_with_lock`), `tests/test_repo_config.py::test_dependabot_config`, the `make lint` and `make test` runs
 - AC18 -> `tests/test_web_config.py` (`test_eslint_rules_are_errors`, `test_eslint_uses_typescript_eslint_parser`, `test_adversarial_eslint_rule_mutation_detected`), `web/scripts/eslint-config.test.mjs`
+- AC19 -> `tests/test_nginx_config.py` (`test_proxy_pass_targets_resolving_upstreams`, `test_adversarial_static_upstream_detected`), `tests/test_proxy_image.py::test_adversarial_replaced_upstream_reached`
 
 ## Follow-ups
 - Add the `worker` and `export-worker` services and the `worker` entry point command with the job queue packet (ADR-0008).
@@ -251,7 +257,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - Playwright tests against the Compose stack with CSP enforced (CSP-01, ARCHITECTURE.md 15.2, step 5).
 - The CSP header on API responses (ARCHITECTURE.md 9.4 says that the API also sets it).
 - Run the API with a read-only root file system, and drop Linux capabilities in Compose.
-- Turn on the typed rule sets of typescript-eslint, for example `recommendedTypeChecked`. They need `parserOptions.projectService`.
+- Enable the typed rule sets of typescript-eslint, for example `recommendedTypeChecked`. They need `parserOptions.projectService`.
 - Move to TypeScript 7 only after typescript-eslint supports it, and with a new decision.
 These document changes need a separate packet, because this packet must not edit `docs/requirements/`, `docs/ARCHITECTURE.md` or `docs/adr/`:
 - ARCHITECTURE.md 12.8 and 15.1: record the profile names `prod`, `dev` and `migrate`, the local origin `https://pm.localhost:8443` and the Dex issuer `https://pm.localhost:8443/dex`.
@@ -265,4 +271,5 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03: production services use the profile `prod`, because Compose always starts services without a profile.
 - 2026-12-03: the proxy image is a `Dockerfile` target that copies the web bundle from the build stage. The `app` image holds no web assets.
 - 2026-12-03: the Dex issuer goes through the development proxy at `https://pm.localhost:8443/dex`. The browser and the containers reach one host name, and no hosts file change is necessary.
-- 2026-12-03: the proxies have fixed addresses, because Uvicorn trusts addresses and networks only, not host names.
+- 2026-12-03: the proxies have fixed addresses, because Uvicorn trusts addresses and networks only, not host names. The backends have no fixed addresses.
+- 2026-12-03 (review round 2): Nginx resolves the backend names at run time through the Docker DNS server. Before this change, Nginx resolved them once at start-up. A recreated backend with a new address then failed until the proxy restarted.
