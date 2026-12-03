@@ -26,7 +26,8 @@ DEV_DEPENDENCIES = {
     "@types/react": "19",
     "@types/react-dom": "19",
     "@vitejs/plugin-react": "6",
-    "jsdom": "29",
+    # Packet 004 AC5 (David's decision 2026-12-03): the jsdom 31 line. It needs Node 22.22.2.
+    "jsdom": "31",
     # Packet 003 AC17 (David's decision): TypeScript 6. test_typescript_pin_excludes_version_7
     # narrows this to 6.0.x, the range that typescript-eslint accepts.
     "typescript": "6",
@@ -90,9 +91,10 @@ def test_web_dependencies_are_exact_and_agreed() -> None:
     package = _package()
     assert _dependency_problems(package) == []
     assert package["private"] is True
-    # Packet 003 AC14: Node 22.18 or later. test_engines_node_agrees_with_lock checks the lock.
-    assert package["engines"] == {"node": "^22.18.0"}
-    assert _lock()["packages"][""]["engines"] == {"node": "^22.18.0"}
+    # Packet 004 AC6: Node 22.22.2 or later, the jsdom 31 floor.
+    # test_engines_node_agrees_with_lock checks the lock.
+    assert package["engines"] == {"node": "^22.22.2"}
+    assert _lock()["packages"][""]["engines"] == {"node": "^22.22.2"}
 
 
 def _set_pin(package: dict, key: str, name: str, version: str | None) -> None:
@@ -119,6 +121,11 @@ def _set_pin(package: dict, key: str, name: str, version: str | None) -> None:
         ("dependencies", "react", "20.0.0"),
         ("devDependencies", "vite", "9.0.0"),
         ("dependencies", "react", "190.0.0"),
+        # Packet 004 AC5: jsdom 29 and 30 are no longer on the agreed line. 32 is not agreed yet.
+        ("devDependencies", "jsdom", "29.1.1"),
+        ("devDependencies", "jsdom", "30.0.0"),
+        ("devDependencies", "jsdom", "32.0.0"),
+        ("devDependencies", "jsdom", "^31.0.1"),
     ],
     ids=lambda v: str(v),
 )
@@ -385,16 +392,31 @@ console.log(JSON.stringify(bad));
 """
 
 
-# Packet 003 AC18: the lowest Node that engines.node accepts, and the CI Node, satisfy every
-# locked package. semver comes with typescript-eslint.
-def test_engines_node_agrees_with_lock() -> None:
-    floor = _lock()["packages"][""]["engines"]["node"].removeprefix("^")
-    ci_node = (WEB / ".nvmrc").read_text(encoding="utf-8").strip()
+def _engines_problems(*versions: str) -> list[str]:
+    """Locked engines.node ranges, root included, that reject one of the Node versions."""
     result = subprocess.run(
-        ["node", "-e", ENGINES_SCRIPT, floor, ci_node],
+        ["node", "-e", ENGINES_SCRIPT, *versions],
         cwd=WEB,
         check=True,
         capture_output=True,
         text=True,
     )
-    assert json.loads(result.stdout) == []
+    return json.loads(result.stdout)
+
+
+# Packet 003 AC18, packet 004 AC6: the lowest Node that engines.node accepts, and the CI Node,
+# satisfy every locked package. semver comes with typescript-eslint. The Dockerfile Node tag
+# equals web/.nvmrc (tests/test_dockerfile.py), so this check covers it too.
+def test_engines_node_agrees_with_lock() -> None:
+    floor = _lock()["packages"][""]["engines"]["node"].removeprefix("^")
+    ci_node = (WEB / ".nvmrc").read_text(encoding="utf-8").strip()
+    assert _engines_problems(floor, ci_node) == []
+
+
+# Packet 004 AC6 adversarial: the old floor 22.18.0 and Node 22.22.1 are below the jsdom 31
+# floor. The root range and jsdom both reject them.
+@pytest.mark.parametrize("version", ["22.18.0", "22.22.1"])
+def test_adversarial_node_below_jsdom_floor_rejected(version: str) -> None:
+    problems = _engines_problems(version)
+    assert f"root ^22.22.2 rejects {version}" in problems
+    assert [p for p in problems if p.startswith("node_modules/jsdom ")] != []
