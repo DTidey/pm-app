@@ -187,7 +187,7 @@ def test_tsconfig_is_strict() -> None:
 # AC9: the page loads one module script and has no inline script (CSP-01)
 def test_index_html_has_no_inline_script() -> None:
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", html, flags=re.S)
+    scripts = re.findall(r"<script\b[^>]*>(.*?)</script[^>]*>", html, flags=re.S | re.I)
     assert scripts == [""]
     assert '<script type="module" src="/src/main.tsx"></script>' in html
 

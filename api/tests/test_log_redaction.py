@@ -18,9 +18,9 @@ from pm.db.log_redaction import REDACTED_TEXT, RESOLVER_TEXT, install, readiness
 from pm.main import create_app
 
 MARKER_HOST = "pm-marker-4d9b2.invalid"
-PASSWORD = "pw-marker-81fa"
-URL = f"postgresql+psycopg://marker_user:{PASSWORD}@{MARKER_HOST}:5432/marker_db?sslmode=require"
-SECRETS = [MARKER_HOST, "pm-marker-4d9b2", PASSWORD, "marker_user", "marker_db", URL]
+USERINFO = "pw-marker-81fa"
+URL = f"postgresql+psycopg://marker_user:{USERINFO}@{MARKER_HOST}:5432/marker_db?sslmode=require"
+SECRETS = [MARKER_HOST, "pm-marker-4d9b2", USERINFO, "marker_user", "marker_db", URL]
 
 
 @pytest.fixture(autouse=True)
