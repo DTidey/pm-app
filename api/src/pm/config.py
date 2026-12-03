@@ -11,8 +11,7 @@ from typing import Self
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.engine import URL, make_url
 
 DRIVER = "postgresql+psycopg"
 TLS_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
@@ -29,10 +28,16 @@ def check_database_url(name: str, value: str, *, tls_required: bool) -> None:
 
     The messages name the variable but never repeat the URL, because it holds a password.
     """
+    url: URL | None
     try:
         url = make_url(value)
-    except ArgumentError:
-        raise ValueError(f"{name} is not a valid database URL") from None
+    # Any parser error, not only ArgumentError: SQLAlchemy raises ValueError for a bad port, and
+    # its text holds URL fragments (for example the end of a password with "@" and ":").
+    except Exception:  # noqa: BLE001
+        url = None
+    # Raise outside the except block, so the new error has no __context__ with the URL text.
+    if url is None:
+        raise ValueError(f"{name} is not a valid database URL")
     if url.drivername != DRIVER:
         raise ValueError(f"{name} must use the {DRIVER} scheme")
     if not tls_required:

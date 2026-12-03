@@ -217,3 +217,69 @@ def test_alembic_ini_has_no_url() -> None:
     parser.read(ALEMBIC_INI, encoding="utf-8")
     assert "sqlalchemy.url" not in parser["alembic"]
     assert parser["alembic"]["script_location"] == "%(here)s/src/pm/db/migrations"
+
+
+HOST = "db.example.internal"
+# (case id, user info and host part, fragments that must never appear in an error)
+MALFORMED_URLS = [
+    ("password-at-colon", f"pm_app:abc@def:gh@{HOST}:5432", ["abc@def:gh", "def:gh", "gh@"]),
+    ("password-at-bad-port", f"pm_app:pa@ss:wd@{HOST}:5432", ["pa@ss:wd", "ss:wd", "wd@"]),
+    ("non-numeric-port", f"pm_app:s3cret-pass@{HOST}:5x32", ["s3cret-pass", "5x32"]),
+    ("empty-port", f"pm_app:s3cret-pass@{HOST}:", ["s3cret-pass"]),
+]
+SETTINGS_CLASSES = [
+    (RuntimeSettings, "PM_DATABASE_URL"),
+    (MigrationSettings, "PM_MIGRATION_DATABASE_URL"),
+]
+
+
+def _assert_error_hides(error: ValidationError, fragments: list[str]) -> None:
+    # errors() returns the raw input unless include_input=False. hide_input_in_errors only
+    # changes str() and repr(). The application never logs errors().
+    for text in (str(error), repr(error), repr(error.errors(include_input=False))):
+        for fragment in [*fragments, HOST, "invalid literal"]:
+            assert fragment not in text, fragment
+    assert error.__cause__ is None and error.__context__ is None
+    # pydantic keeps the ValueError from the validator in the error details.
+    for detail in error.errors(include_input=False):
+        inner = detail.get("ctx", {}).get("error")
+        if isinstance(inner, BaseException):
+            assert inner.__cause__ is None and inner.__context__ is None
+
+
+# AC1, AC2 adversarial: a URL that the parser rejects gives one fixed message, for both classes.
+# Unencoded "@" and ":" in a password make SQLAlchemy raise ValueError with URL text in it.
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize("case,userinfo,fragments", MALFORMED_URLS, ids=lambda v: str(v)[:20])
+def test_adversarial_malformed_url_hides_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    case: str,
+    userinfo: str,
+    fragments: list[str],
+) -> None:
+    _set(monkeypatch, **{env_name: f"postgresql+psycopg://{userinfo}/pm?sslmode=require"})
+    with pytest.raises(ValidationError, match=f"{env_name} is not a valid database URL") as caught:
+        settings_class()
+    _assert_error_hides(caught.value, fragments)
+
+
+# AC1, AC2 adversarial: mutation check. Any exception from the URL parser, not only
+# ArgumentError, becomes the fixed message, so its text never reaches the error.
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize("raised", [ValueError, TypeError, KeyError, IndexError])
+def test_adversarial_any_parser_error_is_replaced(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    raised: type[Exception],
+) -> None:
+    def leaky_make_url(_value: str) -> None:
+        raise raised("secret-fragment")
+
+    monkeypatch.setattr("pm.config.make_url", leaky_make_url)
+    _set(monkeypatch, **{env_name: f"{URL}?sslmode=require"})
+    with pytest.raises(ValidationError, match=f"{env_name} is not a valid database URL") as caught:
+        settings_class()
+    _assert_error_hides(caught.value, ["secret-fragment", "s3cret-pass"])
