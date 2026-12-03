@@ -332,3 +332,39 @@ Packet: `docs/specs/003-local-stack.md`
 - The development server already set its two headers at server scope, and its locations add no headers.
 - There is no other server block, so no catch-all server needs the headers.
 - Nginx sends no HTTP response after a failed TLS handshake, a client header time-out or an HTTP/2 protocol error. The spec lists these cases as exceptions.
+
+# Packet 004: the SQLAlchemy 2.1 and jsdom 31 lines
+
+David decided to adopt both lines that Dependabot PRs #7 and #8 propose.
+
+## SQLAlchemy 2.1 review
+
+- The docs site URL for "What's New in SQLAlchemy 2.1" redirected to a "not found" page. We read `migration_21.rst` and `changelog_21.rst` from the 2.1.9 source distribution instead. Its SHA-256 matches `uv.lock`.
+- greenlet is now only in the `asyncio` extra. The pin keeps the extra, so greenlet 3.5.6 stays in the lock. The lock entry moved from a platform marker on SQLAlchemy to the `asyncio` extra.
+- No API that the code uses changed. The spec has the full table.
+- `make_url` now unescapes the database part of a URL. `check_database_url` does not read that part, so the check does not change.
+- The async pool is still `sqlalchemy.pool.impl.AsyncAdaptedQueuePool`. The redaction filter matches the `sqlalchemy` prefix, so it still covers the pool logger.
+
+## Deprecation warnings as errors
+
+- The one-time run of `api/tests` with `SADeprecationWarning`, `SAPendingDeprecationWarning` and `SAWarning` as errors passed: 145 tests, with PostgreSQL 17.
+- The permanent filter has the two deprecation classes only. `SAWarning` is not about deprecation. A future `SAWarning` must not block a patch bump without a review.
+- The filter is in the root pytest settings, because the repository has one pytest configuration for `tests/` and `api/tests/`. A per-folder filter needs a conftest hook. The tests in `tests/` do not use SQLAlchemy, so the root filter costs nothing.
+- A test raises each warning class and expects an error. Without the filter, the test fails.
+
+## Alembic
+
+- Alembic 1.20.1 requires `SQLAlchemy>=2.0` with no upper limit. Its changelog has SQLAlchemy 2.1 fixes since 1.18.0. The upgrade and downgrade test passes on 2.1.9. Alembic stays at 1.20.1.
+
+## jsdom 31 and Node
+
+- jsdom 31 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`. `engines.node` is now `^22.22.2`.
+- `web/.nvmrc` and the `Dockerfile` already use 22.23.5. CI reads `web/.nvmrc`. None of them change.
+- The local machine has Node 22.22.1. npm prints `EBADENGINE`, but installs. Vitest also passed locally. We ran Vitest and `vite build` in the pinned `node:22.23.5` image too, on a copy of `web/`, so the result does not depend on the local Node.
+- The lock changes are all in the jsdom dependency tree. The CSS packages (`@asamuzakjp/*`, `@csstools/*`, `css-tree`) left with jsdom 31.
+- A new test shows that Node 22.18.0 and 22.22.1 fail the engines check, at the root range and at jsdom.
+
+## Line tests
+
+- The SQLAlchemy 2.0 test sets the pin and `uv.lock` to the same 2.0.x version. Only the line check can then fail, so the test proves the line rule and not the lock rule.
+- The old drift case `sqlalchemy[asyncio]==2.1.9` became the current pin. It is now `2.2.0`, plus a case without the `asyncio` extra.
