@@ -6,6 +6,7 @@ The API loads `RuntimeSettings` only. Only the Alembic environment loads `Migrat
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Self
 
@@ -15,6 +16,12 @@ from sqlalchemy.engine import URL, make_url
 
 DRIVER = "postgresql+psycopg"
 TLS_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+# An allowlist, not a denylist: other libpq keys can lower TLS, for example requiressl (maps to
+# sslmode, last key wins), service (loads pg_service.conf), host and hostaddr (Unix socket).
+ALLOWED_QUERY_KEYS = frozenset({"sslmode", "sslrootcert", "sslcert", "sslkey", "application_name"})
+# A host name, IPv4 or IPv6 address. Rejects an empty host and socket paths, because libpq uses
+# no TLS on a Unix socket.
+NETWORK_HOST = re.compile(r"[A-Za-z0-9.:-]+")
 
 
 class Environment(StrEnum):
@@ -40,9 +47,17 @@ def check_database_url(name: str, value: str, *, tls_required: bool) -> None:
         raise ValueError(f"{name} is not a valid database URL")
     if url.drivername != DRIVER:
         raise ValueError(f"{name} must use the {DRIVER} scheme")
-    if not tls_required:
-        return
-    # A repeated query key gives a tuple. Reject it: libpq would use only one of the values.
+    if tls_required:
+        _check_tls(name, url)
+
+
+def _check_tls(name: str, url: URL) -> None:
+    if not url.host or not NETWORK_HOST.fullmatch(url.host):
+        raise ValueError(f"{name} must name a network host, not a Unix socket")
+    if not url.query.keys() <= ALLOWED_QUERY_KEYS:
+        allowed = ", ".join(sorted(ALLOWED_QUERY_KEYS))
+        raise ValueError(f"{name} accepts only these query keys: {allowed}")
+    # A repeated query key gives a tuple. Reject it: libpq uses only one of the values.
     sslmode = url.query.get("sslmode")
     if not isinstance(sslmode, str) or sslmode not in TLS_SSLMODES:
         allowed = ", ".join(sorted(TLS_SSLMODES))

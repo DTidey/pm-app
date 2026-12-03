@@ -283,3 +283,106 @@ def test_adversarial_any_parser_error_is_replaced(
     with pytest.raises(ValidationError, match=f"{env_name} is not a valid database URL") as caught:
         settings_class()
     _assert_error_hides(caught.value, ["secret-fragment", "s3cret-pass"])
+
+
+GOOD = f"postgresql+psycopg://pm_app:s3cret-pass@{HOST}:5432/pm"
+# Query strings that keep a valid sslmode but can lower TLS in libpq (or cannot be checked).
+TLS_LOWERING_QUERIES = [
+    "sslmode=require&requiressl=0",
+    "requiressl=0&sslmode=require",
+    "sslmode=verify-full&requiressl=1",
+    "requiressl=1",
+    "sslmode=require&requiressl=0&requiressl=0",
+    "sslmode=require&service=pm",
+    "sslmode=require&host=/tmp",
+    "sslmode=require&hostaddr=10.0.0.1",
+    "sslmode=require&sslnegotiation=direct",
+    "sslmode=require&gssencmode=require",
+    "sslmode=require&options=-c%20x%3Dy",
+]
+# URLs with a valid sslmode whose host makes libpq use a Unix socket, which has no TLS.
+SOCKET_HOST_URLS = [
+    "postgresql+psycopg://pm_app:s3cret-pass@/pm?sslmode=require",
+    "postgresql+psycopg://pm_app:s3cret-pass@%2Ftmp/pm?sslmode=require",
+    "postgresql+psycopg://pm_app:s3cret-pass@%2fvar%2frun/pm?sslmode=require",
+]
+
+
+def _sslmode_only_check(value: str) -> bool:
+    """The check before review round 3: it read only the sslmode key."""
+    from sqlalchemy.engine import make_url
+
+    sslmode = make_url(value).query.get("sslmode")
+    return isinstance(sslmode, str) and sslmode in {"require", "verify-ca", "verify-full"}
+
+
+# AC1, AC2 adversarial: query keys that can lower TLS are refused for both classes, and the
+# error does not repeat the URL
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize("query", TLS_LOWERING_QUERIES)
+def test_adversarial_tls_lowering_query_keys_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    query: str,
+) -> None:
+    _set(monkeypatch, **{env_name: f"{GOOD}?{query}"})
+    with pytest.raises(ValidationError, match=env_name) as caught:
+        settings_class()
+    _assert_error_hides(caught.value, ["s3cret-pass", query])
+
+
+# AC1, AC2 adversarial: an empty host or a socket path as the host is refused
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize("url", SOCKET_HOST_URLS)
+def test_adversarial_socket_host_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    url: str,
+) -> None:
+    _set(monkeypatch, **{env_name: url})
+    with pytest.raises(ValidationError, match=f"{env_name} must name a network host") as caught:
+        settings_class()
+    _assert_error_hides(caught.value, ["s3cret-pass"])
+
+
+# AC1, AC2: the allowed extra keys and normal host forms still pass
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{GOOD}?sslmode=verify-full&sslrootcert=/etc/pm/ca.pem&application_name=pm-api",
+        f"{GOOD}?sslmode=verify-ca&sslcert=/etc/pm/c.pem&sslkey=/etc/pm/c.key",
+        "postgresql+psycopg://pm_app:s3cret-pass@10.0.0.5:5432/pm?sslmode=require",
+        "postgresql+psycopg://pm_app:s3cret-pass@[::1]:5432/pm?sslmode=require",
+    ],
+)
+def test_allowed_query_keys_and_hosts_pass(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    url: str,
+) -> None:
+    _set(monkeypatch, **{env_name: url})
+    settings_class()
+
+
+# AC1 adversarial: mutation check. Every refused case passes a check that reads only sslmode,
+# so these tests fail if the query-key or host rule is removed
+@pytest.mark.parametrize(
+    "url", [f"{GOOD}?{q}" for q in TLS_LOWERING_QUERIES if "sslmode=" in q] + SOCKET_HOST_URLS
+)
+def test_adversarial_sslmode_only_check_misses_case(url: str) -> None:
+    assert _sslmode_only_check(url) is True
+
+
+# AC1: the test-only TLS setting also lifts the query-key and host rules
+def test_tls_disabled_setting_lifts_query_and_host_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set(
+        monkeypatch,
+        PM_DATABASE_URL="postgresql+psycopg://u:p@/pm?host=/tmp&sslmode=disable",
+        PM_ENVIRONMENT="test",
+        PM_DATABASE_TLS_DISABLED_FOR_TESTS="true",
+    )
+    assert RuntimeSettings().database_tls_disabled_for_tests is True

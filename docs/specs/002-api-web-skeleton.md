@@ -83,7 +83,9 @@ Out of scope / non-goals:
 - Database URL rules (both URLs):
   - The scheme must be `postgresql+psycopg`.
   - The URL must have exactly one `sslmode` value: `require`, `verify-ca` or `verify-full`.
-  - With `PM_DATABASE_TLS_DISABLED_FOR_TESTS=true` and `PM_ENVIRONMENT=test`, any `sslmode` value or no value is accepted.
+  - The URL query accepts only these keys: `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `application_name`. Other libpq keys can lower TLS, for example `requiressl`, `service`, `host` and `hostaddr`.
+  - The URL must name a network host: letters, digits, dots, hyphens and colons only. An empty host or a socket path makes libpq use a Unix socket, which has no TLS.
+  - With `PM_DATABASE_TLS_DISABLED_FOR_TESTS=true` and `PM_ENVIRONMENT=test`, the TLS rules do not apply. Any `sslmode` value, no value, any query key and any host are accepted.
 - `GET /healthz`: status 200 and `{"status": "ok"}`. No database call.
 - `GET /readyz`: runs `SELECT 1` through the runtime engine.
   - Success: status 200 and `{"status": "ready"}`.
@@ -132,7 +134,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - The packet adds no `httpx`. The tests call the ASGI application directly through a small helper.
 
 ## Acceptance criteria
-- AC1: `RuntimeSettings` reads `PM_DATABASE_URL`, `PM_ENVIRONMENT` and `PM_DATABASE_TLS_DISABLED_FOR_TESTS` from environment variables only. It has no default URL. It fails when the URL is missing, uses another scheme, or has no TLS `sslmode`. Only `PM_ENVIRONMENT=test` accepts the test-only TLS setting. The validation error does not show the password.
+- AC1: `RuntimeSettings` reads `PM_DATABASE_URL`, `PM_ENVIRONMENT` and `PM_DATABASE_TLS_DISABLED_FOR_TESTS` from environment variables only. It has no default URL. It fails when the URL is missing or uses another scheme. It also fails when the TLS rules in "Inputs / outputs" are not met. Only `PM_ENVIRONMENT=test` accepts the test-only TLS setting. The validation error does not show the password.
 - AC2: `RuntimeSettings` has no migration URL field, and no runtime module imports `MigrationSettings` or reads `PM_MIGRATION_DATABASE_URL`. `MigrationSettings` reads `PM_MIGRATION_DATABASE_URL` with the same URL rules. Only the Alembic environment uses it.
 - AC3: `create_app()` builds a FastAPI application with a SQLAlchemy 2.0 async engine on psycopg 3. `python -m pm` starts Uvicorn with the factory.
 - AC4: `GET /healthz` returns 200 and `{"status": "ok"}` without a database call, also when the database is unreachable.
@@ -141,7 +143,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC7: The database tests use testcontainers with `postgres:17`. Without Docker, they skip with a clear reason when `CI` is not set, and they fail when `CI` is set. A test covers this rule.
 - AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff.
 - AC9: `web/` has Vite, React 19 and TypeScript strict, with one placeholder page and one Vitest and Testing Library smoke test. `web/.nvmrc` names Node 22. `package-lock.json` is committed. There is no routing, state or UI library.
-- AC10: `make test` builds the production bundle and fails when the bundle calls `eval(` or `Function(`, with or without `new`. The check also fails for an empty or missing bundle. Tests cover the check script.
+- AC10: `make test` builds the production bundle and fails when the bundle calls `eval` or `Function`. This includes calls with `new`, indirect calls such as `(0, eval)(`, optional calls (`?.(`) and calls with whitespace or comments before the parenthesis. The check also fails for an empty or missing bundle. Tests cover the check script.
 - AC11: `make sync` installs both parts. `make test` runs pytest and Vitest. `make security` runs Bandit on `.github/scripts` and `api/src`, pip-audit, and `npm audit --omit=dev --audit-level=high`. The old targets keep their behaviour.
 - AC12: CI sets up Node 22 from `web/.nvmrc` and runs the same make targets. The job name stays `test`. The `pull_request` types stay `[opened, edited, synchronize, reopened]`.
 - AC13: CodeQL analyses `actions`, `python` and `javascript-typescript`, all with `build-mode: none`. The check names keep the form `analyze (<language>)`. The packet 001 comment about later languages is gone.
@@ -172,11 +174,14 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - The runtime URL is missing, empty or uses `postgresql://` (psycopg2) or `sqlite`.
 - The URL has no `sslmode`, or has `sslmode=disable`, `allow` or `prefer`.
 - The URL has two `sslmode` values.
+- The URL adds `requiressl`, `service`, `host`, `hostaddr`, `sslnegotiation` or `gssencmode` to a valid `sslmode`.
+- The URL has no host, or a socket path as the host.
 - The test-only TLS setting together with `production` or `development`.
 - Only the migration URL is set and the runtime URL is not.
 - The database host does not resolve, or the port refuses the connection.
 - Docker is missing with `CI` set to `true`, to an empty string or to `false`.
-- A production bundle with `eval(`, `new Function(` or `Function(`, and an empty or missing `dist/` folder.
+- A production bundle with `eval(`, `new Function(`, `Function(`, `(0,eval)(`, `eval?.(` or `Function?.(`, and an empty or missing `dist/` folder.
+- Names that only contain the text, for example `evaluate(`, `myFunction(` and `isFunction(`.
 - A Dependabot PR that changes `web/package.json` together with a source file, or another file in `web/`.
 
 ## Test guidance
@@ -212,3 +217,4 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03: `PM_ENVIRONMENT` defaults to `production`, so a missing value fails closed.
 - 2026-12-03: the test container runs with TLS on, so the tests use the same `sslmode=require` path as production.
 - 2026-12-03: the tests call the ASGI application directly, so the packet adds no `httpx`.
+- 2026-12-03 (review round 3): an allowlist of URL query keys, not a denylist. libpq has many keys that can change the transport, and an allowlist cannot miss one.
