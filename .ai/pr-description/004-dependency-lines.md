@@ -4,9 +4,12 @@
 - Raises `engines.node` from `^22.18.0` to `^22.22.2`. `web/.nvmrc`, CI and the `Dockerfile` already use Node 22.23.5, so they do not change.
 - Changes the version-line tests: SQLAlchemy line "2.1", jsdom line 31. New tests refuse a 2.0.x SQLAlchemy pin, a 29.x, 30.x or 32.x jsdom pin, and Node 22.18.0 and 22.22.1.
 - Turns SQLAlchemy deprecation warnings (`SADeprecationWarning`, `SAPendingDeprecationWarning`) into errors in the pytest settings.
-- The SQLAlchemy 2.1 review found no change in any API that the code uses. greenlet now comes only through the `asyncio` extra, and the pin keeps that extra. The spec has the review table.
+- The SQLAlchemy 2.1 review found one behaviour change. SQLAlchemy 2.1 decodes `%` escapes in the database name, and 2.0 did not. A URL that ends in `/pm%2Dapp` selected `pm%2Dapp` on 2.0 and selects `pm-app` on 2.1.
+- Review round 2: `check_database_url` now refuses `%` in the database name of `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL`. The error names the variable and never repeats the URL.
+- No other API that the code uses changed. greenlet now comes only through the `asyncio` extra, and the pin keeps that extra. The spec has the review table.
 - Alembic stays at 1.20.1. It supports SQLAlchemy 2.1.
-- The application behaviour does not change.
+- The application behaviour does not change, other than the database name check.
+- Review round 2: `README.md` names Node 22.22.2 or later within Node 22. The 2.2.0 mutation case now sets the pin and the lock to 2.2.0.
 - After the merge, Dependabot closes PR #7 and PR #8 as superseded.
 
 ## Spec
@@ -18,14 +21,15 @@
   - ARCHITECTURE.md 3.2 (P): SQLAlchemy line 2.1. The text change is a follow-up.
 
 ## Acceptance Criteria
-- [x] AC1: `sqlalchemy[asyncio]` is an exact 2.1.x pin (2.1.9), and `uv.lock` agrees. The line is "2.1". A 2.0.x pin fails, a 2.1.x patch bump passes, and 2.2.0 or a pin without the extra fails. Only `sqlalchemy` changes in `uv.lock`.
+- [x] AC1: `sqlalchemy[asyncio]` is an exact 2.1.x pin (2.1.9), and `uv.lock` agrees. The line is "2.1". A 2.0.x or 2.2.0 pin fails with the line error, also with an agreeing lock. A 2.1.x patch bump passes. A pin without the extra fails. Only `sqlalchemy` changes in `uv.lock`.
 - [x] AC2: The spec records the SQLAlchemy 2.1 review. greenlet is installed through the `asyncio` extra. The API tests, with PostgreSQL 17 and Alembic, pass on 2.1.9.
 - [x] AC3: The pytest settings turn `SADeprecationWarning` and `SAPendingDeprecationWarning` into errors. A test shows each class fails a test. The full suite passes.
 - [x] AC4: Alembic stays at 1.20.1, because it supports SQLAlchemy 2.1. Its line test does not change.
 - [x] AC5: `jsdom` is an exact 31.x pin (31.0.1), and the lock agrees. The tests refuse 29.x, 30.x, 32.x and a range. All other lock changes are in the jsdom dependency tree.
 - [x] AC6: `engines.node` is `^22.22.2` in `package.json` and the lock. `web/.nvmrc`, CI and the `Dockerfile` satisfy it. Node 22.22.2 and 22.23.5 satisfy every locked package. Node 22.18.0 and 22.22.1 fail.
 - [x] AC7: Vitest, `tsc --noEmit`, ESLint and `vite build` pass with jsdom 31.0.1. The image builds, and the packet 003 container tests pass.
-- [x] AC8: `README.md` names SQLAlchemy 2.1. `CHANGELOG.md` and the log record the packet.
+- [x] AC8: `README.md` names SQLAlchemy 2.1, and Node 22.22.2 or later within Node 22. A test ties the README to the `engines.node` floor. `CHANGELOG.md` and the log record the packet.
+- [x] AC9: The settings refuse `%` in the database name of both URLs, also with the test-only TLS setting. The error holds no URL text. Plain names pass. Offline tests show that both engines give psycopg the database name unchanged.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -37,7 +41,9 @@
   - `uv.lock`: only `sqlalchemy` changes. greenlet 3.5.6 moves under the `asyncio` extra.
   - `web/package-lock.json`: only the jsdom dependency tree changes. The spec lists every package.
   - jsdom and its dependencies are development dependencies. They are not in the web bundle or in the image.
-  - The database URL check does not read the database part of the URL. SQLAlchemy 2.1 now unescapes that part.
+  - `api/src/pm/config.py`: `_raw_database` escapes `%` as `%25` before it calls `make_url`, so the parser gives back the name as written. `%25` holds no URL delimiter.
+  - The new error message names the variable only. The tests check that it holds no URL, password, host or database name.
+  - The rule fails closed. No URL can select a database that differs between the 2.0 and 2.1 lines.
 
 ## Validation
 - [x] `make sync`: `uv sync --locked` and `npm --prefix web ci` pass.

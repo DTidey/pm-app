@@ -342,7 +342,7 @@ David decided to adopt both lines that Dependabot PRs #7 and #8 propose.
 - The docs site URL for "What's New in SQLAlchemy 2.1" redirected to a "not found" page. We read `migration_21.rst` and `changelog_21.rst` from the 2.1.9 source distribution instead. Its SHA-256 matches `uv.lock`.
 - greenlet is now only in the `asyncio` extra. The pin keeps the extra, so greenlet 3.5.6 stays in the lock. The lock entry moved from a platform marker on SQLAlchemy to the `asyncio` extra.
 - No API that the code uses changed. The spec has the full table.
-- `make_url` now unescapes the database part of a URL. `check_database_url` does not read that part, so the check does not change.
+- `make_url` now unescapes the database part of a URL. The first review said that the check does not change. That was wrong. Refer to "Review round 2".
 - The async pool is still `sqlalchemy.pool.impl.AsyncAdaptedQueuePool`. The redaction filter matches the `sqlalchemy` prefix, so it still covers the pool logger.
 
 ## Deprecation warnings as errors
@@ -368,3 +368,27 @@ David decided to adopt both lines that Dependabot PRs #7 and #8 propose.
 
 - The SQLAlchemy 2.0 test sets the pin and `uv.lock` to the same 2.0.x version. Only the line check can then fail, so the test proves the line rule and not the lock rule.
 - The old drift case `sqlalchemy[asyncio]==2.1.9` became the current pin. It is now `2.2.0`, plus a case without the `asyncio` extra.
+
+## Review round 2 (Codex review of 3d8016d)
+
+### Database names with % escapes
+
+- SQLAlchemy 2.1 decodes `%` escapes in the database name (ticket 11234). A URL that ends in `/pm%2Dapp` selected `pm%2Dapp` on 2.0 and selects `pm-app` on 2.1.
+- Both engines get the URL as a string, so the upgrade alone can point the API or Alembic at another database.
+- Options:
+  - Refuse `%` in the database name. This fails closed and needs no guess about the intended name.
+  - Keep the 2.0 meaning: build the URL with `URL.create` and the raw name. This keeps a rare name working, but it hides the change and adds code to two engines.
+  - Accept the 2.1 meaning. A URL that worked on 2.0 then selects another database without a warning.
+- We chose to refuse. PostgreSQL database names for this service need no `%`. An operator who has one gets a clear start-up error.
+- SQLAlchemy decodes the name inside `make_url`, so the parsed URL cannot show the escape. `_raw_database` escapes every `%` as `%25` first. The decoding then gives back the name as written.
+- `%25` holds no `/`, `?`, `@` or `:`, so SQLAlchemy splits the URL at the same places. The check does not read escapes in the password.
+- The call is in the same `try` block as `make_url`, so a parser error still gives the fixed message without URL text.
+- The new tests failed before the fix: 12 of the 20 cases. Two engine tests capture the `dbname` that psycopg gets from each engine, offline. A third test records that the 2.1 dialect gives psycopg `pm-app` for `pm%2Dapp`.
+
+### Line test for SQLAlchemy 2.2
+
+- The `sqlalchemy[asyncio]==2.2.0` case kept the 2.1.9 lock, so the lock mismatch alone made it fail. It now sets the pin and the lock to 2.2.0 and expects exactly the line error.
+
+### README Node release
+
+- "Node 22 LTS" included releases below the jsdom 31 floor. The README now says "Node 22.22.2 or later within Node 22". A test reads the floor from the lock and checks the README sentence.
