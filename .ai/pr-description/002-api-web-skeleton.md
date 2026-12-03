@@ -22,9 +22,9 @@
 - [x] AC5: `/readyz` returns 200 against PostgreSQL 17 over TLS, and 503 with exactly `{"status": "unavailable"}` when the database is unreachable. The body and the log records never show connection details.
 - [x] AC6: Alembic reads only the migration URL, has the empty baseline `0001` in `public`, and upgrades and downgrades on PostgreSQL 17.
 - [x] AC7: The database tests use `postgres:17` in testcontainers. Without Docker they skip outside CI and fail in CI. A test covers the rule.
-- [x] AC8: `make lint` runs mypy strict on `api/` and `tsc --noEmit` on `web/`.
+- [x] AC8: `make lint` runs mypy strict on `api/`, and `tsc --noEmit` and ESLint on `web/`. ESLint is the check for our own source code. It sets `no-eval`, `no-implied-eval` and `no-new-func` to `error`.
 - [x] AC9: `web/` has Vite, React 19, TypeScript strict, one placeholder page, a Vitest smoke test, `.nvmrc` with Node 22 and `package-lock.json`. It has no routing, state or UI library.
-- [x] AC10: `make test` builds the bundle and fails on a call to `eval` or `Function`, also indirect or optional. It also fails on an empty or missing bundle.
+- [x] AC10: `make test` builds the bundle and fails on a call to `eval` or `Function`, also indirect or optional. It also fails on an empty or missing bundle. This is an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01, a later packet).
 - [x] AC11: `make sync`, `make test` and `make security` cover both parts. The old commands still run.
 - [x] AC12: CI sets up Node 22 from `web/.nvmrc`, keeps the job name `test` and keeps the `pull_request` types.
 - [x] AC13: CodeQL analyses `actions`, `python` and `javascript-typescript` with `build-mode: none`. The old comment is gone.
@@ -47,11 +47,14 @@
 
 ## Validation
 - [x] `make sync`: `uv sync --locked` on Python 3.14.10, and `npm ci` with 0 vulnerabilities.
-- [x] `make lint`: ruff check "All checks passed!", ruff format "71 files already formatted", mypy "Success: no issues found in 19 source files", `tsc --noEmit` passes.
+- [x] `make lint`:
+  - ruff check "All checks passed!", ruff format "71 files already formatted".
+  - mypy "Success: no issues found in 19 source files".
+  - `tsc --noEmit` and ESLint pass.
 - [x] `make test`:
-  - pytest: 416 passed, 0 skipped. That is 277 in `tests/` and 139 in `api/tests/`.
+  - pytest: 429 passed, 0 skipped. That is 284 in `tests/` and 145 in `api/tests/`.
   - The 5 PostgreSQL 17 testcontainers tests ran on local Docker 29.10. They did not skip.
-  - Vitest: 2 files, 30 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
+  - Vitest: 3 files, 36 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues on `.github/scripts` and `api/src`. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
 - [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
 - [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
@@ -74,6 +77,10 @@
   - During the readiness check, a log-record hook gives every `psycopg` and `sqlalchemy` record a fixed text without the exception.
   - The `eval` check also finds line comments before the call and extra parentheses around the indirect form.
   - A text search makes sure that only `config.py` names the migration URL variable outside the Alembic folder.
+- [x] Follow-up round 5 (Codex review and decision D2):
+  - The log hook also replaces the two asyncio resolver templates, at any time. In loop debug mode they held the database host.
+  - ESLint 10.16.0 runs in `make lint` with `@babel/eslint-parser` 8.1.5 and `@babel/core` 8.1.5. typescript-eslint cannot run with TypeScript 7.0.2.
+  - `npm audit` reports 0 vulnerabilities, also for the dev dependencies.
 - [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
 
 ## GitHub Checks
@@ -90,6 +97,7 @@
 
 ## Open Risks
 - A text pattern check cannot find every form of dynamic evaluation. The CSP header (CSP-01) is the real control.
+- ESLint uses the Babel parser, so typed lint rules are not available. A follow-up moves to typescript-eslint when it supports TypeScript 7.
 - The CodeQL `python` and `javascript-typescript` jobs and the CI Node setup ran only locally as configuration tests. Their first real run is on this PR.
 - `postgres:17` is a moving tag. A new 17.x image can change the test results. We recommend a digest pin in a later packet.
 - TypeScript 7.0.2 is the new native compiler. A later library possibly needs TypeScript 6.

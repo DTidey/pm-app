@@ -35,12 +35,14 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
 - AC5:
   - `api/tests/test_database.py::test_readyz_ready_over_tls`: status 200, the `pm_runtime` role, `pg_stat_ssl.ssl` is true.
   - `api/tests/test_app.py`: `test_readyz_unavailable_connection_refused`, `test_readyz_unavailable_unknown_host`, `test_readyz_unavailable_on_timeout`, `test_readyz_log_has_no_connection_details`, `test_readyz_does_not_hide_programming_errors`.
-  - `api/tests/test_log_redaction.py`: `test_failed_readiness_check_logs_no_connection_details`, `test_driver_records_redacted_during_check`, `test_records_outside_scope_unchanged`, `test_scope_ends_after_error`.
+  - `api/tests/test_log_redaction.py`: `test_failed_readiness_check_logs_no_connection_details`, `test_driver_records_redacted_during_check`, `test_records_outside_scope_unchanged`, `test_scope_ends_after_error`, `test_loop_debug_mode_logs_no_connection_details`, `test_asyncio_resolver_records_redacted`, `test_other_asyncio_records_unchanged`.
 - AC6: `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade`, `test_alembic_ignores_runtime_url`, `test_runtime_role_cannot_create_tables`. `api/tests/test_settings.py::test_alembic_ini_has_no_url`.
 - AC7: `api/tests/test_docker_gate.py`: `test_docker_decision`, `test_require_docker_skips_outside_ci`, `test_require_docker_fails_in_ci`, `test_adversarial_any_ci_value_fails`, `test_adversarial_lowercase_ci_is_not_ci`, `test_adversarial_unreachable_docker_host`. The two manual runs with a missing Docker socket in the PR draft.
 - AC8: `tests/test_repo_config.py`: `test_makefile_targets`, `test_pyproject_tooling` (mypy strict on `api/src` and `api/tests`). The `make lint` run.
+  - ESLint is the check for our own source code. `tests/test_web_config.py`: `test_eslint_rules_are_errors`, `test_adversarial_eslint_rule_mutation_detected`.
+  - `web/scripts/eslint-config.test.mjs` (Vitest, 6 tests): the fixture with `eval` fails lint, the normal run ignores the fixture, and four source snippets fail.
 - AC9: `web/src/App.test.tsx` (Vitest). `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_adversarial_dependency_drift_detected`, `test_package_lock_matches_package_json`, `test_adversarial_lock_mismatch_detected`, `test_consistent_patch_bump_passes`, `test_node_version_and_scripts`, `test_tsconfig_is_strict`, `test_index_html_has_no_inline_script`.
-- AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 29 tests). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
+- AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 29 tests). The bundle check is an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01, a later packet). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
 - AC11: `tests/test_repo_config.py::test_makefile_targets` (exact recipe of every target). The runs of `make sync`, `make lint`, `make test`, `make security` and `make precommit`.
 - AC12: `tests/test_repo_config.py`: `test_ci_workflow_shape`, `test_ci_pull_request_types_include_edited`, `test_adversarial_ci_default_pull_request_types_miss_edited`.
 - AC13: `tests/test_repo_config.py`: `test_codeql_workflow_shape`, `test_codeql_job_name_is_language_only`.
@@ -92,6 +94,11 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - The text search finds a direct read of `PM_MIGRATION_DATABASE_URL` in any case, in an f-string or in a comment.
   - The `eval` check finds a line comment before the call and extra parentheses around the indirect form, for example `((0,eval))(`.
   - A text pattern check cannot find every form of dynamic evaluation. The CSP header (CSP-01) is the real control.
+  - With event-loop debug mode on, no log record of a failed check holds the host, the user, the database, the password or the URL.
+  - Without the fix, that test failed on the asyncio record "Get address info <host>:'5432' ...".
+  - Both asyncio resolver templates lose their text. Other asyncio records keep their text, inside and outside the check.
+  - ESLint detects a removed rule, and a rule set to `warn`, `off` or `1`.
+  - `no-implied-eval` found nothing until the config declared `setTimeout` and the other globals. A Vitest case now covers it.
   - A password with an unencoded `@` and `:`, a non-numeric port and an empty port give the fixed message. The error holds no password fragment and no host.
   - Any exception from the URL parser gives the fixed message, not only `ArgumentError`. The error has no `__cause__` and no `__context__`.
   - An inline `eval` in `index.html` fails the check. The check runs directly after the build.

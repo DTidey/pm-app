@@ -159,3 +159,28 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 ### STE
 
 - The spec decision log entry of round 3 had 26 words in one sentence. It is now two sentences.
+
+## Follow-up round 5 (Codex review and decision D2)
+
+### asyncio resolver records
+
+- In event-loop debug mode, asyncio logs "Get address info <host>:<port>" before each resolution. It logs "Getting address info ... took ...: <addresses>" after a success.
+- asyncio runs the resolution in an executor thread. The readiness context variable does not reach that thread, so the round 4 hook did not act.
+- We chose a match on the two message templates, at any time. The other option was a process-wide flag or counter. A template match works across threads and needs no shared state between concurrent requests.
+- The records hold only resolver details, so a fixed text loses nothing useful. Other asyncio records, for example "Task exception was never retrieved", keep their text.
+- TLS hostname verification does not change. The hook changes only log records.
+
+### ESLint (decision D2)
+
+- ARCHITECTURE.md 15.2 names ESLint for CI step 1. ESLint 10.16.0 runs in `make lint` on `web/src` and `web/scripts`.
+- The rules `no-eval`, `no-implied-eval` and `no-new-func` are errors.
+- typescript-eslint cannot run with the TypeScript 7.0.2 pin:
+  - TypeScript 7 has no JavaScript compiler API. `require("typescript")` gives two exports and no `createSourceFile`.
+  - typescript-eslint 8.74.0 accepts only `typescript` below 6.1.0 as a peer.
+  - npm 9 refuses an alias override and a scoped override to a second `typescript` version.
+- `@babel/eslint-parser` with `@babel/core` (8.1.5) parses TS and TSX without the `typescript` package. The three rules need no type information.
+- The config sets the Babel parser plugins directly. `@babel/preset-typescript` did not enable them for ESLint, and it is not installed.
+- `no-implied-eval` checks only references to global `setTimeout`, `setInterval`, `execScript` and `window`. Without declared globals, ESLint does not see them, and the rule finds nothing. The config declares these four. We did not add the `globals` package.
+- The fixture `web/scripts/fixtures/eval-fixture.ts` holds `eval`. The config ignores its folder. A Vitest test lints it on purpose and shows that the normal run ignores it.
+- The pytest test asks ESLint for the effective rules of a TSX, a TS and an MJS file. Mutated copies of the config show that a removed rule or a weaker severity fails.
+- `web/scripts/check-no-eval.mjs` stays unchanged. It is now an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01).
