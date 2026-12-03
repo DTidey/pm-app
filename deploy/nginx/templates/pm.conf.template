@@ -1,0 +1,72 @@
+# Production proxy (ARCHITECTURE.md 12.1): TLS, the SPA, and the API routes of section 4.1.
+# The image entry point replaces PM_SERVICE_HOST when the container starts.
+upstream pm_api {
+    zone pm_api 64k;
+    server api:8000 resolve;
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${PM_SERVICE_HOST};
+
+    ssl_certificate /etc/nginx/tls/cert.pem;
+    ssl_certificate_key /etc/nginx/tls/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # Server scope: responses that Nginx makes before it selects a location, for example 400 for
+    # a bad request line or Host header, also get the headers. Each location includes the file
+    # again, because an add_header in a location drops the add_header lines of the server.
+    include /etc/nginx/conf.d/security-headers.inc;
+
+    root /srv/pm-web;
+
+    location = /index.html {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # Vite writes content-hashed file names into /assets/.
+    location /assets/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+
+    location = /api/v1 {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_pass http://pm_api;
+    }
+
+    location /api/v1/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_pass http://pm_api;
+    }
+
+    location /api/v1/live {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/snippets/proxy.conf;
+        include /etc/nginx/snippets/websocket.conf;
+        proxy_pass http://pm_api;
+    }
+
+    location = /auth {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_pass http://pm_api;
+    }
+
+    location /auth/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_pass http://pm_api;
+    }
+}

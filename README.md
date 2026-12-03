@@ -2,7 +2,7 @@
 
 The requirements, architecture and decision records for the internal project and portfolio management service: Kanban boards plus portfolio reporting, with configurable fields and live updates.
 
-The service is not built yet. This repository holds the document set that the build starts from, and the application skeleton in `api/` and `web/` (packet 002).
+The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003).
 
 ## Contents
 
@@ -22,6 +22,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `history/source/` | The original architecture (v0.1) and specification (v1.11) |
 | `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic |
 | `web/` | The frontend skeleton: React 19, TypeScript and Vite |
+| `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
 
 There is no `05` document. The architecture fills that place.
 
@@ -43,7 +44,7 @@ The tooling uses uv for Python and npm for the frontend. You need:
 
 - uv. It installs Python 3.14.10 from `.python-version`.
 - Node 22 LTS with npm. `web/.nvmrc` names the version that CI uses.
-- Docker, for the PostgreSQL 17 tests. Without Docker, these tests skip on your machine. In CI they must run.
+- Docker with Compose v2, for the PostgreSQL 17 tests, the container tests and the local stack. Without Docker, these tests skip on your machine. In CI they must run.
 
 The make targets are:
 
@@ -54,6 +55,7 @@ The make targets are:
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
 | `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies, and `npm audit` on the web runtime dependencies |
 | `make precommit` | Runs the pre-commit hooks on every file |
+| `make dev-certs` | Writes the local HTTPS certificate into `.dev-certs/` with mkcert. Refer to "Local stack" |
 
 A new clone needs these commands:
 
@@ -89,6 +91,77 @@ npm --prefix web run dev                         # web development server
 ```
 
 The API answers `GET /healthz` (the process is alive) and `GET /readyz` (PostgreSQL answers).
+
+## Local stack
+
+The Compose stack starts the application and the development identity provider from a clean checkout (DEV-02, LOCAL-01). It has no database container. The API connects to the development PostgreSQL 17 instance with your credentials.
+
+### Prerequisites
+
+- Docker Engine with Compose v2.
+- [mkcert](https://github.com/FiloSottile/mkcert), for a locally trusted certificate.
+- Your credentials file `~/.config/pm-app/dev.env` with mode 600. It must set `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL`. Put a value that contains `$` in single quotes.
+
+Compose stops with "required variable ... is missing a value" when a URL is not set. There is no default credential.
+
+### One-time certificate step
+
+```bash
+mkcert -install    # adds the mkcert root to your trust stores
+make dev-certs     # writes .dev-certs/cert.pem and .dev-certs/key.pem for pm.localhost
+```
+
+Git ignores `.dev-certs/`. Never commit a key or a certificate.
+
+### Start, migrate and stop
+
+Run these commands from the repository root:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down
+```
+
+The first command starts Dex, the API with hot reload, the Vite development server and the development proxy. The second command applies the migrations with the migration role, as a one-off step. The third command stops the stack.
+
+| Item | Value |
+|---|---|
+| Local origin | `https://pm.localhost:8443` |
+| Dex issuer | `https://pm.localhost:8443/dex` |
+| Dex client ID | `pm-app-dev` |
+| Dex client secret | `dev-only-client-secret` |
+| Redirect URI | `https://pm.localhost:8443/auth/callback` |
+
+The proxy sends `/` to Vite, `/api/v1`, `/api/v1/live` and `/auth` to the API, and `/dex/` to Dex. Browsers resolve `pm.localhost` to your own computer. If a command-line tool does not, add `127.0.0.1 pm.localhost` to `/etc/hosts`.
+
+The sign-in flow arrives with a later packet. Until then, the API answers 404 on `/auth`.
+
+### Synthetic users
+
+These users exist in Dex only. The passwords and the client secret are development-only values. They are public, so never use them outside local development.
+
+| User | Email | Intended role (03-access-control) | Password |
+|---|---|---|---|
+| `admin` | `admin@example.invalid` | Service administrator | `dev-only-admin-password` |
+| `owner` | `owner@example.invalid` | Contributor who owns a project | `dev-only-owner-password` |
+| `contributor` | `contributor@example.invalid` | Contributor | `dev-only-contributor-password` |
+| `viewer` | `viewer@example.invalid` | Portfolio viewer | `dev-only-viewer-password` |
+
+### Profiles and optional variables
+
+| Profile | Services |
+|---|---|
+| `dev` | `dex`, `api-dev`, `web-dev`, `proxy-dev` |
+| `prod` | `proxy`, `api`. The production-like stack, with the built web bundle |
+| `migrate` | `migrate`. `docker compose run --rm migrate` selects it |
+
+| Variable | Default | Use |
+|---|---|---|
+| `PM_SERVICE_HOST` | none | Service host name. The `prod` proxy refuses to start without it |
+| `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
+| `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
+| `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
 
 ## Conventions
 

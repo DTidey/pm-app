@@ -18,17 +18,18 @@ WEB = Path("web")
 # React 19 is named in ARCHITECTURE.md 3.3. A major jump needs a spec change.
 DEPENDENCIES = {"react": "19", "react-dom": "19"}
 DEV_DEPENDENCIES = {
-    # ESLint and its parser for TS and TSX (decision D2, AC8).
-    "@babel/core": "8",
-    "@babel/eslint-parser": "8",
+    # ESLint and its parser for TS and TSX (decision D2, packet 002 AC8, packet 003 AC18).
     "eslint": "10",
+    "typescript-eslint": "8",
     "@testing-library/dom": "10",
     "@testing-library/react": "16",
     "@types/react": "19",
     "@types/react-dom": "19",
     "@vitejs/plugin-react": "6",
     "jsdom": "29",
-    "typescript": "7",
+    # Packet 003 AC17 (David's decision): TypeScript 6. test_typescript_pin_excludes_version_7
+    # narrows this to 6.0.x, the range that typescript-eslint accepts.
+    "typescript": "6",
     "vite": "8",
     "vitest": "5",
 }
@@ -89,7 +90,9 @@ def test_web_dependencies_are_exact_and_agreed() -> None:
     package = _package()
     assert _dependency_problems(package) == []
     assert package["private"] is True
-    assert package["engines"] == {"node": "^22.13.0"}
+    # Packet 003 AC14: Node 22.18 or later. test_engines_node_agrees_with_lock checks the lock.
+    assert package["engines"] == {"node": "^22.18.0"}
+    assert _lock()["packages"][""]["engines"] == {"node": "^22.18.0"}
 
 
 def _set_pin(package: dict, key: str, name: str, version: str | None) -> None:
@@ -195,7 +198,7 @@ def test_index_html_has_no_inline_script() -> None:
 # AC15: credentials, dependencies and build output are ignored. The example file is not
 def test_gitignore_entries() -> None:
     lines = Path(".gitignore").read_text(encoding="utf-8").splitlines()
-    for entry in [".env", ".env.*", "!.env.example", "node_modules/", "web/dist/"]:
+    for entry in [".env", ".env.*", "!.env.example", "node_modules/", "web/dist/", ".dev-certs/"]:
         assert entry in lines, entry
     assert lines.index("!.env.example") > lines.index(".env.*")
 
@@ -297,3 +300,101 @@ def _mutated_config(tmp_name: str, old: str, new: str) -> dict[str, dict]:
 def test_adversarial_eslint_rule_mutation_detected(old: str, new: str) -> None:
     effective = _mutated_config(".eslint-mutation.config.js", old, new)
     assert _eslint_rule_problems(effective) != []
+
+
+# Packet 003 AC10 adversarial: no tracked file holds a private key or a certificate
+def test_no_key_or_certificate_tracked() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], check=True, capture_output=True
+    ).stdout.split(b"\0")
+    pem = re.compile(rb"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----")
+    found = [
+        name
+        for name in tracked
+        if name and Path(name.decode()).is_file() and pem.search(Path(name.decode()).read_bytes())
+    ]
+    assert found == []
+    assert not any(name.startswith(b".dev-certs/") for name in tracked)
+
+
+TYPESCRIPT_PIN = re.compile(r"6\.0\.[0-9]+")
+
+
+def typescript_pin_problems(version: str) -> list[str]:
+    """TypeScript must be an exact 6.0.x pin: no range, no tag and never a 7.x version."""
+    return [] if TYPESCRIPT_PIN.fullmatch(version) else [f"typescript@{version}"]
+
+
+# Packet 003 AC17 (David's decision): TypeScript is an exact 6.0.x pin, and the lock agrees
+def test_typescript_pin_excludes_version_7() -> None:
+    version = _package()["devDependencies"]["typescript"]
+    assert typescript_pin_problems(version) == []
+    assert _lock()["packages"]["node_modules/typescript"]["version"] == version
+
+
+# Packet 003 AC17 adversarial: a 7.x pin, or a range or tag that allows 7.x, is detected
+@pytest.mark.parametrize(
+    "version", ["7.0.2", "^6.0.3", ">=6.0.3", "6.x", "*", "latest", "6.1.0", "~6.0.3"]
+)
+def test_adversarial_typescript_pin_allowing_7_detected(version: str) -> None:
+    assert typescript_pin_problems(version) != []
+
+
+PARSER_SCRIPT = """
+import { ESLint } from "eslint";
+const eslint = new ESLint({ cwd: process.cwd() });
+const out = {};
+for (const file of JSON.parse(process.argv[1])) {
+  const config = await eslint.calculateConfigForFile(file);
+  out[file] = config.languageOptions?.parser?.meta?.name ?? null;
+}
+console.log(JSON.stringify(out));
+"""
+
+
+# Packet 003 AC18: ESLint parses TS and TSX with typescript-eslint. The Babel parser is gone.
+def test_eslint_uses_typescript_eslint_parser() -> None:
+    files = ["src/App.tsx", "src/sample.ts"]
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", PARSER_SCRIPT, json.dumps(files)],
+        cwd=WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(result.stdout) == dict.fromkeys(files, "typescript-eslint/parser")
+    package = _package()
+    assert not [n for k in ("dependencies", "devDependencies") for n in package[k] if "babel" in n]
+    assert "babel" not in (WEB / "eslint.config.js").read_text(encoding="utf-8").lower()
+
+
+ENGINES_SCRIPT = """
+const semver = require("semver");
+const lock = require("./package-lock.json");
+const [floor, ...others] = process.argv.slice(1);
+const range = lock.packages[""].engines.node;
+const bad = [];
+for (const version of [floor, ...others]) {
+  if (!semver.satisfies(version, range)) bad.push(`root ${range} rejects ${version}`);
+  for (const [name, entry] of Object.entries(lock.packages)) {
+    const needs = entry.engines?.node;
+    if (name && needs && !semver.satisfies(version, needs)) bad.push(`${name} ${needs} ${version}`);
+  }
+}
+console.log(JSON.stringify(bad));
+"""
+
+
+# Packet 003 AC18: the lowest Node that engines.node accepts, and the CI Node, satisfy every
+# locked package. semver comes with typescript-eslint.
+def test_engines_node_agrees_with_lock() -> None:
+    floor = _lock()["packages"][""]["engines"]["node"].removeprefix("^")
+    ci_node = (WEB / ".nvmrc").read_text(encoding="utf-8").strip()
+    result = subprocess.run(
+        ["node", "-e", ENGINES_SCRIPT, floor, ci_node],
+        cwd=WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(result.stdout) == []

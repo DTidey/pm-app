@@ -1,0 +1,7 @@
+# Production security headers (CSP-01, ARCHITECTURE.md 9.4). Each location includes this file,
+# because an add_header in a location drops the add_header lines of the server block.
+# The image entry point replaces PM_SERVICE_HOST when the container starts.
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' wss://${PM_SERVICE_HOST}; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none';" always;
+add_header Strict-Transport-Security "max-age=31536000" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "same-origin" always;

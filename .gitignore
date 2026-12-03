@@ -40,3 +40,6 @@ Thumbs.db
 # Frontend dependencies and build output
 node_modules/
 web/dist/
+
+# Development TLS certificate and key from `make dev-certs`. Never commit them.
+.dev-certs/

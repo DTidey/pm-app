@@ -1,0 +1,46 @@
+# DEVELOPMENT ONLY (LOCAL-01). Dex for the Compose `dev` profile.
+# The passwords and the client secret below are public development-only values.
+# Never use this file, these passwords or this secret in test, staging or production.
+# The users are synthetic. Their emails use the reserved `.invalid` domain.
+
+# One exact issuer that the browser and the containers both reach through the development proxy.
+issuer: https://pm.localhost:8443/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+enablePasswordDB: true
+
+staticClients:
+  - id: pm-app-dev
+    name: pm-app (development only)
+    # Development-only client secret.
+    secret: dev-only-client-secret
+    redirectURIs:
+      - https://pm.localhost:8443/auth/callback
+
+# Development-only passwords: dev-only-<username>-password (bcrypt, cost 10).
+# The userID values are fixed, so the issuer and subject pairs stay stable (ID-01).
+staticPasswords:
+  - email: admin@example.invalid
+    username: admin
+    userID: 00000000-0000-4000-8000-000000000001
+    hash: "$2y$10$egCbRn7OffFdcLO6mqdc..eQwe29MYUdCO5o47VUwTFlx9c0Kg56q"
+  - email: owner@example.invalid
+    username: owner
+    userID: 00000000-0000-4000-8000-000000000002
+    hash: "$2y$10$icYghBV4WfOZOnQmlFzUUOTevzUKBwRhK6Lb8cvaxRi5zJl5fe4l2"
+  - email: contributor@example.invalid
+    username: contributor
+    userID: 00000000-0000-4000-8000-000000000003
+    hash: "$2y$10$KksBR.8TO/G3Qd47ui.qP.LbCfVFa0V6.Lw2DE4UBC0d4FqRuz6JK"
+  - email: viewer@example.invalid
+    username: viewer
+    userID: 00000000-0000-4000-8000-000000000004
+    hash: "$2y$10$ipnLQnYl/cg3hbFHr4h26eeTUokg0QbD74j/kyiTJtR51PIr4Eyca"

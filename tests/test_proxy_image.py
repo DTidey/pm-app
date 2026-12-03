@@ -1,0 +1,280 @@
+"""The proxy images in the pinned Nginx image -- packet 003-local-stack (AC9, AC10, AC19).
+
+`nginx -t` checks both configurations. A request through the production proxy to the real
+application image checks the headers, the cache rules and the routing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import ssl
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from container_support import (
+    answers,
+    health_status,
+    https_get,
+    published_port,
+    remove_container,
+    remove_network,
+    run,
+    self_signed_cert,
+    unique_name,
+    wait_until,
+)
+from test_nginx_config import architecture_csp
+
+SERVICE_HOST = "pm.test"
+SECRET = "p003-query-secret"
+
+
+@pytest.fixture(scope="module")
+def tls_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("tls") / "certs"
+    return self_signed_cert(folder, [SERVICE_HOST, "pm.localhost"])
+
+
+def _nginx_test(image: str, tls_dir: Path, hosts: list[str], env: dict[str, str]):
+    command = ["docker", "run", "--rm", "--name", unique_name("nginx-t")]
+    command += [f"--add-host={host}:127.0.0.1" for host in hosts]
+    command += [arg for name, value in env.items() for arg in ("--env", f"{name}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", image, "nginx", "-t"]
+    return run(command, check=False)
+
+
+# AC9, AC19: the production configuration passes `nginx -t` in the pinned image. The backend
+# name need not resolve at start-up, because Nginx resolves it at run time.
+def test_prod_config_passes_nginx_t(images: dict[str, str], tls_dir: Path) -> None:
+    result = _nginx_test(images["proxy"], tls_dir, [], {"PM_SERVICE_HOST": SERVICE_HOST})
+    assert result.returncode == 0, result.stderr
+    assert "test is successful" in result.stderr
+
+
+# AC10, AC19: the development configuration passes `nginx -t` in the pinned image, without
+# resolvable backend names
+def test_dev_config_passes_nginx_t(images: dict[str, str], tls_dir: Path) -> None:
+    result = _nginx_test(images["proxy-dev"], tls_dir, [], {})
+    assert result.returncode == 0, result.stderr
+    assert "test is successful" in result.stderr
+
+
+# AC9 adversarial: the production proxy refuses a missing or unsafe service host name
+@pytest.mark.parametrize(
+    "host",
+    ["", "PM.test", "pm.test;evil", 'pm.test" always; add_header X "y', ".pm.test", "localhost"],
+    ids=["empty", "upper-case", "semicolon", "quote", "leading-dot", "no-dot"],
+)
+def test_adversarial_bad_service_host_refused(
+    images: dict[str, str], tls_dir: Path, host: str
+) -> None:
+    result = _nginx_test(images["proxy"], tls_dir, ["api"], {"PM_SERVICE_HOST": host})
+    assert result.returncode != 0
+    assert "PM_SERVICE_HOST must be" in result.stderr
+
+
+@pytest.fixture(scope="module")
+def stack(images: dict[str, str], tls_dir: Path) -> Iterator[dict[str, str | int]]:
+    """The application image as `api` and the production proxy, on a private network."""
+    network, api, proxy = unique_name("net"), unique_name("api"), unique_name("proxy")
+    try:
+        run(["docker", "network", "create", network])
+        inspect = ["docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}"]
+        subnet = run([*inspect, network]).stdout.strip()
+        url = "postgresql+psycopg://pm_app:unused@db.invalid:5432/pm?sslmode=require"
+        run(
+            [
+                *("docker", "run", "--detach", "--name", api, "--network", network),
+                *("--network-alias", "api", "--env", f"PM_DATABASE_URL={url}"),
+                *("--env", f"PM_FORWARDED_ALLOW_IPS={subnet}", images["app"], "api"),
+            ]
+        )
+        wait_until(lambda: health_status(api) == "healthy", what="the API container")
+        run(
+            [
+                *("docker", "run", "--detach", "--name", proxy, "--network", network),
+                *("--publish", "127.0.0.1::8443", "--env", f"PM_SERVICE_HOST={SERVICE_HOST}"),
+                *("--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy"]),
+            ]
+        )
+        port = published_port(proxy, 8443)
+        cafile = tls_dir / "cert.pem"
+        wait_until(
+            lambda: answers(lambda: https_get(port, SERVICE_HOST, "/", cafile)), what="proxy"
+        )
+        yield {"proxy": proxy, "port": port, "cafile": str(cafile)}
+    finally:
+        remove_container(proxy)
+        remove_container(api)
+        remove_network(network)
+
+
+def _get(stack: dict[str, str | int], path: str):
+    return https_get(int(stack["port"]), SERVICE_HOST, path, Path(str(stack["cafile"])))
+
+
+def _assert_security_headers(headers: dict[str, str]) -> None:
+    expected_csp = architecture_csp().replace("<service-host>", SERVICE_HOST)
+    assert headers["content-security-policy"] == expected_csp
+    assert headers["strict-transport-security"] == "max-age=31536000"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "same-origin"
+
+
+# AC9: / and an SPA route give index.html with the CSP-01 header and no caching
+@pytest.mark.parametrize("path", ["/", "/projects/42", "/api/v1foo", "/authx"])
+def test_spa_index(stack: dict[str, str | int], path: str) -> None:
+    response = _get(stack, path)
+    assert response.status == 200
+    assert b'<div id="root"></div>' in response.body
+    assert response.headers["cache-control"] == "no-store"
+    _assert_security_headers(response.headers)
+
+
+# AC9: a hashed asset is cached as immutable. A missing asset is 404, not index.html.
+def test_hashed_asset_immutable(stack: dict[str, str | int]) -> None:
+    index = _get(stack, "/").body.decode()
+    (asset,) = re.findall(r'src="(/assets/[^"]+\.js)"', index)
+    response = _get(stack, asset)
+    assert response.status == 200
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    _assert_security_headers(response.headers)
+    assert _get(stack, "/assets/missing-0000.js").status == 404
+
+
+# AC9: /api/v1 and /auth reach the API. It answers 404 until later packets add routes.
+@pytest.mark.parametrize(
+    "path",
+    ["/api/v1", "/api/v1/projects", "/api/v1/live", "/auth", f"/auth/callback?code={SECRET}"],
+)
+def test_api_routes_reach_api(stack: dict[str, str | int], path: str) -> None:
+    response = _get(stack, path)
+    assert response.status == 404
+    assert json.loads(response.body) == {"detail": "Not Found"}
+    _assert_security_headers(response.headers)
+
+
+# AC9 (ARCHITECTURE.md 13) adversarial: the access log holds the path, never the query string
+def test_access_log_without_query(stack: dict[str, str | int]) -> None:
+    _get(stack, f"/auth/callback?code={SECRET}&state={SECRET}")
+    logs = run(["docker", "logs", str(stack["proxy"])])
+    assert '"GET /auth/callback HTTP/' in logs.stdout
+    assert SECRET not in logs.stdout + logs.stderr
+
+
+# A stub backend: answers every request with 200 and its STUB_ID. It runs in the app image.
+STUB_SERVER = """
+import http.server, os
+class Stub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = os.environ["STUB_ID"].encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Stub).serve_forever()
+"""
+
+
+def _create_network_with_subnet(name: str) -> str:
+    """A network with its own /24, so the test can give the two stubs different addresses.
+    A random third octet avoids other networks. Docker refuses an overlap, then we retry."""
+    for attempt in range(20):
+        prefix = f"172.29.{(os.getpid() + attempt * 37) % 250 + 2}"
+        created = run(
+            ["docker", "network", "create", "--subnet", f"{prefix}.0/24", name], check=False
+        )
+        if created.returncode == 0:
+            return prefix
+    pytest.fail("no free /24 for the test network")
+
+
+def _start_stub(app_image: str, network: str, name: str, address: str, stub_id: str) -> None:
+    run(
+        [
+            *("docker", "run", "--detach", "--name", name, "--network", network),
+            *("--ip", address, "--network-alias", "api", "--env", f"STUB_ID={stub_id}"),
+            *("--entrypoint", "python", app_image, "-c", STUB_SERVER),
+        ]
+    )
+
+
+def _body_or_none(port: int, cafile: Path) -> str | None:
+    try:
+        response = https_get(port, SERVICE_HOST, "/api/v1/whoami", cafile)
+    except OSError, ConnectionError:
+        return None
+    return response.body.decode() if response.status == 200 else None
+
+
+# AC19 adversarial: the backend container is replaced by one at another address while the
+# proxy keeps running. Without `resolve`, Nginx keeps the old address and every request fails.
+def test_adversarial_replaced_upstream_reached(images: dict[str, str], tls_dir: Path) -> None:
+    network, proxy = unique_name("net"), unique_name("proxy")
+    first, second = unique_name("stub1"), unique_name("stub2")
+    cafile = tls_dir / "cert.pem"
+    try:
+        prefix = _create_network_with_subnet(network)
+        _start_stub(images["app"], network, first, f"{prefix}.10", "first")
+        run(
+            [
+                *("docker", "run", "--detach", "--name", proxy, "--network", network),
+                *("--publish", "127.0.0.1::8443", "--env", f"PM_SERVICE_HOST={SERVICE_HOST}"),
+                *("--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy"]),
+            ]
+        )
+        port = published_port(proxy, 8443)
+        wait_until(lambda: _body_or_none(port, cafile) == "first", what="the first stub")
+        remove_container(first)
+        _start_stub(images["app"], network, second, f"{prefix}.20", "second")
+        wait_until(lambda: _body_or_none(port, cafile) == "second", timeout=60, what="the new stub")
+        assert (
+            run(["docker", "inspect", "-f", "{{.State.Running}}", proxy]).stdout.strip() == "true"
+        )
+        restarts = run(["docker", "inspect", "-f", "{{.RestartCount}}", proxy]).stdout.strip()
+        assert restarts == "0", "the proxy must keep running, not restart"
+    finally:
+        for container in (proxy, first, second):
+            remove_container(container)
+        remove_network(network)
+
+
+def _raw_tls_exchange(port: int, cafile: Path, request: bytes) -> tuple[str, dict[str, str]]:
+    """Send raw bytes over TLS. Return the status line and the response headers."""
+    context = ssl.create_default_context(cafile=str(cafile))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as plain:
+        with context.wrap_socket(plain, server_hostname=SERVICE_HOST) as tls:
+            tls.sendall(request)
+            data = b""
+            while b"\r\n\r\n" not in data and (chunk := tls.recv(65536)):
+                data += chunk
+    status, *lines = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    headers = {}
+    for line in lines:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return status, headers
+
+
+# AC20 adversarial: errors that Nginx makes before it selects a location carry the headers
+@pytest.mark.parametrize(
+    ("request_bytes", "status"),
+    [
+        (b"GET / HTTP/1.1\r\nHost: pm.test/../x\r\nConnection: close\r\n\r\n", "400"),
+        (b"GARBAGE\r\n\r\n", "400"),
+        (b"GET / HTTP/1.1\r\nHost: pm.test\r\nHost: x\r\nConnection: close\r\n\r\n", "400"),
+        (b"GET /" + b"a" * 20000 + b" HTTP/1.1\r\nHost: pm.test\r\n\r\n", "414"),
+    ],
+    ids=["invalid-host", "malformed-request-line", "two-hosts", "uri-too-long"],
+)
+def test_adversarial_early_error_has_headers(
+    stack: dict[str, str | int], request_bytes: bytes, status: str
+) -> None:
+    line, headers = _raw_tls_exchange(int(stack["port"]), Path(str(stack["cafile"])), request_bytes)
+    assert line.split()[1] == status, line
+    _assert_security_headers(headers)

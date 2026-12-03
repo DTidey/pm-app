@@ -276,8 +276,13 @@ def test_dependabot_allowed_root_files_are_exact() -> None:
         "uv.lock",
         "web/package.json",
         "web/package-lock.json",
+        "Dockerfile",
+        "deploy/compose/compose.yaml",
     }
     assert mod.is_dependabot_dependency_only(["requirements.txt"]) is False
+    # Packet 003 AC12: the Dockerfile and the compose file only, not the rest of deploy/.
+    assert mod.is_dependabot_dependency_only(["Dockerfile", "deploy/compose/compose.yaml"])
+    assert mod.is_dependabot_dependency_only(["Dockerfile", "deploy/nginx/nginx.conf"]) is False
     assert mod.is_dependabot_dependency_only(["web/package.json"]) is True
     assert mod.is_dependabot_dependency_only(["web/package.json", "web/src/App.tsx"]) is False
     assert mod.is_dependabot_dependency_only(["package.json"]) is False

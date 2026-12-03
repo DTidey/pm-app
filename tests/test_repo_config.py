@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(".github/workflows")
-MAKE_TARGETS = ["sync", "lint", "test", "security", "precommit"]
+MAKE_TARGETS = ["sync", "lint", "test", "security", "precommit", "dev-certs"]
 GITATTRIBUTES = [
     "* text=auto eol=lf",
     "docs/requirements/*.md -text",
@@ -43,8 +43,8 @@ def _runs(steps: list[dict]) -> list[str]:
     return [step["run"].strip() for step in steps if "run" in step]
 
 
-# AC5 (packet 001), packet 002 AC12: job `test`, read-only permissions, Node 22 from
-# web/.nvmrc and the required step order
+# AC5 (packet 001), packet 002 AC12, packet 003 AC13: job `test`, read-only permissions, Node 22
+# from web/.nvmrc, the image build and the required step order
 def test_ci_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "ci.yml")
     assert workflow["name"] == "CI"
@@ -71,6 +71,7 @@ def test_ci_workflow_shape() -> None:
         "uv run python .github/scripts/validate_pr.py",
         "make lint",
         "make security",
+        "docker build --tag pm-app:ci .",
         "make test",
     ]
     (validate,) = [step for step in steps if "validate_pr.py" in step.get("run", "")]
@@ -132,15 +133,23 @@ def test_pr_title_workflow_job_name() -> None:
     assert list(_trigger(workflow)) == ["pull_request"]
 
 
-# AC7 (packet 001), packet 002 AC14: Dependabot watches uv, GitHub Actions and npm in /web,
-# weekly, with the agreed label and limit
+# AC7 (packet 001), packet 002 AC14, packet 003 AC12: Dependabot watches uv, GitHub Actions,
+# npm in /web, the Dockerfile and the compose file, weekly, with the agreed label and limit
 def test_dependabot_config() -> None:
     updates = _load(Path(".github/dependabot.yml"))["updates"]
     assert [(u["package-ecosystem"], u["directory"]) for u in updates] == [
         ("uv", "/"),
         ("github-actions", "/"),
         ("npm", "/web"),
+        ("docker", "/"),
+        ("docker-compose", "/deploy/compose"),
     ]
+    # Packet 003 AC17: no TypeScript 7 PRs. Minor and patch updates still arrive.
+    npm = updates[2]
+    assert npm["ignore"] == [
+        {"dependency-name": "typescript", "update-types": ["version-update:semver-major"]}
+    ]
+    assert [u for u in updates if "ignore" in u] == [npm]
     for update in updates:
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
@@ -284,7 +293,7 @@ def _recipes(text: str) -> dict[str, list[str]]:
     recipes: dict[str, list[str]] = {}
     current: list[str] = []
     for line in text.replace("\\\n", " ").splitlines():
-        match = re.match(r"^([a-z]+):", line)
+        match = re.match(r"^([a-z][a-z-]*):", line)
         if match:
             current = recipes.setdefault(match.group(1), [])
         elif line.startswith("\t"):
@@ -292,10 +301,11 @@ def _recipes(text: str) -> dict[str, list[str]]:
     return recipes
 
 
-# AC7 (packet 001), packet 002 AC8, AC10, AC11: the targets cover api/ and web/ in order
+# AC7 (packet 001), packet 002 AC8, AC10, AC11, packet 003 AC10: the targets cover api/ and
+# web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
-    targets = re.findall(r"^([a-z]+):", text, flags=re.MULTILINE)
+    targets = re.findall(r"^([a-z][a-z-]*):", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
     assert _recipes(text) == {
@@ -320,6 +330,13 @@ def test_makefile_targets() -> None:
             "npm --prefix web audit --omit=dev --audit-level=high",
         ],
         "precommit": ["uv run pre-commit run --all-files"],
+        "dev-certs": [
+            '@command -v mkcert >/dev/null || { echo "mkcert is not installed. See README.md." >&2;'
+            " exit 1; }",
+            "install -d -m 700 .dev-certs",
+            "mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost",
+            "chmod 644 .dev-certs/key.pem",
+        ],
     }
 
 

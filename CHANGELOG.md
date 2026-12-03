@@ -22,7 +22,17 @@ Release policy:
   - `web/`: Vite, React 19 and TypeScript strict, with one placeholder page
   - tests on PostgreSQL 17 in testcontainers, mypy strict, Vitest, and a check that the web bundle has no `eval`
   - CodeQL for Python and TypeScript, and Dependabot for npm in `web/`.
+- The container image and the Compose stack (packet `003-local-stack`):
+  - a multi-stage `Dockerfile`: the application image runs as a non-root user with a health check and the entry point commands `api`, `api-dev` and `migrate`
+  - `deploy/compose/compose.yaml` with the profiles `prod`, `dev` and `migrate`, and no database service
+  - Nginx for production (TLS, the SPA, the API routes, the CSP-01 header) and for development (`https://pm.localhost:8443`)
+  - Dex as the development-only identity provider, with four synthetic users
+  - `make dev-certs`, Dependabot for `docker` and `docker-compose`, and the image build in CI.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
+- `engines.node` in `web/package.json` is `^22.18.0` (packet `003-local-stack`).
+- The proxies resolve the backend names at run time through the Docker DNS server, so a recreated backend works without a proxy restart (packet `003-local-stack`).
+- The Dockerfile frontend and the PostgreSQL and Ryuk test images are pinned by version tag and digest. The production proxy sets the security headers on early errors too (packet `003-local-stack`).
+- TypeScript is pinned to 6.0.3 instead of 7.0.2. ESLint parses TS and TSX with `typescript-eslint` instead of the Babel parser. Dependabot ignores TypeScript major updates (packet `003-local-stack`, David's decision).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).

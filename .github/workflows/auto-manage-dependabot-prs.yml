@@ -31,6 +31,8 @@ jobs:
               "uv.lock",
               "web/package.json",
               "web/package-lock.json",
+              "Dockerfile",
+              "deploy/compose/compose.yaml",
             ]);
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,

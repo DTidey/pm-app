@@ -1,0 +1,25 @@
+# Allowlist: the build context holds only the paths below. Everything else stays out,
+# for example .env files, .dev-certs/, tests, node_modules and .git.
+*
+!.python-version
+!pyproject.toml
+!uv.lock
+!README.md
+!api/alembic.ini
+!api/src/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/vite.config.ts
+!web/tsconfig.json
+!web/src/
+!web/scripts/check-no-eval.mjs
+!deploy/app/entrypoint.sh
+!deploy/nginx/
+
+# Never in the context, also inside an allowed folder.
+**/.env
+**/.env.*
+**/__pycache__
+**/*.test.ts
+**/*.test.tsx

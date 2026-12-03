@@ -184,3 +184,151 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - The fixture `web/scripts/fixtures/eval-fixture.ts` holds `eval`. The config ignores its folder. A Vitest test lints it on purpose and shows that the normal run ignores it.
 - The pytest test asks ESLint for the effective rules of a TSX, a TS and an MJS file. Mutated copies of the config show that a removed rule or a weaker severity fails.
 - `web/scripts/check-no-eval.mjs` stays unchanged. It is now an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01).
+
+# Packet 003: the container image and the Compose stack
+
+Packet: `docs/specs/003-local-stack.md`
+
+## Profiles: `prod`, `dev` and `migrate`
+
+- The brief named the production services "default" services, with no profile. Compose always starts a service that has no `profiles` key.
+- Then `docker compose --profile dev up` also starts the production proxy and API. The production proxy then fails, because it has no production certificate.
+- The production services therefore have the profile `prod`. ARCHITECTURE.md 15.1 names "dev and prod profiles". With no profile, Compose selects no service.
+- David can choose the other option: a second Compose file for development. Then `--profile dev` is not the command.
+
+## Required variables
+
+- Compose resolves every `${VAR:?}` in the file for every command, also for services of other profiles. We tested this with Compose v5.8.
+- A required production-only variable therefore also stops the dev stack. Only the two database URLs are required variables. A developer has both URLs in `dev.env`.
+- `PM_SERVICE_HOST` has an empty default in Compose. A start-up script in the production proxy image refuses an empty or unsafe value.
+- `env_file:` is not used. It passes every variable of the file into the container, so the API gets the migration URL (OI-12). Each service lists its variables in `environment:` instead.
+
+## The proxy image
+
+- The brief offered two options: web assets in the Python image, or a separate stage that the proxy image copies from. We chose the separate stage.
+- Nginx serves files from its own file system, so no shared volume is necessary. The `app` image stays free of web assets. The production Nginx configuration is part of the immutable release image.
+- The development proxy is a second small target, so the Nginx pin is in the `Dockerfile` only. Dependabot `docker` and `docker-compose` make separate PRs. One pin in two files breaks the agreement between them.
+- `nginxinc/nginx-unprivileged` runs as UID 101 on unprivileged ports. The official `nginx` image starts its master process as root.
+- The image default `nginx.conf` logs `$request`, which holds the query string. The packet replaces `nginx.conf`. The log format uses `$request_uri` up to the first `?`, through a `map`.
+- Nginx error lines include the request line with the query string. The `/api/` and `/auth` locations log errors at level `crit` only. The API logs its own failures.
+- An `add_header` in a location drops the `add_header` lines of the server block. Each production location therefore includes the security header file.
+
+## Fixed proxy addresses
+
+- Uvicorn `--forwarded-allow-ips` accepts addresses and networks, not host names. The proxy starts after the API, so the API cannot look up the proxy address at start-up.
+- The Compose network has a fixed subnet, `172.30.103.0/24` by default. The `prod` proxy is `.10` and the `dev` proxy is `.11`. Both can run at the same time.
+- The subnet can overlap a local or VPN network. `PM_COMPOSE_NETWORK_PREFIX` changes it.
+
+## Dex issuer
+
+- The issuer is `https://pm.localhost:8443/dex`. The development proxy routes `/dex/` to Dex.
+- Browsers resolve `*.localhost` to the loopback address. The containers reach the same name through a network alias on the development proxy. No hosts file change is necessary for a browser.
+- This machine's resolver does not map `pm.localhost`. Command-line tools here need a hosts entry. The README says so.
+- The API container does not trust the mkcert root yet. The identity packet mounts it, when the API fetches the discovery document.
+- The synthetic users follow the roles in 03-access-control: Service administrator, Contributor and Portfolio viewer, and a Contributor who owns a project. The brief named "project manager" and "member" as examples. 03 has no such roles.
+- The bcrypt hashes come from `htpasswd -B -C 10` in a throwaway `httpd:2.4-alpine` container. We removed that image afterwards.
+
+## Development certificate
+
+- `make dev-certs` writes the mkcert certificate into `.dev-certs/`, with mode 700 on the folder.
+- The key gets mode 644. The Nginx user (UID 101) reads the bind-mounted file. Inside the container, the mode of the host folder does not apply to a file mount.
+- The target does not run `mkcert -install`, because that changes the system trust stores. The README lists it as a one-time step.
+- mkcert is not installed on this machine. The manual dev stack check used an `openssl` certificate in its place.
+
+## Pins (DEC-11)
+
+- We read the tags and digests with `docker buildx imagetools inspect`. Each digest is the digest of the multi-platform index.
+- Python `3.14.10-slim-trixie`: the `.python-version` release, on Debian 13.
+- Node `22.23.5-trixie-slim`: the `web/.nvmrc` release.
+- uv `0.13.9`: the release that made `uv.lock`. Only the build stage has it.
+- Nginx: `nginxinc/nginx-unprivileged` has no 1.31 or 1.30.7 tag yet. `1.30.6-alpine` is the newest stable image.
+- Dex `v2.46.1`: the newest release tag in the Dex repository.
+
+## Dependabot
+
+- The GitHub documentation lists `docker` and `docker-compose` as `package-ecosystem` values. Docker Compose support follows the Docker support.
+- The pages that we read do not say how Dependabot updates an image pinned by tag and digest. The first Dependabot PR shows it. If Dependabot updates only the tag, the digest test fails, and the PR needs a manual digest update.
+- The allowlist adds exactly `Dockerfile` and `deploy/compose/compose.yaml`. The Nginx and Dex files stay out.
+
+## CI
+
+- The `test` job runs `docker build --tag pm-app:ci .` before `make test`. The container tests then reuse the local BuildKit cache.
+- We did not add the GitHub Actions cache for BuildKit. It needs the `docker-container` driver and more actions. The tests build with the default driver, so they do not see that cache.
+
+## Other
+
+- `engines.node` is `^22.18.0`. Babel 8 needed it first. Babel is now gone (refer to "TypeScript 6"), but the floor stays. The local Node is 22.22.1.
+- This worktree had no `web/node_modules`. `npm --prefix web ci` installed a separate copy here. David's copy is unchanged.
+
+## TypeScript 6 (David's decision, 2026-12-03)
+
+- David decided to pin TypeScript 6, because TypeScript 7 has compatibility problems. typescript-eslint does not support TypeScript 7.
+- `typescript` moves from 7.0.2 to 6.0.3, the newest 6.0 release on npm.
+- ESLint now uses the `typescript-eslint` 8.74.0 parser for `.ts` and `.tsx`. Its peer ranges accept `typescript >=4.8.4 <6.1.0` and ESLint 10.
+- The pin is exact 6.0.x, not 6.x. TypeScript 6.1 is outside the typescript-eslint peer range. A test refuses any version outside 6.0.x.
+- `@babel/eslint-parser` and `@babel/core` are removed. The lock still holds `@babel/code-frame`, `@babel/helper-validator-identifier` and `@babel/runtime` for other packages.
+- The config uses `tseslint.parser` only. The typed rule sets (`recommendedTypeChecked`) need `parserOptions.projectService`. They are a follow-up.
+- `ecmaFeatures.jsx` is on for both `.ts` and `.tsx`. The parser decides by file extension, so `.ts` files keep the TypeScript type assertion syntax.
+- The four declared globals stay. `no-implied-eval` still finds nothing without them.
+- `tsconfig.json` needs no change. `tsc --noEmit`, `vite build` and the eval check pass with 6.0.3.
+- `engines.node` stays `^22.18.0`. A new test checks Node 22.18.0 and the `.nvmrc` release against every locked `engines.node` range. It uses `semver`, which typescript-eslint installs.
+- Dependabot ignores `typescript` major updates for `/web`. Minor and patch updates still arrive. A 6.1 PR fails the pin test until typescript-eslint accepts 6.1.
+- This completes the packet 002 follow-up "move ESLint to typescript-eslint". The packet 002 spec stays unchanged, because it is merged history.
+- `npm --prefix web install` changed the worktree copy of `node_modules`. David's checkout needs `npm --prefix web ci` after the merge.
+
+## Review round 2 (Codex review of 8879996)
+
+### Upstream names resolved at run time
+
+- Before: `proxy_pass http://api:8000` and the other plain names. Nginx resolves such a name once, at start-up. A recreated backend with a new address then failed until the proxy restarted.
+- After: one `upstream` group for each backend, with a `zone` and `server <name>:<port> resolve`. `resolver 127.0.0.11 valid=10s ipv6=off` in `nginx.conf` points at the Docker DNS server.
+- The Nginx documentation says that open-source Nginx supports `resolve` since 1.27.3. Before that version, only the commercial subscription had it. The image is 1.30.6.
+- `resolve` needs the group in shared memory (`zone`) and a `resolver` in the http or upstream block.
+- `valid=10s` overrides the DNS time to live. `ipv6=off`, because the Compose network has IPv4 addresses only.
+- The documentation does not say what happens when a name does not resolve at start-up. We tested it:
+  - `nginx -t` passes without `--add-host`.
+  - A proxy without its backend starts and keeps running. It logs `api could not be resolved`.
+- We chose upstream groups, not a variable in `proxy_pass`. A variable changes how Nginx builds the request URI, so every route needs a review. An upstream name keeps every route as it was.
+- `proxy_set_header Host $host` was already in the proxy snippet, so the API does not see the group name as the host.
+- The proxies keep their fixed addresses. The API trusts the forwarded headers from these addresses only. The backends have no fixed addresses.
+- Other places: the health check uses `127.0.0.1`. psycopg resolves the database host for each new connection. Vite and Dex proxy to no other service. The entry point uses no host names.
+
+### Clean environment for docker compose in the tests
+
+- Compose takes a shell variable before a value from `--env-file`. `COMPOSE_PROFILES`, `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` change the result too.
+- The child process now gets only `PATH`, `HOME`, `CI` and the Docker connection settings. An allowlist also drops variables that we do not know about.
+- The other Docker commands in the tests read no `PM_*` or `COMPOSE_*` variable, so they keep the normal environment.
+
+## Review round 3 (Codex review of dd2e332)
+
+### Dockerfile frontend
+
+- `# syntax=docker/dockerfile:1` named a moving tag without a digest. Docker updates that tag automatically.
+- We kept the directive and pinned `docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183`.
+  - 1.29.0 is the newest stable `dockerfile/1.*` tag in the BuildKit repository.
+  - Its index digest was the same as the digest of `docker/dockerfile:1` on 2026-12-03.
+- We did not remove the directive. The file uses `RUN --mount` and `COPY --chmod`. Without the directive, the result depends on the frontend that the local Docker has built in.
+- Dependabot cannot update the directive. The parser and the updater in dependabot-core match `FROM` lines only. A person must update the pin.
+
+### Every pulled image
+
+- The list of external images and remote build inputs:
+  - the `# syntax=` frontend, and the `FROM` and `COPY --from` images in the `Dockerfile` (Node, Nginx, Python, uv)
+  - the Dex image in the Compose file
+  - the PostgreSQL 17 test image and the testcontainers Ryuk image.
+- The PostgreSQL test image was `postgres:17`, a moving tag from packet 002. It is now `postgres:17.12@sha256:...`, the release that `postgres:17` named on 2026-12-03.
+- Ryuk came from the default of testcontainers, `testcontainers/ryuk:0.8.1`, without a digest. `api/tests/conftest.py` now sets `testcontainers_config.ryuk_image` to the same version with its digest.
+- The Docker SDK pulls a `name:tag@sha256:...` reference without a problem. We tested both images.
+- Exempt: the images that the tests and Compose build from this `Dockerfile`, for example the stub backends, which run in the `app` image. Nothing pulls them.
+- A version tag must now name at least major.minor in all three checks. A digest with a moving tag such as `:1` does not show which release the digest is.
+
+### Security headers on early errors
+
+- The headers were only in the `location` blocks. Nginx makes some errors before it selects a location. These errors used the server scope and got no headers.
+- The production server block now includes the header file at server scope too. The locations keep their includes, because an `add_header` in a location drops the inherited ones.
+- We tested these requests against the new image, and each response had all four headers:
+  - an invalid Host header, a malformed request line, a bad method and two Host headers (400)
+  - an oversized header (400), an oversized URI (414) and plain HTTP on the TLS port (400).
+- The development server already set its two headers at server scope, and its locations add no headers.
+- There is no other server block, so no catch-all server needs the headers.
+- Nginx sends no HTTP response after a failed TLS handshake, a client header time-out or an HTTP/2 protocol error. The spec lists these cases as exceptions.

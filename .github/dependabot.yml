@@ -1,5 +1,4 @@
 version: 2
-# A later packet adds the `docker` ecosystem with the first Dockerfile.
 updates:
   - package-ecosystem: "uv"
     directory: "/"
@@ -19,6 +18,26 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/web"
+    schedule:
+      interval: "weekly"
+    # TypeScript stays on 6 (packet 003, David's decision): typescript-eslint does not support 7.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy/compose"
     schedule:
       interval: "weekly"
     labels:

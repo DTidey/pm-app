@@ -1,0 +1,179 @@
+# pm-app Compose stack (packet 003, ARCHITECTURE.md 12.1 and 12.8).
+#
+# Profiles:
+#   prod     proxy, api                          production-like stack
+#   dev      dex, api-dev, web-dev, proxy-dev    development stack, https://pm.localhost:8443
+#   migrate  migrate                             one-off migration step (docker compose run)
+#
+# There is no database service in any profile (DEC-31.5). The services connect to the central
+# PostgreSQL 17 instance with TLS. The URLs come from the file that --env-file names, normally
+# ~/.config/pm-app/dev.env (mode 600). Compose stops when a URL is missing. There is no default.
+#
+# Run from the repository root, for example:
+#   docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env \
+#     --profile dev up --build
+
+name: pm-app
+
+x-app-build: &app-build
+  context: ../..
+  dockerfile: Dockerfile
+  target: app
+
+x-runtime-url: &runtime-url >-
+  ${PM_DATABASE_URL:?PM_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+
+services:
+  # ---- prod ----
+  proxy:
+    profiles: [prod]
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: proxy
+    image: pm-app-proxy:${PM_IMAGE_TAG:-local}
+    user: "101:101"
+    restart: unless-stopped
+    environment:
+      # The proxy refuses to start without a valid host name (05-pm-check-service-host.sh).
+      PM_SERVICE_HOST: ${PM_SERVICE_HOST:-}
+    ports:
+      - "443:8443"
+    volumes:
+      - type: bind
+        source: ${PM_TLS_CERT_DIR:-/etc/pm-app/tls}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      pm:
+        ipv4_address: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.10
+
+  api:
+    profiles: [prod]
+    build: *app-build
+    image: pm-app:${PM_IMAGE_TAG:-local}
+    command: ["api"]
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      PM_DATABASE_URL: *runtime-url
+      PM_ENVIRONMENT: production
+      # The prod proxy address only (ARCHITECTURE.md 4.1).
+      PM_FORWARDED_ALLOW_IPS: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.10
+    # One replica (DEC-28.6). The entry point starts one Uvicorn worker process.
+    deploy:
+      replicas: 1
+    networks:
+      - pm
+
+  # ---- migrate ----
+  migrate:
+    profiles: [migrate]
+    build: *app-build
+    image: pm-app:${PM_IMAGE_TAG:-local}
+    command: ["migrate"]
+    user: "10001:10001"
+    restart: "no"
+    environment:
+      # The migration (owner) role (OI-12). Only this service receives it.
+      PM_MIGRATION_DATABASE_URL: >-
+        ${PM_MIGRATION_DATABASE_URL:?PM_MIGRATION_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+    healthcheck:
+      disable: true
+    networks:
+      - pm
+
+  # ---- dev ----
+  dex:
+    profiles: [dev]
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    user: "1001:1001"
+    restart: unless-stopped
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes:
+      - ../dex/config.dev.yaml:/etc/dex/config.yaml:ro
+    networks:
+      - pm
+
+  api-dev:
+    profiles: [dev]
+    build: *app-build
+    image: pm-app:${PM_IMAGE_TAG:-local}
+    command: ["api-dev"]
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      PM_DATABASE_URL: *runtime-url
+      PM_ENVIRONMENT: development
+      # The dev proxy address only.
+      PM_FORWARDED_ALLOW_IPS: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.11
+    volumes:
+      # Hot reload: the source replaces the copy in the image, read-only.
+      - ../../api/src:/app/api/src:ro
+    networks:
+      - pm
+
+  web-dev:
+    profiles: [dev]
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: web-dev
+    image: pm-app-web-dev:${PM_IMAGE_TAG:-local}
+    user: "1000:1000"
+    restart: unless-stopped
+    volumes:
+      - ../../web/src:/web/src:ro
+      - ../../web/index.html:/web/index.html:ro
+    networks:
+      - pm
+
+  proxy-dev:
+    profiles: [dev]
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: proxy-dev
+    image: pm-app-proxy-dev:${PM_IMAGE_TAG:-local}
+    user: "101:101"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      # From `make dev-certs`. Compose stops if the files are missing.
+      - type: bind
+        source: ../../.dev-certs/cert.pem
+        target: /etc/nginx/tls/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../.dev-certs/key.pem
+        target: /etc/nginx/tls/key.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      api-dev:
+        condition: service_healthy
+      web-dev:
+        condition: service_started
+      dex:
+        condition: service_started
+    networks:
+      pm:
+        ipv4_address: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.11
+        # The containers reach the Dex issuer https://pm.localhost:8443/dex through this name.
+        aliases:
+          - pm.localhost
+
+networks:
+  pm:
+    ipam:
+      config:
+        - subnet: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.0/24
