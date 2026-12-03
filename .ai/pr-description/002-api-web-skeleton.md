@@ -17,9 +17,9 @@
 ## Acceptance Criteria
 - [x] AC1: `RuntimeSettings` reads the environment only and has no default URL. It requires the psycopg scheme, a TLS `sslmode`, allowed query keys only and a network host. Only `test` accepts the test-only TLS setting. Errors hide the password.
 - [x] AC2: `RuntimeSettings` has no migration field. Only `db/migrations/env.py` uses `MigrationSettings`, which applies the same URL rules.
-- [x] AC3: `create_app()` builds a FastAPI application with an async psycopg 3 engine. `python -m pm` starts Uvicorn with the factory.
+- [x] AC3: `create_app()` builds a FastAPI application with an async psycopg 3 engine. `python -m pm` starts Uvicorn with the factory. Both engines set `gssencmode=disable` when TLS is required.
 - [x] AC4: `/healthz` returns 200 `{"status": "ok"}` with no database call.
-- [x] AC5: `/readyz` returns 200 against PostgreSQL 17 over TLS, and 503 with exactly `{"status": "unavailable"}` when the database is unreachable. The body never shows connection details.
+- [x] AC5: `/readyz` returns 200 against PostgreSQL 17 over TLS, and 503 with exactly `{"status": "unavailable"}` when the database is unreachable. The body and the log records never show connection details.
 - [x] AC6: Alembic reads only the migration URL, has the empty baseline `0001` in `public`, and upgrades and downgrades on PostgreSQL 17.
 - [x] AC7: The database tests use `postgres:17` in testcontainers. Without Docker they skip outside CI and fail in CI. A test covers the rule.
 - [x] AC8: `make lint` runs mypy strict on `api/` and `tsc --noEmit` on `web/`.
@@ -47,11 +47,11 @@
 
 ## Validation
 - [x] `make sync`: `uv sync --locked` on Python 3.14.10, and `npm ci` with 0 vulnerabilities.
-- [x] `make lint`: ruff check "All checks passed!", ruff format "68 files already formatted", mypy "Success: no issues found in 16 source files", `tsc --noEmit` passes.
+- [x] `make lint`: ruff check "All checks passed!", ruff format "71 files already formatted", mypy "Success: no issues found in 19 source files", `tsc --noEmit` passes.
 - [x] `make test`:
-  - pytest: 403 passed, 0 skipped. That is 277 in `tests/` and 126 in `api/tests/`.
+  - pytest: 416 passed, 0 skipped. That is 277 in `tests/` and 139 in `api/tests/`.
   - The 5 PostgreSQL 17 testcontainers tests ran on local Docker 29.10. They did not skip.
-  - Vitest: 2 files, 25 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
+  - Vitest: 2 files, 30 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues on `.github/scripts` and `api/src`. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
 - [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
 - [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
@@ -69,6 +69,11 @@
   - The URL query accepts only `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `application_name`. `sslmode=require&requiressl=0` now fails.
   - The URL must name a network host. An empty host or a socket path fails.
   - The `eval` check also finds indirect calls, optional calls, `.call` and `.apply`, and comments before the call.
+- [x] Follow-up round 4 (Codex review):
+  - The runtime engine and the Alembic engine set `gssencmode=disable` when TLS is required. libpq then cannot use GSSAPI encryption instead of TLS.
+  - During the readiness check, a log-record hook gives every `psycopg` and `sqlalchemy` record a fixed text without the exception.
+  - The `eval` check also finds line comments before the call and extra parentheses around the indirect form.
+  - A text search makes sure that only `config.py` names the migration URL variable outside the Alembic folder.
 - [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
 
 ## GitHub Checks
@@ -84,6 +89,7 @@
 - [x] Added to `CHANGELOG.md` under `## Unreleased`.
 
 ## Open Risks
+- A text pattern check cannot find every form of dynamic evaluation. The CSP header (CSP-01) is the real control.
 - The CodeQL `python` and `javascript-typescript` jobs and the CI Node setup ran only locally as configuration tests. Their first real run is on this PR.
 - `postgres:17` is a moving tag. A new 17.x image can change the test results. We recommend a digest pin in a later packet.
 - TypeScript 7.0.2 is the new native compiler. A later library possibly needs TypeScript 6.

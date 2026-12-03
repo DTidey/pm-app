@@ -126,3 +126,36 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - The new pattern finds the word `eval` or `Function`, then optional whitespace or block comments, then a call. The call can be direct, optional (`?.(`), through `.call` or `.apply`, or indirect after a closing parenthesis.
 - The pattern can possibly flag code that passes `eval` as an argument and then calls the result, for example `f(eval)(x)`. That fails closed, and the build has no such code.
 - Names that only contain the text do not match, because of the word boundaries.
+
+## Follow-up round 4 (Codex review)
+
+### GSSAPI encryption instead of TLS
+
+- With Kerberos credentials, libpq tries GSSAPI encryption before TLS, whatever `sslmode` says. Then TLS and the certificate check do not happen.
+- `driver_connect_args()` in `pm/db/engine.py` sets `gssencmode=disable` when TLS is required. The runtime engine and the Alembic engine both use it.
+- Connect arguments override the URL query and the `PGGSSENCMODE` environment variable. The tests read the effective value from libpq (`PGconn.connect_start(...).info`), with `PGGSSENCMODE=prefer` set.
+- The query-key allowlist still refuses `gssencmode` in the URL.
+- The test-only TLS setting does not force the key, because the TLS rules do not apply then.
+
+### Driver logs during the readiness check
+
+- psycopg logs the host and the driver error text at DEBUG for every connection attempt. It logs at WARNING when a query cancellation or a rollback fails. The WARNING text can hold the host or the connection repr.
+- psycopg sets its own logger to WARNING. The DEBUG records appear only when an operator lowers that level.
+- We use a log-record factory, not a logger filter. A filter on the `sqlalchemy` logger does not run for records of child loggers such as `sqlalchemy.pool.impl.AsyncAdaptedQueuePool`.
+- The factory acts only while a context variable marks the readiness check. It keeps the logger name and the level, and replaces the text with a fixed text. It drops the exception and the stack.
+- `create_app()` installs the factory once. The factory chains the factory that was set before.
+- The health message is now "Database readiness check failed: <exception class>".
+
+### Eval check
+
+- The gap between the name and the call now also allows line comments. One or more closing parentheses can come before the call, as in `((0,eval))(`.
+- A text pattern check cannot find every form of dynamic evaluation. The CSP header (CSP-01) is the real control.
+
+### Text search for the migration URL
+
+- The AST scan did not look for the name `PM_MIGRATION_DATABASE_URL`. A new test searches the plain text of `api/src/pm/`, without `db/migrations/`, and ignores case.
+- Only `config.py` can name the variable or `MigrationSettings` there.
+
+### STE
+
+- The spec decision log entry of round 3 had 26 words in one sentence. It is now two sentences.
