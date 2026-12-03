@@ -1,7 +1,7 @@
 // ESLint checks our own source code (decision D2). The core rules below stop dynamic code
-// evaluation, which the CSP (CSP-01) blocks at runtime. typescript-eslint cannot run with
-// TypeScript 7, so the Babel parser parses TS and TSX. These rules need no type information.
-import babelParser from "@babel/eslint-parser";
+// evaluation, which the CSP (CSP-01) blocks at runtime. The typescript-eslint parser reads TS
+// and TSX (packet 003, TypeScript 6). These rules need no type information.
+import tseslint from "typescript-eslint";
 
 const rules = {
   "no-eval": "error",
@@ -18,21 +18,17 @@ const globals = {
   window: "readonly",
 };
 
-function babel(plugins) {
-  return {
-    globals,
-    parser: babelParser,
-    parserOptions: {
-      requireConfigFile: false,
-      babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins } },
-    },
-  };
-}
-
 export default [
   // The fixture holds eval on purpose. Its test lints it explicitly.
   { ignores: ["dist/", "scripts/fixtures/"] },
   { files: ["**/*.{js,mjs}"], languageOptions: { globals }, rules },
-  { files: ["**/*.ts"], languageOptions: babel(["typescript"]), rules },
-  { files: ["**/*.tsx"], languageOptions: babel(["typescript", "jsx"]), rules },
+  {
+    files: ["**/*.{ts,tsx}"],
+    languageOptions: {
+      globals,
+      parser: tseslint.parser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+    rules,
+  },
 ];

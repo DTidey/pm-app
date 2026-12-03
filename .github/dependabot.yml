@@ -20,6 +20,10 @@ updates:
     directory: "/web"
     schedule:
       interval: "weekly"
+    # TypeScript stays on 6 (packet 003, David's decision): typescript-eslint does not support 7.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"
     open-pull-requests-limit: 10
