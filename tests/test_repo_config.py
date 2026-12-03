@@ -147,21 +147,66 @@ def test_dependabot_config() -> None:
         assert update["open-pull-requests-limit"] == 10
 
 
-# AC7 (packet 001), packet 002 AC8: pinned Python 3.14 and runtime libraries, the dev group,
-# the ruff settings and mypy strict on api/
+# Packet 002 (DEC-11): the agreed runtime libraries, their extras and the supported version
+# line. ARCHITECTURE.md 3.2 names SQLAlchemy 2.0, psycopg 3 and Pydantic v2. The exact patch
+# version lives in pyproject.toml only, so a Dependabot bump does not break this test.
+RUNTIME_LIBRARIES = {
+    "alembic": ("", "1"),
+    "fastapi": ("", "0"),
+    "psycopg": ("[binary]", "3"),
+    "pydantic": ("", "2"),
+    "pydantic-settings": ("", "2"),
+    "sqlalchemy": ("[asyncio]", "2.0"),
+    "uvicorn": ("", "0"),
+}
+PIN = re.compile(
+    r"(?P<name>[a-z0-9-]+)(?P<extras>\[[a-z0-9,-]+\])?==(?P<version>[0-9]+\.[0-9]+\.[0-9]+)"
+)
+
+
+def _pyproject() -> dict:
+    return tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _locked_versions() -> dict[str, str]:
+    lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
+    return {
+        package["name"]: package["version"] for package in lock["package"] if "version" in package
+    }
+
+
+def _runtime_pin_problems(dependencies: list[str], locked: dict[str, str]) -> list[str]:
+    """Unknown, missing, inexact, unsupported or unlocked runtime pins, read from the files."""
+    problems, seen = [], set()
+    for dependency in dependencies:
+        match = PIN.fullmatch(dependency)
+        if match is None:
+            problems.append(f"not an exact X.Y.Z pin: {dependency}")
+            continue
+        name, version = match["name"], match["version"]
+        seen.add(name)
+        if name not in RUNTIME_LIBRARIES:
+            problems.append(f"unknown library: {name}")
+            continue
+        extras, line = RUNTIME_LIBRARIES[name]
+        if (match["extras"] or "") != extras:
+            problems.append(f"{name}: extras {match['extras']}")
+        if not version.startswith(f"{line}."):
+            problems.append(f"{name}: {version} is not on line {line}")
+        if locked.get(name) != version:
+            problems.append(f"{name}: pyproject {version}, uv.lock {locked.get(name)}")
+    problems += [f"missing library: {name}" for name in RUNTIME_LIBRARIES.keys() - seen]
+    return problems
+
+
+# AC7 (packet 001), packet 002 AC3, AC8: Python 3.14, the agreed runtime pins that agree with
+# uv.lock, the dev group, the ruff settings and mypy strict on api/
 def test_pyproject_tooling() -> None:
-    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    data = _pyproject()
     assert data["project"]["requires-python"] == ">=3.14,<3.15"
-    assert Path(".python-version").read_text(encoding="utf-8") == "3.14.10\n"
-    assert data["project"]["dependencies"] == [
-        "alembic==1.20.1",
-        "fastapi==0.165.1",
-        "psycopg[binary]==3.3.9",
-        "pydantic==2.14.4",
-        "pydantic-settings==2.16.4",
-        "sqlalchemy[asyncio]==2.0.58",
-        "uvicorn==0.55.0",
-    ]
+    version = Path(".python-version").read_text(encoding="utf-8")
+    assert re.fullmatch(r"3\.14\.[0-9]+\n", version), "an exact 3.14.x release"
+    assert _runtime_pin_problems(data["project"]["dependencies"], _locked_versions()) == []
     dev = set(data["dependency-groups"]["dev"])
     assert {"pytest", "ruff", "bandit", "pip-audit"} <= dev
     assert {"mypy", "pytest-asyncio", "testcontainers[postgres]"} <= dev
@@ -171,16 +216,67 @@ def test_pyproject_tooling() -> None:
     assert data["tool"]["mypy"]["files"] == ["api/src", "api/tests"]
     assert data["tool"]["uv"]["build-backend"] == {"module-name": "pm", "module-root": "api/src"}
     assert data["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests", "api/tests"]
-    assert Path("uv.lock").is_file()
 
 
-# Packet 002 AC3 adversarial: only libraries named in ARCHITECTURE.md 3.2 are runtime deps
-def test_adversarial_runtime_dependencies_are_named_libraries() -> None:
-    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    names = {re.split(r"[\[=<>]", dep)[0] for dep in data["project"]["dependencies"]}
-    named = {"alembic", "fastapi", "psycopg", "pydantic", "pydantic-settings", "sqlalchemy"}
-    assert names == named | {"uvicorn"}
-    assert "httpx" not in Path("uv.lock").read_text(encoding="utf-8")
+def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[str]:
+    kept = [
+        dep
+        for dep in dependencies
+        if PIN.fullmatch(dep) is None or PIN.fullmatch(dep)["name"] != name
+    ]
+    return kept if new is None else [*kept, new]
+
+
+# Packet 002 AC3 adversarial: a range, an unknown library, a missing library, wrong extras and
+# a major or minor jump past the named line are each detected
+@pytest.mark.parametrize(
+    ("name", "new"),
+    [
+        ("fastapi", "fastapi>=0.165"),
+        ("fastapi", "fastapi~=0.165.1"),
+        ("httpx", "httpx==0.28.1"),
+        ("uvicorn", None),
+        ("psycopg", "psycopg==3.3.9"),
+        ("sqlalchemy", "sqlalchemy[asyncio]==2.1.9"),
+        ("pydantic", "pydantic==3.0.0"),
+        ("alembic", "alembic==2.0.0"),
+    ],
+    ids=lambda v: str(v),
+)
+def test_adversarial_python_pin_drift_detected(name: str, new: str | None) -> None:
+    dependencies = _replace_pin(_pyproject()["project"]["dependencies"], name, new)
+    assert _runtime_pin_problems(dependencies, _locked_versions()) != []
+
+
+# Packet 002 AC3 adversarial: a pyproject pin that disagrees with uv.lock is detected
+def test_adversarial_python_lock_mismatch_detected() -> None:
+    locked = _locked_versions()
+    locked["fastapi"] = "0.1.0"
+    problems = _runtime_pin_problems(_pyproject()["project"]["dependencies"], locked)
+    assert [p for p in problems if p.startswith("fastapi:")] != []
+
+
+def _bump_patch(dependency: str) -> str:
+    match = PIN.fullmatch(dependency)
+    assert match is not None
+    major, minor, patch = match["version"].split(".")
+    return dependency.replace(match["version"], f"{major}.{minor}.{int(patch) + 1}")
+
+
+# Packet 002 AC3: a patch bump applied to pyproject.toml and uv.lock together passes
+def test_consistent_python_patch_bump_passes() -> None:
+    bumped = [_bump_patch(dep) for dep in _pyproject()["project"]["dependencies"]]
+    locked = _locked_versions()
+    for dependency in bumped:
+        match = PIN.fullmatch(dependency)
+        assert match is not None
+        locked[match["name"]] = match["version"]
+    assert _runtime_pin_problems(bumped, locked) == []
+
+
+# Packet 002 AC3 adversarial: the test client library of FastAPI is not in the lock
+def test_adversarial_no_httpx_locked() -> None:
+    assert "httpx" not in _locked_versions()
 
 
 def _recipes(text: str) -> dict[str, list[str]]:
