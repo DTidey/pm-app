@@ -211,6 +211,56 @@ def test_adversarial_scan_finds_new_reader(tmp_path: Path, monkeypatch: pytest.M
     assert _modules_using({"MIGRATION_DATABASE_URL"}) == {"leak.py"}
 
 
+# Lowercase forms of the names. The search ignores case, because pydantic-settings matches
+# environment names without case.
+MIGRATION_NAMES = ("pm_migration_database_url", "migrationsettings")
+
+
+def _text_hits(root: Path) -> set[str]:
+    """Application modules whose plain text names the migration URL or MigrationSettings.
+
+    A plain text search also finds names that the AST scan misses, for example in a comment or
+    an f-string. The Alembic folder is out of scope: it is the reader.
+    """
+    hits = set()
+    for path in root.rglob("*.py"):
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith("db/migrations/"):
+            continue
+        text = path.read_text(encoding="utf-8").lower()
+        if any(name in text for name in MIGRATION_NAMES):
+            hits.add(relative)
+    return hits
+
+
+# AC2: outside the Alembic folder, only config.py (the definition) names the migration URL
+# variable or MigrationSettings
+def test_only_config_names_migration_url_in_app_source() -> None:
+    assert _text_hits(PM_SRC) == {"config.py"}
+
+
+# AC2 adversarial: mutation check. The text search finds direct reads of the variable, in any
+# case and in any syntax, and skips only the Alembic folder
+def test_adversarial_text_search_finds_direct_reader(tmp_path: Path) -> None:
+    (tmp_path / "db" / "migrations").mkdir(parents=True)
+    (tmp_path / "db" / "migrations" / "env.py").write_text(
+        "from pm.config import MigrationSettings\n", encoding="utf-8"
+    )
+    (tmp_path / "config.py").write_text("class MigrationSettings: ...\n", encoding="utf-8")
+    (tmp_path / "direct.py").write_text(
+        "import os\nURL = os.environ['PM_MIGRATION_DATABASE_URL']\n", encoding="utf-8"
+    )
+    (tmp_path / "lower.py").write_text(
+        "import os\nURL = os.getenv('pm_migration_database_url')\n", encoding="utf-8"
+    )
+    (tmp_path / "fstring.py").write_text(
+        "name = 'URL'\nKEY = f'PM_MIGRATION_DATABASE_{name}'\n# MigrationSettings()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "clean.py").write_text("URL = 'PM_DATABASE_URL'\n", encoding="utf-8")
+    assert _text_hits(tmp_path) == {"config.py", "direct.py", "lower.py", "fstring.py"}
+
+
 # AC6: alembic.ini holds no database URL. env.py reads PM_MIGRATION_DATABASE_URL instead
 def test_alembic_ini_has_no_url() -> None:
     parser = configparser.ConfigParser(interpolation=None)
