@@ -420,3 +420,12 @@ def test_adversarial_node_below_jsdom_floor_rejected(version: str) -> None:
     problems = _engines_problems(version)
     assert f"root ^22.22.2 rejects {version}" in problems
     assert [p for p in problems if p.startswith("node_modules/jsdom ")] != []
+
+
+# Packet 004 AC8: the README names the engines.node floor as the lowest Node 22 release
+def test_readme_names_node_floor() -> None:
+    floor = _lock()["packages"][""]["engines"]["node"].removeprefix("^")
+    readme = Path("README.md").read_text(encoding="utf-8")
+    assert f"- Node {floor} or later within Node 22, with npm." in readme
+    assert "`web/.nvmrc` names the version that CI uses." in readme
+    assert "Node 22 LTS with npm" not in readme

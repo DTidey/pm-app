@@ -43,7 +43,7 @@ Every change follows the spec-first workflow in `AGENTS.md`. Each change is a nu
 The tooling uses uv for Python and npm for the frontend. You need:
 
 - uv. It installs Python 3.14.10 from `.python-version`.
-- Node 22 LTS with npm. `web/.nvmrc` names the version that CI uses.
+- Node 22.22.2 or later within Node 22, with npm. `web/.nvmrc` names the version that CI uses.
 - Docker with Compose v2, for the PostgreSQL 17 tests, the container tests and the local stack. Without Docker, these tests skip on your machine. In CI they must run.
 
 The make targets are:
