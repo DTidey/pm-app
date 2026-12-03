@@ -9,10 +9,20 @@ from urllib.parse import quote
 import pytest
 from sqlalchemy import create_engine, text
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.core.config import testcontainers_config
 
 from docker_gate import require_docker
 
-POSTGRES_IMAGE = "postgres:17"
+# Pinned by tag and digest (DEC-11, packet 003 AC6). 17.12 is the release that postgres:17 named
+# on 2026-12-03. The Ryuk image removes the test containers. testcontainers names 0.8.1.
+POSTGRES_IMAGE = (
+    "postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+)
+RYUK_IMAGE = (
+    "testcontainers/ryuk:0.8.1"
+    "@sha256:bf3f74a47dee0acda89aba4b2fc9c7fdcf994a084db02a2d06566f07baae022e"
+)
+testcontainers_config.ryuk_image = RYUK_IMAGE
 # The Debian-based image has the snakeoil certificate, so the container can serve TLS and the
 # tests use sslmode=require, the same path as production (DEC-31.5).
 TLS_COMMAND = (

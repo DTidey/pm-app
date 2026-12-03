@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # pm-app images (packet 003). Each external image is pinned by version tag and digest (DEC-11).
 # Targets: web-dev, proxy-dev, proxy and app. `app` is the last stage, so `docker build .`
 # builds the application image.
