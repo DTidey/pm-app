@@ -122,7 +122,12 @@ Out of scope / non-goals:
   - TLS 1.2 and 1.3 on container port 8443. Compose publishes it on host port 443.
   - `/` serves the SPA. An unknown path gets `index.html`. `index.html` gets `Cache-Control: no-store`. `/assets/` files get `Cache-Control: public, max-age=31536000, immutable`.
   - `/api/v1`, `/api/v1/live` (with the WebSocket upgrade) and `/auth` go to `api:8000`.
-  - Every response gets the CSP-01 proposed header from ARCHITECTURE.md 9.4, with `wss://$PM_SERVICE_HOST` in `connect-src`. Every response also gets `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
+  - Every HTTP response gets the CSP-01 proposed header from ARCHITECTURE.md 9.4, with `wss://$PM_SERVICE_HOST` in `connect-src`. Every HTTP response also gets `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
+  - This includes the errors that Nginx makes before it selects a location, for example 400 for a malformed request line or Host header, and 414. The server block includes the headers for these responses.
+  - Exceptions: Nginx sends no HTTP response, so no headers, in these cases:
+    - a failed TLS handshake
+    - a connection that Nginx closes without a response, for example after a client header time-out (408)
+    - an HTTP/2 protocol error, which ends the stream or the connection.
   - The proxy sets `X-Forwarded-For` to the client address and `X-Forwarded-Proto` to `https`. It replaces a client value. It does not append to it.
 - Upstream names (both proxies):
   - Each backend is an `upstream` group with a shared-memory `zone` and one `server <name>:<port> resolve` line.
@@ -161,6 +166,9 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 | uv | `ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d` | The uv release that made `uv.lock`. Build stage only |
 | Nginx | `nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03` | Newest image of the 1.30 stable line. Runs as UID 101 on unprivileged ports |
 | Dex | `ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab` | Newest Dex release. Runs as UID 1001 |
+| Dockerfile frontend (`# syntax=`) | `docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183` | Newest stable frontend. The same digest as `docker/dockerfile:1` on 2026-12-03. The build does not depend on the frontend that the local Docker has built in. Dependabot cannot update this line |
+| PostgreSQL test image | `postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9` (was `postgres:17`) | The release that `postgres:17` named on 2026-12-03. Tests only (DEC-31.5) |
+| testcontainers Ryuk | `testcontainers/ryuk:0.8.1@sha256:bf3f74a47dee0acda89aba4b2fc9c7fdcf994a084db02a2d06566f07baae022e` | The version that testcontainers names. Tests only. It removes the test containers |
 | TypeScript | 6.0.3 (was 7.0.2) | David's decision: TypeScript 7 compatibility. typescript-eslint does not support TypeScript 7. 6.0.3 is the newest 6.0 release |
 | typescript-eslint | 8.74.0 (replaces `@babel/eslint-parser` 8.1.5 and `@babel/core` 8.1.5) | Newest release. Its peer ranges accept TypeScript `>=4.8.4 <6.1.0` and ESLint 10 |
 
@@ -172,7 +180,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC3: The image `HEALTHCHECK` calls `/healthz`. With no reachable database, the running `api` container reports healthy, `/healthz` returns 200, and `/readyz` returns 503 with exactly `{"status": "unavailable"}`.
 - AC4: `docker compose config` gives exactly these services: `prod` gives `proxy` and `api`. `dev` gives `dex`, `api-dev`, `web-dev` and `proxy-dev`. `migrate` gives `migrate`. No profile gives no service.
 - AC5: No profile has a database image, a database service or a published database port. Dex is only in `dev`. The `prod` profile does not refer to Dex or to its configuration.
-- AC6: Every pulled image is pinned by version tag and digest. Every built image has a tag that is not `latest`. Every Dockerfile `FROM` of an external image is pinned by tag and digest. The Python and Node tags agree with `.python-version` and `web/.nvmrc`.
+- AC6: Every pulled image is pinned by version tag and digest. This includes the Dockerfile `FROM` and `COPY --from` images, the `# syntax=` frontend, the Compose images and the images that the tests pull. Every built image has a tag that is not `latest`. The Python and Node tags agree with `.python-version` and `web/.nvmrc`.
 - AC7: `api` and `api-dev` get `PM_DATABASE_URL` and never `PM_MIGRATION_DATABASE_URL`. Only `migrate` gets the migration URL, and it does not get the runtime URL. `api` has one replica and no published port. Each API service trusts the forwarded headers from its proxy address only.
 - AC8: Every service sets a restart policy (`unless-stopped`, and `no` for `migrate`) and a non-root user. A missing database URL stops `docker compose config` with a message that names the variable.
 - AC9: The production Nginx configuration passes `nginx -t` in the pinned image. Through the proxy, `/` returns `index.html` with the CSP-01 proposed header, HSTS, `nosniff`, `Referrer-Policy: same-origin` and `Cache-Control: no-store`. A hashed asset returns `immutable`. `/api/v1/...` and `/auth/...` reach the API. The access log has no query string.
@@ -186,6 +194,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC17: `web/package.json` pins `typescript` to an exact 6.0.x release, and `web/package-lock.json` agrees. A test fails when the pin allows a 7.x version. Dependabot ignores `typescript` major updates for `/web` and keeps minor and patch updates. `tsc --noEmit` and `vite build` pass.
 - AC18: ESLint parses `.ts` and `.tsx` files with the `typescript-eslint` parser. `no-eval`, `no-implied-eval` and `no-new-func` stay errors for TSX, TS and MJS files. `@babel/eslint-parser` and `@babel/core` are not in `web/package.json`. `engines.node` agrees with every locked package.
 - AC19: Every `proxy_pass` in both Nginx configurations targets an `upstream` group. Every `server` line in these groups has `resolve`, and `nginx.conf` sets the Docker `resolver`. When a backend container is replaced by a container with another address, the running proxy sends the next requests to the new container.
+- AC20: Each Nginx server block sets the security headers at server scope, and every `add_header` uses `always`. Nginx can refuse a request before it selects a location, for example for a malformed request line or Host header. That response gets the CSP-01 header, HSTS, `nosniff` and `Referrer-Policy`.
 
 ## Security considerations
 - Auth/authz impact: none in the application. Dex is a development-only identity provider in the `dev` profile. Its passwords and client secret are public development values. The production profile has no Dex. The production start-up checks of LOCAL-01 arrive with the identity packet.
@@ -206,7 +215,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
   - The production proxy publishes port 443. The development proxy publishes `127.0.0.1:8443` only. The API, Dex and Vite publish no port.
   - The API trusts `X-Forwarded-For` and `X-Forwarded-Proto` from the proxy address only. The proxy replaces a client `X-Forwarded-For` value.
   - The production proxy sets the CSP-01 header, HSTS, `nosniff` and `Referrer-Policy: same-origin`.
-- Dependency or supply-chain impact: new base images (Python, Node, uv, Nginx) and Dex, pinned by tag and digest. Dependabot watches the Dockerfile and the Compose file. CI builds the image on every PR.
+- Dependency or supply-chain impact: new base images (Python, Node, uv, Nginx), the Dockerfile frontend and Dex, pinned by tag and digest. Dependabot watches the Dockerfile and the Compose file. CI builds the image on every PR.
 - Security notes for reviewers/testers:
   - Check that `api` and `api-dev` have no migration URL.
   - Check that the `prod` profile has no Dex.
@@ -231,7 +240,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC3 -> `tests/test_container_image.py` (`test_api_health_without_database`, `test_image_healthcheck_reports_healthy`)
 - AC4 -> `tests/test_compose_config.py::test_services_per_profile`
 - AC5 -> `tests/test_compose_config.py` (`test_no_database_anywhere`, `test_dex_only_in_dev`)
-- AC6 -> `tests/test_compose_config.py::test_images_pinned`, `tests/test_dockerfile.py`
+- AC6 -> `tests/test_compose_config.py::test_images_pinned`, `tests/test_dockerfile.py` (also the `# syntax=` directive and the test images)
 - AC7 -> `tests/test_compose_config.py` (`test_api_environment`, `test_forwarded_ips_match_proxy`)
 - AC8 -> `tests/test_compose_config.py` (`test_restart_and_user`, `test_missing_url_fails`)
 - AC9 -> `tests/test_nginx_config.py`, `tests/test_proxy_image.py`
@@ -245,6 +254,7 @@ Each digest is the digest of the multi-platform image index. The images that Com
 - AC17 -> `tests/test_web_config.py` (`test_web_dependencies_are_exact_and_agreed`, `test_typescript_pin_excludes_version_7`, `test_engines_node_agrees_with_lock`), `tests/test_repo_config.py::test_dependabot_config`, the `make lint` and `make test` runs
 - AC18 -> `tests/test_web_config.py` (`test_eslint_rules_are_errors`, `test_eslint_uses_typescript_eslint_parser`, `test_adversarial_eslint_rule_mutation_detected`), `web/scripts/eslint-config.test.mjs`
 - AC19 -> `tests/test_nginx_config.py` (`test_proxy_pass_targets_resolving_upstreams`, `test_adversarial_static_upstream_detected`), `tests/test_proxy_image.py::test_adversarial_replaced_upstream_reached`
+- AC20 -> `tests/test_nginx_config.py` (`test_server_scope_headers`, `test_adversarial_server_scope_headers_removed`), `tests/test_proxy_image.py::test_adversarial_early_error_has_headers`
 
 ## Follow-ups
 - Add the `worker` and `export-worker` services and the `worker` entry point command with the job queue packet (ADR-0008).
@@ -272,4 +282,7 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03: the proxy image is a `Dockerfile` target that copies the web bundle from the build stage. The `app` image holds no web assets.
 - 2026-12-03: the Dex issuer goes through the development proxy at `https://pm.localhost:8443/dex`. The browser and the containers reach one host name, and no hosts file change is necessary.
 - 2026-12-03: the proxies have fixed addresses, because Uvicorn trusts addresses and networks only, not host names. The backends have no fixed addresses.
+- 2026-12-03 (review round 3): the `# syntax=` directive pins `docker/dockerfile:1.29.0` by digest. We kept the directive, because `RUN --mount` and `COPY --chmod` need a recent frontend. Dependabot does not update it.
+- 2026-12-03 (review round 3): the PostgreSQL and Ryuk test images are pinned by tag and digest too. The rule covers every image that the repository pulls.
+- 2026-12-03 (review round 3): the production server block includes the security headers at server scope. Errors before the location selection then also get them.
 - 2026-12-03 (review round 2): Nginx resolves the backend names at run time through the Docker DNS server. Before this change, Nginx resolved them once at start-up. A recreated backend with a new address then failed until the proxy restarted.
