@@ -57,6 +57,12 @@ Path: `docs/test-plans/003-local-stack.md`
   - `tests/test_nginx_config.py::test_proxy_pass_targets_resolving_upstreams` (both configurations).
   - `tests/test_proxy_image.py`: `test_prod_config_passes_nginx_t` and `test_dev_config_passes_nginx_t`, now without `--add-host`. The backend names do not need to resolve at start-up.
   - `tests/test_proxy_image.py::test_adversarial_replaced_upstream_reached` (refer to "Additional adversarial cases").
+- AC20:
+  - `tests/test_nginx_config.py::test_server_scope_headers`: the production server includes the header file at server scope. The development server sets `nosniff` and `Referrer-Policy` at server scope. Every `add_header` has `always`.
+  - `tests/test_proxy_image.py::test_adversarial_early_error_has_headers` (refer to "Additional adversarial cases").
+- AC6, review round 3:
+  - `tests/test_dockerfile.py`: `test_syntax_directive_pinned`, `test_test_images_pinned`. `test_external_images_pinned` now includes `docker/dockerfile`.
+  - A version tag must name at least major.minor, so a moving tag such as `:1` or `:v2` fails. The Dockerfile, Compose and test image checks use this rule.
 
 ## Edge cases
 - From spec:
@@ -99,6 +105,13 @@ Path: `docs/test-plans/003-local-stack.md`
     - `test_adversarial_shell_variables_ignored`: exported `PM_DATABASE_URL`, `PM_MIGRATION_DATABASE_URL`, `PM_COMPOSE_NETWORK_PREFIX`, `COMPOSE_PROFILES`, `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` do not change the result of any profile.
     - `test_adversarial_shell_url_does_not_fill_missing`: an exported `PM_DATABASE_URL` does not hide a URL that is missing from the env file.
     - With the old helper, which passed the shell to Compose, these tests failed.
+  - Review round 3:
+    - `tests/test_dockerfile.py::test_adversarial_unpinned_syntax_detected`: a `# syntax=` directive without a digest, with `:1`, with `:1` and a digest, with a digest and no tag, and with `latest` each fail.
+    - `tests/test_dockerfile.py::test_adversarial_unpinned_test_image_detected`: `postgres:17`, `postgres:17.12`, `testcontainers/ryuk:0.8.1` and a digest without a tag each fail.
+    - `tests/test_compose_config.py`: the new mutation `dex_major_tag` (`:v2@sha256:...`) fails the Compose image check.
+    - `tests/test_nginx_config.py::test_adversarial_server_scope_headers_removed`: four mutations fail the check. They remove the production server include, a development server header, or an `always`.
+    - `tests/test_proxy_image.py::test_adversarial_early_error_has_headers` sends four early-error requests: an invalid Host header, a malformed request line, two Host headers and an oversized URI (414).
+    - Each response gets the CSP-01 header and the other three headers. Against the proxy image of commit dd2e332, the 400 responses had no CSP header.
 
 ## Notes
 - Flaky risks:

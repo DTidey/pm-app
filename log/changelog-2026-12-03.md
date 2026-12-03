@@ -298,3 +298,37 @@ Packet: `docs/specs/003-local-stack.md`
 - Compose takes a shell variable before a value from `--env-file`. `COMPOSE_PROFILES`, `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` change the result too.
 - The child process now gets only `PATH`, `HOME`, `CI` and the Docker connection settings. An allowlist also drops variables that we do not know about.
 - The other Docker commands in the tests read no `PM_*` or `COMPOSE_*` variable, so they keep the normal environment.
+
+## Review round 3 (Codex review of dd2e332)
+
+### Dockerfile frontend
+
+- `# syntax=docker/dockerfile:1` named a moving tag without a digest. Docker updates that tag automatically.
+- We kept the directive and pinned `docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183`.
+  - 1.29.0 is the newest stable `dockerfile/1.*` tag in the BuildKit repository.
+  - Its index digest was the same as the digest of `docker/dockerfile:1` on 2026-12-03.
+- We did not remove the directive. The file uses `RUN --mount` and `COPY --chmod`. Without the directive, the result depends on the frontend that the local Docker has built in.
+- Dependabot cannot update the directive. The parser and the updater in dependabot-core match `FROM` lines only. A person must update the pin.
+
+### Every pulled image
+
+- The list of external images and remote build inputs:
+  - the `# syntax=` frontend, and the `FROM` and `COPY --from` images in the `Dockerfile` (Node, Nginx, Python, uv)
+  - the Dex image in the Compose file
+  - the PostgreSQL 17 test image and the testcontainers Ryuk image.
+- The PostgreSQL test image was `postgres:17`, a moving tag from packet 002. It is now `postgres:17.12@sha256:...`, the release that `postgres:17` named on 2026-12-03.
+- Ryuk came from the default of testcontainers, `testcontainers/ryuk:0.8.1`, without a digest. `api/tests/conftest.py` now sets `testcontainers_config.ryuk_image` to the same version with its digest.
+- The Docker SDK pulls a `name:tag@sha256:...` reference without a problem. We tested both images.
+- Exempt: the images that the tests and Compose build from this `Dockerfile`, for example the stub backends, which run in the `app` image. Nothing pulls them.
+- A version tag must now name at least major.minor in all three checks. A digest with a moving tag such as `:1` does not show which release the digest is.
+
+### Security headers on early errors
+
+- The headers were only in the `location` blocks. Nginx makes some errors before it selects a location. These errors used the server scope and got no headers.
+- The production server block now includes the header file at server scope too. The locations keep their includes, because an `add_header` in a location drops the inherited ones.
+- We tested these requests against the new image, and each response had all four headers:
+  - an invalid Host header, a malformed request line, a bad method and two Host headers (400)
+  - an oversized header (400), an oversized URI (414) and plain HTTP on the TLS port (400).
+- The development server already set its two headers at server scope, and its locations add no headers.
+- There is no other server block, so no catch-all server needs the headers.
+- Nginx sends no HTTP response after a failed TLS handshake, a client header time-out or an HTTP/2 protocol error. The spec lists these cases as exceptions.

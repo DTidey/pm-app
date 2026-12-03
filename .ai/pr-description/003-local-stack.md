@@ -9,6 +9,7 @@
 - Adds `make dev-certs`, Dependabot `docker` and `docker-compose`, and the image build in CI. The Dependabot allowlist adds exactly `Dockerfile` and `deploy/compose/compose.yaml`.
 - Raises `engines.node` to `^22.18.0`.
 - Both proxies resolve the backend names at run time through the Docker DNS server. A recreated backend with a new address works without a proxy restart (review round 2).
+- Pins the Dockerfile frontend (`# syntax=docker/dockerfile:1.29.0@sha256:...`) and the PostgreSQL and Ryuk test images by tag and digest. The production proxy sets the security headers at server scope too, so early errors carry them (review round 3).
 - Pins TypeScript to 6.0.3 instead of 7.0.2 (David's decision: TypeScript 7 compatibility). ESLint parses TS and TSX with `typescript-eslint` 8.74.0. The Babel parser packages are gone. Dependabot ignores TypeScript major updates.
 
 ## Spec
@@ -41,6 +42,7 @@
 - [x] AC17: `typescript` is an exact 6.0.x pin in `package.json` and the lock file. A test refuses a 7.x version. Dependabot ignores TypeScript major updates. `tsc --noEmit` and `vite build` pass.
 - [x] AC18: ESLint parses TS and TSX with the `typescript-eslint` parser. The three rules stay errors. The Babel packages are gone, and `engines.node` agrees with every locked package.
 - [x] AC19: Every `proxy_pass` targets an upstream group whose servers use `resolve`, with the Docker `resolver`. A replaced backend at a new address gets the next requests.
+- [x] AC20: Each server block sets the security headers at server scope, and every `add_header` uses `always`. Errors before the location selection carry the headers.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -55,6 +57,8 @@
   - `deploy/nginx/05-pm-check-service-host.sh`: the host name check before the value goes into the CSP header.
   - `deploy/dex/config.dev.yaml`: development-only values, `.invalid` emails.
   - `.dockerignore` and the Dependabot allowlist.
+  - The `# syntax=` line of the `Dockerfile` and the image pins in `api/tests/conftest.py`.
+  - The server-scope include in `deploy/nginx/templates/pm.conf.template`.
   - `deploy/nginx/nginx.conf` (`resolver`) and the `upstream` groups in both proxy configurations.
   - `web/eslint.config.js`, `web/package.json` and the `typescript` ignore rule in `.github/dependabot.yml`.
 
@@ -64,7 +68,7 @@
   - mypy "Success: no issues found in 19 source files".
   - `tsc --noEmit` and ESLint pass.
 - [x] `make test`:
-  - pytest: 618 passed, 0 skipped. That is 473 in `tests/` and 145 in `api/tests/`.
+  - pytest: 639 passed, 0 skipped. That is 494 in `tests/` and 145 in `api/tests/`.
   - The 83 Compose, image, proxy and Dex tests ran on local Docker 29.10 with Compose v5.8. They did not skip.
   - Vitest: 3 files, 36 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
@@ -85,6 +89,13 @@
   - Against the proxy image of commit 8879996, the new replacement test failed with "timed out after 60 s waiting for the new stub". With `resolve`, it passes.
   - With the old Compose test helper, the new shell-variable tests failed. With the clean child environment, they pass.
   - No other part resolves a service name once at start-up. The health check uses `127.0.0.1`. psycopg resolves the database host for each new connection. The entry point uses fixed proxy addresses.
+- [x] Review round 3:
+  - `docker/dockerfile:1.29.0` had the same index digest as `docker/dockerfile:1` on 2026-12-03 (`docker buildx imagetools inspect`).
+  - `postgres:17.12` had the same digest as `postgres:17`. The database tests ran with the pinned PostgreSQL and Ryuk images.
+  - With the server-scope include, these requests each got the headers:
+    - an invalid Host header, a malformed request line and two Host headers
+    - an oversized header, an oversized URI (414) and plain HTTP on the TLS port.
+  - Against the proxy image of commit dd2e332, the 400 responses had no CSP header.
 - [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
 - Not checked:
   - mkcert is not installed on this machine. The manual check used an `openssl` certificate. Browser trust of the mkcert root was not checked.
@@ -104,6 +115,8 @@
 - [x] Added to `CHANGELOG.md` under `## Unreleased`.
 
 ## Open Risks
+- Dependabot updates only `FROM` lines. It does not update the `# syntax=` frontend pin or the PostgreSQL and Ryuk test images. A person must update these pins.
+- Nginx sends no HTTP response, so no headers, after a failed TLS handshake, a client header time-out or an HTTP/2 protocol error. The spec lists these exceptions.
 - The Docker DNS server `127.0.0.11` exists only on user-defined networks. Compose always uses one (`pm`), but a proxy on the default bridge network cannot resolve the backends.
 - The production services use the profile `prod`, not "no profile". Compose always starts services without a profile, so `--profile dev up` then also starts the production services. The log explains the choice.
 - The fixed Compose subnet `172.30.103.0/24` can overlap a local or VPN network. `PM_COMPOSE_NETWORK_PREFIX` changes it.
