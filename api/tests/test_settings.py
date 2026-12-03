@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.engine import make_url
 
 from pm.config import Environment, MigrationSettings, RuntimeSettings
 
@@ -436,3 +437,73 @@ def test_tls_disabled_setting_lifts_query_and_host_rules(monkeypatch: pytest.Mon
         PM_DATABASE_TLS_DISABLED_FOR_TESTS="true",
     )
     assert RuntimeSettings().database_tls_disabled_for_tests is True
+
+
+# Packet 004 AC9: SQLAlchemy 2.1 decodes % escapes in the database name, and 2.0 did not. The
+# same URL then selects another database. Both settings refuse a % in the raw database name.
+ESCAPED_DATABASES = ["pm%2Dapp", "pm%25app", "pm%", "%70m", "pm%2Fother"]
+
+
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize("database", ESCAPED_DATABASES)
+def test_escaped_database_name_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    database: str,
+) -> None:
+    url = f"postgresql+psycopg://pm_app:s3cret-pass@{HOST}:5432/{database}?sslmode=require"
+    _set(monkeypatch, **{env_name: url})
+    match = f"{env_name} must not contain % in the database name"
+    with pytest.raises(ValidationError, match=match) as caught:
+        settings_class()
+    _assert_error_hides(caught.value, ["s3cret-pass", database, url])
+
+
+# Packet 004 AC9: the rule also applies with the test-only TLS setting
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+def test_escaped_database_name_rejected_when_tls_disabled_for_tests(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+) -> None:
+    _set(
+        monkeypatch,
+        PM_ENVIRONMENT="test",
+        PM_DATABASE_TLS_DISABLED_FOR_TESTS="true",
+        **{env_name: "postgresql+psycopg://u:p@localhost/pm%2Dapp"},
+    )
+    with pytest.raises(ValidationError, match="must not contain % in the database name"):
+        settings_class()
+
+
+# Packet 004 AC9: plain database names pass. A % escape in the password is still allowed,
+# because the rule reads the database name only.
+@pytest.mark.parametrize("settings_class,env_name", SETTINGS_CLASSES, ids=lambda v: str(v))
+@pytest.mark.parametrize(
+    "userinfo,database",
+    [
+        ("pm_app:s3cret-pass", "pm_app_dev"),
+        ("pm_app:s3cret-pass", "pm-app"),
+        ("pm_app:s3cret%40pass%25", "pm_app_dev"),
+        ("pm_app:pass/with?marks", "pm_app_dev"),
+    ],
+)
+def test_plain_database_name_passes(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_class: type[RuntimeSettings] | type[MigrationSettings],
+    env_name: str,
+    userinfo: str,
+    database: str,
+) -> None:
+    url = f"postgresql+psycopg://{userinfo}@{HOST}:5432/{database}?sslmode=require"
+    _set(monkeypatch, **{env_name: url})
+    assert settings_class()
+
+
+# Packet 004 AC9 adversarial: mutation check. A check on the parsed name misses every escape,
+# because SQLAlchemy 2.1 has already decoded it.
+def test_adversarial_parsed_database_name_hides_escape() -> None:
+    url = make_url(f"postgresql+psycopg://u:p@{HOST}/pm%2Dapp")
+    assert url.database == "pm-app"
+    assert "%" not in url.database

@@ -1,4 +1,4 @@
-"""The runtime SQLAlchemy 2.0 async engine on psycopg 3."""
+"""The runtime SQLAlchemy 2.1 async engine on psycopg 3."""
 
 from __future__ import annotations
 

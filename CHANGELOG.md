@@ -35,4 +35,7 @@ Release policy:
 - The proxies resolve the backend names at run time through the Docker DNS server, so a recreated backend works without a proxy restart (packet `003-local-stack`).
 - The Dockerfile frontend and the PostgreSQL and Ryuk test images are pinned by version tag and digest. The production proxy sets the security headers on early errors too (packet `003-local-stack`).
 - TypeScript is pinned to 6.0.3 instead of 7.0.2. ESLint parses TS and TSX with `typescript-eslint` instead of the Babel parser. Dependabot ignores TypeScript major updates (packet `003-local-stack`, David's decision).
+- SQLAlchemy moves to the 2.1 line (2.1.9, was 2.0.58). The pytest settings turn SQLAlchemy deprecation warnings into errors (packet `004-dependency-lines`, David's decision).
+- The settings refuse `%` in the database name of `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL`. SQLAlchemy 2.1 decodes such a name, so the same URL selects another database than on 2.0 (packet `004-dependency-lines`).
+- jsdom moves to the 31 line (31.0.1, was 29.1.1). `engines.node` in `web/package.json` is `^22.22.2`, the jsdom 31 floor (packet `004-dependency-lines`, David's decision).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).

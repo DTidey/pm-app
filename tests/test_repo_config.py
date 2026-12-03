@@ -1,6 +1,7 @@
 """CI, Dependabot, tooling and line-ending configuration.
 
-Packet 001-adopt-spec-first-workflow, extended by packet 002-api-web-skeleton.
+Packet 001-adopt-spec-first-workflow, extended by packets 002-api-web-skeleton and
+004-dependency-lines.
 """
 
 from __future__ import annotations
@@ -157,15 +158,16 @@ def test_dependabot_config() -> None:
 
 
 # Packet 002 (DEC-11): the agreed runtime libraries, their extras and the supported version
-# line. ARCHITECTURE.md 3.2 names SQLAlchemy 2.0, psycopg 3 and Pydantic v2. The exact patch
-# version lives in pyproject.toml only, so a Dependabot bump does not break this test.
+# line. ARCHITECTURE.md 3.2 names SQLAlchemy 2 (2.0 in 3.2), psycopg 3 and Pydantic v2. Packet
+# 004 AC1 (David's decision 2026-12-03): the SQLAlchemy 2.1 line. The exact patch version lives
+# in pyproject.toml only, so a Dependabot patch bump does not break this test.
 RUNTIME_LIBRARIES = {
     "alembic": ("", "1"),
     "fastapi": ("", "0"),
     "psycopg": ("[binary]", "3"),
     "pydantic": ("", "2"),
     "pydantic-settings": ("", "2"),
-    "sqlalchemy": ("[asyncio]", "2.0"),
+    "sqlalchemy": ("[asyncio]", "2.1"),
     "uvicorn": ("", "0"),
 }
 PIN = re.compile(
@@ -225,6 +227,11 @@ def test_pyproject_tooling() -> None:
     assert data["tool"]["mypy"]["files"] == ["api/src", "api/tests"]
     assert data["tool"]["uv"]["build-backend"] == {"module-name": "pm", "module-root": "api/src"}
     assert data["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests", "api/tests"]
+    # Packet 004 AC3: SQLAlchemy deprecations fail the run
+    assert data["tool"]["pytest"]["ini_options"]["filterwarnings"] == [
+        "error::sqlalchemy.exc.SADeprecationWarning",
+        "error::sqlalchemy.exc.SAPendingDeprecationWarning",
+    ]
 
 
 def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[str]:
@@ -246,7 +253,7 @@ def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[st
         ("httpx", "httpx==0.28.1"),
         ("uvicorn", None),
         ("psycopg", "psycopg==3.3.9"),
-        ("sqlalchemy", "sqlalchemy[asyncio]==2.1.9"),
+        ("sqlalchemy", "sqlalchemy==2.1.9"),
         ("pydantic", "pydantic==3.0.0"),
         ("alembic", "alembic==2.0.0"),
     ],
@@ -255,6 +262,36 @@ def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[st
 def test_adversarial_python_pin_drift_detected(name: str, new: str | None) -> None:
     dependencies = _replace_pin(_pyproject()["project"]["dependencies"], name, new)
     assert _runtime_pin_problems(dependencies, _locked_versions()) != []
+
+
+def _with_locked_sqlalchemy(version: str) -> tuple[list[str], dict[str, str]]:
+    """The current pins and lock with SQLAlchemy moved to `version` in both files."""
+    dependencies = _replace_pin(
+        _pyproject()["project"]["dependencies"], "sqlalchemy", f"sqlalchemy[asyncio]=={version}"
+    )
+    locked = _locked_versions()
+    locked["sqlalchemy"] = version
+    return dependencies, locked
+
+
+# Packet 004 AC1 adversarial: a return to the 2.0 line, or a jump to 2.2, fails, even when uv.lock
+# agrees. Only the line check fails.
+@pytest.mark.parametrize("version", ["2.0.58", "2.0.99", "2.0.0", "2.2.0"])
+def test_adversarial_sqlalchemy_off_line_pin_rejected(version: str) -> None:
+    dependencies, locked = _with_locked_sqlalchemy(version)
+    assert _runtime_pin_problems(dependencies, locked) == [
+        f"sqlalchemy: {version} is not on line 2.1"
+    ]
+
+
+# Packet 004 AC1: a 2.1.x patch bump in pyproject.toml and uv.lock together passes
+def test_sqlalchemy_2_1_patch_bump_passes() -> None:
+    dependencies = _pyproject()["project"]["dependencies"]
+    (pin,) = [dep for dep in dependencies if dep.startswith("sqlalchemy[")]
+    match = PIN.fullmatch(_bump_patch(pin))
+    assert match is not None
+    assert match["version"].startswith("2.1.")
+    assert _runtime_pin_problems(*_with_locked_sqlalchemy(match["version"])) == []
 
 
 # Packet 002 AC3 adversarial: a pyproject pin that disagrees with uv.lock is detected

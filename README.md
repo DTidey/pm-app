@@ -20,7 +20,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `docs/reviews/` | The independent review, the re-check, and their triage |
 | `docs/STE-CHECKLIST.md` | Wording points from the language pass that need a decision |
 | `history/source/` | The original architecture (v0.1) and specification (v1.11) |
-| `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic |
+| `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic |
 | `web/` | The frontend skeleton: React 19, TypeScript and Vite |
 | `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
 
@@ -43,7 +43,7 @@ Every change follows the spec-first workflow in `AGENTS.md`. Each change is a nu
 The tooling uses uv for Python and npm for the frontend. You need:
 
 - uv. It installs Python 3.14.10 from `.python-version`.
-- Node 22 LTS with npm. `web/.nvmrc` names the version that CI uses.
+- Node 22.22.2 or later within Node 22, with npm. `web/.nvmrc` names the version that CI uses.
 - Docker with Compose v2, for the PostgreSQL 17 tests, the container tests and the local stack. Without Docker, these tests skip on your machine. In CI they must run.
 
 The make targets are:

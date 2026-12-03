@@ -332,3 +332,63 @@ Packet: `docs/specs/003-local-stack.md`
 - The development server already set its two headers at server scope, and its locations add no headers.
 - There is no other server block, so no catch-all server needs the headers.
 - Nginx sends no HTTP response after a failed TLS handshake, a client header time-out or an HTTP/2 protocol error. The spec lists these cases as exceptions.
+
+# Packet 004: the SQLAlchemy 2.1 and jsdom 31 lines
+
+David decided to adopt both lines that Dependabot PRs #7 and #8 propose.
+
+## SQLAlchemy 2.1 review
+
+- The docs site URL for "What's New in SQLAlchemy 2.1" redirected to a "not found" page. We read `migration_21.rst` and `changelog_21.rst` from the 2.1.9 source distribution instead. Its SHA-256 matches `uv.lock`.
+- greenlet is now only in the `asyncio` extra. The pin keeps the extra, so greenlet 3.5.6 stays in the lock. The lock entry moved from a platform marker on SQLAlchemy to the `asyncio` extra.
+- No API that the code uses changed. The spec has the full table.
+- `make_url` now unescapes the database part of a URL. The first review said that the check does not change. That was wrong. Refer to "Review round 2".
+- The async pool is still `sqlalchemy.pool.impl.AsyncAdaptedQueuePool`. The redaction filter matches the `sqlalchemy` prefix, so it still covers the pool logger.
+
+## Deprecation warnings as errors
+
+- The one-time run of `api/tests` with `SADeprecationWarning`, `SAPendingDeprecationWarning` and `SAWarning` as errors passed: 145 tests, with PostgreSQL 17.
+- The permanent filter has the two deprecation classes only. `SAWarning` is not about deprecation. A future `SAWarning` must not block a patch bump without a review.
+- The filter is in the root pytest settings, because the repository has one pytest configuration for `tests/` and `api/tests/`. A per-folder filter needs a conftest hook. The tests in `tests/` do not use SQLAlchemy, so the root filter costs nothing.
+- A test raises each warning class and expects an error. Without the filter, the test fails.
+
+## Alembic
+
+- Alembic 1.20.1 requires `SQLAlchemy>=2.0` with no upper limit. Its changelog has SQLAlchemy 2.1 fixes since 1.18.0. The upgrade and downgrade test passes on 2.1.9. Alembic stays at 1.20.1.
+
+## jsdom 31 and Node
+
+- jsdom 31 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`. `engines.node` is now `^22.22.2`.
+- `web/.nvmrc` and the `Dockerfile` already use 22.23.5. CI reads `web/.nvmrc`. None of them change.
+- The local machine has Node 22.22.1. npm prints `EBADENGINE`, but installs. Vitest also passed locally. We ran Vitest and `vite build` in the pinned `node:22.23.5` image too, on a copy of `web/`, so the result does not depend on the local Node.
+- The lock changes are all in the jsdom dependency tree. The CSS packages (`@asamuzakjp/*`, `@csstools/*`, `css-tree`) left with jsdom 31.
+- A new test shows that Node 22.18.0 and 22.22.1 fail the engines check, at the root range and at jsdom.
+
+## Line tests
+
+- The SQLAlchemy 2.0 test sets the pin and `uv.lock` to the same 2.0.x version. Only the line check can then fail, so the test proves the line rule and not the lock rule.
+- The old drift case `sqlalchemy[asyncio]==2.1.9` became the current pin. It is now `2.2.0`, plus a case without the `asyncio` extra.
+
+## Review round 2 (Codex review of 3d8016d)
+
+### Database names with % escapes
+
+- SQLAlchemy 2.1 decodes `%` escapes in the database name (ticket 11234). A URL that ends in `/pm%2Dapp` selected `pm%2Dapp` on 2.0 and selects `pm-app` on 2.1.
+- Both engines get the URL as a string, so the upgrade alone can point the API or Alembic at another database.
+- Options:
+  - Refuse `%` in the database name. This fails closed and needs no guess about the intended name.
+  - Keep the 2.0 meaning: build the URL with `URL.create` and the raw name. This keeps a rare name working, but it hides the change and adds code to two engines.
+  - Accept the 2.1 meaning. A URL that worked on 2.0 then selects another database without a warning.
+- We chose to refuse. PostgreSQL database names for this service need no `%`. An operator who has one gets a clear start-up error.
+- SQLAlchemy decodes the name inside `make_url`, so the parsed URL cannot show the escape. `_raw_database` escapes every `%` as `%25` first. The decoding then gives back the name as written.
+- `%25` holds no `/`, `?`, `@` or `:`, so SQLAlchemy splits the URL at the same places. The check does not read escapes in the password.
+- The call is in the same `try` block as `make_url`, so a parser error still gives the fixed message without URL text.
+- The new tests failed before the fix: 12 of the 20 cases. Two engine tests capture the `dbname` that psycopg gets from each engine, offline. A third test records that the 2.1 dialect gives psycopg `pm-app` for `pm%2Dapp`.
+
+### Line test for SQLAlchemy 2.2
+
+- The `sqlalchemy[asyncio]==2.2.0` case kept the 2.1.9 lock, so the lock mismatch alone made it fail. It now sets the pin and the lock to 2.2.0 and expects exactly the line error.
+
+### README Node release
+
+- "Node 22 LTS" included releases below the jsdom 31 floor. The README now says "Node 22.22.2 or later within Node 22". A test reads the floor from the lock and checks the README sentence.
