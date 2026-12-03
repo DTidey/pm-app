@@ -65,7 +65,7 @@ Out of scope / non-goals:
   - `pm.db.engine`: `create_runtime_engine(settings)`.
   - `pm.health`: the `/healthz` and `/readyz` routes.
   - `pm.main`: `create_app(settings=None)`.
-  - `pm.__main__`: `python -m pm` starts Uvicorn with the factory.
+  - `pm.__main__`: `python -m pm` starts Uvicorn with the factory. When TLS is required, the runtime engine and the Alembic engine set `gssencmode=disable`. Then libpq cannot use GSSAPI encryption instead of TLS.
   - `pm/db/migrations/`: the Alembic environment and revision `0001` (empty baseline).
 - Environment variables (prefix `PM_`):
   - `PM_DATABASE_URL`: runtime role. Required by the API. The API never reads any other database URL.
@@ -93,6 +93,7 @@ Out of scope / non-goals:
 - Error handling:
   - A missing or invalid URL stops start-up with a pydantic `ValidationError`. The error hides the input value, so it shows no password.
   - The 503 body is fixed. It never contains the host, the user, the password, the database name or driver text. The log gets the exception class name only.
+  - During the readiness check, a log-record hook replaces the text of every `psycopg` and `sqlalchemy` record with a fixed text. Records outside the check do not change.
   - Production and development refuse the test-only TLS setting.
 
 ### Examples
@@ -138,12 +139,12 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC2: `RuntimeSettings` has no migration URL field, and no runtime module imports `MigrationSettings` or reads `PM_MIGRATION_DATABASE_URL`. `MigrationSettings` reads `PM_MIGRATION_DATABASE_URL` with the same URL rules. Only the Alembic environment uses it.
 - AC3: `create_app()` builds a FastAPI application with a SQLAlchemy 2.0 async engine on psycopg 3. `python -m pm` starts Uvicorn with the factory.
 - AC4: `GET /healthz` returns 200 and `{"status": "ok"}` without a database call, also when the database is unreachable.
-- AC5: `GET /readyz` returns 200 and `{"status": "ready"}` against PostgreSQL 17 over TLS. It returns 503 and exactly `{"status": "unavailable"}` when the database is unreachable. The body never contains the host, the user, the password or the database name.
+- AC5: `GET /readyz` returns 200 and `{"status": "ready"}` against PostgreSQL 17 over TLS. It returns 503 and exactly `{"status": "unavailable"}` when the database is unreachable. The body never contains the host, the user, the password or the database name. The log records of the check do not contain them either.
 - AC6: Alembic reads only `PM_MIGRATION_DATABASE_URL`. It has one empty baseline revision `0001` and keeps its version table in the `public` schema. `alembic upgrade head` and `alembic downgrade base` pass on PostgreSQL 17.
 - AC7: The database tests use testcontainers with `postgres:17`. Without Docker, they skip with a clear reason when `CI` is not set, and they fail when `CI` is set. A test covers this rule.
 - AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff.
 - AC9: `web/` has Vite, React 19 and TypeScript strict, with one placeholder page and one Vitest and Testing Library smoke test. `web/.nvmrc` names Node 22. `package-lock.json` is committed. There is no routing, state or UI library.
-- AC10: `make test` builds the production bundle and fails when the bundle calls `eval` or `Function`. This includes calls with `new`, indirect calls such as `(0, eval)(`, optional calls (`?.(`) and calls with whitespace or comments before the parenthesis. The check also fails for an empty or missing bundle. Tests cover the check script.
+- AC10: `make test` builds the production bundle and fails when the bundle calls `eval` or `Function`. This includes calls with `new`, indirect calls such as `(0, eval)(` and `((0, eval))(`, and optional calls (`?.(`). It also includes calls with whitespace, block comments or line comments before the parenthesis. The check also fails for an empty or missing bundle. Tests cover the check script.
 - AC11: `make sync` installs both parts. `make test` runs pytest and Vitest. `make security` runs Bandit on `.github/scripts` and `api/src`, pip-audit, and `npm audit --omit=dev --audit-level=high`. The old targets keep their behaviour.
 - AC12: CI sets up Node 22 from `web/.nvmrc` and runs the same make targets. The job name stays `test`. The `pull_request` types stay `[opened, edited, synchronize, reopened]`.
 - AC13: CodeQL analyses `actions`, `python` and `javascript-typescript`, all with `build-mode: none`. The check names keep the form `analyze (<language>)`. The packet 001 comment about later languages is gone.
@@ -158,7 +159,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
   - Database URLs come from environment variables only. There are no default credentials. `.env.example` holds placeholders. `.gitignore` ignores `.env` and `.env.*`.
   - The settings keep the URLs in `SecretStr` and hide input values in validation errors.
   - The runtime role and the migration role use separate settings. The API never loads the migration URL (OI-12).
-- Data exposure or privacy impact: the 503 body is fixed. The log gets the exception class name only, never the URL or the driver message.
+- Data exposure or privacy impact: the 503 body is fixed. The log gets the exception class name only, never the URL or the driver message. Driver records during the check get a fixed text.
 - File system access impact: none at runtime. The `eval` check reads `web/dist/`.
 - Network or external service impact:
   - The API connects to PostgreSQL with TLS (`require`, `verify-ca` or `verify-full`). A plain connection needs the test-only setting, and production refuses it.
@@ -217,4 +218,5 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03: `PM_ENVIRONMENT` defaults to `production`, so a missing value fails closed.
 - 2026-12-03: the test container runs with TLS on, so the tests use the same `sslmode=require` path as production.
 - 2026-12-03: the tests call the ASGI application directly, so the packet adds no `httpx`.
-- 2026-12-03 (review round 3): an allowlist of URL query keys, not a denylist. libpq has many keys that can change the transport, and an allowlist cannot miss one.
+- 2026-12-03 (review round 3): an allowlist of URL query keys, not a denylist. libpq has many keys that can change the transport. An allowlist cannot miss one.
+- 2026-12-03 (review round 4): both engines set `gssencmode=disable` when TLS is required. A log-record hook removes connection details from driver records during the readiness check.

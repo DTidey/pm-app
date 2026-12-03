@@ -74,6 +74,10 @@ class _DatabaseSettings(BaseSettings):
     environment: Environment = Environment.PRODUCTION
     database_tls_disabled_for_tests: bool = False
 
+    @property
+    def tls_required(self) -> bool:
+        return not self.database_tls_disabled_for_tests
+
     def _check_url(self, name: str, url: SecretStr) -> None:
         if self.database_tls_disabled_for_tests and self.environment is not Environment.TEST:
             raise ValueError(

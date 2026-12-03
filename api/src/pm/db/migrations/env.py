@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from pm.config import MigrationSettings
+from pm.db.engine import driver_connect_args
 
 SCHEMA = "public"
 
@@ -23,13 +24,9 @@ if config.config_file_name is not None:
 target_metadata = None
 
 
-def _migration_url() -> str:
-    return MigrationSettings().migration_database_url.get_secret_value()
-
-
 def run_migrations_offline() -> None:
     context.configure(
-        url=_migration_url(),
+        url=MigrationSettings().migration_database_url.get_secret_value(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -50,7 +47,12 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    engine = create_async_engine(_migration_url(), poolclass=pool.NullPool)
+    settings = MigrationSettings()
+    engine = create_async_engine(
+        settings.migration_database_url.get_secret_value(),
+        poolclass=pool.NullPool,
+        connect_args=driver_connect_args(tls_required=settings.tls_required),
+    )
     try:
         async with engine.connect() as connection:
             await connection.run_sync(do_run_migrations)
