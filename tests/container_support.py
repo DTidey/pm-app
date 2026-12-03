@@ -197,6 +197,7 @@ def https_get(
     port: int, host: str, path: str, cafile: Path, headers: Mapping[str, str] | None = None
 ) -> Response:
     context = ssl.create_default_context(cafile=str(cafile))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     connection = _LoopbackHTTPS(host, port, context=context, timeout=15)
     return _request(connection, path, headers or {})
 

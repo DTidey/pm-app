@@ -246,6 +246,7 @@ def test_adversarial_replaced_upstream_reached(images: dict[str, str], tls_dir: 
 def _raw_tls_exchange(port: int, cafile: Path, request: bytes) -> tuple[str, dict[str, str]]:
     """Send raw bytes over TLS. Return the status line and the response headers."""
     context = ssl.create_default_context(cafile=str(cafile))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     with socket.create_connection(("127.0.0.1", port), timeout=10) as plain:
         with context.wrap_socket(plain, server_hostname=SERVICE_HOST) as tls:
             tls.sendall(request)
