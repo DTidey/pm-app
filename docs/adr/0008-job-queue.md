@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30) |
-| **Related** | ARCHITECTURE.md v0.7 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29 and DEC-30 (07-decision-register) |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5) |
+| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30 and DEC-31 (07-decision-register) |
 
 ## Context
 
@@ -100,7 +100,7 @@ The outbox already guarantees consistency, and creating every job from the relay
 
 ### Positive
 
-- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. The confirmed RPO of 24 hours covers them, and the proposed pgBackRest design exceeds it. Live events also use PostgreSQL `LISTEN/NOTIFY`, so no other stateful service runs (DEC-30.2). Export files are also in PostgreSQL, in an unlogged table. Thus there is no export volume to mount or clean, and backups hold no file data (DEC-29.2). (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+- **Fewer stateful systems.** Jobs are backed up, restored and replicated with the database. The confirmed RPO of 24 hours covers them. The central database service provides backups, point-in-time recovery and restore (DEC-31.5). Evidence that it meets the RPO is open item OI-11. Live events also use PostgreSQL `LISTEN/NOTIFY`, so no other stateful service runs (DEC-30.2). Export files are also in PostgreSQL, in an unlogged table. Thus there is no export volume to mount or clean, and backups hold no file data (DEC-29.2). (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
 - **Meets JOB-01 directly:** durable PostgreSQL jobs and no broker.
 - **Consistency:** jobs always match committed data, through the outbox.
 - **Visibility:** operators can query waiting, failed and stuck jobs with SQL and show them on a Grafana dashboard. Procrastinate also has a command-line tool that examines and retries jobs.
@@ -109,18 +109,18 @@ The outbox already guarantees consistency, and creating every job from the relay
 ### Negative and risks
 
 - **Extra database load:** job polling, row updates and `LISTEN` connections. This is negligible at our volume, but job tables need regular clean-up (vacuum, deletion of old jobs).
-- **Connection pooling:** `LISTEN/NOTIFY` does not operate through PgBouncer in transaction mode. If a pooler is added later, workers and the relay must connect directly or through session-mode pooling.
+- **Connection pooling:** `LISTEN/NOTIFY` does not operate through PgBouncer in transaction mode. If a pooler is added later, workers and the relay must connect directly or through session-mode pooling. The central PostgreSQL instance must allow this and give enough connections (open item OI-13, DEC-31.5). (revised 2026-12-02, DEC-31)
 - **Smaller community than Celery,** and fewer ready-made integrations. Mitigation: we wrap the job code in our own thin `worker/` module. Thus a later switch will affect only that module.
 - **No built-in workflows** (chains, chords). We do not need them.
 - **psycopg 3 instead of asyncpg:** asyncpg is slightly faster in benchmarks, but that does not matter at this scale.
 - **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and the periodic stalled-job retry, and alert on jobs that run longer than expected. Procrastinate is the only retry owner. The application keeps no second lease. (revised 2026-12-02, R-019)
 - **Render isolation and resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits and a sandboxed render subprocess with no database credentials and no network, fed over a pipe (JOB-05, ARCHITECTURE.md section 7.6). (revised 2026-12-02, R-015)
 - **Outbox commit lock:** every event-writing transaction takes one advisory lock just before commit (item 2). Lock wait is monitored. Per-stream ordering is the fallback if the wait becomes significant. (added 2026-12-02, R-010)
-- **Export files in the database:** database size grows by the active exports only (60-minute retention). The JOB-02 output-size limit bounds each file. PostgreSQL empties an unlogged table after a database crash. If the file of a completed job is lost, the application refuses the download and invites the user to regenerate the file. (added 2026-12-02, DEC-29)
+- **Export files in the database:** database size grows by the active exports only (60-minute retention). The JOB-02 output-size limit bounds each file. PostgreSQL empties an unlogged table after a database crash. If the file of a completed job is lost, the application refuses the download and invites the user to regenerate the file. (added 2026-12-02, DEC-29) The migration (owner) role creates `export_file` and any other unlogged table. The runtime role gets only the data permissions that it needs. These roles and the permission to create unlogged tables on the central instance are open item OI-12 (DEC-31.5). (revised 2026-12-02, DEC-31)
 
 ## Validation (spike before GATE-I2, about 2–3 days)
 
-1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 18 in testcontainers.
+1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 17 in testcontainers. Version 17 is the version of the central instance (DEC-31.5). (revised 2026-12-02, DEC-31)
 2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points. Include points after a live `NOTIFY` and inside the job-creation transaction. Make sure that every committed event produces exactly one job and exactly one effect. Make sure that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017) (revised 2026-12-02, DEC-30)
 3. Run two workers. Make sure that periodic tasks are created once per period.
 4. Measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` under a simulated burst. The target is p95 under 100 ms, to meet the 1-second goal of RT-01. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
@@ -158,6 +158,7 @@ If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | Revised for architecture v0.5 and the independent review. R-010: the outbox position is allocated just before commit under a short advisory lock, and the "oldest open transaction" gate is removed. R-017: two relay consumers with persisted cursors, and atomic job creation on the relay's connection. R-018: export file clean-up moved to the `export-files` queue in the export-worker container. R-019: Procrastinate is the only retry owner, with per-attempt paths. R-015: sandboxed render subprocess. R-040: start-up catch-up. R-025: rank rebalancing reduced to measured repair. R-027: custom field conversion in one transaction. Validation points 6–10 added or revised |
 | 2026-12-02 | Revised for architecture v0.6, the re-check of the independent review and DEC-29. DEC-29.2: export files stored in the unlogged `export_file` table and published in one transaction with the attempt check. Export volume, per-attempt volume paths, orphan clean-up and the `export-files` queue removed. Expiry is a `DELETE` on the `default` queue. N-008: monotonic attempt claim. DEC-29.6: hourly display-ID high-water mark job. N-018: the export worker runs one worker process. OI-10: validation 4 and 9 note the PostgreSQL fan-out proposal. Validation 8 revised. Related sections updated to v0.6 |
 | 2026-12-02 | Revised for architecture v0.7 and DEC-30. DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out. JOB-01 row: "Redis is used only for live-update pub/sub, never for jobs" replaced. The live consumer sends events through `LISTEN/NOTIFY`. Fewer stateful systems: the Redis sentence replaced. Validation 2: "after a Redis publish" is now "after a live `NOTIFY`". Validation 4: measures commit to the hub through `LISTEN/NOTIFY`. The commit-to-Redis-publish measurement is removed. Validation 9: the Redis loss and restart steps are removed. They were: `/readyz` stays ready, jobs still created, live updates shown as paused, outbox read when Redis returns. The start-up catch-up test stays. Related sections updated to v0.7 |
+| 2026-12-02 | Revised for architecture v0.8 and DEC-31.5: the shared central PostgreSQL 17 instance. Validation 1: PostgreSQL 18 is now PostgreSQL 17. Fewer stateful systems: "the proposed pgBackRest design exceeds it" replaced by the central database service and OI-11. Connection pooling: OI-13 added. Export files in the database: migration role and least-privilege runtime role (OI-12). Status stays Proposed. Related sections updated to v0.8 |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

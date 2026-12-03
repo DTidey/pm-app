@@ -52,3 +52,19 @@ The items below are the readings where a writer was not certain. Please confirm 
 - 02 uses both "Viewers" and "Portfolio viewers", and both "show" and "display".
 - ADR-0008 says periodic tasks run "exactly once per period", but item 4 allows a bounded catch-up delay.
 - The check date for references [35]–[42] in 00 §7 is still "to record".
+
+## Answers (2026-12-02, DEC-31)
+
+The requester answered every point on 2026-12-02. The decision register records the answers as part of DEC-31. This version records the answers only. A separate packet changes the wording in the documents.
+
+| Point | Where | Answer |
+|---|---|---|
+| S1 | 03, audience | "200–300 may read the portfolio" is an estimate of the readers, not a permission. The wording becomes "About 200–300 people read the portfolio" |
+| S2 | ADR-0000, must-have 10 | "legal must confirm" is correct. It is an obligation before go-live. No edit |
+| S3 | ARCHITECTURE, sections 4.5 and 5.2 | The two sentences use "cannot" instead of "must not" |
+| S4 | Other modal changes and the added actors | Accepted as written. No edit |
+| S5 | 01, UX-01 | The number of participants is not decided yet. The wording becomes "The number of participants: to record" |
+| S6 | 03, AC-25 | "A custom field value follows its record" becomes "A custom field value has the same access rules as its record" |
+| S6 | ARCHITECTURE, POL-02 | "project-field authority" becomes "authority over the standard project fields (AC-10)" |
+| S6 | 04, RTO names | One name for the recovery time target: "four-supported-hour RTO". "It exceeds the confirmed RPO" becomes "It gives a better RPO than the confirmed target" |
+| S6 | ADR-0008, periodic tasks | Periodic tasks run "once per period, with a bounded catch-up delay after downtime", not "exactly once per period" |
