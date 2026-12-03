@@ -94,6 +94,9 @@ Out of scope / non-goals:
   - A missing or invalid URL stops start-up with a pydantic `ValidationError`. The error hides the input value, so it shows no password.
   - The 503 body is fixed. It never contains the host, the user, the password, the database name or driver text. The log gets the exception class name only.
   - During the readiness check, a log-record hook replaces the text of every `psycopg` and `sqlalchemy` record with a fixed text. Records outside the check do not change.
+  - In event-loop debug mode, asyncio logs each resolved host and its addresses from an executor thread. The readiness context does not reach that thread.
+  - The hook therefore replaces the text of the two asyncio resolver templates ("Get address info" and "Getting address info") at any time. These records hold only resolver details.
+  - We chose the template match, not a process-wide flag. It works across threads and needs no shared state between concurrent requests. Other asyncio records keep their text.
   - Production and development refuse the test-only TLS setting.
 
 ### Examples
@@ -220,3 +223,4 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03: the tests call the ASGI application directly, so the packet adds no `httpx`.
 - 2026-12-03 (review round 3): an allowlist of URL query keys, not a denylist. libpq has many keys that can change the transport. An allowlist cannot miss one.
 - 2026-12-03 (review round 4): both engines set `gssencmode=disable` when TLS is required. A log-record hook removes connection details from driver records during the readiness check.
+- 2026-12-03 (review round 5): the log hook also replaces asyncio resolver records, selected by template, at any time. A context variable does not reach executor threads.

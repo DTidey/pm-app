@@ -7,13 +7,14 @@ text. Records outside the check, and records of other loggers, do not change.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import pytest
 
 from asgi_client import get
 from pm.config import RuntimeSettings
-from pm.db.log_redaction import REDACTED_TEXT, install, readiness_check
+from pm.db.log_redaction import REDACTED_TEXT, RESOLVER_TEXT, install, readiness_check
 from pm.main import create_app
 
 MARKER_HOST = "pm-marker-4d9b2.invalid"
@@ -106,3 +107,69 @@ def test_scope_ends_after_error(caplog: pytest.LogCaptureFixture) -> None:
         raise RuntimeError("bug")
     logging.getLogger("psycopg").warning("after the check: %s", "detail-4")
     assert "after the check: detail-4" in [r.getMessage() for r in caplog.records]
+
+
+# AC5 adversarial: with event-loop debug mode, asyncio logs the host it resolves ("Get address
+# info <host>:<port>") from an executor thread. No record of any logger holds connection details.
+async def test_loop_debug_mode_logs_no_connection_details(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="asyncio")
+    caplog.set_level(logging.DEBUG, logger="psycopg")
+    loop = asyncio.get_running_loop()
+    was_debug = loop.get_debug()
+    loop.set_debug(True)
+    app = create_app(RuntimeSettings(database_url=URL))
+    try:
+        status, _body = await get(app, "/readyz")
+    finally:
+        loop.set_debug(was_debug)
+        await app.state.engine.dispose()
+    assert status == 503
+    for record in caplog.records:
+        for text in _texts(record):
+            for secret in SECRETS:
+                assert secret not in text, (record.name, text)
+    # The resolver record exists, with the fixed text, so the test covers the executor thread.
+    resolver = [r for r in caplog.records if r.name == "asyncio" and r.msg == RESOLVER_TEXT]
+    assert resolver != []
+
+
+# AC5 adversarial: both asyncio resolver templates lose their text at any time, also the one
+# with the resolved addresses
+@pytest.mark.parametrize(
+    ("template", "args"),
+    [
+        ("Get address info %s", (f"{MARKER_HOST}:5432, type=<SocketKind.SOCK_STREAM: 1>",)),
+        (f"Getting address info {MARKER_HOST}:5432 took 1.000ms: [('10.9.8.7', 5432)]", ()),
+    ],
+)
+def test_asyncio_resolver_records_redacted(
+    caplog: pytest.LogCaptureFixture, template: str, args: tuple[str, ...]
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="asyncio")
+    logging.getLogger("asyncio").debug(template, *args)
+    (record,) = [r for r in caplog.records if r.name == "asyncio"]
+    assert record.msg == RESOLVER_TEXT
+    assert all(MARKER_HOST not in text and "10.9.8.7" not in text for text in _texts(record))
+
+
+# AC5 adversarial: other asyncio records keep their text, inside and outside the check
+@pytest.mark.parametrize(
+    ("template", "args"),
+    [
+        ("Task exception was never retrieved: %s", ("detail-5",)),
+        ("Executing %s took %.3f seconds", ("<Task detail-6>", 0.2)),
+        ("Get addressbook %s", ("detail-7",)),
+    ],
+)
+def test_other_asyncio_records_unchanged(
+    caplog: pytest.LogCaptureFixture, template: str, args: tuple[object, ...]
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="asyncio")
+    logging.getLogger("asyncio").warning(template, *args)
+    with readiness_check():
+        logging.getLogger("asyncio").warning(template, *args)
+    messages = [r.getMessage() for r in caplog.records if r.name == "asyncio"]
+    assert messages == [template % args, template % args]
