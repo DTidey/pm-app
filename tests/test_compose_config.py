@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from container_support import COMPOSE_FILE, require_compose_cli, run
+from container_support import COMPOSE_FILE, compose_environment, require_compose_cli, run
 
 RUNTIME_URL = "postgresql+psycopg://rt:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
 MIGRATION_URL = "postgresql+psycopg://ow:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
@@ -44,7 +44,7 @@ def _compose(env_file: Path, profile: str, *args: str):
     command = ["docker", "compose", "-f", str(COMPOSE_FILE), "--env-file", str(env_file)]
     if profile:
         command += ["--profile", profile]
-    return run([*command, "config", *args], check=False)
+    return run([*command, "config", *args], check=False, env=compose_environment())
 
 
 @pytest.fixture(scope="module")
@@ -369,3 +369,53 @@ def test_adversarial_changed_model_detected(
 ) -> None:
     assert all_problems(models) == []
     assert all_problems(mutate(copy.deepcopy(models))) != []
+
+
+POLLUTED_SHELL = {
+    "PM_DATABASE_URL": "postgresql+psycopg://shell:shell@shell.invalid:5432/x?sslmode=require",
+    "PM_MIGRATION_DATABASE_URL": "postgresql+psycopg://shell:shell@shell.invalid:5432/x",
+    "PM_COMPOSE_NETWORK_PREFIX": "10.99.99",
+    "COMPOSE_PROFILES": "dev,prod,migrate",
+    "COMPOSE_FILE": "/nonexistent/compose.yaml",
+    "COMPOSE_PROJECT_NAME": "polluted",
+}
+
+
+# AC4-AC8: the child environment keeps the Docker settings and drops PM_* and COMPOSE_*
+def test_compose_environment_is_clean() -> None:
+    shell = {**POLLUTED_SHELL, "PATH": "/usr/bin", "HOME": "/home/x", "CI": "true"}
+    shell |= {"DOCKER_HOST": "unix:///d.sock", "DOCKER_CONTEXT": "c", "SECRET_TOKEN": "x"}
+    assert compose_environment(shell) == {
+        "PATH": "/usr/bin",
+        "HOME": "/home/x",
+        "CI": "true",
+        "DOCKER_HOST": "unix:///d.sock",
+        "DOCKER_CONTEXT": "c",
+    }
+
+
+# AC4-AC8 adversarial: exported PM_* and COMPOSE_* values in the shell do not change the result
+@pytest.mark.parametrize("profile", list(PROFILES), ids=lambda p: p or "none")
+def test_adversarial_shell_variables_ignored(
+    models: dict[str, dict], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, profile: str
+) -> None:
+    for name, value in POLLUTED_SHELL.items():
+        monkeypatch.setenv(name, value)
+    env_file = _env_file(
+        tmp_path, PM_DATABASE_URL=RUNTIME_URL, PM_MIGRATION_DATABASE_URL=MIGRATION_URL
+    )
+    output = _compose(env_file, profile, "--format", "json")
+    assert output.returncode == 0, output.stderr
+    assert json.loads(output.stdout) == models[profile]
+
+
+# AC8 adversarial: an exported URL in the shell does not hide a URL missing from the env file
+def test_adversarial_shell_url_does_not_fill_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    require_compose_cli(os.environ)
+    for name, value in POLLUTED_SHELL.items():
+        monkeypatch.setenv(name, value)
+    output = _compose(_env_file(tmp_path, PM_MIGRATION_DATABASE_URL=MIGRATION_URL), "prod")
+    assert output.returncode != 0
+    assert "required variable PM_DATABASE_URL is missing a value" in output.stderr

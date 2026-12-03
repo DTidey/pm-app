@@ -1,4 +1,4 @@
-"""The proxy images in the pinned Nginx image -- packet 003-local-stack (AC9, AC10).
+"""The proxy images in the pinned Nginx image -- packet 003-local-stack (AC9, AC10, AC19).
 
 `nginx -t` checks both configurations. A request through the production proxy to the real
 application image checks the headers, the cache rules and the routing.
@@ -7,6 +7,7 @@ application image checks the headers, the cache rules and the routing.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -44,16 +45,18 @@ def _nginx_test(image: str, tls_dir: Path, hosts: list[str], env: dict[str, str]
     return run(command, check=False)
 
 
-# AC9: the production configuration passes `nginx -t` in the pinned image
+# AC9, AC19: the production configuration passes `nginx -t` in the pinned image. The backend
+# name need not resolve at start-up, because Nginx resolves it at run time.
 def test_prod_config_passes_nginx_t(images: dict[str, str], tls_dir: Path) -> None:
-    result = _nginx_test(images["proxy"], tls_dir, ["api"], {"PM_SERVICE_HOST": SERVICE_HOST})
+    result = _nginx_test(images["proxy"], tls_dir, [], {"PM_SERVICE_HOST": SERVICE_HOST})
     assert result.returncode == 0, result.stderr
     assert "test is successful" in result.stderr
 
 
-# AC10: the development configuration passes `nginx -t` in the pinned image
+# AC10, AC19: the development configuration passes `nginx -t` in the pinned image, without
+# resolvable backend names
 def test_dev_config_passes_nginx_t(images: dict[str, str], tls_dir: Path) -> None:
-    result = _nginx_test(images["proxy-dev"], tls_dir, ["api-dev", "web-dev", "dex"], {})
+    result = _nginx_test(images["proxy-dev"], tls_dir, [], {})
     assert result.returncode == 0, result.stderr
     assert "test is successful" in result.stderr
 
@@ -159,3 +162,80 @@ def test_access_log_without_query(stack: dict[str, str | int]) -> None:
     logs = run(["docker", "logs", str(stack["proxy"])])
     assert '"GET /auth/callback HTTP/' in logs.stdout
     assert SECRET not in logs.stdout + logs.stderr
+
+
+# A stub backend: answers every request with 200 and its STUB_ID. It runs in the app image.
+STUB_SERVER = """
+import http.server, os
+class Stub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = os.environ["STUB_ID"].encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Stub).serve_forever()
+"""
+
+
+def _create_network_with_subnet(name: str) -> str:
+    """A network with its own /24, so the test can give the two stubs different addresses.
+    A random third octet avoids other networks. Docker refuses an overlap, then we retry."""
+    for attempt in range(20):
+        prefix = f"172.29.{(os.getpid() + attempt * 37) % 250 + 2}"
+        created = run(
+            ["docker", "network", "create", "--subnet", f"{prefix}.0/24", name], check=False
+        )
+        if created.returncode == 0:
+            return prefix
+    pytest.fail("no free /24 for the test network")
+
+
+def _start_stub(app_image: str, network: str, name: str, address: str, stub_id: str) -> None:
+    run(
+        [
+            *("docker", "run", "--detach", "--name", name, "--network", network),
+            *("--ip", address, "--network-alias", "api", "--env", f"STUB_ID={stub_id}"),
+            *("--entrypoint", "python", app_image, "-c", STUB_SERVER),
+        ]
+    )
+
+
+def _body_or_none(port: int, cafile: Path) -> str | None:
+    try:
+        response = https_get(port, SERVICE_HOST, "/api/v1/whoami", cafile)
+    except OSError, ConnectionError:
+        return None
+    return response.body.decode() if response.status == 200 else None
+
+
+# AC19 adversarial: the backend container is replaced by one at another address while the
+# proxy keeps running. Without `resolve`, Nginx keeps the old address and every request fails.
+def test_adversarial_replaced_upstream_reached(images: dict[str, str], tls_dir: Path) -> None:
+    network, proxy = unique_name("net"), unique_name("proxy")
+    first, second = unique_name("stub1"), unique_name("stub2")
+    cafile = tls_dir / "cert.pem"
+    try:
+        prefix = _create_network_with_subnet(network)
+        _start_stub(images["app"], network, first, f"{prefix}.10", "first")
+        run(
+            [
+                *("docker", "run", "--detach", "--name", proxy, "--network", network),
+                *("--publish", "127.0.0.1::8443", "--env", f"PM_SERVICE_HOST={SERVICE_HOST}"),
+                *("--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy"]),
+            ]
+        )
+        port = published_port(proxy, 8443)
+        wait_until(lambda: _body_or_none(port, cafile) == "first", what="the first stub")
+        remove_container(first)
+        _start_stub(images["app"], network, second, f"{prefix}.20", "second")
+        wait_until(lambda: _body_or_none(port, cafile) == "second", timeout=60, what="the new stub")
+        assert (
+            run(["docker", "inspect", "-f", "{{.State.Running}}", proxy]).stdout.strip() == "true"
+        )
+        restarts = run(["docker", "inspect", "-f", "{{.RestartCount}}", proxy]).stdout.strip()
+        assert restarts == "0", "the proxy must keep running, not restart"
+    finally:
+        for container in (proxy, first, second):
+            remove_container(container)
+        remove_network(network)

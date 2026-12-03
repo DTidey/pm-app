@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import importlib.util
+import os
 import shutil
 import socket
 import ssl
@@ -49,9 +50,40 @@ def _load_docker_gate():
 docker_gate = _load_docker_gate()
 
 
-def run(args: Sequence[str], timeout: int = RUN_TIMEOUT, check: bool = True):
+# The only variables that a `docker compose` child process gets. PM_* values in the shell
+# override --env-file values in Compose interpolation, and COMPOSE_* values change the file,
+# the project and the profiles. The Docker connection settings stay.
+COMPOSE_ENV_KEEP = (
+    "PATH",
+    "HOME",
+    "CI",
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_CONFIG",
+    "DOCKER_CERT_PATH",
+    "DOCKER_TLS_VERIFY",
+)
+
+
+def compose_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    source = os.environ if environ is None else environ
+    return {name: source[name] for name in COMPOSE_ENV_KEEP if name in source}
+
+
+def run(
+    args: Sequence[str],
+    timeout: int = RUN_TIMEOUT,
+    check: bool = True,
+    env: Mapping[str, str] | None = None,
+):
     return subprocess.run(  # nosec B603 - fixed argument lists, no shell
-        list(args), capture_output=True, text=True, timeout=timeout, check=check, cwd=ROOT
+        list(args),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=check,
+        cwd=ROOT,
+        env=None if env is None else dict(env),
     )
 
 
@@ -59,7 +91,8 @@ def compose_cli_available() -> bool:
     if shutil.which("docker") is None:
         return False
     try:
-        return run(["docker", "compose", "version"], check=False).returncode == 0
+        version = run(["docker", "compose", "version"], check=False, env=compose_environment())
+        return version.returncode == 0
     except OSError, subprocess.SubprocessError:
         return False
 

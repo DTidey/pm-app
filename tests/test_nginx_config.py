@@ -88,7 +88,7 @@ def test_prod_routes_and_cache() -> None:
     found = locations(_read(PROD))
     assert list(found) == ["= /index.html", "/assets/", "/", *API_ROUTES]
     for route in API_ROUTES:
-        assert "proxy_pass http://api:8000;" in found[route], route
+        assert "proxy_pass http://pm_api;" in found[route], route
         assert "include /etc/nginx/snippets/proxy.conf;" in found[route], route
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
     assert all("websocket" not in found[r] for r in API_ROUTES if r != "/api/v1/live")
@@ -105,11 +105,11 @@ def test_dev_routes() -> None:
     found = locations(_read(DEV))
     assert list(found) == ["/", *API_ROUTES, "/dex/"]
     for route in API_ROUTES:
-        assert "proxy_pass http://api-dev:8000;" in found[route], route
-    assert "proxy_pass http://web-dev:5173;" in found["/"]
+        assert "proxy_pass http://pm_api_dev;" in found[route], route
+    assert "proxy_pass http://pm_web_dev;" in found["/"]
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/"]
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
-    assert "proxy_pass http://dex:5556;" in found["/dex/"]
+    assert "proxy_pass http://pm_dex;" in found["/dex/"]
     text = _read(DEV)
     assert "listen 8443 ssl;" in text and "server_name pm.localhost;" in text
     assert "Content-Security-Policy" not in text
@@ -159,3 +159,71 @@ def test_adversarial_weaker_csp_detected(old: str, new: str) -> None:
     assert changed != _read(HEADERS)
     expected = architecture_csp().replace("<service-host>", "${PM_SERVICE_HOST}")
     assert csp_header(changed) != expected
+
+
+UPSTREAM = re.compile(r"^upstream\s+(?P<name>\w+)\s*\{(?P<body>[^}]*)\}", re.M)
+PROXY_PASS = re.compile(r"^\s*proxy_pass\s+(?P<target>[^;]+);", re.M)
+RESOLVER = re.compile(r"^\s*resolver\s+127\.0\.0\.11\s+valid=10s\s+ipv6=off;", re.M)
+
+
+def upstream_problems(main: str, site: str) -> list[str]:
+    """Every proxy_pass goes to an upstream group that resolves its names at run time
+    (AC19). A plain host name in proxy_pass is resolved once, at start-up."""
+    problems = [] if RESOLVER.search(main) else ["nginx.conf: no Docker resolver"]
+    groups = {m["name"]: m["body"] for m in UPSTREAM.finditer(site)}
+    for name, body in groups.items():
+        servers = re.findall(r"^\s*server\s+([^;]+);", body, re.M)
+        if not servers:
+            problems.append(f"upstream {name}: no server")
+        problems += [
+            f"upstream {name}: {s} without resolve" for s in servers if not s.endswith(" resolve")
+        ]
+        if not re.search(rf"^\s*zone\s+{name}\s+\d+k;", body, re.M):
+            problems.append(f"upstream {name}: no shared-memory zone")
+    for target in (m["target"].strip() for m in PROXY_PASS.finditer(site)):
+        host = target.removeprefix("http://")
+        if host not in groups:
+            problems.append(f"proxy_pass {target} is not a resolving upstream group")
+    return problems
+
+
+# AC19: both proxies resolve their backends at run time through the Docker DNS server
+@pytest.mark.parametrize(
+    ("site", "groups"),
+    [(PROD, {"pm_api"}), (DEV, {"pm_web_dev", "pm_api_dev", "pm_dex"})],
+    ids=["prod", "dev"],
+)
+def test_proxy_pass_targets_resolving_upstreams(site: Path, groups: set[str]) -> None:
+    text = _read(site)
+    assert upstream_problems(_read(MAIN), text) == []
+    assert {m["name"] for m in UPSTREAM.finditer(text)} == groups
+    assert len(PROXY_PASS.findall(text)) == (5 if site == PROD else 7)
+
+
+# AC19 adversarial: a server without `resolve`, a direct proxy_pass and a missing resolver are
+# each detected
+@pytest.mark.parametrize(
+    ("file", "old", "new"),
+    [
+        (PROD, "server api:8000 resolve;", "server api:8000;"),
+        (DEV, "server dex:5556 resolve;", "server dex:5556;"),
+        (PROD, "proxy_pass http://pm_api;", "proxy_pass http://api:8000;"),
+        (DEV, "proxy_pass http://pm_web_dev;", "proxy_pass http://web-dev:5173;"),
+        (DEV, "    zone pm_api_dev 64k;\n", ""),
+        (MAIN, "    resolver 127.0.0.11 valid=10s ipv6=off;\n", ""),
+    ],
+    ids=[
+        "prod-no-resolve",
+        "dev-no-resolve",
+        "prod-direct",
+        "dev-direct",
+        "no-zone",
+        "no-resolver",
+    ],
+)
+def test_adversarial_static_upstream_detected(file: Path, old: str, new: str) -> None:
+    texts = {MAIN: _read(MAIN), PROD: _read(PROD), DEV: _read(DEV)}
+    assert old in texts[file]
+    texts[file] = texts[file].replace(old, new, 1)
+    site = DEV if file == DEV else PROD
+    assert upstream_problems(texts[MAIN], texts[site]) != []
