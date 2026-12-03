@@ -38,6 +38,7 @@ def check_database_url(name: str, value: str, *, tls_required: bool) -> None:
     url: URL | None
     try:
         url = make_url(value)
+        raw_database = _raw_database(value)
     # Any parser error, not only ArgumentError: SQLAlchemy raises ValueError for a bad port, and
     # its text holds URL fragments (for example the end of a password with "@" and ":").
     except Exception:  # noqa: BLE001
@@ -47,8 +48,21 @@ def check_database_url(name: str, value: str, *, tls_required: bool) -> None:
         raise ValueError(f"{name} is not a valid database URL")
     if url.drivername != DRIVER:
         raise ValueError(f"{name} must use the {DRIVER} scheme")
+    # SQLAlchemy 2.1 decodes % escapes in the database name and 2.0 did not, so the same URL
+    # selects another database on each line. Refuse the escapes instead of guessing.
+    if raw_database is not None and "%" in raw_database:
+        raise ValueError(f"{name} must not contain % in the database name")
     if tls_required:
         _check_tls(name, url)
+
+
+def _raw_database(value: str) -> str | None:
+    """The database name as written in the URL, before SQLAlchemy decodes % escapes.
+
+    Escaping every % as %25 first makes the decoding give back the written text. "%25" holds no
+    URL delimiter, so SQLAlchemy splits the URL at the same places.
+    """
+    return make_url(value.replace("%", "%25")).database
 
 
 def _check_tls(name: str, url: URL) -> None:

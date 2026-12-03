@@ -1,4 +1,6 @@
-"""Connect arguments of the runtime and the Alembic engine -- packet 002-api-web-skeleton (AC3).
+"""Connect arguments of the runtime and the Alembic engine.
+
+Packets 002-api-web-skeleton (AC3) and 004-dependency-lines (AC9).
 
 libpq tries GSSAPI encryption before TLS when Kerberos credentials exist, whatever sslmode says.
 Both engines must force gssencmode=disable when TLS is required. No database is needed: a
@@ -16,7 +18,7 @@ from alembic import command
 from alembic.config import Config
 from psycopg import pq
 from psycopg.conninfo import make_conninfo
-from sqlalchemy import event
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 
 from pm.config import RuntimeSettings
@@ -140,3 +142,35 @@ def test_migration_engine_leaves_gssencmode_when_tls_disabled_for_tests(
 ) -> None:
     cparams = _migration_cparams(captured, monkeypatch, PLAIN_URL, test_env=True)
     assert "gssencmode" not in cparams
+
+
+# Packet 004 AC9: the database name that psycopg gets is the name in the URL, for both engines.
+# A future decoding change in SQLAlchemy fails these tests.
+DBNAME_URL = "postgresql+psycopg://u:p@db.example.internal:5432/pm_app_dev?sslmode=require"
+
+
+async def test_runtime_engine_passes_database_name_unchanged(
+    captured: list[dict[str, Any]],
+) -> None:
+    cparams = await _runtime_cparams(captured, DBNAME_URL, test_env=False)
+    assert cparams["dbname"] == "pm_app_dev"
+
+
+def test_migration_engine_passes_database_name_unchanged(
+    captured: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cparams = _migration_cparams(captured, monkeypatch, DBNAME_URL, test_env=False)
+    assert cparams["dbname"] == "pm_app_dev"
+
+
+# Packet 004 AC9 adversarial: SQLAlchemy 2.1 decodes "pm%2Dapp" to "pm-app" before psycopg.
+# The settings check refuses such URLs. If this test fails, SQLAlchemy changed the rule again.
+def test_adversarial_sqlalchemy_decodes_escaped_database_name() -> None:
+    engine = create_engine(
+        "postgresql+psycopg://u:p@db.example.internal:5432/pm%2Dapp?sslmode=require"
+    )
+    try:
+        _args, kwargs = engine.dialect.create_connect_args(engine.url)
+    finally:
+        engine.dispose()
+    assert kwargs["dbname"] == "pm-app"
