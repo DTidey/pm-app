@@ -184,3 +184,78 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - The fixture `web/scripts/fixtures/eval-fixture.ts` holds `eval`. The config ignores its folder. A Vitest test lints it on purpose and shows that the normal run ignores it.
 - The pytest test asks ESLint for the effective rules of a TSX, a TS and an MJS file. Mutated copies of the config show that a removed rule or a weaker severity fails.
 - `web/scripts/check-no-eval.mjs` stays unchanged. It is now an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01).
+
+# Packet 003: the container image and the Compose stack
+
+Packet: `docs/specs/003-local-stack.md`
+
+## Profiles: `prod`, `dev` and `migrate`
+
+- The brief named the production services "default" services, with no profile. Compose always starts a service that has no `profiles` key.
+- Then `docker compose --profile dev up` also starts the production proxy and API. The production proxy then fails, because it has no production certificate.
+- The production services therefore have the profile `prod`. ARCHITECTURE.md 15.1 names "dev and prod profiles". With no profile, Compose selects no service.
+- David can choose the other option: a second Compose file for development. Then `--profile dev` is not the command.
+
+## Required variables
+
+- Compose resolves every `${VAR:?}` in the file for every command, also for services of other profiles. We tested this with Compose v5.8.
+- A required production-only variable therefore also stops the dev stack. Only the two database URLs are required variables. A developer has both URLs in `dev.env`.
+- `PM_SERVICE_HOST` has an empty default in Compose. A start-up script in the production proxy image refuses an empty or unsafe value.
+- `env_file:` is not used. It passes every variable of the file into the container, so the API gets the migration URL (OI-12). Each service lists its variables in `environment:` instead.
+
+## The proxy image
+
+- The brief offered two options: web assets in the Python image, or a separate stage that the proxy image copies from. We chose the separate stage.
+- Nginx serves files from its own file system, so no shared volume is necessary. The `app` image stays free of web assets. The production Nginx configuration is part of the immutable release image.
+- The development proxy is a second small target, so the Nginx pin is in the `Dockerfile` only. Dependabot `docker` and `docker-compose` make separate PRs. One pin in two files breaks the agreement between them.
+- `nginxinc/nginx-unprivileged` runs as UID 101 on unprivileged ports. The official `nginx` image starts its master process as root.
+- The image default `nginx.conf` logs `$request`, which holds the query string. The packet replaces `nginx.conf`. The log format uses `$request_uri` up to the first `?`, through a `map`.
+- Nginx error lines include the request line with the query string. The `/api/` and `/auth` locations log errors at level `crit` only. The API logs its own failures.
+- An `add_header` in a location drops the `add_header` lines of the server block. Each production location therefore includes the security header file.
+
+## Fixed proxy addresses
+
+- Uvicorn `--forwarded-allow-ips` accepts addresses and networks, not host names. The proxy starts after the API, so the API cannot look up the proxy address at start-up.
+- The Compose network has a fixed subnet, `172.30.103.0/24` by default. The `prod` proxy is `.10` and the `dev` proxy is `.11`. Both can run at the same time.
+- The subnet can overlap a local or VPN network. `PM_COMPOSE_NETWORK_PREFIX` changes it.
+
+## Dex issuer
+
+- The issuer is `https://pm.localhost:8443/dex`. The development proxy routes `/dex/` to Dex.
+- Browsers resolve `*.localhost` to the loopback address. The containers reach the same name through a network alias on the development proxy. No hosts file change is necessary for a browser.
+- This machine's resolver does not map `pm.localhost`. Command-line tools here need a hosts entry. The README says so.
+- The API container does not trust the mkcert root yet. The identity packet mounts it, when the API fetches the discovery document.
+- The synthetic users follow the roles in 03-access-control: Service administrator, Contributor and Portfolio viewer, and a Contributor who owns a project. The brief named "project manager" and "member" as examples. 03 has no such roles.
+- The bcrypt hashes come from `htpasswd -B -C 10` in a throwaway `httpd:2.4-alpine` container. We removed that image afterwards.
+
+## Development certificate
+
+- `make dev-certs` writes the mkcert certificate into `.dev-certs/`, with mode 700 on the folder.
+- The key gets mode 644. The Nginx user (UID 101) reads the bind-mounted file. Inside the container, the mode of the host folder does not apply to a file mount.
+- The target does not run `mkcert -install`, because that changes the system trust stores. The README lists it as a one-time step.
+- mkcert is not installed on this machine. The manual dev stack check used an `openssl` certificate in its place.
+
+## Pins (DEC-11)
+
+- We read the tags and digests with `docker buildx imagetools inspect`. Each digest is the digest of the multi-platform index.
+- Python `3.14.10-slim-trixie`: the `.python-version` release, on Debian 13.
+- Node `22.23.5-trixie-slim`: the `web/.nvmrc` release.
+- uv `0.13.9`: the release that made `uv.lock`. Only the build stage has it.
+- Nginx: `nginxinc/nginx-unprivileged` has no 1.31 or 1.30.7 tag yet. `1.30.6-alpine` is the newest stable image.
+- Dex `v2.46.1`: the newest release tag in the Dex repository.
+
+## Dependabot
+
+- The GitHub documentation lists `docker` and `docker-compose` as `package-ecosystem` values. Docker Compose support follows the Docker support.
+- The pages that we read do not say how Dependabot updates an image pinned by tag and digest. The first Dependabot PR shows it. If Dependabot updates only the tag, the digest test fails, and the PR needs a manual digest update.
+- The allowlist adds exactly `Dockerfile` and `deploy/compose/compose.yaml`. The Nginx and Dex files stay out.
+
+## CI
+
+- The `test` job runs `docker build --tag pm-app:ci .` before `make test`. The container tests then reuse the local BuildKit cache.
+- We did not add the GitHub Actions cache for BuildKit. It needs the `docker-container` driver and more actions. The tests build with the default driver, so they do not see that cache.
+
+## Other
+
+- `engines.node` is `^22.18.0`, because Babel 8 needs it. The local Node is 22.22.1.
+- This worktree had no `web/node_modules`. `npm --prefix web ci` installed a separate copy here. David's copy is unchanged.

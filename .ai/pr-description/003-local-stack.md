@@ -1,0 +1,100 @@
+## Summary
+- Adds one multi-stage `Dockerfile`. The default target `app` is the application image:
+  - Python 3.14.10 slim with the locked runtime dependencies
+  - a non-root user (UID 10001) and a `/healthz` health check
+  - the entry point commands `api`, `api-dev` and `migrate`.
+- Adds `deploy/compose/compose.yaml` with three profiles. `prod` has `proxy` and `api`. `dev` has `dex`, `api-dev`, `web-dev` and `proxy-dev`. `migrate` has the one-off `migrate` service. No profile has a database service (DEC-31.5).
+- Adds Nginx for production (TLS, the SPA, `/api/v1`, `/api/v1/live`, `/auth`, the CSP-01 header and the other headers) and for development (`https://pm.localhost:8443`).
+- Adds Dex as the development-only identity provider, with the issuer `https://pm.localhost:8443/dex` and four synthetic users.
+- Adds `make dev-certs`, Dependabot `docker` and `docker-compose`, and the image build in CI. The Dependabot allowlist adds exactly `Dockerfile` and `deploy/compose/compose.yaml`.
+- Raises `engines.node` to `^22.18.0`.
+
+## Spec
+- Spec: `docs/specs/003-local-stack.md`
+- Test plan: `docs/test-plans/003-local-stack.md`
+- PR draft path: `.ai/pr-description/003-local-stack.md`
+- Requirements covered:
+  - DEC-31.5 (C, part), DEC-28.6 (C, part), DEC-11 (C, version pins)
+  - OI-12 (O, part), OI-14 (O, part)
+  - DEV-02 (P, part), LOCAL-01 (P, part), LOCAL-02 (P, part), CSP-01 (P, part)
+  - supports AT-40 (P) in part.
+
+## Acceptance Criteria
+- [x] AC1: `docker build .` builds the `app` image from pinned base images, with the locked runtime dependencies and no uv. It runs as UID 10001 and holds no `.env`, tests, `web/` or `node_modules`. `.dockerignore` is an allowlist.
+- [x] AC2: The entry point runs `api` with 1 worker, `--proxy-headers` and the proxy address only, and `migrate` as `alembic upgrade head`. It refuses unknown commands and unsafe settings with exit status 64.
+- [x] AC3: The image health check calls `/healthz`. Without a database, the container is healthy, `/healthz` returns 200 and `/readyz` returns 503 with the fixed body.
+- [x] AC4: Each profile has exactly its services. No profile selects no service.
+- [x] AC5: No profile has a database image, service or port. Dex is only in `dev`, and `prod` does not refer to it.
+- [x] AC6: Every pulled image and every external `FROM` is pinned by tag and digest. Built images never use `latest`. The Python and Node tags agree with the repository pins.
+- [x] AC7: Only `migrate` gets the migration URL. `api` has one replica and no published port. Each API trusts its proxy address only.
+- [x] AC8: Every service has a restart policy and a fixed non-root user. A missing database URL stops Compose with a message that names it.
+- [x] AC9: The production configuration passes `nginx -t`. Through the proxy, the tests check the CSP-01 header, HSTS, `nosniff` and `Referrer-Policy`. They also check the cache rules, the API routes and the access log without the query string.
+- [x] AC10: The development configuration passes `nginx -t` and routes `/`, the API paths and `/dex/`. `make dev-certs` writes into the git-ignored `.dev-certs/`. No key or certificate is tracked.
+- [x] AC11: The pinned Dex image with the repository config has the documented issuer. Each synthetic user signs in with the README password.
+- [x] AC12: Dependabot watches `docker` in `/` and `docker-compose` in `/deploy/compose`. The allowlist is exact in the workflow and in `validate_pr.py`. Mutation tests catch a wider allowlist.
+- [x] AC13: CI builds the image before `make test`. The job name and the `pull_request` types do not change.
+- [x] AC14: `engines.node` is `^22.18.0` in `web/package.json` and in `web/package-lock.json`.
+- [x] AC15: `README.md`, `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md` and the log are updated.
+- [x] AC16: The container tests skip outside CI and fail in CI without Docker. Every test resource has a unique name and the tests remove it.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [ ] No meaningful security impact
+- [ ] Auth/authz behavior changed
+- [x] Secrets or credential handling changed
+- [x] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - `deploy/compose/compose.yaml`: the `environment` of `api`, `api-dev` and `migrate`, the `prod` profile without Dex, and the published ports.
+  - `deploy/app/entrypoint.sh`: the refusal of the migration URL and of `*` in `PM_FORWARDED_ALLOW_IPS`.
+  - `deploy/nginx/`: the CSP header, the `add_header` includes in each location, the log format and `X-Forwarded-For`.
+  - `deploy/nginx/05-pm-check-service-host.sh`: the host name check before the value goes into the CSP header.
+  - `deploy/dex/config.dev.yaml`: development-only values, `.invalid` emails.
+  - `.dockerignore` and the Dependabot allowlist.
+
+## Validation
+- [x] `make lint`:
+  - ruff check "All checks passed!", ruff format "82 files already formatted".
+  - mypy "Success: no issues found in 19 source files".
+  - `tsc --noEmit` and ESLint pass.
+- [x] `make test`:
+  - pytest: 592 passed, 0 skipped. That is 447 in `tests/` and 145 in `api/tests/`.
+  - The 83 Compose, image, proxy and Dex tests ran on local Docker 29.10 with Compose v5.8. They did not skip.
+  - Vitest: 3 files, 36 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
+- [x] `make security`: Bandit reports no issues. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
+- [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
+- [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
+  - Without `CI`: 35 container tests skip with "Docker is not available, so the image, proxy and Dex container tests are skipped."
+  - With `CI=true`: the tests fail with "Docker is not available, but CI is set."
+- [x] `docker compose config` validates for the profiles `prod`, `dev` and `migrate`, and for no profile.
+- [x] Manual start of the `dev` stack with `--profile dev up --build --wait`, under a separate project name and network prefix:
+  - All four services started. `api-dev` reported healthy.
+  - Through `https://pm.localhost:8443`: `/` and `/src/main.tsx` came from Vite, and the Vite HMR WebSocket upgrade returned 101.
+  - `/api/v1/nothing` and `/auth/callback` returned the API 404 JSON. `/dex/.well-known/openid-configuration` returned the issuer `https://pm.localhost:8443/dex`.
+  - The access log had no query string. From inside `api-dev`, `pm.localhost` resolved to the development proxy.
+  - `down --rmi local` removed the containers, the network and the images.
+- [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
+- Not checked:
+  - mkcert is not installed on this machine. The manual check used an `openssl` certificate. Browser trust of the mkcert root was not checked.
+  - No real development database was available. `/readyz` returned 503, as expected.
+  - The `prod` profile did not start with Compose, because it publishes host port 443. The tests ran the same `proxy` and `app` images on random ports.
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+- The `test` job now builds the image. The first run pulls the base images and takes longer.
+
+## Changelog
+- [x] Added to `CHANGELOG.md` under `## Unreleased`.
+
+## Open Risks
+- The production services use the profile `prod`, not "no profile". Compose always starts services without a profile, so `--profile dev up` then also starts the production services. The log explains the choice.
+- The fixed Compose subnet `172.30.103.0/24` can overlap a local or VPN network. `PM_COMPOSE_NETWORK_PREFIX` changes it.
+- The documentation does not say how Dependabot updates an image pinned by tag and digest. The first Docker Dependabot PR shows it.
+- The development proxy sets no CSP header, because Vite injects an inline script. The Playwright CSP test (a follow-up) covers production.
+- Nginx error lines hold the query string. The API locations log errors at level `crit` only, so the proxy hides most upstream errors.
+- The API container does not trust the mkcert root yet. The identity packet adds it, when the API fetches the Dex discovery document.
+- ARCHITECTURE.md 12.8 and 15.1 need the profile names, the origin and the issuer. The spec lists these follow-ups.

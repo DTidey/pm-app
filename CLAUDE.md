@@ -33,11 +33,18 @@ uv run alembic -c api/alembic.ini upgrade head   # migrations, migration role
 npm --prefix web run dev                         # web development server
 ```
 
+Run the local stack in Docker Compose (refer to README.md, "Local stack"):
+```bash
+make dev-certs   # once: mkcert certificate for https://pm.localhost:8443
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate
+```
+
 ## Architecture
 
 ### What the repository holds now
 
-This repository holds the documents for an internal project and portfolio management service, and the application skeleton from packet 002.
+This repository holds the documents for an internal project and portfolio management service. It also holds the application skeleton from packet 002 and the container stack from packet 003.
 
 - `docs/requirements/` (00-07): the requirement set. Start with `00-overview.md`. There is no `05` document.
 - `docs/ARCHITECTURE.md` (document number 05) and `docs/adr/`: the architecture and the ADRs.
@@ -45,6 +52,7 @@ This repository holds the documents for an internal project and portfolio manage
 - `.ai/`, `docs/specs/`, `docs/test-plans/`, `.github/` and `tests/`: the spec-first workflow and its checks (packet 001).
 - `api/`: the backend skeleton (packet 002). The `pm` package is in `api/src/pm/`, the Alembic files in `api/alembic.ini` and `api/src/pm/db/migrations/`, the tests in `api/tests/`.
 - `web/`: the frontend skeleton (packet 002). One placeholder page and a Vitest smoke test.
+- `Dockerfile` and `deploy/`: the container images, the Compose stack (`prod`, `dev` and `migrate` profiles), Nginx and Dex (packet 003).
 
 These documents are the product source of truth. A packet must not contradict them. Refer to "Product requirements and decisions" in AGENTS.md.
 
@@ -85,7 +93,7 @@ The roles are in `.ai/roles/`. Run them in this order:
 - the PR changes the linked spec, its test plan and its PR draft
 - the PR body and the PR draft check every AC of the linked spec.
 
-A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json` or workflow YAML files needs no spec.
+A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files needs no spec.
 
 The other workflows are `PR Title Check`, `CodeQL`, `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs`. Refer to "GitHub Enforcement" in AGENTS.md for the required checks.
 
