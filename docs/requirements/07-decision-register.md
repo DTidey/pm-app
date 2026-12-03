@@ -36,21 +36,21 @@ Version 1.11 preserves the confirmed business, reporting and recovery decisions.
 
 | Decision | Agreed decision and remaining input |
 | :---- | :---- |
-| Maintainer and stack | C: FastAPI + React, with Python, Tailwind CSS, PostgreSQL and Docker Compose on Linux. One application with shared business rules. The development team builds with AI tools and owns the whole service. P: Versions and the development handover practices (refer to 06-delivery-and-acceptance, DEV-01–DEV-04). (revised 2026-12-02, DEC-15) |
-| Hosting and access | C: Docker Compose on Linux. Access only through the organisational network/VPN. P: One VM. O: Development team confirms distribution, resources, DNS/HTTPS, network rules, registry and operator access. |
-| Identity operations | P: Proposed org issuer, Web Application, 30-minute idle/eight-hour maximum and coordinated suspension. O: Identity owner confirms settings, session policy, accountable operator and revocation window. DEC-06/DEC-09 separate these decisions. |
-| Scale and recovery | C: 50 contributors, 200–300 readers. 20–30 active users combined. RPO 24 elapsed hours. RTO four business hours under the support calendar (refer to 04-non-functional-and-operations, Operating targets and recovery). O: Annual excluded dates and clock rules. P: Workload tests and 99.5% availability. |
-| Product and information policy | C: Viewer scope and local Contributor assignment (refer to 03-access-control, Audience and role decisions). P: Design, WCAG 2.2 AA, browsers, timezone and field limits. O: Branding, device fleet and retention. |
+| Maintainer and stack | C: FastAPI + React, with Python, Tailwind CSS, PostgreSQL and Docker Compose on Linux. One application with shared business rules. The development team builds with AI tools and owns the whole service. C (DEC-11 and DEC-31.5, selected by DEC-31.1): each component version is pinned when that component is introduced. PostgreSQL is version 17. P: Python 3.14 until the backend component is built, the versions of the other components, and the development handover practices (refer to 06-delivery-and-acceptance, DEV-01–DEV-04). (revised 2026-12-02, DEC-15) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Versions and the development handover practices (refer to 06-delivery-and-acceptance, DEV-01–DEV-04)." |
+| Hosting and access | C: Docker Compose on Linux. Access only through the organisational network/VPN. C (DEC-11, selected by DEC-31.1): One VM. O: Development team confirms distribution, resources, DNS/HTTPS, network rules, registry and operator access. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: One VM." |
+| Identity operations | C (DEC-09, selected by DEC-31.1): 30-minute idle/eight-hour maximum and coordinated suspension. The accountable operator is the requester. The revocation window is one business day (DEC-31.3). P: Proposed org issuer and Web Application. O: Identity owner confirms settings and session policy. DEC-06/DEC-09 separate these decisions. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Proposed org issuer, Web Application, 30-minute idle/eight-hour maximum and coordinated suspension." and "O: Identity owner confirms settings, session policy, accountable operator and revocation window." |
+| Scale and recovery | C: 50 contributors, 200–300 readers. 20–30 active users combined. RPO 24 elapsed hours. RTO four business hours under the support calendar (refer to 04-non-functional-and-operations, Operating targets and recovery). O: Annual excluded dates and clock rules. C (DEC-11, selected by DEC-31.1): 99.5% availability on one VM and the performance proposals. C (DEC-14, selected by DEC-31.1): the workload of the FIX-02 scale profile. P: the definition of an active concurrent user for the workload measurement. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Workload tests and 99.5% availability." |
+| Product and information policy | C: Viewer scope and local Contributor assignment (refer to 03-access-control, Audience and role decisions). C (DEC-11, selected by DEC-31.1): WCAG 2.2 AA and browsers. C (DEC-11, selected by DEC-31.1): the selected retention proposals (refer to 04-non-functional-and-operations, Operating targets and recovery). C (DEC-10, selected by DEC-31.1): Europe/London is the reporting timezone for date boundaries. C (DEC-04, DEC-31.4): nonblank titles, 50 cards in the initial column load (KX-04) and the custom field limits (CF-11). P: Design, the display timezone and the other field limits in 01-work-management, section 12.1. O: Branding, device fleet and the data-class retention rules that the information owner approves. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Design, WCAG 2.2 AA, browsers, timezone and field limits." and "O: Branding, device fleet and retention." |
 
 > **Superseded by DEC-15.** The "Maintainer and stack" row read: "C: Python/Django, templates/HTMX, Tailwind, PostgreSQL, Gunicorn and Docker Compose. The development team builds with AI tools and owns the whole service. P: Versions and section 19 handover practices."
 
-P: DEC-01–DEC-14 separate business defaults, technical designs and optional amendments. Before an increment, record each prerequisite's selected option, approver, date and rationale. The confirmed one-team invariant is not an open choice, but its creation UX/default is an open choice. Do not implement unresolved P/O behaviour as if agreed.
+P: DEC-01–DEC-14 separate business defaults, technical designs and optional amendments. Before an increment, record each prerequisite's selected option, approver, date and rationale. Do not implement unresolved P/O behaviour as if agreed. C: The one-team invariant is confirmed. DEC-04, which DEC-31.1 selects, decides its creation default: explicit/contextual team selection. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The confirmed one-team invariant is not an open choice, but its creation UX/default is an open choice."
 
 The acceptance scenarios AT-31–AT-37 from v1.11 section 18 are in 06-delivery-and-acceptance.
 
 ## 3 Increment 2 gate and High findings (v1.11 section 37)
 
-GATE-I2, GATE-I2.P and the export approval paragraph are defined in 06-delivery-and-acceptance (canonical). This register holds the High findings that the gate checks. The new proposals have no recorded approval yet. Application checks are planned. They are not run yet.
+GATE-I2, GATE-I2.P and the export approval paragraph are defined in 06-delivery-and-acceptance (canonical). This register holds the High findings that the gate checks. DEC-31.1 selected the new proposals (DEC-01–DEC-14) on 2026-12-02. The approver name is to record. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The new proposals have no recorded approval yet." Application checks are planned. They are not run yet.
 
 | High finding | Required disposition / evidence |
 | :---- | :---- |
@@ -98,7 +98,7 @@ Status of every entry in this table: Selected (C) by DEC-31.1 (2026-12-02). The 
 
 ## 5 Decisions DEC-15–DEC-31 (2026-12-02)
 
-These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. The detailed rules that implement them are P until approved (refer to OI-05). DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers in the owning documents (refer to section 5.10). (revised 2026-12-02, DEC-31)
+These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)."
 
 | ID | Decision (C) |
 |---|---|
@@ -143,7 +143,7 @@ DEC-16, DEC-18 and DEC-19 supersede no confirmed rule text. DEC-16 interacts wit
 
 ### 5.3 Decisions DEC-20–DEC-27 (2026-12-02, afternoon)
 
-These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. The detailed rules that implement them are P until approved (refer to OI-05). DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers in the owning documents (refer to section 5.10). (revised 2026-12-02, DEC-31)
+These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)."
 
 | ID | Decision (C) | Closes |
 |---|---|---|
@@ -188,7 +188,7 @@ Retained from KX-04: paging (50 cards per column, Load more, total count). Comme
 
 ### 5.6 Decision DEC-28 (2026-12-02, independent review)
 
-DEC-28 is C. The requester selected it on 2026-12-02, when they accepted the triage of the independent review (refer to section 8.5). The approver name is to record. The detailed rules that implement it are P until approved (refer to OI-05). (added 2026-12-02, DEC-28) DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers in the owning documents (refer to section 5.10). (revised 2026-12-02, DEC-31)
+DEC-28 is C. The requester selected it on 2026-12-02, when they accepted the triage of the independent review (refer to section 8.5). The approver name is to record. (added 2026-12-02, DEC-28) DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement it are P until approved (refer to OI-05)."
 
 | ID | Decision (C) | Finding |
 |---|---|---|
@@ -229,11 +229,11 @@ An accepted risk is a known risk that the requester decided to accept and not to
 
 | ID | Risk | Source | Accepted by / date | Approver | Basis and conditions |
 |---|---|---|---|---|---|
-| AR-01 | Sequential display IDs such as `T-1042` (DEC-26) let a user who sees two IDs infer roughly how many records were created between them. This includes records outside the user's scope. A gap does not prove that a hidden record exists, because a rolled-back transaction also uses a number | R-032. Accepted by DEC-28.4 | The requester, 2026-12-02 | To record | C: The risk is accepted. The value of the inference is negligible inside one organisation. DEC-26 is unchanged. P: The service must not expose sequence metadata or allocation counts. A display-ID lookup must give the same response for a missing record and a denied record (lookup rules: 01-work-management, FND-01) |
+| AR-01 | Sequential display IDs such as `T-1042` (DEC-26) let a user who sees two IDs infer roughly how many records were created between them. This includes records outside the user's scope. A gap does not prove that a hidden record exists, because a rolled-back transaction also uses a number | R-032. Accepted by DEC-28.4 | The requester, 2026-12-02 | To record | C: The risk is accepted. The value of the inference is negligible inside one organisation. DEC-26 is unchanged. C (DEC-03, selected by DEC-31.1): The service must not expose sequence metadata or allocation counts. A display-ID lookup must give the same response for a missing record and a denied record (lookup rules: 01-work-management, FND-01). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: The service must not expose sequence metadata or allocation counts. A display-ID lookup must give the same response for a missing record and a denied record (lookup rules: 01-work-management, FND-01)" |
 
 ### 5.8 Decision DEC-29 (2026-12-02, re-check of the independent review)
 
-DEC-29 is C. The requester selected it on 2026-12-02, when they approved the triage of the re-check in full (refer to section 8.6). The approver name is to record. The detailed rules that implement it are P until approved (refer to OI-05). (added 2026-12-02, DEC-29) DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers in the owning documents (refer to section 5.10). (revised 2026-12-02, DEC-31)
+DEC-29 is C. The requester selected it on 2026-12-02, when they approved the triage of the re-check in full (refer to section 8.6). The approver name is to record. (added 2026-12-02, DEC-29) DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement it are P until approved (refer to OI-05)."
 
 | ID | Decision (C) | Finding |
 |---|---|---|
@@ -275,7 +275,7 @@ DEC-29.2 selects PostgreSQL storage for the temporary export files. JOB-03 (P) a
 
 ### 5.9 Decision DEC-30 (2026-12-02, open items OI-09 and OI-10)
 
-DEC-30 is C. The requester (the service product owner) accepted the recommendations on open items OI-09 and OI-10 on 2026-12-02. The approver name is to record. The detailed rules that implement it are P until approved (refer to OI-05). (added 2026-12-02, DEC-30) DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers in the owning documents (refer to section 5.10). (revised 2026-12-02, DEC-31)
+DEC-30 is C. The requester (the service product owner) accepted the recommendations on open items OI-09 and OI-10 on 2026-12-02. The approver name is to record. (added 2026-12-02, DEC-30) DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement it are P until approved (refer to OI-05)."
 
 | ID | Decision (C) | Closes |
 |---|---|---|
@@ -307,14 +307,211 @@ DEC-30.2 supersedes no confirmed rule text. DEC-15 named no Redis. DEC-30.2 repl
 
 DEC-31 is C. On 2026-12-02 the requester (the service product owner) answered every remaining open item. The approver name is to record. (added 2026-12-02, DEC-31)
 
-This version records the decision only. The C / P markers in 00-overview to 06-delivery-and-acceptance, ARCHITECTURE.md and the ADRs are not changed in this version. A separate packet applies the marker changes of DEC-31.2 and DEC-31.4. Until then, DEC-31 in this register is the record of the decision. (added 2026-12-02, DEC-31)
+Separate packets apply the marker changes of DEC-31.2 and DEC-31.4 in 7 parts, one document at a time. Until all 7 parts are applied, DEC-31 in this register is the record of the decision. (added 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31 (marker part 1): "This version records the decision only. The C / P markers in 00-overview to 06-delivery-and-acceptance, ARCHITECTURE.md and the ADRs are not changed in this version. A separate packet applies the marker changes of DEC-31.2 and DEC-31.4. Until then, DEC-31 in this register is the record of the decision."
+
+Marker progress for DEC-31.2 and DEC-31.4: (added 2026-12-03, DEC-31)
+
+1. 00-overview and this register: applied (this version).
+2. 01-work-management: to do.
+3. 02-reporting: to do.
+4. 03-access-control: to do.
+5. 04-non-functional-and-operations: to do.
+6. 06-delivery-and-acceptance: to do.
+7. ARCHITECTURE.md and the ADRs: to do.
+
+Note on the DEC-31.4 scope: (revised 2026-12-03, DEC-31)
+
+- The C part of the DEC-31.4 approval scope is the list that the requester named. AT-135 is not adopted (DEC-31.3). The existing P exceptions stay P, for example the 5-second value in AC-27.
+- The extra IDs in the DEC-31.4 scope note are:
+  - LIF-03, D-06, CF-16 and CF-17
+  - RCF-07, EX-02 and RP-09
+  - AC-28, AC-29, OPS-03 and OPS-04
+  - the live-update metric in 04-non-functional-and-operations.
+- Parts 2–7 keep the P parts of these extra IDs P until the approver confirms the scope.
+- Parts of CF-16, CF-17, EX-02 and OPS-03 that DEC-28 or DEC-29 already made C stay C.
+
+Parts of the named scope that stay P: (revised 2026-12-03, DEC-31)
+
+These parts depend on one of these sources:
+
+- a scope-note ID or the live-update metric in 04-non-functional-and-operations. These parts stay P until the approver confirms the scope.
+- a P source rule that no selected DEC adopts. These parts stay P until a decision adopts that source.
+
+Rule for test parts (decision of 2026-12-03): a test part is C only if its source rule is C. The source rule must be C on main, by a selected DEC, or by the DEC-31.4 named scope as a rule. The approval of a test "as written" does not approve a value from a P source rule.
+
+The later parts mark these parts in the owning documents. The list comes from a check of every rule and test in the named scope, at rule, numbered-subrule and bullet level. Where a selected DEC already decides part of an item, that part is C.
+
+- Rules:
+  - RT-02: the client removal of data after a partial access loss (AC-29).
+  - RT-03: the exceptions on access loss. The editor closes, or an unreadable field leaves the editor (AC-29).
+  - RT-07:
+    - C (DEC-29.5, ARCHITECTURE.md, section 6.6, Browser state): on sign-out or account switch, the client clears history state, cached pages and stored query data before it renders anything.
+    - C (DEC-29.5, ARCHITECTURE.md, section 6.6, Browser state): every open tab clears browser storage and its in-memory caches.
+    - P: the clearing of queued updates (AC-29, and the ARCHITECTURE.md "Purge on access loss" bullet).
+  - AC-24 rule 9:
+    - C (LIF-02, DEC-04): definition changes are blocked on an archived project.
+    - P: the rule for Completed and Cancelled projects (LIF-03).
+  - AC-25 rule 20:
+    - C (JOB-04, DEC-08): archive and restore increment the disclosure revision.
+    - P: the effect on child records (D-06).
+  - AC-27 rule 15:
+    - C (DEC-29.1): after a reconnect, the client refetches its open views.
+    - C (AC-27 rules 2 and 4, DEC-31.4): the refetch applies current access, and an unreadable view gets the non-disclosing response.
+    - P: the client removes the data of that view (AC-29).
+  - AC-27 rule 19:
+    - C (DEC-31.4): the non-disclosing message and the reload of the view.
+    - P: the purge of cached data (AC-29).
+  - CF-10: the project lifecycle check inside the conversion transaction (LIF-03).
+  - CF-14: the report filter use of a promoted field in the filter-matrix cells that only RCF-07 decides. AT-124 lists the C cases.
+  - RCF-01: the filter-matrix cells that only RCF-07 decides, and the rejection of a field outside the matrix (RCF-07). AT-124 lists the C cells.
+  - RCF-03: the formula protection in CSV files (RP-09).
+  - The rank and sort design (ARCHITECTURE.md, section 5.3):
+    - the authority check inside the write transaction (AC-28) and the lifecycle check (LIF-03)
+    - the 64-character length that starts a rank repair, and the ICU root collation. Section 5.3 marks both values P.
+- Tests that stay P as a whole:
+  - AT-106 (AC-28). DEC-29.4 decides only the lock order.
+- Tests with a C part and a P part:
+  - AT-92:
+    - C (AC-08, AC-18, AC-27, the rank design, DEC-23): denied requests, no live event or order change for a reader without access, and no rank values.
+    - C (POL-01, POL-03, DEC-07, KX-03, DEC-03, the rank design): on reload, no sign of the hidden cards, their positions or their number.
+    - P: the same response for a hidden neighbour card (03-access-control, section 2.6, rule 12). No C rule or selected DEC decides this response.
+  - AT-93:
+    - C (DEC-22, DEC-27, PR-05): the reason rule, the history, the lifecycle and archive rules, the return to Not rated and the display.
+    - P: the default Not rated for a new project, and the reason limit of 500 characters (the P part of the PR-02 RAG row).
+  - AT-94:
+    - C (DEC-22, DEC-27, M-09): the RAG filter values, dashboards, M-09 counts, no attention flag and the PDFs.
+    - C (DEC-22, DEC-27): the RAG rating and its reason are in the CSV export.
+    - P: the header names `rag`, `rag_reason`, `rag_set_at` and `rag_set_by`, and their position after `priority`.
+    - P: the `rag` values `red`, `amber` or `green`, or blank.
+    - P: the UTC ISO time in `rag_set_at`, the display name in `rag_set_by` and the full reason text in `rag_reason`.
+    - Source of these P parts: the P part of the 02-reporting section 9 `rag` field mapping, added for DEC-22. No selected DEC adopts it.
+  - AT-102:
+    - C (AC-27 rules 5, 18 and 24, DEC-29.3): the check before hand-off and the accepted boundary.
+    - P: the 5-second limit for the closure (the 5-second value in AC-27).
+  - AT-105:
+    - C (AC-15, AC-17, DEC-01): the owner who is not a member of the team cannot attach the task, and an administrator can.
+    - P: the same response as for a missing task (03-access-control, section 2.1, P paragraph).
+    - P: the confirmation shows the description and comments that become visible (03-access-control, section 2.1, P paragraph, R-008).
+  - AT-108:
+    - C (DEC-29.5, ARCHITECTURE.md, section 6.6, Browser state): the clearing before render in both tabs on sign-out or account switch, and the account-switch repeat.
+    - C (DEC-29.5, ARCHITECTURE.md, section 6.6, Browser state): a restored or resumed tab shows no content of an ended session or of another user.
+    - C (DEC-29.5): URLs that hold IDs only, and `Cache-Control: no-store`.
+    - P: the clearing of open tabs on session expiry (AC-29, rule 7).
+  - AT-120:
+    - C (DEC-04): an action and state pair that LIF-01 or LIF-02 decides.
+    - P: the other pairs of the matrix (LIF-03).
+  - AT-129:
+    - C (DEC-29.5): authenticated responses tell the browser and proxies not to store them.
+    - C (DEC-09, ARCHITECTURE.md, section 4.3, SES-01 implementation, item 10): no log record contains a CSRF token, the session token or an Okta token.
+    - C (same source, with item 1): the session cookie is covered, because it carries only the session token.
+    - P: the other redaction checks (OPS-04):
+      - the synthetic values, the paths without the query string and the OIDC callback query string
+      - other cookie data, authorization headers, and request and response bodies
+      - tracing and error reports.
+  - AT-130:
+    - C (DEC-17): changes appear within about 1 second.
+    - P: the 95th percentile and the measurement method of the live-update metric.
+  - AT-131:
+    - C (DEC-11, DEC-14): the page and board response target, the load mix and the FIX-02 scale profile.
+    - P: the definition of an active user for the workload measurement (00-overview, glossary, requester answer).
+  - AT-132:
+    - C (DEC-28.6, RT-07): one API replica, the deploy downtime and the reconnect.
+    - C (DEC-31.5, DEC-30.2, ARCHITECTURE.md, section 12.1): no database container and no message-service container.
+    - C (DEC-28.6, ARCHITECTURE.md, section 6.7): one API process serves all WebSocket connections.
+    - C (DEC-06, DEC-31.1): no Dex container in production, because Dex is for development only (LOCAL-01).
+    - C (JOB-01, DEC-08): one separate export worker service, on the same image, with one render at a time.
+    - P: the `proxy` and `worker` container counts (ARCHITECTURE.md, section 12.1).
+    - P: the Procrastinate worker process counts (the library stays P, DEC-31.2) and the sandboxed render subprocess (JOB-05 keeps a fallback that the ADR-0008 spike decides).
+    - C (JOB-01, JOB-03, DEC-08, DEC-29.2): the export worker serves only the `exports` queue. Export file expiry runs as a periodic job on the `default` queue.
+    - P: the rest of the queue and clean-up topology in the `worker` row of ARCHITECTURE.md, section 12.1, for example the outbox relay.
+    - P: the service loses no saved data during the deploy. The sources are the P rule that restarts preserve records (04-non-functional-and-operations, section 2) and the P part of AT-33.
+    - P: the UI shows during the downtime that the service is not available. No C rule or selected DEC decides this message.
+    - P: the runbook states the deploy window. The sources are the P part of AT-33, AT-36 (P) and the P definition of working hours (04-non-functional-and-operations, section 7.1).
+  - AT-136:
+    - C (KX-07, DEC-03): pending feedback looks different from a saved confirmation. A failed save replaces pending feedback with the failure state.
+    - C (KX-07, KX-09, DEC-03): the checklist items for the write-action states and for distinct empty, no-match, loading-failure and denied states.
+    - P: the moderated core journeys, the accessibility sessions with live updates and the design-system item of the UX-01 checklist (01-work-management, section 12, R-051).
+    - P: the measurement of the feedback target (01-work-management, section 12, R-051).
+  - AT-133:
+    - C (JOB-03, DEC-29.2): the export file expiry at start-up.
+    - P: the outbox and session-purge catch-up at start-up (the OPS-01 note and ARCHITECTURE.md, section 7.2, R-040).
+  - AT-137:
+    - C (FND-01, DEC-03, AR-01, DEC-10): the search rules, `task_id`, and no task IDs for a Portfolio viewer.
+    - P: the `task_display_id` CSV column (the P part of the 02-reporting team work field mapping, R-049).
+  - AT-107:
+    - C (AC-27 rule 20, DEC-31.4): the team board stays readable through another valid route.
+    - C (AC-27 rules 6 and 14, DEC-29.1, DEC-31.4): the control names only the affected view and carries no disclosure revision.
+    - P: the purge control, the refetch and removal in both tabs, the cancelled drag and editor, and the viewer case (AC-29).
+  - AT-121:
+    - C (LIF-02, DEC-04): archive and restore do not count as task completion (AT-46).
+    - C (DEC-10, 02-reporting section 9.2 and the `archived` field mapping): `filters_json` records the archive scope. The lifecycle status filter and the archive outcome are independent.
+    - P: the table rows, the three scope outcomes, the labels and the active-board scope (D-06).
+    - P: the archive mode in the report metadata. Its only source is the P FL-01 archive paragraph (R-048), which applies D-06. No selected DEC adopts CR-01.
+  - AT-122:
+    - C (DEC-28.3, CF-08, CF-10, CF-11): the single or multiple setting, the 20-person limit, name and team only, enabled users and safe type changes.
+    - P: no duplicate person and the message for a change to single (CF-16).
+    - P: the user ID in the picker response, and no role, account state or project membership in it (CF-16).
+    - P: a rejected value is not silently truncated (01-work-management, section 12.1, P paragraph).
+  - AT-123:
+    - C (DEC-28.1, AC-25 rule 23): the values leave the task, stay only in the audit and never show in the new project.
+    - C (DEC-28, 01-work-management, section 5.1): organisation field values are unaffected.
+    - C (DEC-28.1, AC-25 rule 23): a move back does not restore the values. A move to no project also removes them.
+    - P: the move preview and the activity entry (CF-17).
+  - AT-124:
+    - C (RCF-01, CF-13, RCF-03, RCF-04): text, long text and URL fields are not filters but appear in CSV and PDF.
+    - C (RCF-01, DEC-16): project custom fields are never report filters.
+    - C (RCF-01, FL-01, DEC-10): several selected options combine with OR, and date ranges are inclusive.
+    - C (RCF-01): a multi-select or person filter matches a record that has any selected value.
+    - C (RCF-01, RCF-03): a checkbox filter is true or false, the only checkbox values.
+    - C (RCF-01, DB-05): organisation project fields are filters in the portfolio dashboard and the portfolio status report.
+    - C (RCF-01, DB-05): organisation risk/issue fields are filters in the risks and issues report. Organisation task fields are filters in the team dashboard and the team work report.
+    - C (CF-14, RCF-01 and the sources of the C parts above): a promoted field is an organisation field. It obeys the C parts above by its record type and field type.
+    - P: the other cells of the filter matrix and the rejection of a field outside the matrix (RCF-07).
+    - P: the promoted-field cases that only these RCF-07 cells decide.
+    - P: inclusive number ranges. Only RCF-07 states that a number range is inclusive.
+  - AT-125:
+    - C (DEC-28.2): load-tested maxima, a complete file at the maximum, refusal with narrower filters, no file after a failure and never a partial file.
+    - C (DEC-28.2, ARCHITECTURE.md, JOB-02, supported maximum): the request is refused at once, and no job is created.
+    - P: the recorded maximum values, and the report, mode and maximum in the message (EX-02).
+  - AT-109:
+    - C (AC-02, D-03.C): no response shows whether a team has work in a project.
+    - P: no portfolio team filter for a Portfolio viewer, and a team filter treated as an unknown parameter.
+    - Source of these P parts: DB-06 and the 03-access-control section 3 P paragraph (R-031).
+  - AT-110:
+    - C (ID-01, DEC-06, AC-01): Viewer-first sign-in, the operator command, the audit entry and one profile on a rerun.
+    - C (DEC-06, ARCHITECTURE.md, ID-01 implementation notes): a rerun changes no other user. The notes state that a rerun for an existing administrator changes nothing. AT-110 asserts no first-run case.
+    - P: the command rejects an issuer that is not the configured Okta issuer (03-access-control, section 2.7, rule 3).
+  - AT-111:
+    - C (OPS-02, DEC-09, AC-01, ID-01, DEC-06): an urgent suspension, a Viewer at first sign-in, recovery by the command and the audit.
+    - P: the downgrade of the last enabled administrator, and the warning before that removal (03-access-control, section 2.7, rule 9).
+    - P: the refusal of a suspended profile (03-access-control, section 2.7, rule 7).
+    - P: the audit entries for the suspension and for the role downgrade. No C rule requires them. Only the audit entry of the command is C (ID-01).
+  - AT-126:
+    - C (RCF-03, 02-reporting section 9.2, DEC-10): checkbox, date and number custom-field values, booleans, dates, timestamps and counts keep their fixed CSV formats, with no added apostrophe.
+    - C (DEC-31.5): canonical IDs (UUIDv7) are not escaped.
+    - C (RCF-03, CF-11): a negative number in a number custom field keeps its CSV format, with no added apostrophe.
+    - P: the `rag` column. Its values come from the P part of the 02-reporting `rag` field mapping, added for DEC-22, as in AT-94. No selected DEC adopts it.
+    - P: the `task_display_id` column. It comes from the P part of the 02-reporting team work field mapping (R-049), as in AT-137.
+    - P: the escaping of text cells, the spreadsheet clients, the reference-parser recovery and the screen and PDF display (RP-09).
+  - AT-127:
+    - C (DEC-28.5): the replay before reopening, the effect of each access change, fresh sign-in, and the RTO.
+    - P: the service stays closed when the log cannot be read, and the runbook record (OPS-03).
+- References that leave no part P:
+  - CF-10 and CF-11 refer to the person-field setting and the 20-person limit of CF-16. DEC-28.3 decides both.
+  - AC-26 rule 9 refers to the CF-16 picker projection. DEC-28.3 decides it.
+  - CF-14 and AC-25 rule 23 refer to the CF-17 value removal. DEC-28.1 decides it.
+  - AT-128 refers to OPS-03. Each check is a part that DEC-29.6 decides: the hourly mark, the advance by 1,000 and no reused display ID.
+  - RCF-04 states that filter eligibility (RCF-07) never decides the PDF display. It does not use the RCF-07 matrix.
+  - The AC-27 catalogue row and AC-27 rule 18 describe the server-side closure of subscriptions. They name no extra ID. The 5-second value is an existing P exception.
+
+> Superseded by DEC-31 (2026-12-03 correction): "RT-07: the client clearing on sign-out or account switch (AC-29)." and "AT-106 (AC-28), AT-107 and AT-108 (AC-29)." and "AT-124 (RCF-07), AT-126 (RP-09) and AT-129 (OPS-04)." and "AT-130: the live-update metric in 04-non-functional-and-operations is its only pass criterion." and "AT-121 (D-06 outcomes), AT-124 (RCF-07) and AT-126 (RP-09)." and "AT-122 (CF-16), AT-123 (CF-17), AT-125 (EX-02), AT-127 and AT-128 (OPS-03): a check of a part that DEC-28 or DEC-29 decides is C. A check of a P part of these IDs stays P." and "AT-107 (AC-29). No selected DEC decides the purge after a partial access loss." and "P: the archive scopes, outcomes, labels and recorded archive mode (D-06)." and "P: the move preview, unchanged organisation values, the activity entry, the move back and the move to no project (CF-17)." and "P: the filter matrix, the filter forms, the rejection of a field that the matrix does not offer, and promoted fields (RCF-07)." and "C (DEC-29.1): after a reconnect, the client refetches its open views. P: the removal of the data of a view that the recipient can no longer read (AC-29)." and "AT-126 (RP-09). Every check depends on the RP-09 escaping." and "P: any-match for multi-select and person, true or false, and inclusive number ranges (RCF-07)." and "P: the archive mode in the report metadata (CR-01). No selected DEC adopts CR-01." and "These parts refer to a scope-note ID or to the live-update metric in 04-non-functional-and-operations. They stay P until the approver confirms the scope." and "The exceptions are the existing P parts and the parts that wait for a scope-note ID." and "C (DEC-31.5, DEC-26, DEC-27): canonical IDs (UUIDv7) and display IDs (`T-`, `P-`, `RI-`) are not escaped." and "P: the clearing of queued updates and of every open tab (AC-29)." and "P: the second tab, the restored or suspended tab and the session-expiry repeat (AC-29)." and "AT-136: the UX-01 usability checklist and the feedback target (01-work-management, section 12, R-051). No selected DEC adopts them." and "P: the recorded maximum values, the refusal before generation, and the report, mode and maximum in the message (EX-02)." and "P: the container and worker process counts in ARCHITECTURE.md, section 12.1." and "P: the other container counts and the process counts in ARCHITECTURE.md, section 12.1." and "P: the UX-01 usability checklist and the measurement of the feedback target (01-work-management, section 12, R-051)." and "P: the filter matrix, the rejection of a field outside the matrix, and promoted fields (RCF-07)." and "P: no duplicate person, the picker response fields and the message for a change to single (CF-16)." and "P: Design, the display timezone and field limits." and "C (AC-15, AC-17, DEC-01): the denied attach and the administrator attach." and "C (ID-01, DEC-06, AC-01): Viewer-first sign-in, the operator command, the audit entry, one profile on a rerun and the issuer check." and "P: the same response for a hidden neighbour card, and no sign of the number of hidden cards (03-access-control, section 2.6, rules 12 and 13)." and "P: the escaping of text cells, the negative-number case, the spreadsheet clients, the reference-parser recovery and the screen and PDF display (RP-09)." and "P: the redaction checks (OPS-04)." and "P: the other cells of the filter matrix, the rejection of a field outside the matrix, and promoted fields (RCF-07)." and "P: the command changes no other user, and it rejects an issuer that is not the configured Okta issuer (03-access-control, section 2.7, rules 3 and 6)." and "C (DEC-22, DEC-27, M-09): the RAG filter values, dashboards, M-09 counts, no attention flag, the CSV columns and the PDFs." and "P: the `rag` values `red`, `amber` or `green`, or blank, and the column position after `priority`. The source is the P part of the 02-reporting `rag` field mapping, added for DEC-22. No selected DEC adopts it."
 
 | ID | Decision (C) | Closes |
 |---|---|---|
 | **DEC-31.1 DEC-01–DEC-14 selected** | The requester selects every entry DEC-01–DEC-14 (section 4):<br>- DEC-01–DEC-08, DEC-10, DEC-11 and DEC-14: the recommended choice is selected.<br>- DEC-09: the recommended choice is selected. The named operator for leaver suspension and Okta unassignment is the requester. The revocation window is one business day. There is no automation (DEC-31.3).<br>- DEC-11: the proposals for performance, browsers, WCAG 2.2 AA, retention and 99.5% availability on one VM are selected. Versions are pinned for each component when that component is introduced. PostgreSQL is version 17 (DEC-31.5). The confirmed RPO and RTO stay.<br>- DEC-12: OPT-01 is not adopted. Owner/administrator-only risk management stays.<br>- DEC-13: OPT-02 is not adopted. Create-then-transfer stays | The status line of section 4 |
-| **DEC-31.2 Adopted rules confirmed** | Each requirement that a selected DEC entry adopts as a whole becomes C. The rules for OPT-01 and OPT-02 are "Not adopted (DEC-31.1)". They are not deleted. Where a row mixes P with O inputs that are still open, only the P part becomes C. A rule that no selected entry adopts as a whole stays P. DEC-31.1 adopts the provider-independent rules, not the proposed libraries (for example Authlib, Procrastinate and WeasyPrint). This version does not change the markers in the owning documents. A separate packet applies them. | — |
+| **DEC-31.2 Adopted rules confirmed** | Each requirement that a selected DEC entry adopts as a whole becomes C. The rules for OPT-01 and OPT-02 are "Not adopted (DEC-31.1)". They are not deleted. Where a row mixes P with O inputs that are still open, only the P part becomes C. A rule that no selected entry adopts as a whole stays P. DEC-31.1 adopts the provider-independent rules, not the proposed libraries (for example Authlib, Procrastinate and WeasyPrint). Separate packets apply the markers in the owning documents (refer to the marker progress above). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "This version does not change the markers in the owning documents. A separate packet applies them." | — |
 | **DEC-31.3 No Okta API service app** | There is no Okta API service app. Leaver handling stays manual: the requester acts within one business day (DEC-09). API Access Management is necessary only if external API access (DEC-19) is added later | OI-04 |
-| **DEC-31.4 Detail rules approved** | The requester approves all the detail rules as written, with the proposed due gates. The named rules are:<br>- RT-02–RT-07, AC-27, KX-10 and KX-11.<br>- The architecture's rank and sort design.<br>- CF-04–CF-15 and AC-23–AC-26.<br>- PR-05, M-09 and RCF-01–RCF-06.<br>- The acceptance tests AT-91–AT-99 and AT-100–AT-139.<br>These rules are C. The due gates do not change. This version does not change their markers in the owning documents. A separate packet applies them.<br>Scope note: this register also includes these IDs under "all the detail rules":<br>- LIF-03, D-06, CF-16 and CF-17.<br>- RCF-07, EX-02 and RP-09.<br>- AC-28, AC-29, OPS-03 and OPS-04.<br>- The live-update metric in 04-non-functional-and-operations.<br>The approver must confirm this scope. The approver is to record. | OI-05. |
+| **DEC-31.4 Detail rules approved** | The requester approves all the detail rules as written, with the proposed due gates. The named rules are:<br>- RT-02–RT-07, AC-27, KX-10 and KX-11.<br>- The architecture's rank and sort design.<br>- CF-04–CF-15 and AC-23–AC-26.<br>- PR-05, M-09 and RCF-01–RCF-06.<br>- The acceptance tests AT-91–AT-99 and AT-100–AT-139.<br>These rules are C. The due gates do not change. The exceptions are the existing P parts, the parts that wait for a scope-note ID, and test parts whose source rule is P. Section 5.10 lists them (parts of the named scope that stay P). (revised 2026-12-03, DEC-31) Separate packets apply their markers in the owning documents (refer to the marker progress above). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "This version does not change their markers in the owning documents. A separate packet applies them."<br>Scope note: this register also includes these IDs under "all the detail rules":<br>- LIF-03, D-06, CF-16 and CF-17.<br>- RCF-07, EX-02 and RP-09.<br>- AC-28, AC-29, OPS-03 and OPS-04.<br>- The live-update metric in 04-non-functional-and-operations.<br>The approver must confirm this scope. The approver is to record. The P parts of the IDs in this scope note stay P until the approver confirms this scope. Parts that DEC-28 or DEC-29 already made C stay C. (revised 2026-12-03, DEC-31) | OI-05. |
 | **DEC-31.5 Shared PostgreSQL 17** | Development and production use an existing, centrally managed PostgreSQL 17 instance. The service does not run its own database container. The consequences are:<br>- The application generates UUIDv7 primary keys in Python. The database function for UUIDv7 exists only from version 18. The server still checks client-supplied IDs.<br>- The application connects to the central instance with TLS.<br>- Automated tests and CI use PostgreSQL 17 in testcontainers, so that tests match the production version. Development connects to the existing development instance.<br>- The central database service provides backups, point-in-time recovery and restore. The application team does not.<br>- The confirmed RPO (24 elapsed hours) and RTO (four supported hours) do not change. Evidence that the central service meets them is open item OI-11.<br>- Open items OI-11–OI-14 record the other inputs that the database service owner must supply. | Adds OI-11–OI-14. |
 
 Requester answers of 2026-12-02 that DEC-31 also records: (added 2026-12-02, DEC-31)
@@ -328,10 +525,10 @@ Requester answers of 2026-12-02 that DEC-31 also records: (added 2026-12-02, DEC
 
 | ID | Status | Decided by / date | Approver | Affected documents and IDs |
 |---|---|---|---|---|
-| DEC-31.1 | Selected (C) | The requester, 2026-12-02 | To record | Sections 1 and 4 of this document. 01-work-management, OPT-01, OPT-02 (not adopted). Every document that holds an affected ID of DEC-01–DEC-14 (markers in the separate packet) |
-| DEC-31.2 | Selected (C) | The requester, 2026-12-02 | To record | The markers of the adopted rules in 00-overview to 06-delivery-and-acceptance, ARCHITECTURE.md and the ADRs. A separate packet changes them |
+| DEC-31.1 | Selected (C) | The requester, 2026-12-02 | To record | Sections 1 and 4 of this document. 01-work-management, OPT-01, OPT-02 (not adopted). Every document that holds an affected ID of DEC-01–DEC-14 (markers in separate packets, refer to the marker progress in section 5.10) (revised 2026-12-03, DEC-31) |
+| DEC-31.2 | Selected (C) | The requester, 2026-12-02 | To record | The markers of the adopted rules in 00-overview to 06-delivery-and-acceptance, ARCHITECTURE.md and the ADRs. Separate packets change them (refer to the marker progress in section 5.10) (revised 2026-12-03, DEC-31) |
 | DEC-31.3 | Selected (C) | The requester, 2026-12-02 | To record | OI-04. 06-delivery-and-acceptance, AT-135 (not adopted). 04-non-functional-and-operations, OPS-02 automation option. DEC-09, DEC-19 |
-| DEC-31.4 | Selected (C) | The requester, 2026-12-02 | To record | OI-05 and the rules and tests in its approval scope (section 6). A separate packet changes their markers |
+| DEC-31.4 | Selected (C) | The requester, 2026-12-02 | To record | OI-05 and the rules and tests in its approval scope (section 6). Separate packets change their markers (refer to the marker progress in section 5.10) (revised 2026-12-03, DEC-31) |
 | DEC-31.5 | Selected (C) | The requester, 2026-12-02 | To record | ARCHITECTURE.md Draft v0.8 (diagram, data model, real-time, background work, deployment, testing, summary). ADR-0008, validation and Consequences. 04-non-functional-and-operations, operating targets and recovery, section 7.1. 06-delivery-and-acceptance, DEV-01, DEV-02, Increments 1 and 7. 00-overview, reference [28]. Section 7 of this document. OI-11–OI-14 |
 
 #### 5.10.2 Superseded rule text for DEC-31
@@ -402,24 +599,30 @@ O: It is necessary to supply the actual accountable people and calendar dates. T
 
 ## 8 Review disposition (v1.11 section 38)
 
-This section tracks all 44 supplied findings. Only the ten explicitly rated High are labelled High. The review did not supply ratings for the remaining findings. "Corrected" means document wording or traceability corrected, not a tested application fix. Proposed amendments remain unapproved.
+This section tracks all 44 supplied findings. Only the ten explicitly rated High are labelled High. The review did not supply ratings for the remaining findings. "Corrected" means document wording or traceability corrected, not a tested application fix. DEC-31.1 selected DEC-01–DEC-14 on 2026-12-02. It does not adopt the optional amendments OPT-01 (GI-03) and OPT-02 (GI-07). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Proposed amendments remain unapproved."
 
 Section 8.5 records the separate independent review of 2026-12-02 (55 findings). (added 2026-12-02, DEC-28) Section 8.6 records the re-check of that review. (added 2026-12-02, DEC-29)
 
 The "References" column gives the new location of each referenced ID (document + ID). Old section references are replaced by the document and heading. Notes marked "2026-12-02" record the effect of DEC-15–DEC-26. The disposition text itself is unchanged.
 
+Outcome note (2026-12-03, DEC-31): DEC-31.1 selected DEC-01–DEC-14 on 2026-12-02. (revised 2026-12-03, DEC-31)
+
+- In sections 8.1–8.4, the Disposition column and the "Change or retained boundary" column are history.
+- Where a disposition said "Decision required", "proposed" or a decision step, its cell now starts with the outcome. The text after "History:" is the original disposition.
+- GI-03 and GI-07 are "Not adopted (DEC-31.1)". DEC-12 does not adopt OPT-01. DEC-13 does not adopt OPT-02.
+
 ### 8.1 Gaps and inconsistencies
 
 | Finding | Disposition | Change or retained boundary | References (document + ID) |
 | :---- | :---- | :---- | :---- |
-| GI-01 · High | Decision required | Team-only operational access and team entry proposed. Assignment/transfer rules explicit. | 03-access-control, AC-17, AC-18. 07, DEC-01 |
-| GI-02 · High | Decision required | Risk editing already exists. Add controlled withdrawal/correction and protected revisions. | 01-work-management, PUB-01–PUB-03. 07, DEC-02 |
-| GI-03 | Optional amendment | Owner/administrator-only management is confirmed. Limited responsible-person editing needs approval. | 01-work-management, OPT-01. 07, DEC-12 |
-| GI-04 | Decision required | Define closed/archived task write locks and explicit restore/correction exceptions. | 01-work-management, LIF-01, LIF-02. 07, DEC-04 |
-| GI-05 | Proposed remediation | Suspend first. Expose orphaned ownership and no-active-assignee work separately. | 01-work-management, ON-02, ON-03. 04-non-functional-and-operations, OPS-02 |
-| GI-06 | New scope proposed | Atomic task activity, safe historical labels and administrator audit. No analytics expansion. | 01-work-management, ACT-01. 07, DEC-05 |
-| GI-07 | Optional amendment | Creator-owner is confirmed. Administrator-selected initial owner remains optional. | 01-work-management, OPT-02. 07, DEC-13 |
-| GI-08 | Decision required | Corrections retain publication time. After withdrawal, the remaining published update applies. | 01-work-management, PUB-02. 07, DEC-02 |
+| GI-01 · High | Selected: DEC-01 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Team-only operational access and team entry proposed. Assignment/transfer rules explicit. | 03-access-control, AC-17, AC-18. 07, DEC-01 |
+| GI-02 · High | Selected: DEC-02 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Risk editing already exists. Add controlled withdrawal/correction and protected revisions. | 01-work-management, PUB-01–PUB-03. 07, DEC-02 |
+| GI-03 | Not adopted (DEC-31.1). DEC-12 does not adopt OPT-01 (revised 2026-12-03, DEC-31). History: Optional amendment | Owner/administrator-only management is confirmed. Limited responsible-person editing needs approval. | 01-work-management, OPT-01. 07, DEC-12 |
+| GI-04 | Selected: DEC-04 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Define closed/archived task write locks and explicit restore/correction exceptions. | 01-work-management, LIF-01, LIF-02. 07, DEC-04 |
+| GI-05 | Selected in part: DEC-09 (DEC-31.1, 2026-12-02) for OPS-02. ON-02 and ON-03 stay P (revised 2026-12-03, DEC-31). History: Proposed remediation | Suspend first. Expose orphaned ownership and no-active-assignee work separately. | 01-work-management, ON-02, ON-03. 04-non-functional-and-operations, OPS-02 |
+| GI-06 | Selected: DEC-05 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Atomic task activity, safe historical labels and administrator audit. No analytics expansion. | 01-work-management, ACT-01. 07, DEC-05 |
+| GI-07 | Not adopted (DEC-31.1). DEC-13 does not adopt OPT-02 (revised 2026-12-03, DEC-31). History: Optional amendment | Creator-owner is confirmed. Administrator-selected initial owner remains optional. | 01-work-management, OPT-02. 07, DEC-13 |
+| GI-08 | Selected: DEC-02 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Corrections retain publication time. After withdrawal, the remaining published update applies. | 01-work-management, PUB-02. 07, DEC-02 |
 | GI-09 | Scope clarified | Reader-specific totals are correct. Label scope without revealing hidden counts. | 03-access-control, D-03.P. ARCHITECTURE.md, POL-03 |
 | GI-10 | Editorial correction | Explicit metric/performance bases. Mixed clauses separated in build assertions. | 02-reporting, M-06, M-08. 04-non-functional-and-operations, Operating targets and recovery. 06-delivery-and-acceptance, TEST-01 (acceptance catalogue) |
 | GI-11 | Editorial correction | Add truthful v1.10/v1.11 revision and decision ledger. No invented approvals. | 07, section 9 (revision ledger). Build pack decisions.json (DOC-01) |
@@ -429,15 +632,15 @@ The "References" column gives the new location of each referenced ID (document +
 
 | Finding | Disposition | Change or retained boundary | References (document + ID) |
 | :---- | :---- | :---- | :---- |
-| SU-01 · High | New scope proposed | Permission-scoped title/ID project/task search using PostgreSQL. | 01-work-management, FND-01. 07, DEC-03. 2026-12-02: readable task ID format set by DEC-26 |
-| SU-02 · High | New scope proposed | Fixed My tasks across allowed work. No saved personal views. | 01-work-management, MY-01. 07, DEC-03 |
-| SU-03 · High | New scope proposed | In-app assignment/comment/state notifications. Current-scope unread counts. | 01-work-management, NT-01–NT-03. 07, DEC-03. 2026-12-02: NT-03 revised by DEC-17 (live delivery, RT-04) |
-| SU-04 | New scope proposed | Assignment/project/origin/team/text board filters with scoped options/totals. | 01-work-management, KX-03. 07, DEC-03. 2026-12-02: custom-field filters proposed in CF-13 |
+| SU-01 · High | Selected: DEC-03 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Permission-scoped title/ID project/task search using PostgreSQL. | 01-work-management, FND-01. 07, DEC-03. 2026-12-02: readable task ID format set by DEC-26 |
+| SU-02 · High | Selected: DEC-03 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Fixed My tasks across allowed work. No saved personal views. | 01-work-management, MY-01. 07, DEC-03 |
+| SU-03 · High | Selected: DEC-03 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | In-app assignment/comment/state notifications. Current-scope unread counts. | 01-work-management, NT-01–NT-03. 07, DEC-03. 2026-12-02: NT-03 revised by DEC-17 (live delivery, RT-04) |
+| SU-04 | Selected: DEC-03 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Assignment/project/origin/team/text board filters with scoped options/totals. | 01-work-management, KX-03. 07, DEC-03. 2026-12-02: custom-field filters proposed in CF-13 |
 | SU-05 | Default replacement | Stable state-entry order. Comments do not reorder. No implicit task priority/rank. | 01-work-management, KX-04. 07, DEC-04. 2026-12-02: KX-04 revised by DEC-23 (manual card order per board). OI-03 closed |
-| SU-06 | Default proposed | Recent Done display with older access. Reversible selected Done archive. | 01-work-management, KX-05, BK-01 |
+| SU-06 | Selected: DEC-04 for KX-05 and DEC-05 for BK-01 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Default proposed | Recent Done display with older access. Reversible selected Done archive. | 01-work-management, KX-05, BK-01 |
 | SU-07 | Confirmed policy retained | Viewer-first remains. Explain onboarding and offer audited local promotion. | 03-access-control, AC-01. 01-work-management, ON-01 |
 | SU-08 | Planning correction | All three dashboards, four reports, two PDF modes and CSV map to increments. | 06-delivery-and-acceptance, Implementation sequence and decision gate. 07, DEC-14 |
-| SU-09 | New scope proposed | Bounded selected-task team/assignee/archive batches, atomic validation. | 01-work-management, BK-01, BK-02. 07, DEC-05 |
+| SU-09 | Selected: DEC-05 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Bounded selected-task team/assignee/archive batches, atomic validation. | 01-work-management, BK-01, BK-02. 07, DEC-05 |
 | SU-10 | Boundary retained | Owner writes project-level blocker context. No automatic task-detail disclosure. | 01-work-management, PUB-04. 03-access-control, AC-02 |
 
 ### 8.3 Technical and security
@@ -447,25 +650,25 @@ The "References" column gives the new location of each referenced ID (document +
 | TS-01 · High | Engineering gate | Explicit validated issuer/subject only. Library lookup/create paths and unique constraint. | ARCHITECTURE.md, ID-01. 07, DEC-06. 2026-12-02: the library is now Authlib (P, DEC-15) |
 | TS-02 · High | Engineering gate | Same-image worker, durable queue, budgets, crash recovery and private temporary outputs. | ARCHITECTURE.md, JOB-01–JOB-04. 07, DEC-08 |
 | TS-03 · High | Engineering gate | One explicit-actor policy boundary before counts/pagination. Prohibit bypass. | ARCHITECTURE.md, POL-01, POL-02. 07, DEC-07. 2026-12-02: live events also pass this boundary (03-access-control, AC-27) |
-| TS-04 | Engineering proposal | Patched renderer, trusted escaped templates, denied arbitrary fetching and resource limits. | ARCHITECTURE.md, JOB-05. 07, DEC-08 |
+| TS-04 | Selected: DEC-08 (DEC-31.1, 2026-12-02). The PDF renderer (WeasyPrint) stays P (revised 2026-12-03, DEC-31). History: Engineering proposal | Patched renderer, trusted escaped templates, denied arbitrary fetching and resource limits. | ARCHITECTURE.md, JOB-05. 07, DEC-08 |
 | TS-05 | Default replacement | Narrow workflow/scope revisions allow unrelated detail edits to coexist. | ARCHITECTURE.md, CON-01. 07, DEC-05 |
 | TS-06 | Implementation specified | Two server clocks. Background requests never renew idle activity. | 04-non-functional-and-operations, SES-01 (policy). ARCHITECTURE.md, SES-01 (implementation). 07, DEC-09. 2026-12-02: live traffic also never renews idle activity (RT-05) |
-| TS-07 | Storage clarified | Temporary 60-minute private handoff proposed. No permanent export-history feature. | ARCHITECTURE.md, JOB-03, JOB-04. 07, DEC-08. 2026-12-02: the files are stored in PostgreSQL (DEC-29.2) |
-| TS-08 | Tradeoff clarified | RTO and availability are separate. Preserve confirmed recovery. Decide SLO tradeoff. | 04-non-functional-and-operations, OPS-01. 07, DEC-11 |
-| TS-09 | Operational decision | Name operator and revocation window. Local suspension remains necessary. | 04-non-functional-and-operations, OPS-02. 07, DEC-09. Refer to OI-04 |
-| TS-10 | Simplification proposed | No initial report-result cache. Benchmark before claiming performance. | ARCHITECTURE.md, POL-03. 02-reporting, RP-07 |
+| TS-07 | Selected: DEC-08 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Storage clarified | Temporary 60-minute private handoff proposed. No permanent export-history feature. | ARCHITECTURE.md, JOB-03, JOB-04. 07, DEC-08. 2026-12-02: the files are stored in PostgreSQL (DEC-29.2) |
+| TS-08 | Selected: DEC-11, availability tradeoff (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Tradeoff clarified | RTO and availability are separate. Preserve confirmed recovery. Decide SLO tradeoff. | 04-non-functional-and-operations, OPS-01. 07, DEC-11 |
+| TS-09 | Selected: DEC-09. The operator is the requester. The revocation window is one business day (DEC-31.1, DEC-31.3, 2026-12-02) (revised 2026-12-03, DEC-31). History: Operational decision | Name operator and revocation window. Local suspension remains necessary. | 04-non-functional-and-operations, OPS-02. 07, DEC-09. Refer to OI-04 |
+| TS-10 | Selected: DEC-07 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Simplification proposed | No initial report-result cache. Benchmark before claiming performance. | ARCHITECTURE.md, POL-03. 02-reporting, RP-07 |
 | TS-11 | Source refreshed | 26.04 proposed for new fallback hosts. Supported organisational standard takes priority. | ARCHITECTURE.md, Linux deployment and maintenance. 00-overview, reference [34] |
 | TS-12 | Policy refreshed | Track actual support dates and annual policy. No automatic unreleased upgrade. | ARCHITECTURE.md, Version and maintenance policy. 00-overview, reference [33]. 2026-12-02: [33] is withdrawn by DEC-15 (Django-specific). The policy principle stays and applies to the new stack |
-| TS-13 | Engineering proposal | Enforced CSP and eval-free HTMX conventions before UI implementation. | ARCHITECTURE.md, CSP-01. 07, DEC-07. 2026-12-02: DEC-15 supersedes HTMX. CSP-01 applies to the React front end |
+| TS-13 | Selected: DEC-07 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Engineering proposal | Enforced CSP and eval-free HTMX conventions before UI implementation. | ARCHITECTURE.md, CSP-01. 07, DEC-07. 2026-12-02: DEC-15 supersedes HTMX. CSP-01 applies to the React front end |
 
 ### 8.4 Developer readiness
 
 | Finding | Disposition | Change or retained boundary | References (document + ID) |
 | :---- | :---- | :---- | :---- |
-| DR-01 · High | Decision gate added | Adopt Increment 2 prerequisites explicitly. P is not approval. | 06-delivery-and-acceptance, GATE-I2. 07, section 4 (DEC register) (revised 2026-12-02, R-053) |
+| DR-01 · High | Selected: DEC-01–DEC-14 (DEC-31.1, 2026-12-02). The approver is to record (revised 2026-12-03, DEC-31). History: Decision gate added | Adopt Increment 2 prerequisites explicitly. P is not approval. | 06-delivery-and-acceptance, GATE-I2. 07, section 4 (DEC register) (revised 2026-12-02, R-053) |
 | DR-02 · High | Engineering gate | Dev-only genuine OIDC and clean-checkout proof. Production rejects development mode. | ARCHITECTURE.md, LOCAL-01, LOCAL-02. 07, DEC-06 |
 | DR-03 | Consolidated | Canonical permission catalogue. Other prose references it. | 03-access-control, AC-01–AC-22. ARCHITECTURE.md, POL-01 |
-| DR-04 | Interaction proposed | Board, create form, task detail, narrow screens, paging and conflicts specified. | 01-work-management, KX-01–KX-09 (Daily Kanban interaction contract) |
+| DR-04 | Selected: DEC-03 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Interaction proposed | Board, create form, task detail, narrow screens, paging and conflicts specified. | 01-work-management, KX-01–KX-09 (Daily Kanban interaction contract) |
 | DR-05 | Terminology clarified | Separate Active lifecycle, unarchived records, enabled profiles and active load. | 00-overview, glossary |
 | DR-06 | Catalogue supplied | Split legacy parents into atomic cases. Preserve basis and Not run evidence. | 06-delivery-and-acceptance, TEST-01. Build pack |
 | DR-07 | Build pack supplied | Versioned Markdown/JSON by area with source map and canonical policy. | 06-delivery-and-acceptance, DOC-01. Build pack |
@@ -538,7 +741,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.3 · 2 Dec 2026 | Applied the independent review (GPT-6.2 Sol, 2026-12-02, 55 findings R-001–R-055) as triaged in work/openai-review-triage.md. The requester accepted every triage recommendation on 2026-12-02. Recorded DEC-28 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Recorded accepted risk AR-01 (R-032, DEC-28.4). Withdrew RP-08 (DEC-28.7). Added LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04 and acceptance tests AT-100–AT-139 (all P). ARCHITECTURE.md moved to v0.5. Revised OI-05: removed the clauses accepted by DEC-27 and added the new P rules. Corrected stale pointers (R-053) and the DEC-04 option text (R-055). Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.4 · 2 Dec 2026 | Applied the re-check of the independent review (GPT-6.2 Sol, 2026-12-02) as triaged in work/openai-recheck-triage.md. The requester approved the triage in full on 2026-12-02. Recorded DEC-29 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Live events became invalidation-only (DEC-29.1). Export files moved to PostgreSQL (DEC-29.2). External document review closed (DEC-29.7). Added open items OI-09 and OI-10. Revised the DEC-08 milestones (N-019), the DEC-26 prefix wording (R-045) and the DEC-19 interpretation (R-050). ARCHITECTURE.md moved to Draft v0.6. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.5 · 2 Dec 2026 | Recorded DEC-30 (two parts) as accepted by the requester on 2026-12-02. Approver name: to record. DEC-30.1 adds the High findings R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017 to GATE-I2 (closes OI-09). DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out (closes OI-10). GATE-I2 (C) revised, with the old text kept. The Redis rules in 04, 06 and ADR-0008 superseded. ARCHITECTURE.md moved to Draft v0.7. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
-| Split set 0.6 · 2 Dec 2026 | Recorded DEC-31 (five parts) as decided by the requester on 2026-12-02. Approver name: to record. DEC-31.1 selects DEC-01–DEC-14. OPT-01 (DEC-12) and OPT-02 (DEC-13) are not adopted. DEC-31.3 closes OI-04 (no Okta API service app). DEC-31.4 closes OI-05 (detail rules approved). DEC-31.5 moves development and production to an existing, centrally managed PostgreSQL 17 instance. Added open items OI-11–OI-14. The C / P markers in the other documents do not change in this version. A separate packet applies them. ARCHITECTURE.md moved to Draft v0.8. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
+| Split set 0.6 · 2 Dec 2026 | Recorded DEC-31 (five parts) as decided by the requester on 2026-12-02. Approver name: to record. DEC-31.1 selects DEC-01–DEC-14. OPT-01 (DEC-12) and OPT-02 (DEC-13) are not adopted. DEC-31.3 closes OI-04 (no Okta API service app). DEC-31.4 closes OI-05 (detail rules approved). DEC-31.5 moves development and production to an existing, centrally managed PostgreSQL 17 instance. Added open items OI-11–OI-14. Marker part 1 of 7 applies the DEC-31 markers to 00-overview and this register. The markers in the other documents change in parts 2–7, one document at a time (section 5.10). ARCHITECTURE.md moved to Draft v0.8. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -585,9 +788,10 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | DEC-30 | — | Added in version 0.5 (section 5.9, C, accepted by the requester 2026-12-02, approver to record), with record fields and the superseded rule text |
 | OI-09, OI-10 | — | Version 0.5: closed by DEC-30.1 and DEC-30.2. Original text kept as history |
 | Revision ledger | — | Added the "Split set 0.5" row |
-| DEC-31 and DEC-01–DEC-14 status | — | Version 0.6: section 5.10 records DEC-31. Section 1 and section 4 record DEC-31.1, with the old text in "Superseded by DEC-31" notes. The C / P markers in the other documents follow in a separate packet |
+| DEC-31 and DEC-01–DEC-14 status | — | Version 0.6: section 5.10 records DEC-31. Section 1 and section 4 record DEC-31.1, with the old text in "Superseded by DEC-31" notes. The C / P markers in the other documents follow in separate packets (section 5.10, marker progress) |
 | OI-04, OI-05, OI-11–OI-14, section 7 | — | Version 0.6: OI-04 and OI-05 closed. OI-11–OI-14 added. Section 7 names the central database service (DEC-31.5) |
 | Revision ledger | — | Added the "Split set 0.6" row |
+| Sections 2, 3, 5, 5.7, 5.10 and 8 | — | Version 0.6, DEC-31 marker part 1 of 7:<br>- Section 2: one VM, the DEC-09 identity rules, 99.5% availability, WCAG 2.2 AA, browsers and the one-team creation default are P to C (DEC-31.1).<br>- Section 3: DEC-31.1 selected the new proposals.<br>- Section 2: the selected retention proposals are C (DEC-11). The data-class retention rules stay O.<br>- Section 5 introductions: the rules in the named DEC-31.4 approval scope are C. The P parts of the extra scope-note IDs stay P until the approver confirms the scope.<br>- Section 5.10: marker progress list, a note on the DEC-31.4 scope and the parts of the named scope that stay P.<br>- The list of parts that stay P comes from a check of every rule and test in the named scope. A part that a selected DEC decides is C, for example by DEC-29.5 or DEC-17.<br>- A bullet-level check of each listed test and rule part names the rule that each assertion checks. An assertion is C when C text or a selected DEC decides it.<br>- Result: AT-107, AT-121, AT-124 and AT-126 have a C part and a P part. AT-128 has no P part. AT-106 is the only test that stays P as a whole.<br>- A check of each row of a referenced table moves more parts to C:<br>  - the AT-132 counts (ARCHITECTURE.md 6.7 and 12.1, DEC-06, JOB-01)<br>  - the AT-124 matrix cells (RCF-01) and the AT-136 checklist items (KX-07, KX-09)<br>  - the field limits in section 2 (DEC-04, CF-11).<br>- A source check of every C and P part:<br>  - moves the AT-126 negative-number case to C (RCF-03, CF-11)<br>  - moves to P the AT-105 response, the AT-110 issuer check, the AT-111 downgrade and audit, and the AT-122 truncation rule<br>  - names the rank repair length and the collation as P.<br>- A check of literal names and formats in each C part moves three AT-94 items to P:<br>  - the CSV header names and the column position<br>  - the field formats (02-reporting section 9 `rag` row).<br>- A check of the rules that the selected DEC entries name moves more parts to C:<br>  - the AT-129 CSRF, session and Okta token checks (DEC-09, SES-01 implementation, item 10)<br>  - the AT-124 promoted fields (CF-14) and the AT-110 rerun (DEC-06, ID-01 notes).<br>- The AT-132 check that the deploy loses no saved data is P. Its sources are the 04-non-functional-and-operations restart rule and the AT-33 P part.<br>- AT-92: the number of hidden cards moves to C (POL-03, DEC-07, KX-03, DEC-03).<br>- AT-132 also gets these P parts: the unavailable message in the UI, the deploy window in the runbook and the rest of the queue topology. The `exports` queue and the expiry job are C (JOB-01, JOB-03).<br>- A check against C text in every document, including the C sections of ARCHITECTURE.md, moves more parts to C. Examples are the RT-07 and AT-108 clearing in every tab (DEC-29.5), the AT-136 feedback states (KX-07) and the AT-125 refusal.<br>- The check also moves parts of AT-123 and AC-27 rule 15 to C.<br>- C value formats (RCF-03, 02-reporting sections 9–12) and the filterable field types of RCF-01 also decide assertions. Each P part names its source.<br>- Rule for test parts (2026-12-03): a test part is C only if its source rule is C. AT-92, AT-93, AT-94, AT-102, AT-105, AT-109, AT-110, AT-111, AT-131, AT-132, AT-133, AT-136 and AT-137 get a P part.<br>- Section 2: PostgreSQL 17 and the version pinning rule (DEC-11, DEC-31.5), the performance proposals and the FIX-02 workload (DEC-11, DEC-14), and the reporting timezone (DEC-10) are C. Python 3.14 and the active concurrent user definition stay P.<br>- Section 5.7: the AR-01 lookup safeguards are C (DEC-03, FND-01).<br>- Section 8: an outcome note. Selected findings start with their outcome. GI-03 and GI-07 are "Not adopted (DEC-31.1)". The original dispositions stay as history.<br>The replaced text is in "Superseded by DEC-31" notes |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
