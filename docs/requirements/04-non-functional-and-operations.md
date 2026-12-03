@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 04-non-functional-and-operations.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service owner |
@@ -74,7 +74,7 @@ Verification: AT-20–AT-24 (refer to 03-access-control) and AT-30, AT-35 (refer
 
 ## 2 Proposed quality requirements
 
-- P: Preserve records across restarts. Back up the database/configuration, protect secrets and document a tested restore procedure. C: Meet the 24-hour RPO and four-business-hour RTO in section 5.
+- P: Preserve records across restarts. Back up the configuration, protect secrets and document a tested restore procedure. C (DEC-31.5): the central database service backs up the database. C: Meet the 24-hour RPO and four-business-hour RTO in section 5. (revised 2026-12-02, DEC-31.5) Superseded by DEC-31.5: "P: … Back up the database/configuration …"
 - P: Use HTTPS and protect state-changing requests and stored text with the controls appropriate to the selected stack. Do not log passwords, tokens, session secrets or restricted comment bodies. Record useful operational errors and access-administration events. Access-administration events also go to the off-host security log (OPS-03, section 7.2). OPS-04 (section 7.2) defines telemetry and log redaction. (revised 2026-12-02, R-012, R-039)
 - P: Support keyboard operation, labelled controls, clear focus and validation messages, and status changes without dragging. Section 6 proposes browser coverage, responsive layouts and WCAG 2.2 AA as the accessibility target.
 - C: Section 5 defines the recovery objectives, support hours and closure exclusions. The development team operates the whole service. P: Workload, performance and availability targets remain proposals. O: Supply annual excluded dates and agree incident-clock rules.
@@ -127,7 +127,7 @@ Verification: AT-35 (refer to 06-delivery-and-acceptance).
 
 ## 5 Operating targets and recovery
 
-C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the organisation's observed bank holidays and Christmas closure. O: Supply annual excluded dates. P: Workload, resources, performance, availability and backup procedures remain proposals.
+C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the organisation's observed bank holidays and Christmas closure. O: Supply annual excluded dates. P: Workload, resources, performance and availability remain proposals. C (DEC-31.5): the central database service provides the database backups, point-in-time recovery and database restore. (revised 2026-12-02, DEC-31.5) Superseded by DEC-31.5: "P: Workload, resources, performance, availability and backup procedures remain proposals."
 
 | Area | Target and requirement status |
 |---|---|
@@ -136,7 +136,7 @@ C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the
 | Write response | P: At least 95% of ordinary task edits, comments and moves receive saved acknowledgement within one second. Show pending/failure states. Do separate tests for Okta sign-in and asynchronous exports. |
 | Live update delivery | P: At least 95% of changes reach other connected viewers of the same board, task detail or project page within about one second. Measure from the saved acknowledgement to the visible update in the other viewer's browser. Use the representative workload in this table. This target makes RT-01 measurable (refer to 01-work-management, RT-01). (added 2026-12-02, DEC-17) P: This row is the only pass criterion for live delivery. The pass value is the 95th percentile, at most one second. The start is the saved acknowledgement in the acting browser. The end is the visible update in the other browser. The sample mix includes changes on project boards, team boards, task detail and project pages, and changes that affect two boards. Run it with an export running and with client reconnects. Every change that must appear is in the sample. A change that never appears counts as a miss of more than one second. The interval for each change runs from the saved acknowledgement to the paint in the other browser. A paint before the saved acknowledgement counts as 0 ms. A delayed save does not shorten the interval. The write response target in this table measures the save itself. (revised 2026-12-02, N-011) Superseded (N-011): "A late saved acknowledgement does not shorten the measured time." Component timings, such as commit to send, are diagnostics only (section 5.2). (revised 2026-12-02, R-041) |
 | Service availability | P: 99.5% per actual monthly support calendar. O: Service owner approves maintenance treatment/exclusions and the single-VM tradeoff. A full four-hour RTO recovery can meet recovery requirements but miss this objective. OPS-01 separates the measurements. |
-| Recovery point objective | C: At most 24 elapsed hours of lost updates. P: Maintain a restorable recovery point no more than 24 hours old, allowing for export/transfer time. Monitor recovery-point age continuously through weekends/holidays and alert before the recovery-point age exceeds the target. |
+| Recovery point objective | C: At most 24 elapsed hours of lost updates. P: Maintain a restorable recovery point no more than 24 hours old, allowing for export/transfer time. Monitor recovery-point age continuously through weekends/holidays and alert before the recovery-point age exceeds the target. C (DEC-31.5): the central database service provides the backups and point-in-time recovery. Open item OI-11 records the evidence that it meets this target. (revised 2026-12-02, DEC-31.5) |
 | Recovery time objective | C: Restore usable service within four hours, counted only inside the support window in this section. Pause counting outside it. Include infrastructure, configuration, data, access reconciliation and verification. P: Start the clock when failure is detected. O: Confirm incident-clock rules. |
 | Retention proposals | P: Backups 30 days. Operational logs 30 days. Security/access-administration logs 90 days, held off-host (OPS-03, section 7.2) (revised 2026-12-02, R-012). Retain business records and protected business revisions without automatic deletion initially. Notifications: proposed 90 days. Temporary exports: 60 minutes. O: Information owner approves retention by data class. |
 
@@ -144,9 +144,11 @@ DEC-15 and DEC-17 do not change the two-second page target and the one-second wr
 
 ### 5.1 Backup and restore implementation
 
-P: Use an organisational backup service or, for this small database, PostgreSQL logical exports with reconstruction roles/configuration. Copy backups off-host to protected storage. Encrypt them as policy requires. Validate the schedule against the confirmed 24-hour RPO. Daily execution alone is no guarantee. A live database-directory copy is not an adequate default backup. [15, 22]
+C (DEC-31.5): the central database service provides the database backups, point-in-time recovery and database restore. The development team does not run database backups. Open item OI-11 records the evidence that the central service meets the confirmed RPO and RTO. This evidence includes a restore-test record before the pilot. (revised 2026-12-02, DEC-31.5)
 
-P: ARCHITECTURE.md proposes continuous archiving (pgBackRest with WAL archiving) as an alternative implementation. It exceeds the confirmed RPO. The selection belongs to the architecture. (added 2026-12-02)
+Superseded by DEC-31.5: "P: Use an organisational backup service or, for this small database, PostgreSQL logical exports with reconstruction roles/configuration. Copy backups off-host to protected storage. Encrypt them as policy requires. Validate the schedule against the confirmed 24-hour RPO. Daily execution alone is no guarantee. A live database-directory copy is not an adequate default backup. [15, 22]"
+
+Superseded by DEC-31.5: "P: ARCHITECTURE.md proposes continuous archiving (pgBackRest with WAL archiving) as an alternative implementation. It exceeds the confirmed RPO. The selection belongs to the architecture." (added 2026-12-02) (revised 2026-12-02, DEC-31.5)
 
 P: Rehearse a clean restore before launch and quarterly. Do a check of business records and the recoverable data timestamp against the confirmed RPO. Before reopening, invalidate restored sessions, reconcile later suspensions/roles/project/team grants and require fresh Okta sign-in. Include this work in the four-business-hour RTO. P: OPS-03 (section 7.2) defines the reconciliation and the display-ID sequence advance. Each rehearsal must include access removals made after the backup. (revised 2026-12-02, R-012, R-033)
 
@@ -188,7 +190,9 @@ Verification: AT-31 and AT-37 (refer to 06-delivery-and-acceptance).
 
 C: Deploy on Linux using Docker Compose. The development team operates the whole service.
 
-C: The development team owns the application, hosting, monitoring, backups and recovery. O: Name operators and arrange required host/Docker access.
+C: The development team owns the application, hosting, monitoring and recovery. C (DEC-31.5): the central database service provides the database, its backups, point-in-time recovery and database restore. (revised 2026-12-02, DEC-31.5) O: Name operators and arrange required host/Docker access.
+
+Superseded by DEC-31.5: "C: The development team owns the application, hosting, monitoring, backups and recovery."
 
 C: Application access is limited to the organisational network or VPN.
 
@@ -326,6 +330,8 @@ OPS-02 automation option (P, not approved, added 2026-12-02, OI-04):
 | Version line | Version 0.5, revised for DEC-15–DEC-30, the independent review and its re-check | DEC-30 |
 | Related material | Added DEC-30 | DEC-30 |
 | OPS-01 note | Redis removed. Live updates use PostgreSQL `LISTEN/NOTIFY`. Readiness depends on PostgreSQL only. Start-up catch-up after a worker or API restart kept. Old text kept in a "Superseded by DEC-30" note | DEC-30.2 |
+| Version line | Version 0.6, revised for DEC-15–DEC-31 | DEC-31 |
+| Section 2 quality bullet, section 5 introduction, RPO row, section 5.1, section 7.1 | The central database service provides the database backups, point-in-time recovery and restore. Old text kept in "Superseded by DEC-31.5" notes. OI-11 holds the evidence | DEC-31.5 |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

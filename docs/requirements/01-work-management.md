@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 01-work-management.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -805,9 +805,13 @@ States:
 
 ### 11.2 Optional changes to confirmed authority
 
-**OPT-01  P.** GI-03 option: allow a risk/issue's named responsible person to edit only its action notes and record status. This applies only while the person is a Contributor/administrator with project access. Other fields, assignment and withdrawal remain owner/administrator-only. Until this amendment is approved, the confirmed owner/administrator-only rule and AT-02 continue unchanged.
+**OPT-01  Not adopted (DEC-31.1).** (revised 2026-12-02, DEC-31) Superseded by DEC-31: the marker was "P". GI-03 option: allow a risk/issue's named responsible person to edit only its action notes and record status. This applies only while the person is a Contributor/administrator with project access. Other fields, assignment and withdrawal remain owner/administrator-only. Until this amendment is approved, the confirmed owner/administrator-only rule and AT-02 continue unchanged.
 
-**OPT-02  P.** GI-07 option: let administrators select an eligible initial owner during project creation. Contributors still become owner of their own new projects. Record creator and owner separately. Until approved, the confirmed creator-as-initial-owner rule and AT-01 continue unchanged. The first usable workflow does not need this optional convenience.
+Note (DEC-31): DEC-31.1 does not adopt OPT-01 (DEC-12). The confirmed owner/administrator-only risk management and AT-02 stay. The OPT-01 text above is kept as history. (revised 2026-12-02, DEC-31)
+
+**OPT-02  Not adopted (DEC-31.1).** (revised 2026-12-02, DEC-31) Superseded by DEC-31: the marker was "P". GI-07 option: let administrators select an eligible initial owner during project creation. Contributors still become owner of their own new projects. Record creator and owner separately. Until approved, the confirmed creator-as-initial-owner rule and AT-01 continue unchanged. The first usable workflow does not need this optional convenience.
+
+Note (DEC-31): DEC-31.1 does not adopt OPT-02 (DEC-13). The confirmed create-then-transfer rule and AT-01 stay. The OPT-02 text above is kept as history. (revised 2026-12-02, DEC-31)
 
 ## 12. Product design and field limits
 
@@ -1088,3 +1092,10 @@ Modals and meanings that the requester must examine:
 | ID or text | Change | Decision or finding |
 |---|---|---|
 | Header, related documents | Version 0.5. Decision range DEC-01–DEC-30. OI-09 and OI-10 closed by DEC-30. No requirement in this document changes | DEC-30 |
+
+### 14.8 Changes in version 0.6 (2026-12-02, DEC-31)
+
+| ID or text | Change | Decision or finding |
+|---|---|---|
+| Header | Version 0.6. Decision range DEC-15–DEC-31 | DEC-31 |
+| OPT-01, OPT-02 | Marked "Not adopted (DEC-31.1)". Text kept as history, with a note | DEC-31.1 |

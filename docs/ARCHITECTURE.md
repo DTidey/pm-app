@@ -3,15 +3,15 @@
 | | |
 |---|---|
 | **Document** | ARCHITECTURE.md — part of the Project and Portfolio Management Service document set (number 05 in the document map) |
-| **Status** | Draft v0.7 — for review (revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
+| **Status** | Draft v0.8 — for review (revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Owner role** | Technical lead |
 | **Changes** | Refer to section 19 (change log) and section 20 (changes from specification v1.11) |
 | **Scope** | Technical architecture, technology choices and the engineering contracts ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 (implementation), CSP-01, LOCAL-01 and LOCAL-02. Functional and policy requirements live in the requirement documents `requirements/00`–`07`. This document refers to their IDs and does not restate them. |
 
-**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-30 (07-decision-register).
+**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-31 (07-decision-register).
 
-Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). Version 0.7 applies decision DEC-30: PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, and more High findings join GATE-I2 (section 19). It adds no requirement IDs. It refers to the IDs that the requirement documents own.
+Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). Version 0.7 applies decision DEC-30: PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, and more High findings join GATE-I2 (section 19). Version 0.8 applies decision DEC-31.5: the service uses an existing, centrally managed PostgreSQL 17 instance (section 19). This version changes no other C / P marker. It adds no requirement IDs. It refers to the IDs that the requirement documents own.
 
 ---
 
@@ -66,7 +66,7 @@ External API access is deferred (DEC-19, section 11).
 1. **Feels instant.** The UI shows the result of a user action at once (optimistic update) and does not wait for the server. Local feedback appears in under 100 ms. The server targets for saved acknowledgement and page loads are in 04-non-functional-and-operations.
 2. **Collaborative.** Changes made by one user appear for other users who view the same board, task or project within about 1 second (C, DEC-17, RT-01).
 3. **Secure by default.** Okta sign-in only. One server policy boundary for every request, response field and live event (POL-01, 03-access-control AC-27). Auditable changes.
-4. **Recoverable.** C: recovery point objective (RPO) 24 hours and recovery time objective (RTO) 4 business hours (04-non-functional-and-operations). The proposed backup design exceeds these targets (section 12.5).
+4. **Recoverable.** C: recovery point objective (RPO) 24 hours and recovery time objective (RTO) 4 business hours (04-non-functional-and-operations). The central database service provides backups, point-in-time recovery and restore (C, DEC-31.5). Evidence that it meets these targets is open item OI-11 (section 12.5). (revised 2026-12-02, DEC-31)
 5. **Simple to operate.** A small team can run the service on one VM with Docker Compose.
 6. **Easy to extend.** New custom field types need no database schema change. One documented API serves the UI now and other programs later (DEC-19).
 
@@ -97,7 +97,10 @@ flowchart LR
         WK[Worker<br/>Procrastinate jobs, periodic tasks,<br/>outbox relay]
         EW[Export worker<br/>same image, exports queue,<br/>one render at a time]
         RS[Render subprocess<br/>no database credentials,<br/>no network]
-        PG[(PostgreSQL 18<br/>data, sessions, jobs, outbox,<br/>temporary export files,<br/>live-event LISTEN/NOTIFY)]
+    end
+
+    subgraph "Central database service"
+        PG[(PostgreSQL 17<br/>data, sessions, jobs, outbox,<br/>temporary export files,<br/>live-event LISTEN/NOTIFY)]
     end
 
     OKTA[Okta<br/>org authorization server]
@@ -106,9 +109,9 @@ flowchart LR
     RP -- /api/v1 and /auth --> API
     RP -- /api/v1/live WebSocket --> API
     RP -- static assets --> B
-    API <--> PG
-    WK <--> PG
-    EW <--> PG
+    API <-- TLS --> PG
+    WK <-- TLS --> PG
+    EW <-- TLS --> PG
     EW -- input over a pipe --> RS
     API <-- OIDC code flow --> OKTA
     WK -. optional OPS-02 automation, not approved .-> OKTA
@@ -125,6 +128,8 @@ At this scale, microservices add operating cost and no benefit. Internal modules
 There is no object storage, no virus scanner and no SMTP relay. Attachments and email notifications are out of scope (DEC-18).
 
 Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). There is no separate message service (section 6.2). (added 2026-12-02, DEC-30)
+
+The database is an existing, centrally managed PostgreSQL 17 instance outside the application VM (C, DEC-31.5). The service runs no database container. The application connects to the instance with TLS (section 12.1). (added 2026-12-02, DEC-31)
 
 ---
 
@@ -157,7 +162,7 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Templates for PDF | **Jinja2** with autoescape | Trusted application templates only (JOB-05) |
 | Packaging | **uv** | Reproducible, locked dependencies |
 | Lint / format / types | **Ruff**, **mypy** (or pyright), **import-linter** | import-linter enforces the policy boundary (POL-02) |
-| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real PostgreSQL) | |
+| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real PostgreSQL 17, the production version, DEC-31.5) | (revised 2026-12-02, DEC-31) |
 
 ### 3.3 Frontend
 
@@ -185,7 +190,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 
 | Concern | Choice |
 |---|---|
-| Database | **PostgreSQL 18** (C: PostgreSQL. P: version 18). Holds business data, sessions, jobs, the outbox, export job state and temporary export files |
+| Database | **PostgreSQL 17** (C: PostgreSQL. C, DEC-31.5: an existing, centrally managed PostgreSQL 17 instance for development and production). The service runs no database container. The application connects to the instance with TLS. Holds business data, sessions, jobs, the outbox, export job state and temporary export files. The roles, permissions, extensions and connections that the service needs are open items OI-12 and OI-13 (section 12.1) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 (C: PostgreSQL. P: version 18)”. |
 | Real-time fan-out | C (DEC-30.2): **PostgreSQL `LISTEN/NOTIFY`**. There is no separate message service. The relay and the live hub use the database that they already use (section 6.2) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | Temporary export files | C (DEC-29.2): stored in **PostgreSQL**, in the `export_file` table. Expiry is a `DELETE`. There is no export volume (JOB-03, section 7.5) (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, N-008, DEC-29) |
 | Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
@@ -198,6 +203,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 - Name an upgrade owner. Review published support dates of Python, PostgreSQL, FastAPI, React, Procrastinate, WeasyPrint and the base image at least quarterly. Upgrade before support ends.
 - FastAPI uses 0.x version numbers and has no long-term-support line. Review its release notes at each monthly dependency review.
 - Confirm the complete version set before use (DEC-11).
+- C (DEC-31.5): PostgreSQL is version 17. The central database service owns PostgreSQL upgrades. The upgrade policy from version 17 to later versions is open item OI-14. (added 2026-12-02, DEC-31)
 
 ### 3.6 Alternatives considered
 
@@ -531,7 +537,7 @@ The job changes no revisions, writes no activity and sends no live event, becaus
 
 ### 5.4 Conventions
 
-- **Primary keys:** UUIDv7, generated by PostgreSQL 18 `uuidv7()` or in Python. The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server makes sure that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists.
+- **Primary keys:** UUIDv7, generated in Python (DEC-31.5). PostgreSQL 17 has no built-in UUIDv7 function. (revised 2026-12-02, DEC-31) The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server makes sure that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists.
 - **Display numbers (C for tasks, DEC-26. C for projects and risks/issues, DEC-27(7)):** the stable task ID shown on cards and found by search (01-work-management, KX-02 and FND-01) is a short number from a PostgreSQL sequence. It is shown with the prefix `T-`, for example `T-1042`. Projects use their own sequence with the prefix `P-`, and risks/issues use their own sequence with the prefix `RI-`. Each table stores the number as a unique `bigint`. The prefix is added for display. Lookup rules are in FND-01 (section 8). A number is never reused or changed, also after archive or withdrawal. Every hour, the current value of each display-ID sequence is written to the off-host security log as a high-water mark. After a database restore, each sequence is set to the last logged mark plus 1,000 before the service reopens. Thus a number that users already saw is not issued again (C, DEC-29.6, 04-non-functional-and-operations OPS-03, section 12.5). Sequence gaps (for example after a rolled-back transaction) are allowed. Sequential numbers let a user infer how many records were created elsewhere. This is accepted risk AR-01 (07-decision-register, DEC-28.4). The API exposes no sequence metadata, and a missing record and a denied record get the same lookup response. (revised in v0.4, DEC-26. Revised 2026-12-02, R-032, R-033, R-045, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 - **Metadata:** every business table has `created_at`, `created_by`, `updated_at` and `updated_by`. Timestamps are stored in UTC.
 - **No deletion of business records.** Projects and tasks are archived, not deleted (01-work-management, D-04). Comments are hidden, not deleted. Progress updates and risks/issues are withdrawn (PUB-01). There is no trash bin.
@@ -641,6 +647,7 @@ The rejected alternative is to order events per board stream only. It removes th
 - The relay has two independent consumers. Each has its own cursor, persisted in `outbox_relay_progress (consumer, last_pos)`.
   - **Jobs consumer.** In one transaction on the relay's own connection, it creates the jobs for a batch of events and advances its cursor (Procrastinate external-connection feature, ADR-0008). The consumer writes a unique `(event_id, job_kind)` row in `outbox_job_effect` in the same transaction. Job creation therefore happens exactly once per event and job kind.
   - **Live consumer.** It sends each event to the live hub through PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). The `NOTIFY` carries the internal message with its `pos` and the previous published `pos` (`prev_pos`). Then it advances its cursor. The other option in section 17, question 9 is that the hub reads the outbox directly when notified (P). (revised 2026-12-02, DEC-30)
+- **Connection for `LISTEN` (DEC-31.5).** The hub and the relay hold `LISTEN` on a direct or session-pooled connection to the central PostgreSQL instance. A transaction-pooling connection pooler cannot carry `LISTEN` (DEC-30.2). The central service must allow this. It must also give enough connections for the API, the worker, the export worker and the live listener. Both conditions are open item OI-13. (added 2026-12-02, DEC-31)
 - The consumers never wait for each other. A failure of the live consumer stops only live events. Job creation, including export admission, continues (section 6.8). (revised 2026-12-02, DEC-30)
 - Recovery at each crash point:
   - Before commit: no event exists.
@@ -826,7 +833,7 @@ Implementation (P):
 
 - The snapshot is a `REPEATABLE READ, READ ONLY` transaction through the POL-01 selectors. It reads the disclosure revision in the same transaction.
 - **Bounded snapshot (P).** The snapshot transaction has a `statement_timeout` and an overall time limit (P: 60 seconds each, set from the JOB-02 benchmark). It streams rows with a server-side cursor, in batches of 1,000, into a staging file (JSON Lines) in the export worker's temporary directory (section 7.3). Memory holds one batch. The staging file has a byte limit derived from the EX-02 maximum. If the snapshot exceeds a limit, the attempt fails terminally with the EX-02 message. On cancellation or failure, the attempt's files are deleted. The snapshot is read-only, so it receives no transaction ID and cannot delay live events (section 6.2). Its time limit also bounds how long it holds back vacuum. Snapshot time is measured separately from render time (section 13). (added 2026-12-02, R-020) (revised 2026-12-02, DEC-29)
-- **File store (C, DEC-29.2).** Published files are stored in PostgreSQL, in the `export_file` table (section 5.1). There is no export volume. The table is `UNLOGGED`, so physical backups and WAL hold no file data. Logical backups exclude its data. The output-size limit of JOB-02 bounds each row. Database size grows only by the active exports (60-minute retention). PostgreSQL empties an unlogged table after a crash. A download of a completed job whose file is gone is refused, and the user is invited to regenerate. (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
+- **File store (C, DEC-29.2).** Published files are stored in PostgreSQL, in the `export_file` table (section 5.1). There is no export volume. The table is `UNLOGGED`, so physical backups and WAL hold no file data. P (roles, open item OI-12, DEC-31.5): the migration (owner) role creates the table, so that role needs permission to create `UNLOGGED` tables on the central instance. The runtime role gets only the data permissions that it needs on the table. (revised 2026-12-02, DEC-31) Logical backups exclude its data. The output-size limit of JOB-02 bounds each row. Database size grows only by the active exports (60-minute retention). PostgreSQL empties an unlogged table after a crash. A download of a completed job whose file is gone is refused, and the user is invited to regenerate. (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
 - Downloads use `GET /api/v1/exports/{id}/file` with `Content-Disposition: attachment` and `Cache-Control: no-store`. The API reads the file from `export_file`. (revised 2026-12-02, DEC-29)
 - **Expiry (C, DEC-29.2).** Expiry is a `DELETE` of `export_file` rows older than 60 minutes. A periodic job on the `default` queue runs it every 5 minutes and at start-up (section 7.2). Denial at expiry does not depend on deletion: the download endpoint refuses a file more than 60 minutes after publication. Table size and expiry failures are monitored (section 13). (added 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
 - CSV content rules are in 02-reporting (RP-02, RCF-03). The CSV formatter applies the formula-escaping policy RP-09 to every text-bearing column. (revised 2026-12-02, R-034)
@@ -871,7 +878,7 @@ Implementation (P): Jinja2 templates with autoescape. The field type registry fo
 - **Limits and termination.** `setrlimit` limits CPU time, address space, open files and processes, and a wall-clock timeout applies. On timeout or failure, the worker kills the renderer's whole process group.
 - **Fallback.** Docker's default seccomp profile can block new namespaces. If the deployed runtime does not allow the sandbox, a separate render container is used. It has `network_mode: none` and no secrets, and it receives input over a pipe or socket. The ADR-0008 validation spike decides this (section 17, question 10). Security review verifies the restrictions as deployed.
 
-The export-worker container runs as a non-root user with a read-only root file system. A private `tmpfs` is its only writable path, and it has no outbound network route except to PostgreSQL. (revised 2026-12-02, DEC-29)
+The export-worker container runs as a non-root user with a read-only root file system. A private `tmpfs` is its only writable path, and it has no outbound network route except to the central PostgreSQL instance. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-31)
 
 ---
 
@@ -879,7 +886,7 @@ The export-worker container runs as a non-root user with a read-only root file s
 
 Search behaviour is 01-work-management FND-01. PostgreSQL is enough at this scale:
 
-- Display-ID matching obeys the lookup rules in FND-01 (01-work-management): prefixed and unprefixed terms, record-type scope and ordering (DEC-26, DEC-27(7), section 5.4). The API identifies records by their canonical UUID, never by display number. Title and name matching uses `pg_trgm` GIN indexes. (revised 2026-12-02, R-049)
+- Display-ID matching obeys the lookup rules in FND-01 (01-work-management): prefixed and unprefixed terms, record-type scope and ordering (DEC-26, DEC-27(7), section 5.4). The API identifies records by their canonical UUID, never by display number. Title and name matching uses `pg_trgm` GIN indexes. (revised 2026-12-02, R-049) The central instance must provide the `pg_trgm` extension (open item OI-12, DEC-31.5). (added 2026-12-02, DEC-31)
 - No search of comments, retained revisions, withdrawn text or custom field text (FND-01, CF-13).
 - Results come from the POL-01 selectors. Authorisation applies before matching, suggestions, totals and pagination.
 - A command palette (⌘K / Ctrl+K) offers search and navigation.
@@ -1105,10 +1112,10 @@ C: deploy on Linux using Docker Compose. Access only from the organisational net
 | Setting | Proposal |
 |---|---|
 | Distribution | P: the organisation's supported Linux standard. For a new host with no standard, Ubuntu Server 26.04 LTS after container and tool validation. Existing supported 24.04 hosts need not be upgraded for this project. O: actual host approval |
-| Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth, export files and temporary restore space |
-| Database placement | P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option |
-| Persistent storage | P: a named volume on supported storage for PostgreSQL. Container replacement must preserve it. It still needs independent off-host backups. Export files are in PostgreSQL, so there is no export volume (C, DEC-29.2, section 7.5) (revised 2026-12-02, DEC-29) |
-| HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. Keep database access private (revised 2026-12-02, DEC-30) |
+| Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth and the export worker's temporary files. C (DEC-31.5): the database is not on this VM. (revised 2026-12-02, DEC-31) Superseded by DEC-31: “allowing for logs, images, growth, export files and temporary restore space”. |
+| Database placement | C (DEC-31.5): an existing, centrally managed PostgreSQL 17 instance, outside the application VM. Development and production use it. The service runs no database container. The application connects to the instance with TLS. Network and TLS rules between the VM and the instance are open item OI-14 (revised 2026-12-02, DEC-31) Superseded by DEC-31: “P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option”. |
+| Persistent storage | C (DEC-31.5): the application VM has no database volume. The central database service owns the database storage and its backups (section 12.5). Export files are in PostgreSQL, so there is no export volume (C, DEC-29.2, section 7.5) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “P: a named volume on supported storage for PostgreSQL. Container replacement must preserve it. It still needs independent off-host backups.” |
+| HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. C (DEC-31.5): the application connects to the central PostgreSQL instance with TLS (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “Keep database access private”. |
 | DNS and network | C: access only from the organisational network or VPN. P: the development team coordinates DNS and network rules with their owners. The host needs outbound HTTPS to the organisation's Okta domain. O: hostname and rules |
 
 Compose services:
@@ -1121,10 +1128,11 @@ Container and process counts are stated separately. Acceptance tests use these c
 | `api` | 1 | 1 Uvicorn worker process | C (DEC-28.6): one replica in the first release. P: one Uvicorn worker process, so that all live connections share one live hub (section 6). Also serves the WebSocket endpoint. A deploy causes a brief downtime outside working hours (section 12.7) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, N-018, DEC-29) |
 | `worker` | 1 | 1 Procrastinate worker process | `default` queue, periodic tasks (including export file expiry and the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock) (revised 2026-12-02, N-018, DEC-29) |
 | `export-worker` | 1 | 1 Procrastinate worker process, plus one sandboxed render subprocess while a PDF renders | Same image. Serves the `exports` queue with concurrency 1. Starts each PDF render in a sandboxed subprocess (section 7.6). No volume: a private `tmpfs` holds the files of the running attempt. Published files go to PostgreSQL (section 7.5). CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, N-018, DEC-29) |
-| `postgres` | 1 | PostgreSQL default | PostgreSQL 18. Data on a named volume |
 | `dex` | 0 | — | Development profile only. Never in the production profile (LOCAL-01) |
 
 There is no separate message-service container. Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2, section 6.2). (revised 2026-12-02, DEC-30)
+
+There is no database container. The application containers connect to the central PostgreSQL 17 instance with TLS (C, DEC-31.5). Superseded by DEC-31: the `postgres` row “1 | PostgreSQL default | PostgreSQL 18. Data on a named volume”. P (roles, OI-12): migrations use a migration (owner) role for Alembic DDL. That role creates every table, including the `UNLOGGED` tables. The application runs with a separate least-privilege runtime role. It gets only the data permissions that it needs. These roles, the `UNLOGGED` table permission and the extensions are open item OI-12. The connections and `LISTEN/NOTIFY` are open item OI-13. Maintenance windows, upgrades, monitoring access and network rules are open item OI-14. (added 2026-12-02, DEC-31)
 
 All containers run as non-root users. Restart policies and start at boot are configured.
 
@@ -1145,20 +1153,22 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
 
 - C: the service is reachable from the organisational network or VPN only (04-non-functional-and-operations, AT-33).
 - The proxy listens only on internal interfaces, with an internal DNS name and a certificate the managed browsers trust.
-- Firewall rules allow HTTPS to the proxy from internal subnets only. PostgreSQL is not reachable from outside the host. (revised 2026-12-02, DEC-30)
+- Firewall rules allow HTTPS to the proxy from internal subnets only. C (DEC-31.5): the application VM connects to the central PostgreSQL instance with TLS. The network and TLS rules between them are open item OI-14. (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL is not reachable from outside the host.”
 - Every call needs authentication. A location on the internal network never grants access.
 
 ### 12.5 Backups and recovery
 
 C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 
+C (DEC-31.5): the central database service provides database backups, point-in-time recovery and restore. The application team does not run them. The RPO and the RTO do not change. Evidence that the central service meets them is open item OI-11. The evidence includes a restore-test record before the pilot. (added 2026-12-02, DEC-31)
+
 | What | How (P) | Expected result |
 |---|---|---|
-| PostgreSQL | **pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO | Exceeds the C targets. Point-in-time recovery to within minutes |
+| PostgreSQL | C (DEC-31.5): the central database service backs up the instance and gives point-in-time recovery. The application team does not run backup tooling (revised 2026-12-02, DEC-31) Superseded by DEC-31: “**pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO” | Meets the C targets. Evidence: OI-11 |
 | Configuration | Compose files and runbook in the repository. Secrets in the secret store | Rebuilds the host within the RTO |
 | Export files | In the unlogged `export_file` table, so backups hold no file data. Logical backups exclude its data (JOB-03, section 7.5) (revised 2026-12-02, DEC-29) | — |
-| Recovery-point age | Monitored continuously, with an alert before the age approaches 24 hours | — |
-| Restore test | Before launch and at least quarterly (04-non-functional-and-operations). An automated monthly restore into staging is proposed | Evidence for AT-34 |
+| Recovery-point age | The central database service monitors it continuously, with an alert before the age approaches 24 hours. The application team needs monitoring access (OI-14) (revised 2026-12-02, DEC-31) | — |
+| Restore test | The central database service runs it before the pilot and at least quarterly (04-non-functional-and-operations). The restore-test record is OI-11 evidence (revised 2026-12-02, DEC-31) Superseded by DEC-31: “An automated monthly restore into staging is proposed” | Evidence for AT-34 |
 
 **Restore runbook (P).** The development operational lead runs it (C, DEC-28.5). The rules are in 04-non-functional-and-operations, OPS-03. After the database is back, and before the service reopens: (revised 2026-12-02, R-012, R-033, R-001, R-019, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 
@@ -1173,14 +1183,14 @@ C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 
 ### 12.6 Environments
 
-`dev` (Compose on laptops with Dex) → `test`/`staging` (on-prem, separate real Okta test registration) → `production`.
+`dev` (Compose on laptops with Dex, connected to the existing development PostgreSQL 17 instance, DEC-31.5) → `test`/`staging` (on-prem, separate real Okta test registration) → `production`.
 
 ### 12.7 Releases and database migrations
 
 - One version-controlled repository, locked dependencies, migrations, a release manifest and an operator runbook. Frontend assets are built into the release image.
-- Do a test of each release in the test environment. Take a verified backup before a risky migration. Deploy an immutable release tag. Run sign-in and task-move checks after deployment.
+- Do a test of each release in the test environment. Before a risky migration, confirm a recent verified recovery point with the central database service (DEC-31.5). Deploy an immutable release tag. Run sign-in and task-move checks after deployment.
 - Migrations use **expand/contract** where, without it, a change can make an image rollback unsafe. A release adds tables, columns and indexes in a backward-compatible way. A later release removes or renames them. With one API replica (DEC-28.6), old and new versions do not run side by side. (revised 2026-12-02, R-043, DEC-28)
-- Migrations run as a one-off step before the new containers start, never at application start-up.
+- Migrations run as a one-off step before the new containers start, never at application start-up. They use the migration (owner) role. The application uses the separate runtime role (OI-12, DEC-31.5). (added 2026-12-02, DEC-31)
 - An image rollback alone cannot undo an incompatible migration. The runbook states the rollback limits.
 - A deploy stops the API and workers, runs the migrations and starts the new release. It causes a brief downtime and runs outside working hours (C, DEC-28.6). Rolling-deploy automation is deferred. (revised 2026-12-02, R-043, DEC-28)
 - Review dependencies and OS patches monthly. Apply urgent security fixes under organisational policy.
@@ -1189,9 +1199,11 @@ C: RPO 24 hours and RTO 4 business hours (04-non-functional-and-operations).
 
 **LOCAL-01  P.** Use a pinned Dex container as a development-only OIDC provider in an explicit Compose profile, with synthetic local users and stable issuer/subject identities. Exercise the same Authlib authorization-code flow, signed-token validation and profile mapping (ID-01) as production. There is no sign-in bypass. Document a single exact issuer hostname reachable by browser and containers. Seed roles against synthetic identity pairs, never production email. Production startup rejects development identity mode, known development issuers/secrets and unapproved issuer/callback configuration. The production profile excludes Dex. (revised 2026-12-02, DEC-15)
 
-**LOCAL-02  P.** A newcomer must be able to start app, database and local identity from a clean checkout without organisational secrets. The newcomer must also be able to sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release.
+**LOCAL-02  P.** (revised 2026-12-02, DEC-31) A newcomer must be able to start the app and local identity from a clean checkout. The app connects to the existing development PostgreSQL 17 instance (C, DEC-31.5). Each developer uses personal credentials that work only on that development instance (open item OI-14). A clean start needs no organisational secrets other than these development-only credentials. The newcomer must also be able to sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release.
 
-Implementation (P): `docker compose --profile dev up` starts PostgreSQL, Dex, the API with hot reload, the worker and the export worker. The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert). (revised 2026-12-02, DEC-30)
+> Superseded by DEC-31 (DEC-31.5): "A newcomer must be able to start app, database and local identity from a clean checkout without organisational secrets." Development now connects to the existing development instance. Each developer uses personal, development-only credentials for that instance (OI-14).
+
+Implementation (P): `docker compose --profile dev up` starts Dex, the API with hot reload, the worker and the export worker. C (DEC-31.5): they connect to the existing development PostgreSQL 17 instance with TLS. There is no local database container. (revised 2026-12-02, DEC-31) The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert). (revised 2026-12-02, DEC-30)
 
 The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live` and `/auth` to the API, as in production. The `__Host-` session cookie therefore keeps its `Secure` attribute, and sign-in, callback and sign-out use the production routes (section 4.1). The Dex redirect URI is `<local origin>/auth/callback`. The repository README documents the exact local origin and the Dex issuer (LOCAL-01). `mock-oauth2-server` from v0.2 is dropped. (revised 2026-12-02, R-037)
 
@@ -1207,7 +1219,7 @@ The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live
 | Jobs and outbox | Queue length, age of the oldest waiting job, failed and stalled jobs, outbox lag per relay consumer, outbox lock wait (section 6.2). Alert if outbox lag exceeds 30 seconds. The longest rank key (revised 2026-12-02, R-010, R-025) |
 | Exports | Running and queued exports, snapshot time and render time measured separately, limit failures, `export_file` table size, expiry failures (revised 2026-12-02, R-020) (revised 2026-12-02, DEC-29) |
 | Live updates | Open connections. The live-update metric of 04-non-functional-and-operations is the pass criterion. Commit-to-send latency is a component timing. Refetches after events, frames dropped by the check before send, closed subscriptions, slow-client closures, time from an access-change commit to closure (5-second deadline) (revised 2026-12-02, R-003, R-038, R-041) (revised 2026-12-02, DEC-29) |
-| Backups | Recovery-point age, last successful restore test |
+| Backups | Recovery-point age and last successful restore test, from the central database service (monitoring access: OI-14, DEC-31.5) (revised 2026-12-02, DEC-31) |
 | Host | Disk, certificate expiry, container restarts |
 | Tracing | Deferred. If it is added later, it uses the OPS-04 attribute allowlist (revised 2026-12-02, R-039, R-043) |
 | Health | `/healthz` (liveness), `/readyz` (PostgreSQL only). Live events also use PostgreSQL, so there is no separate live-service status (section 6.8) (revised 2026-12-02, R-040) (revised 2026-12-02, DEC-30) |
@@ -1219,7 +1231,7 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 ## 14. Security
 
 - Okta sign-in only. No local passwords. MFA by Okta policy.
-- TLS for browser traffic. Internal connections on the host stay on private networks.
+- TLS for browser traffic. Internal connections on the host stay on private networks. Connections to the central PostgreSQL instance use TLS (DEC-31.5). (revised 2026-12-02, DEC-31)
 - One policy boundary for every request, response field, live event, report and export (POL-01, POL-02, 03-access-control AC-27).
 - Identity keyed only by issuer and subject (ID-01).
 - Server-side sessions with two clocks and immediate revocation (SES-01).
@@ -1259,10 +1271,10 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 ### 15.2 CI pipeline
 
 1. Lint and type-check (Ruff, mypy, import-linter, ESLint, `tsc`).
-2. Unit and integration tests (pytest with real PostgreSQL through testcontainers, Vitest). Include negative direct-request access tests for every endpoint and live topic (POL-02).
+2. Unit and integration tests (pytest with real PostgreSQL 17 through testcontainers, the production version (DEC-31.5), Vitest). Include negative direct-request access tests for every endpoint and live topic (POL-02).
 3. Generate the OpenAPI schema. Fail if the TypeScript client is out of date. Report breaking changes.
 4. Build images, scan them (Trivy), push to the registry.
-5. Playwright end-to-end tests against the Compose stack, with CSP enforced and axe checks.
+5. Playwright end-to-end tests against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks.
 6. Deploy to test automatically. Deploy to production manually with approval.
 
 Human review of AI-generated changes, fixtures and the acceptance catalogue are in 06-delivery-and-acceptance (DEV-01–DEV-04, FIX-01–FIX-03, TEST-01).
@@ -1315,6 +1327,19 @@ Open items owned by 07-decision-register:
 - **OI-05** — Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.6 relay, live-protocol and export designs (sections 6 and 7). (revised 2026-12-02, R-045) (revised 2026-12-02, DEC-29)
 - **OI-09** — Closed by DEC-30.1 (2026-12-02): yes. Do the High findings of the independent review (R-001–R-015) and of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Each closes with its document fix and the matching foundation evidence (section 16.1). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - **OI-10** — Closed by DEC-30.2 (2026-12-02): PostgreSQL `LISTEN/NOTIFY` is the live fan-out (question 9 in this section). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+- **OI-11** — Backup and recovery: the central database service's backups and point-in-time recovery meet the RPO and RTO, with a restore-test record before the pilot (section 12.5). (added 2026-12-02, DEC-31)
+- **OI-12** — Roles and features (sections 7.5, 8, 12.1, 12.7): (added 2026-12-02, DEC-31)
+  - a migration (owner) role for Alembic DDL. This role creates every table, including the `UNLOGGED` tables such as `export_file` (DEC-29.2).
+  - a separate least-privilege runtime role. It gets only the data permissions that the application needs.
+  - permission for the migration role to create `UNLOGGED` tables
+  - the `pg_trgm` extension.
+- **OI-13** — Connections and notifications: enough connections for the API, the worker, the export worker and the live `LISTEN` connection. `LISTEN/NOTIFY` on a direct or session-pooled connection, because a transaction-pooling connection pooler cannot carry `LISTEN` (DEC-30.2, section 6.2). (added 2026-12-02, DEC-31)
+- **OI-14** — Operations (sections 3.5, 12.1, 12.4, 13, LOCAL-02): (added 2026-12-02, DEC-31)
+  - maintenance windows
+  - the upgrade policy from PostgreSQL 17 to later versions
+  - monitoring access
+  - network and TLS rules between the application VM and the instance
+  - personal, development-only credentials for each developer on the development instance (LOCAL-02).
 
 Accepted risk (07-decision-register): **AR-01** — sequential display IDs allow inference of record counts (section 5.4, DEC-28.4). (added 2026-12-02, R-032, DEC-28)
 
@@ -1322,7 +1347,7 @@ Closed on 2026-12-02 (07-decision-register): OI-01 by DEC-25 (no migration), OI-
 
 Architecture questions (P, to confirm with the development operational lead and the service product owner):
 
-1. Is there an existing managed PostgreSQL service or organisational backup tooling to use instead of pgBackRest?
+1. ~~Is there an existing managed PostgreSQL service or organisational backup tooling to use instead of pgBackRest?~~ Closed by DEC-31.5: the existing, centrally managed PostgreSQL 17 instance and its backups (OI-11).
 2. Are log, metrics and error-tracking platforms already available?
 3. Is the organisation's HTTPS proxy available for this service, or do we run Nginx?
 4. ~~Temporary export files: private volume or PostgreSQL (JOB-03)?~~ Closed: PostgreSQL (DEC-29.2).
@@ -1346,7 +1371,7 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 | 0 | Build the service. ADR-0000 Accepted: build | C, DEC-20 |
 | 1 | Modular monolith: one Python codebase, run as API (with WebSockets), worker and export-worker processes | P |
 | 2 | FastAPI + React. Python, Tailwind CSS, PostgreSQL and Docker Compose stay | C, DEC-15 |
-| 3 | FastAPI, SQLAlchemy 2, Alembic and Pydantic v2 on Python 3.14. PostgreSQL 18 | P |
+| 3 | FastAPI, SQLAlchemy 2, Alembic and Pydantic v2 on Python 3.14. The existing, centrally managed PostgreSQL 17 instance | C (PostgreSQL 17, DEC-31.5), P (Python 3.14 and the library set) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 \| P” |
 | 4 | React + TypeScript SPA (Vite, TanStack, Tailwind, shadcn/ui) with a client generated from OpenAPI | P (React is C by DEC-15) |
 | 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | P (ID-01, SES-01) |
 | 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | P (POL-01–POL-03) |
@@ -1366,6 +1391,19 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 ---
 
 ## 19. Change log
+
+### v0.8 (2026-12-02)
+
+Applies decision DEC-31.5 (07-decision-register): the service uses an existing, centrally managed PostgreSQL 17 instance. This version changes no other C / P marker. A separate packet applies the marker changes of DEC-31.2 and DEC-31.4. This document adds no requirement IDs. It refers to the new open items OI-11–OI-14. Status line and C-source statement now cite DEC-15–DEC-31.
+
+| Item | Change | Sections |
+|---|---|---|
+| DEC-31.5 | PostgreSQL 18 → PostgreSQL 17, an existing, centrally managed instance for development and production. Context diagram: PostgreSQL moved out of the VM into a "Central database service" subgraph, edges labelled TLS. Version 17 upgrade policy is OI-14 | 2, 3.4, 3.5, 18 |
+| DEC-31.5 | UUIDv7 primary keys generated in Python, because PostgreSQL 17 has no built-in UUIDv7 function. The server still checks client-supplied IDs | 5.4 |
+| DEC-31.5 | `postgres` container removed from the Compose services. Database placement, persistent storage, HTTPS, network exposure and starting-resource rows revised. The application connects to the central instance with TLS | 7.6, 12.1, 12.4, 14 |
+| DEC-31.5 | Backups, point-in-time recovery and restore come from the central database service. pgBackRest design removed. RPO and RTO unchanged. Evidence is OI-11 | 1, 12.5, 12.7, 13 |
+| DEC-31.5 | Tests and CI use PostgreSQL 17 in testcontainers. Development connects to the existing development instance with per-developer development-only credentials (OI-14). No local database container in the `dev` profile. LOCAL-02 old text in a "Superseded by DEC-31" note. LOCAL-02 stays P | 3.2, 12.6, 12.8, 15.2 |
+| DEC-31.5 | Migration (owner) role creates the `UNLOGGED` tables. Least-privilege runtime role. `pg_trgm` on the central instance. Session-level `LISTEN` connection. Open items OI-11–OI-14 referenced. Architecture question 1 closed | 6.2, 7.5, 8, 12.1, 12.7, 17 |
 
 ### v0.7 (2026-12-02)
 

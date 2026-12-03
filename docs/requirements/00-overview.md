@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 00-overview.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-30, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ The Project and Portfolio Management Service is an internal web service for one 
 
 The service must be a polished, responsive web application with straightforward maintenance, updates and deployment (SC-08, C — refer to 01-work-management, SC-08).
 
-This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-30, refer to 07-decision-register). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-31, refer to 07-decision-register). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
 
 An independent review (GPT-6.2 Sol, 2026-12-02) raised 55 findings. They were triaged in `work/openai-review-triage.md`, and the requester accepted the triage. Version 0.3 of the document set applies them. The decisions from that review are DEC-28. One accepted risk is recorded (AR-01, refer to 07-decision-register, Independent review). (added 2026-12-02, DEC-28)
 
@@ -24,6 +24,14 @@ On 2026-12-02 the requester also accepted the recommendations on open items OI-0
 
 - DEC-30.1: the High findings of the independent review and its re-check join GATE-I2.
 - DEC-30.2: PostgreSQL `LISTEN/NOTIFY` is the fan-out of live events. There is no separate live-event service.
+
+On 2026-12-02 the requester answered every remaining open item. The decision is DEC-31. Version 0.6 of the document set records it. (added 2026-12-02, DEC-31)
+
+- DEC-31.1: DEC-01–DEC-14 are selected. DEC-12 (OPT-01) and DEC-13 (OPT-02) are not adopted.
+- DEC-31.2: the rules that DEC-31.1 adopts as a whole are C. A separate packet changes their markers in the document set.
+- DEC-31.3: open item OI-04 is closed. There is no Okta API service app. Leaver handling stays manual.
+- DEC-31.4: open item OI-05 is closed. The detail rules in its scope are C. A separate packet changes their markers.
+- DEC-31.5: development and production use an existing, centrally managed PostgreSQL 17 instance. The service runs no database container. Open items OI-11–OI-14 record what the database service owner must confirm.
 
 Review position (from v1.11): 10 High findings require approved dispositions before Increment 2. A recorded recommendation is not approval or evidence of a completed application test. Refer to 06-delivery-and-acceptance, GATE-I2, and 07-decision-register, the High-finding table. (revised 2026-12-02, R-053) By DEC-30.1, the High findings of the independent review and its re-check also join GATE-I2. Each closes with its document fix and the matching foundation evidence. (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2."
 
@@ -78,9 +86,9 @@ Not in the first release:
 | `02-reporting.md` | Dashboards, metrics, reports, PDF and CSV outputs, layouts and field mappings (DB, DASH, M, RP, PDF, FL, EX, CR). New: custom fields in reporting (RCF-xx) | Service product owner |
 | `03-access-control.md` | Canonical permission catalogue (AC-01–AC-22), visibility rules (VS, D-02, D-03), audience and role decisions, access acceptance tests. New: AC-23–AC-29 for custom fields, live events, write-time authority and client purge, and access tests from AT-70 (including AT-91, AT-92 and AT-100–AT-111) (revised 2026-12-02, DEC-28, N-013) | Service product owner + security |
 | `04-non-functional-and-operations.md` | Okta sign-in and user lifecycle (AU), session and offboarding policy, quality requirements, operating targets and recovery.<br>Responsive behaviour, accessibility, browsers and time display, OPS-01–OPS-04, SES-01 policy level (revised 2026-12-02, R-012, R-039) | Service owner |
-| `../ARCHITECTURE.md` (Draft v0.7) and `../adr/` | Application architecture and technology, Linux deployment, engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 implementation, CSP-01, LOCAL-01, LOCAL-02). Engineering items for the foundation spike (DEC-29.7). Architecture decision records, including ADR-0000 (build vs buy, accepted as build by DEC-20) and ADR-0008 (job queue) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) | Technical lead |
+| `../ARCHITECTURE.md` (Draft v0.8) and `../adr/` | Application architecture and technology, Linux deployment, engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 implementation, CSP-01, LOCAL-01, LOCAL-02). Engineering items for the foundation spike (DEC-29.7). Architecture decision records, including ADR-0000 (build vs buy, accepted as build by DEC-20) and ADR-0008 (job queue) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) | Technical lead |
 | `06-delivery-and-acceptance.md` | Implementation sequence and increments, first usable slice, functional acceptance tests (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-53, new AT-54–AT-69, AT-93–AT-99 and AT-120–AT-139), DEV-01–DEV-04, fixtures FIX-01–FIX-03, TEST-01, DOC-01 | Development lead |
-| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-30, accepted risks (AR-xx), open items OI-xx.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) | Service product owner |
+| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-31, accepted risks (AR-xx), open items OI-01–OI-14.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) | Service product owner |
 
 There is no `05` file. Number 05 is the architecture (`ARCHITECTURE.md` and `docs/adr/`). The gap is intentional. It keeps the requirement documents in reading order and shows where the architecture fits.
 
@@ -96,7 +104,9 @@ Every requirement carries one of these markers. Some carry two (for example "C /
 | P · Proposed | A functional default or engineering interpretation for review. It is not an additional user-approved requirement. |
 | O · Open | A configuration or design input still needed. No value or technology choice is implied. |
 
-Decisions DEC-15–DEC-30 are C. The detailed rules that implement them are P until they are approved (refer to 07-decision-register, OI-05). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+Decisions DEC-01–DEC-31 are C. DEC-31.4 closed OI-05 on 2026-12-02. A separate packet changes the markers of the approved rules in this document set. Until then, the markers stay as they are, and 07-decision-register, DEC-31, is the record of the decision. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
+
+> Superseded by DEC-31: "Decisions DEC-15–DEC-30 are C. The detailed rules that implement them are P until they are approved (refer to 07-decision-register, OI-05)."
 
 A requirement changed on 2026-12-02 ends with "(revised 2026-12-02, DEC-nn)". A change for a finding of the independent review ends with "(revised 2026-12-02, R-nnn)" or "(added 2026-12-02, R-nnn)". A change from the re-check ends with "(revised 2026-12-02, N-nnn, DEC-29)", "(revised 2026-12-02, R-nnn, DEC-29)" or the "added" form. (revised 2026-12-02, DEC-29) Confirmed text that a decision supersedes stays visible in a "Superseded by DEC-nn" note.
 
@@ -221,7 +231,7 @@ A source supports technical facts only. A component or architecture selection re
 
 [27] Gunicorn — worker timeout semantics. https://gunicorn.org/reference/settings/
 
-[28] PostgreSQL 18 — SELECT and SKIP LOCKED queue use. https://www.postgresql.org/docs/18/sql-select.html
+[28] PostgreSQL 17 — SELECT and SKIP LOCKED queue use. https://www.postgresql.org/docs/17/sql-select.html (revised 2026-12-02, DEC-31.5) Superseded by DEC-31.5: "PostgreSQL 18 — SELECT and SKIP LOCKED queue use. https://www.postgresql.org/docs/18/sql-select.html". The check date of the new URL is to record.
 
 [29] WeasyPrint — rendering security and resource risks. https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#security
 
@@ -282,6 +292,7 @@ A source supports technical facts only. A component or architecture selection re
 | Glossary | — | Version 0.4 added: invalidation event (DEC-29.1), export file store (DEC-29.2). Live update entry revised (DEC-29.1) |
 | Version line, purpose | — | Version 0.5: decision range DEC-15–DEC-30. Added the DEC-30 paragraph. Review position records DEC-30.1, with the OI-09 text kept in a "Superseded by DEC-30" note |
 | Document map, status legend | — | Version 0.5: ARCHITECTURE.md Draft v0.7. 07 row and status legend list DEC-30 |
+| Purpose, document map, status legend, reference [28] | — | Version 0.6: DEC-31 paragraph. ARCHITECTURE.md Draft v0.8. 07 row lists DEC-01–DEC-31 and OI-01–OI-14. Status legend records DEC-31. Reference [28] points to PostgreSQL 17 (DEC-31.5) |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
