@@ -227,3 +227,66 @@ def test_adversarial_static_upstream_detected(file: Path, old: str, new: str) ->
     texts[file] = texts[file].replace(old, new, 1)
     site = DEV if file == DEV else PROD
     assert upstream_problems(texts[MAIN], texts[site]) != []
+
+
+def server_scopes(text: str) -> list[str]:
+    """The body of each `server` block, without its nested blocks (the locations)."""
+    scopes = []
+    for match in re.finditer(r"^server\s*\{", text, re.M):
+        depth, position, own = 1, match.end(), []
+        while depth:
+            char = text[position]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+            elif depth == 1:
+                own.append(char)
+            position += 1
+        scopes.append("".join(own))
+    return scopes
+
+
+def server_header_problems(prod: str, dev: str, headers: str) -> list[str]:
+    """AC20: the headers at server scope in each server block, and `always` on every add_header."""
+    problems = []
+    for scope in server_scopes(prod):
+        if INCLUDE_HEADERS not in scope:
+            problems.append("prod server: no security headers at server scope")
+    for scope in server_scopes(dev):
+        for header in ("X-Content-Type-Options", "Referrer-Policy"):
+            if f"add_header {header} " not in scope:
+                problems.append(f"dev server: no {header} at server scope")
+    for text in (prod, dev, headers):
+        lines = re.findall(r"^\s*add_header\s.*$", text, re.M)
+        problems += [line.strip() for line in lines if not line.rstrip().endswith(" always;")]
+    return problems
+
+
+# AC20: each server block sets the headers at server scope, and every add_header has `always`
+def test_server_scope_headers() -> None:
+    prod, dev = _read(PROD), _read(DEV)
+    assert len(server_scopes(prod)) == 1 and len(server_scopes(dev)) == 1
+    assert server_header_problems(prod, dev, _read(HEADERS)) == []
+
+
+# AC20 adversarial: removing the server-scope headers or an `always` is detected
+@pytest.mark.parametrize(
+    ("file", "old", "new"),
+    [
+        (PROD, "    " + INCLUDE_HEADERS + "\n\n    root", "    root"),
+        (DEV, '    add_header Referrer-Policy "same-origin" always;\n', ""),
+        (HEADERS, '"nosniff" always;', '"nosniff";'),
+        (
+            PROD,
+            'add_header Cache-Control "no-store" always;',
+            'add_header Cache-Control "no-store";',
+        ),
+    ],
+    ids=["prod-server-include", "dev-server-header", "no-always", "location-no-always"],
+)
+def test_adversarial_server_scope_headers_removed(file: Path, old: str, new: str) -> None:
+    texts = {PROD: _read(PROD), DEV: _read(DEV), HEADERS: _read(HEADERS)}
+    assert old in texts[file]
+    texts[file] = texts[file].replace(old, new, 1)
+    assert server_header_problems(texts[PROD], texts[DEV], texts[HEADERS]) != []

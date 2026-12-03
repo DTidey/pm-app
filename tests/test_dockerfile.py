@@ -14,7 +14,11 @@ DOCKERFILE = Path("Dockerfile")
 DOCKERIGNORE = Path(".dockerignore")
 FROM = re.compile(r"^FROM\s+(?P<image>\S+)(?:\s+AS\s+(?P<stage>\S+))?\s*$", re.M)
 COPY_FROM_IMAGE = re.compile(r"^COPY\s+--from=(?P<image>\S+[:@]\S+)\s", re.M)
+# The BuildKit frontend. Docker pulls it before it reads the rest of the file.
+SYNTAX = re.compile(r"^#\s*syntax\s*=\s*(?P<image>\S+)\s*$", re.M | re.I)
 PINNED = re.compile(r"^(?P<name>[a-z0-9./-]+):(?P<tag>[A-Za-z0-9._-]+)@sha256:[0-9a-f]{64}$")
+# A version tag names at least major.minor, so a moving major tag such as `:1` fails.
+VERSION_TAG = re.compile(r"v?[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?")
 STAGES = ["web-deps", "web-build", "web-dev", "proxy-base", "proxy-dev", "proxy"]
 STAGES += ["app-build", "app"]
 
@@ -32,16 +36,21 @@ def external_images(text: str) -> list[str]:
     stages = {stage for _, stage in _stages(text)}
     froms = [image for image, _ in _stages(text) if image not in stages]
     copies = [m["image"] for m in COPY_FROM_IMAGE.finditer(text)]
-    return froms + copies
+    syntax = [m["image"] for m in SYNTAX.finditer(text)]
+    return syntax + froms + copies
+
+
+def image_pin_problems(images: list[str]) -> list[str]:
+    problems = []
+    for image in images:
+        match = PINNED.fullmatch(image)
+        if match is None or not VERSION_TAG.fullmatch(match["tag"]):
+            problems.append(f"not pinned by version tag and digest: {image}")
+    return problems
 
 
 def pin_problems(text: str) -> list[str]:
-    problems = []
-    for image in external_images(text):
-        match = PINNED.fullmatch(image)
-        if match is None or match["tag"] == "latest":
-            problems.append(f"not pinned by tag and digest: {image}")
-    return problems
+    return image_pin_problems(external_images(text))
 
 
 def _tag(text: str, name: str) -> str:
@@ -74,6 +83,7 @@ def test_stage_order() -> None:
 def test_external_images_pinned() -> None:
     images = external_images(_text())
     assert {image.split(":")[0] for image in images} == {
+        "docker/dockerfile",
         "node",
         "nginxinc/nginx-unprivileged",
         "python",
@@ -173,3 +183,74 @@ def test_adversarial_version_drift_detected(old: str, new: str) -> None:
     changed = _text().replace(old, new)
     assert changed != _text()
     assert version_problems(changed) != []
+
+
+# AC6 (DEC-11): the `# syntax=` frontend is the first line, pinned to a release and a digest
+def test_syntax_directive_pinned() -> None:
+    first = _text().splitlines()[0]
+    (image,) = [m["image"] for m in SYNTAX.finditer(_text())]
+    assert first == f"# syntax={image}"
+    assert image.startswith("docker/dockerfile:1.")
+    assert image_pin_problems([image]) == []
+
+
+# AC6 adversarial: a syntax directive without a digest, with a bare major tag, or with a digest
+# but no version tag is detected
+@pytest.mark.parametrize(
+    "directive",
+    [
+        "# syntax=docker/dockerfile:1.29.0",
+        "# syntax=docker/dockerfile:1",
+        "# syntax=docker/dockerfile:1@sha256:" + "a" * 64,
+        "# syntax=docker/dockerfile@sha256:" + "a" * 64,
+        "# syntax=docker/dockerfile:latest@sha256:" + "a" * 64,
+    ],
+    ids=["no-digest", "bare-major", "major-with-digest", "digest-no-tag", "latest"],
+)
+def test_adversarial_unpinned_syntax_detected(directive: str) -> None:
+    lines = _text().splitlines()
+    changed = "\n".join([directive, *lines[1:]])
+    assert pin_problems(changed) != []
+
+
+TEST_IMAGE_CONSTANT = re.compile(
+    r'^(?P<name>[A-Z_]+_IMAGE) = \(?\s*(?P<value>(?:"[^"]*"\s*)+)\)?', re.M
+)
+
+
+def test_image_constants(path: Path) -> dict[str, str]:
+    """The image constants of a test helper, with adjacent string literals joined."""
+    text = path.read_text(encoding="utf-8")
+    return {
+        m["name"]: "".join(re.findall(r'"([^"]*)"', m["value"]))
+        for m in TEST_IMAGE_CONSTANT.finditer(text)
+    }
+
+
+test_image_constants.__test__ = False  # a helper, not a test
+
+
+# AC6 (DEC-11): the images that the tests pull are pinned by version tag and digest. The other
+# test containers use the images that the tests build from this Dockerfile.
+def test_test_images_pinned() -> None:
+    constants = test_image_constants(Path("api/tests/conftest.py"))
+    assert set(constants) == {"POSTGRES_IMAGE", "RYUK_IMAGE"}
+    assert image_pin_problems(list(constants.values())) == []
+    assert constants["POSTGRES_IMAGE"].startswith("postgres:17.")
+    text = Path("api/tests/conftest.py").read_text(encoding="utf-8")
+    assert "testcontainers_config.ryuk_image = RYUK_IMAGE" in text
+    assert "PostgresContainer(POSTGRES_IMAGE" in text
+    # The pull sites take the pinned constants or the Compose Dex pin, never a literal name.
+    sources = [*Path("tests").glob("*.py"), *Path("api/tests").glob("*.py")]
+    literal_pull = re.compile(r'(PostgresContainer|DockerContainer)\(\s*"')
+    assert [str(s) for s in sources if literal_pull.search(s.read_text(encoding="utf-8"))] == []
+    assert "_dex_image()" in Path("tests/test_dex_config.py").read_text(encoding="utf-8")
+
+
+# AC6 adversarial: a moving PostgreSQL tag or a Ryuk image without a digest is detected
+@pytest.mark.parametrize(
+    "image",
+    ["postgres:17", "postgres:17.12", "testcontainers/ryuk:0.8.1", "postgres@sha256:" + "a" * 64],
+)
+def test_adversarial_unpinned_test_image_detected(image: str) -> None:
+    assert image_pin_problems([image]) != []

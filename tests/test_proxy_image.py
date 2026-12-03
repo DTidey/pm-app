@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
+import ssl
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -239,3 +241,39 @@ def test_adversarial_replaced_upstream_reached(images: dict[str, str], tls_dir: 
         for container in (proxy, first, second):
             remove_container(container)
         remove_network(network)
+
+
+def _raw_tls_exchange(port: int, cafile: Path, request: bytes) -> tuple[str, dict[str, str]]:
+    """Send raw bytes over TLS. Return the status line and the response headers."""
+    context = ssl.create_default_context(cafile=str(cafile))
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as plain:
+        with context.wrap_socket(plain, server_hostname=SERVICE_HOST) as tls:
+            tls.sendall(request)
+            data = b""
+            while b"\r\n\r\n" not in data and (chunk := tls.recv(65536)):
+                data += chunk
+    status, *lines = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    headers = {}
+    for line in lines:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return status, headers
+
+
+# AC20 adversarial: errors that Nginx makes before it selects a location carry the headers
+@pytest.mark.parametrize(
+    ("request_bytes", "status"),
+    [
+        (b"GET / HTTP/1.1\r\nHost: pm.test/../x\r\nConnection: close\r\n\r\n", "400"),
+        (b"GARBAGE\r\n\r\n", "400"),
+        (b"GET / HTTP/1.1\r\nHost: pm.test\r\nHost: x\r\nConnection: close\r\n\r\n", "400"),
+        (b"GET /" + b"a" * 20000 + b" HTTP/1.1\r\nHost: pm.test\r\n\r\n", "414"),
+    ],
+    ids=["invalid-host", "malformed-request-line", "two-hosts", "uri-too-long"],
+)
+def test_adversarial_early_error_has_headers(
+    stack: dict[str, str | int], request_bytes: bytes, status: str
+) -> None:
+    line, headers = _raw_tls_exchange(int(stack["port"]), Path(str(stack["cafile"])), request_bytes)
+    assert line.split()[1] == status, line
+    _assert_security_headers(headers)

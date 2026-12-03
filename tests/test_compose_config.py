@@ -26,8 +26,11 @@ PROFILES = {
 }
 API_SERVICES = ("api", "api-dev")
 PROXY_FOR_API = {"api": "proxy", "api-dev": "proxy-dev"}
-# An external image: registry path, a version tag (not latest) and a sha256 digest.
-PINNED_IMAGE = re.compile(r"^[a-z0-9./-]+:(?!latest@)[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
+# An external image: registry path, a version tag of at least major.minor (so not `latest` and
+# not a moving major tag such as `v2`) and a sha256 digest.
+PINNED_IMAGE = re.compile(
+    r"^[a-z0-9./-]+:v?[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$"
+)
 BUILT_IMAGE = re.compile(r"^pm-app(-[a-z-]+)?:(?!latest$)[A-Za-z0-9._-]+$")
 DATABASE_WORDS = re.compile(r"postgres|mysql|mariadb|mongo|redis|timescale|(^|[-_/])db($|[-_:])")
 DATABASE_PORTS = {"5432", "3306", "27017", "6379"}
@@ -297,6 +300,12 @@ def _strip_dex_digest(models: dict[str, dict]) -> dict[str, dict]:
     return models
 
 
+def _dex_major_tag(models: dict[str, dict]) -> dict[str, dict]:
+    dex = models["dev"]["services"]["dex"]
+    dex["image"] = re.sub(r":v[0-9.]+@", ":v2@", dex["image"])
+    return models
+
+
 def _latest_built_tag(models: dict[str, dict]) -> dict[str, dict]:
     models["prod"]["services"]["api"]["image"] = "pm-app:latest"
     return models
@@ -342,6 +351,7 @@ MUTATIONS: list[Callable[[dict[str, dict]], dict[str, dict]]] = [
     _add_dex_to_prod,
     _give_api_migration_url,
     _strip_dex_digest,
+    _dex_major_tag,
     _latest_built_tag,
     _add_database_service,
     _publish_database_port,
