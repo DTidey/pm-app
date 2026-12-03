@@ -47,9 +47,9 @@
 
 ## Validation
 - [x] `make sync`: `uv sync --locked` on Python 3.14.10, and `npm ci` with 0 vulnerabilities.
-- [x] `make lint`: ruff check "All checks passed!", ruff format "66 files already formatted", mypy "Success: no issues found in 16 source files", `tsc --noEmit` passes.
+- [x] `make lint`: ruff check "All checks passed!", ruff format "68 files already formatted", mypy "Success: no issues found in 16 source files", `tsc --noEmit` passes.
 - [x] `make test`:
-  - pytest: 318 passed, 0 skipped. That is 258 in `tests/` and 60 in `api/tests/`.
+  - pytest: 353 passed, 0 skipped. That is 277 in `tests/` and 76 in `api/tests/`.
   - The 5 PostgreSQL 17 testcontainers tests ran on local Docker 29.10. They did not skip.
   - Vitest: 2 files, 9 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues on `.github/scripts` and `api/src`. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
@@ -62,6 +62,9 @@
   - `/readyz` returned 503 `{"status":"unavailable"}`.
   - The log did not contain the password.
   - Without `PM_DATABASE_URL`, the process stopped with exit status 1.
+- [x] Follow-up round 2 (Codex review):
+  - A database URL that the parser rejects gives the fixed message. The error holds no password fragment and no host.
+  - The version tests read the pins from the manifests and the lock files. A Dependabot patch bump passes.
 - [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
 
 ## GitHub Checks

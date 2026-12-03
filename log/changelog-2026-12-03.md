@@ -29,7 +29,7 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - `@vitejs/plugin-react`: the official React plugin of the Vite project. It gives the automatic JSX runtime and Fast Refresh.
 - `jsdom`: Testing Library needs a DOM in Vitest. happy-dom is not named either. Vitest browser mode needs Playwright browsers in CI.
 - `@types/react`, `@types/react-dom`: type declarations. TypeScript strict needs them.
-- A test (`test_adversarial_runtime_dependencies_are_named_libraries`) fails if a runtime Python dependency outside the named set arrives. `tests/test_web_config.py` does the same for npm.
+- `test_adversarial_python_pin_drift_detected` fails if a runtime Python dependency outside the agreed set arrives. `tests/test_web_config.py` does the same for npm.
 
 ## npm, not pnpm
 
@@ -87,3 +87,20 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 
 - `make sync` created a new `.venv/` in this worktree with Python 3.14.10. The worktree has no shared `.venv/`.
 - The database tests ran on the local Docker 29.10 host. They did not skip.
+
+## Follow-up round 2 (Codex review)
+
+### Database URL parser errors
+
+- SQLAlchemy `make_url` raises `ValueError`, not only `ArgumentError`, for a bad port. An unencoded `@` and `:` in a password make such a port. The error text held password and host fragments, for example `gh@host:5432`.
+- `check_database_url` now catches any exception from `make_url`. It raises the fixed message after the `except` block, so the new error has no `__context__`.
+- After a successful parse, the checks use `url.drivername` and `url.query` only. These do not raise.
+- A password with only `@` still parses. SQLAlchemy then reads `ss@host` as the host. The connection fails later, and `/readyz` hides the text.
+- pydantic `ValidationError.errors()` returns the raw input unless `include_input=False`. `hide_input_in_errors` changes only `str()` and `repr()`. The application never logs `errors()`.
+
+### Version tests
+
+- The tests held fixed patch versions. Every Dependabot bump, also a security fix, failed the required `test` check.
+- The tests now hold the agreed library names and a supported version line only. They read the exact pins from the manifests and compare them with the lock files.
+- The supported line is the major version. For SQLAlchemy it is 2.0, because ARCHITECTURE.md 3.2 names 2.0. A major or minor jump past the line needs a spec change.
+- `.python-version` must be an exact 3.14.x release. `web/.nvmrc` must be an exact 22.x.y release.

@@ -20,12 +20,13 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - `test_environment_defaults_to_production`, `test_unknown_environment_rejected`
   - `test_tls_disabled_setting_works_in_test_environment`, `test_tls_disabled_setting_refused_outside_tests`
   - `test_adversarial_ambiguous_sslmode_rejected`, `test_adversarial_errors_hide_password`, `test_adversarial_dotenv_file_ignored`
+  - `test_adversarial_malformed_url_hides_credentials` and `test_adversarial_any_parser_error_is_replaced`, for `RuntimeSettings` and `MigrationSettings`
   - `api/tests/test_app.py::test_create_app_without_url_fails`.
 - AC2: `api/tests/test_settings.py`:
   - `test_runtime_settings_has_no_migration_field`, `test_runtime_ignores_migration_url`
   - `test_migration_settings_reads_migration_url`, `test_migration_settings_ignore_runtime_url`
   - `test_only_alembic_env_uses_migration_settings`, `test_adversarial_scan_finds_new_reader`.
-- AC3: `api/tests/test_app.py`: `test_create_app_uses_async_psycopg_engine`, `test_create_app_reads_settings_from_environment`, `test_main_module_runs_uvicorn_factory`. `tests/test_repo_config.py`: `test_pyproject_tooling`, `test_adversarial_runtime_dependencies_are_named_libraries`. The start-up smoke run in the PR draft.
+- AC3: `api/tests/test_app.py`: `test_create_app_uses_async_psycopg_engine`, `test_create_app_reads_settings_from_environment`, `test_main_module_runs_uvicorn_factory`. `tests/test_repo_config.py`: `test_pyproject_tooling`, `test_adversarial_python_pin_drift_detected`, `test_adversarial_python_lock_mismatch_detected`, `test_consistent_python_patch_bump_passes`, `test_adversarial_no_httpx_locked`. The start-up smoke run in the PR draft.
 - AC4: `api/tests/test_app.py::test_healthz_without_database` (an engine stand-in fails on any database call). `api/tests/test_database.py::test_healthz_with_database`.
 - AC5:
   - `api/tests/test_database.py::test_readyz_ready_over_tls`: status 200, the `pm_runtime` role, `pg_stat_ssl.ssl` is true.
@@ -33,7 +34,7 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
 - AC6: `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade`, `test_alembic_ignores_runtime_url`, `test_runtime_role_cannot_create_tables`. `api/tests/test_settings.py::test_alembic_ini_has_no_url`.
 - AC7: `api/tests/test_docker_gate.py`: `test_docker_decision`, `test_require_docker_skips_outside_ci`, `test_require_docker_fails_in_ci`, `test_adversarial_any_ci_value_fails`, `test_adversarial_lowercase_ci_is_not_ci`, `test_adversarial_unreachable_docker_host`. The two manual runs with a missing Docker socket in the PR draft.
 - AC8: `tests/test_repo_config.py`: `test_makefile_targets`, `test_pyproject_tooling` (mypy strict on `api/src` and `api/tests`). The `make lint` run.
-- AC9: `web/src/App.test.tsx` (Vitest). `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_adversarial_dependency_drift_detected`, `test_package_lock_matches_package_json`, `test_node_version_and_scripts`, `test_tsconfig_is_strict`, `test_index_html_has_no_inline_script`.
+- AC9: `web/src/App.test.tsx` (Vitest). `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_adversarial_dependency_drift_detected`, `test_package_lock_matches_package_json`, `test_adversarial_lock_mismatch_detected`, `test_consistent_patch_bump_passes`, `test_node_version_and_scripts`, `test_tsconfig_is_strict`, `test_index_html_has_no_inline_script`.
 - AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 8 tests). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
 - AC11: `tests/test_repo_config.py::test_makefile_targets` (exact recipe of every target). The runs of `make sync`, `make lint`, `make test`, `make security` and `make precommit`.
 - AC12: `tests/test_repo_config.py`: `test_ci_workflow_shape`, `test_ci_pull_request_types_include_edited`, `test_adversarial_ci_default_pull_request_types_miss_edited`.
@@ -65,7 +66,16 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - A hanging connection gives 503 after the time-out. A programming error is not reported as "unavailable".
   - The readiness log line holds the exception class only.
   - A lowercase `ci` variable is not `CI`. An unreachable Docker socket counts as "not available".
-  - A range version, a routing library, a state library or Tailwind CSS in `web/package.json` is detected.
+  - The version checks read the pins from `package.json`, `package-lock.json`, `pyproject.toml` and `uv.lock`. They hold no fixed patch versions.
+  - These npm changes are each detected:
+    - a range, a tag or a URL instead of an exact version
+    - a routing library, a state library or Tailwind CSS
+    - a missing library and a major jump.
+  - These Python changes are each detected: a range, `httpx`, a missing library, wrong extras, SQLAlchemy 2.1 and a major jump.
+  - A lock file that disagrees with its manifest is detected, for npm and for Python.
+  - A patch bump applied to the manifest and the lock file together passes, for npm and for Python.
+  - A password with an unencoded `@` and `:`, a non-numeric port and an empty port give the fixed message. The error holds no password fragment and no host.
+  - Any exception from the URL parser gives the fixed message, not only `ArgumentError`. The error has no `__cause__` and no `__context__`.
   - An inline `eval` in `index.html` fails the check. The check runs directly after the build.
   - Dependabot filter mutations: an extra web source path and a `web/` prefix rule each fail a file-list case.
   - No `.env` file is tracked by git.
