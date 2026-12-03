@@ -157,7 +157,7 @@ async def test_readyz_log_has_no_connection_details(caplog: pytest.LogCaptureFix
     async with _app(_url("127.0.0.1", 1)) as app:
         await get(app, "/readyz")
     messages = [r.getMessage() for r in caplog.records if r.name == "pm.health"]
-    assert messages == ["Readiness check failed: OperationalError"]
+    assert messages == ["Database readiness check failed: OperationalError"]
     for record in caplog.records:
         assert LEAK_PASSWORD not in record.getMessage()
         assert record.exc_info is None
