@@ -79,7 +79,13 @@ Out of scope / non-goals:
 | Node in `web/.nvmrc`, CI and the `Dockerfile` | 22.23.5 (no change) | It satisfies `^22.22.2` |
 
 The jsdom lock changes are all in the jsdom dependency tree:
-- Updated: `data-urls` 7.0.0 to 8.0.0, `html-encoding-sniffer` 6.0.0 to 7.0.0, `tr46` 6.0.0 to 7.0.0, `undici` 7.30.3 to 8.14.0, `w3c-xmlserializer` 5.0.0 to 6.0.0, `whatwg-url` 16.0.1 to 17.3.0.
+- Updated:
+  - `data-urls` 7.0.0 to 8.0.0
+  - `html-encoding-sniffer` 6.0.0 to 7.0.0
+  - `tr46` 6.0.0 to 7.0.0
+  - `undici` 7.30.3 to 8.14.0
+  - `w3c-xmlserializer` 5.0.0 to 6.0.0
+  - `whatwg-url` 16.0.1 to 17.3.0.
 - Added: `bcp-47` 2.1.2, `bcp-47-match` 2.0.3, `is-alphabetical` 2.0.1, `is-alphanumerical` 2.0.1, `is-decimal` 2.0.1, `parse5-parser-stream` 8.1.1.
 - Removed: `@asamuzakjp/css-color`, `@asamuzakjp/dom-selector`, `@asamuzakjp/generational-cache`, `@asamuzakjp/nwsapi`, `@bramus/specificity`, the six `@csstools/*` packages, `bidi-js`, `css-tree`, `mdn-data`, `require-from-string` and `symbol-tree`.
 
