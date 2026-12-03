@@ -48,11 +48,11 @@
 ## Validation
 - [x] `make sync`: `uv sync --locked` and `npm --prefix web ci` pass.
 - [x] `make lint`:
-  - ruff check "All checks passed!", ruff format "86 files already formatted".
+  - ruff check "All checks passed!", ruff format "88 files already formatted".
   - mypy "Success: no issues found in 20 source files".
   - `tsc --noEmit` and ESLint pass.
 - [x] `make test`:
-  - pytest: 653 passed, 0 skipped. That is 505 in `tests/` and 148 in `api/tests/`.
+  - pytest: 678 passed, 0 skipped. That is 506 in `tests/` and 172 in `api/tests/` (review round 2, was 653).
   - The 95 Compose, image, proxy and Dex tests and the 5 PostgreSQL 17 testcontainers tests ran on local Docker. They did not skip. The container tests built the images with SQLAlchemy 2.1.9.
   - Vitest: 3 files, 36 tests passed (local Node 22.22.1). The build passed. The check printed "No eval or Function constructor in dist."
 - [x] One-time run of `api/tests` with `SADeprecationWarning`, `SAPendingDeprecationWarning` and `SAWarning` as errors: 145 passed, 0 skipped, with PostgreSQL 17.
