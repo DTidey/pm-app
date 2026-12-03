@@ -104,3 +104,25 @@ Packet: `docs/specs/002-api-web-skeleton.md`
 - The tests now hold the agreed library names and a supported version line only. They read the exact pins from the manifests and compare them with the lock files.
 - The supported line is the major version. For SQLAlchemy it is 2.0, because ARCHITECTURE.md 3.2 names 2.0. A major or minor jump past the line needs a spec change.
 - `.python-version` must be an exact 3.14.x release. `web/.nvmrc` must be an exact 22.x.y release.
+
+## Follow-up round 3 (Codex review)
+
+### Query keys and hosts that can lower TLS
+
+- The check read only `sslmode`. libpq maps the deprecated `requiressl` key to `sslmode`, and the later key wins. `sslmode=require&requiressl=0` therefore allowed a plaintext fallback.
+- We chose an allowlist of query keys, not a denylist. libpq has many keys that can change the transport. An allowlist cannot miss a new or rare key.
+- The allowed keys are `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `application_name`. `sslrootcert` is necessary for `verify-full` with a private CA.
+- These keys are refused, with the reason:
+  - `requiressl`: it overrides `sslmode`.
+  - `service`: it loads other values from a `pg_service.conf` file.
+  - `host` and `hostaddr`: a socket path as the host gives a Unix socket, which has no TLS.
+  - `sslnegotiation`, `gssencmode` and `options`: they change the negotiation or the server options. This packet does not need them.
+- The URL host must contain only letters, digits, dots, hyphens and colons. An empty host makes libpq use the default Unix socket. SQLAlchemy keeps `%2F` in the host encoded, so the rule refuses it too.
+- The test-only TLS setting lifts the query-key and host rules, as it lifts the `sslmode` rule.
+
+### Wider eval detection
+
+- The old pattern missed `(0,eval)(`, `eval?.(` and `Function?.(`.
+- The new pattern finds the word `eval` or `Function`, then optional whitespace or block comments, then a call. The call can be direct, optional (`?.(`), through `.call` or `.apply`, or indirect after a closing parenthesis.
+- The pattern can possibly flag code that passes `eval` as an argument and then calls the result, for example `f(eval)(x)`. That fails closed, and the build has no such code.
+- Names that only contain the text do not match, because of the word boundaries.

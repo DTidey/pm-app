@@ -21,6 +21,8 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - `test_tls_disabled_setting_works_in_test_environment`, `test_tls_disabled_setting_refused_outside_tests`
   - `test_adversarial_ambiguous_sslmode_rejected`, `test_adversarial_errors_hide_password`, `test_adversarial_dotenv_file_ignored`
   - `test_adversarial_malformed_url_hides_credentials` and `test_adversarial_any_parser_error_is_replaced`, for `RuntimeSettings` and `MigrationSettings`
+  - `test_adversarial_tls_lowering_query_keys_refused`, `test_adversarial_socket_host_refused` and `test_allowed_query_keys_and_hosts_pass`, for both classes
+  - `test_adversarial_sslmode_only_check_misses_case`, `test_tls_disabled_setting_lifts_query_and_host_rules`
   - `api/tests/test_app.py::test_create_app_without_url_fails`.
 - AC2: `api/tests/test_settings.py`:
   - `test_runtime_settings_has_no_migration_field`, `test_runtime_ignores_migration_url`
@@ -35,7 +37,7 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
 - AC7: `api/tests/test_docker_gate.py`: `test_docker_decision`, `test_require_docker_skips_outside_ci`, `test_require_docker_fails_in_ci`, `test_adversarial_any_ci_value_fails`, `test_adversarial_lowercase_ci_is_not_ci`, `test_adversarial_unreachable_docker_host`. The two manual runs with a missing Docker socket in the PR draft.
 - AC8: `tests/test_repo_config.py`: `test_makefile_targets`, `test_pyproject_tooling` (mypy strict on `api/src` and `api/tests`). The `make lint` run.
 - AC9: `web/src/App.test.tsx` (Vitest). `tests/test_web_config.py`: `test_web_dependencies_are_exact_and_agreed`, `test_adversarial_dependency_drift_detected`, `test_package_lock_matches_package_json`, `test_adversarial_lock_mismatch_detected`, `test_consistent_patch_bump_passes`, `test_node_version_and_scripts`, `test_tsconfig_is_strict`, `test_index_html_has_no_inline_script`.
-- AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 8 tests). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
+- AC10: `web/scripts/check-no-eval.test.mjs` (Vitest, 24 tests). `tests/test_repo_config.py`: `test_makefile_targets`, `test_adversarial_eval_check_follows_build`. The `make test` run.
 - AC11: `tests/test_repo_config.py::test_makefile_targets` (exact recipe of every target). The runs of `make sync`, `make lint`, `make test`, `make security` and `make precommit`.
 - AC12: `tests/test_repo_config.py`: `test_ci_workflow_shape`, `test_ci_pull_request_types_include_edited`, `test_adversarial_ci_default_pull_request_types_miss_edited`.
 - AC13: `tests/test_repo_config.py`: `test_codeql_workflow_shape`, `test_codeql_job_name_is_language_only`.
@@ -55,6 +57,8 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - An unknown host and a refused port give 503 with the fixed body.
   - Docker missing with `CI` set to `true`, an empty string or `false`: the tests fail.
   - An `eval(`, `new Function(` or `Function(` call, an empty `dist/` and a missing `dist/` fail the check.
+  - The check also fails for `(0,eval)(`, `eval?.(`, `Function?.(`, `eval.call(`, `Function.apply(` and a comment or newline before the parenthesis.
+  - Names that only contain the text pass, for example `evaluate(`, `myFunction(`, `isFunction(` and `Functional(`.
   - A Dependabot PR with `web/package.json` and a source file, or another `web/` file, is not eligible.
 - Additional adversarial cases:
   - `sslmode=REQUIRE` (upper case) is not accepted as TLS.
@@ -67,13 +71,16 @@ Path: `docs/test-plans/002-api-web-skeleton.md`
   - The readiness log line holds the exception class only.
   - A lowercase `ci` variable is not `CI`. An unreachable Docker socket counts as "not available".
   - The version checks read the pins from `package.json`, `package-lock.json`, `pyproject.toml` and `uv.lock`. They hold no fixed patch versions.
-  - These npm changes are each detected:
+  - The tests detect each of these npm changes:
     - a range, a tag or a URL instead of an exact version
     - a routing library, a state library or Tailwind CSS
     - a missing library and a major jump.
-  - These Python changes are each detected: a range, `httpx`, a missing library, wrong extras, SQLAlchemy 2.1 and a major jump.
-  - A lock file that disagrees with its manifest is detected, for npm and for Python.
+  - The tests detect each of these Python changes: a range, `httpx`, a missing library, wrong extras, SQLAlchemy 2.1 and a major jump.
+  - The tests detect a lock file that disagrees with its manifest, for npm and for Python.
   - A patch bump applied to the manifest and the lock file together passes, for npm and for Python.
+  - The settings refuse `requiressl` (any value, before or after `sslmode`), `service`, `host`, `hostaddr`, `sslnegotiation`, `gssencmode` and `options`.
+  - The settings refuse an empty host and a socket path as the host. libpq uses no TLS on a Unix socket.
+  - A mutation test shows that a check of `sslmode` only accepts each of these URLs.
   - A password with an unencoded `@` and `:`, a non-numeric port and an empty port give the fixed message. The error holds no password fragment and no host.
   - Any exception from the URL parser gives the fixed message, not only `ArgumentError`. The error has no `__cause__` and no `__context__`.
   - An inline `eval` in `index.html` fails the check. The check runs directly after the build.

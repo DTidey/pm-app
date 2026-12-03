@@ -4,7 +4,19 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EVAL_PATTERN = /\beval\s*\(|\bFunction\s*\(/;
+// The name `eval` or `Function` as a whole word, then optional whitespace or block comments,
+// then a call: direct `eval(`, optional `eval?.(`, `eval.call(` or `eval.apply(`, or an indirect
+// call where `)` closes a group first, as in `(0, eval)(`. `new Function(` contains `Function(`.
+const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/)*`;
+export const EVAL_PATTERN = new RegExp(
+  String.raw`\b(?:eval|Function)\b` +
+    GAP +
+    String.raw`(?:\)|\.` + GAP + String.raw`(?:call|apply))?` +
+    GAP +
+    String.raw`(?:\?\.)?` +
+    GAP +
+    String.raw`\(`,
+);
 const CHECKED_FILE = /\.(?:m?js|html)$/;
 
 /** Return the built files (relative to distDir) that use eval or the Function constructor. */

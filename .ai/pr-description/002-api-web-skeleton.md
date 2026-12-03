@@ -15,7 +15,7 @@
   - supports AT-40 (P) in part.
 
 ## Acceptance Criteria
-- [x] AC1: `RuntimeSettings` reads the environment only and has no default URL. It requires the psycopg scheme and a TLS `sslmode`. Only `test` accepts the test-only TLS setting. Errors hide the password.
+- [x] AC1: `RuntimeSettings` reads the environment only and has no default URL. It requires the psycopg scheme, a TLS `sslmode`, allowed query keys only and a network host. Only `test` accepts the test-only TLS setting. Errors hide the password.
 - [x] AC2: `RuntimeSettings` has no migration field. Only `db/migrations/env.py` uses `MigrationSettings`, which applies the same URL rules.
 - [x] AC3: `create_app()` builds a FastAPI application with an async psycopg 3 engine. `python -m pm` starts Uvicorn with the factory.
 - [x] AC4: `/healthz` returns 200 `{"status": "ok"}` with no database call.
@@ -24,7 +24,7 @@
 - [x] AC7: The database tests use `postgres:17` in testcontainers. Without Docker they skip outside CI and fail in CI. A test covers the rule.
 - [x] AC8: `make lint` runs mypy strict on `api/` and `tsc --noEmit` on `web/`.
 - [x] AC9: `web/` has Vite, React 19, TypeScript strict, one placeholder page, a Vitest smoke test, `.nvmrc` with Node 22 and `package-lock.json`. It has no routing, state or UI library.
-- [x] AC10: `make test` builds the bundle and fails on `eval(` or `Function(`, and on an empty or missing bundle.
+- [x] AC10: `make test` builds the bundle and fails on a call to `eval` or `Function`, also indirect or optional. It also fails on an empty or missing bundle.
 - [x] AC11: `make sync`, `make test` and `make security` cover both parts. The old commands still run.
 - [x] AC12: CI sets up Node 22 from `web/.nvmrc`, keeps the job name `test` and keeps the `pull_request` types.
 - [x] AC13: CodeQL analyses `actions`, `python` and `javascript-typescript` with `build-mode: none`. The old comment is gone.
@@ -49,9 +49,9 @@
 - [x] `make sync`: `uv sync --locked` on Python 3.14.10, and `npm ci` with 0 vulnerabilities.
 - [x] `make lint`: ruff check "All checks passed!", ruff format "68 files already formatted", mypy "Success: no issues found in 16 source files", `tsc --noEmit` passes.
 - [x] `make test`:
-  - pytest: 353 passed, 0 skipped. That is 277 in `tests/` and 76 in `api/tests/`.
+  - pytest: 403 passed, 0 skipped. That is 277 in `tests/` and 126 in `api/tests/`.
   - The 5 PostgreSQL 17 testcontainers tests ran on local Docker 29.10. They did not skip.
-  - Vitest: 2 files, 9 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
+  - Vitest: 2 files, 25 tests passed. The build passed. The check printed "No eval or Function constructor in dist."
 - [x] `make security`: Bandit reports no issues on `.github/scripts` and `api/src`. pip-audit reports "No known vulnerabilities found". `npm audit --omit=dev --audit-level=high` reports 0 vulnerabilities.
 - [x] `make precommit`: the `ruff` and `ruff-format` hooks pass.
 - [x] Docker rule with a missing Docker socket (`DOCKER_HOST=unix:///nonexistent/d.sock`):
@@ -65,6 +65,10 @@
 - [x] Follow-up round 2 (Codex review):
   - A database URL that the parser rejects gives the fixed message. The error holds no password fragment and no host.
   - The version tests read the pins from the manifests and the lock files. A Dependabot patch bump passes.
+- [x] Follow-up round 3 (Codex review):
+  - The URL query accepts only `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `application_name`. `sslmode=require&requiressl=0` now fails.
+  - The URL must name a network host. An empty host or a socket path fails.
+  - The `eval` check also finds indirect calls, optional calls, `.call` and `.apply`, and comments before the call.
 - [x] `validate_pr.py` with this draft as the PR body: "PR validation passed.", exit status 0.
 
 ## GitHub Checks

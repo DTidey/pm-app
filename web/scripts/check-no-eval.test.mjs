@@ -22,6 +22,19 @@ function write(name, text) {
   writeFileSync(join(dist, name), text);
 }
 
+test.each([
+  ["evaluate(", "evaluate(1);"],
+  ["myFunction(", "myFunction(1);"],
+  ["isFunction(", "isFunction(x);"],
+  ["evalFoo(", "evalFoo(1);"],
+  ["Functional(", "Functional(1);"],
+  ["the word in a string", 'console.log("eval and Function");'],
+  ["a property name", "const o = { evaluation: 1, isFunctionLike: 2 }; o.evaluation;"],
+])("a name that only contains the text passes: %s", (_label, code) => {
+  write("assets/index.js", code);
+  expect(findEvalUses(dist)).toEqual([]);
+});
+
 test("a clean build passes", () => {
   write("assets/index.js", "const x = evaluate(1); isFunction(x); console.log(x);");
   write("index.html", '<script type="module" src="/assets/index.js"></script>');
@@ -33,6 +46,15 @@ test.each([
   ["eval with a space", "window.eval ('x');"],
   ["new Function", 'const f = new Function("return this");'],
   ["Function without new", 'const g = Function("return this")();'],
+  ["indirect eval", '(0,eval)("1");'],
+  ["indirect eval with spaces", '(0, eval) ("1");'],
+  ["optional eval", 'eval?.("1");'],
+  ["optional Function", 'Function?.("return 1");'],
+  ["optional call with spaces", 'eval ?. ("1");'],
+  ["comment before the call", 'eval/* x */("1");'],
+  ["newline before the call", 'Function\n("return 1");'],
+  ["eval.call", 'eval.call(null, "1");'],
+  ["Function.apply", 'Function.apply(null, ["return 1"]);'],
 ])("adversarial: %s fails", (_label, code) => {
   write("assets/index.js", "console.log(1);");
   write("assets/chunk.js", code);
