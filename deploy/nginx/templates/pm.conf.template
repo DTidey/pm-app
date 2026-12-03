@@ -14,6 +14,11 @@ server {
     ssl_certificate_key /etc/nginx/tls/key.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
+    # Server scope: responses that Nginx makes before it selects a location, for example 400 for
+    # a bad request line or Host header, also get the headers. Each location includes the file
+    # again, because an add_header in a location drops the add_header lines of the server.
+    include /etc/nginx/conf.d/security-headers.inc;
+
     root /srv/pm-web;
 
     location = /index.html {
