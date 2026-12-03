@@ -144,6 +144,12 @@ def test_dependabot_config() -> None:
         ("docker", "/"),
         ("docker-compose", "/deploy/compose"),
     ]
+    # Packet 003 AC17: no TypeScript 7 PRs. Minor and patch updates still arrive.
+    npm = updates[2]
+    assert npm["ignore"] == [
+        {"dependency-name": "typescript", "update-types": ["version-update:semver-major"]}
+    ]
+    assert [u for u in updates if "ignore" in u] == [npm]
     for update in updates:
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
