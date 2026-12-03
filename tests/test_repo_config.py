@@ -123,16 +123,40 @@ def test_dependabot_config() -> None:
         assert update["open-pull-requests-limit"] == 10
 
 
-# AC7: pyproject has no runtime dependencies and the agreed dev group and ruff settings
+# AC7 (packet 001), packet 002 AC8: pinned Python 3.14 and runtime libraries, the dev group,
+# the ruff settings and mypy strict on api/
 def test_pyproject_tooling() -> None:
     data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    assert data["project"]["requires-python"] == ">=3.13"
-    assert data["project"]["dependencies"] == []
+    assert data["project"]["requires-python"] == ">=3.14,<3.15"
+    assert Path(".python-version").read_text(encoding="utf-8") == "3.14.10\n"
+    assert data["project"]["dependencies"] == [
+        "alembic==1.20.1",
+        "fastapi==0.165.1",
+        "psycopg[binary]==3.3.9",
+        "pydantic==2.14.4",
+        "pydantic-settings==2.16.4",
+        "sqlalchemy[asyncio]==2.0.58",
+        "uvicorn==0.55.0",
+    ]
     dev = set(data["dependency-groups"]["dev"])
     assert {"pytest", "ruff", "bandit", "pip-audit"} <= dev
+    assert {"mypy", "pytest-asyncio", "testcontainers[postgres]"} <= dev
     assert data["tool"]["ruff"]["line-length"] == 100
     assert data["tool"]["ruff"]["lint"]["select"] == ["E", "F", "I", "B", "UP"]
+    assert data["tool"]["mypy"]["strict"] is True
+    assert data["tool"]["mypy"]["files"] == ["api/src", "api/tests"]
+    assert data["tool"]["uv"]["build-backend"] == {"module-name": "pm", "module-root": "api/src"}
+    assert data["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests", "api/tests"]
     assert Path("uv.lock").is_file()
+
+
+# Packet 002 AC3 adversarial: no unnamed library sneaks into the runtime dependencies (ARCHITECTURE.md 3.2)
+def test_adversarial_runtime_dependencies_are_named_libraries() -> None:
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    names = {re.split(r"[\[=<>]", dep)[0] for dep in data["project"]["dependencies"]}
+    named = {"alembic", "fastapi", "psycopg", "pydantic", "pydantic-settings", "sqlalchemy"}
+    assert names == named | {"uvicorn"}
+    assert "httpx" not in Path("uv.lock").read_text(encoding="utf-8")
 
 
 # AC7: the Makefile has the aidev target names and uses uv, with no venv or compile target

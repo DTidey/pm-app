@@ -1,32 +1,63 @@
 [project]
 name = "pm-app"
 version = "0.0.0"
-description = "Internal project and portfolio management service: workflow tooling (packet 001)"
+description = "Internal project and portfolio management service: API and workflow tooling"
 readme = "README.md"
-requires-python = ">=3.13"
-dependencies = []
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "alembic==1.20.1",
+    "fastapi==0.165.1",
+    "psycopg[binary]==3.3.9",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.0.58",
+    "uvicorn==0.55.0",
+]
 
 [dependency-groups]
 dev = [
     "bandit",
+    "mypy",
     "pip-audit",
     "pre-commit",
     "pytest",
+    "pytest-asyncio",
     "pyyaml",
     "ruff",
+    "testcontainers[postgres]",
 ]
 
-[tool.uv]
-package = false
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+# The `pm` package lives in api/src/pm (ARCHITECTURE.md section 10.1).
+[tool.uv.build-backend]
+module-name = "pm"
+module-root = "api/src"
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
+# First-party code for import sorting: the pm package and the API test helpers.
+src = [".", "api/src", "api/tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = []
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "api/tests"]
 addopts = "-q"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.mypy]
+strict = true
+files = ["api/src", "api/tests"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# The docker SDK (a testcontainers dependency) ships no type information.
+module = ["docker", "docker.*"]
+ignore_missing_imports = true
