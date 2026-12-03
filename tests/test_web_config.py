@@ -89,7 +89,9 @@ def test_web_dependencies_are_exact_and_agreed() -> None:
     package = _package()
     assert _dependency_problems(package) == []
     assert package["private"] is True
-    assert package["engines"] == {"node": "^22.13.0"}
+    # Packet 003 AC14: Babel 8 needs Node 22.18 or later.
+    assert package["engines"] == {"node": "^22.18.0"}
+    assert _lock()["packages"][""]["engines"] == {"node": "^22.18.0"}
 
 
 def _set_pin(package: dict, key: str, name: str, version: str | None) -> None:
@@ -195,7 +197,7 @@ def test_index_html_has_no_inline_script() -> None:
 # AC15: credentials, dependencies and build output are ignored. The example file is not
 def test_gitignore_entries() -> None:
     lines = Path(".gitignore").read_text(encoding="utf-8").splitlines()
-    for entry in [".env", ".env.*", "!.env.example", "node_modules/", "web/dist/"]:
+    for entry in [".env", ".env.*", "!.env.example", "node_modules/", "web/dist/", ".dev-certs/"]:
         assert entry in lines, entry
     assert lines.index("!.env.example") > lines.index(".env.*")
 
@@ -297,3 +299,18 @@ def _mutated_config(tmp_name: str, old: str, new: str) -> dict[str, dict]:
 def test_adversarial_eslint_rule_mutation_detected(old: str, new: str) -> None:
     effective = _mutated_config(".eslint-mutation.config.js", old, new)
     assert _eslint_rule_problems(effective) != []
+
+
+# Packet 003 AC10 adversarial: no tracked file holds a private key or a certificate
+def test_no_key_or_certificate_tracked() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], check=True, capture_output=True
+    ).stdout.split(b"\0")
+    pem = re.compile(rb"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----")
+    found = [
+        name
+        for name in tracked
+        if name and Path(name.decode()).is_file() and pem.search(Path(name.decode()).read_bytes())
+    ]
+    assert found == []
+    assert not any(name.startswith(b".dev-certs/") for name in tracked)

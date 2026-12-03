@@ -1,0 +1,161 @@
+"""Nginx configuration text -- packet 003-local-stack (AC9, AC10).
+
+`test_proxy_image.py` runs the configuration in the pinned Nginx image.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+NGINX = Path("deploy/nginx")
+MAIN = NGINX / "nginx.conf"
+PROD = NGINX / "templates/pm.conf.template"
+HEADERS = NGINX / "templates/security-headers.inc.template"
+DEV = NGINX / "dev.conf"
+PROXY_SNIPPET = NGINX / "snippets/proxy.conf"
+WEBSOCKET_SNIPPET = NGINX / "snippets/websocket.conf"
+LOCATION = re.compile(r"^\s*location\s+(?P<match>[^{]+?)\s*\{(?P<body>.*?)^\s*\}", re.M | re.S)
+QUERY_VARIABLES = re.compile(r"\$(request|request_uri|args|query_string|arg_\w+)\b")
+API_ROUTES = ["= /api/v1", "/api/v1/", "/api/v1/live", "= /auth", "/auth/"]
+INCLUDE_HEADERS = "include /etc/nginx/conf.d/security-headers.inc;"
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def locations(text: str) -> dict[str, str]:
+    return {m["match"]: m["body"] for m in LOCATION.finditer(text)}
+
+
+def architecture_csp() -> str:
+    """The proposed CSP-01 header in ARCHITECTURE.md 9.4, as one header line."""
+    text = Path("docs/ARCHITECTURE.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    match = re.search(r"Proposed header \(set by the proxy.*?\n```\n(.*?)```", text, re.S)
+    assert match, "CSP-01 proposed header not found in ARCHITECTURE.md"
+    return " ".join(match.group(1).split())
+
+
+def csp_header(text: str) -> str:
+    match = re.search(r'add_header Content-Security-Policy "([^"]*)" always;', text)
+    assert match, "no CSP add_header with always"
+    return match.group(1)
+
+
+def header_problems(prod: str) -> list[str]:
+    """Each production location must include the security headers. An add_header in a location
+    drops the add_header lines that the location would otherwise inherit."""
+    return [match for match, body in locations(prod).items() if INCLUDE_HEADERS not in body]
+
+
+def log_problems(main: str) -> list[str]:
+    formats = re.findall(r"log_format\s+\w+(.*?);", main, re.S)
+    problems = [
+        f"query variable in log_format: {v}" for f in formats for v in QUERY_VARIABLES.findall(f)
+    ]
+    if not re.search(r"^\s*access_log\s+/dev/stdout\s+pm_path;", main, re.M):
+        problems.append("access log does not use pm_path")
+    return problems
+
+
+# AC9 (CSP-01): the production header is the ARCHITECTURE.md 9.4 header, with the service host
+def test_csp_matches_architecture() -> None:
+    expected = architecture_csp().replace("<service-host>", "${PM_SERVICE_HOST}")
+    assert csp_header(_read(HEADERS)) == expected
+
+
+# AC9: HSTS, nosniff and Referrer-Policy on every response, also on errors (`always`)
+def test_other_security_headers() -> None:
+    text = _read(HEADERS)
+    for header in [
+        'add_header Strict-Transport-Security "max-age=31536000" always;',
+        'add_header X-Content-Type-Options "nosniff" always;',
+        'add_header Referrer-Policy "same-origin" always;',
+    ]:
+        assert header in text, header
+
+
+# AC9: every production location includes the security headers
+def test_every_prod_location_has_headers() -> None:
+    assert header_problems(_read(PROD)) == []
+
+
+# AC9: the routes of ARCHITECTURE.md 4.1, the SPA and the cache rules
+def test_prod_routes_and_cache() -> None:
+    found = locations(_read(PROD))
+    assert list(found) == ["= /index.html", "/assets/", "/", *API_ROUTES]
+    for route in API_ROUTES:
+        assert "proxy_pass http://api:8000;" in found[route], route
+        assert "include /etc/nginx/snippets/proxy.conf;" in found[route], route
+    assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
+    assert all("websocket" not in found[r] for r in API_ROUTES if r != "/api/v1/live")
+    assert 'add_header Cache-Control "no-store" always;' in found["= /index.html"]
+    assert 'Cache-Control "public, max-age=31536000, immutable"' in found["/assets/"]
+    assert "try_files $uri /index.html;" in found["/"]
+    text = _read(PROD)
+    assert "listen 8443 ssl;" in text and "server_name ${PM_SERVICE_HOST};" in text
+    assert "ssl_protocols TLSv1.2 TLSv1.3;" in text
+
+
+# AC10: the development routes match production, plus Vite on / and Dex on /dex/
+def test_dev_routes() -> None:
+    found = locations(_read(DEV))
+    assert list(found) == ["/", *API_ROUTES, "/dex/"]
+    for route in API_ROUTES:
+        assert "proxy_pass http://api-dev:8000;" in found[route], route
+    assert "proxy_pass http://web-dev:5173;" in found["/"]
+    assert "include /etc/nginx/snippets/websocket.conf;" in found["/"]
+    assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
+    assert "proxy_pass http://dex:5556;" in found["/dex/"]
+    text = _read(DEV)
+    assert "listen 8443 ssl;" in text and "server_name pm.localhost;" in text
+    assert "Content-Security-Policy" not in text
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in text
+
+
+# AC9 (ARCHITECTURE.md 13): the access log has the path without the query string
+def test_access_log_has_no_query_string() -> None:
+    assert log_problems(_read(MAIN)) == []
+    assert '"~^(?<path>[^?]*)" $path;' in _read(MAIN)
+
+
+# AC9 (ARCHITECTURE.md 4.1): the proxy replaces X-Forwarded-For and keeps errors quiet
+def test_proxy_snippet() -> None:
+    text = _read(PROXY_SNIPPET)
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in text
+    assert "proxy_add_x_forwarded_for" not in text
+    assert "proxy_set_header X-Forwarded-Proto https;" in text
+    assert "error_log /dev/stderr crit;" in text
+    assert "proxy_set_header Upgrade $http_upgrade;" in _read(WEBSOCKET_SNIPPET)
+
+
+# AC9 adversarial: a location without the security headers is detected
+def test_adversarial_location_without_headers_detected() -> None:
+    changed = _read(PROD).replace(
+        "location = /auth {\n        " + INCLUDE_HEADERS, "location = /auth {", 1
+    )
+    assert changed != _read(PROD)
+    assert header_problems(changed) == ["= /auth"]
+
+
+# AC9 adversarial: each query-string variable in the log format is detected
+@pytest.mark.parametrize("variable", ["$request", "$request_uri", "$args", "$query_string"])
+def test_adversarial_query_in_log_detected(variable: str) -> None:
+    changed = _read(MAIN).replace("$pm_request_path '", f"{variable} '", 1)
+    assert changed != _read(MAIN)
+    assert log_problems(changed) != []
+
+
+# AC9 adversarial: a weaker CSP no longer matches the architecture
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("script-src 'self'", "script-src 'self' 'unsafe-inline'"), ("object-src 'none';", "")],
+)
+def test_adversarial_weaker_csp_detected(old: str, new: str) -> None:
+    changed = _read(HEADERS).replace(old, new)
+    assert changed != _read(HEADERS)
+    expected = architecture_csp().replace("<service-host>", "${PM_SERVICE_HOST}")
+    assert csp_header(changed) != expected

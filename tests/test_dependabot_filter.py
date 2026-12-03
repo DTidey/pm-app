@@ -1,4 +1,4 @@
-"""Dependabot changed-files filter behaviour -- packet 001, extended by packet 002 (AC14).
+"""Dependabot changed-files filter behaviour -- packet 001, extended by packets 002 and 003.
 
 The filter is JavaScript inside an `actions/github-script` step. These tests translate its
 `eligible` expression to Python with a fixed token map, allow only a small AST whitelist, and
@@ -18,6 +18,7 @@ import yaml
 
 DEPENDABOT = Path(".github/workflows/auto-manage-dependabot-prs.yml")
 ALLOWED_ROOT_FILES = {"pyproject.toml", "uv.lock", "web/package.json", "web/package-lock.json"}
+ALLOWED_ROOT_FILES |= {"Dockerfile", "deploy/compose/compose.yaml"}
 SET_PATTERN = re.compile(r"const allowedRootFiles = new Set\(\[(.*?)\]\);", re.S)
 STRING_LIST_PATTERN = re.compile(r'\s*(?:"[^"\\]*"\s*,\s*)*(?:"[^"\\]*"\s*,?\s*)?')
 ELIGIBLE_PATTERN = re.compile(r"const eligible =(.*?);", re.S)
@@ -46,6 +47,9 @@ ELIGIBLE = [
     [".github/workflows/codeql.yaml"],
     ["web/package.json", "web/package-lock.json"],
     ["web/package-lock.json"],
+    ["Dockerfile"],
+    ["deploy/compose/compose.yaml"],
+    ["Dockerfile", "deploy/compose/compose.yaml", "uv.lock"],
     sorted(ALLOWED_ROOT_FILES),
 ]
 NOT_ELIGIBLE = [
@@ -70,6 +74,14 @@ NOT_ELIGIBLE = [
     ["web/web/package.json"],
     ["web/node_modules/react/package.json"],
     ["api/package.json"],
+    ["Dockerfile", "deploy/app/entrypoint.sh"],
+    ["deploy/nginx/nginx.conf"],
+    ["deploy/dex/config.dev.yaml"],
+    ["deploy/compose/compose.override.yaml"],
+    ["deploy/compose/.env"],
+    ["web/Dockerfile"],
+    ["Dockerfile.dev"],
+    [".dockerignore"],
 ]
 
 
@@ -129,8 +141,8 @@ def _validate_pr():
     return module
 
 
-# AC6 (packet 001), packet 002 AC14: the allowlist is exactly the two root uv files and the two
-# web npm files, the same set as validate_pr.py
+# AC6 (packet 001), packet 002 AC14, packet 003 AC12: the allowlist is exactly the two root uv
+# files, the two web npm files, the Dockerfile and the compose file, the same set as validate_pr.py
 def test_allowlist_is_exact() -> None:
     assert allowed_root_files(_script()) == ALLOWED_ROOT_FILES
     assert _validate_pr().DEPENDABOT_ALLOWED_ROOT_FILES == ALLOWED_ROOT_FILES
@@ -191,6 +203,18 @@ def _add_web_source_path(script: str) -> str:
     return script.replace('"web/package.json",', '"web/package.json",\n  "web/src/App.tsx",', 1)
 
 
+def _add_deploy_path(script: str) -> str:
+    return script.replace('"Dockerfile",', '"Dockerfile",\n  "deploy/nginx/nginx.conf",', 1)
+
+
+def _widen_deploy_pattern(script: str) -> str:
+    return script.replace(
+        "allowedRootFiles.has(filename) ||",
+        'allowedRootFiles.has(filename) || filename.startsWith("deploy/") ||',
+        1,
+    )
+
+
 def _widen_web_pattern(script: str) -> str:
     return script.replace(
         "allowedRootFiles.has(filename) ||",
@@ -201,6 +225,7 @@ def _widen_web_pattern(script: str) -> str:
 
 MUTATIONS = [_add_forbidden_path, _every_to_some, _drop_yaml_check, _drop_empty_check]
 MUTATIONS += [_widen_workflow_dir, _add_web_source_path, _widen_web_pattern]
+MUTATIONS += [_add_deploy_path, _widen_deploy_pattern]
 
 
 # AC6 adversarial: each widened filter fails at least one file-list case; the real one fails none
@@ -215,7 +240,9 @@ def test_adversarial_widened_filter_detected(mutate: Callable[[str], str]) -> No
 
 # AC6 and packet 002 AC14 adversarial: an extra allowed path also breaks the exact-set check
 @pytest.mark.parametrize(
-    "mutate", [_add_forbidden_path, _add_web_source_path], ids=lambda m: m.__name__.lstrip("_")
+    "mutate",
+    [_add_forbidden_path, _add_web_source_path, _add_deploy_path],
+    ids=lambda m: m.__name__.lstrip("_"),
 )
 def test_adversarial_extra_allowed_path_breaks_exact_set(mutate: Callable[[str], str]) -> None:
     assert allowed_root_files(mutate(_script())) != ALLOWED_ROOT_FILES

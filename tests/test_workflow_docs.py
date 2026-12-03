@@ -1,4 +1,4 @@
-"""Workflow documents and templates -- packet 001, extended by packet 002-api-web-skeleton."""
+"""Workflow documents and templates -- packet 001, extended by packets 002 and 003."""
 
 from __future__ import annotations
 
@@ -117,6 +117,10 @@ def test_agents_github_enforcement() -> None:
     assert "Add these two checks to the ruleset after packet 002 merges." in section
     assert "`npm` (`/web`)" in section
     assert "`web/package.json`, `web/package-lock.json`" in section
+    # Packet 003 AC12, AC15: Docker joins Dependabot. The section no longer calls it later work.
+    assert "`docker` (`/`) and `docker-compose` (`/deploy/compose`)" in section
+    assert "`Dockerfile`, `deploy/compose/compose.yaml`" in section
+    assert "A later packet adds `docker`" not in section
 
 
 # AC2 (packet 001), packet 002 AC16: CLAUDE.md imports AGENTS.md, describes the skeleton
@@ -198,3 +202,44 @@ def test_readme_names_database_variables() -> None:
         "npm --prefix web run dev",
     ]:
         assert phrase in section, phrase
+
+
+LOCAL_STACK_COMMAND = (
+    "docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env"
+)
+
+
+# Packet 003 AC15 (AT-40 part, LOCAL-02 part): the README tells a newcomer how to start, migrate
+# and stop the local stack, and names the origin, the issuer and the prerequisites
+def test_readme_local_stack() -> None:
+    section = _section(_read("README.md"), "Local stack")
+    for phrase in [
+        "Docker Engine with Compose v2",
+        "mkcert",
+        "`~/.config/pm-app/dev.env` with mode 600",
+        "`PM_DATABASE_URL`",
+        "`PM_MIGRATION_DATABASE_URL`",
+        "mkcert -install",
+        "make dev-certs",
+        f"{LOCAL_STACK_COMMAND} --profile dev up --build",
+        f"{LOCAL_STACK_COMMAND} run --rm migrate",
+        f"{LOCAL_STACK_COMMAND} --profile dev down",
+        "`https://pm.localhost:8443`",
+        "`https://pm.localhost:8443/dex`",
+        "`https://pm.localhost:8443/auth/callback`",
+        "development-only values",
+        "There is no default credential.",
+        "Never commit a key or a certificate.",
+        "`PM_SERVICE_HOST`",
+        "`PM_COMPOSE_NETWORK_PREFIX`",
+    ]:
+        assert phrase in section, phrase
+
+
+# Packet 003 AC15: CLAUDE.md lists the local stack commands and the deploy/ folder
+def test_claude_md_local_stack() -> None:
+    text = _read("CLAUDE.md")
+    assert "the container stack from packet 003" in text
+    assert "`Dockerfile` and `deploy/`" in text
+    assert f"{LOCAL_STACK_COMMAND} --profile dev up --build" in text
+    assert "`Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files" in text
