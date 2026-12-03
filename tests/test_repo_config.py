@@ -1,4 +1,7 @@
-"""CI, Dependabot, tooling and line-ending configuration -- packet 001-adopt-spec-first-workflow."""
+"""CI, Dependabot, tooling and line-ending configuration.
+
+Packet 001-adopt-spec-first-workflow, extended by packet 002-api-web-skeleton.
+"""
 
 from __future__ import annotations
 
@@ -40,7 +43,8 @@ def _runs(steps: list[dict]) -> list[str]:
     return [step["run"].strip() for step in steps if "run" in step]
 
 
-# AC5: the CI workflow has job `test`, read-only permissions and the required step order
+# AC5 (packet 001), packet 002 AC12: job `test`, read-only permissions, Node 22 from
+# web/.nvmrc and the required step order
 def test_ci_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "ci.yml")
     assert workflow["name"] == "CI"
@@ -50,8 +54,18 @@ def test_ci_workflow_shape() -> None:
     assert list(workflow["jobs"]["test"]) == ["runs-on", "steps"], "the job must not set a name"
     assert list(workflow["jobs"]) == ["test"]
     steps = workflow["jobs"]["test"]["steps"]
-    assert _uses(steps) == ["actions/checkout@v7", "astral-sh/setup-uv@v10.4.1"]
+    assert _uses(steps) == [
+        "actions/checkout@v7",
+        "astral-sh/setup-uv@v10.4.1",
+        "actions/setup-node@v7",
+    ]
     assert steps[0]["with"] == {"fetch-depth": 0}
+    (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
+    assert node["with"] == {
+        "node-version-file": "web/.nvmrc",
+        "cache": "npm",
+        "cache-dependency-path": "web/package-lock.json",
+    }
     assert _runs(steps) == [
         "make sync",
         "uv run python .github/scripts/validate_pr.py",
@@ -93,11 +107,17 @@ def test_codeql_job_name_is_language_only() -> None:
     assert job["name"] == "analyze (${{ matrix.language }})"
 
 
-# AC5: CodeQL runs `analyze (actions)` with build-mode none and no autobuild step
+# AC5 (packet 001), packet 002 AC13: CodeQL analyses actions, python and
+# javascript-typescript, all with build-mode none and no autobuild step
 def test_codeql_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "codeql.yml")
     job = workflow["jobs"]["analyze"]
-    assert job["strategy"]["matrix"]["include"] == [{"language": "actions", "build-mode": "none"}]
+    assert job["strategy"]["matrix"]["include"] == [
+        {"language": "actions", "build-mode": "none"},
+        {"language": "python", "build-mode": "none"},
+        {"language": "javascript-typescript", "build-mode": "none"},
+    ]
+    assert "Packet 002" not in (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
     uses = _uses(job["steps"])
     assert "github/codeql-action/init@v4" in uses
     assert "github/codeql-action/analyze@v4" in uses
@@ -112,37 +132,203 @@ def test_pr_title_workflow_job_name() -> None:
     assert list(_trigger(workflow)) == ["pull_request"]
 
 
-# AC7: Dependabot watches uv and GitHub Actions weekly with the agreed label and limit
+# AC7 (packet 001), packet 002 AC14: Dependabot watches uv, GitHub Actions and npm in /web,
+# weekly, with the agreed label and limit
 def test_dependabot_config() -> None:
     updates = _load(Path(".github/dependabot.yml"))["updates"]
-    assert [u["package-ecosystem"] for u in updates] == ["uv", "github-actions"]
+    assert [(u["package-ecosystem"], u["directory"]) for u in updates] == [
+        ("uv", "/"),
+        ("github-actions", "/"),
+        ("npm", "/web"),
+    ]
     for update in updates:
-        assert update["directory"] == "/"
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
         assert update["open-pull-requests-limit"] == 10
 
 
-# AC7: pyproject has no runtime dependencies and the agreed dev group and ruff settings
+# Packet 002 (DEC-11): the agreed runtime libraries, their extras and the supported version
+# line. ARCHITECTURE.md 3.2 names SQLAlchemy 2.0, psycopg 3 and Pydantic v2. The exact patch
+# version lives in pyproject.toml only, so a Dependabot bump does not break this test.
+RUNTIME_LIBRARIES = {
+    "alembic": ("", "1"),
+    "fastapi": ("", "0"),
+    "psycopg": ("[binary]", "3"),
+    "pydantic": ("", "2"),
+    "pydantic-settings": ("", "2"),
+    "sqlalchemy": ("[asyncio]", "2.0"),
+    "uvicorn": ("", "0"),
+}
+PIN = re.compile(
+    r"(?P<name>[a-z0-9-]+)(?P<extras>\[[a-z0-9,-]+\])?==(?P<version>[0-9]+\.[0-9]+\.[0-9]+)"
+)
+
+
+def _pyproject() -> dict:
+    return tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _locked_versions() -> dict[str, str]:
+    lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
+    return {
+        package["name"]: package["version"] for package in lock["package"] if "version" in package
+    }
+
+
+def _runtime_pin_problems(dependencies: list[str], locked: dict[str, str]) -> list[str]:
+    """Unknown, missing, inexact, unsupported or unlocked runtime pins, read from the files."""
+    problems, seen = [], set()
+    for dependency in dependencies:
+        match = PIN.fullmatch(dependency)
+        if match is None:
+            problems.append(f"not an exact X.Y.Z pin: {dependency}")
+            continue
+        name, version = match["name"], match["version"]
+        seen.add(name)
+        if name not in RUNTIME_LIBRARIES:
+            problems.append(f"unknown library: {name}")
+            continue
+        extras, line = RUNTIME_LIBRARIES[name]
+        if (match["extras"] or "") != extras:
+            problems.append(f"{name}: extras {match['extras']}")
+        if not version.startswith(f"{line}."):
+            problems.append(f"{name}: {version} is not on line {line}")
+        if locked.get(name) != version:
+            problems.append(f"{name}: pyproject {version}, uv.lock {locked.get(name)}")
+    problems += [f"missing library: {name}" for name in RUNTIME_LIBRARIES.keys() - seen]
+    return problems
+
+
+# AC7 (packet 001), packet 002 AC3, AC8: Python 3.14, the agreed runtime pins that agree with
+# uv.lock, the dev group, the ruff settings and mypy strict on api/
 def test_pyproject_tooling() -> None:
-    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    assert data["project"]["requires-python"] == ">=3.13"
-    assert data["project"]["dependencies"] == []
+    data = _pyproject()
+    assert data["project"]["requires-python"] == ">=3.14,<3.15"
+    version = Path(".python-version").read_text(encoding="utf-8")
+    assert re.fullmatch(r"3\.14\.[0-9]+\n", version), "an exact 3.14.x release"
+    assert _runtime_pin_problems(data["project"]["dependencies"], _locked_versions()) == []
     dev = set(data["dependency-groups"]["dev"])
     assert {"pytest", "ruff", "bandit", "pip-audit"} <= dev
+    assert {"mypy", "pytest-asyncio", "testcontainers[postgres]"} <= dev
     assert data["tool"]["ruff"]["line-length"] == 100
     assert data["tool"]["ruff"]["lint"]["select"] == ["E", "F", "I", "B", "UP"]
-    assert Path("uv.lock").is_file()
+    assert data["tool"]["mypy"]["strict"] is True
+    assert data["tool"]["mypy"]["files"] == ["api/src", "api/tests"]
+    assert data["tool"]["uv"]["build-backend"] == {"module-name": "pm", "module-root": "api/src"}
+    assert data["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests", "api/tests"]
 
 
-# AC7: the Makefile has the aidev target names and uses uv, with no venv or compile target
+def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[str]:
+    kept = [
+        dep
+        for dep in dependencies
+        if PIN.fullmatch(dep) is None or PIN.fullmatch(dep)["name"] != name
+    ]
+    return kept if new is None else [*kept, new]
+
+
+# Packet 002 AC3 adversarial: a range, an unknown library, a missing library, wrong extras and
+# a major or minor jump past the named line are each detected
+@pytest.mark.parametrize(
+    ("name", "new"),
+    [
+        ("fastapi", "fastapi>=0.165"),
+        ("fastapi", "fastapi~=0.165.1"),
+        ("httpx", "httpx==0.28.1"),
+        ("uvicorn", None),
+        ("psycopg", "psycopg==3.3.9"),
+        ("sqlalchemy", "sqlalchemy[asyncio]==2.1.9"),
+        ("pydantic", "pydantic==3.0.0"),
+        ("alembic", "alembic==2.0.0"),
+    ],
+    ids=lambda v: str(v),
+)
+def test_adversarial_python_pin_drift_detected(name: str, new: str | None) -> None:
+    dependencies = _replace_pin(_pyproject()["project"]["dependencies"], name, new)
+    assert _runtime_pin_problems(dependencies, _locked_versions()) != []
+
+
+# Packet 002 AC3 adversarial: a pyproject pin that disagrees with uv.lock is detected
+def test_adversarial_python_lock_mismatch_detected() -> None:
+    locked = _locked_versions()
+    locked["fastapi"] = "0.1.0"
+    problems = _runtime_pin_problems(_pyproject()["project"]["dependencies"], locked)
+    assert [p for p in problems if p.startswith("fastapi:")] != []
+
+
+def _bump_patch(dependency: str) -> str:
+    match = PIN.fullmatch(dependency)
+    assert match is not None
+    major, minor, patch = match["version"].split(".")
+    return dependency.replace(match["version"], f"{major}.{minor}.{int(patch) + 1}")
+
+
+# Packet 002 AC3: a patch bump applied to pyproject.toml and uv.lock together passes
+def test_consistent_python_patch_bump_passes() -> None:
+    bumped = [_bump_patch(dep) for dep in _pyproject()["project"]["dependencies"]]
+    locked = _locked_versions()
+    for dependency in bumped:
+        match = PIN.fullmatch(dependency)
+        assert match is not None
+        locked[match["name"]] = match["version"]
+    assert _runtime_pin_problems(bumped, locked) == []
+
+
+# Packet 002 AC3 adversarial: the test client library of FastAPI is not in the lock
+def test_adversarial_no_httpx_locked() -> None:
+    assert "httpx" not in _locked_versions()
+
+
+def _recipes(text: str) -> dict[str, list[str]]:
+    """Map each Makefile target to its recipe lines, with continuation lines joined."""
+    recipes: dict[str, list[str]] = {}
+    current: list[str] = []
+    for line in text.replace("\\\n", " ").splitlines():
+        match = re.match(r"^([a-z]+):", line)
+        if match:
+            current = recipes.setdefault(match.group(1), [])
+        elif line.startswith("\t"):
+            current.append(" ".join(line.split()))
+    return recipes
+
+
+# AC7 (packet 001), packet 002 AC8, AC10, AC11: the targets cover api/ and web/ in order
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z]+):", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
-    assert "uv sync --locked" in text
-    assert "pip-audit" in text and "bandit -q -r .github/scripts" in text
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
+    assert _recipes(text) == {
+        "sync": ["uv sync --locked", "npm --prefix web ci"],
+        "lint": [
+            "uv run ruff check .",
+            "uv run ruff format --check .",
+            "uv run mypy",
+            "npm --prefix web run typecheck",
+            "npm --prefix web run lint",
+        ],
+        "test": [
+            "uv run pytest",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run check:no-eval",
+        ],
+        "security": [
+            "uv run bandit -q -r .github/scripts api/src",
+            "uv export --locked --format requirements-txt --no-hashes --no-emit-project"
+            " | uv run pip-audit --no-deps --disable-pip -r /dev/stdin",
+            "npm --prefix web audit --omit=dev --audit-level=high",
+        ],
+        "precommit": ["uv run pre-commit run --all-files"],
+    }
+
+
+# Packet 002 AC10 adversarial: the eval check runs after the build, so it never checks a stale
+# or missing bundle without failing
+def test_adversarial_eval_check_follows_build() -> None:
+    test_recipe = _recipes(Path("Makefile").read_text(encoding="utf-8"))["test"]
+    build = test_recipe.index("npm --prefix web run build")
+    assert test_recipe.index("npm --prefix web run check:no-eval") == build + 1
 
 
 # AC8: .gitattributes keeps only the requirement documents untouched

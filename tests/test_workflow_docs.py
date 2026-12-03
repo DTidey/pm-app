@@ -1,4 +1,4 @@
-"""Workflow documents and templates -- packet 001-adopt-spec-first-workflow."""
+"""Workflow documents and templates -- packet 001, extended by packet 002-api-web-skeleton."""
 
 from __future__ import annotations
 
@@ -112,15 +112,24 @@ def test_agents_github_enforcement() -> None:
         assert check in section, check
     assert "Agents never merge." in section
     assert "hermes/" in section and "codex/" in section
+    # Packet 002 AC16: CodeQL now reports all three checks, and npm joins Dependabot.
+    assert "until packet 002" not in section
+    assert "Add these two checks to the ruleset after packet 002 merges." in section
+    assert "`npm` (`/web`)" in section
+    assert "`web/package.json`, `web/package-lock.json`" in section
 
 
-# AC2: CLAUDE.md imports AGENTS.md and does not describe code that does not exist
+# AC2 (packet 001), packet 002 AC16: CLAUDE.md imports AGENTS.md, describes the skeleton
+# that exists and no longer describes packet 002 as future work
 def test_claude_md() -> None:
     text = _read("CLAUDE.md")
     assert "\n@AGENTS.md\n" in text
     assert "make venv" not in text and "make compile" not in text
-    assert "Packet 002 adds the `api/` and `web/` skeleton." in text
-    assert not Path("api").exists() and not Path("web").exists()
+    assert "Packet 002 adds" not in text and "There is no application code yet." not in text
+    assert "pnpm" not in text and "3.13 or later" not in text
+    assert Path("api/src/pm").is_dir() and Path("web/src").is_dir()
+    for phrase in ["`api/src/pm/`", "`web/.nvmrc`", "`PM_DATABASE_URL`", "uv run python -m pm"]:
+        assert phrase in text, phrase
 
 
 # AC3: all five roles and all aidev templates are present
@@ -163,9 +172,29 @@ def test_github_pr_template_testing_commands() -> None:
         assert command in section
 
 
-# AC9: README points to AGENTS.md and lists the make targets
+# AC9 (packet 001), packet 002 AC16: README points to AGENTS.md and lists the make targets
 def test_readme_development_workflow() -> None:
     section = _section(_read("README.md"), "Development workflow")
     assert "AGENTS.md" in section
     for target in ["make sync", "make lint", "make test", "make security", "make precommit"]:
         assert target in section, target
+    assert "```bash\nmake sync\nmake lint\nmake test\nmake security\n```" in section
+
+
+# Packet 002 AC16: README tells how to start both parts with the database variables, and keeps
+# the credentials outside the repository (OI-14, LOCAL-02)
+def test_readme_names_database_variables() -> None:
+    section = _section(_read("README.md"), "Run the application")
+    for phrase in [
+        "`PM_DATABASE_URL`",
+        "`PM_MIGRATION_DATABASE_URL`",
+        "`PM_ENVIRONMENT`",
+        "`PM_DATABASE_TLS_DISABLED_FOR_TESTS`",
+        "PostgreSQL 17",
+        "outside the repository",
+        "`~/.config/pm-app/dev.env` with mode 600",
+        "uv run python -m pm",
+        "uv run alembic -c api/alembic.ini upgrade head",
+        "npm --prefix web run dev",
+    ]:
+        assert phrase in section, phrase

@@ -1,0 +1,186 @@
+# Changelog 2026-12-03: packet 002, the api/ and web/ skeleton
+
+Packet: `docs/specs/002-api-web-skeleton.md`
+
+## Layout: one root pyproject.toml
+
+- The `pm` package lives in `api/src/pm/` (ARCHITECTURE.md section 10.1). The root `pyproject.toml` builds it with `uv_build` and `module-root = "api/src"`.
+- We did not use a uv workspace with `api/pyproject.toml`, for these reasons:
+  - A Dependabot uv update then changes `api/pyproject.toml`. The Dependabot allowlist and the `validate_pr.py` exemption accept only the root uv files. CI then fails for such a PR.
+  - `make sync` stays `uv sync --locked`, with no `--all-packages` flag.
+  - One `uv.lock` holds the backend and the tooling.
+- The cost: the root project is now a package. `uv sync` builds it in editable mode, so `import pm` works everywhere without path settings.
+- Ruff gets `src = [".", "api/src", "api/tests"]`, so it sorts `pm` and the test helpers as first-party imports.
+
+## Version pins (DEC-11)
+
+- Python: `.python-version` pins 3.14.10, the newest 3.14 release that uv provides. `requires-python = ">=3.14,<3.15"`. The machine has a system Python 3.14.4. uv uses the pinned managed 3.14.10 instead.
+- Node: `web/.nvmrc` pins 22.23.5, the newest 22 release on the npm mirror. CI installs it through `actions/setup-node@v7`. The local machine has Node 22.22.1, so `engines.node` is `^22.13.0`, not the exact patch.
+- jsdom: version 30 and later need Node 22.22.2 or later. jsdom 29.1.1 works on the local Node 22.22.1 and on CI.
+- SQLAlchemy: the resolver picks 2.1.9. ARCHITECTURE.md section 3.2 and the brief name SQLAlchemy 2.0, so the packet pins 2.0.58. The move to 2.1 is a follow-up.
+- TypeScript: 7.0.2 is the newest release. It is the native compiler. `tsc --noEmit` works with the `tsconfig.json` of this packet. A later library can possibly need TypeScript 6. Then the pin moves back.
+- The runtime Python libraries use exact `==` pins in `pyproject.toml`. The dev tools stay unpinned there and are locked in `uv.lock`, like the packet 001 tools.
+- `web/.npmrc` sets `save-exact=true`, so `npm install` writes exact versions.
+
+## Libraries that ARCHITECTURE.md 3.2 and 3.3 do not name
+
+- No `httpx`. FastAPI's `TestClient` needs it. The tests call the ASGI application through `api/tests/asgi_client.py` (about 40 lines) instead.
+- `pydantic-settings`: the brief requires it. ARCHITECTURE.md 10.1 and 12.3 name it.
+- `@vitejs/plugin-react`: the official React plugin of the Vite project. It gives the automatic JSX runtime and Fast Refresh.
+- `jsdom`: Testing Library needs a DOM in Vitest. happy-dom is not named either. Vitest browser mode needs Playwright browsers in CI.
+- `@types/react`, `@types/react-dom`: type declarations. TypeScript strict needs them.
+- `test_adversarial_python_pin_drift_detected` fails if a runtime Python dependency outside the agreed set arrives. `tests/test_web_config.py` does the same for npm.
+
+## npm, not pnpm
+
+- ARCHITECTURE.md section 15.1 says pnpm. That section is P, because the document marks technical design P unless it says C.
+- The brief selects npm with `package-lock.json`. This is not a conflict with a C requirement. The spec lists the document change as a follow-up.
+
+## Settings
+
+- Two classes, `RuntimeSettings` and `MigrationSettings`. The API loads only `RuntimeSettings`, which has no migration field. A test scans `api/src/pm/` and allows the migration names only in `config.py` and `db/migrations/env.py`.
+- Both URLs use the `PM_` prefix. `extra="ignore"` lets each class ignore the other URL.
+- `hide_input_in_errors=True`. Without it, a pydantic validation error repeats the URL with the password.
+- No `env_file`. A `.env` file in the working directory has no effect. A test covers this.
+- `PM_ENVIRONMENT` defaults to `production`, so a missing value fails closed.
+- Accepted `sslmode` values: `require`, `verify-ca` and `verify-full`. The brief names `require` and `verify-full`. `verify-ca` is stronger than `require`. A rejection of `verify-ca` gives no security gain.
+- A repeated `sslmode` fails. SQLAlchemy gives a tuple for a repeated query key, and libpq uses only one of the values.
+- The test-only TLS setting needs `PM_ENVIRONMENT=test`. The brief requires that production refuses it. Development refuses it too, because development connects to the central instance with TLS.
+
+## Readiness probe
+
+- `/readyz` catches `SQLAlchemyError`, `OSError` and `TimeoutError` only. A programming error still raises and gives a 500. A test covers this, so the probe does not hide bugs.
+- A 5-second time-out wraps the check. psycopg also gets `connect_timeout=5`.
+- The log line has the exception class name only. psycopg messages can hold the host, the user and the database name.
+
+## Tests on PostgreSQL 17
+
+- The test container starts PostgreSQL with `ssl=on` and the Debian snakeoil certificate from the `postgres:17` image. The tests connect with `sslmode=require` and check `pg_stat_ssl`.
+- The container superuser stands for the migration role. The fixture creates a `pm_runtime` login role for the runtime URL. PostgreSQL 15 and later give no `CREATE` on `public` to other roles. A test shows that the runtime role cannot create a table.
+- The Docker rule: `"CI" in os.environ`, with any value, means "fail without Docker". An empty or `false` value still counts. This fails closed.
+- testcontainers 4.15 moved the class to `testcontainers.community.postgres`. The old import path gives a deprecation warning.
+
+## Alembic
+
+- `alembic.ini` has no `sqlalchemy.url`. `env.py` reads `MigrationSettings`.
+- `env.py` sets `search_path` to `public` and `version_table_schema="public"`. The owner role on the central instance can possibly have its own schema first in `search_path`.
+- The `SET` statement starts a transaction. Alembic then does not commit by itself, so `env.py` commits explicitly.
+- `fileConfig(..., disable_existing_loggers=False)` keeps the loggers of the caller, for example pytest.
+
+## Frontend eval check
+
+- The pattern finds `eval(` and `Function(`, with or without `new`. CSP-01 blocks both.
+- The check fails for an empty or missing `dist/` folder, so a skipped build cannot pass.
+- `make test` runs the check directly after `npm run build`. A test checks this order.
+
+## Formatting on Python 3.14
+
+- With `target-version = "py314"`, `ruff format` rewrites `except (A, B):` to the PEP 758 form `except A, B:`. That form is valid on 3.14, but it reads like Python 2 and other tools possibly cannot parse it. `docker_gate.py` uses a named tuple, `UNAVAILABLE_ERRORS`, instead.
+
+## Workflow files
+
+- The Dependabot script keeps the name `allowedRootFiles`, although two entries are now in `web/`. The tests parse that name. A comment says that the set holds exact paths.
+- `CLAUDE.md` and `AGENTS.md` also describe the Dependabot allowlist. This packet changes the allowlist, so the two lines now name the web files too.
+- The Dependabot `docker` ecosystem waits for the first Dockerfile. Without a Dockerfile, it has nothing to watch.
+
+## Local environment
+
+- `make sync` created a new `.venv/` in this worktree with Python 3.14.10. The worktree has no shared `.venv/`.
+- The database tests ran on the local Docker 29.10 host. They did not skip.
+
+## Follow-up round 2 (Codex review)
+
+### Database URL parser errors
+
+- SQLAlchemy `make_url` raises `ValueError`, not only `ArgumentError`, for a bad port. An unencoded `@` and `:` in a password make such a port. The error text held password and host fragments, for example `gh@host:5432`.
+- `check_database_url` now catches any exception from `make_url`. It raises the fixed message after the `except` block, so the new error has no `__context__`.
+- After a successful parse, the checks use `url.drivername` and `url.query` only. These do not raise.
+- A password with only `@` still parses. SQLAlchemy then reads `ss@host` as the host. The connection fails later, and `/readyz` hides the text.
+- pydantic `ValidationError.errors()` returns the raw input unless `include_input=False`. `hide_input_in_errors` changes only `str()` and `repr()`. The application never logs `errors()`.
+
+### Version tests
+
+- The tests held fixed patch versions. Every Dependabot bump, also a security fix, failed the required `test` check.
+- The tests now hold the agreed library names and a supported version line only. They read the exact pins from the manifests and compare them with the lock files.
+- The supported line is the major version. For SQLAlchemy it is 2.0, because ARCHITECTURE.md 3.2 names 2.0. A major or minor jump past the line needs a spec change.
+- `.python-version` must be an exact 3.14.x release. `web/.nvmrc` must be an exact 22.x.y release.
+
+## Follow-up round 3 (Codex review)
+
+### Query keys and hosts that can lower TLS
+
+- The check read only `sslmode`. libpq maps the deprecated `requiressl` key to `sslmode`, and the later key wins. `sslmode=require&requiressl=0` therefore allowed a plaintext fallback.
+- We chose an allowlist of query keys, not a denylist. libpq has many keys that can change the transport. An allowlist cannot miss a new or rare key.
+- The allowed keys are `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `application_name`. `sslrootcert` is necessary for `verify-full` with a private CA.
+- These keys are refused, with the reason:
+  - `requiressl`: it overrides `sslmode`.
+  - `service`: it loads other values from a `pg_service.conf` file.
+  - `host` and `hostaddr`: a socket path as the host gives a Unix socket, which has no TLS.
+  - `sslnegotiation`, `gssencmode` and `options`: they change the negotiation or the server options. This packet does not need them.
+- The URL host must contain only letters, digits, dots, hyphens and colons. An empty host makes libpq use the default Unix socket. SQLAlchemy keeps `%2F` in the host encoded, so the rule refuses it too.
+- The test-only TLS setting lifts the query-key and host rules, as it lifts the `sslmode` rule.
+
+### Wider eval detection
+
+- The old pattern missed `(0,eval)(`, `eval?.(` and `Function?.(`.
+- The new pattern finds the word `eval` or `Function`, then optional whitespace or block comments, then a call. The call can be direct, optional (`?.(`), through `.call` or `.apply`, or indirect after a closing parenthesis.
+- The pattern can possibly flag code that passes `eval` as an argument and then calls the result, for example `f(eval)(x)`. That fails closed, and the build has no such code.
+- Names that only contain the text do not match, because of the word boundaries.
+
+## Follow-up round 4 (Codex review)
+
+### GSSAPI encryption instead of TLS
+
+- With Kerberos credentials, libpq tries GSSAPI encryption before TLS, whatever `sslmode` says. Then TLS and the certificate check do not happen.
+- `driver_connect_args()` in `pm/db/engine.py` sets `gssencmode=disable` when TLS is required. The runtime engine and the Alembic engine both use it.
+- Connect arguments override the URL query and the `PGGSSENCMODE` environment variable. The tests read the effective value from libpq (`PGconn.connect_start(...).info`), with `PGGSSENCMODE=prefer` set.
+- The query-key allowlist still refuses `gssencmode` in the URL.
+- The test-only TLS setting does not force the key, because the TLS rules do not apply then.
+
+### Driver logs during the readiness check
+
+- psycopg logs the host and the driver error text at DEBUG for every connection attempt. It logs at WARNING when a query cancellation or a rollback fails. The WARNING text can hold the host or the connection repr.
+- psycopg sets its own logger to WARNING. The DEBUG records appear only when an operator lowers that level.
+- We use a log-record factory, not a logger filter. A filter on the `sqlalchemy` logger does not run for records of child loggers such as `sqlalchemy.pool.impl.AsyncAdaptedQueuePool`.
+- The factory acts only while a context variable marks the readiness check. It keeps the logger name and the level, and replaces the text with a fixed text. It drops the exception and the stack.
+- `create_app()` installs the factory once. The factory chains the factory that was set before.
+- The health message is now "Database readiness check failed: <exception class>".
+
+### Eval check
+
+- The gap between the name and the call now also allows line comments. One or more closing parentheses can come before the call, as in `((0,eval))(`.
+- A text pattern check cannot find every form of dynamic evaluation. The CSP header (CSP-01) is the real control.
+
+### Text search for the migration URL
+
+- The AST scan did not look for the name `PM_MIGRATION_DATABASE_URL`. A new test searches the plain text of `api/src/pm/`, without `db/migrations/`, and ignores case.
+- Only `config.py` can name the variable or `MigrationSettings` there.
+
+### STE
+
+- The spec decision log entry of round 3 had 26 words in one sentence. It is now two sentences.
+
+## Follow-up round 5 (Codex review and decision D2)
+
+### asyncio resolver records
+
+- In event-loop debug mode, asyncio logs "Get address info <host>:<port>" before each resolution. It logs "Getting address info ... took ...: <addresses>" after a success.
+- asyncio runs the resolution in an executor thread. The readiness context variable does not reach that thread, so the round 4 hook did not act.
+- We chose a match on the two message templates, at any time. The other option was a process-wide flag or counter. A template match works across threads and needs no shared state between concurrent requests.
+- The records hold only resolver details, so a fixed text loses nothing useful. Other asyncio records, for example "Task exception was never retrieved", keep their text.
+- TLS hostname verification does not change. The hook changes only log records.
+
+### ESLint (decision D2)
+
+- ARCHITECTURE.md 15.2 names ESLint for CI step 1. ESLint 10.16.0 runs in `make lint` on `web/src` and `web/scripts`.
+- The rules `no-eval`, `no-implied-eval` and `no-new-func` are errors.
+- typescript-eslint cannot run with the TypeScript 7.0.2 pin:
+  - TypeScript 7 has no JavaScript compiler API. `require("typescript")` gives two exports and no `createSourceFile`.
+  - typescript-eslint 8.74.0 accepts only `typescript` below 6.1.0 as a peer.
+  - npm 9 refuses an alias override and a scoped override to a second `typescript` version.
+- `@babel/eslint-parser` with `@babel/core` (8.1.5) parses TS and TSX without the `typescript` package. The three rules need no type information.
+- The config sets the Babel parser plugins directly. `@babel/preset-typescript` did not enable them for ESLint, and it is not installed.
+- `no-implied-eval` checks only references to global `setTimeout`, `setInterval`, `execScript` and `window`. Without declared globals, ESLint does not see them, and the rule finds nothing. The config declares these four. We did not add the `globals` package.
+- The fixture `web/scripts/fixtures/eval-fixture.ts` holds `eval`. The config ignores its folder. A Vitest test lints it on purpose and shows that the normal run ignores it.
+- The pytest test asks ESLint for the effective rules of a TSX, a TS and an MJS file. Mutated copies of the config show that a removed rule or a weaker severity fails.
+- `web/scripts/check-no-eval.mjs` stays unchanged. It is now an interim best-effort check of the built bundle, until the Playwright CSP test (CSP-01).

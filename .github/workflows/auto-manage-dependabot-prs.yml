@@ -25,10 +25,12 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            // Packet 002 adds the web dependency files.
+            // Exact paths only. Keep in sync with DEPENDABOT_ALLOWED_ROOT_FILES in validate_pr.py.
             const allowedRootFiles = new Set([
               "pyproject.toml",
               "uv.lock",
+              "web/package.json",
+              "web/package-lock.json",
             ]);
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,

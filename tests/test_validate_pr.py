@@ -268,11 +268,19 @@ def test_spec_link_accepts_three_digit_prefix() -> None:
     assert mod.extract_spec_link(body) == "docs/specs/001-adopt-spec-first-workflow.md"
 
 
-def test_dependabot_allowed_root_files_are_uv_files_only() -> None:
+# Packet 002 AC14: the uv files and the two web npm files, nothing else in web/
+def test_dependabot_allowed_root_files_are_exact() -> None:
     mod = _load_validate_pr_module()
-    assert mod.DEPENDABOT_ALLOWED_ROOT_FILES == {"pyproject.toml", "uv.lock"}
+    assert mod.DEPENDABOT_ALLOWED_ROOT_FILES == {
+        "pyproject.toml",
+        "uv.lock",
+        "web/package.json",
+        "web/package-lock.json",
+    }
     assert mod.is_dependabot_dependency_only(["requirements.txt"]) is False
-    assert mod.is_dependabot_dependency_only(["web/package.json"]) is False
+    assert mod.is_dependabot_dependency_only(["web/package.json"]) is True
+    assert mod.is_dependabot_dependency_only(["web/package.json", "web/src/App.tsx"]) is False
+    assert mod.is_dependabot_dependency_only(["package.json"]) is False
 
 
 SPEC_TEXT = "# Spec\n\n## Acceptance criteria\n- AC1: first\n- AC2: second\n"

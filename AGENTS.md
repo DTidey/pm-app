@@ -123,16 +123,16 @@ Every Markdown document, spec, test plan and PR draft uses STE-based English. Co
   - `analyze (javascript-typescript)` (workflow `CodeQL`)
   - `analyze (actions)` (workflow `CodeQL`)
   - `Validate PR title` (workflow `PR Title Check`)
-- CodeQL runs only `analyze (actions)` until packet 002 adds Python and TypeScript source. Until then, these two checks never report, and a ruleset that requires them blocks every merge. Add `analyze (python)` and `analyze (javascript-typescript)` to the ruleset when packet 002 merges.
+- Packet 002 adds Python and TypeScript source. CodeQL therefore reports `analyze (python)` and `analyze (javascript-typescript)` as well as `analyze (actions)`. Add these two checks to the ruleset after packet 002 merges.
 - Dismiss stale approvals when new commits are pushed.
 - The ruleset blocks force pushes and deletion of `main`.
 - David merges. Agents never merge.
 - Keep `.github/CODEOWNERS` current so review ownership is explicit.
 - The CodeQL job name is `analyze (${{ matrix.language }})`, so GitHub reports the CodeQL checks with exactly the names above.
-- Keep Dependabot enabled for `uv` and GitHub Actions updates. Packet 002 adds `npm` and `docker`.
+- Keep Dependabot enabled for `uv`, GitHub Actions and `npm` (`/web`) updates. A later packet adds `docker` with the first Dockerfile.
 - The workflows `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs` use `pull_request`, not `pull_request_target`. They never check out PR code. Their `if:` guards limit them:
   - Auto-approve: PRs by the repository owner from branches that start with `hermes/` or `codex/`.
-  - Dependabot: PRs by `dependabot[bot]` from `dependabot/` branches that change only `pyproject.toml`, `uv.lock` or workflow YAML files.
+  - Dependabot: PRs by `dependabot[bot]` from `dependabot/` branches that change only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json` or workflow YAML files.
 
 ## Role Handoff Format
 When blocked or unclear, use:
