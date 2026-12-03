@@ -1,5 +1,4 @@
 version: 2
-# A later packet adds the `docker` ecosystem with the first Dockerfile.
 updates:
   - package-ecosystem: "uv"
     directory: "/"
@@ -19,6 +18,22 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/web"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy/compose"
     schedule:
       interval: "weekly"
     labels:

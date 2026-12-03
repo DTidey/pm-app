@@ -43,6 +43,11 @@ jobs:
         run: |
           make security
 
+      # The application image (packet 003). The Docker tests in `make test` reuse its build cache.
+      - name: Build image
+        run: |
+          docker build --tag pm-app:ci .
+
       - name: Test
         run: |
           make test
