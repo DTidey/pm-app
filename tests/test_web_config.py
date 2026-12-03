@@ -18,6 +18,10 @@ WEB = Path("web")
 # React 19 is named in ARCHITECTURE.md 3.3. A major jump needs a spec change.
 DEPENDENCIES = {"react": "19", "react-dom": "19"}
 DEV_DEPENDENCIES = {
+    # ESLint and its parser for TS and TSX (decision D2, AC8).
+    "@babel/core": "8",
+    "@babel/eslint-parser": "8",
+    "eslint": "10",
     "@testing-library/dom": "10",
     "@testing-library/react": "16",
     "@types/react": "19",
@@ -168,6 +172,7 @@ def test_node_version_and_scripts() -> None:
         "typecheck": "tsc --noEmit",
         "test": "vitest run",
         "check:no-eval": "node scripts/check-no-eval.mjs dist",
+        "lint": "eslint src scripts",
     }
 
 
@@ -216,3 +221,79 @@ def test_adversarial_no_env_file_tracked() -> None:
     ).stdout.split(b"\0")
     env_files = [name for name in tracked if re.fullmatch(rb"(.*/)?\.env(\..*)?", name)]
     assert env_files in ([], [b".env.example"])
+
+
+ESLINT_RULES = ("no-eval", "no-implied-eval", "no-new-func")
+ESLINT_SAMPLES = ("src/App.tsx", "src/sample.ts", "scripts/check-no-eval.mjs")
+# Ask ESLint for the effective rules of one file of each kind (TSX, TS, MJS).
+EFFECTIVE_RULES_SCRIPT = """
+import { ESLint } from "eslint";
+const eslint = new ESLint({ cwd: process.cwd(), overrideConfigFile: process.argv[1] });
+const out = {};
+for (const file of JSON.parse(process.argv[2])) {
+  out[file] = (await eslint.calculateConfigForFile(file)).rules ?? {};
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def _effective_rules(config_file: str = "eslint.config.js") -> dict[str, dict]:
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", EFFECTIVE_RULES_SCRIPT, config_file]
+        + [json.dumps(ESLINT_SAMPLES)],
+        cwd=WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def _is_error(setting: object) -> bool:
+    severity = setting[0] if isinstance(setting, list) else setting
+    return severity in (2, "error")
+
+
+def _eslint_rule_problems(effective: dict[str, dict]) -> list[str]:
+    return [
+        f"{file}: {rule}={rules.get(rule)}"
+        for file, rules in effective.items()
+        for rule in ESLINT_RULES
+        if not _is_error(rules.get(rule))
+    ]
+
+
+# AC8: ESLint sets no-eval, no-implied-eval and no-new-func to error for TSX, TS and MJS files
+def test_eslint_rules_are_errors() -> None:
+    effective = _effective_rules()
+    assert set(effective) == set(ESLINT_SAMPLES)
+    assert _eslint_rule_problems(effective) == []
+
+
+def _mutated_config(tmp_name: str, old: str, new: str) -> dict[str, dict]:
+    text = (WEB / "eslint.config.js").read_text(encoding="utf-8")
+    assert old in text, "mutation did not apply; update the mutation"
+    path = WEB / tmp_name
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    try:
+        return _effective_rules(tmp_name)
+    finally:
+        path.unlink()
+
+
+# AC8 adversarial: a removed rule, or a rule set to warn or off, is detected
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('  "no-eval": "error",\n', ""),
+        ('  "no-implied-eval": "error",\n', ""),
+        ('  "no-new-func": "error",\n', ""),
+        ('"no-eval": "error"', '"no-eval": "warn"'),
+        ('"no-implied-eval": "error"', '"no-implied-eval": "off"'),
+        ('"no-new-func": "error"', '"no-new-func": 1'),
+    ],
+    ids=["drop-no-eval", "drop-implied", "drop-new-func", "warn", "off", "numeric-warn"],
+)
+def test_adversarial_eslint_rule_mutation_detected(old: str, new: str) -> None:
+    effective = _mutated_config(".eslint-mutation.config.js", old, new)
+    assert _eslint_rule_problems(effective) != []

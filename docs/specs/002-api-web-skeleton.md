@@ -127,6 +127,8 @@ GET /readyz   -> 503 {"status": "unavailable"} (database does not answer)
 | Vitest | 5.1.2 | Newest release |
 | Testing Library | `@testing-library/react` 16.3.3, `@testing-library/dom` 10.4.2 | Newest releases. `@testing-library/dom` is a required peer |
 | jsdom | 29.1.1 | Newest release that supports Node 22.13. jsdom 30 and later need Node 22.22.2 or later |
+| ESLint | 10.16.0 | Newest release. ARCHITECTURE.md 15.2 names ESLint for CI step 1 (decision D2) |
+| `@babel/eslint-parser`, `@babel/core` | 8.1.5 | Newest releases. They parse TS and TSX for ESLint without the `typescript` package |
 
 The npm packages use exact versions in `package.json`. `package-lock.json` and `uv.lock` lock every dependency. Dev tools for Python (mypy, pytest-asyncio, testcontainers) are locked in `uv.lock`, like the packet 001 tools.
 
@@ -135,6 +137,10 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - `@vitejs/plugin-react`: the official React plugin of the Vite project. It gives the automatic JSX runtime and Fast Refresh in development.
 - `jsdom`: the DOM environment that Testing Library needs in Vitest. The other options are not named either (happy-dom), or need a browser download in CI (Vitest browser mode with Playwright).
 - `@types/react`, `@types/react-dom`: type declarations for React. TypeScript strict needs them.
+- `@babel/eslint-parser` and `@babel/core`: the ESLint parser for TS and TSX. typescript-eslint cannot run with TypeScript 7.0.2, for these reasons:
+  - TypeScript 7 has no JavaScript compiler API, and typescript-eslint needs it.
+  - typescript-eslint 8.74.0 accepts only `typescript` below 6.1.0 as a peer.
+  - npm refuses a second `typescript` version for typescript-eslint only.
 - The packet adds no `httpx`. The tests call the ASGI application directly through a small helper.
 
 ## Acceptance criteria
@@ -145,9 +151,9 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC5: `GET /readyz` returns 200 and `{"status": "ready"}` against PostgreSQL 17 over TLS. It returns 503 and exactly `{"status": "unavailable"}` when the database is unreachable. The body never contains the host, the user, the password or the database name. The log records of the check do not contain them either.
 - AC6: Alembic reads only `PM_MIGRATION_DATABASE_URL`. It has one empty baseline revision `0001` and keeps its version table in the `public` schema. `alembic upgrade head` and `alembic downgrade base` pass on PostgreSQL 17.
 - AC7: The database tests use testcontainers with `postgres:17`. Without Docker, they skip with a clear reason when `CI` is not set, and they fail when `CI` is set. A test covers this rule.
-- AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff.
+- AC8: `make lint` runs mypy in strict mode on `api/` and `tsc --noEmit` on `web/`, in addition to Ruff. It also runs ESLint on `web/src` and `web/scripts`. ESLint sets the core rules `no-eval`, `no-implied-eval` and `no-new-func` to `error`. ESLint is the check for our own source code.
 - AC9: `web/` has Vite, React 19 and TypeScript strict, with one placeholder page and one Vitest and Testing Library smoke test. `web/.nvmrc` names Node 22. `package-lock.json` is committed. There is no routing, state or UI library.
-- AC10: `make test` builds the production bundle and fails when the bundle calls `eval` or `Function`. This includes calls with `new`, indirect calls such as `(0, eval)(` and `((0, eval))(`, and optional calls (`?.(`). It also includes calls with whitespace, block comments or line comments before the parenthesis. The check also fails for an empty or missing bundle. Tests cover the check script.
+- AC10: `make test` builds the production bundle and fails when the bundle calls `eval` or `Function`. This includes calls with `new`, indirect calls such as `(0, eval)(` and `((0, eval))(`, and optional calls (`?.(`). It also includes calls with whitespace, block comments or line comments before the parenthesis. The check also fails for an empty or missing bundle. Tests cover the check script. This bundle check is an interim best-effort check. The Playwright CSP test (CSP-01, a later packet) replaces it.
 - AC11: `make sync` installs both parts. `make test` runs pytest and Vitest. `make security` runs Bandit on `.github/scripts` and `api/src`, pip-audit, and `npm audit --omit=dev --audit-level=high`. The old targets keep their behaviour.
 - AC12: CI sets up Node 22 from `web/.nvmrc` and runs the same make targets. The job name stays `test`. The `pull_request` types stay `[opened, edited, synchronize, reopened]`.
 - AC13: CodeQL analyses `actions`, `python` and `javascript-typescript`, all with `build-mode: none`. The check names keep the form `analyze (<language>)`. The packet 001 comment about later languages is gone.
@@ -196,7 +202,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC5 -> `api/tests/test_database.py::test_readyz_ready_over_tls`, `api/tests/test_app.py::test_readyz_unavailable_*`
 - AC6 -> `api/tests/test_database.py::test_alembic_upgrade_and_downgrade`, `api/tests/test_settings.py::test_alembic_ini_has_no_url`
 - AC7 -> `api/tests/test_docker_gate.py`
-- AC8 -> `tests/test_repo_config.py::test_makefile_targets`, `test_pyproject_tooling`, and the `make lint` run
+- AC8 -> `tests/test_repo_config.py::test_makefile_targets`, `test_pyproject_tooling`, `tests/test_web_config.py` (ESLint rule tests), `web/scripts/eslint-config.test.mjs`, and the `make lint` run
 - AC9 -> `web/src/App.test.tsx`, `tests/test_web_config.py`
 - AC10 -> `web/scripts/check-no-eval.test.mjs`, `tests/test_repo_config.py::test_makefile_targets`, and the `make test` run
 - AC11 -> `tests/test_repo_config.py::test_makefile_targets`, and the make runs in the PR draft
@@ -207,6 +213,7 @@ Libraries that ARCHITECTURE.md sections 3.2 and 3.3 do not name:
 - AC16 -> `tests/test_workflow_docs.py` (`test_claude_md`, `test_readme_development_workflow`, `test_readme_names_database_variables`, `test_agents_github_enforcement`)
 
 ## Follow-ups
+- Move ESLint to typescript-eslint when it supports TypeScript 7, or when the project moves TypeScript back to 6.x. Then typed rules become possible.
 These document changes need a separate packet, because this packet must not edit `docs/requirements/`, `docs/ARCHITECTURE.md` or `docs/adr/`:
 - ARCHITECTURE.md section 15.1 says `web/` uses pnpm. Change it to npm with `package-lock.json`, or record why pnpm stays.
 - ARCHITECTURE.md section 3.2 marks Python 3.14 as P. DEC-11 says it stays P until the backend is built. This packet builds the backend, so the marker can change to C with the pin 3.14.
@@ -224,3 +231,4 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-03 (review round 3): an allowlist of URL query keys, not a denylist. libpq has many keys that can change the transport. An allowlist cannot miss one.
 - 2026-12-03 (review round 4): both engines set `gssencmode=disable` when TLS is required. A log-record hook removes connection details from driver records during the readiness check.
 - 2026-12-03 (review round 5): the log hook also replaces asyncio resolver records, selected by template, at any time. A context variable does not reach executor threads.
+- 2026-12-03 (review round 5, decision D2): ESLint with `@babel/eslint-parser`, because typescript-eslint cannot run with TypeScript 7.0.2. The TypeScript pin stays.

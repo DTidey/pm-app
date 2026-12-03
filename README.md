@@ -50,7 +50,7 @@ The make targets are:
 | Target | What it does |
 |---|---|
 | `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
-| `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`) and `tsc --noEmit` (`web/`) |
+| `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`), `tsc --noEmit` and ESLint (`web/`) |
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
 | `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies, and `npm audit` on the web runtime dependencies |
 | `make precommit` | Runs the pre-commit hooks on every file |

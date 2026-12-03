@@ -12,6 +12,7 @@ lint:
 	uv run ruff format --check .
 	uv run mypy
 	npm --prefix web run typecheck
+	npm --prefix web run lint
 
 test:
 	uv run pytest
