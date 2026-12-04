@@ -32,6 +32,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Python stays on 3.14 (David's decision): no 3.15 or 4.x base images. Patch updates still arrive.
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     labels:
       - "dependencies"
     open-pull-requests-limit: 10

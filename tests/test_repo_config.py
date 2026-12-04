@@ -1,13 +1,14 @@
 """CI, Dependabot, tooling and line-ending configuration.
 
-Packet 001-adopt-spec-first-workflow, extended by packets 002-api-web-skeleton and
-004-dependency-lines.
+Packet 001-adopt-spec-first-workflow, extended by packets 002-api-web-skeleton,
+004-dependency-lines and 005-dependabot-python-line.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -145,16 +146,105 @@ def test_dependabot_config() -> None:
         ("docker", "/"),
         ("docker-compose", "/deploy/compose"),
     ]
-    # Packet 003 AC17: no TypeScript 7 PRs. Minor and patch updates still arrive.
-    npm = updates[2]
-    assert npm["ignore"] == [
-        {"dependency-name": "typescript", "update-types": ["version-update:semver-major"]}
-    ]
-    assert [u for u in updates if "ignore" in u] == [npm]
+    _assert_dependabot_ignores(updates)
     for update in updates:
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
         assert update["open-pull-requests-limit"] == 10
+
+
+def _assert_dependabot_ignores(updates: list[dict]) -> None:
+    # Packet 003 AC17: no TypeScript 7 PRs. Minor and patch updates still arrive.
+    npm = updates[2]
+    assert npm.get("ignore") == [
+        {"dependency-name": "typescript", "update-types": ["version-update:semver-major"]}
+    ]
+    # Packet 005 AC1: no Python 3.15 or later base images (David's decision: 3.14). Patch
+    # updates still arrive.
+    docker = updates[3]
+    assert docker.get("ignore") == [
+        {
+            "dependency-name": "python",
+            "update-types": ["version-update:semver-major", "version-update:semver-minor"],
+        }
+    ]
+    assert [u for u in updates if "ignore" in u] == [npm, docker]
+
+
+def _drop_python_rule(updates: list[dict]) -> None:
+    del updates[3]["ignore"]
+
+
+def _add_patch(updates: list[dict]) -> None:
+    updates[3]["ignore"][0]["update-types"].append("version-update:semver-patch")
+
+
+def _major_only(updates: list[dict]) -> None:
+    updates[3]["ignore"][0]["update-types"] = ["version-update:semver-major"]
+
+
+def _all_update_types(updates: list[dict]) -> None:
+    del updates[3]["ignore"][0]["update-types"]
+
+
+def _version_range(updates: list[dict]) -> None:
+    updates[3]["ignore"][0]["versions"] = [">=3.14.11"]
+
+
+def _other_image(updates: list[dict]) -> None:
+    updates[3]["ignore"][0]["dependency-name"] = "node"
+
+
+def _extra_docker_rule(updates: list[dict]) -> None:
+    updates[3]["ignore"].append({"dependency-name": "nginxinc/nginx-unprivileged"})
+
+
+def _ignore_on(index: int) -> Callable[[list[dict]], None]:
+    def mutate(updates: list[dict]) -> None:
+        updates[index]["ignore"] = [
+            {"dependency-name": "python", "update-types": ["version-update:semver-minor"]}
+        ]
+
+    return mutate
+
+
+# Packet 005 AC2 adversarial: the ignore check fails when the Python rule is removed, narrowed,
+# widened to patch updates or to a version range, moved to another image, or when another
+# ecosystem gets an ignore rule
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        _drop_python_rule,
+        _add_patch,
+        _major_only,
+        _all_update_types,
+        _version_range,
+        _other_image,
+        _extra_docker_rule,
+        _ignore_on(0),
+        _ignore_on(1),
+        _ignore_on(4),
+    ],
+    ids=[
+        "rule-removed",
+        "patch-added",
+        "major-only",
+        "all-update-types",
+        "version-range",
+        "other-image",
+        "extra-docker-rule",
+        "ignore-on-uv",
+        "ignore-on-github-actions",
+        "ignore-on-docker-compose",
+    ],
+)
+def test_adversarial_dependabot_python_rule_drift_detected(
+    mutate: Callable[[list[dict]], None],
+) -> None:
+    updates = _load(Path(".github/dependabot.yml"))["updates"]
+    mutate(updates)
+    with pytest.raises(AssertionError):
+        _assert_dependabot_ignores(updates)
 
 
 # Packet 002 (DEC-11): the agreed runtime libraries, their extras and the supported version
