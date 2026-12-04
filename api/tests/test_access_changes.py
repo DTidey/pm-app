@@ -67,16 +67,33 @@ async def test_team_retirement_applies_next_request(app: FastAPI, world: World) 
     assert (await get(browser, path)).status == 404
 
 
-# AC9 (AT-39 P part): a downgrade to Portfolio viewer removes the team list at the next request
+# AC9 (AT-39 P part), packet 009 AC5: a downgrade to Portfolio viewer gives the viewer team
+# schema at the next request
 async def test_downgrade_applies_next_request(app: FastAPI, world: World) -> None:
     browser = await world.browser(app, "contributor")
-    assert (await get(browser, "/api/v1/teams")).status == 200
+    path = f"/api/v1/teams/{team_id('Platform')}"
+    assert "description" in (await get(browser, path)).json()
     await run(
         world.engine,
         "UPDATE \"user\" SET role = 'portfolio_viewer' WHERE id = :u",
         u=world.users["contributor"],
     )
-    assert (await get(browser, "/api/v1/teams")).status == 403
+    assert set((await get(browser, path)).json()) == {"id", "name", "retired"}
+    items = (await get(browser, "/api/v1/teams")).json()["items"]
+    assert all("description" not in item for item in items)
+
+
+# Packet 009 AC6: retiring a team removes it from a viewer's list and detail at the next request
+async def test_team_retirement_hides_team_from_viewer(app: FastAPI, world: World) -> None:
+    browser = await world.browser(app, "viewer")
+    path = f"/api/v1/teams/{team_id('Data')}"
+    assert (await get(browser, path)).status == 200
+    await run(world.engine, "UPDATE team SET retired = true WHERE id = :t", t=team_id("Data"))
+    assert (await get(browser, path)).status == 404
+    page = (await get(browser, "/api/v1/teams")).json()
+    assert (page["total"], [item["name"] for item in page["items"]]) == (1, ["Platform"])
+    # Board pack was open only through the Data grant.
+    assert (await get(browser, f"/api/v1/projects/{project_id('Board pack')}")).status == 404
 
 
 # AC9 (AC-04 C, OPS-02): suspension ends the session, so the next request gets 401

@@ -49,13 +49,15 @@ async def test_actor_without_memberships(world: World) -> None:
 
 
 # AC2: the dependency builds the actor from the session user, so a role change applies at the
-# next request (C, AC-04: current state at each protected request)
+# next request (C, AC-04: current state at each protected request). Packet 009: the team schema
+# shows the role, because a viewer gets no description.
 async def test_dependency_uses_current_role(app: FastAPI, world: World) -> None:
     browser = await world.browser(app, "viewer")
-    assert (await get(browser, "/api/v1/teams")).status == 403
+    path = f"/api/v1/teams/{team_id('Data')}"
+    assert "description" not in (await get(browser, path)).json()
     await run(
         world.engine,
         "UPDATE \"user\" SET role = 'contributor' WHERE id = :id",
         id=world.users["viewer"],
     )
-    assert (await get(browser, "/api/v1/teams")).status == 200
+    assert "description" in (await get(browser, path)).json()

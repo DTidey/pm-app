@@ -1,0 +1,108 @@
+"""No route gives a Portfolio viewer team members, memberships, grants or boards -- packet 009 AC7.
+
+AC-02 (C): team boards and operational and team detail reports stay denied, also for direct
+requests. The route inventory fails for a route that this file does not know, so a later route
+that returns team data gets a review before it ships.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+
+from access_support import World, get
+from identity_support import identity_settings
+from pm.config import RuntimeSettings
+from pm.main import create_app
+from pm.operator.access_fixture import PROJECTS, TEAMS
+
+URL = "postgresql+psycopg://u:p@127.0.0.1:1/pm?sslmode=require"
+
+# Each API GET route and the record IDs to request on it. Every fixture record, and a missing one.
+API_GET_ROUTES: dict[str, list[str]] = {
+    "/api/v1/me": ["/api/v1/me"],
+    "/api/v1/projects": ["/api/v1/projects"],
+    "/api/v1/projects/{project_id}": [
+        f"/api/v1/projects/{record}" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/teams": ["/api/v1/teams"],
+    "/api/v1/teams/{team_id}": [
+        f"/api/v1/teams/{record}" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
+    ],
+}
+# The routes outside /api/v1. None of them reads a team table.
+OTHER_ROUTES = {
+    "/healthz",
+    "/readyz",
+    "/auth/login",
+    "/auth/callback",
+    "/auth/logout",
+    "/auth/signed-out",
+}
+# Keys that show members, memberships, grants or team detail. A viewer response holds none.
+FORBIDDEN_KEYS = {
+    "members",
+    "memberships",
+    "member_ids",
+    "member_count",
+    "team_ids",
+    "grants",
+    "grantee",
+    "grantee_type",
+    "revision",
+    "boards",
+    "board",
+}
+
+
+def _keys(value: Any) -> Iterator[str]:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield key
+            yield from _keys(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _keys(child)
+
+
+# AC7: every route of the application is known here. No Docker.
+async def test_route_inventory() -> None:
+    app = create_app(RuntimeSettings(database_url=URL), identity_settings())
+    try:
+        paths = {
+            context.path or context.original_route.path
+            for context in iter_route_contexts(app.routes)
+            if isinstance(context.original_route, APIRoute)
+        }
+    finally:
+        await app.state.engine.dispose()
+    assert paths == set(API_GET_ROUTES) | OTHER_ROUTES
+
+
+# AC7: every API GET route, called by a viewer who is a member of Data and by a viewer with no
+# membership, gives no member, membership, grant or board key and never names the retired team
+@pytest.mark.parametrize("name", ["viewer", "outsider"])
+async def test_viewer_route_walk(app: FastAPI, world: World, name: str) -> None:
+    browser = await world.browser(app, name)
+    for path in [path for paths in API_GET_ROUTES.values() for path in paths]:
+        result = await get(browser, path)
+        assert result.status in {200, 404}, path
+        found = set(_keys(result.json())) & FORBIDDEN_KEYS
+        assert not found, (path, found)
+        # Legacy is retired. It holds a grant on Finance review, which the viewer can read.
+        assert b"Legacy" not in result.body, path
+
+
+# AC7 (AC-02, AC-18): there is no member, membership or board route. A viewer who guesses one
+# gets 404 or 405, never data.
+@pytest.mark.parametrize("suffix", ["members", "memberships", "board", "grants", "report"])
+async def test_viewer_guessed_team_routes(app: FastAPI, world: World, suffix: str) -> None:
+    browser = await world.browser(app, "viewer")
+    result = await get(browser, f"/api/v1/teams/{TEAMS[1].id}/{suffix}")
+    assert result.status in {404, 405}
+    assert b"Data" not in result.body

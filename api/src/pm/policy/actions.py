@@ -79,8 +79,11 @@ def _no_record(check: Callable[[Actor], bool]) -> Rule:
 
 
 def _team_read(actor: Actor, team: TeamRecord) -> bool:
-    """Contributors read teams that are not retired. Administrators read every team."""
-    return actor.is_administrator or (actor.is_contributor and not team.retired)
+    """Administrators read every team. Other enabled actors read teams that are not retired.
+
+    Portfolio viewers get the name and status only (the team service picks the schema).
+    """
+    return actor.is_administrator or not team.retired
 
 
 def _team_board(actor: Actor, team: TeamRecord) -> bool:
@@ -101,7 +104,8 @@ _RULES: dict[str, Rule] = {
     Action.PROJECT_RESTORE: _project(lambda a, p: is_manager(a, p) and p.archived),
     # AC-02: no project board for Portfolio viewers.
     Action.PROJECT_BOARD_READ: _project(lambda actor, project: actor.is_contributor),
-    Action.TEAM_LIST: _no_record(lambda actor: actor.is_contributor),
+    # David's decision 2026-12-04 (DEC-32 to record): every enabled role lists teams.
+    Action.TEAM_LIST: _no_record(lambda actor: True),
     Action.TEAM_READ: _team(_team_read),
     # AC-16: create a team (no record) or change one.
     Action.TEAM_MANAGE: ((TeamRecord, NO_RECORD), lambda actor, _record: actor.is_administrator),
