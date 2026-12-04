@@ -17,6 +17,9 @@ from typing import Any
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
+# The largest valid cursor is a teams cursor with a 100-character name of control characters.
+# JSON writes each as a 6-byte escape (\u001f), more than the 4 UTF-8 bytes of a non-BMP
+# character: 661 JSON bytes, so 882 base64 characters. A test checks every list context.
 MAX_CURSOR_LENGTH = 1024
 BIGINT_MIN = -(2**63)
 BIGINT_MAX = 2**63 - 1
@@ -32,7 +35,9 @@ class InvalidCursorError(Exception):
 
 
 def encode_cursor(context: str, key: list[Any]) -> str:
-    raw = json.dumps({"c": context, "k": key}, separators=(",", ":")).encode()
+    # Compact UTF-8 JSON: with ensure_ascii, a non-BMP character takes a 12-character escape.
+    data = {"c": context, "k": key}
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 

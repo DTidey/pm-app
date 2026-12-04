@@ -58,9 +58,14 @@ def _view_fields(row: Any) -> dict[str, Any]:
     }
 
 
+def cursor_context(scope: ArchiveScope) -> str:
+    """The cursor context of the project list: a cursor is valid only in its archive scope."""
+    return f"projects:{scope.value}"
+
+
 def _after(cursor: str, scope: ArchiveScope) -> int:
     """The display number in a cursor of the same archive scope. Display numbers start at 1."""
-    (after,) = key_parts(decode_cursor(cursor, f"projects:{scope.value}"), 1)
+    (after,) = key_parts(decode_cursor(cursor, cursor_context(scope)), 1)
     return bigint_key(after, minimum=1)
 
 
@@ -78,7 +83,7 @@ async def list_projects(
     items = [ProjectView(**_view_fields(row)) for row in rows[:limit]]
     next_cursor = None
     if len(rows) > limit:
-        next_cursor = encode_cursor(f"projects:{scope.value}", [rows[limit - 1].display_number])
+        next_cursor = encode_cursor(cursor_context(scope), [rows[limit - 1].display_number])
     return ProjectPage(items=items, total=int(total or 0), next_cursor=next_cursor)
 
 

@@ -6,23 +6,33 @@ BIGINT, a float, a bool, a NUL, an unpaired surrogate, a wrong length or another
 
 from __future__ import annotations
 
+import base64
+import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, get
+import pm
+from access_support import World, get, names, run
 from conftest import RUNTIME_ROLE
 from pm.common.pagination import (
     BIGINT_MAX,
     BIGINT_MIN,
+    MAX_CURSOR_LENGTH,
     InvalidCursorError,
     bigint_key,
+    decode_cursor,
     encode_cursor,
     text_key,
 )
 from pm.common.problems import INVALID_CURSOR
+from pm.modules.projects.enums import ArchiveScope
+from pm.modules.projects.service import cursor_context
+from pm.modules.teams import service as teams_service
+from pm.modules.teams.models import TEAM_NAME_MAX
 
 TEAM_ID = str(uuid.uuid7())
 PROJECTS = "projects:unarchived_only"
@@ -52,6 +62,13 @@ TEAM_KEYS: dict[str, list[Any]] = {
 }
 
 
+def _forge(context: str, key: list[Any]) -> str:
+    """A client-made cursor. ASCII JSON escapes can carry a lone surrogate, which the server's
+    UTF-8 encoder never writes."""
+    raw = json.dumps({"c": context, "k": key}).encode("ascii")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
 def _assert_invalid_cursor(status: int, body: bytes, json_body: Any) -> None:
     assert status == 400
     assert json_body == INVALID_CURSOR
@@ -64,7 +81,7 @@ def _assert_invalid_cursor(status: int, body: bytes, json_body: Any) -> None:
 @pytest.mark.parametrize("key", list(PROJECT_KEYS.values()), ids=list(PROJECT_KEYS))
 async def test_project_cursor_keys(app: FastAPI, world: World, key: list[Any]) -> None:
     browser = await world.browser(app, "admin")
-    result = await get(browser, "/api/v1/projects", f"cursor={encode_cursor(PROJECTS, key)}")
+    result = await get(browser, "/api/v1/projects", f"cursor={_forge(PROJECTS, key)}")
     _assert_invalid_cursor(result.status, result.body, result.json())
 
 
@@ -72,7 +89,7 @@ async def test_project_cursor_keys(app: FastAPI, world: World, key: list[Any]) -
 @pytest.mark.parametrize("key", list(TEAM_KEYS.values()), ids=list(TEAM_KEYS))
 async def test_team_cursor_keys(app: FastAPI, world: World, key: list[Any]) -> None:
     browser = await world.browser(app, "admin")
-    result = await get(browser, "/api/v1/teams", f"cursor={encode_cursor('teams', key)}")
+    result = await get(browser, "/api/v1/teams", f"cursor={_forge('teams', key)}")
     _assert_invalid_cursor(result.status, result.body, result.json())
 
 
@@ -111,3 +128,86 @@ def test_bigint_key_refuses(value: Any) -> None:
 def test_text_key_refuses(value: Any) -> None:
     with pytest.raises(InvalidCursorError):
         text_key(value, 10)
+
+
+# ---- Review round 3: the worst-case valid cursor of every list context fits the limit ----
+
+TEAM_NAME_CHARACTERS = {
+    "emoji": "\U0001f600",  # 4 UTF-8 bytes, a surrogate pair in a JSON escape
+    "cjk-extension-b": "\U00020000",
+    "control": "\x1f",  # 6 bytes as the JSON escape \u001f
+    "quote": '"',  # 2 bytes as the JSON escape \"
+    "ascii": "x",
+}
+
+
+def _worst_cases() -> list[tuple[str, list[Any]]]:
+    """Every list context with its largest valid keys (limits from the columns)."""
+    cases: list[tuple[str, list[Any]]] = []
+    for scope in ArchiveScope:
+        cases += [(cursor_context(scope), [BIGINT_MAX]), (cursor_context(scope), [1])]
+    for character in TEAM_NAME_CHARACTERS.values():
+        name = character * TEAM_NAME_MAX
+        cases.append((teams_service.CURSOR_CONTEXT, [name, str(uuid.UUID(int=2**128 - 1))]))
+    return cases
+
+
+# AC6, AC8 (review round 3): each worst-case cursor round-trips and fits MAX_CURSOR_LENGTH
+@pytest.mark.parametrize(("context", "key"), _worst_cases())
+def test_worst_case_cursor_round_trips(context: str, key: list[Any]) -> None:
+    cursor = encode_cursor(context, key)
+    assert len(cursor) <= MAX_CURSOR_LENGTH
+    assert decode_cursor(cursor, context) == key
+
+
+# AC6, AC8 (review round 3): the cases above cover every module that makes a cursor, so a new
+# list context without a worst case fails here
+def test_every_cursor_context_has_a_worst_case() -> None:
+    source = Path(pm.__file__).parent
+    callers = sorted(
+        str(path.relative_to(source))
+        for path in source.rglob("*.py")
+        if "encode_cursor(" in path.read_text(encoding="utf-8") and path.name != "pagination.py"
+    )
+    assert callers == ["modules/projects/service.py", "modules/teams/service.py"]
+    contexts = {context for context, _ in _worst_cases()}
+    assert contexts == {cursor_context(s) for s in ArchiveScope} | {"teams"}
+
+
+# AC6 (review round 3): one character over the limit gives the exact 400 body before decoding
+async def test_cursor_one_over_limit(app: FastAPI, world: World) -> None:
+    browser = await world.browser(app, "admin")
+    for path in ("/api/v1/projects", "/api/v1/teams"):
+        result = await get(browser, path, f"cursor={'A' * (MAX_CURSOR_LENGTH + 1)}")
+        _assert_invalid_cursor(result.status, result.body, result.json())
+
+
+# AC8 (review round 3): teams with maximum-length non-BMP names page one by one through the
+# server's own next_cursor. Every page is 200 and every team appears exactly once.
+async def test_team_pages_with_non_bmp_names(app: FastAPI, world: World) -> None:
+    for character in TEAM_NAME_CHARACTERS.values():
+        await run(
+            world.engine,
+            "INSERT INTO team (id, name, created_by, updated_by) VALUES (:id, :name, :u, :u)",
+            id=uuid.uuid7(),
+            name=character * TEAM_NAME_MAX,
+            u=world.users["admin"],
+        )
+    browser = await world.browser(app, "admin")
+    seen: list[str] = []
+    query = "limit=1"
+    while True:
+        result = await get(browser, "/api/v1/teams", query)
+        assert result.status == 200, result.body
+        page = result.json()
+        assert page["total"] == 3 + len(TEAM_NAME_CHARACTERS)
+        seen += names(page)
+        if page["next_cursor"] is None:
+            break
+        assert len(page["next_cursor"]) <= MAX_CURSOR_LENGTH
+        query = f"limit=1&cursor={page['next_cursor']}"
+    expected = {"Platform", "Data", "Legacy"} | {
+        c * TEAM_NAME_MAX for c in TEAM_NAME_CHARACTERS.values()
+    }
+    assert len(seen) == len(expected)
+    assert set(seen) == expected
