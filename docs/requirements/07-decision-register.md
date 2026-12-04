@@ -312,12 +312,12 @@ Separate packets apply the marker changes of DEC-31.2 and DEC-31.4 in 7 parts, o
 Marker progress for DEC-31.2 and DEC-31.4: (added 2026-12-03, DEC-31)
 
 1. 00-overview and this register: applied (PR #5).
-2. 01-work-management: applied (this version).
-3. 02-reporting: applied (this version).
-4. 03-access-control: applied (this version).
-5. 04-non-functional-and-operations: applied (this version).
-6. 06-delivery-and-acceptance: applied (this version).
-7. ARCHITECTURE.md and the ADRs: applied (this version).
+2. 01-work-management: applied (PR #13). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
+3. 02-reporting: applied (PR #14). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
+4. 03-access-control: applied (PR #15). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
+5. 04-non-functional-and-operations: applied (PR #16). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
+6. 06-delivery-and-acceptance: applied (PR #17). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
+7. ARCHITECTURE.md and the ADRs: applied (PR #18). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "applied (this version)".
 
 Note on the DEC-31.4 scope: (revised 2026-12-03, DEC-31)
 
@@ -339,7 +339,7 @@ These parts depend on one of these sources:
 
 Rule for test parts (decision of 2026-12-03): a test part is C only if its source rule is C. The source rule must be C on main, by a selected DEC, or by the DEC-31.4 named scope as a rule. The approval of a test "as written" does not approve a value from a P source rule.
 
-The later parts mark these parts in the owning documents. The list comes from a check of every rule and test in the named scope, at rule, numbered-subrule and bullet level. Where a selected DEC already decides part of an item, that part is C.
+Parts 2–7 mark these parts in the owning documents. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The later parts mark these parts in the owning documents." The list comes from a check of every rule and test in the named scope, at rule, numbered-subrule and bullet level. Where a selected DEC already decides part of an item, that part is C.
 
 - Rules:
   - RT-02: the client removal of data after a partial access loss (AC-29).
@@ -627,11 +627,11 @@ Outcome note (2026-12-03, DEC-31): DEC-31.1 selected DEC-01–DEC-14 on 2026-12-
 
 | Finding | Disposition | Change or retained boundary | References (document + ID) |
 | :---- | :---- | :---- | :---- |
-| GI-01 · High | Selected: DEC-01 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Team-only operational access and team entry proposed. Assignment/transfer rules explicit. | 03-access-control, AC-17, AC-18. 07, DEC-01 |
+| GI-01 · High | Selected: DEC-01 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). AC-17 and AC-18, with the team entry, are C (revised 2026-12-04, DEC-31). History: Decision required | Team-only operational access and team entry proposed. Assignment/transfer rules explicit. | 03-access-control, AC-17, AC-18. 07, DEC-01 |
 | GI-02 · High | Selected: DEC-02 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Risk editing already exists. Add controlled withdrawal/correction and protected revisions. | 01-work-management, PUB-01–PUB-03. 07, DEC-02 |
 | GI-03 | Not adopted (DEC-31.1). DEC-12 does not adopt OPT-01 (revised 2026-12-03, DEC-31). History: Optional amendment | Owner/administrator-only management is confirmed. Limited responsible-person editing needs approval. | 01-work-management, OPT-01. 07, DEC-12 |
 | GI-04 | Selected: DEC-04 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Define closed/archived task write locks and explicit restore/correction exceptions. | 01-work-management, LIF-01, LIF-02. 07, DEC-04 |
-| GI-05 | Selected in part: DEC-09 (DEC-31.1, 2026-12-02) for OPS-02. ON-02 and ON-03 are C / P in 01-work-management. Their C parts are suspend-first (DEC-09), unassigned_outstanding (DEC-10) and actor-specific totals (DEC-07). Their P parts are the planned-leaver steps, the administrator queue, the task filter and needs_active_assignee (revised 2026-12-03, DEC-31). Superseded by DEC-31: "ON-02 and ON-03 stay P". History: Proposed remediation | Suspend first. Expose orphaned ownership and no-active-assignee work separately. | 01-work-management, ON-02, ON-03. 04-non-functional-and-operations, OPS-02 |
+| GI-05 | Selected in part: DEC-09 (DEC-31.1, 2026-12-02) for OPS-02. ON-02 and ON-03 are C / P in 01-work-management. Their C parts are suspend-first (DEC-09), the stored assignee references (DEC-10), unassigned_outstanding (DEC-10) and actor-specific totals (DEC-07). Their P parts are the planned-leaver steps, the administrator queue, the task filter, the other historical references and needs_active_assignee (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31). Superseded by DEC-31: "ON-02 and ON-03 stay P" and "Their C parts are suspend-first (DEC-09), unassigned_outstanding (DEC-10) and actor-specific totals (DEC-07)". History: Proposed remediation | Suspend first. Expose orphaned ownership and no-active-assignee work separately. | 01-work-management, ON-02, ON-03. 04-non-functional-and-operations, OPS-02 |
 | GI-06 | Selected: DEC-05 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: New scope proposed | Atomic task activity, safe historical labels and administrator audit. No analytics expansion. | 01-work-management, ACT-01. 07, DEC-05 |
 | GI-07 | Not adopted (DEC-31.1). DEC-13 does not adopt OPT-02 (revised 2026-12-03, DEC-31). History: Optional amendment | Creator-owner is confirmed. Administrator-selected initial owner remains optional. | 01-work-management, OPT-02. 07, DEC-13 |
 | GI-08 | Selected: DEC-02 (DEC-31.1, 2026-12-02) (revised 2026-12-03, DEC-31). History: Decision required | Corrections retain publication time. After withdrawal, the remaining published update applies. | 01-work-management, PUB-02. 07, DEC-02 |
@@ -810,6 +810,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 5 of 7: 04-non-functional-and-operations is applied. No list entry in section 5.10 changes. The 04-non-functional-and-operations markers agree with the entries for AT-127, AT-129, AT-130, AT-131, AT-132 and AT-133 |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 6 of 7: 06-delivery-and-acceptance is applied. Section 5.10 adds AT-138 (the report metadata check is P, CR-01). AT-121 gets a C line for the same set of records (FL-01, DEC-10). AT-126 and AT-130 get C lines for the full CSV text (RCF-03) and the write response target (DEC-11). The other entries agree with the 06 markers |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 7 of 7: ARCHITECTURE.md and the ADRs are applied. No list entry in section 5.10 changes. The ARCHITECTURE.md markers agree with the entries for RT-07, AT-108, AT-110, AT-125, AT-129, AT-132, AT-133 and the rank and sort design |
+| Sections 5.10 and 8.1 | — | Version 0.6, DEC-31 consistency pass, after parts 1–7. Section 5.10: the marker progress list gives the PR of each part (#13–#18). No other list entry in section 5.10 changes. Section 8.1: GI-01 states that AC-17 and AC-18 are C. GI-05 names the C and P parts of ON-02 and ON-03, as in 01-work-management |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 

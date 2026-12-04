@@ -109,7 +109,7 @@ Decisions DEC-01–DEC-31 are C. DEC-31.4 closed OI-05 on 2026-12-02. Separate p
 Until all 7 parts are applied: (added 2026-12-03, DEC-31)
 
 - A document whose part is still to do keeps its old markers.
-- A glossary part that a DEC decides directly is C, even when its owning document still shows P. The later parts align the owning documents.
+- A glossary part that a DEC decides directly is C, even when its owning document still shows P. Parts 2–7 align the owning documents. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The later parts align the owning documents."
 - 07-decision-register, DEC-31, is the record of the decision.
 - The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope.
 
@@ -141,7 +141,7 @@ The first block is the v1.11 glossary. The second block adds terms for the 2026-
 | Active project · C | A project whose manual lifecycle status equals Active. Active is one of five confirmed labels. |
 | Open project · C | A project whose lifecycle is Planned, Active or On Hold. Archive state is a separate condition. |
 | Unarchived record · C for the archive write locks (LIF-01, LIF-02, DEC-04)<br>P for the parent/child archive rules (D-06)<br>and a terminology clarification (revised 2026-12-03, DEC-31) | A project/task whose own archive flag is clear. Do not use Active as a synonym. Superseded by DEC-31: "P for archive mechanics". |
-| Current board scope · C for the board filters and the Done display (KX-03, KX-05, DEC-03, DEC-04)<br>P for the parent/child archive rules (D-06) and the visibility evaluation (AC-04) (revised 2026-12-03, DEC-31) | The selected board/filter population under approved archive and visibility rules. It is not a lifecycle status. Superseded by DEC-31: "Current board scope · P". |
+| Current board scope · C for the board filters and the Done display (KX-03, KX-05, DEC-03, DEC-04), and the C parts of the visibility evaluation (AC-04)<br>P for the parent/child archive rules (D-06), and the additive routes and project inheritance of the visibility evaluation (AC-04) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31) | The selected board/filter population under approved archive and visibility rules. It is not a lifecycle status. Superseded by DEC-31: "Current board scope · P". Superseded by DEC-31: "P for the parent/child archive rules (D-06) and the visibility evaluation (AC-04)". |
 | Enabled profile · C (local suspension, DEC-09) (revised 2026-12-03, DEC-31) | A local user profile that is not suspended. It is separate from role, Okta assignment and session validity. Superseded by DEC-31: "P terminology for existing lifecycle proposal". |
 | Active concurrent user · P measurement definition | A user who generates representative application activity during a workload measurement, not merely an idle signed-in session. |
 | Responsible team · C | The single team accountable for a task. It is distinct from the people assigned to the task. |
@@ -303,6 +303,7 @@ A source supports technical facts only. A component or architecture selection re
 | Document map, status legend | — | Version 0.5: ARCHITECTURE.md Draft v0.7. 07 row and status legend list DEC-30 |
 | Purpose, document map, status legend, reference [28] | — | Version 0.6: DEC-31 paragraph. ARCHITECTURE.md Draft v0.8. 07 row lists DEC-01–DEC-31 and OI-01–OI-14. Status legend records DEC-31. Reference [28] points to PostgreSQL 17 (DEC-31.5) |
 | DEC-31 bullets, status legend, glossary | — | Version 0.6, DEC-31 marker part 1 of 7:<br>- P to C, because a DEC decides them directly: risk or issue responsible person (DEC-10, AC-11, DEC-31.1), unresolved risk or issue (DEC-10), enabled profile (DEC-09), field key and retired field (DEC-31.4), disclosure revision (DEC-08).<br>- P to C for the detail part: live update, manual order, board sort, invalidation event, RAG rating (PR-05) and export file store.<br>- Split into C and P parts: unarchived record and current board scope. Their P parts wait for D-06 or AC-04.<br>- Parts that stay P: the PR-02 RAG row P part, and the JOB-03 time limits and roles.<br>- Also P: the 5-second value in AC-27, and the client purge parts of RT-02, RT-03, RT-07 and AC-27 (AC-29). The RT-07 sign-out clearing in every tab is C (DEC-29.5).<br>- Outstanding task: the state set is C (DEC-10 field mapping). The archive scope stays P (D-06).<br>- Unchanged P: active concurrent user and finding disposition. No DEC adopts them.<br>- The old markers and words are in "Superseded by DEC-31" notes.<br>- The DEC-31 bullets and the status legend point to the marker progress in 07.<br>- The DEC-31.4 bullet and the status legend say that the P parts of the extra scope-note IDs stay P until the approver confirms the scope |
+| DEC-31 bullets, glossary | — | Version 0.6, DEC-31 consistency pass, after parts 1–7: the glossary row "Current board scope" has the C parts of AC-04 as C. The P part is the additive routes and project inheritance. The DEC-31 bullet names parts 2–7. Old text kept in "Superseded by DEC-31" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

@@ -411,7 +411,7 @@ C (POL-02 by DEC-07, DEC-19, AC-27 by DEC-31.4): Under DEC-15 and DEC-19, repeat
 
 ### 5.3 New access tests for custom fields and real-time events
 
-P: AT-70–AT-90 stay P. DEC-31.4 does not name them (07-decision-register, section 5.10). AT-70–AT-90 verify AC-23–AC-27. Of these rules, AC-23 and AC-26 are C, and AC-24, AC-25 and AC-27 are C / P (DEC-31.4). Each test must include direct API requests, as in section 5.2. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "All tests in this section are P. They verify AC-23–AC-27."
+P: AT-70–AT-90 stay P. They are outside the DEC-31.4 named scope (07-decision-register, section 5.10). A test outside the named scope is C where a selected DEC or a C rule decides it directly (06-delivery-and-acceptance, section 1). The approver decides the adoption of AT-70–AT-90. Until then, they keep their markers. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "DEC-31.4 does not name them (07-decision-register, section 5.10)." AT-70–AT-90 verify AC-23–AC-27. Of these rules, AC-23 and AC-26 are C, and AC-24, AC-25 and AC-27 are C / P (DEC-31.4). Each test must include direct API requests, as in section 5.2. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "All tests in this section are P. They verify AC-23–AC-27."
 
 | ID | Basis | Given / action / expected result |
 | :---- | :---: | :---- |
@@ -664,3 +664,4 @@ Other changes: section 2.1 heading "Applying the project-link exception" became 
 | Version 0.5 | Header and section 1 decision range updated | DEC-30 |
 | Section 6, OI-09 row | Closed by DEC-30.1. The findings join GATE-I2. Original text kept | DEC-30.1 |
 | Header, sections 1–6 | DEC-31 marker part 4 of 7. Decision range DEC-15–DEC-31, version unchanged. P to C where a selected DEC or a C rule decides the item: DEC-01–DEC-07, DEC-09, DEC-10, DEC-14, DEC-29.5 and DEC-31.4 (AC-23–AC-27, AT-91, AT-92, AT-100–AT-111). Mixed items split into C and P parts. Parts that wait for LIF-03, D-06, AC-28 or AC-29 stay P. AT-70–AT-90 stay P. Old markers and words kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
+| Section 5.3 | DEC-31 consistency pass, after parts 1–7. The reason for AT-70–AT-90 uses the 06-delivery-and-acceptance wording for tests outside the DEC-31.4 named scope. Their adoption stays open for the approver. The markers do not change. Old words kept in a "Superseded by DEC-31" note | DEC-31.4 |
