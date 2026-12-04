@@ -150,7 +150,15 @@ def test_dependabot_config() -> None:
     assert npm["ignore"] == [
         {"dependency-name": "typescript", "update-types": ["version-update:semver-major"]}
     ]
-    assert [u for u in updates if "ignore" in u] == [npm]
+    # No Python 3.15 or later base images (David's decision: 3.14). Patch updates still arrive.
+    docker = updates[3]
+    assert docker["ignore"] == [
+        {
+            "dependency-name": "python",
+            "update-types": ["version-update:semver-major", "version-update:semver-minor"],
+        }
+    ]
+    assert [u for u in updates if "ignore" in u] == [npm, docker]
     for update in updates:
         assert update["schedule"] == {"interval": "weekly"}
         assert update["labels"] == ["dependencies"]
