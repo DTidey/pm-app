@@ -34,10 +34,10 @@
 - [x] AC5: `authorize()` follows the action table. It denies unknown actions, missing or disabled actors and wrong record types. A viewer who owns a project or has a grant gets no write and no board.
 - [x] AC6: The project list returns visible projects for the archive scope, in display-number order, with cursor and limit. The total comes before pagination and never counts an invisible project. A bad cursor, or a key that PostgreSQL cannot compare, gives the 400 `invalid_cursor` body.
 - [x] AC7: The project detail returns a visible project. An invisible project gives the same 404 status, body and headers as a missing one. Only managers get the revision and the grants.
-- [x] AC8: The team routes follow AC4. A viewer gets 403 on the list and 404 on a team. A bad team cursor gives 400.
+- [x] AC8: The team routes follow AC4. A viewer gets 403 on the list and 404 on a team. A bad team cursor gives 400. Every server `next_cursor` is valid.
 - [x] AC9: Grant, membership, role and suspension changes apply at the next request. One removed route keeps access while another remains. The last removed route gives 404.
 - [x] AC10: `protected_write()` takes `disclosure_revision` `FOR SHARE`, re-reads the actor and locks projects in ID order. It waits for a concurrent access change and then uses the new state. Opposite orders do not deadlock.
-- [x] AC11: `run_protected_write()` retries deadlocks and lock timeouts up to 3 times, then the application answers 503 with the fixed body and `Retry-After`.
+- [x] AC11: `run_protected_write()` retries deadlocks and lock timeouts up to 3 times, then the application answers 503 with the fixed body and `Retry-After`. A failed attempt rolls back.
 - [x] AC12: The import-linter contracts pass, and `make lint` runs them. A test shows that a forbidden import fails `lint-imports`.
 - [x] AC13: `dev-seed` writes the access fixture by (issuer, subject). A rerun changes nothing. Each synthetic user sees the projects in the spec table.
 - [x] AC14: Every new route is in OpenAPI, has the session dependency with one activity class and answers 401 without a session.
@@ -66,7 +66,7 @@
 - [x] `make security`
 - [x] `make precommit`
 - Results:
-  - pytest: 1210 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
+  - pytest: 1225 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
   - `api/tests/test_dex_sign_in.py` signs in each synthetic user through the pinned Dex image after `dev-seed`, and checks the project list of each user.
   - `lint-imports`: 3 contracts kept.
   - Vitest: 4 files, 54 tests passed.
@@ -83,6 +83,10 @@
   - The README manual grants include revision `0003`. A test keeps them equal to the migrations.
   - The spec names the modules of the route contract. `pm.auth.router` and `pm.health` are a documented exception with a Follow-up.
   - The spec example takes `LockMode.UPDATE` before an update. Two sentences in the spec follow the STE limits now.
+- Round 3 (Codex, tip `d0ee580`, 2 findings, both valid):
+  - Cursors use compact UTF-8 JSON. A 100-character team name of non-BMP characters gave a 1,682-character cursor before, so the next page answered 400.
+  - The largest valid cursor has 882 characters, below the 1024 limit. A test checks the worst key of every list context.
+  - A Docker test shows that a real lock timeout rolls back the failed attempt, and the retry commits once.
 
 ## GitHub Checks
 - Required checks for `main`:

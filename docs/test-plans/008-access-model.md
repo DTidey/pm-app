@@ -48,10 +48,10 @@ Path: `docs/test-plans/008-access-model.md`
   - `test_unknown_action_denies` (6 cases), `test_missing_actor_denies`, `test_action_string_matches_enum`.
 - AC6: `api/tests/test_projects_api.py` (`test_fixture_visibility_per_user`, `test_archive_scopes`, `test_pagination_keeps_total`, `test_limit_bounds`, `test_invalid_cursor` with 8 cases). `api/tests/test_cursor_keys.py` (`test_project_cursor_keys` with 9 cases, `test_other_context_cursor`, `test_cursor_key_edges`, the helper tests).
 - AC7: `api/tests/test_projects_api.py` (`test_viewer_reads_project_detail`, `test_manager_schema` with 4 cases, `test_grant_list`, `test_downgraded_owner_loses_manager_schema`, `test_invisible_project_same_as_missing` with 4 users).
-- AC8: `api/tests/test_teams_api.py` (all tests), `api/tests/test_cursor_keys.py::test_team_cursor_keys` (10 cases).
+- AC8: `api/tests/test_teams_api.py` (all tests), `api/tests/test_cursor_keys.py::test_team_cursor_keys` (10 cases), `test_team_pages_with_non_bmp_names`, `test_worst_case_cursor_round_trips` (11 cases), `test_every_cursor_context_has_a_worst_case`, `test_cursor_one_over_limit`.
 - AC9: `api/tests/test_access_changes.py` (all tests).
 - AC10: `api/tests/test_protected_write.py` (`test_lock_order`, `test_waits_for_access_change`, `test_access_change_waits_for_write`, `test_opposite_order_does_not_deadlock`, `test_rereads_actor`, `test_invisible_project` with 2 cases).
-- AC11: `api/tests/test_protected_write.py` (`test_retry_then_success` with 2 cases, `test_retries_exhausted`, `test_retry_exhausted_gives_503`).
+- AC11: `api/tests/test_protected_write.py` (`test_retry_then_success` with 2 cases, `test_retries_exhausted`, `test_retry_exhausted_gives_503`, `test_lock_timeout_rolls_back_failed_attempt`).
 - AC12: `api/tests/test_import_boundary.py::test_contracts_kept`, `tests/test_repo_config.py::test_makefile_targets`.
 - AC13: `api/tests/test_operator.py` (`test_dev_seed_fixture`, `test_dev_seed_rerun`), `api/tests/test_projects_api.py::test_fixture_visibility_per_user`, `api/tests/test_dex_sign_in.py::test_sign_in_through_dex_as_each_role`.
 - AC14: `api/tests/test_route_protection.py::test_every_api_route_is_protected`, `api/tests/test_projects_api.py` (`test_routes_need_a_session` with 3 paths, `test_openapi_lists_access_routes`), `tests/test_proxy_image.py::test_protected_route_reaches_api`.
@@ -98,7 +98,7 @@ uv run pytest api/tests/test_protected_write.py -q
 
 ## Result
 - `make lint`: passed. ruff, ruff format, mypy (97 files), `lint-imports` (3 contracts kept), `tsc` and ESLint.
-- `make test`: 1210 pytest tests passed, 0 skipped. The Docker tests ran, including PostgreSQL 17, the Dex sign-in and the image tests. Vitest: 54 passed. The web build and the `eval` check passed.
+- `make test`: 1225 pytest tests passed, 0 skipped. The Docker tests ran, including PostgreSQL 17, the Dex sign-in and the image tests. Vitest: 54 passed. The web build and the `eval` check passed.
 - `make security`: bandit, pip-audit and npm audit found no issues.
 - `make precommit`: ruff and ruff-format passed.
 
@@ -109,3 +109,13 @@ Codex reviewed tip `c3c483c`. The round adds these tests:
 - Finding 3 (README grants): 2 tests in `tests/test_workflow_docs.py`.
 - Finding 4 (route contract): the `users-router-sqlalchemy` boundary case.
 - Findings 5 and 6 change only the spec.
+
+## Review round 3
+Codex reviewed tip `d0ee580`. The round adds these tests:
+- Finding 1 (cursor length): 14 tests in `api/tests/test_cursor_keys.py`.
+  - The worst valid key of every list context round-trips within `MAX_CURSOR_LENGTH`. The keys use 4-byte characters, control characters, quotes and extreme integers.
+  - A test fails when a new module makes cursors without a worst case.
+  - A Docker test pages through teams with 100-character non-BMP names, one team for each page.
+  - A cursor one character over the limit gives the exact 400 body.
+  - The bad-cursor tests forge cursors with ASCII JSON escapes, because the server encoder never writes a lone surrogate.
+- Finding 2 (retry rollback): `test_lock_timeout_rolls_back_failed_attempt` uses a real lock timeout on the runtime role.

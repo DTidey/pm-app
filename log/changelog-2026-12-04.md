@@ -200,3 +200,13 @@ A Codex review of tip c3c483c found 6 problems. All 6 were valid.
 - README grants: the manual grants listed only revision 0002. A test now reads `RUNTIME_GRANTS` of every revision and compares the README SQL with their union.
 - Route contract: `pm.auth.router` and `pm.health` import SQLAlchemy, and packet 007 owns them. The spec now names only the module routers. A Follow-up moves their SQL into a service.
 - The spec example took a share lock before an update. DEC-29.4 forbids a lock upgrade, so the example now takes `LockMode.UPDATE`.
+
+## Packet 008, review round 3
+
+A Codex review of tip d0ee580 found 2 problems. Both were valid.
+
+- Cursor length: `json.dumps` escapes non-ASCII text by default. A non-BMP character then takes 12 characters, so a valid team name gave a cursor over the limit.
+- `encode_cursor()` now writes compact UTF-8 JSON. The worst valid key is a team name of 100 control characters. JSON escapes each one as 6 bytes, which gives 882 base64 characters.
+- We kept the limit at 1024, because the margin covers the worst case. A test builds the worst key of every list context.
+- The bad-cursor tests used `encode_cursor()` to forge a lone surrogate. The UTF-8 encoder refuses it, so the tests now forge cursors with ASCII JSON escapes, as a client can.
+- Retry rollback: the earlier retry tests raised made-up errors. A new test updates a row, waits on a lock that a second connection holds, and times out. The retry then commits only its own change.

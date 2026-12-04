@@ -214,6 +214,11 @@ Cursor keys (review round 2). `pm.common.pagination` holds one typed helper for 
 - `text_key`: a `str` with no NUL, that encodes as UTF-8, and with at most the column limit (100 for a team name).
 - `uuid_key`: a `str` that parses as a UUID.
 
+Cursor encoding (review round 3):
+- `encode_cursor()` writes compact JSON as UTF-8, without ASCII escapes. With ASCII escapes, a non-BMP character takes 12 characters.
+- `MAX_CURSOR_LENGTH` stays 1024. The largest valid cursor has 882 characters: a team name of 100 control characters, which JSON escapes as 6 bytes each.
+- A test builds the largest valid key of every list context and checks the limit.
+
 Schemas:
 - General project schema (`ProjectView`, the viewer schema of AC-02): `id`, `display_id` (`P-` and the number), `name`, `owner` (`id`, `name`), `visibility`, `lifecycle_status`, `archived`. It has no task field.
 - Manager schema (`ProjectManagerView`): the general fields, `revision` and `grants`. Each grant has `id`, `grantee_type` (`user` or `team`) and `grantee` (`id`, `name`).
@@ -286,10 +291,10 @@ async with engine.begin() as connection:
 - AC5: `authorize()` follows the action table for each role and relation. It denies an unknown action, a missing or disabled actor and a record of the wrong type. A Portfolio viewer who owns a project or has a grant gets no write action and no board.
 - AC6: `GET /api/v1/projects` returns the visible projects for the archive scope, in display-number order, with the cursor and the limit. `total` is computed from the same selector before pagination and never counts an invisible project. A bad cursor, or a cursor key that PostgreSQL cannot compare, gives the 400 `invalid_cursor` body.
 - AC7: `GET /api/v1/projects/{project_id}` returns a visible project. An invisible project gives 404 with the same status, body and headers as a missing project. Only a manager gets the revision and the grant list.
-- AC8: `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` follow AC4. A Portfolio viewer gets 403 on the list and 404 on a team. A bad team cursor gives 400, as in AC6.
+- AC8: `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` follow AC4. A Portfolio viewer gets 403 on the list and 404 on a team. A bad team cursor gives 400, as in AC6. Every `next_cursor` of the server is valid, also for 100-character names with non-BMP characters.
 - AC9: Grant, membership, role and suspension changes apply at the next request. Removing one route keeps access while another route remains. Removing the last route gives 404.
 - AC10: `protected_write()` takes `disclosure_revision` `FOR SHARE` first, then re-reads the actor, then locks the project rows in ID order with one lock for each row. A concurrent access change that holds `disclosure_revision` makes the helper wait, and the helper then uses the new state. Two helpers that name the same projects in opposite order do not deadlock.
-- AC11: `run_protected_write()` retries a deadlock or a lock timeout up to 3 times, then raises `WriteRetryExhaustedError`. The application answers 503 with the fixed body and `Retry-After`.
+- AC11: `run_protected_write()` retries a deadlock or a lock timeout up to 3 times, then raises `WriteRetryExhaustedError`. The application answers 503 with the fixed body and `Retry-After`. A failed attempt rolls back its changes, and only the successful attempt commits.
 - AC12: The import-linter contracts pass on the code, and `make lint` runs them. A test adds a direct table import or a `sqlalchemy` import to a route module and shows that `lint-imports` fails.
 - AC13: `dev-seed` writes the access fixture by (issuer, subject). A rerun changes nothing. The tests use the same fixture, and each synthetic user sees the projects in "Access fixture".
 - AC14: Every new route is in OpenAPI under `/api/v1`, has the session dependency with one activity class and answers 401 without a session.
@@ -344,7 +349,7 @@ async with engine.begin() as connection:
 - AC8 -> `api/tests/test_teams_api.py`, `api/tests/test_cursor_keys.py`
 - AC9 -> `api/tests/test_access_changes.py`
 - AC10 -> `api/tests/test_protected_write.py`
-- AC11 -> `api/tests/test_protected_write.py` (the retry tests)
+- AC11 -> `api/tests/test_protected_write.py` (the retry tests, `test_lock_timeout_rolls_back_failed_attempt`)
 - AC12 -> `api/tests/test_import_boundary.py`, `tests/test_repo_config.py::test_makefile_targets`
 - AC13 -> `api/tests/test_operator.py` (the `test_dev_seed_*` tests), `api/tests/test_projects_api.py::test_fixture_visibility_per_user`
 - AC14 -> `api/tests/test_route_protection.py`, `api/tests/test_projects_api.py::test_openapi_lists_access_routes`
@@ -374,6 +379,7 @@ These document changes need a separate packet, because this packet must not edit
 
 ## Decision log
 - 2026-12-04 (review round 2): one registry module, `pm.db.tables`, imports every table module. `env.py` and the tests use it. The import-linter contract names it as an exception.
+- 2026-12-04 (review round 3): cursors use UTF-8 JSON, and the length limit stays 1024. The limit comes from the largest valid key, not from a guess.
 - 2026-12-04 (review round 2): the cursor key checks live in `pm.common.pagination`. A service names the type of each key part, so both lists use the same checks.
 - 2026-12-04: the action checks receive records that the selectors loaded. Visibility is decided once, in SQL. `authorize()` decides only the role, ownership and lifecycle parts.
 - 2026-12-04: the helper locks one project row for each statement, in ID order. One statement for each row makes the order explicit, and a later write takes `FOR NO KEY UPDATE` the first time.
