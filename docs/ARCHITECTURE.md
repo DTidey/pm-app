@@ -152,7 +152,8 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Language | **Python 3.14** (P) | Team preference, mature ecosystem |
 | Web framework | **FastAPI** | Async, typed with Pydantic, generates OpenAPI, native WebSockets |
 | ASGI server | **Uvicorn** (standalone workers, or under Gunicorn as a process manager) | Production-proven. Gunicorn is optional after DEC-15 |
-| ORM / SQL | **SQLAlchemy 2.0** (async) | Mature and explicit. Works well with PostgreSQL features such as JSONB |
+| ORM / SQL | **SQLAlchemy 2.1** (async) | Mature and explicit. Works well with PostgreSQL features such as JSONB. Packet 004 moved from the 2.0 line to the 2.1 line (decision by David, 2026-12-03) (revised 2026-12-04, packet 004) Superseded by packet 004: "**SQLAlchemy 2.0** (async)" |
+| Settings | **pydantic-settings** | Reads the `PM_` environment variables into typed settings (section 12.3) (added 2026-12-04, packet 002) |
 | Migrations | **Alembic** | Standard partner to SQLAlchemy |
 | Validation | **Pydantic v2** | Request and response schemas, per-field-type validation of custom field values |
 | OIDC client | **Authlib** | Maintained OIDC library. ID-01 adds the identity rules (section 4.2) |
@@ -168,9 +169,11 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | **TypeScript** (strict) | Type-safe end to end with the generated API client |
+| Language | **TypeScript 6.0.x** (strict) | Type-safe end to end with the generated API client. TypeScript stays on 6 until typescript-eslint supports TypeScript 7 (decision by David, 2026-12-03, packet 003) (revised 2026-12-04, packet 003) Superseded by packet 003: "**TypeScript** (strict)" |
 | Framework | **React 19** | Largest ecosystem for rich interactive UIs |
 | Build | **Vite** | Fast development server. Production build has no `eval` (CSP-01) |
+| React support in Vite | **@vitejs/plugin-react** | The Vite plugin for React (added 2026-12-04, packet 002) |
+| Package manager | **npm** with `web/package-lock.json`. Node 22 (`web/.nvmrc`) | Exact versions in `web/package.json`. One lock file for the frontend (added 2026-12-04, packet 002) |
 | Routing | **TanStack Router** | Type-safe routes. Board filters live in the URL, so Return to board restores them (01-work-management, KX-07). URLs and return state hold IDs only, never names or values (C, DEC-29.5, section 6.6). These are not saved personal views (revised 2026-12-02, N-017, DEC-29) |
 | Server state | **TanStack Query** | Caching, optimistic updates, refetch after live events (revised 2026-12-02, DEC-29) |
 | Client state | **Zustand** | Small UI-only state (selection, panels, drag state) |
@@ -183,6 +186,8 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Dates | **date-fns** with time zone support | Display in Europe/London by default (04-non-functional-and-operations) |
 | API client | **Generated from OpenAPI** (`openapi-typescript` + `openapi-fetch`, or Orval) | Backend and frontend contracts cannot drift |
 | Tests | **Vitest**, **Testing Library**, **Playwright**, **axe** | |
+| Test DOM | **jsdom** (test only) | The browser DOM for Vitest and Testing Library. It is not in the production build (added 2026-12-04, packet 002) |
+| Lint | **ESLint** with **typescript-eslint** | Lint rules for TypeScript and React code. The typed rule sets are a later step (added 2026-12-04, packets 002 and 003) |
 
 Rich text is not used. Comments, descriptions and long-text custom fields are plain text (01-work-management, CO-01 P part and CF-11).
 
@@ -193,9 +198,9 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 | Database | **PostgreSQL 17** (C: PostgreSQL. C, DEC-31.5: an existing, centrally managed PostgreSQL 17 instance for development and production). C (DEC-31.5): The service runs no database container. The application connects to the instance with TLS. C (DEC-15, the confirmed PostgreSQL rule): It holds the business data. C (SES-01 implementation item 1, DEC-09): It holds the sessions. C (JOB-01, DEC-08): It holds the jobs and the export job state. C (DEC-29.2): It holds the temporary export files. P (section 6.2, no DEC adopts the outbox): It holds the outbox. The roles, permissions, extensions and connections that the service needs are open items OI-12 and OI-13 (section 12.1) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 (C: PostgreSQL. P: version 18)”. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P: Holds business data, sessions, jobs, the outbox, export job state and temporary export files." |
 | Real-time fan-out | C (DEC-30.2): **PostgreSQL `LISTEN/NOTIFY`**. There is no separate message service. The relay and the live hub use the database that they already use (section 6.2) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | Temporary export files | C (DEC-29.2): stored in **PostgreSQL**, in the `export_file` table. Expiry is a `DELETE`. There is no export volume (JOB-03, section 7.5) (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, N-008, DEC-29) |
-| Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
+| Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade). The Nginx image is `nginxinc/nginx-unprivileged`, pinned by version and digest in the `Dockerfile`. It runs as a non-root user (added 2026-12-04, packet 003) |
 | Containers | **Docker** images. **Docker Compose** for deployment (C) |
-| Development identity provider | C (LOCAL-01, DEC-06): **Dex**, development profile only (LOCAL-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document |
+| Development identity provider | C (LOCAL-01, DEC-06): **Dex**, development profile only (LOCAL-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. P: Dex version 2.46.1, pinned by version and digest in `deploy/compose/compose.yaml` (added 2026-12-04, packet 003) |
 
 ### 3.5 Version and maintenance policy (C / P)
 
@@ -206,6 +211,9 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 - P: FastAPI uses 0.x version numbers and has no long-term-support line. Review its release notes at each monthly dependency review.
 - C (DEC-11, selected by DEC-31.1): Confirm the complete version set before use (DEC-11). Each component is pinned when that component is introduced. P: Python 3.14 until the backend component is built (07-decision-register, section 5.10). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the heading marker "(P)".
 - C (DEC-31.5): PostgreSQL is version 17. The central database service owns PostgreSQL upgrades. The upgrade policy from version 17 to later versions is open item OI-14. (added 2026-12-02, DEC-31)
+- P: Dependabot proposes the dependency and image updates (`.github/dependabot.yml`). It ignores these updates, because a decision by David keeps the line: (added 2026-12-04, packets 003 and 005)
+  - TypeScript major versions. TypeScript stays on 6 until typescript-eslint supports TypeScript 7 (packet 003).
+  - Python minor and major versions of the base image. Python stays on 3.14. Patch updates still arrive (packet 005).
 
 ### 3.6 Alternatives considered
 
@@ -1146,6 +1154,13 @@ C (DEC-31.5): There is no database container. The application containers connect
 
 All containers run as non-root users. Restart policies and start at boot are configured.
 
+One `Dockerfile` builds all the images of the service. (added 2026-12-04, packet 003) Its targets are:
+
+- `app`: the application image. It runs the API and the migration step.
+- `proxy`: the production Nginx with the built web bundle.
+- `proxy-dev`: the development Nginx (section 12.8).
+- `web-dev`: the Vite development server (section 12.8).
+
 ### 12.2 Path to Kubernetes
 
 Deferred. No Helm chart or Kubernetes work is planned for the first release. The images do not depend on Compose, so a later move stays possible. (revised 2026-12-02, R-043)
@@ -1153,6 +1168,18 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
 ### 12.3 Configuration and secrets
 
 - All configuration comes from environment variables (`pydantic-settings`).
+- The application reads these variables: (added 2026-12-04, packet 002)
+  - `PM_DATABASE_URL`: the runtime role. The API reads only this database URL.
+  - `PM_MIGRATION_DATABASE_URL`: the migration (owner) role. Only Alembic reads it (OI-12).
+  - `PM_ENVIRONMENT`: `production` (the default), `development` or `test`.
+  - `PM_DATABASE_TLS_DISABLED_FOR_TESTS`: test only. Only `PM_ENVIRONMENT=test` accepts `true`.
+- The Compose stack reads these variables: (added 2026-12-04, packet 003)
+  - `PM_SERVICE_HOST`: the service host name. The `prod` proxy refuses to start without it.
+  - `PM_TLS_CERT_DIR`: the folder with the certificate and the key for the `prod` proxy.
+  - `PM_IMAGE_TAG`: the tag of the images that Compose builds.
+  - `PM_COMPOSE_NETWORK_PREFIX`: the first three octets of the Compose network.
+- Compose sets `PM_FORWARDED_ALLOW_IPS` in each API container to the address of its proxy. Uvicorn trusts forwarded headers only from that address. (added 2026-12-04, packet 003)
+- The database URLs come from a credentials file that `docker compose --env-file` names. Compose stops when a URL is missing. (added 2026-12-04, packet 003)
 - Secrets (Okta client secret, database password, session and CSRF keys) come from the organisation's secret store or Docker secrets. They are never in the image or the repository.
 - **Production start-up checks (C, LOCAL-01, DEC-06):** the API refuses to start in production in these conditions: (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
   - Development identity mode is on. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
@@ -1213,9 +1240,22 @@ P (the environment names and their order): `dev` (Compose on laptops with Dex, c
 
 > Superseded by DEC-31 (DEC-31.5): "A newcomer must be able to start app, database and local identity from a clean checkout without organisational secrets." Development now connects to the existing development instance. Each developer uses personal, development-only credentials for that instance (OI-14).
 
-Implementation (P): `docker compose --profile dev up` starts Dex, the API with hot reload, the worker and the export worker. C (DEC-31.5): they connect to the existing development PostgreSQL 17 instance with TLS. There is no local database container. (revised 2026-12-02, DEC-31) The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert). (revised 2026-12-02, DEC-30)
+Implementation (P): `docker compose --profile dev up` starts Dex, the API with hot reload, the Vite development server and the development proxy. The job queue packet adds the worker and the export worker (ADR-0008). (revised 2026-12-04, packet 003) Superseded by packet 003: "`docker compose --profile dev up` starts Dex, the API with hot reload, the worker and the export worker." C (DEC-31.5): they connect to the existing development PostgreSQL 17 instance with TLS. There is no local database container. (revised 2026-12-02, DEC-31) The browser uses one local HTTPS origin, served by the development proxy with a locally trusted certificate (for example from mkcert). (revised 2026-12-02, DEC-30)
 
 The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live` and `/auth` to the API, as in production. The `__Host-` session cookie therefore keeps its `Secure` attribute, and sign-in, callback and sign-out use the production routes (section 4.1). The Dex redirect URI is `<local origin>/auth/callback`. The repository README documents the exact local origin and the Dex issuer (LOCAL-01). `mock-oauth2-server` from v0.2 is dropped. (revised 2026-12-02, R-037)
+
+Compose profiles in `deploy/compose/compose.yaml`: (added 2026-12-04, packet 003)
+
+- `prod`: the production-like stack, `proxy` and `api`.
+- `dev`: the development stack, `dex`, `api-dev`, `web-dev` and `proxy-dev`.
+- `migrate`: the one-off migration step, `migrate`. It uses the migration (owner) role (section 12.7).
+
+Local values: (added 2026-12-04, packet 003)
+
+- The local origin is `https://pm.localhost:8443`.
+- The Dex issuer is `https://pm.localhost:8443/dex`.
+- The Dex redirect URI is `https://pm.localhost:8443/auth/callback`.
+- The development proxy also sends `/dex/` to Dex. The browser and the containers therefore use the same issuer.
 
 ---
 
@@ -1267,9 +1307,12 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 ```
 /
   api/                  # Python backend (uv project)
-  web/                  # React frontend (pnpm)
+  web/                  # React frontend (npm, package-lock.json)
+  Dockerfile            # all images: app, proxy, proxy-dev, web-dev
   deploy/
-    compose/            # compose.yaml with dev and prod profiles, .env.example
+    app/                # entry point of the application image
+    compose/            # compose.yaml with prod, dev and migrate profiles
+    dex/                # development Dex configuration
     nginx/
   docs/
     ARCHITECTURE.md
@@ -1277,6 +1320,8 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
     adr/                # Architecture Decision Records
   .github/ or .gitlab/  # CI pipelines
 ```
+
+(revised 2026-12-04, packets 002 and 003) Superseded by packets 002 and 003: the `web/` line said "React frontend (pnpm)". The `compose/` line said "compose.yaml with dev and prod profiles, .env.example". The layout had no `Dockerfile`, `app/` or `dex/` line. Section 12.8 gives the Compose profiles, the local origin and the Dex issuer.
 
 ### 15.2 CI pipeline
 
@@ -1415,6 +1460,7 @@ Applies decision DEC-31.5 (07-decision-register): the service uses an existing, 
 | DEC-31.5 | Tests and CI use PostgreSQL 17 in testcontainers. Development connects to the existing development instance with per-developer development-only credentials (OI-14). No local database container in the `dev` profile. LOCAL-02 old text in a "Superseded by DEC-31" note. LOCAL-02 stays P | 3.2, 12.6, 12.8, 15.2 |
 | DEC-31.5 | Migration (owner) role creates the `UNLOGGED` tables. Least-privilege runtime role. `pg_trgm` on the central instance. Session-level `LISTEN` connection. Open items OI-11–OI-14 referenced. Architecture question 1 closed | 6.2, 7.5, 8, 12.1, 12.7, 17 |
 | DEC-31.2, DEC-31.4 (marker part 7, 2026-12-04) | P to C where a selected DEC adopts the item or decides the clause. ID-01 and LOCAL-01, LOCAL-02 (DEC-06), POL-01–POL-03 and CSP-01 (DEC-07), CON-01 (DEC-05), JOB-01–JOB-05 (DEC-08) and SES-01 implementation (DEC-09). The rank and sort design (DEC-31.4). One VM and versions (DEC-11), the FIX-02 workload (DEC-14) and one API worker process (DEC-28.6). Kept P: the libraries, Python 3.14, and the parts that wait for AC-28, AC-29, LIF-03, D-06, EX-02, RP-09 or OPS-04. The OPS-02 automation option is not adopted (DEC-31.3). OI-04 and OI-05 are closed. Old text is in "Superseded by DEC-31" notes | 1–18 |
+| Packets 002–005 (2026-12-04) | The documents now describe what packets 002–005 built. SQLAlchemy 2.1, pydantic-settings, TypeScript 6.0.x, @vitejs/plugin-react, jsdom, ESLint with typescript-eslint and npm. The Nginx image and the Dex version. The Dependabot ignore rules. One `Dockerfile` for all images. The configuration variables. The Compose profiles `prod`, `dev` and `migrate`, the local origin and the Dex issuer. The worker services come with the job queue packet. All additions are P. Old text is in "Superseded by packet" notes | 3.2, 3.3, 3.4, 3.5, 12.1, 12.3, 12.8, 15.1 |
 
 ### v0.7 (2026-12-02)
 
