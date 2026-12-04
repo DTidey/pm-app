@@ -11,6 +11,7 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
+	uv run lint-imports --no-cache --no-logo
 	npm --prefix web run typecheck
 	npm --prefix web run lint
 
