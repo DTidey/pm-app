@@ -21,7 +21,7 @@ There is no build-or-buy evaluation, and no evaluation gate applies before Incre
 
 ## Decision drivers
 
-> **History.** We wrote the decision drivers, options and evaluation plan in the sections that follow for a build-or-buy evaluation. DEC-20 withdrew that evaluation on 2026-12-02. We keep them unchanged as history. DEC-22 supersedes must-have 6 ("No overall health rating") in part: projects now have a manual RAG rating, and the system still never calculates a health rating.
+> **History.** We wrote the decision drivers, options and evaluation plan in the sections that follow for a build-or-buy evaluation. DEC-20 withdrew that evaluation on 2026-12-02. We keep them unchanged as history. DEC-22 supersedes must-have 6 ("No overall health rating") in part: projects now have a manual RAG rating, and the system still never calculates a health rating. DEC-31.1 later selected DEC-03 and DEC-06–DEC-08. The engineering contracts and daily-work features that this history calls "proposed" are therefore C, except the proposed libraries (DEC-31.2). (added 2026-12-04, DEC-31)
 >
 > The earlier Context also said (moved here 2026-12-02, R-054, and not an operative gate): "This ADR tests that direction against self-hostable products before Increment 1 starts. If the deciders treat the build decision as already made, they record that here and close the ADR." and "Several open-source project management products can be self-hosted. If one of them meets our must-haves, adopting it may cost less than building, in time to first use and in long-term maintenance. If none does, building is justified, and the evaluation will have sharpened the requirements."
 
@@ -140,6 +140,7 @@ Record results in this table:
 | 2026-12-02 | Accepted: build (DEC-20, approver to record). Decision section replaced. The earlier rule is kept in a superseded note. Evaluation plan, drivers and options marked as withdrawn history. Must-have 6 noted as superseded in part by DEC-22. OI-01 reference closed by DEC-25. Consequences rewritten for the build. Related document set to ARCHITECTURE.md v0.4 |
 | 2026-12-02 | Independent review, R-054: the evaluation wording in Context moved into the history note under "Decision drivers". Context now states the accepted build and keeps the outstanding effort estimate separate from the decision. Related document set to ARCHITECTURE.md v0.5. Decision and options unchanged |
 | 2026-12-02 | Related document updated to ARCHITECTURE.md v0.6 (DEC-29). No change to the decision. |
+| 2026-12-04 | DEC-31 marker part 7: the "Decision drivers" history note states that DEC-31.1 selected the engineering contracts and daily-work features that the history calls "proposed". No change to the decision |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

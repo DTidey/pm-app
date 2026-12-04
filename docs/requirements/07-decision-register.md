@@ -317,7 +317,7 @@ Marker progress for DEC-31.2 and DEC-31.4: (added 2026-12-03, DEC-31)
 4. 03-access-control: applied (this version).
 5. 04-non-functional-and-operations: applied (this version).
 6. 06-delivery-and-acceptance: applied (this version).
-7. ARCHITECTURE.md and the ADRs: to do.
+7. ARCHITECTURE.md and the ADRs: applied (this version).
 
 Note on the DEC-31.4 scope: (revised 2026-12-03, DEC-31)
 
@@ -809,6 +809,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 4 of 7: 03-access-control is applied. Section 5.10 adds the AC-25 rule 14 lifecycle part (LIF-03), as for CF-07. The other entries agree with the 03-access-control markers |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 5 of 7: 04-non-functional-and-operations is applied. No list entry in section 5.10 changes. The 04-non-functional-and-operations markers agree with the entries for AT-127, AT-129, AT-130, AT-131, AT-132 and AT-133 |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 6 of 7: 06-delivery-and-acceptance is applied. Section 5.10 adds AT-138 (the report metadata check is P, CR-01). AT-121 gets a C line for the same set of records (FL-01, DEC-10). AT-126 and AT-130 get C lines for the full CSV text (RCF-03) and the write response target (DEC-11). The other entries agree with the 06 markers |
+| Section 5.10 | — | Version 0.6, DEC-31 marker part 7 of 7: ARCHITECTURE.md and the ADRs are applied. No list entry in section 5.10 changes. The ARCHITECTURE.md markers agree with the entries for RT-07, AT-108, AT-110, AT-125, AT-129, AT-132, AT-133 and the rank and sort design |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 

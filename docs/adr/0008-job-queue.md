@@ -19,7 +19,7 @@ The application needs background work for:
   - stalled-job retry
   - nightly retention and job-table clean-up.
 - Nightly rank repair for manual card order. It rewrites long fractional-index keys for each board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3).
-- Later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04).
+- Not adopted (DEC-31.3): an hourly Okta user-status check (OPS-02 automation option). DEC-31.3 closed open item OI-04. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04)."
 - Later, after the first release: webhook delivery with retries (DEC-19).
 
 In-app notifications are not jobs. The application writes them in the same transaction as the business event (01-work-management, NT-02).
@@ -57,6 +57,8 @@ Version 0.1 chose **arq** (async, Redis-backed), with Celery as the fallback. Si
 Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as the SQLAlchemy driver too (`postgresql+psycopg`), so the whole application uses one driver.
 
 ### How Procrastinate satisfies the specification's job contracts
+
+C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first column. P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint) and the choice of Procrastinate, which is the decision of this ADR. This ADR stays Proposed. (added 2026-12-04, DEC-31) Superseded by DEC-31: the table rows had no marker and were proposed with this ADR.
 
 | Contract | Procrastinate provides | The application adds |
 |---|---|---|
@@ -159,6 +161,7 @@ If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | Revised for architecture v0.6, the re-check of the independent review and DEC-29. DEC-29.2: export files stored in the unlogged `export_file` table and published in one transaction with the attempt check. Export volume, per-attempt volume paths, orphan clean-up and the `export-files` queue removed. Expiry is a `DELETE` on the `default` queue. N-008: monotonic attempt claim. DEC-29.6: hourly display-ID high-water mark job. N-018: the export worker runs one worker process. OI-10: validation 4 and 9 note the PostgreSQL fan-out proposal. Validation 8 revised. Related sections updated to v0.6 |
 | 2026-12-02 | Revised for architecture v0.7 and DEC-30. DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out. JOB-01 row: "Redis is used only for live-update pub/sub, never for jobs" replaced. The live consumer sends events through `LISTEN/NOTIFY`. Fewer stateful systems: the Redis sentence replaced. Validation 2: "after a Redis publish" is now "after a live `NOTIFY`". Validation 4: measures commit to the hub through `LISTEN/NOTIFY`. The commit-to-Redis-publish measurement is removed. Validation 9: the Redis loss and restart steps are removed. They were: `/readyz` stays ready, jobs still created, live updates shown as paused, outbox read when Redis returns. The start-up catch-up test stays. Related sections updated to v0.7 |
 | 2026-12-02 | Revised for architecture v0.8 and DEC-31.5: the shared central PostgreSQL 17 instance. Validation 1: PostgreSQL 18 is now PostgreSQL 17. Fewer stateful systems: "the proposed pgBackRest design exceeds it" replaced by the central database service and OI-11. Connection pooling: OI-13 added. Export files in the database: migration role and least-privilege runtime role (OI-12). Status stays Proposed. Related sections updated to v0.8 |
+| 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
