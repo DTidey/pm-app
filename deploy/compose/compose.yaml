@@ -4,6 +4,7 @@
 #   prod     proxy, api                          production-like stack
 #   dev      dex, api-dev, web-dev, proxy-dev    development stack, https://pm.localhost:8443
 #   migrate  migrate                             one-off migration step (docker compose run)
+#   operator operator                            one-off operator commands (docker compose run)
 #
 # There is no database service in any profile (DEC-31.5). The services connect to the central
 # PostgreSQL 17 instance with TLS. The URLs come from the file that --env-file names, normally
@@ -65,6 +66,12 @@ services:
       PM_ENVIRONMENT: production
       # The prod proxy address only (ARCHITECTURE.md 4.1).
       PM_FORWARDED_ALLOW_IPS: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.10
+      # Okta (packet 007). Empty values stop the API at start-up (LOCAL-01). The secret comes
+      # from the organisation's secret store, never from the repository.
+      PM_OIDC_ISSUER: ${PM_OIDC_ISSUER:-}
+      PM_OIDC_CLIENT_ID: ${PM_OIDC_CLIENT_ID:-}
+      PM_OIDC_CLIENT_SECRET: ${PM_OIDC_CLIENT_SECRET:-}
+      PM_OIDC_REDIRECT_URI: ${PM_OIDC_REDIRECT_URI:-}
     # One replica (DEC-28.6). The entry point starts one Uvicorn worker process.
     deploy:
       replicas: 1
@@ -83,6 +90,28 @@ services:
       # The migration (owner) role (OI-12). Only this service receives it.
       PM_MIGRATION_DATABASE_URL: >-
         ${PM_MIGRATION_DATABASE_URL:?PM_MIGRATION_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+    healthcheck:
+      disable: true
+    networks:
+      - pm
+
+  # ---- operator ----
+  # One-off operator commands (packet 007), for example:
+  #   docker compose ... run --rm operator admin-bootstrap --issuer <issuer> --subject <subject>
+  # They use the migration (owner) role, like `migrate`. The API never receives that URL.
+  operator:
+    profiles: [operator]
+    build: *app-build
+    image: pm-app:${PM_IMAGE_TAG:-local}
+    user: "10001:10001"
+    restart: "no"
+    environment:
+      PM_MIGRATION_DATABASE_URL: >-
+        ${PM_MIGRATION_DATABASE_URL:?PM_MIGRATION_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+      PM_OIDC_ISSUER: ${PM_OIDC_ISSUER:-}
+      PM_ENVIRONMENT: ${PM_ENVIRONMENT:-production}
+      # The host account for the audit entry (03-access-control, section 2.7, rule 8).
+      PM_OPERATOR_ACCOUNT: ${USER:-unknown}
     healthcheck:
       disable: true
     networks:
@@ -112,9 +141,24 @@ services:
       PM_ENVIRONMENT: development
       # The dev proxy address only.
       PM_FORWARDED_ALLOW_IPS: ${PM_COMPOSE_NETWORK_PREFIX:-172.30.103}.11
+      # Dex (LOCAL-01). Public development-only values from deploy/dex/config.dev.yaml. The
+      # production start-up checks refuse them.
+      PM_IDENTITY_MODE: development
+      PM_OIDC_ISSUER: https://pm.localhost:8443/dex
+      PM_OIDC_CLIENT_ID: pm-app-dev
+      PM_OIDC_CLIENT_SECRET: dev-only-client-secret
+      PM_OIDC_REDIRECT_URI: https://pm.localhost:8443/auth/callback
+      PM_OIDC_CA_FILE: /etc/pm-app/dev-ca.pem
     volumes:
       # Hot reload: the source replaces the copy in the image, read-only.
       - ../../api/src:/app/api/src:ro
+      # The mkcert root certificate (`make dev-certs`), so the API trusts the Dex issuer.
+      - type: bind
+        source: ../../.dev-certs/rootCA.pem
+        target: /etc/pm-app/dev-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - pm
 

@@ -339,7 +339,11 @@ def test_adversarial_dependabot_node_rule_drift_detected(
 # in pyproject.toml only, so a Dependabot patch bump does not break this test.
 RUNTIME_LIBRARIES = {
     "alembic": ("", "1"),
+    # Packet 007: the OIDC client (ARCHITECTURE.md 3.2) and the libraries it uses.
+    "authlib": ("", "1"),
     "fastapi": ("", "0"),
+    "httpx2": ("", "2"),
+    "joserfc": ("", "1"),
     "psycopg": ("[binary]", "3"),
     "pydantic": ("", "2"),
     "pydantic-settings": ("", "2"),
@@ -549,6 +553,7 @@ def test_makefile_targets() -> None:
             "install -d -m 700 .dev-certs",
             "mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost",
             "chmod 644 .dev-certs/key.pem",
+            'install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem',
         ],
     }
 

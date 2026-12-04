@@ -23,8 +23,17 @@ PROFILES = {
     "prod": {"proxy", "api"},
     "dev": {"dex", "api-dev", "web-dev", "proxy-dev"},
     "migrate": {"migrate"},
+    "operator": {"operator"},
 }
 API_SERVICES = ("api", "api-dev")
+# Packet 007: the operator commands use the migration role and the configured issuer.
+OPERATOR_ENVIRONMENT = {
+    "PM_MIGRATION_DATABASE_URL",
+    "PM_OIDC_ISSUER",
+    "PM_ENVIRONMENT",
+    "PM_OPERATOR_ACCOUNT",
+}
+ONE_OFF_SERVICES = {"migrate", "operator"}
 PROXY_FOR_API = {"api": "proxy", "api-dev": "proxy-dev"}
 # An external image: registry path, a version tag of at least major.minor (so not `latest` and
 # not a moving major tag such as `v2`) and a sha256 digest.
@@ -127,6 +136,9 @@ def api_problems(model: dict) -> list[str]:
         elif name == "migrate":
             if set(environment) != {"PM_MIGRATION_DATABASE_URL"}:
                 problems.append(f"migrate: environment {sorted(environment)}")
+        elif name == "operator":
+            if set(environment) != OPERATOR_ENVIRONMENT:
+                problems.append(f"operator: environment {sorted(environment)}")
         elif any(key.endswith("DATABASE_URL") for key in environment):
             problems.append(f"{name}: has a database URL")
     if "api" in services and (services["api"].get("deploy") or {}).get("replicas") != 1:
@@ -153,7 +165,7 @@ def forwarded_problems(model: dict) -> list[str]:
 def restart_user_problems(model: dict) -> list[str]:
     problems = []
     for name, service in _services(model).items():
-        expected = "no" if name == "migrate" else "unless-stopped"
+        expected = "no" if name in ONE_OFF_SERVICES else "unless-stopped"
         if service.get("restart") != expected:
             problems.append(f"{name}: restart {service.get('restart')!r}")
         user = str(service.get("user", ""))
@@ -198,6 +210,10 @@ def test_api_environment(models: dict[str, dict], profile: str) -> None:
             "PM_DATABASE_URL",
             "PM_ENVIRONMENT",
             "PM_FORWARDED_ALLOW_IPS",
+            "PM_OIDC_ISSUER",
+            "PM_OIDC_CLIENT_ID",
+            "PM_OIDC_CLIENT_SECRET",
+            "PM_OIDC_REDIRECT_URI",
         }
         assert models[profile]["services"]["api"]["environment"]["PM_ENVIRONMENT"] == "production"
         assert models[profile]["services"]["api"]["command"] == ["api"]
@@ -256,7 +272,7 @@ def test_dev_issuer_host_and_dex_config(models: dict[str, dict]) -> None:
         ("PM_MIGRATION_DATABASE_URL", {"PM_DATABASE_URL": RUNTIME_URL}),
     ],
 )
-@pytest.mark.parametrize("profile", ["prod", "dev", "migrate"])
+@pytest.mark.parametrize("profile", ["prod", "dev", "migrate", "operator"])
 def test_missing_url_fails(tmp_path: Path, missing: str, present: dict, profile: str) -> None:
     require_compose_cli(os.environ)
     output = _compose(_env_file(tmp_path, **present), profile)
@@ -281,6 +297,7 @@ def test_compose_file_has_no_default_url() -> None:
     assert re.findall(r"\$\{(PM_[A-Z_]*DATABASE_URL)([^}]{0,2})", text) == [
         ("PM_DATABASE_URL", ":?"),
         ("PM_MIGRATION_DATABASE_URL", ":?"),
+        ("PM_MIGRATION_DATABASE_URL", ":?"),  # packet 007: the operator service
     ]
 
 
@@ -429,3 +446,45 @@ def test_adversarial_shell_url_does_not_fill_missing(
     output = _compose(_env_file(tmp_path, PM_MIGRATION_DATABASE_URL=MIGRATION_URL), "prod")
     assert output.returncode != 0
     assert "required variable PM_DATABASE_URL is missing a value" in output.stderr
+
+
+DEX_VALUES = {
+    "PM_IDENTITY_MODE": "development",
+    "PM_OIDC_ISSUER": "https://pm.localhost:8443/dex",
+    "PM_OIDC_CLIENT_ID": "pm-app-dev",
+    "PM_OIDC_CLIENT_SECRET": "dev-only-client-secret",
+    "PM_OIDC_REDIRECT_URI": "https://pm.localhost:8443/auth/callback",
+    "PM_OIDC_CA_FILE": "/etc/pm-app/dev-ca.pem",
+}
+
+
+# Packet 007 AC17: api-dev gets the Dex values and the read-only mkcert root certificate
+def test_api_dev_identity(models: dict[str, dict]) -> None:
+    service = models["dev"]["services"]["api-dev"]
+    environment = service["environment"]
+    assert {name: environment.get(name) for name in DEX_VALUES} == DEX_VALUES
+    (ca,) = [v for v in service["volumes"] if v["target"] == "/etc/pm-app/dev-ca.pem"]
+    assert ca["source"].endswith(".dev-certs/rootCA.pem")
+    assert ca["read_only"] is True
+    assert ca["bind"]["create_host_path"] is False
+
+
+# Packet 007 AC17: the production API gets the identity settings from the environment only.
+# With no values they are empty, and the LOCAL-01 checks stop the API.
+def test_prod_api_identity_from_environment(models: dict[str, dict]) -> None:
+    environment = models["prod"]["services"]["api"]["environment"]
+    for name in ("PM_OIDC_ISSUER", "PM_OIDC_CLIENT_ID", "PM_OIDC_CLIENT_SECRET"):
+        assert environment[name] == "", name
+    assert "PM_IDENTITY_MODE" not in environment
+    assert "PM_OIDC_CA_FILE" not in environment
+    assert "dev-only" not in COMPOSE_FILE.read_text(encoding="utf-8").split("# ---- dev ----")[0]
+
+
+# Packet 007 AC17: the operator service has no default command, the app image and no ports
+def test_operator_service(models: dict[str, dict]) -> None:
+    service = models["operator"]["services"]["operator"]
+    assert "command" not in service or service["command"] is None
+    assert service["environment"]["PM_ENVIRONMENT"] == "production"
+    assert service["environment"]["PM_MIGRATION_DATABASE_URL"] == MIGRATION_URL
+    assert service["image"] == models["prod"]["services"]["api"]["image"]
+    assert not service.get("ports")

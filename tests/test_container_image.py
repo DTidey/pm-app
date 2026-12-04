@@ -10,6 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 from container_support import (
+    IDENTITY_ENV_ARGS,
     answers,
     health_status,
     http_get,
@@ -94,6 +95,7 @@ def api_container(images: dict[str, str]) -> Iterator[str]:
                 *("docker", "run", "--detach", "--name", name, "--publish", "127.0.0.1::8000"),
                 *("--env", f"PM_DATABASE_URL={UNREACHABLE_URL}"),
                 *("--env", "PM_FORWARDED_ALLOW_IPS=127.0.0.1"),
+                *IDENTITY_ENV_ARGS,
                 images["app"],
                 "api",
             ]

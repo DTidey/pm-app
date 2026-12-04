@@ -32,7 +32,7 @@ API_ENV = {"PM_FORWARDED_ALLOW_IPS": "172.30.103.10", "PM_DATABASE_URL": "placeh
 
 @pytest.fixture
 def fake_bin(tmp_path: Path) -> Path:
-    for name in ("uvicorn", "alembic"):
+    for name in ("uvicorn", "alembic", "python"):
         program = tmp_path / name
         program.write_text(f'#!/bin/sh\nprintf "%s\\n" {name} "$@"\n', encoding="utf-8")
         program.chmod(0o755)
@@ -78,7 +78,7 @@ def test_migrate_command(fake_bin: Path) -> None:
 @pytest.mark.parametrize(
     ("args", "env", "message"),
     [
-        ([], API_ENV, "expected exactly one command"),
+        ([], API_ENV, "expected a command"),
         (["worker"], API_ENV, "unknown command 'worker'"),
         (["API"], API_ENV, "unknown command 'API'"),
         (["api", "--workers", "4"], API_ENV, "expected exactly one command"),
@@ -138,3 +138,20 @@ def test_script_header() -> None:
     assert lines[0] == "#!/bin/sh"
     assert "set -eu" in lines
     assert os.access(ENTRYPOINT, os.R_OK)
+
+
+# Packet 007 AC17: the operator commands pass their arguments to python -m pm.operator
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["admin-bootstrap", "--issuer", "https://example.okta.com", "--subject", "00u1"],
+        ["sessions-purge"],
+        ["dev-seed"],
+        ["admin-bootstrap", "--subject", "a b; echo injected"],
+    ],
+    ids=["bootstrap", "purge", "dev-seed", "argument-with-spaces"],
+)
+def test_operator_commands(fake_bin: Path, args: list[str]) -> None:
+    result = _run(fake_bin, args, {"PM_MIGRATION_DATABASE_URL": "placeholder"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["python", "-m", "pm.operator", *args]
