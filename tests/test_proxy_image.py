@@ -149,11 +149,20 @@ def test_hashed_asset_immutable(stack: dict[str, str | int]) -> None:
 
 
 # AC9: /api/v1 and /auth reach the API. It answers 404 where no route exists yet.
-@pytest.mark.parametrize("path", ["/api/v1", "/api/v1/projects", "/api/v1/live", "/auth"])
+# Packet 008: /api/v1/projects exists now, so the nested path is one without a route.
+@pytest.mark.parametrize("path", ["/api/v1", "/api/v1/no-such-route", "/api/v1/live", "/auth"])
 def test_api_routes_reach_api(stack: dict[str, str | int], path: str) -> None:
     response = _get(stack, path)
     assert response.status == 404
     assert json.loads(response.body) == {"detail": "Not Found"}
+    _assert_security_headers(response.headers)
+
+
+# Packet 008: a protected route answers through the proxy with the fixed 401 body of the API
+def test_protected_route_reaches_api(stack: dict[str, str | int]) -> None:
+    response = _get(stack, "/api/v1/projects")
+    assert response.status == 401
+    assert json.loads(response.body)["type"] == "unauthenticated"
     _assert_security_headers(response.headers)
 
 
