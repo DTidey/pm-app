@@ -74,3 +74,42 @@ test("sign-out posts the CSRF token, clears state, then shows the signed-out pag
   expect(headersOf(0)).toEqual({ "X-PM-Interaction": "user", "X-PM-CSRF-Token": "csrf-123" });
   expect(order).toEqual(["logout", "memory", "navigate /auth/signed-out"]);
 });
+
+// Round 2: sign-out checks the logout response. Only 2xx and 401 count as signed out.
+test.each([
+  [200, "signed-out"],
+  [204, "signed-out"],
+  [401, "signed-out"],
+  [403, "failed"],
+  [500, "failed"],
+])("sign-out with status %i gives %s", async (status, expected) => {
+  fetchMock.mockResolvedValue(new Response(null, { status }));
+  window.localStorage.setItem("cached", "board data");
+  const clearMemory = vi.fn<() => void>();
+  const navigate = vi.fn<(url: string) => void>();
+  const result = await signOut("csrf-123", { clearMemory, navigate });
+  expect(result).toBe(expected);
+  if (expected === "signed-out") {
+    expect(clearMemory).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith("/auth/signed-out");
+    expect(window.localStorage.length).toBe(0);
+    expect(clearMemory.mock.invocationCallOrder[0]).toBeLessThan(
+      navigate.mock.invocationCallOrder[0],
+    );
+  } else {
+    expect(clearMemory).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("cached")).toBe("board data");
+  }
+});
+
+test("a network error during sign-out keeps everything and reports failure", async () => {
+  fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+  window.sessionStorage.setItem("draft", "text");
+  const clearMemory = vi.fn<() => void>();
+  const navigate = vi.fn<(url: string) => void>();
+  expect(await signOut("csrf-123", { clearMemory, navigate })).toBe("failed");
+  expect(clearMemory).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(window.sessionStorage.getItem("draft")).toBe("text");
+});

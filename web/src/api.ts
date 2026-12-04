@@ -74,11 +74,26 @@ export interface SignOutSteps {
   navigate: (url: string) => void;
 }
 
+export type SignOutResult = "signed-out" | "failed";
+
 // Sign-out is a user action. The order matters: end the session on the server, clear the
 // browser state, and only then render the signed-out page (C, DEC-29.5).
-export async function signOut(csrfToken: string, steps: SignOutSteps): Promise<void> {
-  await apiFetch("/auth/logout", { interaction: "user", method: "POST", csrfToken });
+//
+// 204 and 401 count as signed out: with 401 the server session is already gone. Any other
+// status, or a network error, means the session can still be active. Then nothing is cleared,
+// the page does not change, and the caller shows an error.
+export async function signOut(csrfToken: string, steps: SignOutSteps): Promise<SignOutResult> {
+  let response: Response;
+  try {
+    response = await apiFetch("/auth/logout", { interaction: "user", method: "POST", csrfToken });
+  } catch {
+    return "failed";
+  }
+  if (!response.ok && response.status !== 401) {
+    return "failed";
+  }
   steps.clearMemory();
   await clearBrowserState();
   steps.navigate(SIGNED_OUT_PATH);
+  return "signed-out";
 }

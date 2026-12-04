@@ -78,3 +78,35 @@ test("sign-out posts the CSRF token, removes the user and goes to the signed-out
   expect(window.sessionStorage.length).toBe(0);
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
 });
+
+test.each([403, 500])(
+  "a failed sign-out (status %i) keeps the user on screen and shows an error",
+  async (status) => {
+    fetchMock.mockImplementation(async (input) =>
+      input === "/auth/logout"
+        ? new Response(null, { status })
+        : new Response(JSON.stringify(ME), { status: 200 }),
+    );
+    const navigate = vi.fn<(url: string) => void>();
+    render(<App navigate={navigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Sign-out failed. Try again.");
+    expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+  },
+);
+
+test("a network error during sign-out shows the error", async () => {
+  fetchMock.mockImplementation(async (input) => {
+    if (input === "/auth/logout") {
+      throw new TypeError("Failed to fetch");
+    }
+    return new Response(JSON.stringify(ME), { status: 200 });
+  });
+  const navigate = vi.fn<(url: string) => void>();
+  render(<App navigate={navigate} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await screen.findByRole("alert");
+  expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+});

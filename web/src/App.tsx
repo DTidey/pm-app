@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 
 import { type Me, ROLE_LABELS, SIGN_IN_PATH, fetchMe, signOut } from "./api";
 
-type SessionState = { status: "loading" } | { status: "signed-out" } | { status: "signed-in"; me: Me };
+type SessionState =
+  | { status: "loading" }
+  | { status: "signed-out" }
+  | { status: "signed-in"; me: Me };
 
 export interface AppProps {
   navigate?: (url: string) => void;
@@ -14,6 +17,7 @@ function replaceLocation(url: string): void {
 
 export function App({ navigate = replaceLocation }: AppProps) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -35,11 +39,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
     };
   }, []);
 
-  const handleSignOut = (me: Me) => {
-    void signOut(me.csrf_token, {
+  const handleSignOut = async (me: Me) => {
+    setSignOutFailed(false);
+    const result = await signOut(me.csrf_token, {
       clearMemory: () => setSession({ status: "signed-out" }),
       navigate,
     });
+    // The session can still be active, so the user stays signed in on screen.
+    setSignOutFailed(result === "failed");
   };
 
   return (
@@ -57,9 +64,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
             Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
             {" "}({ROLE_LABELS[session.me.role]})
           </p>
-          <button type="button" onClick={() => handleSignOut(session.me)}>
+          <button type="button" onClick={() => void handleSignOut(session.me)}>
             Sign out
           </button>
+          {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
         </>
       )}
     </main>
