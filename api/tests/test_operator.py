@@ -222,7 +222,40 @@ def test_dev_seed_rerun(dev_env: Engine, capsys: pytest.CaptureFixture[str]) -> 
     assert capsys.readouterr().out == (
         "dev-seed: admin: unchanged\ndev-seed: owner: unchanged\n"
         "dev-seed: contributor: unchanged\ndev-seed: viewer: unchanged\n"
+        "dev-seed: fixture: unchanged\n"
     )
+
+
+_FIXTURE_STATE = (
+    "SELECT json_build_object("
+    "'teams', (SELECT json_agg(json_build_array(name, retired) ORDER BY name) FROM team),"
+    "'members', (SELECT count(*) FROM team_membership),"
+    "'projects', (SELECT json_agg(json_build_array(name, display_number) ORDER BY name)"
+    " FROM project),"
+    "'grants', (SELECT count(*) FROM project_access_grant),"
+    "'sequence', (SELECT last_value FROM project_display_number_seq))"
+)
+
+
+# Packet 008 AC13: dev-seed writes the access fixture for the Dex users, found by (issuer,
+# subject). A rerun changes nothing and takes no display number.
+def test_dev_seed_fixture(dev_env: Engine, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["dev-seed"]) == 0
+    assert "dev-seed: fixture: created 3 teams and 6 projects" in capsys.readouterr().out
+    before = scalar(dev_env, _FIXTURE_STATE)
+    assert [team[0] for team in before["teams"]] == ["Data", "Legacy", "Platform"]
+    assert (len(before["projects"]), before["members"], before["grants"]) == (6, 4, 4)
+    owners = scalar(
+        dev_env,
+        "SELECT string_agg(DISTINCT u.okta_subject, ',') FROM project p JOIN \"user\" u"
+        " ON u.id = p.owner_id WHERE u.okta_issuer = :issuer",
+        issuer=DEX_ISSUER,
+    )
+    assert set(owners.split(",")) == {
+        dex_subject(DEV_USERS[name][0]) for name in ("owner", "admin", "contributor")
+    }
+    assert main(["dev-seed"]) == 0
+    assert scalar(dev_env, _FIXTURE_STATE) == before
 
 
 # AC16: dev-seed refuses outside development, and with another issuer

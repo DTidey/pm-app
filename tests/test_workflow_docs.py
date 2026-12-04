@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS, TEAMS
+
 ROLES = sorted(Path(".ai/roles").glob("*.md"))
 TEMPLATES = sorted(Path(".ai/templates").glob("*.md"))
 WORKFLOW_DOCS = [
@@ -247,6 +249,20 @@ def test_claude_md_local_stack() -> None:
 
 # Packet 007 AC22 (LOCAL-02 part): the README tells how to sign in as each synthetic role and
 # how to run the operator commands
+# Packet 008 AC15: the README describes the access fixture and what each synthetic user sees
+def test_readme_access_fixture() -> None:
+    fixture = _section(_read("README.md"), "Local stack")
+    for team in TEAMS:
+        assert f"| {team.name} | {'yes' if team.retired else 'no'} |" in fixture, team.name
+    for project in PROJECTS:
+        assert f"| {project.name} | {project.visibility.value} | `{project.owner}` |" in fixture
+    for user, visible in EXPECTED_VISIBLE.items():
+        ordered = [p.name for p in PROJECTS if p.name in visible]
+        assert f"| `{user}` | {', '.join(ordered)} |" in fixture, user
+    for phrase in ["issuer and subject pair", "A retired team gives no access", "same 404"]:
+        assert phrase in fixture, phrase
+
+
 def test_readme_sign_in_and_operator_commands() -> None:
     readme = _read("README.md")
     local = _section(readme, "Local stack")
