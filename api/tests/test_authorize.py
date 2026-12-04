@@ -1,7 +1,8 @@
 """`authorize()`: the action table for each role and relation -- packet 008 AC5. No Docker.
 
 AC-01, AC-02, AC-04 (C part), AC-05, AC-10, AC-12, AC-13, AC-16, AC-18, AC-19 (C part, LIF-02),
-AT-38 (C part), AT-39 (C part).
+AT-38 (C part), AT-39 (C part). Packet 009 AC2: the team rules after David's decision of
+2026-12-04 (to be recorded as DEC-32).
 """
 
 from __future__ import annotations
@@ -118,14 +119,38 @@ def test_administration_actions(action: Action, record: TeamRecord | None) -> No
     assert not authorize(_actor(VIEWER), action, record)
 
 
-# AC5 (AC-02, AC-16): team list and team read for Contributors and administrators only
-def test_team_list_and_read() -> None:
-    assert not authorize(_actor(VIEWER, teams=(TEAM.id,)), Action.TEAM_LIST)
-    assert not authorize(_actor(VIEWER, teams=(TEAM.id,)), Action.TEAM_READ, TEAM)
-    assert authorize(_actor(CONTRIBUTOR), Action.TEAM_LIST)
-    assert authorize(_actor(CONTRIBUTOR), Action.TEAM_READ, TEAM)
-    assert not authorize(_actor(CONTRIBUTOR), Action.TEAM_READ, RETIRED)
-    assert authorize(_actor(ADMIN), Action.TEAM_READ, RETIRED)
+# Packet 009 AC2 (DEC-32 to record): every enabled role lists teams and reads the teams that
+# are not retired. Only administrators read a retired team, also against a stale member actor.
+@pytest.mark.parametrize("role", [VIEWER, CONTRIBUTOR, ADMIN])
+def test_team_list_and_read(role: Role) -> None:
+    for actor in (_actor(role), _actor(role, teams=(TEAM.id, RETIRED.id))):
+        assert authorize(actor, Action.TEAM_LIST)
+        assert authorize(actor, Action.TEAM_READ, TEAM)
+        assert authorize(actor, Action.TEAM_READ, RETIRED) is (role is ADMIN)
+
+
+# Packet 009 AC2: a suspended actor and a missing actor still list and read no team
+@pytest.mark.parametrize("role", [VIEWER, CONTRIBUTOR, ADMIN])
+def test_team_list_and_read_need_enabled_actor(role: Role) -> None:
+    suspended = _actor(role, enabled=False, teams=(TEAM.id,))
+    for actor in (suspended, None):
+        assert not authorize(actor, Action.TEAM_LIST)
+        assert not authorize(actor, Action.TEAM_READ, TEAM)
+
+
+# Packet 009 AC2 (AC-16, AC-18): a viewer who is a team member gets no other team action
+@pytest.mark.parametrize(
+    ("action", "record"),
+    [
+        (Action.TEAM_MANAGE, None),
+        (Action.TEAM_MANAGE, TEAM),
+        (Action.TEAM_MEMBERSHIP_MANAGE, TEAM),
+        (Action.TEAM_BOARD_READ, TEAM),
+        (Action.USER_MANAGE, None),
+    ],
+)
+def test_viewer_member_gets_no_other_team_action(action: Action, record: TeamRecord | None) -> None:
+    assert not authorize(_actor(VIEWER, teams=(TEAM.id,)), action, record)
 
 
 # AC5 (AC-18): Contributor members of the team and administrators open its board

@@ -42,6 +42,10 @@ Release policy:
   - `GET /api/v1/projects`, `GET /api/v1/projects/{project_id}`, `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}`
   - the access fixture in `dev-seed`
   - import-linter contracts for the policy boundary in `make lint`.
+- Team reads for Portfolio viewers (packet `009-viewer-team-read`, David's decision of 2026-12-04, to be recorded as DEC-32):
+  - `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` give a Portfolio viewer the teams that are not retired, with `id`, `name` and `retired` only
+  - a retired team gives a viewer the same 404 as a missing team
+  - team boards, members, memberships and team administration stay denied to viewers.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

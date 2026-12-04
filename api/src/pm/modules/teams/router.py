@@ -1,4 +1,4 @@
-"""`GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` (interactive, AC-16).
+"""`GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` (interactive, AC-16, DEC-32 to record).
 
 Thin routes: the service applies the policy selectors (POL-01). No table import here
 (import-linter, ARCHITECTURE.md 4.5).
@@ -19,7 +19,7 @@ from pm.common.problems import (
     UNAUTHENTICATED_RESPONSE,
 )
 from pm.modules.teams import service
-from pm.modules.teams.schemas import TeamPage, TeamView
+from pm.modules.teams.schemas import TeamPage, TeamView, TeamViewerPage, TeamViewerView
 from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["teams"])
@@ -34,10 +34,14 @@ async def list_teams(
     actor: InteractiveActor,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
-) -> TeamPage:
+) -> TeamPage | TeamViewerPage:
+    """Contributors and administrators get `TeamView` items, Portfolio viewers `TeamViewerView`."""
     return await service.list_teams(request.app.state.engine, actor, limit, cursor)
 
 
 @router.get("/teams/{team_id}", responses={**UNAUTHENTICATED_RESPONSE, **NOT_FOUND_RESPONSE})
-async def get_team(request: Request, actor: InteractiveActor, team_id: uuid.UUID) -> TeamView:
+async def get_team(
+    request: Request, actor: InteractiveActor, team_id: uuid.UUID
+) -> TeamView | TeamViewerView:
+    """Contributors and administrators get `TeamView`, Portfolio viewers `TeamViewerView`."""
     return await service.get_team(request.app.state.engine, actor, team_id)

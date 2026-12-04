@@ -91,6 +91,15 @@ EXPECTED_VISIBLE = {
     "viewer": ("Intranet refresh", "Finance review", "Board pack"),
 }
 
+# What each synthetic user sees in GET /api/v1/teams, by name (README, tests). Packet 009:
+# viewers see the teams that are not retired, with the name and the status only.
+EXPECTED_TEAMS = {
+    "admin": ("Data", "Legacy", "Platform"),
+    "owner": ("Data", "Platform"),
+    "contributor": ("Data", "Platform"),
+    "viewer": ("Data", "Platform"),
+}
+
 
 def team_id(name: str) -> uuid.UUID:
     (found,) = [fixture.id for fixture in TEAMS if fixture.name == name]

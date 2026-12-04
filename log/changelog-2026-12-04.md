@@ -210,3 +210,55 @@ A Codex review of tip d0ee580 found 2 problems. Both were valid.
 - We kept the limit at 1024, because the margin covers the worst case. A test builds the worst key of every list context.
 - The bad-cursor tests used `encode_cursor()` to forge a lone surrogate. The UTF-8 encoder refuses it, so the tests now forge cursors with ASCII JSON escapes, as a client can.
 - Retry rollback: the earlier retry tests raised made-up errors. A new test updates a row, waits on a lock that a second connection holds, and times out. The retry then commits only its own change.
+
+# Packet 009, team reads for Portfolio viewers
+
+Packet: `docs/specs/009-viewer-team-read.md`
+
+## The two decisions
+
+- David decided on 2026-12-04 (to be recorded as DEC-32): a retired team gives no access, and a Portfolio viewer can list and read teams.
+- Packet 008 already denies retired teams. This packet adds tests for each path, for a viewer and a Contributor. It changes no code for that decision.
+- AC-02 (C) denies team boards and team detail reports. A list of team names is neither, so the viewer change does not touch a confirmed requirement.
+
+## The viewer schema
+
+- `TeamViewerView` has `id`, `name` and `retired`. David asked for the name and the status. Teams have no status column except `retired`.
+- `retired` is always false for a viewer. We kept it, so the viewer schema stays a subset of `TeamView` and a client can use one shape.
+- `description` stays out. It is free text, and it can name members or describe work.
+- The service gives `TeamView` only to an enabled Contributor or administrator. Every other actor gets the smaller schema, so a new role fails closed.
+- We added no action for the schema choice. A new action changes the action catalogue beyond the decision.
+
+## Two schemas on one route
+
+- The routes return `TeamPage | TeamViewerPage` and `TeamView | TeamViewerView`. FastAPI 0.165 validates the returned model instance against the union (`serialize_response` in `fastapi/routing.py`). It does not dump the model first.
+- In the smart union mode of Pydantic, an exact instance of a member class stays that class. The service output therefore keeps its schema.
+- Both schemas also forbid extra fields, and `TeamView` requires `description`. A dictionary of one schema therefore never matches the other schema.
+- The exact key tests check the result on the wire.
+- OpenAPI shows both schemas as `anyOf`. A test checks the properties of `TeamViewerView`.
+
+## The 403 on the list
+
+- `team.list` now allows every enabled actor. A suspended user has no session, so a real request does not reach the 403.
+- We kept the `authorize()` call and the documented 403. Deny by default stays in place if the rule changes.
+
+## Tests that used the old 403
+
+- `test_dependency_uses_current_role` and `test_downgrade_applies_next_request` used the viewer 403 as the sign of the role. They now use the team schema, which also changes with the role.
+
+## The route walk
+
+- `test_viewer_route_walk` calls every API GET route as a viewer, with every fixture record and a missing one. It looks for member, grant and board keys, and for the name of the retired team.
+- `test_route_inventory` lists every route of the application. A new route fails it until somebody adds the route to the walk.
+
+## Mutation checks
+
+- We broke the code in three ways and ran the new tests. Each fault made tests fail, and we restored the code after each run:
+  - the full schema for every actor: 6 tests failed
+  - no retired filter: 22 tests failed
+  - a count of the page: 3 tests failed.
+
+## The shared virtual environment
+
+- A plain `uv run` in this worktree rebuilt the editable `pm-app` in the shared `.venv` and pointed it at this worktree. The other runs used a private environment in `/dev/shm`.
+- The `.pth` file in the shared `.venv` is a hard link into the uv cache. Our fix of the pointer changed two cache entries. We restored both and checked each cache entry against the hash in its `RECORD`.

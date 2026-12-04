@@ -65,8 +65,11 @@ def visible_projects(actor: Actor | None) -> Select[tuple[object, ...]]:
 
 
 def visible_teams(actor: Actor | None) -> Select[tuple[object, ...]]:
-    """Viewers see no team. Contributors see teams that are not retired. Administrators see all."""
-    if actor is None or not actor.is_contributor:
+    """Administrators see every team. Other enabled actors see the teams that are not retired.
+
+    A retired team gives no access (David's decision 2026-12-04, to be recorded as DEC-32).
+    """
+    if actor is None or not actor.enabled:
         return select(team).where(false())
     if actor.role is Role.SERVICE_ADMINISTRATOR:
         return select(team)
