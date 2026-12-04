@@ -108,7 +108,14 @@ Without `PM_RUNTIME_DATABASE_ROLE`, the migration grants nothing. Then give the 
 GRANT SELECT, INSERT, UPDATE ON "user" TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
+GRANT SELECT ON team TO <runtime-user>;
+GRANT SELECT ON team_membership TO <runtime-user>;
+GRANT SELECT, UPDATE ON project TO <runtime-user>;
+GRANT SELECT ON project_access_grant TO <runtime-user>;
+GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
 ```
+
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`.
 
 ## Local stack
 
