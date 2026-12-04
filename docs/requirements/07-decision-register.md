@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-32, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-31 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
+- the decisions DEC-01–DEC-32 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31"
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,9 +26,11 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The approver name for DEC-01–DEC-31 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
+No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 on 2026-12-04. The approver name for DEC-01–DEC-32 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32)
 
 > Superseded by DEC-31: "DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record."
+>
+> Superseded by DEC-32: "The approver name for DEC-01–DEC-31 is to record."
 
 ## 2 Decisions and technical acceptance checks (v1.11 section 18)
 
@@ -96,9 +98,9 @@ Status of every entry in this table: Selected (C) by DEC-31.1 (2026-12-02). The 
 | **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02. Otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 | Selected (C) by DEC-31.1 (2026-12-02). OPT-02 is not adopted. Create-then-transfer stays |
 | **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 | Selected (C) by DEC-31.1 (2026-12-02). The recommended choice is selected |
 
-## 5 Decisions DEC-15–DEC-31 (2026-12-02)
+## 5 Decisions DEC-15–DEC-32 (2026-12-02 and 2026-12-04)
 
-These decisions are C. The requester selected them on 2026-12-02. The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)."
+These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11). The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02."
 
 | ID | Decision (C) |
 |---|---|
@@ -570,6 +572,40 @@ The new C text in both documents is "The development team owns the application, 
 
 DEC-31.1–DEC-31.4 supersede no confirmed rule text.
 
+### 5.11 Decision DEC-32 (2026-12-04, team retirement and viewer team read)
+
+DEC-32 is C. On 2026-12-04 the requester (the service product owner) answered two questions of packet 008. The questions are in docs/specs/008-access-model.md, "Follow-ups". The answer was "No and yes". The approver name is to record. (added 2026-12-04, DEC-32)
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-32.1 No access through a retired team** | Question: does a grant to a retired team, or membership of a retired team, give access? Answer: no.<br>- A grant to a retired team gives no access.<br>- Membership of a retired team gives no access. This applies to every access route through team membership: team grants (AC-04), operational task access (AC-17) and team board and report entry (AC-18).<br>- Retiring a team removes this access at once. The current state applies at each protected request (POL-01, POL-02, AC-04). | Packet 008, follow-up 1. No open item |
+| **DEC-32.2 Portfolio viewers read teams** | Question: can a Portfolio viewer list teams? Answer: yes.<br>- A Portfolio viewer can list and read the teams that are not retired.<br>- The viewer sees the team name and status only.<br>- The viewer sees no members, memberships, grants, team boards or team detail reports.<br>- AC-02 still denies team boards and team detail reports, including direct requests. | Packet 008, follow-up 2. No open item |
+
+Marker changes for DEC-32: (added 2026-12-04, DEC-32)
+
+- This version applies the DEC-32 markers. There are no separate marker parts.
+- 03-access-control: AC-02 gets the C rule of DEC-32.2. AC-03 and AC-04 get the C rule of DEC-32.1.
+- 01-work-management: the team retirement integrity rule (section 5.1) gets the C rule of DEC-32.1.
+- ARCHITECTURE.md has no sentence that DEC-32 makes wrong. The general packet 008 update of ARCHITECTURE.md is a later documentation packet.
+- No acceptance test contradicts DEC-32. No test marker changes.
+- No other marker changes. The P parts of the team retirement rule stay P. These parts are the block on new assignments and the retention of existing records.
+
+#### 5.11.1 Record fields for DEC-32
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-32.1 | Selected (C) | The requester, 2026-12-04 | To record | 03-access-control, AC-03 and AC-04, with their effect on AC-17 and AC-18. 01-work-management, section 5.1 (team retirement integrity rule). Packet 008 spec, "Follow-ups" |
+| DEC-32.2 | Selected (C) | The requester, 2026-12-04 | To record | 03-access-control, AC-02. Packet 008 spec, "Follow-ups" |
+
+#### 5.11.2 Superseded rule text for DEC-32
+
+DEC-32 supersedes no confirmed rule text. It adds C sentences to rules that stay in force:
+
+- DEC-32.1 adds a C sentence to AC-03 and AC-04 (03-access-control). It also adds a C sentence to the team retirement integrity rule (01-work-management, section 5.1).
+- DEC-32.2 adds a C sentence to AC-02 (03-access-control). The existing AC-02 text does not change.
+
+DEC-32 supersedes no proposed (P) rule text in the requirement set. Packet 008 chose the deny side for both questions. DEC-32.1 agrees with packet 008. DEC-32.2 replaces the packet 008 choice that a Portfolio viewer gets no team. A separate code packet (009) implements DEC-32.2.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -754,6 +790,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.4 · 2 Dec 2026 | Applied the re-check of the independent review (GPT-6.2 Sol, 2026-12-02) as triaged in work/openai-recheck-triage.md. The requester approved the triage in full on 2026-12-02. Recorded DEC-29 (seven parts) as selected by the requester on 2026-12-02. Approver name: to record. Live events became invalidation-only (DEC-29.1). Export files moved to PostgreSQL (DEC-29.2). External document review closed (DEC-29.7). Added open items OI-09 and OI-10. Revised the DEC-08 milestones (N-019), the DEC-26 prefix wording (R-045) and the DEC-19 interpretation (R-050). ARCHITECTURE.md moved to Draft v0.6. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.5 · 2 Dec 2026 | Recorded DEC-30 (two parts) as accepted by the requester on 2026-12-02. Approver name: to record. DEC-30.1 adds the High findings R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017 to GATE-I2 (closes OI-09). DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out (closes OI-10). GATE-I2 (C) revised, with the old text kept. The Redis rules in 04, 06 and ADR-0008 superseded. ARCHITECTURE.md moved to Draft v0.7. Existing IDs and C/P/O markers preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.6 · 2 Dec 2026 | Recorded DEC-31 (five parts) as decided by the requester on 2026-12-02. Approver name: to record. DEC-31.1 selects DEC-01–DEC-14. OPT-01 (DEC-12) and OPT-02 (DEC-13) are not adopted. DEC-31.3 closes OI-04 (no Okta API service app). DEC-31.4 closes OI-05 (detail rules approved). DEC-31.5 moves development and production to an existing, centrally managed PostgreSQL 17 instance. Added open items OI-11–OI-14. Marker part 1 of 7 applies the DEC-31 markers to 00-overview and this register. The markers in the other documents change in parts 2–7, one document at a time (section 5.10). ARCHITECTURE.md moved to Draft v0.8. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
+| Split set 0.6, DEC-32 · 4 Dec 2026 | Recorded DEC-32 (two parts) as decided by the requester on 2026-12-04. Approver name: to record. DEC-32.1: a retired team gives no access through grants or memberships. DEC-32.2: a Portfolio viewer can list and read the teams that are not retired, with the team name and status only. 03-access-control (AC-02, AC-03, AC-04) and 01-work-management (section 5.1) record the C rules. ARCHITECTURE.md does not change. Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -811,6 +848,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 6 of 7: 06-delivery-and-acceptance is applied. Section 5.10 adds AT-138 (the report metadata check is P, CR-01). AT-121 gets a C line for the same set of records (FL-01, DEC-10). AT-126 and AT-130 get C lines for the full CSV text (RCF-03) and the write response target (DEC-11). The other entries agree with the 06 markers |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 7 of 7: ARCHITECTURE.md and the ADRs are applied. No list entry in section 5.10 changes. The ARCHITECTURE.md markers agree with the entries for RT-07, AT-108, AT-110, AT-125, AT-129, AT-132, AT-133 and the rank and sort design |
 | Sections 5.10 and 8.1 | — | Version 0.6, DEC-31 consistency pass, after parts 1–7. Section 5.10: the marker progress list gives the PR of each part (#13–#18). No other list entry in section 5.10 changes. Section 8.1: GI-01 states that AC-17 and AC-18 are C. GI-05 names the C and P parts of ON-02 and ON-03, as in 01-work-management |
+| Version line, sections 1, 5 and 5.11, revision ledger | — | DEC-32 (2026-12-04): section 5.11 records DEC-32, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-32. Section 1 gives the range DEC-01–DEC-32 and the selection date of DEC-32. The section 5 introduction gives the selection date of DEC-32. Added the "Split set 0.6, DEC-32" ledger row. Version unchanged. Old text kept in "Superseded by DEC-32" notes |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
