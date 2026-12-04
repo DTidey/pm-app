@@ -16,17 +16,45 @@ from pm.auth.dependencies import UnauthenticatedError
 from pm.auth.oidc import OidcClient
 from pm.auth.sessions import SessionLimits
 from pm.common.no_store import NoStoreMiddleware
-from pm.common.problems import UNAUTHENTICATED, problem
+from pm.common.pagination import InvalidCursorError
+from pm.common.problems import (
+    FORBIDDEN,
+    INVALID_CURSOR,
+    NOT_FOUND,
+    UNAUTHENTICATED,
+    WRITE_CONFLICT_RETRY,
+    problem,
+)
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine
+from pm.modules.projects import router as projects_router
+from pm.modules.teams import router as teams_router
 from pm.modules.users import router as users_router
+from pm.policy.errors import ForbiddenError, NotFoundError, WriteRetryExhaustedError
+
+# Fixed bodies for the policy outcomes (ARCHITECTURE.md 4.5 and 10.2).
+_POLICY_PROBLEMS = {
+    NotFoundError: NOT_FOUND,
+    ForbiddenError: FORBIDDEN,
+    InvalidCursorError: INVALID_CURSOR,
+}
 
 
 async def _unauthenticated(_request: Request, exc: Exception) -> Response:
     response = problem(UNAUTHENTICATED)
     if isinstance(exc, UnauthenticatedError) and exc.clear_cookie:
         clear_cookie(response, SESSION_COOKIE)
+    return response
+
+
+async def _policy_problem(_request: Request, exc: Exception) -> Response:
+    return problem(_POLICY_PROBLEMS[type(exc)])
+
+
+async def _write_retry_exhausted(_request: Request, _exc: Exception) -> Response:
+    response = problem(WRITE_CONFLICT_RETRY)
+    response.headers["Retry-After"] = "1"
     return response
 
 
@@ -55,9 +83,14 @@ def create_app(
         identity.session_idle_seconds, identity.session_absolute_seconds
     )
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
+    for error in _POLICY_PROBLEMS:
+        app.add_exception_handler(error, _policy_problem)
+    app.add_exception_handler(WriteRetryExhaustedError, _write_retry_exhausted)
     app.add_middleware(CsrfMiddleware, allowed_origin=identity.allowed_origin)
     app.add_middleware(NoStoreMiddleware)
     app.include_router(health.router)
     app.include_router(auth_router.router)
     app.include_router(users_router.router)
+    app.include_router(projects_router.router)
+    app.include_router(teams_router.router)
     return app

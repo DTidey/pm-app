@@ -22,12 +22,45 @@ CSRF_REJECTED: dict[str, Any] = {
     "status": 403,
 }
 
-# The OpenAPI description of the 401 response of a protected route.
+# Packet 008: a missing record and a record that the actor cannot see get the same body.
+NOT_FOUND: dict[str, Any] = {
+    "type": "not_found",
+    "title": "The record was not found.",
+    "status": 404,
+}
+FORBIDDEN: dict[str, Any] = {
+    "type": "forbidden",
+    "title": "The action is not allowed.",
+    "status": 403,
+}
+INVALID_CURSOR: dict[str, Any] = {
+    "type": "invalid_cursor",
+    "title": "The cursor is not valid.",
+    "status": 400,
+}
+WRITE_CONFLICT_RETRY: dict[str, Any] = {
+    "type": "write_conflict_retry",
+    "title": "Try the request again.",
+    "status": 503,
+}
+
+
+def _response(description: str, body: dict[str, Any]) -> dict[str, Any]:
+    return {"description": description, "content": {MEDIA_TYPE: {"example": body}}}
+
+
+# The OpenAPI descriptions of the error responses of protected routes.
 UNAUTHENTICATED_RESPONSE: dict[int | str, dict[str, Any]] = {
-    401: {
-        "description": "No valid session.",
-        "content": {MEDIA_TYPE: {"example": UNAUTHENTICATED}},
-    }
+    401: _response("No valid session.", UNAUTHENTICATED)
+}
+NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
+    404: _response("The record does not exist, or the actor cannot see it.", NOT_FOUND)
+}
+FORBIDDEN_RESPONSE: dict[int | str, dict[str, Any]] = {
+    403: _response("The actor cannot do this action.", FORBIDDEN)
+}
+INVALID_CURSOR_RESPONSE: dict[int | str, dict[str, Any]] = {
+    400: _response("The cursor is not valid for this list.", INVALID_CURSOR)
 }
 
 

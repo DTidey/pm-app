@@ -12,10 +12,12 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.config import testcontainers_config
 
 import fake_issuer
+from access_support import World, build_world
 from docker_gate import require_docker
 from identity_support import Browser, identity_settings
 from pm.auth.oidc import OidcClient
@@ -157,3 +159,19 @@ async def app(
 @pytest.fixture
 def browser(app: FastAPI) -> Browser:
     return Browser(app)
+
+
+# ---- Packet 008-access-model: the access fixture on the owner (migration) role ----
+
+
+@pytest.fixture
+async def owner_async_engine(identity_urls: tuple[str, str]) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(identity_urls[0])
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def world(clean_identity: Engine, owner_async_engine: AsyncEngine) -> World:
+    """Empty tables, then the access fixture and the test-only users."""
+    return await build_world(owner_async_engine)

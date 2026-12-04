@@ -1,0 +1,48 @@
+"""`GET /api/v1/projects` and `GET /api/v1/projects/{project_id}` (interactive, PR-01).
+
+Thin routes: the service applies the policy selectors (POL-01). No table import here
+(import-linter, ARCHITECTURE.md 4.5).
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request
+
+from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
+from pm.common.problems import (
+    INVALID_CURSOR_RESPONSE,
+    NOT_FOUND_RESPONSE,
+    UNAUTHENTICATED_RESPONSE,
+)
+from pm.modules.projects import service
+from pm.modules.projects.enums import ArchiveScope
+from pm.modules.projects.schemas import ProjectManagerView, ProjectPage, ProjectView
+from pm.policy.dependencies import InteractiveActor
+
+router = APIRouter(prefix="/api/v1", tags=["projects"])
+
+
+@router.get("/projects", responses={**UNAUTHENTICATED_RESPONSE, **INVALID_CURSOR_RESPONSE})
+async def list_projects(
+    request: Request,
+    actor: InteractiveActor,
+    archive_scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> ProjectPage:
+    return await service.list_projects(
+        request.app.state.engine, actor, archive_scope, limit, cursor
+    )
+
+
+@router.get(
+    "/projects/{project_id}",
+    responses={**UNAUTHENTICATED_RESPONSE, **NOT_FOUND_RESPONSE},
+)
+async def get_project(
+    request: Request, actor: InteractiveActor, project_id: uuid.UUID
+) -> ProjectManagerView | ProjectView:
+    return await service.get_project(request.app.state.engine, actor, project_id)
