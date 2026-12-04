@@ -72,6 +72,9 @@ services:
       PM_OIDC_CLIENT_ID: ${PM_OIDC_CLIENT_ID:-}
       PM_OIDC_CLIENT_SECRET: ${PM_OIDC_CLIENT_SECRET:-}
       PM_OIDC_REDIRECT_URI: ${PM_OIDC_REDIRECT_URI:-}
+      # Session limits (DEC-09 defaults). Shorter values in the env file apply.
+      PM_SESSION_IDLE_SECONDS: ${PM_SESSION_IDLE_SECONDS:-1800}
+      PM_SESSION_ABSOLUTE_SECONDS: ${PM_SESSION_ABSOLUTE_SECONDS:-28800}
     # One replica (DEC-28.6). The entry point starts one Uvicorn worker process.
     deploy:
       replicas: 1
@@ -90,6 +93,8 @@ services:
       # The migration (owner) role (OI-12). Only this service receives it.
       PM_MIGRATION_DATABASE_URL: >-
         ${PM_MIGRATION_DATABASE_URL:?PM_MIGRATION_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+      # Optional (packet 007). Empty means "not set": revision 0002 then grants nothing.
+      PM_RUNTIME_DATABASE_ROLE: ${PM_RUNTIME_DATABASE_ROLE:-}
     healthcheck:
       disable: true
     networks:
@@ -149,6 +154,8 @@ services:
       PM_OIDC_CLIENT_SECRET: dev-only-client-secret
       PM_OIDC_REDIRECT_URI: https://pm.localhost:8443/auth/callback
       PM_OIDC_CA_FILE: /etc/pm-app/dev-ca.pem
+      PM_SESSION_IDLE_SECONDS: ${PM_SESSION_IDLE_SECONDS:-1800}
+      PM_SESSION_ABSOLUTE_SECONDS: ${PM_SESSION_ABSOLUTE_SECONDS:-28800}
     volumes:
       # Hot reload: the source replaces the copy in the image, read-only.
       - ../../api/src:/app/api/src:ro

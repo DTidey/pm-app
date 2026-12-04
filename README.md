@@ -84,6 +84,7 @@ The API reads its settings from environment variables only. `.env.example` names
 | `PM_IDENTITY_MODE` | `okta` (default) or `development`. Production refuses `development` |
 | `PM_OIDC_CA_FILE` | Development only: an extra trusted root certificate |
 | `PM_SESSION_IDLE_SECONDS`, `PM_SESSION_ABSOLUTE_SECONDS` | Session limits. The defaults are 1800 and 28800 (DEC-09) |
+| `PM_OPERATOR_ACCOUNT` | Operator commands only, optional. The host account in the audit entry. Compose sets it from `USER` |
 | `PM_RUNTIME_DATABASE_ROLE` | Alembic only, optional. The runtime role that gets the table privileges of the API (OI-12) |
 
 The URLs use the form `postgresql+psycopg://<user>:<password>@<host>:5432/<database>?sslmode=verify-full`. The API refuses a URL without `sslmode=require`, `verify-ca` or `verify-full`.

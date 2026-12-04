@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 from container_support import COMPOSE_FILE, compose_environment, require_compose_cli, run
 
+from pm.config import IdentitySettings, MigrationSettings, OperatorSettings, RuntimeSettings
+
 RUNTIME_URL = "postgresql+psycopg://rt:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
 MIGRATION_URL = "postgresql+psycopg://ow:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
 PROFILES = {
@@ -134,7 +136,7 @@ def api_problems(model: dict) -> list[str]:
             if service.get("ports"):
                 problems.append(f"{name}: publishes a port")
         elif name == "migrate":
-            if set(environment) != {"PM_MIGRATION_DATABASE_URL"}:
+            if set(environment) != {"PM_MIGRATION_DATABASE_URL", "PM_RUNTIME_DATABASE_ROLE"}:
                 problems.append(f"migrate: environment {sorted(environment)}")
         elif name == "operator":
             if set(environment) != OPERATOR_ENVIRONMENT:
@@ -214,6 +216,8 @@ def test_api_environment(models: dict[str, dict], profile: str) -> None:
             "PM_OIDC_CLIENT_ID",
             "PM_OIDC_CLIENT_SECRET",
             "PM_OIDC_REDIRECT_URI",
+            "PM_SESSION_IDLE_SECONDS",
+            "PM_SESSION_ABSOLUTE_SECONDS",
         }
         assert models[profile]["services"]["api"]["environment"]["PM_ENVIRONMENT"] == "production"
         assert models[profile]["services"]["api"]["command"] == ["api"]
@@ -488,3 +492,94 @@ def test_operator_service(models: dict[str, dict]) -> None:
     assert service["environment"]["PM_MIGRATION_DATABASE_URL"] == MIGRATION_URL
     assert service["image"] == models["prod"]["services"]["api"]["image"]
     assert not service.get("ports")
+
+
+def _render(tmp_path: Path, profile: str, **extra: str) -> dict:
+    env_file = _env_file(
+        tmp_path, PM_DATABASE_URL=RUNTIME_URL, PM_MIGRATION_DATABASE_URL=MIGRATION_URL, **extra
+    )
+    output = _compose(env_file, profile, "--format", "json")
+    assert output.returncode == 0, output.stderr
+    return json.loads(output.stdout)["services"]
+
+
+# Round 2, AC27 (finding 8): api and api-dev get the session limits, with the DEC-09 defaults
+def test_session_limits_forwarded(models: dict[str, dict], tmp_path: Path) -> None:
+    for profile, name in (("prod", "api"), ("dev", "api-dev")):
+        environment = models[profile]["services"][name]["environment"]
+        assert environment["PM_SESSION_IDLE_SECONDS"] == "1800", name
+        assert environment["PM_SESSION_ABSOLUTE_SECONDS"] == "28800", name
+        custom = _render(
+            tmp_path, profile, PM_SESSION_IDLE_SECONDS="600", PM_SESSION_ABSOLUTE_SECONDS="3600"
+        )[name]["environment"]
+        assert (custom["PM_SESSION_IDLE_SECONDS"], custom["PM_SESSION_ABSOLUTE_SECONDS"]) == (
+            "600",
+            "3600",
+        )
+
+
+# Round 2, AC26 (finding 7): migrate gets the optional runtime role. Unset gives an empty value,
+# which the settings and revision 0002 read as "not set".
+def test_runtime_role_forwarded_to_migrate(models: dict[str, dict], tmp_path: Path) -> None:
+    environment = models["migrate"]["services"]["migrate"]["environment"]
+    assert environment["PM_RUNTIME_DATABASE_ROLE"] == ""
+    custom = _render(tmp_path, "migrate", PM_RUNTIME_DATABASE_ROLE="pm_runtime")
+    assert custom["migrate"]["environment"]["PM_RUNTIME_DATABASE_ROLE"] == "pm_runtime"
+
+
+# Which settings classes each service runs, and the settings that a service leaves out on
+# purpose. A new setting must be forwarded or listed here with a reason.
+SERVICE_SETTINGS = {
+    "api": (RuntimeSettings, IdentitySettings),
+    "api-dev": (RuntimeSettings, IdentitySettings),
+    "migrate": (MigrationSettings,),
+    "operator": (OperatorSettings,),
+}
+NOT_FORWARDED = {
+    "api": {
+        "PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only. Production refuses it",
+        "PM_IDENTITY_MODE": "production uses the default okta",
+        "PM_OIDC_CA_FILE": "development identity mode only",
+    },
+    "api-dev": {"PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only"},
+    "migrate": {
+        "PM_ENVIRONMENT": "the default production keeps TLS required",
+        "PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only",
+    },
+    "operator": {
+        "PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only",
+        "PM_RUNTIME_DATABASE_ROLE": "only Alembic uses it",
+    },
+}
+# Variables that the entry point reads, not the settings classes.
+ENTRYPOINT_VARIABLES = {"PM_FORWARDED_ALLOW_IPS"}
+
+
+def setting_names(*classes: type) -> set[str]:
+    return {f"PM_{name.upper()}" for cls in classes for name in cls.model_fields}
+
+
+# Round 2, general check: every setting that a service runs is forwarded or left out on purpose,
+# and no service gets a PM_ variable that its code does not read
+@pytest.mark.parametrize("service", list(SERVICE_SETTINGS))
+def test_service_environment_matches_settings(models: dict[str, dict], service: str) -> None:
+    profile = {"api": "prod", "api-dev": "dev", "migrate": "migrate", "operator": "operator"}
+    environment = set(models[profile[service]]["services"][service]["environment"])
+    names = setting_names(*SERVICE_SETTINGS[service])
+    assert names - environment == set(NOT_FORWARDED[service]), service
+    assert environment - names <= ENTRYPOINT_VARIABLES, service
+
+
+# Round 2, general check: .env.example and the README table name every setting
+def test_documents_name_every_setting() -> None:
+    names = setting_names(RuntimeSettings, IdentitySettings, MigrationSettings, OperatorSettings)
+    example = {
+        line.split("=", 1)[0]
+        for line in Path(".env.example").read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    }
+    assert example == names
+    readme = Path("README.md").read_text(encoding="utf-8")
+    table = readme.split("## Run the application", 1)[1].split("\n## ", 1)[0]
+    for name in names:
+        assert f"`{name}`" in table, name
