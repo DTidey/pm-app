@@ -89,6 +89,6 @@ uv run pytest api/tests/test_protected_write.py -q
 
 ## Result
 - `make lint`: passed. ruff, ruff format, mypy (97 files), `lint-imports` (3 contracts kept), `tsc` and ESLint.
-- `make test`: 1168 pytest tests passed, 0 skipped. The Docker tests ran, including PostgreSQL 17, the Dex sign-in and the image tests. Vitest: 54 passed. The web build and the `eval` check passed.
+- `make test`: 1169 pytest tests passed, 0 skipped. The Docker tests ran, including PostgreSQL 17, the Dex sign-in and the image tests. Vitest: 54 passed. The web build and the `eval` check passed.
 - `make security`: bandit, pip-audit and npm audit found no issues.
 - `make precommit`: ruff and ruff-format passed.
