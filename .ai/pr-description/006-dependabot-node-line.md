@@ -17,7 +17,7 @@
 
 ## Acceptance Criteria
 - [x] AC1: The `docker` ecosystem ignores exactly the major updates of the `node` image. The rule ignores no minor or patch updates and has no version range. The `python` rule does not change.
-- [x] AC2: The test fails if the `node` rule is removed, widened, given a version range, renamed, or moved to another ecosystem. It also fails if another dependency gets an ignore rule.
+- [x] AC2: The test fails if the `node` rule is removed or widened to minor, patch or all updates. It also fails if the rule gets a version range, is renamed, or moves to another ecosystem. The test also fails if another dependency gets an ignore rule.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec

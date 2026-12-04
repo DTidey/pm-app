@@ -76,7 +76,7 @@ Out of scope / non-goals:
 
 ## Acceptance criteria
 - AC1: The `docker` ecosystem in `.github/dependabot.yml` ignores exactly the `version-update:semver-major` updates of the `node` image. The rule ignores no minor or patch updates and has no version range. The `python` rule of packet 005 does not change.
-- AC2: The test fails if the `node` rule is removed, widened to minor, patch or all updates, given a version range, renamed, or moved to another ecosystem. The test also fails if another dependency gets an ignore rule.
+- AC2: The test fails if the `node` rule is removed or widened to minor, patch or all updates. It also fails if the rule gets a version range, is renamed, or moves to another ecosystem. The test also fails if another dependency gets an ignore rule.
 
 ## Security considerations
 - Auth/authz impact: none.
