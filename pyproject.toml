@@ -20,6 +20,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "bandit",
+    "import-linter==2.17",
     "mypy",
     "pip-audit",
     "pre-commit",
@@ -74,3 +75,48 @@ ignore_missing_imports = true
 # Authlib ships no type information (packet 007). pm.auth.oidc wraps it.
 module = ["authlib", "authlib.*"]
 ignore_missing_imports = true
+
+# Packet 008: the policy boundary (ARCHITECTURE.md 4.5, "Boundary enforcement"). Only `pm.policy`
+# and the module `service.py` files import the protected tables. The contracts check direct
+# imports: a route that calls a service, which uses a selector, is the intended path.
+[tool.importlinter]
+root_package = "pm"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Route modules import no table module and no SQLAlchemy"
+type = "forbidden"
+source_modules = ["pm.modules.*.router"]
+forbidden_modules = ["pm.modules.*.models", "pm.policy.models", "pm.auth.models", "sqlalchemy"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only the policy and the module services import the protected tables"
+type = "forbidden"
+source_modules = [
+    "pm.auth",
+    "pm.common",
+    "pm.config",
+    "pm.db",
+    "pm.health",
+    "pm.main",
+    "pm.operator",
+    "pm.modules.*.router",
+    "pm.modules.*.schemas",
+    "pm.modules.*.enums",
+]
+forbidden_modules = ["pm.modules.*.models", "pm.policy.models"]
+allow_indirect_imports = true
+# Reviewed exceptions (POL-01): the development fixture writes the tables directly, and the
+# migration table registry imports every table module so that Alembic sees all tables.
+ignore_imports = [
+    "pm.operator.access_fixture -> pm.modules.*.models",
+    "pm.db.tables -> pm.modules.*.models",
+    "pm.db.tables -> pm.policy.models",
+]
+
+[[tool.importlinter.contracts]]
+name = "The policy package does not depend on module services or routes"
+type = "forbidden"
+source_modules = ["pm.policy"]
+forbidden_modules = ["pm.modules.*.service", "pm.modules.*.router", "pm.main"]

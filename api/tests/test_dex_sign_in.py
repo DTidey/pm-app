@@ -28,11 +28,12 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 
 from docker_gate import require_docker
-from identity_support import Browser, callback, identity_settings, scalar
+from identity_support import USER_MARKER, Browser, callback, identity_settings, scalar
 from pm.auth.oidc import OidcClient
 from pm.config import RuntimeSettings
 from pm.main import create_app
 from pm.operator.__main__ import main
+from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER
 
 ROOT = Path(__file__).parents[2]
@@ -167,6 +168,7 @@ EXPECTED_ROLES = {name: role.value for name, (_user_id, role) in DEV_USERS.items
 # AC21 (LOCAL-01, LOCAL-02): after dev-seed, each synthetic user signs in through Dex and has
 # the seeded role. The seeded (issuer, subject) pairs match the real Dex tokens, because a
 # mismatch would create a new Portfolio viewer profile instead.
+# Packet 008 AC13: each user then sees the projects of the access fixture.
 async def test_sign_in_through_dex_as_each_role(
     dex_app: FastAPI,
     dex_port: int,
@@ -200,6 +202,10 @@ async def test_sign_in_through_dex_as_each_role(
             f"{username}@example.invalid",
             role,
         )
+        projects = (await browser.send("GET", "/api/v1/projects", headers=USER_MARKER)).json()
+        assert [item["name"] for item in projects["items"]] == [
+            fixture.name for fixture in PROJECTS if fixture.name in EXPECTED_VISIBLE[username]
+        ]
         assert (
             await browser.logout(me["csrf_token"], origin="https://pm.localhost:8443")
         ).status == 204

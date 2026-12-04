@@ -2,7 +2,7 @@
 
 The requirements, architecture and decision records for the internal project and portfolio management service: Kanban boards plus portfolio reporting, with configurable fields and live updates.
 
-The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003). Packet 007 adds sign-in, the user profile and server-side sessions.
+The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003). Packet 007 adds sign-in, the user profile and server-side sessions. Packet 008 adds teams, projects, project access grants and the central permission layer.
 
 ## Contents
 
@@ -108,7 +108,14 @@ Without `PM_RUNTIME_DATABASE_ROLE`, the migration grants nothing. Then give the 
 GRANT SELECT, INSERT, UPDATE ON "user" TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
+GRANT SELECT ON team TO <runtime-user>;
+GRANT SELECT ON team_membership TO <runtime-user>;
+GRANT SELECT, UPDATE ON project TO <runtime-user>;
+GRANT SELECT ON project_access_grant TO <runtime-user>;
+GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
 ```
+
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`.
 
 ## Local stack
 
@@ -179,6 +186,38 @@ These users exist in Dex only. The passwords and the client secret are developme
 | `contributor` | `contributor@example.invalid` | Contributor | `dev-only-contributor-password` |
 | `viewer` | `viewer@example.invalid` | Portfolio viewer | `dev-only-viewer-password` |
 
+### Access fixture
+
+`dev-seed` also writes a small access fixture (packet 008). It uses the four synthetic users, found by the issuer and subject pair. A rerun changes nothing.
+
+| Team | Retired | Members |
+|---|---|---|
+| Platform | no | `owner`, `contributor` |
+| Data | no | `viewer` |
+| Legacy | yes | `contributor` |
+
+| Project | Visibility | Owner | Status | Archived | Grants |
+|---|---|---|---|---|---|
+| Intranet refresh | organisation | `owner` | active | no | none |
+| Research pipeline | restricted | `owner` | active | no | team Platform |
+| Finance review | restricted | `admin` | planned | no | user `viewer`, team Legacy |
+| Board pack | restricted | `admin` | on hold | no | team Data |
+| Old pilot | organisation | `contributor` | completed | yes | none |
+| Private budget | restricted | `owner` | planned | no | none |
+
+`GET /api/v1/projects` shows each user these projects. The default list leaves out archived projects. `?archive_scope=include_archived` adds Old pilot for every user.
+
+| User | Projects in the default list | Teams in `GET /api/v1/teams` |
+|---|---|---|
+| `admin` | Intranet refresh, Research pipeline, Finance review, Board pack, Private budget | Data, Legacy, Platform |
+| `owner` | Intranet refresh, Research pipeline, Private budget | Data, Platform |
+| `contributor` | Intranet refresh, Research pipeline | Data, Platform |
+| `viewer` | Intranet refresh, Finance review, Board pack | none: the answer is 403 |
+
+- A retired team gives no access. The Legacy grant on Finance review therefore opens nothing for `contributor`.
+- A project that you cannot see gives the same 404 as a project that does not exist.
+- Only the owner and administrators see the grant list of a project in `GET /api/v1/projects/{project_id}`.
+
 ### Profiles and optional variables
 
 | Profile | Services |
@@ -203,7 +242,7 @@ The image entry point runs these one-off commands. They use the migration (owner
 |---|---|
 | `admin-bootstrap --issuer <issuer> --subject <subject>` | Makes the person with this issuer and subject a Service administrator (AC-16). It creates the profile if necessary |
 | `sessions-purge` | Deletes every session and sign-in request. Every user must sign in again. Use it after a database restore (SES-01) |
-| `dev-seed` | Development only. Gives the synthetic Dex users their roles |
+| `dev-seed` | Development only. Gives the synthetic Dex users their roles, then writes the access fixture |
 
 For example, for the first administrator:
 

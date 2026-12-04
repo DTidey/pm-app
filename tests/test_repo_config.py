@@ -518,8 +518,8 @@ def _recipes(text: str) -> dict[str, list[str]]:
     return recipes
 
 
-# AC7 (packet 001), packet 002 AC8, AC10, AC11, packet 003 AC10: the targets cover api/ and
-# web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
+# AC7 (packet 001), packet 002 AC8, AC10, AC11, packet 003 AC10, packet 008 AC12: the targets
+# cover api/ and web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z][a-z-]*):", text, flags=re.MULTILINE)
@@ -531,6 +531,7 @@ def test_makefile_targets() -> None:
             "uv run ruff check .",
             "uv run ruff format --check .",
             "uv run mypy",
+            "uv run lint-imports --no-cache --no-logo",
             "npm --prefix web run typecheck",
             "npm --prefix web run lint",
         ],

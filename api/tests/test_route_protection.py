@@ -27,11 +27,19 @@ def _app() -> FastAPI:
 
 
 # AC20: every /api/v1 route is protected. /api/v1/me is interactive.
+# Packet 008 AC14: the project and team routes are interactive through the actor dependency.
 async def test_every_api_route_is_protected() -> None:
     app = _app()
     try:
         assert unprotected_api_routes(app) == []
-        assert activity_class(app, "/api/v1/me") is ActivityClass.INTERACTIVE
+        for path in (
+            "/api/v1/me",
+            "/api/v1/projects",
+            "/api/v1/projects/{project_id}",
+            "/api/v1/teams",
+            "/api/v1/teams/{team_id}",
+        ):
+            assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:
         await app.state.engine.dispose()
 

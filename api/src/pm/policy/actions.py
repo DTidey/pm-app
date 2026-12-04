@@ -1,0 +1,124 @@
+"""Explicit action checks (POL-01, POL-02): `authorize(actor, action, record)`.
+
+The record of a project action comes from `visible_projects(actor)`, so visibility is already
+decided in SQL. These checks add the role, ownership and lifecycle rules of the catalogue
+(03-access-control, section 2). An unknown action, a missing or disabled actor and a record of
+the wrong type deny.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from pm.auth.models import Role
+from pm.policy.actor import Actor
+
+
+class Action(StrEnum):
+    PROJECT_READ = "project.read"
+    PROJECT_CREATE = "project.create"
+    PROJECT_UPDATE = "project.update"
+    PROJECT_MANAGE_ACCESS = "project.manage_access"
+    PROJECT_ARCHIVE = "project.archive"
+    PROJECT_RESTORE = "project.restore"
+    PROJECT_BOARD_READ = "project.board.read"
+    TEAM_LIST = "team.list"
+    TEAM_READ = "team.read"
+    TEAM_MANAGE = "team.manage"
+    TEAM_MEMBERSHIP_MANAGE = "team.membership.manage"
+    TEAM_BOARD_READ = "team.board.read"
+    USER_MANAGE = "user.manage"
+
+
+@dataclass(frozen=True)
+class ProjectRecord:
+    """The policy inputs of a project row that a selector returned."""
+
+    id: uuid.UUID
+    owner_id: uuid.UUID
+    archived: bool
+
+    @classmethod
+    def from_row(cls, row: Any) -> ProjectRecord:
+        return cls(id=row.id, owner_id=row.owner_id, archived=row.archived)
+
+
+@dataclass(frozen=True)
+class TeamRecord:
+    id: uuid.UUID
+    retired: bool
+
+    @classmethod
+    def from_row(cls, row: Any) -> TeamRecord:
+        return cls(id=row.id, retired=row.retired)
+
+
+def is_manager(actor: Actor, project: ProjectRecord) -> bool:
+    """AC-10-AC-13: the owner or an administrator. AC-04: the owner needs the Contributor role."""
+    return actor.is_administrator or (actor.is_contributor and project.owner_id == actor.user_id)
+
+
+Rule = tuple[tuple[type, ...], Callable[..., bool]]
+NO_RECORD: type = type(None)
+
+
+def _project(check: Callable[[Actor, ProjectRecord], bool]) -> Rule:
+    return (ProjectRecord,), check
+
+
+def _team(check: Callable[[Actor, TeamRecord], bool]) -> Rule:
+    return (TeamRecord,), check
+
+
+def _no_record(check: Callable[[Actor], bool]) -> Rule:
+    return (NO_RECORD,), lambda actor, _record: check(actor)
+
+
+def _team_read(actor: Actor, team: TeamRecord) -> bool:
+    """Contributors read teams that are not retired. Administrators read every team."""
+    return actor.is_administrator or (actor.is_contributor and not team.retired)
+
+
+def _team_board(actor: Actor, team: TeamRecord) -> bool:
+    """AC-18: Contributor members of the team and administrators."""
+    member = actor.role is Role.CONTRIBUTOR and team.id in actor.team_ids and not team.retired
+    return actor.is_administrator or member
+
+
+# One entry for each action: the record type and the rule. Anything else denies.
+_RULES: dict[str, Rule] = {
+    Action.PROJECT_READ: _project(lambda actor, project: True),
+    Action.PROJECT_CREATE: _no_record(lambda actor: actor.is_contributor),
+    # LIF-02: an archived project is read-only for ordinary edits.
+    Action.PROJECT_UPDATE: _project(lambda a, p: is_manager(a, p) and not p.archived),
+    # LIF-02 exception: access and ownership management in every state.
+    Action.PROJECT_MANAGE_ACCESS: _project(is_manager),
+    Action.PROJECT_ARCHIVE: _project(lambda a, p: is_manager(a, p) and not p.archived),
+    Action.PROJECT_RESTORE: _project(lambda a, p: is_manager(a, p) and p.archived),
+    # AC-02: no project board for Portfolio viewers.
+    Action.PROJECT_BOARD_READ: _project(lambda actor, project: actor.is_contributor),
+    Action.TEAM_LIST: _no_record(lambda actor: actor.is_contributor),
+    Action.TEAM_READ: _team(_team_read),
+    # AC-16: create a team (no record) or change one.
+    Action.TEAM_MANAGE: ((TeamRecord, NO_RECORD), lambda actor, _record: actor.is_administrator),
+    Action.TEAM_MEMBERSHIP_MANAGE: _team(lambda actor, team: actor.is_administrator),
+    Action.TEAM_BOARD_READ: _team(_team_board),
+    Action.USER_MANAGE: _no_record(lambda actor: actor.is_administrator),
+}
+
+
+def authorize(actor: Actor | None, action: str, record: object = None) -> bool:
+    """True when the actor can do the action on the record. Deny by default."""
+    if actor is None or not actor.enabled:
+        return False
+    rule = _RULES.get(action)
+    if rule is None:
+        return False
+    record_types, check = rule
+    if type(record) not in record_types:
+        return False
+    return bool(check(actor, record))

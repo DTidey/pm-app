@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
 
 import pytest
+
+from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS, TEAMS
 
 ROLES = sorted(Path(".ai/roles").glob("*.md"))
 TEMPLATES = sorted(Path(".ai/templates").glob("*.md"))
@@ -247,6 +250,64 @@ def test_claude_md_local_stack() -> None:
 
 # Packet 007 AC22 (LOCAL-02 part): the README tells how to sign in as each synthetic role and
 # how to run the operator commands
+# Packet 008 AC15: the README describes the access fixture and what each synthetic user sees
+def test_readme_access_fixture() -> None:
+    fixture = _section(_read("README.md"), "Local stack")
+    for team in TEAMS:
+        assert f"| {team.name} | {'yes' if team.retired else 'no'} |" in fixture, team.name
+    for project in PROJECTS:
+        assert f"| {project.name} | {project.visibility.value} | `{project.owner}` |" in fixture
+    for user, visible in EXPECTED_VISIBLE.items():
+        ordered = [p.name for p in PROJECTS if p.name in visible]
+        assert f"| `{user}` | {', '.join(ordered)} |" in fixture, user
+    for phrase in ["issuer and subject pair", "A retired team gives no access", "same 404"]:
+        assert phrase in fixture, phrase
+
+
+MIGRATIONS = Path("api/src/pm/db/migrations/versions")
+README_GRANT = re.compile(r"^GRANT ([A-Z, ]+) ON (\S+) TO <runtime-user>;$", re.M)
+
+
+def _migration_grants() -> dict[str, set[str]]:
+    """The union of RUNTIME_GRANTS of every revision: table -> privileges."""
+    grants: dict[str, set[str]] = {}
+    for path in sorted(MIGRATIONS.glob("[0-9]*.py")):
+        spec = importlib.util.spec_from_file_location(f"revision_{path.stem}", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for table, privileges in getattr(module, "RUNTIME_GRANTS", {}).items():
+            grants.setdefault(table, set()).update(p.strip() for p in privileges.split(","))
+    return grants
+
+
+def _readme_grants(text: str) -> dict[str, set[str]]:
+    (block,) = re.findall(r"```sql\n(.*?)```", text, re.S)
+    grants: dict[str, set[str]] = {}
+    for privileges, table in README_GRANT.findall(block):
+        grants.setdefault(table, set()).update(p.strip() for p in privileges.split(","))
+    assert len(README_GRANT.findall(block)) == len(block.strip().splitlines()), block
+    return grants
+
+
+# Packet 008 review round 2: the manual grants in the README are exactly the runtime grants of
+# every migration revision, so a later revision cannot add grants that the README misses
+def test_readme_grants_match_migrations() -> None:
+    readme = _readme_grants(_section(_read("README.md"), "Run the application"))
+    migrations = _migration_grants()
+    assert {"project", "disclosure_revision", '"user"'} <= set(migrations)
+    assert readme == migrations
+
+
+# Packet 008 review round 2 adversarial: a README without one revision's grant line differs
+def test_adversarial_readme_grant_drift_detected() -> None:
+    section = _section(_read("README.md"), "Run the application")
+    line = "GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;\n"
+    drifted = section.replace(line, "")
+    assert drifted != section
+    assert _readme_grants(drifted) != _migration_grants()
+
+
 def test_readme_sign_in_and_operator_commands() -> None:
     readme = _read("README.md")
     local = _section(readme, "Local stack")

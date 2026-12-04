@@ -1,4 +1,5 @@
-"""Development only: map the synthetic Dex users to roles by (issuer, subject) (LOCAL-01).
+"""Development only: map the synthetic Dex users to roles by (issuer, subject) (LOCAL-01), then
+write the access fixture for them (packet 008).
 
 Never by email. The subjects are the `sub` values that Dex puts in its ID tokens. Dex encodes the
 static user ID and the connector ID `local` as a protobuf message, then base64url without
@@ -8,12 +9,15 @@ padding. A Docker test compares these values with real Dex tokens.
 from __future__ import annotations
 
 import base64
+import uuid
 
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.bootstrap import bootstrap_administrator, write_audit
 from pm.auth.identity import ensure_profile, set_role
-from pm.auth.models import Role
+from pm.auth.models import Role, user
+from pm.operator.access_fixture import seed_access_fixture
 
 DEX_ISSUER = "https://pm.localhost:8443/dex"
 DEX_CONNECTOR = "local"
@@ -59,3 +63,23 @@ async def seed_roles(connection: AsyncConnection, operator_account: str) -> dict
         await write_audit(connection, SEED_ACTION, operator_account, profile.id, details)
         results[username] = f"role {role.value}"
     return results
+
+
+async def _dev_user_ids(connection: AsyncConnection) -> dict[str, uuid.UUID]:
+    """The profile IDs of the synthetic users, found by (issuer, subject) only."""
+    keys = {(DEX_ISSUER, dex_subject(user_id)): name for name, (user_id, _) in DEV_USERS.items()}
+    rows = await connection.execute(
+        select(user.c.id, user.c.okta_issuer, user.c.okta_subject).where(
+            tuple_(user.c.okta_issuer, user.c.okta_subject).in_(list(keys))
+        )
+    )
+    return {keys[(row.okta_issuer, row.okta_subject)]: row.id for row in rows}
+
+
+async def seed_fixture(connection: AsyncConnection) -> str:
+    """Write the access fixture after seed_roles(). The admin profile is `created_by`."""
+    users = await _dev_user_ids(connection)
+    teams, projects = await seed_access_fixture(connection, users, users["admin"])
+    if teams == projects == 0:
+        return "unchanged"
+    return f"created {teams} teams and {projects} projects"
