@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS, TEAMS
+from pm.operator.access_fixture import EXPECTED_TEAMS, EXPECTED_VISIBLE, PROJECTS, TEAMS
 
 ROLES = sorted(Path(".ai/roles").glob("*.md"))
 TEMPLATES = sorted(Path(".ai/templates").glob("*.md"))
@@ -259,8 +259,15 @@ def test_readme_access_fixture() -> None:
         assert f"| {project.name} | {project.visibility.value} | `{project.owner}` |" in fixture
     for user, visible in EXPECTED_VISIBLE.items():
         ordered = [p.name for p in PROJECTS if p.name in visible]
-        assert f"| `{user}` | {', '.join(ordered)} |" in fixture, user
-    for phrase in ["issuer and subject pair", "A retired team gives no access", "same 404"]:
+        teams = ", ".join(EXPECTED_TEAMS[user])
+        assert f"| `{user}` | {', '.join(ordered)} | {teams} |" in fixture, user
+    phrases = [
+        "issuer and subject pair",
+        "A retired team gives no access",
+        "same 404",
+        "only `id`, `name` and `retired`",
+    ]
+    for phrase in phrases:
         assert phrase in fixture, phrase
 
 

@@ -119,12 +119,19 @@ GET /api/v1/teams/<Data id>    (Contributor)      -> 200 {"id": "...", "name": "
 ```
 
 ## Acceptance criteria
-- AC1: `visible_teams()` returns the teams that are not retired to a Portfolio viewer and to a Contributor, every team to an administrator, and no team to a missing or suspended actor.
+- AC1: `visible_teams()` returns these teams:
+  - to a Portfolio viewer and to a Contributor: the teams that are not retired
+  - to an administrator: every team
+  - to a missing or suspended actor: no team.
 - AC2: `authorize()` allows `team.list` to every enabled actor. It allows `team.read` to an administrator on every team and to other enabled actors on a team that is not retired. `team.manage`, `team.membership.manage` and `team.board.read` stay as in packet 008, so a viewer gets none of them, also as a team member.
 - AC3: `GET /api/v1/teams` gives a Portfolio viewer 200 with the teams that are not retired, ordered by name. Each item has exactly the keys `id`, `name` and `retired`. `total` comes from the same selector before pagination and never counts a retired team. A second page keeps the total.
 - AC4: `GET /api/v1/teams/{team_id}` gives a Portfolio viewer 200 with exactly the keys `id`, `name` and `retired` for a team that is not retired. A retired team gives the same 404 status, body and headers as a missing team.
 - AC5: Contributors and administrators get the packet 008 answers: the same teams, the same totals and the `TeamView` keys. A role change applies at the next request, also to the team schema.
-- AC6: A retired team gives no access on every path: a project grant to a retired team opens nothing, the actor holds no retired team, the team list and the team detail leave out a retired team for viewers and Contributors, and `team.board.read` denies a retired team to its Contributor members. Retiring a team removes this access at the next request.
+- AC6: A retired team gives no access on every path. Retiring a team removes this access at the next request. The paths are:
+  - A project grant to a retired team opens nothing.
+  - The actor holds no retired team.
+  - The team list and the team detail leave out a retired team for viewers and Contributors.
+  - `team.board.read` denies a retired team to its Contributor members.
 - AC7: No route gives a Portfolio viewer team members, memberships, grants, team boards or team counts. A test calls every GET route of the application as a viewer and fails for an unknown route.
 - AC8: OpenAPI lists `TeamViewerView` with exactly the properties `id`, `name` and `retired`. The team routes show both team schemas.
 - AC9: `EXPECTED_TEAMS` in the access fixture and the README table list the teams that each synthetic user sees. `CHANGELOG.md` and `log/changelog-2026-12-04.md` record the packet.
@@ -179,6 +186,6 @@ GET /api/v1/teams/<Data id>    (Contributor)      -> 200 {"id": "...", "name": "
 ## Decision log
 - 2026-12-04: the viewer schema has `id`, `name` and `retired`. `id` serves the detail route. `retired` is the status in David's decision. `description` stays out, because free text can name members.
 - 2026-12-04: the service selects the schema from the role. An enabled Contributor or administrator gets `TeamView`. Every other actor gets the smaller schema, so the choice fails closed.
-- 2026-12-04: no new action for the schema choice. A new action would change the action catalogue beyond David's decision.
+- 2026-12-04: no new action for the schema choice. A new action changes the action catalogue beyond David's decision.
 - 2026-12-04: the list keeps `authorize(actor, "team.list")` and the documented 403. The rule now allows every enabled actor, but deny by default stays in place.
 - 2026-12-04: a test walks every GET route as a viewer. A later route that returns team data then fails the test until somebody reviews it.

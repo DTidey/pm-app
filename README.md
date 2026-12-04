@@ -2,7 +2,7 @@
 
 The requirements, architecture and decision records for the internal project and portfolio management service: Kanban boards plus portfolio reporting, with configurable fields and live updates.
 
-The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003). Packet 007 adds sign-in, the user profile and server-side sessions. Packet 008 adds teams, projects, project access grants and the central permission layer.
+The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003). Packet 007 adds sign-in, the user profile and server-side sessions. Packet 008 adds teams, projects, project access grants and the central permission layer. Packet 009 lets Portfolio viewers list and read teams.
 
 ## Contents
 
@@ -212,9 +212,10 @@ These users exist in Dex only. The passwords and the client secret are developme
 | `admin` | Intranet refresh, Research pipeline, Finance review, Board pack, Private budget | Data, Legacy, Platform |
 | `owner` | Intranet refresh, Research pipeline, Private budget | Data, Platform |
 | `contributor` | Intranet refresh, Research pipeline | Data, Platform |
-| `viewer` | Intranet refresh, Finance review, Board pack | none: the answer is 403 |
+| `viewer` | Intranet refresh, Finance review, Board pack | Data, Platform |
 
-- A retired team gives no access. The Legacy grant on Finance review therefore opens nothing for `contributor`.
+- A retired team gives no access. The Legacy grant on Finance review therefore opens nothing for `contributor`. Only `admin` sees Legacy in the team list.
+- A Portfolio viewer sees only `id`, `name` and `retired` for each team (packet 009). The viewer sees no description, member or grant. Team boards stay denied.
 - A project that you cannot see gives the same 404 as a project that does not exist.
 - Only the owner and administrators see the grant list of a project in `GET /api/v1/projects/{project_id}`.
 
