@@ -18,7 +18,7 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from access_support import World, get, run
+from access_support import World, get, run, value
 from pm.common.problems import WRITE_CONFLICT_RETRY
 from pm.operator.access_fixture import project_id
 from pm.policy.actions import Action, authorize
@@ -240,6 +240,47 @@ async def test_retry_then_success(
         runtime, world.users["owner"], {INTRANET: LockMode.SHARE}, work
     )
     assert (result, len(attempts)) == (str(world.users["owner"]), 3)
+
+
+# AC11 (review round 3): a real lock timeout rolls back the partial write of the failed attempt.
+# Attempt 1 updates Intranet refresh, then times out on a row that a second connection holds.
+# Attempt 2 runs after the release. Only the change of attempt 2 is committed, once.
+async def test_lock_timeout_rolls_back_failed_attempt(world: World, runtime: AsyncEngine) -> None:
+    attempts: list[int] = []
+    blocker = await world.engine.connect()
+    try:
+        await blocker.begin()
+        await blocker.execute(
+            text("SELECT id FROM project WHERE id = :id FOR UPDATE"), {"id": RESEARCH}
+        )
+
+        async def work(connection: AsyncConnection, _authority: WriteAuthority) -> int:
+            attempts.append(1)
+            await connection.execute(
+                text("UPDATE project SET name = :name, revision = revision + 1 WHERE id = :id"),
+                {"name": f"Intranet refresh (attempt {len(attempts)})", "id": INTRANET},
+            )
+            if len(attempts) == 1:
+                await connection.execute(text("SET LOCAL lock_timeout = '100ms'"))
+            else:
+                await blocker.rollback()  # release the row before attempt 2 locks it
+            await connection.execute(
+                text("SELECT id FROM project WHERE id = :id FOR NO KEY UPDATE"), {"id": RESEARCH}
+            )
+            return len(attempts)
+
+        result = await run_protected_write(
+            runtime, world.users["owner"], {INTRANET: LockMode.UPDATE}, work
+        )
+    finally:
+        await blocker.close()
+    assert result == 2
+    row = await value(
+        world.engine,
+        "SELECT json_build_array(name, revision) FROM project WHERE id = :id",
+        id=INTRANET,
+    )
+    assert row == ["Intranet refresh (attempt 2)", 2]
 
 
 # AC11: the first attempt and 3 retries, then WriteRetryExhaustedError
