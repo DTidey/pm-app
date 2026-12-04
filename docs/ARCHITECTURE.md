@@ -157,6 +157,8 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Migrations | **Alembic** | Standard partner to SQLAlchemy |
 | Validation | **Pydantic v2** | Request and response schemas, per-field-type validation of custom field values |
 | OIDC client | **Authlib** | Maintained OIDC library. ID-01 adds the identity rules (section 4.2) |
+| HTTP client for OIDC | **httpx2** | Authlib 1.9 builds its httpx integration on httpx2. The API reads the discovery document and the key set and exchanges the code with it (added 2026-12-04, packet 007) |
+| JOSE library | **joserfc** | Validates the signature and the claims of the ID token. Authlib also depends on it (added 2026-12-04, packet 007) |
 | Background jobs | **Procrastinate** (PostgreSQL-backed, async) | Implements JOB-01–JOB-04 with durable jobs in the main database and no broker. Refer to ADR-0008 |
 | PostgreSQL driver | **psycopg 3** (async) | Required by Procrastinate. One driver for the application and the job queue |
 | PDF rendering | **WeasyPrint** (pinned, patched release) | Under JOB-05 (section 7.6) |
@@ -214,6 +216,7 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 - P: Dependabot proposes the dependency and image updates (`.github/dependabot.yml`). It ignores these updates, because a decision by David keeps the line: (added 2026-12-04, packets 003 and 005)
   - TypeScript major versions. TypeScript stays on 6 until typescript-eslint supports TypeScript 7 (packet 003).
   - Python minor and major versions of the base image. Python stays on 3.14. Patch updates still arrive (packet 005).
+  - Node major versions of the base image. Node stays on 22. Minor and patch updates still arrive (packet 006). (added 2026-12-04, packet 006)
 
 ### 3.6 Alternatives considered
 
@@ -236,7 +239,7 @@ The identity and session **policy** is in 04-non-functional-and-operations (AU-0
 
 ### 4.1 Okta sign-in — backend-for-frontend (BFF) pattern
 
-The **backend** is the OIDC client. The browser never holds Okta tokens. It holds only an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie with the `__Host-` prefix.
+The **backend** is the OIDC client. The browser never holds Okta tokens. It holds only `HttpOnly`, `Secure`, `SameSite=Lax` cookies with the `__Host-` prefix. These are the session cookie `__Host-session` and, during sign-in, the login cookie `__Host-login`. (revised 2026-12-04, packet 007) Superseded by packet 007: "It holds only an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie with the `__Host-` prefix."
 
 ```mermaid
 sequenceDiagram
@@ -264,12 +267,13 @@ sequenceDiagram
 - **Okta app type:** OIDC *Web Application* (confidential client), Authorization Code flow with PKCE.
 - **Issuer:** the Okta **org authorization server**. The exact issuer comes from IT. Do not assume `/oauth2/default`.
 - **Scopes:** `openid profile email`. No `groups` scope and no groups claim. No `offline_access`, so the service stores no refresh token.
-- **Tokens:** the API discards Okta tokens after validation. It keeps the ID token only if the organisation requires Okta sign-out, because Okta needs it as `id_token_hint`. The API stores the ID token in the session row and never sends it to the browser.
+- **Login request:** `GET /auth/login` stores the state, the nonce and the PKCE verifier in a `login_request` row (section 5.1). The `__Host-login` cookie holds only a random handle for that row. The callback deletes the row, so each request works once. A request is valid for 10 minutes. (added 2026-12-04, packet 007)
+- **Tokens:** the API discards all Okta tokens after validation. While Okta sign-out is not required, it also discards the ID token. If the organisation requires Okta sign-out, the API must keep the ID token, because Okta needs it as `id_token_hint`. The API then stores the ID token in the session row and never sends it to the browser. (revised 2026-12-04, packet 007) Superseded by packet 007: "the API discards Okta tokens after validation. It keeps the ID token only if the organisation requires Okta sign-out, because Okta needs it as `id_token_hint`. The API stores the ID token in the session row and never sends it to the browser."
 - **Roles (C, SC-06, AC-01, AC-16):** the API never derives roles or teams from Okta. Roles, teams and memberships are local (03-access-control, AC-01 and AC-16). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Details (P)".
-- **Sign-out:** deletes the session row and shows a signed-out page. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations). The client clears browser state before it renders anything (C, DEC-29.5, section 6.6). (revised 2026-12-02, N-017, DEC-29)
-- **CSRF:** `SameSite=Lax` cookie, a session-bound CSRF token in a request header on every state-changing request, and an `Origin` check.
+- **Sign-out:** `POST /auth/logout` deletes the session row, clears the session cookie and returns `204`. The client then shows the signed-out page, `GET /auth/signed-out`. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations). The client clears browser state before it renders anything (C, DEC-29.5, section 6.6). (revised 2026-12-02, N-017, DEC-29) (revised 2026-12-04, packet 007) Superseded by packet 007: "deletes the session row and shows a signed-out page."
+- **CSRF:** `SameSite=Lax` cookie, a session-bound CSRF token in the `X-PM-CSRF-Token` header on every state-changing request, and an `Origin` check. The token is a hash of the session token with its own prefix, so it needs no key and no column. `GET /api/v1/me` gives the token to the client. (revised 2026-12-04, packet 007) Superseded by packet 007: "a session-bound CSRF token in a request header on every state-changing request".
 - **WebSockets:** the upgrade request must carry the session cookie and an allowed `Origin`.
-- **Routes and origin (P).** The service runs on one origin, `https://<service-host>`. The proxy sends `/auth/*`, `/api/v1` and `/api/v1/live` to the API. The sign-in routes are `GET /auth/login`, `GET /auth/callback` (the registered redirect URI, `https://<service-host>/auth/callback`), `POST /auth/logout` (with the CSRF token) and the signed-out page. The API trusts `X-Forwarded-Proto` and `X-Forwarded-For` only from the proxy address (Uvicorn `--forwarded-allow-ips`). Local development uses the same routes (section 12.8). (added 2026-12-02, R-037)
+- **Routes and origin (P).** The service runs on one origin, `https://<service-host>`. The proxy sends `/auth/*`, `/api/v1` and `/api/v1/live` to the API. The sign-in routes are `GET /auth/login`, `GET /auth/callback` (the registered redirect URI, `https://<service-host>/auth/callback`), `POST /auth/logout` (with the CSRF token) and `GET /auth/signed-out` (the signed-out page). The API trusts `X-Forwarded-Proto` and `X-Forwarded-For` only from the proxy address (Uvicorn `--forwarded-allow-ips`). Local development uses the same routes (section 12.8). (added 2026-12-02, R-037) (revised 2026-12-04, packet 007) Superseded by packet 007: "`POST /auth/logout` (with the CSRF token) and the signed-out page."
 
 ### 4.2 Identity key — ID-01
 
@@ -278,9 +282,9 @@ sequenceDiagram
 Implementation notes (C / P): (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Implementation notes (P):"
 
 - C (ID-01, DEC-06): The profile table has a unique constraint on the (issuer, subject) pair. P: The table is `user`, with the columns `okta_issuer` and `okta_subject`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "`user` has a unique constraint on `(okta_issuer, okta_subject)`." was P under "Implementation notes (P)".
-- P: Creation uses `INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ... RETURNING id`. C (ID-01, DEC-06): Concurrent first sign-ins therefore resolve to one profile (03-access-control, AT-21). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Implementation notes (P):".
+- P: Creation uses `INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ..., updated_at = ... RETURNING id, role, suspended`. C (ID-01, DEC-06): Concurrent first sign-ins therefore resolve to one profile (03-access-control, AT-21). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Implementation notes (P):". (revised 2026-12-04, packet 007) Superseded by packet 007: the statement was "`INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ... RETURNING id`".
 - C (AC-01): A new profile gets the Portfolio viewer role and nothing else (03-access-control, AC-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Implementation notes (P):".
-- C (ID-01, DEC-06, AC-16): An operator command creates the initial service administrator. P: The command can be `pm admin bootstrap --issuer ... --subject ...`. C (ID-01, DEC-06, AC-16): The first person to sign in never becomes an administrator (04-non-functional-and-operations). The command is an operator-only exception to Viewer-first admission. It writes an administrator audit entry. It changes nothing when an operator runs it again for an existing administrator. The same command recovers from the loss or suspension of the last effective administrator. The rules are in 03-access-control, AC-16. (revised 2026-12-02, R-036) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Implementation notes (P)", and the first sentence said "An operator command creates the initial service administrator, for example `pm admin bootstrap --issuer ... --subject ...`."
+- C (ID-01, DEC-06, AC-16): An operator command creates the initial service administrator. P: The command is `admin-bootstrap --issuer ... --subject ...` through the entry point of the application image (section 12.8). (revised 2026-12-04, packet 007) Superseded by packet 007: "P: The command can be `pm admin bootstrap --issuer ... --subject ...`." C (ID-01, DEC-06, AC-16): The first person to sign in never becomes an administrator (04-non-functional-and-operations). The command is an operator-only exception to Viewer-first admission. It writes an administrator audit entry. It changes nothing when an operator runs it again for an existing administrator. The same command recovers from the loss or suspension of the last effective administrator. The rules are in 03-access-control, AC-16. (revised 2026-12-02, R-036) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Implementation notes (P)", and the first sentence said "An operator command creates the initial service administrator, for example `pm admin bootstrap --issuer ... --subject ...`."
 
 ### 4.3 Sessions — SES-01 implementation
 
@@ -374,7 +378,7 @@ erDiagram
 
 | Entity | Notes |
 |---|---|
-| `user` | C (ID-01, DEC-06): Unique (issuer, subject) pair (ID-01). P: The columns are `okta_issuer` and `okta_subject`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Unique `(okta_issuer, okta_subject)` (ID-01)." had no marker and was P under the rule of this document. P: Name, email, role (Portfolio viewer, Contributor, Service administrator) and enabled/suspended state. Never deleted, so historical references stay |
+| `user` | C (ID-01, DEC-06): Unique (issuer, subject) pair (ID-01). P: The columns are `okta_issuer` and `okta_subject`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Unique `(okta_issuer, okta_subject)` (ID-01)." had no marker and was P under the rule of this document. P: Name, email, role (Portfolio viewer, Contributor, Service administrator) and enabled/suspended state. Never deleted, so historical references stay. P: The `suspended` column (boolean, default `false`) holds the suspended state (added 2026-12-04, packet 007) |
 | `team` | Name, optional description, retired flag. Retired rather than deleted |
 | `team_membership` | Unique (user, team) pair. Maintained locally |
 | `project` | Name, description, owner, start and target dates (date only), priority, lifecycle status, visibility, archive flag, revision and actor/time metadata, display number, `custom_values JSONB`, `card_field_keys` (CF-06). RAG rating (DEC-22, PR-05): `rag` (enum `red`, `amber`, `green`, nullable, where null means Not rated), `rag_reason`, `rag_set_at`, `rag_set_by`. These columns hold the current entry. C (PR-05, DEC-27(3)): Each RAG change also writes a project history entry. P: The entry is in `activity`, in the same transaction. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Each RAG change also writes an `activity` entry (project history) in the same transaction" had no marker and was P under the rule of this document. |
@@ -392,6 +396,8 @@ erDiagram
 | `export_file` | C (DEC-29.2): the published export file, with the file content in a `bytea` column. P: The other columns are `export_job_id` (primary key), attempt, content type, size and `published_at`. P: Unlogged table. C (JOB-03, DEC-08): Backups hold no file data. C (DEC-29.2): Rows are deleted 60 minutes after publication (JOB-03, section 7.5) (added 2026-12-02, N-007, N-008, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had one marker "C (DEC-29.2)", and the text said "`export_job_id` (primary key), attempt, content type, size, `published_at` and the file content as `bytea`. Unlogged table, so backups hold no file data." DEC-29.2 selects the table and its `bytea` column only. |
 | `disclosure_revision` | C (JOB-04, DEC-08): Single-row organisation-wide counter (JOB-04). P (AC-28): Its row lock also orders protected writes against access changes (AC-28, section 4.5) (revised 2026-12-02, R-009) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | `session` | C (SES-01, DEC-09): Server-side sessions (SES-01, section 4.3) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| `login_request` | P: One row for each sign-in in progress: the hash of the login handle, the state, the nonce, the PKCE verifier and the creation time. The callback deletes the row (section 4.1) (added 2026-12-04, packet 007) |
+| `admin_audit` | P: The administrator audit entries that the operator commands write: time, action, operator account, target user and details. It holds these entries until the `activity` table exists. Then the entries move into `activity` (added 2026-12-04, packet 007) |
 
 Removed from v0.2: `workspace`, `board`, `group`, `view`, `automation`, `attachment`, `item_dependency`, subitems and the generic `item`. A board is not a table. A project board and a team board are queries over `task` (01-work-management, D-01).
 
@@ -1156,7 +1162,7 @@ All containers run as non-root users. Restart policies and start at boot are con
 
 One `Dockerfile` builds all the images of the service. (added 2026-12-04, packet 003) Its targets are:
 
-- `app`: the application image. It runs the API and the migration step.
+- `app`: the application image. It runs the API, the migration step and the operator commands (section 12.8). (revised 2026-12-04, packet 007) Superseded by packet 007: "It runs the API and the migration step."
 - `proxy`: the production Nginx with the built web bundle.
 - `proxy-dev`: the development Nginx (section 12.8).
 - `web-dev`: the Vite development server (section 12.8).
@@ -1170,9 +1176,21 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
 - All configuration comes from environment variables (`pydantic-settings`).
 - The application reads these variables: (added 2026-12-04, packet 002)
   - `PM_DATABASE_URL`: the runtime role. The API reads only this database URL.
-  - `PM_MIGRATION_DATABASE_URL`: the migration (owner) role. Only Alembic reads it (OI-12).
+  - `PM_MIGRATION_DATABASE_URL`: the migration (owner) role. Alembic and the operator commands (`admin-bootstrap`, `sessions-purge`, `dev-seed`) read it (OI-12). The API never reads it. (revised 2026-12-04, packet 007) Superseded by packet 007: "Only Alembic reads it (OI-12)."
   - `PM_ENVIRONMENT`: `production` (the default), `development` or `test`.
   - `PM_DATABASE_TLS_DISABLED_FOR_TESTS`: test only. Only `PM_ENVIRONMENT=test` accepts `true`.
+- The API also reads these sign-in and session variables: (added 2026-12-04, packet 007)
+  - `PM_OIDC_ISSUER`: the exact issuer of the identity provider. `https` only.
+  - `PM_OIDC_CLIENT_ID` and `PM_OIDC_CLIENT_SECRET`: the OIDC client.
+  - `PM_OIDC_REDIRECT_URI`: `https://<service-host>/auth/callback`. Its origin is the only allowed `Origin`.
+  - `PM_IDENTITY_MODE`: `okta` (the default) or `development`. Production refuses `development`.
+  - `PM_OIDC_CA_FILE`: development identity mode only. An extra trusted root certificate.
+  - `PM_SESSION_IDLE_SECONDS` and `PM_SESSION_ABSOLUTE_SECONDS`: the session limits in seconds. The defaults are 1800 and 28800 (section 4.3).
+- The migration step and the operator commands read these variables: (added 2026-12-04, packet 007)
+  - `PM_RUNTIME_DATABASE_ROLE`: Alembic only, optional. The runtime role that gets the table privileges of the API (OI-12). Without it, the migration grants nothing.
+  - `PM_OIDC_ISSUER`: the operator commands accept only this issuer.
+  - `PM_OPERATOR_ACCOUNT`: operator commands only, optional. The host account in the audit entry. Compose sets it from `USER`.
+- An empty optional variable means "not set", because Compose forwards an unset variable as an empty value. (added 2026-12-04, packet 007)
 - The Compose stack reads these variables: (added 2026-12-04, packet 003)
   - `PM_SERVICE_HOST`: the service host name. The `prod` proxy refuses to start without it.
   - `PM_TLS_CERT_DIR`: the folder with the certificate and the key for the `prod` proxy.
@@ -1180,7 +1198,7 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
   - `PM_COMPOSE_NETWORK_PREFIX`: the first three octets of the Compose network.
 - Compose sets `PM_FORWARDED_ALLOW_IPS` in each API container to the address of its proxy. Uvicorn trusts forwarded headers only from that address. (added 2026-12-04, packet 003)
 - The database URLs come from a credentials file that `docker compose --env-file` names. Compose stops when a URL is missing. (added 2026-12-04, packet 003)
-- Secrets (Okta client secret, database password, session and CSRF keys) come from the organisation's secret store or Docker secrets. They are never in the image or the repository.
+- Secrets (the Okta client secret and the database passwords) come from the organisation's secret store or Docker secrets. They are never in the image or the repository. Sessions and CSRF tokens need no key (section 4.1). (revised 2026-12-04, packet 007) Superseded by packet 007: "Secrets (Okta client secret, database password, session and CSRF keys)".
 - **Production start-up checks (C, LOCAL-01, DEC-06):** the API refuses to start in production in these conditions: (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
   - Development identity mode is on. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
   - The issuer or a secret matches a known development value. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
@@ -1249,6 +1267,13 @@ Compose profiles in `deploy/compose/compose.yaml`: (added 2026-12-04, packet 003
 - `prod`: the production-like stack, `proxy` and `api`.
 - `dev`: the development stack, `dex`, `api-dev`, `web-dev` and `proxy-dev`.
 - `migrate`: the one-off migration step, `migrate`. It uses the migration (owner) role (section 12.7).
+- `operator`: the one-off operator commands, `operator`. They also use the migration (owner) role. The API never receives its URL. (added 2026-12-04, packet 007)
+
+Operator commands of the application image entry point, through `docker compose run --rm operator <command>`: (added 2026-12-04, packet 007)
+
+- `admin-bootstrap --issuer ... --subject ...`: creates or restores a service administrator (section 4.2, AC-16).
+- `sessions-purge`: deletes every session and login request. Use it after a database restore (section 12.5, SES-01 implementation item 9).
+- `dev-seed`: development only. Gives the synthetic Dex users their roles (LOCAL-01). It refuses to run without `PM_ENVIRONMENT=development` and the Dex issuer.
 
 Local values: (added 2026-12-04, packet 003)
 
@@ -1295,7 +1320,7 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 - Rate limiting: coarse per-IP limits at the proxy, and application limits on expensive operations such as search and export creation (JOB-02).
 - Leavers: OPS-02 local suspension (C, DEC-09). C (DEC-31.3): DEC-31.3 does not adopt the automation option of section 4.4. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Leavers: OPS-02 local suspension, with the automation option of section 4.4."
 - Dependency scanning (`pip-audit`, `npm audit` or Renovate) and container scanning (Trivy) in CI.
-- Audit: `activity` holds task activity and administrator audit. P (07-decision-register, AT-111 entry: no C rule requires these entries): Access administration changes are audited. C (CF-12, DEC-31.4): Custom field definition changes are audited. C (DEC-28.5): Access-administration audit also goes to the off-host security log (section 13). (revised 2026-12-02, R-012) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the text said "Access administration and custom field definition changes are audited."
+- Audit: `activity` holds task activity and administrator audit. P (07-decision-register, AT-111 entry: no C rule requires these entries): Access administration changes are audited. C (CF-12, DEC-31.4): Custom field definition changes are audited. C (DEC-28.5): Access-administration audit also goes to the off-host security log (section 13). (revised 2026-12-02, R-012) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the text said "Access administration and custom field definition changes are audited." P: Until the `activity` table exists, the operator commands write their audit entries to the `admin_audit` table (section 5.1). (added 2026-12-04, packet 007)
 - C (the confirmed hosting rule): The service is reachable from the internal network only (section 12.4). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ---
@@ -1311,7 +1336,7 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
   Dockerfile            # all images: app, proxy, proxy-dev, web-dev
   deploy/
     app/                # entry point of the application image
-    compose/            # compose.yaml with prod, dev and migrate profiles
+    compose/            # compose.yaml with prod, dev, migrate and operator profiles
     dex/                # development Dex configuration
     nginx/
   docs/
@@ -1322,6 +1347,8 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 ```
 
 (revised 2026-12-04, packets 002 and 003) Superseded by packets 002 and 003: the `web/` line said "React frontend (pnpm)". The `compose/` line said "compose.yaml with dev and prod profiles, .env.example". The layout had no `Dockerfile`, `app/` or `dex/` line. Section 12.8 gives the Compose profiles, the local origin and the Dex issuer.
+
+(revised 2026-12-04, packet 007) Superseded by packet 007: the `compose/` line said "compose.yaml with prod, dev and migrate profiles".
 
 ### 15.2 CI pipeline
 
@@ -1461,6 +1488,7 @@ Applies decision DEC-31.5 (07-decision-register): the service uses an existing, 
 | DEC-31.5 | Migration (owner) role creates the `UNLOGGED` tables. Least-privilege runtime role. `pg_trgm` on the central instance. Session-level `LISTEN` connection. Open items OI-11–OI-14 referenced. Architecture question 1 closed | 6.2, 7.5, 8, 12.1, 12.7, 17 |
 | DEC-31.2, DEC-31.4 (marker part 7, 2026-12-04) | P to C where a selected DEC adopts the item or decides the clause. ID-01 and LOCAL-01, LOCAL-02 (DEC-06), POL-01–POL-03 and CSP-01 (DEC-07), CON-01 (DEC-05), JOB-01–JOB-05 (DEC-08) and SES-01 implementation (DEC-09). The rank and sort design (DEC-31.4). One VM and versions (DEC-11), the FIX-02 workload (DEC-14) and one API worker process (DEC-28.6). Kept P: the libraries, Python 3.14, and the parts that wait for AC-28, AC-29, LIF-03, D-06, EX-02, RP-09 or OPS-04. The OPS-02 automation option is not adopted (DEC-31.3). OI-04 and OI-05 are closed. Old text is in "Superseded by DEC-31" notes | 1–18 |
 | Packets 002–005 (2026-12-04) | The documents now describe what packets 002–005 built. SQLAlchemy 2.1, pydantic-settings, TypeScript 6.0.x, @vitejs/plugin-react, jsdom, ESLint with typescript-eslint and npm. The Nginx image and the Dex version. The Dependabot ignore rules. One `Dockerfile` for all images. The configuration variables. The Compose profiles `prod`, `dev` and `migrate`, the local origin and the Dex issuer. The worker services come with the job queue packet. All additions are P. Old text is in "Superseded by packet" notes | 3.2, 3.3, 3.4, 3.5, 12.1, 12.3, 12.8, 15.1 |
+| Packets 006 and 007 (2026-12-04) | The documents now describe what packets 006 and 007 built. The Dependabot ignore rule for Node major versions. httpx2 and joserfc next to Authlib. The `__Host-login` cookie, the `login_request` table, the `X-PM-CSRF-Token` header, the `204` response of `POST /auth/logout` and `GET /auth/signed-out`. The API discards the ID token while Okta sign-out is not required. The `admin_audit` table and the `suspended` column. The `admin-bootstrap`, `sessions-purge` and `dev-seed` operator commands and the `operator` profile. The sign-in, session and operator variables. No secret key for sessions or CSRF tokens. All additions are P. No C / P marker changes. Old text is in "Superseded by packet 007" notes | 3.2, 3.5, 4.1, 4.2, 5.1, 12.1, 12.3, 12.8, 14, 15.1 |
 
 ### v0.7 (2026-12-02)
 
