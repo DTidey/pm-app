@@ -315,7 +315,7 @@ Marker progress for DEC-31.2 and DEC-31.4: (added 2026-12-03, DEC-31)
 2. 01-work-management: applied (this version).
 3. 02-reporting: applied (this version).
 4. 03-access-control: applied (this version).
-5. 04-non-functional-and-operations: to do.
+5. 04-non-functional-and-operations: applied (this version).
 6. 06-delivery-and-acceptance: to do.
 7. ARCHITECTURE.md and the ADRs: to do.
 
@@ -799,6 +799,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Sections 5.10 and 8.1 | — | Version 0.6, DEC-31 marker part 2 of 7: 01-work-management is applied. Part 1 is applied (PR #5). Section 5.10 adds the CF-07 lifecycle part (LIF-03). Section 8.1, GI-05: ON-02 and ON-03 are C / P |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 3 of 7: 02-reporting is applied. No list entry in section 5.10 changes. The 02-reporting markers agree with the entries for RCF-01, RCF-03, AT-94, AT-121, AT-124, AT-125, AT-126 and AT-137 |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 4 of 7: 03-access-control is applied. Section 5.10 adds the AC-25 rule 14 lifecycle part (LIF-03), as for CF-07. The other entries agree with the 03-access-control markers |
+| Section 5.10 | — | Version 0.6, DEC-31 marker part 5 of 7: 04-non-functional-and-operations is applied. No list entry in section 5.10 changes. The 04-non-functional-and-operations markers agree with the entries for AT-127, AT-129, AT-130, AT-131, AT-132 and AT-133 |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
