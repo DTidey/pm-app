@@ -140,3 +140,51 @@ A Codex review of tip 341a759 found 8 problems. All 8 were valid.
 - Sign-out: the client ignored the logout response. Now only a success or 401 clears the state. With 401 the server session is already gone.
 - Origin: browsers send a lower-case host without the default port. The allowed origin is now canonical, and the middleware brings the header to the same form. We chose to normalise, not to refuse other spellings, because the result for browsers is the same.
 - Compose: `migrate` did not get the runtime role, and the APIs did not get the session limits. Compose cannot leave a variable out, so it forwards an empty value, and the settings read an empty optional value as "not set". A new test compares the settings classes with each Compose service, `.env.example` and the README. It found two more gaps: `PM_OIDC_CA_FILE` and `PM_OPERATOR_ACCOUNT` were missing from `.env.example`, and `PM_OPERATOR_ACCOUNT` from the README.
+
+# Packet 008, the access model and the central permission layer
+
+Packet: `docs/specs/008-access-model.md`
+
+## Visibility is decided once, in SQL
+
+- `visible_projects()` holds the only visibility rule. `authorize()` gets records that a selector returned, so it decides only the role, ownership and lifecycle parts.
+- A Python copy of the visibility rule can drift from the SQL rule. With one rule, a test of the selector covers every caller.
+- Each `EXISTS` correlates only `project`. `project_grants()` selects from `project_access_grant` too. Automatic correlation then ties the subquery to the outer grant row.
+
+## Retired teams and viewers
+
+- The documents say only that a retired team blocks new assignments and keeps its records. We deny: a retired team gives no access. `load_actor()` leaves its memberships out, and the selector checks the team row again, so a stale actor cannot use it.
+- AC-02 does not list teams in the viewer read scope. Deny by default gives a viewer 403 on the team list and 404 on a team.
+- The spec lists both points under "Follow-ups" for the decision register.
+
+## Runtime privileges
+
+- `SELECT ... FOR SHARE` needs `UPDATE` in PostgreSQL. The helper therefore needs `UPDATE` on `project` and `disclosure_revision`, although the packet writes nothing. The other new tables are read-only for the runtime role.
+- The helper tests run on the runtime role, so a missing privilege fails them.
+
+## The lock order
+
+- The helper locks one project row for each statement, in ID order. One statement for each row makes the order explicit and easy to check.
+- Python orders `uuid.UUID` by its 128-bit value. PostgreSQL compares `uuid` bytes in the same order.
+- The test of the order records the SQL statements. A second test shows that the helper waits for an access change and then sees the new state. A control test shows the wait that the wrong order makes.
+
+## Counts and pages
+
+- The count and the page run in one read-only `REPEATABLE READ` transaction. In `READ COMMITTED`, a commit between the two statements can make the total and the rows differ (FL-01).
+- The cursor holds the sort key of the last row and the archive scope. It is not signed, because the actor already saw that row and a changed key only moves the start.
+
+## The fixture
+
+- `rowcount` was -1 for `INSERT ... ON CONFLICT DO NOTHING` through the async psycopg driver, so the first count of new teams was wrong. The fixture now counts the rows of `RETURNING`.
+- The fixture inserts a project only when its ID is missing. `ON CONFLICT` evaluates the sequence default first, so a rerun then takes display numbers.
+
+## Import-linter
+
+- import-linter 2.17 reads `[tool.importlinter]` in `pyproject.toml`. External packages, for example `sqlalchemy`, need `include_external_packages = true` and can only be top-level names.
+- The contracts check direct imports (`allow_indirect_imports = true`). A route imports a service, which imports the tables, and that is the intended path.
+- `make lint` uses `--no-cache`, so the run writes no cache folder.
+
+## Other test changes
+
+- `tests/test_proxy_image.py` used `/api/v1/projects` as a path without a route. It now uses `/api/v1/no-such-route`, and a new case checks the 401 of `/api/v1/projects` through the proxy.
+- `test_dev_seed_rerun` expects the extra `fixture` line. `test_alembic_upgrade_and_downgrade` expects head `0003`.

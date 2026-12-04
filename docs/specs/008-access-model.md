@@ -137,7 +137,11 @@ Out of scope / non-goals:
 - `visible_projects(actor)` returns `select(project)` with the visibility condition:
   - no actor or a disabled actor: no row
   - a service administrator: every project
-  - another role: an organisation-visible project, a project that the actor owns, a project with a grant to the actor, or a project with a grant to one of `actor.team_ids`.
+  - another role: a project on one of these routes:
+    - the project is organisation-visible
+    - the actor owns the project
+    - the project has a grant to the actor
+    - the project has a grant to a team in `actor.team_ids` that is not retired.
 - The selector does not filter the archive flag. The service adds the archive scope (D-06).
 - `visible_teams(actor)`:
   - no actor, a disabled actor or a Portfolio viewer: no row

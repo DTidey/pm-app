@@ -36,6 +36,12 @@ Release policy:
   - the operator commands `admin-bootstrap`, `sessions-purge` and `dev-seed`, and the Compose profile `operator`
   - the production start-up checks of LOCAL-01
   - a sign-in link, the signed-in user and sign-out in the web application.
+- The access model and the central permission layer (packet `008-access-model`):
+  - Alembic revision `0003`: teams, team memberships, projects (access columns), project access grants, the disclosure revision and the project display-number sequence
+  - the `pm.policy` package: the actor, the project and team selectors, `authorize()` with deny by default, and the write-transaction helper with the DEC-29.4 lock order
+  - `GET /api/v1/projects`, `GET /api/v1/projects/{project_id}`, `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}`
+  - the access fixture in `dev-seed`
+  - import-linter contracts for the policy boundary in `make lint`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
