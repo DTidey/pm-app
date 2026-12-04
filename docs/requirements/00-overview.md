@@ -266,7 +266,7 @@ A source supports technical facts only. A component or architecture selection re
 
 [39] Procrastinate — Documentation. https://procrastinate.readthedocs.io/
 
-[40] SQLAlchemy 2.0 — Documentation. https://docs.sqlalchemy.org/en/20/
+[40] SQLAlchemy 2.1 — Documentation. https://docs.sqlalchemy.org/en/21/ (revised 2026-12-04, packet 004) Superseded by packet 004: "SQLAlchemy 2.0 — Documentation. https://docs.sqlalchemy.org/en/20/"
 
 [41] Tailwind CSS v4 — Documentation. https://tailwindcss.com/docs
 
@@ -304,6 +304,7 @@ A source supports technical facts only. A component or architecture selection re
 | Purpose, document map, status legend, reference [28] | — | Version 0.6: DEC-31 paragraph. ARCHITECTURE.md Draft v0.8. 07 row lists DEC-01–DEC-31 and OI-01–OI-14. Status legend records DEC-31. Reference [28] points to PostgreSQL 17 (DEC-31.5) |
 | DEC-31 bullets, status legend, glossary | — | Version 0.6, DEC-31 marker part 1 of 7:<br>- P to C, because a DEC decides them directly: risk or issue responsible person (DEC-10, AC-11, DEC-31.1), unresolved risk or issue (DEC-10), enabled profile (DEC-09), field key and retired field (DEC-31.4), disclosure revision (DEC-08).<br>- P to C for the detail part: live update, manual order, board sort, invalidation event, RAG rating (PR-05) and export file store.<br>- Split into C and P parts: unarchived record and current board scope. Their P parts wait for D-06 or AC-04.<br>- Parts that stay P: the PR-02 RAG row P part, and the JOB-03 time limits and roles.<br>- Also P: the 5-second value in AC-27, and the client purge parts of RT-02, RT-03, RT-07 and AC-27 (AC-29). The RT-07 sign-out clearing in every tab is C (DEC-29.5).<br>- Outstanding task: the state set is C (DEC-10 field mapping). The archive scope stays P (D-06).<br>- Unchanged P: active concurrent user and finding disposition. No DEC adopts them.<br>- The old markers and words are in "Superseded by DEC-31" notes.<br>- The DEC-31 bullets and the status legend point to the marker progress in 07.<br>- The DEC-31.4 bullet and the status legend say that the P parts of the extra scope-note IDs stay P until the approver confirms the scope |
 | DEC-31 bullets, glossary | — | Version 0.6, DEC-31 consistency pass, after parts 1–7: the glossary row "Current board scope" has the C parts of AC-04 as C. The P part is the additive routes and project inheritance. The DEC-31 bullet names parts 2–7. Old text kept in "Superseded by DEC-31" notes |
+| Reference [40] | — | Version 0.6, packet 004 (2026-12-04): reference [40] links the SQLAlchemy 2.1 documentation. Old text kept in a "Superseded by packet 004" note |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
