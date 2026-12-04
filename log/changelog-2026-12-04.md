@@ -188,3 +188,15 @@ Packet: `docs/specs/008-access-model.md`
 
 - `tests/test_proxy_image.py` used `/api/v1/projects` as a path without a route. It now uses `/api/v1/no-such-route`, and a new case checks the 401 of `/api/v1/projects` through the proxy.
 - `test_dev_seed_rerun` expects the extra `fixture` line. `test_alembic_upgrade_and_downgrade` expects head `0003`.
+
+## Packet 008, review round 2
+
+A Codex review of tip c3c483c found 6 problems. All 6 were valid.
+
+- Migration metadata: a table registers on `metadata` only when its module is imported. `env.py` imported only the identity tables, so autogenerate saw five tables to drop. `pm.db.tables` now imports every table module, and `env.py` uses it.
+- The registry test runs Alembic offline in a separate process, because only a fresh process shows which modules `env.py` loads. A spy on `EnvironmentContext.configure` records the metadata.
+- Cursor keys: JSON gives values that PostgreSQL refuses, for example 2^63, a NUL or a lone surrogate. The database error became a 500. The typed key helpers refuse these values before the query.
+- A display number is at least 1, so a key of 0 is refused now. The forged-cursor test starts after a real display number.
+- README grants: the manual grants listed only revision 0002. A test now reads `RUNTIME_GRANTS` of every revision and compares the README SQL with their union.
+- Route contract: `pm.auth.router` and `pm.health` import SQLAlchemy, and packet 007 owns them. The spec now names only the module routers. A Follow-up moves their SQL into a service.
+- The spec example took a share lock before an update. DEC-29.4 forbids a lock upgrade, so the example now takes `LockMode.UPDATE`.
