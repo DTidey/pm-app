@@ -12,7 +12,7 @@ import uuid
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, get, names, run
+from access_support import World, get, names, run, value
 from identity_support import Browser
 from pm.common.pagination import encode_cursor
 from pm.common.problems import NOT_FOUND
@@ -110,9 +110,15 @@ async def test_invalid_cursor(app: FastAPI, world: World, cursor: str) -> None:
 # AC6 adversarial: a forged cursor only moves the start. It never widens the result.
 async def test_adversarial_forged_cursor_stays_filtered(app: FastAPI, world: World) -> None:
     browser = await world.browser(app, "viewer")
-    cursor = encode_cursor("projects:unarchived_only", [0])
+    # Start after the first fixture project. Research pipeline (hidden) follows it.
+    first = await value(
+        world.engine,
+        "SELECT display_number FROM project WHERE id = :id",
+        id=project_id("Intranet refresh"),
+    )
+    cursor = encode_cursor("projects:unarchived_only", [first])
     page = (await get(browser, "/api/v1/projects", f"cursor={cursor}")).json()
-    assert names(page) == _in_order(EXPECTED_VISIBLE["viewer"])
+    assert names(page) == ["Finance review", "Board pack"]
 
 
 # AC7 (AC-02, AT-38): a viewer reads a permitted project with the general schema

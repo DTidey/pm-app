@@ -13,7 +13,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
-from pm.common.pagination import InvalidCursorError, decode_cursor, encode_cursor
+from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
 from pm.db.engine import read_snapshot
 from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope
 from pm.modules.projects.models import project, project_access_grant
@@ -59,11 +59,9 @@ def _view_fields(row: Any) -> dict[str, Any]:
 
 
 def _after(cursor: str, scope: ArchiveScope) -> int:
-    """The display number in a cursor of the same archive scope."""
-    key = decode_cursor(cursor, f"projects:{scope.value}")
-    if len(key) != 1 or type(key[0]) is not int:
-        raise InvalidCursorError()
-    return key[0]
+    """The display number in a cursor of the same archive scope. Display numbers start at 1."""
+    (after,) = key_parts(decode_cursor(cursor, f"projects:{scope.value}"), 1)
+    return bigint_key(after, minimum=1)
 
 
 async def list_projects(

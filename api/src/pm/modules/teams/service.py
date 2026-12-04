@@ -12,9 +12,9 @@ from typing import Any
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from pm.common.pagination import InvalidCursorError, decode_cursor, encode_cursor
+from pm.common.pagination import decode_cursor, encode_cursor, key_parts, text_key, uuid_key
 from pm.db.engine import read_snapshot
-from pm.modules.teams.models import team
+from pm.modules.teams.models import TEAM_NAME_MAX, team
 from pm.modules.teams.schemas import TeamPage, TeamView
 from pm.policy.actions import Action, TeamRecord, authorize
 from pm.policy.actor import Actor
@@ -30,13 +30,8 @@ def _view(row: Any) -> TeamView:
 
 def _after(cursor: str) -> tuple[str, uuid.UUID]:
     """The (name, ID) key of a teams cursor."""
-    key = decode_cursor(cursor, CURSOR_CONTEXT)
-    if len(key) != 2 or type(key[0]) is not str or type(key[1]) is not str:
-        raise InvalidCursorError()
-    try:
-        return key[0], uuid.UUID(key[1])
-    except ValueError:
-        raise InvalidCursorError() from None
+    name, team_id = key_parts(decode_cursor(cursor, CURSOR_CONTEXT), 2)
+    return text_key(name, TEAM_NAME_MAX), uuid_key(team_id)
 
 
 async def list_teams(engine: AsyncEngine, actor: Actor, limit: int, cursor: str | None) -> TeamPage:
