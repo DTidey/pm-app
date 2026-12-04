@@ -58,6 +58,8 @@ async def run_async_migrations() -> None:
     engine = create_async_engine(
         settings.migration_database_url.get_secret_value(),
         poolclass=pool.NullPool,
+        # Bound values (state, nonce, verifier, token hashes) never reach exception text.
+        hide_parameters=True,
         connect_args=driver_connect_args(tls_required=settings.tls_required),
     )
     try:

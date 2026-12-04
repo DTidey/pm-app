@@ -6,7 +6,7 @@ callback deletes the row, so each request works once. A request is valid for 10 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, Interval, delete, func, literal
@@ -20,9 +20,10 @@ LIFETIME = timedelta(minutes=10)
 
 @dataclass(frozen=True)
 class LoginRequest:
-    state: str
-    nonce: str
-    code_verifier: str
+    # repr=False: the values never reach a log or a traceback through repr().
+    state: str = field(repr=False)
+    nonce: str = field(repr=False)
+    code_verifier: str = field(repr=False)
 
 
 def _oldest_valid() -> ColumnElement[datetime]:

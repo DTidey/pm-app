@@ -29,5 +29,7 @@ def create_runtime_engine(settings: RuntimeSettings) -> AsyncEngine:
     return create_async_engine(
         settings.database_url.get_secret_value(),
         pool_pre_ping=True,
+        # Bound values (state, nonce, verifier, token hashes) never reach exception text.
+        hide_parameters=True,
         connect_args=driver_connect_args(tls_required=settings.tls_required),
     )

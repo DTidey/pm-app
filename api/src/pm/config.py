@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import Self
 from urllib.parse import SplitResult, urlsplit
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -122,6 +122,11 @@ class MigrationSettings(_DatabaseSettings):
     # OI-12: the role that gets the table privileges of the API. None: grant by hand.
     runtime_database_role: str | None = None
 
+    # Compose forwards an unset variable as an empty string. Empty means "not set".
+    _role_empty_as_none = field_validator("runtime_database_role", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
+
     @model_validator(mode="after")
     def _validate(self) -> Self:
         self._check_url("PM_MIGRATION_DATABASE_URL", self.migration_database_url)
@@ -129,6 +134,10 @@ class MigrationSettings(_DatabaseSettings):
         if role is not None and not ROLE_NAME.fullmatch(role):
             raise ValueError("PM_RUNTIME_DATABASE_ROLE must match [a-z_][a-z0-9_]{0,62}")
         return self
+
+
+def _empty_as_none(value: object) -> object:
+    return None if value == "" else value
 
 
 # A plain PostgreSQL identifier that needs no quoting. It goes into a GRANT statement.
@@ -152,16 +161,45 @@ def _is_local_host(host: str) -> bool:
     return host == "localhost" or host.endswith(".localhost")
 
 
-def check_https_url(name: str, value: str) -> SplitResult:
-    """Raise ValueError unless the value is a plain https URL with a host."""
+def check_https_url(name: str, value: str, *, allow_query: bool = False) -> SplitResult:
+    """Raise ValueError unless the value is a plain https URL with a host.
+
+    The issuer, the callback and the discovered provider endpoints use this one rule.
+    """
     parts = urlsplit(value)
     if parts.scheme != "https" or not parts.hostname:
         raise ValueError(f"{name} must be an https URL with a host")
     if parts.username is not None or parts.password is not None:
         raise ValueError(f"{name} must not hold user information")
-    if parts.query or parts.fragment or "?" in value or "#" in value:
-        raise ValueError(f"{name} must not have a query or a fragment")
+    if parts.fragment or "#" in value:
+        raise ValueError(f"{name} must not have a fragment")
+    if not allow_query and (parts.query or "?" in value):
+        raise ValueError(f"{name} must not have a query")
     return parts
+
+
+DEFAULT_PORTS = {"https": 443, "http": 80}
+
+
+def canonical_origin(value: str) -> str:
+    """The browser form of an origin: lower-case scheme and host, no default port.
+
+    Raise ValueError for anything that is not exactly scheme://host[:port], for example "null",
+    a path, a query or user information. IPv6 hosts keep their brackets.
+    """
+    parts = urlsplit(value)
+    scheme = parts.scheme.lower()
+    host = parts.hostname
+    if scheme not in DEFAULT_PORTS or not host:
+        raise ValueError("not an origin")
+    if parts.path or parts.query or parts.fragment or "@" in parts.netloc:
+        raise ValueError("not an origin")
+    port = parts.port  # raises ValueError for a port that is not a number
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 def check_issuer(issuer: str, environment: Environment, mode: IdentityMode) -> None:
@@ -199,11 +237,15 @@ class IdentitySettings(BaseSettings):
     session_idle_seconds: int = 1800
     session_absolute_seconds: int = 28800
 
+    _ca_file_empty_as_none = field_validator("oidc_ca_file", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
+
     @property
     def allowed_origin(self) -> str:
         """The one browser origin of the service: the origin of the callback URL."""
         parts = urlsplit(self.oidc_redirect_uri)
-        return f"{parts.scheme}://{parts.netloc}"
+        return canonical_origin(f"{parts.scheme}://{parts.netloc}")
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
@@ -252,6 +294,10 @@ class OperatorSettings(MigrationSettings):
 
     oidc_issuer: str
     operator_account: str | None = None
+
+    _account_empty_as_none = field_validator("operator_account", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
 
     @model_validator(mode="after")
     def _validate_issuer(self) -> Self:

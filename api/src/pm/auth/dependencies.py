@@ -10,7 +10,7 @@ Each protected route declares its activity class through the dependency that it 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -44,7 +44,7 @@ class UnauthenticatedError(Exception):
 @dataclass(frozen=True)
 class CurrentSession:
     session: ActiveSession
-    csrf_token: str
+    csrf_token: str = field(repr=False)
 
 
 def _is_user_action(request: Request) -> bool:

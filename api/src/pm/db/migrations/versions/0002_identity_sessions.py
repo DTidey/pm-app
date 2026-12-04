@@ -91,7 +91,7 @@ def upgrade() -> None:
 def _grant_runtime_role() -> None:
     # env.py validated the name against [a-z_][a-z0-9_]{0,62}, so it needs no quoting.
     role = context.config.attributes.get("pm_runtime_database_role")
-    if role is None:
+    if not role:  # None or an empty value: no GRANT
         return
     for table, privileges in RUNTIME_GRANTS.items():
         op.execute(f"GRANT {privileges} ON {table} TO {role}")

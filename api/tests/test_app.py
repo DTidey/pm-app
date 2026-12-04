@@ -96,7 +96,8 @@ def test_main_module_runs_uvicorn_factory(monkeypatch: pytest.MonkeyPatch) -> No
     calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.append((a, k)))
     pm.__main__.main()
-    assert calls == [(("pm.main:create_app",), {"factory": True})]
+    # Packet 007: no access log, because /auth/callback carries the code and state in the URL.
+    assert calls == [(("pm.main:create_app",), {"factory": True, "access_log": False})]
 
 
 class _ExplodingEngine:

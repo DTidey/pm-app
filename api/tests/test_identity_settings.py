@@ -162,7 +162,7 @@ def test_runtime_role_name_accepted(role: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "role", ["", "PM", "pm runtime", "pm;drop", 'pm"x', "1pm", "a" * 64, "pm-runtime"]
+    "role", ["PM", "pm runtime", "pm;drop", 'pm"x', "1pm", "a" * 64, "pm-runtime"]
 )
 def test_adversarial_runtime_role_name_refused(role: str) -> None:
     with pytest.raises(ValidationError, match="PM_RUNTIME_DATABASE_ROLE"):
@@ -174,3 +174,24 @@ def test_identity_settings_helper() -> None:
     settings = identity_settings()
     assert settings.environment == "test"
     assert settings.allowed_origin == fake_issuer.ORIGIN
+
+
+# AC26 (finding 7): Compose forwards an unset variable as an empty value. Empty means "not set".
+def test_empty_optional_values_mean_not_set() -> None:
+    migration = MigrationSettings(migration_database_url=DATABASE_URL, runtime_database_role="")
+    assert migration.runtime_database_role is None
+    identity = IdentitySettings(**PRODUCTION, oidc_ca_file="")
+    assert identity.oidc_ca_file is None
+    operator = OperatorSettings(
+        migration_database_url=DATABASE_URL,
+        oidc_issuer="https://example.okta.com",
+        operator_account="",
+    )
+    assert operator.operator_account is None
+
+
+# AC26: the same empty values from the environment
+def test_empty_optional_values_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", DATABASE_URL)
+    monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", "")
+    assert MigrationSettings().runtime_database_role is None

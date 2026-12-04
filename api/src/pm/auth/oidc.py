@@ -24,7 +24,7 @@ from joserfc.jwk import KeySet
 
 from pm.auth.login_requests import LoginRequest
 from pm.auth.tokens import same
-from pm.config import IdentitySettings
+from pm.config import IdentitySettings, check_https_url
 
 SCOPE = "openid profile email"
 # Asymmetric algorithms only. Never "none" and never HS*, where the client secret is the key.
@@ -33,6 +33,8 @@ LEEWAY_SECONDS = 60
 MAX_SUBJECT_LENGTH = 255
 HTTP_TIMEOUT_SECONDS = 10.0
 DISCOVERY_PATH = "/.well-known/openid-configuration"
+# OIDC Discovery 1.0 section 3: without the list, RS256 is the provider's algorithm.
+DEFAULT_ALGORITHMS = ["RS256"]
 
 
 class SignInError(Exception):
@@ -105,8 +107,8 @@ class OidcClient:
                 response = await client.get(url)
                 response.raise_for_status()
                 document = response.json()
-        except (httpx2.HTTPError, ValueError) as exc:
-            raise ProviderUnavailableError("provider_unavailable") from exc
+        except httpx2.HTTPError, ValueError:
+            raise ProviderUnavailableError("provider_unavailable") from None
         if not isinstance(document, dict):
             raise ProviderUnavailableError("provider_document_invalid")
         return document
@@ -118,16 +120,12 @@ class OidcClient:
             document = await self._get_json(issuer.rstrip("/") + DISCOVERY_PATH)
             if document.get("issuer") != issuer:
                 raise ProviderUnavailableError("discovery_issuer_mismatch")
-            try:
-                offered = document.get("id_token_signing_alg_values_supported") or ["RS256"]
-                self._metadata = ProviderMetadata(
-                    authorization_endpoint=str(document["authorization_endpoint"]),
-                    token_endpoint=str(document["token_endpoint"]),
-                    jwks_uri=str(document["jwks_uri"]),
-                    algorithms=tuple(a for a in SIGNING_ALGORITHMS if a in offered),
-                )
-            except KeyError as exc:
-                raise ProviderUnavailableError("provider_document_invalid") from exc
+            self._metadata = ProviderMetadata(
+                authorization_endpoint=_endpoint(document, "authorization_endpoint"),
+                token_endpoint=_endpoint(document, "token_endpoint"),
+                jwks_uri=_endpoint(document, "jwks_uri"),
+                algorithms=_algorithms(document),
+            )
         return self._metadata
 
     async def _key_set(self, reload: bool) -> KeySet:
@@ -135,8 +133,8 @@ class OidcClient:
             document = await self._get_json((await self.metadata()).jwks_uri)
             try:
                 self._keys = KeySet.import_key_set(document)  # type: ignore[arg-type]
-            except (JoseError, ValueError, TypeError, KeyError) as exc:
-                raise ProviderUnavailableError("jwks_invalid") from exc
+            except JoseError, ValueError, TypeError, KeyError:
+                raise ProviderUnavailableError("jwks_invalid") from None
         return self._keys
 
     async def authorization_url(self, request: LoginRequest) -> str:
@@ -162,10 +160,10 @@ class OidcClient:
                     code=code,
                     code_verifier=request.code_verifier,
                 )
-        except httpx2.HTTPError as exc:
-            raise ProviderUnavailableError("provider_unavailable") from exc
-        except (OAuthError, ValueError) as exc:
-            raise SignInError("token_exchange_failed") from exc
+        except httpx2.HTTPError:
+            raise ProviderUnavailableError("provider_unavailable") from None
+        except OAuthError, ValueError:
+            raise SignInError("token_exchange_failed") from None
         id_token = token.get("id_token")
         if not isinstance(id_token, str):
             raise SignInError("id_token_missing")
@@ -174,16 +172,19 @@ class OidcClient:
     async def validate_id_token(self, id_token: str, nonce: str) -> IdentityClaims:
         """Verify the signature, then the claims (ID-01)."""
         algorithms = (await self.metadata()).algorithms
+        if not algorithms:
+            # Guard at the call site too: an empty list makes joserfc use its defaults.
+            raise SignInError("no_signing_algorithm")
         try:
             try:
                 decoded = jwt.decode(id_token, await self._key_set(False), algorithms)
             except InvalidKeyIdError:
                 # A key rotation at the provider: load the key set again, once.
                 decoded = jwt.decode(id_token, await self._key_set(True), algorithms)
-        except JoseError as exc:
-            raise SignInError("id_token_signature_invalid") from exc
-        except ValueError as exc:
-            raise SignInError("id_token_malformed") from exc
+        except JoseError:
+            raise SignInError("id_token_signature_invalid") from None
+        except ValueError:
+            raise SignInError("id_token_malformed") from None
         claims = dict(decoded.claims)
         self._check_claims(claims, decoded.header, nonce)
         return IdentityClaims(
@@ -210,8 +211,38 @@ class OidcClient:
         try:
             library_check.validate(now=now, leeway=LEEWAY_SECONDS)
         except JoseError as exc:
-            raise SignInError(f"id_token_claim_invalid:{_claim_name(exc)}") from exc
+            raise SignInError(f"id_token_claim_invalid:{_claim_name(exc)}") from None
         _explicit_checks(claims, settings.oidc_issuer, client_id, nonce, now)
+
+
+def _endpoint(document: dict[str, Any], name: str) -> str:
+    """A discovered endpoint must be https with a host, without user information or fragment.
+
+    An http token endpoint receives the client secret, the code and the PKCE verifier in clear
+    text. An http JWK set URL allows key substitution.
+    """
+    value = document.get(name)
+    if not isinstance(value, str):
+        raise ProviderUnavailableError("provider_document_invalid")
+    try:
+        check_https_url(name, value, allow_query=True)
+    except ValueError:
+        raise ProviderUnavailableError("provider_document_invalid") from None
+    return value
+
+
+def _algorithms(document: dict[str, Any]) -> tuple[str, ...]:
+    """Our allowlist limited to the offered algorithms. Never empty: joserfc would then use
+    its own default set."""
+    offered = document.get("id_token_signing_alg_values_supported")
+    if offered is None or offered == []:
+        offered = DEFAULT_ALGORITHMS
+    if not isinstance(offered, list):
+        raise ProviderUnavailableError("provider_document_invalid")
+    algorithms = tuple(a for a in SIGNING_ALGORITHMS if a in offered)
+    if not algorithms:
+        raise ProviderUnavailableError("provider_document_invalid")
+    return algorithms
 
 
 def _explicit_checks(

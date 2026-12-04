@@ -1,7 +1,7 @@
 """CSRF protection for cookie requests (ARCHITECTURE.md 4.1 and 14).
 
 Every request with a state-changing method, on every path, needs both:
-- exactly one `Origin` header, equal to the one origin of the service
+- exactly one `Origin` header, equal to the one origin of the service in canonical form
 - exactly one `X-PM-CSRF-Token` header, equal to the token of the session cookie.
 A middleware, not a route dependency, so a new route cannot forget the check.
 """
@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token, same
 from pm.common.problems import CSRF_REJECTED, problem
+from pm.config import canonical_origin
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 CSRF_HEADER = "x-pm-csrf-token"
@@ -25,9 +26,19 @@ def _single(headers: Headers, name: str) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+def _origin_matches(origin: str | None, allowed_origin: str) -> bool:
+    """Compare canonical forms. Browsers send the canonical form. Other forms of the same
+    origin pass too, and anything that is not an origin fails."""
+    if origin is None:
+        return False
+    try:
+        return canonical_origin(origin) == allowed_origin
+    except ValueError:
+        return False
+
+
 def request_allowed(headers: Headers, allowed_origin: str) -> bool:
-    origin = _single(headers, "origin")
-    if origin is None or not same(origin, allowed_origin):
+    if not _origin_matches(_single(headers, "origin"), allowed_origin):
         return False
     session_token = cookie_parser(headers.get("cookie", "")).get(SESSION_COOKIE)
     sent_token = _single(headers, CSRF_HEADER)
