@@ -316,7 +316,7 @@ Marker progress for DEC-31.2 and DEC-31.4: (added 2026-12-03, DEC-31)
 3. 02-reporting: applied (this version).
 4. 03-access-control: applied (this version).
 5. 04-non-functional-and-operations: applied (this version).
-6. 06-delivery-and-acceptance: to do.
+6. 06-delivery-and-acceptance: applied (this version).
 7. ARCHITECTURE.md and the ADRs: to do.
 
 Note on the DEC-31.4 scope: (revised 2026-12-03, DEC-31)
@@ -415,6 +415,7 @@ The later parts mark these parts in the owning documents. The list comes from a 
   - AT-130:
     - C (DEC-17): changes appear within about 1 second.
     - P: the 95th percentile and the measurement method of the live-update metric.
+    - C (DEC-11, the write response row in 04-non-functional-and-operations): the write response target measures the save itself. (added 2026-12-04, DEC-31)
   - AT-131:
     - C (DEC-11, DEC-14): the page and board response target, the load mix and the FIX-02 scale profile.
     - P: the definition of an active user for the workload measurement (00-overview, glossary, requester answer).
@@ -442,6 +443,11 @@ The later parts mark these parts in the owning documents. The list comes from a 
   - AT-137:
     - C (FND-01, DEC-03, AR-01, DEC-10): the search rules, `task_id`, and no task IDs for a Portfolio viewer.
     - P: the `task_display_id` CSV column (the P part of the 02-reporting team work field mapping, R-049).
+  - AT-138: (added 2026-12-04, DEC-31)
+    - C (RCF-03, RCF-04, DEC-31.4): the explicit one-project scope, and no project custom fields for a result that happens to contain one project.
+    - C (RCF-03, RCF-04, DEC-31.4): the same header for an empty result, and the check of the headers and field definitions.
+    - C (RCF-03, DEC-10, 02-reporting team work `cf_<key>` field mapping): no project custom field columns on an operational task row.
+    - P: the check of the report metadata. Its only source is CR-01, and no selected DEC adopts CR-01.
   - AT-107:
     - C (AC-27 rule 20, DEC-31.4): the team board stays readable through another valid route.
     - C (AC-27 rules 6 and 14, DEC-29.1, DEC-31.4): the control names only the affected view and carries no disclosure revision.
@@ -450,6 +456,7 @@ The later parts mark these parts in the owning documents. The list comes from a 
     - C (LIF-02, DEC-04): archive and restore do not count as task completion (AT-46).
     - C (DEC-10, 02-reporting section 9.2 and the `archived` field mapping): `filters_json` records the archive scope. The lifecycle status filter and the archive outcome are independent.
     - P: the table rows, the three scope outcomes, the labels and the active-board scope (D-06).
+    - C (DEC-10, 02-reporting FL-01, AT-44): counts, rows and downloads of one view or output use the same set of records. (added 2026-12-04, DEC-31)
     - P: the archive mode in the report metadata. Its only source is the P FL-01 archive paragraph (R-048), which applies D-06. No selected DEC adopts CR-01.
   - AT-122:
     - C (DEC-28.3, CF-08, CF-10, CF-11): the single or multiple setting, the 20-person limit, name and team only, enabled users and safe type changes.
@@ -497,6 +504,7 @@ The later parts mark these parts in the owning documents. The list comes from a 
     - P: the `rag` column. Its values come from the P part of the 02-reporting `rag` field mapping, added for DEC-22, as in AT-94. No selected DEC adopts it.
     - P: the `task_display_id` column. It comes from the P part of the 02-reporting team work field mapping (R-049), as in AT-137.
     - P: the escaping of text cells, the spreadsheet clients, the reference-parser recovery and the screen and PDF display (RP-09).
+    - C (RCF-03, DEC-10, 02-reporting section 9.2): apart from an added apostrophe, the full text stays unchanged. (added 2026-12-04, DEC-31)
   - AT-127:
     - C (DEC-28.5): the replay before reopening, the effect of each access change, fresh sign-in, and the RTO.
     - P: the service stays closed when the log cannot be read, and the runbook record (OPS-03).
@@ -800,6 +808,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 3 of 7: 02-reporting is applied. No list entry in section 5.10 changes. The 02-reporting markers agree with the entries for RCF-01, RCF-03, AT-94, AT-121, AT-124, AT-125, AT-126 and AT-137 |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 4 of 7: 03-access-control is applied. Section 5.10 adds the AC-25 rule 14 lifecycle part (LIF-03), as for CF-07. The other entries agree with the 03-access-control markers |
 | Section 5.10 | — | Version 0.6, DEC-31 marker part 5 of 7: 04-non-functional-and-operations is applied. No list entry in section 5.10 changes. The 04-non-functional-and-operations markers agree with the entries for AT-127, AT-129, AT-130, AT-131, AT-132 and AT-133 |
+| Section 5.10 | — | Version 0.6, DEC-31 marker part 6 of 7: 06-delivery-and-acceptance is applied. Section 5.10 adds AT-138 (the report metadata check is P, CR-01). AT-121 gets a C line for the same set of records (FL-01, DEC-10). AT-126 and AT-130 get C lines for the full CSV text (RCF-03) and the write response target (DEC-11). The other entries agree with the 06 markers |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
