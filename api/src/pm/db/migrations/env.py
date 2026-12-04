@@ -10,9 +10,11 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from pm.auth.models import metadata
 from pm.config import MigrationSettings
 from pm.db.engine import driver_connect_args
+
+# Every table module, so target_metadata holds all tables (packet 008 review round 2).
+from pm.db.tables import metadata
 
 SCHEMA = "public"
 

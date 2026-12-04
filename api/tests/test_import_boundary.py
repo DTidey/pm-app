@@ -72,12 +72,31 @@ def test_contracts_kept() -> None:
             "Only the policy and the module services import the protected tables",
         ),
         (
+            "db/engine.py",
+            "from pm.modules.projects.models import project",
+            "Only the policy and the module services import the protected tables",
+        ),
+        (
+            "modules/users/router.py",
+            "from sqlalchemy import select",
+            "Route modules import no table module and no SQLAlchemy",
+        ),
+        (
             "policy/actor.py",
             "from pm.modules.projects import service",
             "The policy package does not depend on module services or routes",
         ),
     ],
-    ids=["router-table", "router-sqlalchemy", "users-router", "auth", "operator", "policy"],
+    ids=[
+        "router-table",
+        "router-sqlalchemy",
+        "users-router",
+        "auth",
+        "operator",
+        "db-beside-registry",
+        "users-router-sqlalchemy",
+        "policy",
+    ],
 )
 def test_adversarial_forbidden_import_fails(
     tmp_path: Path, module: str, line: str, contract: str

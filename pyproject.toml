@@ -107,8 +107,13 @@ source_modules = [
 ]
 forbidden_modules = ["pm.modules.*.models", "pm.policy.models"]
 allow_indirect_imports = true
-# The reviewed operator exception (POL-01): the development fixture writes the tables directly.
-ignore_imports = ["pm.operator.access_fixture -> pm.modules.*.models"]
+# Reviewed exceptions (POL-01): the development fixture writes the tables directly, and the
+# migration table registry imports every table module so that Alembic sees all tables.
+ignore_imports = [
+    "pm.operator.access_fixture -> pm.modules.*.models",
+    "pm.db.tables -> pm.modules.*.models",
+    "pm.db.tables -> pm.policy.models",
+]
 
 [[tool.importlinter.contracts]]
 name = "The policy package does not depend on module services or routes"
