@@ -12,7 +12,7 @@ import uuid
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, get, names
+from access_support import World, get, names, run
 from pm.common.problems import NOT_FOUND
 from pm.operator.access_fixture import EXPECTED_TEAMS, team_id
 
@@ -80,6 +80,14 @@ async def test_viewer_with_admin_cursor(app: FastAPI, world: World) -> None:
     viewer = await world.browser(app, "viewer")
     page = (await get(viewer, "/api/v1/teams", f"cursor={admin['next_cursor']}")).json()
     assert (names(page), page["total"]) == (["Platform"], 2)
+
+
+# Packet 009 AC3: with every team retired, a viewer gets an empty page with a zero total
+async def test_viewer_empty_team_page(app: FastAPI, world: World) -> None:
+    await run(world.engine, "UPDATE team SET retired = true")
+    result = await get(await world.browser(app, "viewer"), "/api/v1/teams")
+    assert result.status == 200
+    assert result.json() == {"items": [], "total": 0, "next_cursor": None}
 
 
 # AC8: team pages keep the total and continue by (name, ID)
