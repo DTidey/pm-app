@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 00-overview.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-31, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-32, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ The Project and Portfolio Management Service is an internal web service for one 
 
 The service must be a polished, responsive web application with straightforward maintenance, updates and deployment (SC-08, C — refer to 01-work-management, SC-08).
 
-This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-31, refer to 07-decision-register). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31)
+This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-31) and on 2026-12-04 (DEC-32). Refer to 07-decision-register. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "It also records the decisions made on 2026-12-02 (DEC-15–DEC-31, refer to 07-decision-register)."
 
 An independent review (GPT-6.2 Sol, 2026-12-02) raised 55 findings. They were triaged in `work/openai-review-triage.md`, and the requester accepted the triage. Version 0.3 of the document set applies them. The decisions from that review are DEC-28. One accepted risk is recorded (AR-01, refer to 07-decision-register, Independent review). (added 2026-12-02, DEC-28)
 
@@ -32,6 +32,11 @@ On 2026-12-02 the requester answered every remaining open item. The decision is 
 - DEC-31.3: open item OI-04 is closed. There is no Okta API service app. Leaver handling stays manual.
 - DEC-31.4: open item OI-05 is closed. The detail rules in its named scope are C. The P parts of the extra IDs in its scope note stay P until the approver confirms that scope. Separate packets change their markers, one document at a time. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detail rules in its scope are C."
 - DEC-31.5: development and production use an existing, centrally managed PostgreSQL 17 instance. The service runs no database container. Open items OI-11–OI-14 record what the database service owner must confirm.
+
+On 2026-12-04 the requester answered two questions of packet 008. The decision is DEC-32. (added 2026-12-04, DEC-32)
+
+- DEC-32.1: a retired team gives no access through grants or memberships.
+- DEC-32.2: a Portfolio viewer can list and read the teams that are not retired, with the team name and status only.
 
 Review position (from v1.11): 10 High findings require approved dispositions before Increment 2. A recorded recommendation is not approval or evidence of a completed application test. Refer to 06-delivery-and-acceptance, GATE-I2, and 07-decision-register, the High-finding table. (revised 2026-12-02, R-053) By DEC-30.1, the High findings of the independent review and its re-check also join GATE-I2. Each closes with its document fix and the matching foundation evidence. (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2."
 
@@ -88,7 +93,7 @@ Not in the first release:
 | `04-non-functional-and-operations.md` | Okta sign-in and user lifecycle (AU), session and offboarding policy, quality requirements, operating targets and recovery.<br>Responsive behaviour, accessibility, browsers and time display, OPS-01–OPS-04, SES-01 policy level (revised 2026-12-02, R-012, R-039) | Service owner |
 | `../ARCHITECTURE.md` (Draft v0.8) and `../adr/` | Application architecture and technology, Linux deployment, engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 implementation, CSP-01, LOCAL-01, LOCAL-02). Engineering items for the foundation spike (DEC-29.7). Architecture decision records, including ADR-0000 (build vs buy, accepted as build by DEC-20) and ADR-0008 (job queue) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) | Technical lead |
 | `06-delivery-and-acceptance.md` | Implementation sequence and increments, first usable slice, functional acceptance tests (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-53, new AT-54–AT-69, AT-93–AT-99 and AT-120–AT-139), DEV-01–DEV-04, fixtures FIX-01–FIX-03, TEST-01, DOC-01 | Development lead |
-| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-31, accepted risks (AR-xx), open items OI-01–OI-14.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) | Service product owner |
+| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-32, accepted risks (AR-xx), open items OI-01–OI-14.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "DEC-01–DEC-31" | Service product owner |
 
 There is no `05` file. Number 05 is the architecture (`ARCHITECTURE.md` and `docs/adr/`). The gap is intentional. It keeps the requirement documents in reading order and shows where the architecture fits.
 
@@ -104,7 +109,7 @@ Every requirement carries one of these markers. Some carry two (for example "C /
 | P · Proposed | A functional default or engineering interpretation for review. It is not an additional user-approved requirement. |
 | O · Open | A configuration or design input still needed. No value or technology choice is implied. |
 
-Decisions DEC-01–DEC-31 are C. DEC-31.4 closed OI-05 on 2026-12-02. Separate packets change the markers of the approved rules in 7 parts, one document at a time. Part 1 applies them to this document and to 07-decision-register (refer to 07-decision-register, section 5.10, marker progress). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31)
+Decisions DEC-01–DEC-32 are C. DEC-31.4 closed OI-05 on 2026-12-02. Separate packets change the markers of the approved rules in 7 parts, one document at a time. Part 1 applies them to this document and to 07-decision-register (refer to 07-decision-register, section 5.10, marker progress). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-32)
 
 Until all 7 parts are applied: (added 2026-12-03, DEC-31)
 
@@ -116,6 +121,8 @@ Until all 7 parts are applied: (added 2026-12-03, DEC-31)
 > Superseded by DEC-31 (marker part 1): "A separate packet changes the markers of the approved rules in this document set. Until then, the markers stay as they are, and 07-decision-register, DEC-31, is the record of the decision."
 
 > Superseded by DEC-31: "Decisions DEC-15–DEC-30 are C. The detailed rules that implement them are P until they are approved (refer to 07-decision-register, OI-05)."
+
+> Superseded by DEC-32: "Decisions DEC-01–DEC-31 are C."
 
 A requirement changed on 2026-12-02 ends with "(revised 2026-12-02, DEC-nn)". A change for a finding of the independent review ends with "(revised 2026-12-02, R-nnn)" or "(added 2026-12-02, R-nnn)". A change from the re-check ends with "(revised 2026-12-02, N-nnn, DEC-29)", "(revised 2026-12-02, R-nnn, DEC-29)" or the "added" form. (revised 2026-12-02, DEC-29) Confirmed text that a decision supersedes stays visible in a "Superseded by DEC-nn" note.
 
@@ -305,6 +312,7 @@ A source supports technical facts only. A component or architecture selection re
 | DEC-31 bullets, status legend, glossary | — | Version 0.6, DEC-31 marker part 1 of 7:<br>- P to C, because a DEC decides them directly: risk or issue responsible person (DEC-10, AC-11, DEC-31.1), unresolved risk or issue (DEC-10), enabled profile (DEC-09), field key and retired field (DEC-31.4), disclosure revision (DEC-08).<br>- P to C for the detail part: live update, manual order, board sort, invalidation event, RAG rating (PR-05) and export file store.<br>- Split into C and P parts: unarchived record and current board scope. Their P parts wait for D-06 or AC-04.<br>- Parts that stay P: the PR-02 RAG row P part, and the JOB-03 time limits and roles.<br>- Also P: the 5-second value in AC-27, and the client purge parts of RT-02, RT-03, RT-07 and AC-27 (AC-29). The RT-07 sign-out clearing in every tab is C (DEC-29.5).<br>- Outstanding task: the state set is C (DEC-10 field mapping). The archive scope stays P (D-06).<br>- Unchanged P: active concurrent user and finding disposition. No DEC adopts them.<br>- The old markers and words are in "Superseded by DEC-31" notes.<br>- The DEC-31 bullets and the status legend point to the marker progress in 07.<br>- The DEC-31.4 bullet and the status legend say that the P parts of the extra scope-note IDs stay P until the approver confirms the scope |
 | DEC-31 bullets, glossary | — | Version 0.6, DEC-31 consistency pass, after parts 1–7: the glossary row "Current board scope" has the C parts of AC-04 as C. The P part is the additive routes and project inheritance. The DEC-31 bullet names parts 2–7. Old text kept in "Superseded by DEC-31" notes |
 | Reference [40] | — | Version 0.6, packet 004 (2026-12-04): reference [40] links the SQLAlchemy 2.1 documentation. Old text kept in a "Superseded by packet 004" note |
+| Version line, purpose, document map, status legend | — | DEC-32 (2026-12-04): the version line gives the range DEC-15–DEC-32. The purpose, the 07 row and the status legend give the range DEC-01–DEC-32 or name DEC-32. Added the DEC-32 paragraph. Version unchanged. Old text kept in "Superseded by DEC-32" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
