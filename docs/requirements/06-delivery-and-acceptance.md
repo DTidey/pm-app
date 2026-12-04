@@ -71,6 +71,8 @@ DEC-31.1 selected these proposals (DEC-01–DEC-14) on 2026-12-02. The quotation
 
 P: A deferral needs an owner, reason, impact and replacement gate. A deferral is not automatic acceptance. (revised 2026-12-04, DEC-31)
 
+The evidence record for the High findings that GATE-I2 names is in `docs/reviews/gate-i2-evidence.md`. (added 2026-12-04, GATE-I2 record)
+
 Note (added 2026-12-02, DEC-29): DEC-30.1 closes open item OI-09. The High findings of the independent review and its re-check join GATE-I2 (section 2.1, 07-decision-register). (revised 2026-12-02, DEC-30) Superseded by DEC-30: "open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2 (see 07-decision-register)." DEC-29 closes the external document review. The remaining implementation-detail items are tracked engineering items for the foundation spike and the acceptance tests (see ARCHITECTURE.md, "Engineering items for the foundation spike"). Their evidence is recorded with the foundation proof or with the tests that cover them.
 
 Milestones (C / P). The gate and the increments use three separate milestones. (added 2026-12-02, R-044) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
