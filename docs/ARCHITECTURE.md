@@ -9,9 +9,9 @@
 | **Changes** | Refer to section 19 (change log) and section 20 (changes from specification v1.11) |
 | **Scope** | Technical architecture, technology choices and the engineering contracts ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 (implementation), CSP-01, LOCAL-01 and LOCAL-02. Functional and policy requirements live in the requirement documents `requirements/00`–`07`. This document refers to their IDs and does not restate them. |
 
-**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-15–DEC-31 (07-decision-register).
+**Requirement status in this document.** C, P and O have the meanings defined in 00-overview. Technical design in this document is **P** (proposed for review) unless it is marked C. C items come from confirmed specification rules or from decisions DEC-01–DEC-31 (07-decision-register). DEC-31.1 selected DEC-01–DEC-14. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "C items come from confirmed specification rules or from decisions DEC-15–DEC-31 (07-decision-register)."
 
-Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). Version 0.7 applies decision DEC-30: PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, and more High findings join GATE-I2 (section 19). Version 0.8 applies decision DEC-31.5: the service uses an existing, centrally managed PostgreSQL 17 instance (section 19). This version changes no other C / P marker. It adds no requirement IDs. It refers to the IDs that the requirement documents own.
+Version 0.5 applies the independent review as triaged (findings R-001–R-055, section 19). Version 0.6 applies the re-check of that review as triaged (findings N-001–N-022) and decision DEC-29 (section 19). Version 0.7 applies decision DEC-30: PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out, and more High findings join GATE-I2 (section 19). Version 0.8 applies decision DEC-31.5: the service uses an existing, centrally managed PostgreSQL 17 instance (section 19). Version 0.8 also applies the C / P markers of DEC-31.2 and DEC-31.4 (marker part 7 of 7, 07-decision-register section 5.10). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "This version changes no other C / P marker." It adds no requirement IDs. It refers to the IDs that the requirement documents own.
 
 ---
 
@@ -55,7 +55,7 @@ External API access is deferred (DEC-19, section 11).
 | Constraint | Value |
 |---|---|
 | Users | C: about 50 contributors and 200–300 portfolio readers, with 20–30 active users combined (04-non-functional-and-operations) |
-| Design workload | P: 350 accounts, 30 mixed active users, 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board (04-non-functional-and-operations, 06-delivery-and-acceptance FIX-02). This is a test workload, not a business limit |
+| Design workload | C (FIX-02, DEC-14, selected by DEC-31.1): 350 accounts, 30 mixed active users, 20 teams, 500 projects, 50,000 tasks, 250,000 comments and a 5,000-task board (04-non-functional-and-operations, 06-delivery-and-acceptance FIX-02). This is a test workload, not a business limit. P: the definition of an active user for the workload measurement (00-overview, glossary). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P". |
 | Identity | C: Okta sign-in (04-non-functional-and-operations, AU-01) |
 | Hosting | C: Linux with Docker Compose. Access only from the organisational network or VPN |
 | Languages | C: Python and PostgreSQL. TypeScript for the web client (DEC-15) |
@@ -65,17 +65,17 @@ External API access is deferred (DEC-19, section 11).
 
 1. **Feels instant.** The UI shows the result of a user action at once (optimistic update) and does not wait for the server. Local feedback appears in under 100 ms. The server targets for saved acknowledgement and page loads are in 04-non-functional-and-operations.
 2. **Collaborative.** Changes made by one user appear for other users who view the same board, task or project within about 1 second (C, DEC-17, RT-01).
-3. **Secure by default.** Okta sign-in only. One server policy boundary for every request, response field and live event (POL-01, 03-access-control AC-27). Auditable changes.
+3. **Secure by default.** C (AU-01, POL-01, DEC-07, AC-27): Okta sign-in only. One server policy boundary for every request, response field and live event (POL-01, 03-access-control AC-27). P: Auditable changes. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 4. **Recoverable.** C: recovery point objective (RPO) 24 hours and recovery time objective (RTO) 4 business hours (04-non-functional-and-operations). The central database service provides backups, point-in-time recovery and restore (C, DEC-31.5). Evidence that it meets these targets is open item OI-11 (section 12.5). (revised 2026-12-02, DEC-31)
 5. **Simple to operate.** A small team can run the service on one VM with Docker Compose.
-6. **Easy to extend.** New custom field types need no database schema change. One documented API serves the UI now and other programs later (DEC-19).
+6. **Easy to extend.** New custom field types need no database schema change. C (DEC-19): One documented API serves the UI now and other programs later (DEC-19). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 
 ### Non-goals (for now)
 
 - Multi-tenant SaaS. The service is for one organisation.
-- Native mobile apps and a PWA (DEC-18). The web UI is responsive (04-non-functional-and-operations).
+- C (DEC-18, SC-08): Native mobile apps and a PWA (DEC-18). The web UI is responsive (04-non-functional-and-operations). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - Offline editing.
-- Access for other programs (DEC-19). Section 11 keeps the design for later.
+- C (DEC-19): Access for other programs (DEC-19). Section 11 keeps the design for later. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ### Build vs buy
 
@@ -114,22 +114,22 @@ flowchart LR
     EW <-- TLS --> PG
     EW -- input over a pipe --> RS
     API <-- OIDC code flow --> OKTA
-    WK -. optional OPS-02 automation, not approved .-> OKTA
+    WK -. OPS-02 automation option, not adopted .-> OKTA
 ```
 
 **Shape:** a **modular monolith**. There is one Python codebase and one deployable image. It runs as three kinds of process:
 
-- the API, which also serves the WebSocket endpoint
+- C (DEC-28.6, section 6.7): the API, which also serves the WebSocket endpoint (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - the worker, which also runs periodic tasks and the outbox relay
-- the export worker, which renders PDFs and CSVs one at a time (JOB-01). It starts each PDF render in a sandboxed subprocess (section 7.6). Finished files are stored in PostgreSQL (section 7.5). (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, DEC-29)
+- C (JOB-01, DEC-08): the export worker, which renders PDFs and CSVs one at a time (JOB-01). P (the fallback of section 7.6): It starts each PDF render in a sandboxed subprocess (section 7.6). C (DEC-29.2): Finished files are stored in PostgreSQL (section 7.5). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, DEC-29)
 
 At this scale, microservices add operating cost and no benefit. Internal modules have clear boundaries.
 
-There is no object storage, no virus scanner and no SMTP relay. Attachments and email notifications are out of scope (DEC-18).
+C (DEC-18): There is no object storage, no virus scanner and no SMTP relay. Attachments and email notifications are out of scope (DEC-18). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 
-Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). There is no separate message service (section 6.2). (added 2026-12-02, DEC-30)
+C (DEC-30.2): Live events use PostgreSQL `LISTEN/NOTIFY`. There is no separate message service (section 6.2). (added 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-30.2)" followed the first sentence only.
 
-The database is an existing, centrally managed PostgreSQL 17 instance outside the application VM (C, DEC-31.5). The service runs no database container. The application connects to the instance with TLS (section 12.1). (added 2026-12-02, DEC-31)
+C (DEC-31.5): The database is an existing, centrally managed PostgreSQL 17 instance outside the application VM. The service runs no database container. The application connects to the instance with TLS (section 12.1). (added 2026-12-02, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-31.5)" followed the first sentence only.
 
 ---
 
@@ -162,7 +162,7 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Templates for PDF | **Jinja2** with autoescape | Trusted application templates only (JOB-05) |
 | Packaging | **uv** | Reproducible, locked dependencies |
 | Lint / format / types | **Ruff**, **mypy** (or pyright), **import-linter** | import-linter enforces the policy boundary (POL-02) |
-| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real PostgreSQL 17, the production version, DEC-31.5) | (revised 2026-12-02, DEC-31) |
+| Tests | **pytest**, **pytest-asyncio**, **testcontainers** (real PostgreSQL 17, the production version, DEC-31.5) | C (DEC-31.5): automated tests use PostgreSQL 17 in testcontainers. (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 
 ### 3.3 Frontend
 
@@ -184,25 +184,27 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | API client | **Generated from OpenAPI** (`openapi-typescript` + `openapi-fetch`, or Orval) | Backend and frontend contracts cannot drift |
 | Tests | **Vitest**, **Testing Library**, **Playwright**, **axe** | |
 
-Rich text is not used. Comments, descriptions and long-text custom fields are plain text (01-work-management, CO-01 P and CF-11).
+Rich text is not used. Comments, descriptions and long-text custom fields are plain text (01-work-management, CO-01 P part and CF-11).
 
 ### 3.4 Data and infrastructure
 
 | Concern | Choice |
 |---|---|
-| Database | **PostgreSQL 17** (C: PostgreSQL. C, DEC-31.5: an existing, centrally managed PostgreSQL 17 instance for development and production). The service runs no database container. The application connects to the instance with TLS. Holds business data, sessions, jobs, the outbox, export job state and temporary export files. The roles, permissions, extensions and connections that the service needs are open items OI-12 and OI-13 (section 12.1) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 (C: PostgreSQL. P: version 18)”. |
+| Database | **PostgreSQL 17** (C: PostgreSQL. C, DEC-31.5: an existing, centrally managed PostgreSQL 17 instance for development and production). C (DEC-31.5): The service runs no database container. The application connects to the instance with TLS. C (DEC-15, the confirmed PostgreSQL rule): It holds the business data. C (SES-01 implementation item 1, DEC-09): It holds the sessions. C (JOB-01, DEC-08): It holds the jobs and the export job state. C (DEC-29.2): It holds the temporary export files. P (section 6.2, no DEC adopts the outbox): It holds the outbox. The roles, permissions, extensions and connections that the service needs are open items OI-12 and OI-13 (section 12.1) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 (C: PostgreSQL. P: version 18)”. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P: Holds business data, sessions, jobs, the outbox, export job state and temporary export files." |
 | Real-time fan-out | C (DEC-30.2): **PostgreSQL `LISTEN/NOTIFY`**. There is no separate message service. The relay and the live hub use the database that they already use (section 6.2) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
 | Temporary export files | C (DEC-29.2): stored in **PostgreSQL**, in the `export_file` table. Expiry is a `DELETE`. There is no export volume (JOB-03, section 7.5) (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, N-008, DEC-29) |
 | Reverse proxy | The organisation's HTTPS proxy where available, otherwise **Nginx** (TLS, static files, WebSocket upgrade) |
 | Containers | **Docker** images. **Docker Compose** for deployment (C) |
-| Development identity provider | **Dex**, development profile only (LOCAL-01) |
+| Development identity provider | C (LOCAL-01, DEC-06): **Dex**, development profile only (LOCAL-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document |
 
-### 3.5 Version and maintenance policy (P)
+### 3.5 Version and maintenance policy (C / P)
 
-- Pin supported patch releases and lock all Python and npm dependencies.
-- Name an upgrade owner. Review published support dates of Python, PostgreSQL, FastAPI, React, Procrastinate, WeasyPrint and the base image at least quarterly. Upgrade before support ends.
-- FastAPI uses 0.x version numbers and has no long-term-support line. Review its release notes at each monthly dependency review.
-- Confirm the complete version set before use (DEC-11).
+(revised 2026-12-04, DEC-31) Superseded by DEC-31: the heading marker was "(P)", and the first four bullets had no marker of their own.
+
+- C (DEC-11, selected by DEC-31.1): Pin supported patch releases and lock all Python and npm dependencies. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the heading marker "(P)".
+- P: Name an upgrade owner. Review published support dates of Python, PostgreSQL, FastAPI, React, Procrastinate, WeasyPrint and the base image at least quarterly. Upgrade before support ends.
+- P: FastAPI uses 0.x version numbers and has no long-term-support line. Review its release notes at each monthly dependency review.
+- C (DEC-11, selected by DEC-31.1): Confirm the complete version set before use (DEC-11). Each component is pinned when that component is introduced. P: Python 3.14 until the backend component is built (07-decision-register, section 5.10). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the heading marker "(P)".
 - C (DEC-31.5): PostgreSQL is version 17. The central database service owns PostgreSQL upgrades. The upgrade policy from version 17 to later versions is open item OI-14. (added 2026-12-02, DEC-31)
 
 ### 3.6 Alternatives considered
@@ -214,9 +216,9 @@ Rich text is not used. Comments, descriptions and long-text custom fields are pl
 | Python UI frameworks (Reflex, NiceGUI, Streamlit) | Not suitable for a polished, interactive collaborative app |
 | Next.js | Server rendering is not needed behind sign-in. A static SPA is simpler on-prem |
 | arq | Original choice in v0.1. Rejected: maintenance-only since October 2025 (ADR-0008) |
-| Celery | Needs a broker. JOB-01 proposes no broker. Rejected (ADR-0008) |
+| Celery | Needs a broker. JOB-01 allows no additional broker (C, DEC-08). Rejected (ADR-0008) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "JOB-01 proposes no broker." |
 | Redis pub/sub for the live fan-out (the choice up to v0.6) | Dropped by DEC-30.2 (C). PostgreSQL `LISTEN/NOTIFY` is the fan-out. It is already used to wake the relay and the job workers, and to signal access changes to the live hub (section 6.4). The first release has one API replica (C, DEC-28.6), and live events are invalidation-only (C, DEC-29.1). Redis is therefore not necessary, and one service fewer runs. OI-10 is closed (section 17, question 9) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
-| Adopting an existing product (Plane, OpenProject, ...) | Not evaluated. DEC-20 decided to build. Refer to ADR-0000 (evaluation plan withdrawn, kept as history) |
+| Adopting an existing product (Plane, OpenProject, ...) | C (DEC-20): Not evaluated. DEC-20 decided to build. Refer to ADR-0000 (evaluation plan withdrawn, kept as history) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 
 ---
 
@@ -255,7 +257,7 @@ sequenceDiagram
 - **Issuer:** the Okta **org authorization server**. The exact issuer comes from IT. Do not assume `/oauth2/default`.
 - **Scopes:** `openid profile email`. No `groups` scope and no groups claim. No `offline_access`, so the service stores no refresh token.
 - **Tokens:** the API discards Okta tokens after validation. It keeps the ID token only if the organisation requires Okta sign-out, because Okta needs it as `id_token_hint`. The API stores the ID token in the session row and never sends it to the browser.
-- **Roles:** the API never derives roles or teams from Okta. Roles, teams and memberships are local (03-access-control, AC-01 and AC-16).
+- **Roles (C, SC-06, AC-01, AC-16):** the API never derives roles or teams from Okta. Roles, teams and memberships are local (03-access-control, AC-01 and AC-16). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Details (P)".
 - **Sign-out:** deletes the session row and shows a signed-out page. The broader Okta session stays unchanged unless policy requires otherwise (04-non-functional-and-operations). The client clears browser state before it renders anything (C, DEC-29.5, section 6.6). (revised 2026-12-02, N-017, DEC-29)
 - **CSRF:** `SameSite=Lax` cookie, a session-bound CSRF token in a request header on every state-changing request, and an `Origin` check.
 - **WebSockets:** the upgrade request must carry the session cookie and an allowed `Origin`.
@@ -263,54 +265,56 @@ sequenceDiagram
 
 ### 4.2 Identity key — ID-01
 
-**ID-01  P.** Find or create a profile exclusively by the exact validated (issuer, subject) pair, protected by a database uniqueness constraint and transaction-safe creation. Email, display name and username are mutable attributes. They are never lookup, fallback, linking or recovery keys. Different subjects with the same reused email remain different people with no transferred roles or history. Authlib validates tokens but does not look up or create users. The application code owns lookup and creation, and must not add an email-based path. Review the Authlib integration's validation and add explicit checks for any of signature, issuer, audience, expiry and nonce that it does not enforce. If the service calls UserInfo, validate that the UserInfo subject equals the ID-token subject. (revised 2026-12-02, DEC-15)
+**ID-01  C / P.** C (DEC-06, selected by DEC-31.1): Find or create a profile exclusively by the exact validated (issuer, subject) pair, protected by a database uniqueness constraint and transaction-safe creation. Email, display name and username are mutable attributes. They are never lookup, fallback, linking or recovery keys. Different subjects with the same reused email remain different people with no transferred roles or history. Authlib validates tokens but does not look up or create users. The application code owns lookup and creation, and must not add an email-based path. Review the Authlib integration's validation and add explicit checks for any of signature, issuer, audience, expiry and nonce that it does not enforce. If the service calls UserInfo, validate that the UserInfo subject equals the ID-token subject. P (DEC-06, DEC-31.2): the OIDC library Authlib. DEC-31.1 adopts the provider-independent rule, not the proposed library. (revised 2026-12-02, DEC-15) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
-Implementation notes (P):
+Implementation notes (C / P): (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Implementation notes (P):"
 
-- `user` has a unique constraint on `(okta_issuer, okta_subject)`.
-- Creation uses `INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ... RETURNING id`. Concurrent first sign-ins therefore resolve to one profile (03-access-control, AT-21).
-- A new profile gets the Portfolio viewer role and nothing else (03-access-control, AC-01).
-- An operator command creates the initial service administrator, for example `pm admin bootstrap --issuer ... --subject ...`. The first person to sign in never becomes an administrator (04-non-functional-and-operations). The command is an operator-only exception to Viewer-first admission. It writes an administrator audit entry. It changes nothing when an operator runs it again for an existing administrator. The same command recovers from the loss or suspension of the last effective administrator. The rules are in 03-access-control, AC-16. (revised 2026-12-02, R-036)
+- C (ID-01, DEC-06): The profile table has a unique constraint on the (issuer, subject) pair. P: The table is `user`, with the columns `okta_issuer` and `okta_subject`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "`user` has a unique constraint on `(okta_issuer, okta_subject)`." was P under "Implementation notes (P)".
+- P: Creation uses `INSERT ... ON CONFLICT (okta_issuer, okta_subject) DO UPDATE SET name = ..., email = ... RETURNING id`. C (ID-01, DEC-06): Concurrent first sign-ins therefore resolve to one profile (03-access-control, AT-21). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Implementation notes (P):".
+- C (AC-01): A new profile gets the Portfolio viewer role and nothing else (03-access-control, AC-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Implementation notes (P):".
+- C (ID-01, DEC-06, AC-16): An operator command creates the initial service administrator. P: The command can be `pm admin bootstrap --issuer ... --subject ...`. C (ID-01, DEC-06, AC-16): The first person to sign in never becomes an administrator (04-non-functional-and-operations). The command is an operator-only exception to Viewer-first admission. It writes an administrator audit entry. It changes nothing when an operator runs it again for an existing administrator. The same command recovers from the loss or suspension of the last effective administrator. The rules are in 03-access-control, AC-16. (revised 2026-12-02, R-036) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Implementation notes (P)", and the first sentence said "An operator command creates the initial service administrator, for example `pm admin bootstrap --issuer ... --subject ...`."
 
 ### 4.3 Sessions — SES-01 implementation
 
-The SES-01 policy (two clocks, proposed 30 minutes idle and 8 hours absolute, which requests count as user activity) is in 04-non-functional-and-operations. The implementation is as follows.
+The SES-01 policy (two clocks, 30 minutes idle and 8 hours absolute (C, DEC-09), which requests count as user activity) is in 04-non-functional-and-operations. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "proposed 30 minutes idle and 8 hours absolute". The implementation is as follows.
 
-**SES-01 (implementation)  P.** (revised 2026-12-02, DEC-15, DEC-17)
+**SES-01 (implementation)  C.** C (DEC-09, selected by DEC-31.1): the ten items that follow. (revised 2026-12-02, DEC-15, DEC-17) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
-1. **Storage.** Sessions are rows in PostgreSQL table `session`: `id`, hash of the session token, `user_id`, `authenticated_at`, `last_user_activity_at`, `absolute_expires_at`, `revoked_at`, `created_at`. The cookie carries only the random token. The database stores only its hash. (revised 2026-12-02, DEC-30: the sentence on sessions outside PostgreSQL is removed)
-2. **Check on every protected request.** The API rejects the request when the idle deadline or the absolute deadline is past. It also rejects the request when the session is revoked or the user is suspended. It uses database server time.
-3. **Client marker.** In a single-page application, the server cannot tell a user action from a background request. The client must therefore mark requests that come directly from a user action with the header `X-PM-Interaction: user`. These are navigation to a view, explicit filter or search actions and interactive form submissions. TanStack Query refetches, polling, live-update recovery, export-status checks and prefetches must not send the marker.
-4. **Server classification.** Each endpoint declares an activity class: `interactive` or `background`. The default is `background`. A request refreshes `last_user_activity_at` only when it has the marker, the endpoint is `interactive` and the request succeeds. The notification poll, export-status, heartbeat and WebSocket endpoints are always `background`, even with the marker.
-5. **No backwards movement.** The update is `SET last_user_activity_at = greatest(last_user_activity_at, now())`. No request resets the absolute clock.
-6. **Write rate and tolerance.** The API writes `last_user_activity_at` at most once every 30 seconds per session. The idle deadline is therefore `last_user_activity_at` plus the idle limit plus 30 seconds. A session never expires before one full idle period after the last interaction. It expires at most 30 seconds after the end of that period. The approved tolerance is in 04-non-functional-and-operations, SES-01. (revised 2026-12-02, R-035)
-7. **Live connections.** WebSocket messages, received events and heartbeats are never user activity (01-work-management, RT-05). The live hub closes a connection when its session reaches either deadline, is revoked, or its user is suspended (03-access-control, AC-27). The hub re-reads the session deadlines from the database before it closes a connection, because HTTP activity in another tab can extend the idle deadline. All tabs of a browser share one session row. Concurrent requests use `greatest(...)` (item 5), so their order of arrival does not matter. (revised 2026-12-02, R-035)
-8. **Suspension and sign-out.** When a user is suspended, the same transaction revokes all of the user's sessions and publishes an access-change event (section 6.4). The next protected request fails.
-9. **Restore.** After a database restore, all session rows are deleted before the service reopens. Every user must sign in again (04-non-functional-and-operations OPS-03, section 12.5). (revised 2026-12-02, R-012, DEC-28)
-10. **Logging.** Never log session tokens, CSRF tokens or Okta tokens.
+1. **Storage.** Sessions are rows in PostgreSQL table `session`: `id`, hash of the session token, `user_id`, `authenticated_at`, `last_user_activity_at`, `absolute_expires_at`, `revoked_at`, `created_at`. The cookie carries only the random token. The database stores only its hash. (revised 2026-12-02, DEC-30: the sentence on sessions outside PostgreSQL is removed) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+2. **Check on every protected request.** The API rejects the request when the idle deadline or the absolute deadline is past. It also rejects the request when the session is revoked or the user is suspended. It uses database server time. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+3. **Client marker.** In a single-page application, the server cannot tell a user action from a background request. The client must therefore mark requests that come directly from a user action with the header `X-PM-Interaction: user`. These are navigation to a view, explicit filter or search actions and interactive form submissions. TanStack Query refetches, polling, live-update recovery, export-status checks and prefetches must not send the marker. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+4. **Server classification.** Each endpoint declares an activity class: `interactive` or `background`. The default is `background`. A request refreshes `last_user_activity_at` only when it has the marker, the endpoint is `interactive` and the request succeeds. The notification poll, export-status, heartbeat and WebSocket endpoints are always `background`, even with the marker. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+5. **No backwards movement.** The update is `SET last_user_activity_at = greatest(last_user_activity_at, now())`. No request resets the absolute clock. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+6. **Write rate and tolerance.** The API writes `last_user_activity_at` at most once every 30 seconds per session. The idle deadline is therefore `last_user_activity_at` plus the idle limit plus 30 seconds. A session never expires before one full idle period after the last interaction. It expires at most 30 seconds after the end of that period. The approved tolerance is in 04-non-functional-and-operations, SES-01. (revised 2026-12-02, R-035) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+7. **Live connections.** WebSocket messages, received events and heartbeats are never user activity (01-work-management, RT-05). The live hub closes a connection when its session reaches either deadline, is revoked, or its user is suspended (03-access-control, AC-27). The hub re-reads the session deadlines from the database before it closes a connection, because HTTP activity in another tab can extend the idle deadline. All tabs of a browser share one session row. Concurrent requests use `greatest(...)` (item 5), so their order of arrival does not matter. (revised 2026-12-02, R-035) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+8. **Suspension and sign-out.** When a user is suspended, the same transaction revokes all of the user's sessions and publishes an access-change event (section 6.4). The next protected request fails. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+9. **Restore.** After a database restore, all session rows are deleted before the service reopens. Every user must sign in again (04-non-functional-and-operations OPS-03, section 12.5). (revised 2026-12-02, R-012, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
+10. **Logging.** Never log session tokens, CSRF tokens or Okta tokens. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "SES-01 (implementation)  P."
 
 The marker is not a security control, and it does not prove that a person is present. It marks first-party UI interaction, as opposed to the client's background traffic. A user's own script can send it, but only with that user's valid session. It exists so that the client's background traffic does not extend the idle clock. (revised 2026-12-02, R-035)
 
 ### 4.4 Leavers (OPS-02)
 
-The OPS-02 manual process stays the plan of record (04-non-functional-and-operations): Okta unassignment plus local suspension. Local suspension revokes sessions at once (section 4.3).
+C (OPS-02, DEC-09, DEC-31.3): The OPS-02 manual process stays the plan of record (04-non-functional-and-operations): Okta unassignment plus local suspension. Local suspension revokes sessions at once (section 4.3). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
 
-**Automation option (P, not approved).** If the manual process cannot meet the approved revocation window, an hourly worker job can do two separate checks:
+**Automation option (Not adopted, DEC-31.3).** DEC-31.3 does not adopt this option. There is no Okta API service app. The text that follows is kept as history. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Automation option (P, not approved)."
+
+If the manual process cannot meet the approved revocation window, an hourly worker job can do two separate checks:
 
 - the user status from the Okta Users API, including deprovisioned users
 - the effective assignment to this application (direct or through a group) from the Okta Apps API.
 
-The job suspends a user who is deactivated, deprovisioned or no longer assigned. A failed run raises an alert. An hourly job cannot guarantee a revocation window shorter than its interval plus any delay. It needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and read-only scopes (`okta.users.read`, `okta.apps.read`). (revised 2026-12-02, R-013) Whether this app is allowed is open item **OI-04**. SCIM provisioning is not proposed for the first release.
+The job suspends a user who is deactivated, deprovisioned or no longer assigned. A failed run raises an alert. An hourly job cannot guarantee a revocation window shorter than its interval plus any delay. It needs an Okta API service app on the org authorization server with `private_key_jwt` client authentication and read-only scopes (`okta.users.read`, `okta.apps.read`). (revised 2026-12-02, R-013) DEC-31.3 closed open item **OI-04**: there is no Okta API service app. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Whether this app is allowed is open item **OI-04**." SCIM provisioning is not proposed for the first release.
 
 ### 4.5 Authorisation — POL-01, POL-02, POL-03
 
-The AC catalogue in 03-access-control is the only permission model. That includes AC-23–AC-26 for custom fields and AC-27 for live events. Architecture v0.2's workspace and board roles and its Okta-group-to-role mapping are removed.
+C (POL-01, DEC-07): The AC catalogue in 03-access-control is the only permission model. That includes AC-23–AC-26 for custom fields and AC-27 for live events. Architecture v0.2's workspace and board roles and its Okta-group-to-role mapping are removed. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 
-**POL-01  P.** One explicit-actor application policy module implements the permission catalogue (03-access-control, AC-01–AC-27). Protected selectors return only authorised records and fields. Every API endpoint, list, count, search, autocomplete, board, My tasks, notification, report, export, live event and worker uses those selectors before aggregation, pagination or serialisation. Responses contain only the fields that the actor can read. This includes custom field values (01-work-management, CF-07), hidden comment bodies and retained revisions. Missing actor or unsupported action denies access. Do not rely on browser controls, or on thread-local or context-variable identity. Entry points must not query protected models without the policy boundary. Document and review narrow migration and operator exceptions. (revised 2026-12-02, DEC-15, DEC-16, DEC-17)
+**POL-01  C.** C (DEC-07, selected by DEC-31.1): One explicit-actor application policy module implements the permission catalogue (03-access-control, AC-01–AC-27). Protected selectors return only authorised records and fields. Every API endpoint, list, count, search, autocomplete, board, My tasks, notification, report, export, live event and worker uses those selectors before aggregation, pagination or serialisation. Responses contain only the fields that the actor can read. This includes custom field values (01-work-management, CF-07), hidden comment bodies and retained revisions. Missing actor or unsupported action denies access. Do not rely on browser controls, or on thread-local or context-variable identity. Entry points must not query protected models without the policy boundary. Document and review narrow migration and operator exceptions. (revised 2026-12-02, DEC-15, DEC-16, DEC-17) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
-**POL-02  P.** Mutations retrieve authorised current state, do a check of the specific action and commit atomically. Visibility does not imply project-field, project-link or lifecycle authority. Recheck scope under concurrency. Do not add generic administration tools that bypass the service's intended boundary (for example a database-backed administration site), unless they are subject to the explicit administrator policy. Do negative tests of direct requests across every protected surface, including nested labels, filter choices, output metadata, counts and live events. The architecture review must include a check for unscoped ORM use. (revised 2026-12-02, DEC-15)
+**POL-02  C.** C (DEC-07, selected by DEC-31.1): Mutations retrieve authorised current state, do a check of the specific action and commit atomically. Visibility does not imply project-field, project-link or lifecycle authority. Recheck scope under concurrency. Do not add generic administration tools that bypass the service's intended boundary (for example a database-backed administration site), unless they are subject to the explicit administrator policy. Do negative tests of direct requests across every protected surface, including nested labels, filter choices, output metadata, counts and live events. The architecture review must include a check for unscoped ORM use. (revised 2026-12-02, DEC-15) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
-**POL-03  P.** Start with direct indexed PostgreSQL report queries and a consistent current-data read. Do not implement an application report-result cache initially. Do a load test before you state that the target is met. Add caching only after a measured need and a reviewed permission/withdrawal invalidation design. Reader-dependent team totals are intentional and labelled Work you can access. No count of inaccessible records is exposed. Custom field filters and groupings use the same selectors and the same rules. (revised 2026-12-02, DEC-16)
+**POL-03  C.** C (DEC-07, selected by DEC-31.1): Start with direct indexed PostgreSQL report queries and a consistent current-data read. Do not implement an application report-result cache initially. Do a load test before you state that the target is met. Add caching only after a measured need and a reviewed permission/withdrawal invalidation design. Reader-dependent team totals are intentional and labelled Work you can access. No count of inaccessible records is exposed. Custom field filters and groupings use the same selectors and the same rules. (revised 2026-12-02, DEC-16) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 Implementation (P):
 
@@ -327,7 +331,7 @@ Implementation (P):
   6. The outbox lock, as the last step before commit (section 6.2).
 
   No lock upgrades. A transaction locks each row once, in the strongest mode that it needs. If it will change the row, it takes `FOR UPDATE` (or `FOR NO KEY UPDATE`) the first time. It never takes `FOR SHARE` first and a stronger lock later. If a deadlock or lock timeout still occurs, the server retries the transaction up to 3 times, then returns a retryable `503`.
-- **Field-level response filtering.** Response models are chosen per audience. For example, a Portfolio viewer receives a viewer project schema without task fields. Custom field values pass through `readable_fields(...)`, which removes fields marked "Contributors only" for viewers and all task fields for viewers (CF-07). The viewer project schema includes the RAG rating and its reason (DEC-22, 03-access-control AC-10 and AC-02). The same serialiser is used for REST responses, report datasets and exports. Live events carry no field values (section 6). (revised 2026-12-02, DEC-29)
+- **Field-level response filtering.** Response models are chosen per audience. C (AC-02): For example, a Portfolio viewer receives a viewer project schema without task fields. P (the `readable_fields(...)` mechanism): Custom field values pass through `readable_fields(...)`, which removes fields marked "Contributors only" for viewers and all task fields for viewers (CF-07). C (DEC-22, DEC-27(3)): The viewer project schema includes the RAG rating and its reason (DEC-22, 03-access-control AC-10 and AC-02). P: The same serialiser is used for REST responses, report datasets and exports. C (DEC-29.1): Live events carry no field values (section 6). (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Implementation (P)".
 - **Boundary enforcement.** import-linter contracts forbid direct imports of ORM models in route modules, the live hub and job code. Only `policy/` and module `service.py` files can build queries on protected tables. CI fails on a violation.
 - Denials of records that are not visible to the actor return `404`, so responses do not confirm that a record exists. Denials of visible records that the actor must not change return `403`.
 
@@ -362,24 +366,24 @@ erDiagram
 
 | Entity | Notes |
 |---|---|
-| `user` | Unique `(okta_issuer, okta_subject)` (ID-01). Name, email, role (Portfolio viewer, Contributor, Service administrator) and enabled/suspended state. Never deleted, so historical references stay |
+| `user` | C (ID-01, DEC-06): Unique (issuer, subject) pair (ID-01). P: The columns are `okta_issuer` and `okta_subject`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Unique `(okta_issuer, okta_subject)` (ID-01)." had no marker and was P under the rule of this document. P: Name, email, role (Portfolio viewer, Contributor, Service administrator) and enabled/suspended state. Never deleted, so historical references stay |
 | `team` | Name, optional description, retired flag. Retired rather than deleted |
 | `team_membership` | Unique (user, team) pair. Maintained locally |
-| `project` | Name, description, owner, start and target dates (date only), priority, lifecycle status, visibility, archive flag, revision and actor/time metadata, display number, `custom_values JSONB`, `card_field_keys` (CF-06). RAG rating (DEC-22, PR-05): `rag` (enum `red`, `amber`, `green`, nullable, where null means Not rated), `rag_reason`, `rag_set_at`, `rag_set_by`. These columns hold the current entry. Each RAG change also writes an `activity` entry (project history) in the same transaction |
+| `project` | Name, description, owner, start and target dates (date only), priority, lifecycle status, visibility, archive flag, revision and actor/time metadata, display number, `custom_values JSONB`, `card_field_keys` (CF-06). RAG rating (DEC-22, PR-05): `rag` (enum `red`, `amber`, `green`, nullable, where null means Not rated), `rag_reason`, `rag_set_at`, `rag_set_by`. These columns hold the current entry. C (PR-05, DEC-27(3)): Each RAG change also writes a project history entry. P: The entry is in `activity`, in the same transaction. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Each RAG change also writes an `activity` entry (project history) in the same transaction" had no marker and was P under the rule of this document. |
 | `project_access_grant` | Project plus exactly one grantee: user or team. A check constraint enforces exactly one. Partial unique indexes prevent duplicate grants |
-| `task` | Title, description, responsible team (required), project (optional), workflow state, archive flag, `detail_revision`, `workflow_revision`, `scope_revision` (CON-01), `state_entered_at`, display number, `custom_values JSONB`, `project_board_rank` and `team_board_rank` (manual order, DEC-23, section 5.3). Ranks are server-only and never returned (revised 2026-12-02, R-005) |
+| `task` | Title, description, responsible team (required), project (optional), workflow state, archive flag, `detail_revision`, `workflow_revision`, `scope_revision` (CON-01), `state_entered_at`, display number, `custom_values JSONB`, C (DEC-31.4, the rank design of section 5.3): `project_board_rank` and `team_board_rank` (manual order, DEC-23, section 5.3). Ranks are server-only and never returned (revised 2026-12-02, R-005) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the rank columns had no marker and were P under the rule of this document. |
 | `task_assignment` | Unique (task, user) pair. No lead flag |
 | `task_comment` | Plain-text body, author, revision, created and edited times, hidden flag, moderation actor and time |
-| `progress_update` | Project, author, immutable `progress_published_at`, current text, `edited_at`, withdrawn state. Revisions in `progress_update_revision`, readable by administrators only (01-work-management, PUB-01–PUB-03) |
+| `progress_update` | Project, author, immutable `progress_published_at`, current text, `edited_at`, withdrawn state. C (PUB-02, DEC-02): Revisions are readable by administrators only (01-work-management, PUB-01–PUB-03). P: They are in `progress_update_revision`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Revisions in `progress_update_revision`, readable by administrators only (01-work-management, PUB-01–PUB-03)" had no marker and was P under the rule of this document. |
 | `risk_issue` | Project (immutable), kind, title, description, optional responsible person, status, action notes, metadata, withdrawn state, display number, `custom_values JSONB`. Revisions in `risk_issue_revision` |
 | `field_definition` | Custom field definitions (section 5.2) |
-| `activity` | Append-only task activity (01-work-management, ACT-01), project history entries for RAG changes (PR-05) and administrator audit entries. An audience column holds one of: task readers, project readers, project owner and administrators, or administrators only. RAG history entries use the project owner and administrators audience (DEC-27(3)). That audience is evaluated against the current owner when the entry is read, so a former owner loses it. Entries are never changed. Monthly partitioning is deferred until measurement shows a need (section 5.5) (revised 2026-12-02, R-004, R-043) |
+| `activity` | Append-only task activity (01-work-management, ACT-01), project history entries for RAG changes (PR-05) and administrator audit entries. An audience column holds one of: task readers, project readers, project owner and administrators, or administrators only. C (DEC-27(3)): RAG history entries use the project owner and administrators audience (DEC-27(3)). C (DEC-27(3), 03-access-control section 2.6 note 6, AT-103): That audience is evaluated against the current owner when the entry is read, so a former owner loses it. P: Entries are never changed. Monthly partitioning is deferred until measurement shows a need (section 5.5) (revised 2026-12-02, R-004, R-043) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. Superseded by DEC-31 (round 2): "P: That audience is evaluated against the current owner when the entry is read, so a former owner loses it." |
 | `outbox` | Events written in the same transaction as each change. Each event has a stable event ID and an internal position `pos` that is allocated just before commit (section 6.2). Relay progress per consumer is in `outbox_relay_progress`. Rows are kept for 24 hours after publication for the hub's gap reads and for diagnosis. There is no client replay. The purge deletes only rows that both relay consumers passed (section 5.5) (revised 2026-12-02, R-010, R-017) (revised 2026-12-02, N-009, DEC-29) |
-| `notification` | Per-user in-app inbox entries. Unique (recipient, event) pair (01-work-management, NT-02) |
+| `notification` | Per-user in-app inbox entries. C (NT-02, DEC-03): Unique (recipient, event) pair (01-work-management, NT-02) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document. |
 | `export_job` | Export request and state: actor, report, mode, filters, state, current attempt, disclosure revision at request and at snapshot, publication time, safe error (JOB-01–JOB-04). Procrastinate owns retries and the lease (section 7.3) (revised 2026-12-02, R-006, R-019) (revised 2026-12-02, DEC-29) |
-| `export_file` | C (DEC-29.2): the published export file. `export_job_id` (primary key), attempt, content type, size, `published_at` and the file content as `bytea`. Unlogged table, so backups hold no file data. Rows are deleted 60 minutes after publication (JOB-03, section 7.5) (added 2026-12-02, N-007, N-008, DEC-29) |
-| `disclosure_revision` | Single-row organisation-wide counter (JOB-04). Its row lock also orders protected writes against access changes (AC-28, section 4.5) (revised 2026-12-02, R-009) |
-| `session` | Server-side sessions (SES-01, section 4.3) |
+| `export_file` | C (DEC-29.2): the published export file, with the file content in a `bytea` column. P: The other columns are `export_job_id` (primary key), attempt, content type, size and `published_at`. P: Unlogged table. C (JOB-03, DEC-08): Backups hold no file data. C (DEC-29.2): Rows are deleted 60 minutes after publication (JOB-03, section 7.5) (added 2026-12-02, N-007, N-008, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had one marker "C (DEC-29.2)", and the text said "`export_job_id` (primary key), attempt, content type, size, `published_at` and the file content as `bytea`. Unlogged table, so backups hold no file data." DEC-29.2 selects the table and its `bytea` column only. |
+| `disclosure_revision` | C (JOB-04, DEC-08): Single-row organisation-wide counter (JOB-04). P (AC-28): Its row lock also orders protected writes against access changes (AC-28, section 4.5) (revised 2026-12-02, R-009) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| `session` | C (SES-01, DEC-09): Server-side sessions (SES-01, section 4.3) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 
 Removed from v0.2: `workspace`, `board`, `group`, `view`, `automation`, `attachment`, `item_dependency`, subitems and the generic `item`. A board is not a table. A project board and a team board are queries over `task` (01-work-management, D-01).
 
@@ -389,14 +393,14 @@ The rules are in 01-work-management (CF-01–CF-14), 02-reporting (RCF-01–RCF-
 
 **Definitions.** `field_definition` has:
 
-- `id` (UUIDv7) and `key`. The key is generated, immutable and unique across both tiers, so promotion of a project custom field to an organisation field (CF-14) keeps it.
+- `id` (UUIDv7) and `key`. C (CF-04, CF-14, DEC-31.4): The key is generated, immutable and unique across both tiers, so promotion of a project custom field to an organisation field (CF-14) keeps it. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 - `tier` (organisation or project), `record_type` (project, task or risk_issue) and `project_id`. A check constraint requires `project_id` for project custom fields, forbids it for organisation fields, and allows project custom fields only on tasks and risks/issues (CF-02).
 - `label`, `help_text`, `type`, `settings JSONB`, `display_order`, `state` (active or retired) and `revision`.
 - Flags: `required_on_create`, `show_on_cards`, `contributors_only`, `show_in_summary`.
 
 Select options in `settings` have stable option IDs, so renaming an option changes no stored values.
 
-Person fields have `settings.cardinality`: `single` or `multiple`, with at most 20 people (01-work-management CF-16, DEC-28.3). (added 2026-12-02, R-030, DEC-28)
+C (DEC-28.3): Each person field has a single or multiple setting, with at most 20 people (01-work-management CF-16, DEC-28.3). P: The setting is stored as `settings.cardinality`, with the values `single` and `multiple`. (added 2026-12-02, R-030, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document. It said "Person fields have `settings.cardinality`: `single` or `multiple`, with at most 20 people (01-work-management CF-16, DEC-28.3)."
 
 **Values.** `project`, `task` and `risk_issue` each have `custom_values JSONB NOT NULL DEFAULT '{}'`, keyed by field key:
 
@@ -439,112 +443,118 @@ The frontend has a matching folder per type with card display, editor and filter
 
 **Writing values.**
 
-- Edits are detail edits. They carry the expected detail revision and obey the conflict rule of 01-work-management, D-05 and CON-01.
+- C (D-05, CON-01, DEC-05): Edits are detail edits. They carry the expected detail revision and obey the conflict rule of 01-work-management, D-05 and CON-01. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - A save sends only the changed keys. The SQL updates only those keys: `custom_values = custom_values || :patch` or `jsonb_set(...)`. Code never reads the whole object into Python, changes it and writes it back. A code-review rule and a concurrency test in CI enforce this.
-- The server validates every value against the current definition. It rejects values for retired fields, unknown keys and fields that the actor must not edit (CF-07).
-- **People picker (P).** `GET /api/v1/people?q=` returns enabled users that match the query, 20 per page. Each result has only the user ID, display name and team names. It never returns email or other directory attributes (CF-16, DEC-28.3). Only users who can edit a person field can call it. Stored inactive people show as inactive (CF-08). (added 2026-12-02, R-030, DEC-28)
+- C (CF-07, CF-09, DEC-31.4): The server validates every value against the current definition. It rejects values for retired fields, unknown keys and fields that the actor must not edit (CF-07). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- **People picker (C / P).** P: `GET /api/v1/people?q=` returns enabled users that match the query, 20 per page. C (CF-08, DEC-31.4): The picker lists only enabled users. P (CF-16, a scope-note ID of DEC-31.4): Each result has only the user ID, display name and team names. C (DEC-28.3): It never returns email or other directory attributes (CF-16, DEC-28.3). P (CF-16): Only users who can edit a person field can call it. C (CF-08): Stored inactive people show as inactive (CF-08). (added 2026-12-02, R-030, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "People picker (P)."
 - **Project move (C, DEC-28.1).** When a task moves to another project, the move transaction removes the keys of the old project's custom fields from the task's `custom_values` (`custom_values - :keys`). It writes the removed values to the administrator audit only. They are never shown in the new project, also after a field promotion (CF-14), because they no longer exist on the task (01-work-management CF-17). (added 2026-12-02, R-007, DEC-28)
 
 **Definition changes.**
 
-- If a field is retired or restored, only its `state` changes (CF-09). These changes increment the disclosure revision (JOB-04).
-- A change to the "Contributors only" flag increments the disclosure revision.
-- If a project custom field is promoted to an organisation field (CF-14), the change increments the disclosure revision (JOB-04). (added 2026-12-02, R-006)
-- Safe type conversions and option removal (CF-10) run as one worker job in **one transaction**. The transaction changes the definition and updates the affected key with one SQL `UPDATE`. It also increments the `detail_revision` of each changed record and writes one activity event per changed record (CF-12). A reader receives either the old state or the new state, never a mix. Open editors receive a conflict and do not overwrite the converted value. The job does a check of the requesting actor's authority and the lifecycle rules inside its transaction (AC-28, LIF-03). At 50,000 tasks this takes seconds. Batching is added only if measurement shows a need. (revised 2026-12-02, R-027)
-- Definition changes write administrator audit entries (CF-12).
+- C (CF-09, JOB-04, AC-25 rule 20): If a field is retired or restored, only its state changes (CF-09). These changes increment the disclosure revision (JOB-04). P: The state is the `state` column of `field_definition`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. The first sentence said "only its `state` changes (CF-09)".
+- C (JOB-04, AC-25 rule 20): A change to the "Contributors only" flag increments the disclosure revision. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (CF-14, JOB-04, AC-25 rule 20): If a project custom field is promoted to an organisation field (CF-14), the change increments the disclosure revision (JOB-04). (added 2026-12-02, R-006) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (CF-10, DEC-31.4): Safe type conversions and option removal (CF-10) run in **one transaction**. P: They run as one worker job. The transaction changes the definition and updates the affected key with one SQL `UPDATE`. It also increments the `detail_revision` of each changed record. C (CF-10, CF-12): It writes one activity event per changed record (CF-12). A reader receives either the old state or the new state, never a mix. P: Open editors receive a conflict and do not overwrite the converted value. C (CF-10, CF-07): The job does a check of the requesting actor's authority inside its transaction. P (AC-28, LIF-03): The job also does a check of the lifecycle rules there (AC-28, LIF-03). P: At 50,000 tasks this takes seconds. C (CF-10): Batching is added only if measurement shows a need. (revised 2026-12-02, R-027) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the sentences said "Safe type conversions and option removal (CF-10) run as one worker job in **one transaction**." and "The job does a check of the requesting actor's authority and the lifecycle rules inside its transaction (AC-28, LIF-03)." and "It also increments the `detail_revision` of each changed record and writes one activity event per changed record (CF-12)."
+- C (CF-12, DEC-31.4): Definition changes write administrator audit entries (CF-12). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 **Indexes and queries.**
 
 - A GIN index (`jsonb_path_ops`) on each `custom_values` column serves equality and containment filters (select, multi-select, person, checkbox).
 - Range filters on number and date fields use the type's sort-key expression. Add expression indexes for measured hot paths only.
-- Report filters and groupings (RCF-01, RCF-02) use the same expressions inside the POL-01 selectors.
-- Sorting by custom fields applies only to boards (C, DEC-24, section 5.3). Report tables, dashboards, My tasks and search keep their existing sort rules (02-reporting DB-01, RP-01). (revised in v0.4, DEC-24: v0.3 proposed report-table sorting by custom fields and no board sorting)
-- Board queries return only the fields that are shown on cards for that board (CF-06). Task detail loads all readable fields. The server does the sort by a field that is not shown on cards, so the client never needs that field's value (section 5.3). (revised 2026-12-02, R-023)
-- Search does not index custom field text (CF-13).
+- C (POL-03, DEC-07): Report filters and groupings (RCF-01, RCF-02) use the same expressions inside the POL-01 selectors. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-24): Sorting by custom fields applies only to boards (section 5.3). Report tables, dashboards, My tasks and search keep their existing sort rules (02-reporting DB-01, RP-01). (revised in v0.4, DEC-24: v0.3 proposed report-table sorting by custom fields and no board sorting) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-24, section 5.3)" followed the first sentence only.
+- C (CF-06, DEC-31.4, the sort design of section 5.3): Board queries return only the fields that are shown on cards for that board (CF-06). Task detail loads all readable fields. The server does the sort by a field that is not shown on cards, so the client never needs that field's value (section 5.3). (revised 2026-12-02, R-023) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (CF-13, DEC-31.4): Search does not index custom field text (CF-13). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ### 5.3 Card order and board sorting
 
-The behaviour is in 01-work-management: KX-04 (revised, DEC-23), KX-10 (manual reorder), KX-11 (board Sort by, DEC-24) and CF-15 (sortable field types). The authority rule is 03-access-control AC-08. This section describes the design (P). (revised in v0.4, DEC-23, DEC-24. Revised 2026-12-02, R-005, R-021–R-025)
+The behaviour is in 01-work-management: KX-04 (revised, DEC-23), KX-10 (manual reorder), KX-11 (board Sort by, DEC-24) and CF-15 (sortable field types). The authority rule is 03-access-control AC-08. C (DEC-31.4): this section is the architecture's rank and sort design. These parts stay P, as 07-decision-register lists in section 5.10: (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+
+- P (AC-28, LIF-03): the authority check inside the write transaction (AC-28) and the lifecycle check (LIF-03)
+- P: the 64-character key length that starts a rank repair
+- P: the ICU root collation.
+
+(revised in v0.4, DEC-23, DEC-24. Revised 2026-12-02, R-005, R-021–R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "This section describes the design (P)."
 
 > History. v0.3 implemented the earlier KX-04 rule: each column ordered by `(state_entered_at, id)`, with no manual ranking. Fractional indexing was kept only as a conditional note for open item OI-03. DEC-23 closed OI-03 and reinstates fractional indexing.
 
 #### Manual order (DEC-23)
 
-**Rank columns.** `task` has two rank columns. Each board has its own order, so a reorder on one board never changes the other.
+**Rank columns.** `task` has two rank columns. Each board has its own order, so a reorder on one board never changes the other. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-| Column | Present on | Scope of the order |
+| Column | Present on | Scope of the order (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
 |---|---|---|
-| `project_board_rank` | Project tasks only. Null for operational tasks | `(project_id, workflow_state)` |
-| `team_board_rank` | All tasks | `(team_id, workflow_state)` |
+| `project_board_rank` | Project tasks only. Null for operational tasks | `(project_id, workflow_state)` (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| `team_board_rank` | All tasks | `(team_id, workflow_state)` (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
 
-- Ranks are fractional-indexing keys: sortable strings. A reorder normally writes one row. When the server repairs equal keys, it writes a bounded run of rows in the same column (refer to Reorder endpoint).
-- Both columns are declared `COLLATE "C"`, so PostgreSQL compares keys byte by byte, as the rank library does.
-- Every ordered query sorts by `(rank, id)`. The `id` tie-break gives one stable order when concurrent writes produce equal keys.
-- Board indexes: `(project_id, workflow_state, project_board_rank, id)` and `(team_id, workflow_state, team_board_rank, id)`. The pagination cursor is opaque to the client (refer to Pagination, later in this section). (revised 2026-12-02, R-005)
-- `state_entered_at` stays. It feeds the "time entered the current column" sort option (KX-11) and reporting.
+- Ranks are fractional-indexing keys: sortable strings. A reorder normally writes one row. When the server repairs equal keys, it writes a bounded run of rows in the same column (refer to Reorder endpoint). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Both columns are declared `COLLATE "C"`, so PostgreSQL compares keys byte by byte, as the rank library does. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Every ordered query sorts by `(rank, id)`. The `id` tie-break gives one stable order when concurrent writes produce equal keys. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Board indexes: `(project_id, workflow_state, project_board_rank, id)` and `(team_id, workflow_state, team_board_rank, id)`. The pagination cursor is opaque to the client (refer to Pagination, later in this section). (revised 2026-12-02, R-005) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- `state_entered_at` stays. It feeds the "time entered the current column" sort option (KX-11) and reporting. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-**Server-only ranks.** The server computes and stores every rank with one pinned Python fractional-indexing library. There is no npm rank library and no shared cross-language fixture.
+**Server-only ranks.** The server computes and stores every rank with one pinned Python fractional-indexing library. There is no npm rank library and no shared cross-language fixture. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-The client shows an optimistic reorder as a visual move only. It never computes a rank. Ranks and rank changes never leave the server: no API response, cursor or live event contains them (03-access-control, AC-08 notes). (revised 2026-12-02, R-005, R-025)
+The client shows an optimistic reorder as a visual move only. It never computes a rank. Ranks and rank changes never leave the server: no API response, cursor or live event contains them (03-access-control, AC-08 notes). (revised 2026-12-02, R-005, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-**When a rank is set.**
+**When a rank is set.** (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-| Event | New rank on the affected board |
+| Event | New rank on the affected board (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
 |---|---|
-| Task created | Bottom of To Do on every board where the task appears (KX-04) |
-| Drag within a column (reorder) | Between the drop neighbours (KX-10) |
-| Drag to another column | At the drop position on the board where the drag happened (KX-04). On the other board, the bottom of the destination column (DEC-27(6)). While a Sort by is active on the board where the drag happened, the bottom of the destination column on both boards (KX-11) (revised 2026-12-02, R-024) |
-| **Move to** control (non-drag path) | Bottom of the destination column on both boards (KX-04) |
-| Task enters a board again (team change, project-link change, restore) | Bottom of its column on that board (KX-04) |
-| Comment, detail edit, assignee change | No change (KX-04) |
+| Task created | Bottom of To Do on every board where the task appears (KX-04) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| Drag within a column (reorder) | Between the drop neighbours (KX-10) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| Drag to another column | At the drop position on the board where the drag happened (KX-04). On the other board, the bottom of the destination column (DEC-27(6)). While a Sort by is active on the board where the drag happened, the bottom of the destination column on both boards (KX-11) (revised 2026-12-02, R-024) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| **Move to** control (non-drag path) | Bottom of the destination column on both boards (KX-04) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| Task enters a board again (team change, project-link change, restore) | Bottom of its column on that board (KX-04) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
+| Comment, detail edit, assignee change | No change (KX-04) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)." |
 
-"Bottom" is a key after the current last key of the column, computed in the same transaction as the change.
+"Bottom" is a key after the current last key of the column, computed in the same transaction as the change. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-**Reorder endpoint.** `POST /api/v1/tasks/{id}/reorder` with body `{board: project|team, column, before_id?, after_id?}`. Move to top and Move to bottom (KX-10) use `{board, column, to: top|bottom}`. `column` is the workflow state in which the user saw the card. (revised 2026-12-02, R-021)
+**Reorder endpoint.** `POST /api/v1/tasks/{id}/reorder` with body `{board: project|team, column, before_id?, after_id?}`. Move to top and Move to bottom (KX-10) use `{board, column, to: top|bottom}`. `column` is the workflow state in which the user saw the card. (revised 2026-12-02, R-021) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-- Authority is the same as a card move (AC-08). The server does this check inside the write transaction (AC-28, section 4.5), including the lifecycle rules of LIF-03 (01-work-management). (revised 2026-12-02, R-009, R-026)
-- If the task is no longer on that board or in the named column, the server returns `409`. The response gives the task's current position in the actor's view. The server never applies the reorder in another column or on another board. (added 2026-12-02, R-021)
-- It is a narrow operation. It changes only that board's rank. It does not do a check of `detail_revision`, `workflow_revision` or `scope_revision` (CON-01), and it does not change them. Thus a concurrent detail edit never conflicts with it. A concurrent workflow or scope move that takes the task out of the named column makes the reorder fail with `409` (previous item). (revised 2026-12-02, R-021)
-- Last write wins for rank within a column. Two concurrent reorders in the same column both succeed.
-- **Lock order.** Column locks obey the single lock order of section 4.5: project, then board column, then task. The column lock is a transaction-level advisory lock for `(board, scope ID, workflow state)`. A move takes the locks of every column it touches, on both boards, in key order. The server then locks the task row `FOR UPDATE` and reads the neighbour keys. One lock per column serialises rank writes in that column, so opposing reorders cannot deadlock. Deadlock and lock-timeout retry: section 4.5. With filters active, the client sends its visible neighbours (KX-10). (revised 2026-12-02, R-025) (revised 2026-12-02, N-002, DEC-29)
-- If a neighbour has left the column, the server places the card relative to the remaining neighbour. If neither neighbour is still in the column, it returns `409` with the current column, and the client reloads that column.
-- If the neighbour keys are equal, the server respaces that run of equal keys before it places the card. It does this under the column lock in the same transaction. The column lock makes equal keys rare. (revised 2026-12-02, R-025)
-- Move to top and Move to bottom compute the key on the server from the first or last key of the **whole column**. This includes cards that are not loaded and cards that the actor cannot read. The order is therefore the same for every reader.
-- The API never returns rank keys, of any task. (revised 2026-12-02, R-005)
-- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach an internal live message or a client (revised 2026-12-02, DEC-30). The hub sends `column.changed {board, column, change: order}` only to subscribers of that board who are entitled to read the task (section 6.3, AC-27, 03-access-control AT-92). The event carries no rank and no position. The client refetches the loaded window of the column. Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005) (revised 2026-12-02, DEC-29)
+- Authority is the same as a card move (AC-08). P (AC-28, LIF-03): The server does this check inside the write transaction (AC-28, section 4.5), including the lifecycle rules of LIF-03 (01-work-management). (revised 2026-12-02, R-009, R-026) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- If the task is no longer on that board or in the named column, the server returns `409`. The response gives the task's current position in the actor's view. The server never applies the reorder in another column or on another board. (added 2026-12-02, R-021) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- It is a narrow operation. It changes only that board's rank. It does not do a check of `detail_revision`, `workflow_revision` or `scope_revision` (CON-01), and it does not change them. Thus a concurrent detail edit never conflicts with it. A concurrent workflow or scope move that takes the task out of the named column makes the reorder fail with `409` (previous item). (revised 2026-12-02, R-021) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Last write wins for rank within a column. Two concurrent reorders in the same column both succeed. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- **Lock order.** Column locks obey the single lock order of section 4.5: project, then board column, then task. The column lock is a transaction-level advisory lock for `(board, scope ID, workflow state)`. A move takes the locks of every column it touches, on both boards, in key order. The server then locks the task row `FOR UPDATE` and reads the neighbour keys. One lock per column serialises rank writes in that column, so opposing reorders cannot deadlock. Deadlock and lock-timeout retry: section 4.5. With filters active, the client sends its visible neighbours (KX-10). (revised 2026-12-02, R-025) (revised 2026-12-02, N-002, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- If a neighbour has left the column, the server places the card relative to the remaining neighbour. If neither neighbour is still in the column, it returns `409` with the current column, and the client reloads that column. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- If the neighbour keys are equal, the server respaces that run of equal keys before it places the card. It does this under the column lock in the same transaction. The column lock makes equal keys rare. (revised 2026-12-02, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Move to top and Move to bottom compute the key on the server from the first or last key of the **whole column**. This includes cards that are not loaded and cards that the actor cannot read. The order is therefore the same for every reader. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- The API never returns rank keys, of any task. (revised 2026-12-02, R-005) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- A reorder writes no activity entry (KX-10). It writes an outbox event with the old and the new rank. The rank values stay in the outbox. They never reach an internal live message or a client (revised 2026-12-02, DEC-30). The hub sends `column.changed {board, column, change: order}` only to subscribers of that board who are entitled to read the task (section 6.3, AC-27, 03-access-control AT-92). The event carries no rank and no position. The client refetches the loaded window of the column. Other viewers see the new order live (RT-01). (revised 2026-12-02, R-005) (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-**Rank repair.** The server repairs equal keys when it writes them (refer to Reorder endpoint). A nightly worker job (section 7.2, ADR-0008) rewrites the keys of a column only when its longest key exceeds a configured length (P: 64 characters). It processes one column per transaction, under the column lock, in the current `(rank, id)` order. The visible order does not change.
+**Rank repair.** The server repairs equal keys when it writes them (refer to Reorder endpoint). A nightly worker job (section 7.2, ADR-0008) rewrites the keys of a column only when its longest key exceeds a configured length (P: 64 characters). It processes one column per transaction, under the column lock, in the current `(rank, id)` order. The visible order does not change. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
-The job changes no revisions, writes no activity and sends no live event, because ranks are never visible. A benchmark of server-only ranking with the FIX-02 board decides whether the job is needed at all. (revised 2026-12-02, R-005, R-025)
+The job changes no revisions, writes no activity and sends no live event, because ranks are never visible. A benchmark of server-only ranking with the FIX-02 board decides whether the job is needed at all. (revised 2026-12-02, R-005, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
 #### Board Sort by (DEC-24)
 
-- The sort is a request parameter on the board column endpoints: `sort` (field or built-in option) and `dir` (`asc` or `desc`). The server stores nothing. The client keeps the choice in the page address and in the KX-07 return-to-board state (KX-11).
-- Options:
-  - manual order (default)
-  - task ID (display number)
-  - title
-  - time entered the current column (`state_entered_at`)
-  - last updated (`updated_at`)
-  - the active custom fields of a sortable type available on that board: organisation task fields, plus the project's custom fields on its project board (KX-11).
-- The server offers and accepts only fields that the actor can read on that board (POL-01). It ignores a retired or unreadable field in the address and returns the manual order with a notice.
-- Sort keys come from the field type registry (section 5.2). Text, URL and person display names use one collation, defined once in the registry (P: an ICU root collation, case-insensitive). The client never compares sort keys. (revised 2026-12-02, R-023) Number, date and checkbox use their typed values. Single-select sorts by the option's current position in the field definition, not by label. Person sorts by current display name. When a person field holds several people, the key is the first of their display names in alphabetical order (C, DEC-27(5)). (revised 2026-12-02, R-045) Long text and multi-select are not sortable (CF-15).
-- Empty values come last in both directions. Ties break on `id`.
-- **Pagination.** Pagination is per column and keyset-based. The keyset holds `(sort key, id)` or `(rank, id)`, and the keyset predicate handles empty values explicitly, because they come last in both directions. The cursor is opaque to the client: it is encrypted and authenticated, and it binds the board, column, filters, sort, direction and actor. A cursor sent with another context receives `400`, and the client reloads the column. For unchanged data, paging returns every matching card exactly once. When a live event affects a column with loaded pages, the client refetches the loaded window of that column from the first page. The refetch is debounced by 300 ms. The refetch fills a vacant slot and brings in the next eligible card. (revised 2026-12-02, R-005, R-022)
-- No expression indexes are created up front. Add them only for hot paths after measurement with the scale fixture (06-delivery-and-acceptance FIX-02).
-- While a sort is active, the client disables drag-to-reorder within a column and the four non-drag reorder actions (Move up, Move down, Move to top, Move to bottom). It shows the notice of KX-11. The client does not call the reorder endpoint. Moves to another column stay available. After a drag or Move to, the moved card goes to the bottom of the destination column in the manual order on both boards (KX-11). (revised 2026-12-02, R-024)
-- Live events while sorted: the client never places cards by sort key. The server returns the sorted slice: the client refetches the loaded window of each affected column (refer to Pagination). This also covers sortable fields that are not shown on cards, changed option order and renamed people. (revised 2026-12-02, R-023)
+- The sort is a request parameter on the board column endpoints: `sort` (field or built-in option) and `dir` (`asc` or `desc`). The server stores nothing. The client keeps the choice in the page address and in the KX-07 return-to-board state (KX-11). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Options: (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - manual order (default) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - task ID (display number) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - title (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - time entered the current column (`state_entered_at`) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - last updated (`updated_at`) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+  - the active custom fields of a sortable type available on that board: organisation task fields, plus the project's custom fields on its project board (KX-11). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- The server offers and accepts only fields that the actor can read on that board (POL-01). It ignores a retired or unreadable field in the address and returns the manual order with a notice. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Sort keys come from the field type registry (section 5.2). Text, URL and person display names use one collation, defined once in the registry (P: an ICU root collation, case-insensitive). The client never compares sort keys. (revised 2026-12-02, R-023) Number, date and checkbox use their typed values. Single-select sorts by the option's current position in the field definition, not by label. Person sorts by current display name. When a person field holds several people, the key is the first of their display names in alphabetical order (C, DEC-27(5)). (revised 2026-12-02, R-045) Long text and multi-select are not sortable (CF-15). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Empty values come last in both directions. Ties break on `id`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- **Pagination.** Pagination is per column and keyset-based. The keyset holds `(sort key, id)` or `(rank, id)`, and the keyset predicate handles empty values explicitly, because they come last in both directions. The cursor is opaque to the client: it is encrypted and authenticated, and it binds the board, column, filters, sort, direction and actor. A cursor sent with another context receives `400`, and the client reloads the column. For unchanged data, paging returns every matching card exactly once. When a live event affects a column with loaded pages, the client refetches the loaded window of that column from the first page. The refetch is debounced by 300 ms. The refetch fills a vacant slot and brings in the next eligible card. (revised 2026-12-02, R-005, R-022) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- No expression indexes are created up front. Add them only for hot paths after measurement with the scale fixture (06-delivery-and-acceptance FIX-02). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- While a sort is active, the client disables drag-to-reorder within a column and the four non-drag reorder actions (Move up, Move down, Move to top, Move to bottom). It shows the notice of KX-11. The client does not call the reorder endpoint. Moves to another column stay available. After a drag or Move to, the moved card goes to the bottom of the destination column in the manual order on both boards (KX-11). (revised 2026-12-02, R-024) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
+- Live events while sorted: the client never places cards by sort key. The server returns the sorted slice: the client refetches the loaded window of each affected column (refer to Pagination). This also covers sortable fields that are not shown on cards, changed option order and renamed people. (revised 2026-12-02, R-023) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "This section describes the design (P)."
 
 ### 5.4 Conventions
 
-- **Primary keys:** UUIDv7, generated in Python (DEC-31.5). PostgreSQL 17 has no built-in UUIDv7 function. (revised 2026-12-02, DEC-31) The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server makes sure that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists.
+- **Primary keys:** C (DEC-31.5): UUIDv7, generated in Python (DEC-31.5). PostgreSQL 17 has no built-in UUIDv7 function. (revised 2026-12-02, DEC-31) The client can supply the ID of a new task, so the optimistic UI can refer to it at once. The server makes sure that the ID is a valid UUIDv7. P: The timestamp of the ID must be close to the current time. The server returns `409 Conflict` if the ID exists. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the sentence said "The server makes sure that the ID is a valid UUIDv7 with a timestamp close to the current time. It returns `409 Conflict` if the ID exists."
 - **Display numbers (C for tasks, DEC-26. C for projects and risks/issues, DEC-27(7)):** the stable task ID shown on cards and found by search (01-work-management, KX-02 and FND-01) is a short number from a PostgreSQL sequence. It is shown with the prefix `T-`, for example `T-1042`. Projects use their own sequence with the prefix `P-`, and risks/issues use their own sequence with the prefix `RI-`. Each table stores the number as a unique `bigint`. The prefix is added for display. Lookup rules are in FND-01 (section 8). A number is never reused or changed, also after archive or withdrawal. Every hour, the current value of each display-ID sequence is written to the off-host security log as a high-water mark. After a database restore, each sequence is set to the last logged mark plus 1,000 before the service reopens. Thus a number that users already saw is not issued again (C, DEC-29.6, 04-non-functional-and-operations OPS-03, section 12.5). Sequence gaps (for example after a rolled-back transaction) are allowed. Sequential numbers let a user infer how many records were created elsewhere. This is accepted risk AR-01 (07-decision-register, DEC-28.4). The API exposes no sequence metadata, and a missing record and a denied record get the same lookup response. (revised in v0.4, DEC-26. Revised 2026-12-02, R-032, R-033, R-045, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 - **Metadata:** every business table has `created_at`, `created_by`, `updated_at` and `updated_by`. Timestamps are stored in UTC.
-- **No deletion of business records.** Projects and tasks are archived, not deleted (01-work-management, D-04). Comments are hidden, not deleted. Progress updates and risks/issues are withdrawn (PUB-01). There is no trash bin.
+- **No deletion of business records.** Projects and tasks are archived, not deleted (01-work-management, D-04). Comments are hidden, not deleted. C (PUB-01, DEC-02): Progress updates and risks/issues are withdrawn (PUB-01). P: There is no trash bin. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 - **Concurrency:** refer to CON-01 (after this list).
-- **RAG rating (P, DEC-22):** to set or change the RAG rating is a project edit under AC-10 (01-work-management PR-05). It carries the project's detail revision in `If-Match` (CON-01). One transaction updates the four `rag` columns, writes the project history entry to `activity` and writes the outbox event. A RAG change never changes lifecycle status, priority or dates, and task changes never change RAG (PR-05). Portfolio counts by RAG (02-reporting M-09) read the current `rag` column through the POL-01 selectors.
+- **RAG rating (C / P, DEC-22):** C (PR-05, AC-10, DEC-31.4): to set or change the RAG rating is a project edit under AC-10 (01-work-management PR-05). C (CON-01, DEC-05): The request carries the project's detail revision (CON-01). P (the CON-01 implementation): The revision is in `If-Match`. P (the `rag` columns of section 5.1): One transaction updates the four `rag` columns, writes the project history entry to `activity` and writes the outbox event. C (PR-05, DEC-31.4): A RAG change never changes lifecycle status, priority or dates, and task changes never change RAG (PR-05). P (the `rag` columns of section 5.1): Portfolio counts by RAG (02-reporting M-09) read the current `rag` column through the POL-01 selectors. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "(P, DEC-22)". Superseded by DEC-31 (round 2): "C (CON-01, DEC-05): It carries the project's detail revision in `If-Match` (CON-01)."
 
-**CON-01  P.** Keep optimistic revisions for detail replacement. Give task moves a monotonic workflow revision, plus a scope revision changed by project/team/archive changes. A narrow move compares these revisions and current project lifecycle/permission before it saves only workflow fields. Unrelated description edits can coexist. Competing moves, a move away and back, or changed scope reject a stale board action without lost updates. Save the activity event in the same transaction.
+**CON-01  C.** C (DEC-05, selected by DEC-31.1): Keep optimistic revisions for detail replacement. Give task moves a monotonic workflow revision, plus a scope revision changed by project/team/archive changes. A narrow move compares these revisions and current project lifecycle/permission before it saves only workflow fields. Unrelated description edits can coexist. Competing moves, a move away and back, or changed scope reject a stale board action without lost updates. Save the activity event in the same transaction. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 Implementation (P): the API exposes the detail revision as the `ETag` of a record. Detail edits send it in `If-Match`. A stale revision returns `409` with the current state, so the client can show the reload message (01-work-management, KX-07 and RT-03). The move endpoint takes the expected workflow and scope revisions in its body. Architecture v0.2's per-field last-write-wins rule for the web UI is withdrawn, because it conflicts with D-05 and CON-01.
 
@@ -554,10 +564,10 @@ Architecture v0.2's undo feature is removed. It is not in the specification.
 
 Retention policy is in 04-non-functional-and-operations. The implementation obeys it:
 
-- Business records and protected revisions: no automatic deletion.
+- C (DEC-11, the retention row of 04-non-functional-and-operations): Business records and protected revisions: no automatic deletion. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - `activity`: no automatic deletion unless the information owner approves a retention period. Monthly partitioning is deferred until measurement shows a need. (revised 2026-12-02, R-043)
-- `notification`: purged after the approved period (proposed 90 days, 01-work-management NT-03).
-- Export files: the `export_file` row is deleted 60 minutes after publication (JOB-03, section 7.5). (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29) `export_job` metadata kept under the approved audit policy.
+- `notification`: C (DEC-11, NT-03): purged after the approved period of 90 days (01-work-management NT-03). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "(proposed 90 days, 01-work-management NT-03)".
+- Export files: C (DEC-29.2, JOB-03): the `export_file` row is deleted 60 minutes after publication (JOB-03, section 7.5). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29) `export_job` metadata kept under the approved audit policy.
 - `outbox`: deleted 24 hours after publication, and only after both relay consumers passed the row. There is no replay consumer. (revised 2026-12-02, N-009, DEC-29)
 - `session`: deleted after expiry or revocation.
 - Procrastinate job rows: finished jobs after 14 days, failed jobs after 30 days (ADR-0008).
@@ -566,7 +576,7 @@ Retention policy is in 04-non-functional-and-operations. The implementation obey
 
 ## 6. Real-time collaboration
 
-The behaviour is in 01-work-management (RT-01–RT-07, C for RT-01 by DEC-17). The access rule for live events is 03-access-control AC-27. The client purge rule is AC-29. This section describes the design. (revised 2026-12-02, R-001–R-003, R-010, R-014, R-016, R-017, R-038, R-040) (revised 2026-12-02, N-001, N-003, N-005, N-017, N-022, R-003, R-014, DEC-29)
+The behaviour is in 01-work-management (RT-01–RT-07). RT-01 is C by DEC-17. RT-04, RT-05 and RT-06 are C by DEC-31.4. RT-02, RT-03 and RT-07 are C / P: C by DEC-31.4, with P parts that wait for AC-29. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "(RT-01–RT-07, C for RT-01 by DEC-17)". The access rule for live events is 03-access-control AC-27. The client purge rule is AC-29. This section describes the design. (revised 2026-12-02, R-001–R-003, R-010, R-014, R-016, R-017, R-038, R-040) (revised 2026-12-02, N-001, N-003, N-005, N-017, N-022, R-003, R-014, DEC-29)
 
 **Invalidation-only events (C, DEC-29.1).** A live event carries only identifiers and a coarse change type. It never carries field values. The client then refetches the data through the normal REST API, which applies POL-01. (added 2026-12-02, DEC-29)
 
@@ -600,8 +610,8 @@ sequenceDiagram
 
 - One WebSocket per browser tab at `/api/v1/live`, served inside the API process.
 - After it connects, the client subscribes to topics for what it shows: `project-board:{id}`, `team-board:{id}`, `task:{id}`, `project:{id}` and its own `user:{id}` (notifications and exports). There is no `portfolio` topic: dashboards and reports get no live hint (C, DEC-28.7, RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28)
-- Each subscribe request passes the same policy check as the matching REST read (POL-01). A denied subscription returns a non-disclosing error.
-- The server sends a heartbeat every 25 seconds. Heartbeats never count as user activity (SES-01, RT-05).
+- C (AC-27 rules 2 and 4, POL-01, DEC-31.4): Each subscribe request passes the same policy check as the matching REST read (POL-01). A denied subscription returns a non-disclosing error. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- The server sends a heartbeat every 25 seconds. C (RT-05, SES-01, DEC-31.4): Heartbeats never count as user activity (SES-01, RT-05). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 - The message protocol (subscribe, event, control, error and limit messages) is published as a versioned live message schema, `live/v1` (section 10.2). Events hold only identifiers and a change type, so the schema is small. Limits are in section 6.8. (added 2026-12-02, R-038, R-050) (revised 2026-12-02, R-050, DEC-29)
 
 **Event types (P).** (added 2026-12-02, DEC-29)
@@ -654,7 +664,7 @@ The rejected alternative is to order events per board stream only. It removes th
   - After commit, before the relay reads the event: the event waits in the outbox.
   - During job creation: the batch transaction commits completely or not at all.
   - After a `NOTIFY`, before the cursor update: the event is sent again. The hub drops a `pos` that it processed before. (revised 2026-12-02, DEC-30)
-  - Hub restart: clients reconnect and refetch their open views (section 6.5). (revised 2026-12-02, DEC-29)
+  - C (DEC-29.1): Hub restart: clients reconnect and refetch their open views (section 6.5). (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Relay steps (P)".
 - Internal live messages carry only the event type, event ID, `pos`, `prev_pos`, record IDs, changed field keys and the old and new scope (project and team). They carry no titles, text, field values or ranks. Only the hub uses the changed field keys (section 6.3). They never reach a client. (revised 2026-12-02, DEC-29) They stay inside PostgreSQL and the API process. (revised 2026-12-02, DEC-30)
 
 ### 6.3 Per-recipient check (AC-27)
@@ -664,29 +674,29 @@ The rejected alternative is to order events per board stream only. It removes th
 - For each event, the hub in the API process finds the local connections whose topics match.
 - **Entitlement rule (C, DEC-29.1).** The hub sends an event to a recipient only if the recipient is entitled to read the task at send time. This entitlement can be in the task's old scope or in its new scope. The same rule applies to a project and its records. An event can name only a record that the recipient is entitled to read. When an event names such a record, this is not a disclosure, even if the recipient never loaded it (03-access-control AC-27).
 - The hub skips a recipient when none of the changed fields is readable for that recipient. An example is a change only to a "Contributors only" field, for a Portfolio viewer (CF-07). The hub uses the changed field keys of the internal message (section 6.2) for this.
-- Operational-task and restricted-project rules apply as for REST reads (03-access-control, AC-17 and AC-04).
+- C (POL-01, AC-27 rule 2, DEC-31.4): Operational-task and restricted-project rules apply as for REST reads (03-access-control, AC-17 and AC-04). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - **Check before send (C, DEC-29.3).** Each connection has one writer task. Immediately before the writer hands a frame to the socket, it checks the recipient against committed access state. The check runs in a short read transaction. That transaction holds the `disclosure_revision` row `FOR SHARE` until the frame is handed over. Every access change takes that row exclusively (section 4.5). A revocation therefore either commits before the check, and the check sees it, or it waits until the writer hands over the frame. If the check fails or cannot run, the writer drops the frame. (added 2026-12-02, N-001, R-003, DEC-29)
 - **Accepted boundary (C, DEC-29.3).** A frame that was handed to the network before a revocation committed can still arrive. This is the accepted boundary. There is no grace period based on a revision that the hub observed.
 
 > Superseded in v0.6 (N-001, DEC-29.3): the v0.5 release boundary compared each frame's revision with "the latest revision the hub has observed". Thus, in that design, the hub can possibly release a frame after a revocation commits, until the hub observes the change.
 
-- **Scope changes.** When a task leaves a board (team change, project-link change, archive), the hub sends `task.left_board` to some subscribers of that board. These are the subscribers who are entitled to read the task in its old or new scope. The hub does not track which cards a client loaded. The client refetches the column counts. (revised 2026-12-02, R-002, N-005, DEC-29)
-- Withdrawn and hidden content: the client refetches it through REST, which applies the same rules as any other read.
-- **Reorders.** A reorder sends `column.changed {change: order}` to the subscribers of that board who are entitled to read the reordered task (section 5.3). A recipient who cannot read the task receives no event (03-access-control AT-92). Events never carry ranks or positions. (revised 2026-12-02, R-005, DEC-29)
+- **Scope changes (C, DEC-29.1).** When a task leaves a board (team change, project-link change, archive), the hub sends a "task left this board" event to some subscribers of that board. These are the subscribers who are entitled to read the task in its old or new scope. The hub does not track which cards a client loaded. The client refetches the column counts. P (the event names of section 6.1): The event is `task.left_board`. (revised 2026-12-02, R-002, N-005, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. The first sentence said "the hub sends `task.left_board` to some subscribers of that board".
+- C (DEC-29.1, POL-01): Withdrawn and hidden content: the client refetches it through REST, which applies the same rules as any other read. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- **Reorders (C, DEC-29.1, DEC-31.4).** A reorder sends `column.changed {change: order}` to the subscribers of that board who are entitled to read the reordered task (section 5.3). A recipient who cannot read the task receives no event (03-access-control AT-92). Events never carry ranks or positions. (revised 2026-12-02, R-005, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - Cost: one access check per recipient per event, and one small REST read per change per viewer. At 30 active users this is cheap. The writer can do the check of several queued frames of one connection in one transaction. If measurement shows a need, cache access results per event, never across events.
 
 ### 6.4 Access changes and session end
 
-- Changes to roles, suspension, project grants, team membership, ownership, visibility, and every disclosure-revision increment (JOB-04) publish an `access.changed` event. The event names the affected users, or all users for organisation-wide changes. This event stays inside the server. The client never receives a revision value or an organisation-wide access signal. (revised 2026-12-02, N-003)
-- The hub re-checks every open subscription of the affected connections. It closes subscriptions the user can no longer read with `subscription.closed {reason: access}`. The client then reloads that view and receives the normal denial.
+- Changes to roles, suspension, project grants, team membership, ownership, visibility, and every disclosure-revision increment (JOB-04) publish an `access.changed` event. The event names the affected users, or all users for organisation-wide changes. C (AC-27 rule 14, DEC-31.4): This event stays inside the server. The client never receives a revision value or an organisation-wide access signal. (revised 2026-12-02, N-003) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
+- C (AC-27 rules 17, 18 and 19, DEC-31.4): The hub re-checks every open subscription of the affected connections. It closes subscriptions the user can no longer read. The client then reloads that view and receives the normal denial. P (the control messages of section 6.1): The hub closes them with `subscription.closed {reason: access}`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. The second sentence said "It closes subscriptions the user can no longer read with `subscription.closed {reason: access}`."
 - **Partial access loss (AC-29).** The user can still read a view but possibly lost part of it. The hub then sends `view.refetch {subscription}` on that subscription only. The message carries no record ID. The hub sends it only in these conditions:
   - The user's own authority changed (role, suspension, grant, team membership or ownership).
   - The change concerns a record or field that the user was entitled to read before the change.
 
   This applies to Portfolio viewers as well as Contributors. (added 2026-12-02, N-003)
-- Session expiry, revocation or suspension closes the whole connection (section 4.3).
+- C (SES-01 implementation item 7, DEC-09): Session expiry, revocation or suspension closes the whole connection (section 4.3). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - **Signal independent of the relay (P).** `policy.bump_disclosure(tx)` (section 7.5) also issues `NOTIFY disclosure_changed` in the same transaction. PostgreSQL delivers it at commit. The API process listens on that channel and also reads the single `disclosure_revision` row every second. The hub therefore re-checks subscriptions without the relay. The send step does not depend on this signal, because each frame is checked before send (section 6.3). (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29) (revised 2026-12-02, DEC-30)
-- **Closure deadline (P).** Within 5 seconds after an access change commits, the hub closes each subscription that the user can no longer read (AC-27, 03-access-control). This deadline limits only how long an unreadable subscription stays open. The release guarantee is the check before send (section 6.3). If the hub cannot read PostgreSQL for 5 seconds, it closes every live connection with `connection.closed {reason: unavailable}`, and clients reconnect with backoff. The hub fails closed. (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29)
+- **Closure deadline (C / P).** P (the 5-second value in AC-27): Within 5 seconds after an access change commits, the hub closes each subscription that the user can no longer read (AC-27, 03-access-control). C (AC-27 rule 18, DEC-29.3, DEC-31.4): This deadline limits only how long an unreadable subscription stays open. The release guarantee is the check before send (section 6.3). P (the 5-second value in AC-27): If the hub cannot read PostgreSQL for 5 seconds, it closes every live connection with `connection.closed {reason: unavailable}`, and clients reconnect with backoff. The hub fails closed. (added 2026-12-02, R-003) (revised 2026-12-02, N-001, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet was P under "Closure deadline (P)".
 
 ### 6.5 Ordering, gaps and reconnect (RT-07)
 
@@ -716,33 +726,33 @@ The rejected alternative is to order events per board stream only. It removes th
 
 ### 6.6 Client behaviour
 
-- An incoming event invalidates the affected TanStack Query entries. The client refetches the open ones through REST. Cards and column counts change after the refetch (RT-02). Refetches are debounced per view (300 ms, section 5.3). (revised 2026-12-02, DEC-29)
-- A card that the user drags does not move until the drop ends. Refetches that affect it are held until then (RT-02).
-- `column.changed` makes the client refetch the loaded window of that column, also while a board Sort by is active. The client never places a card from an event (section 5.3). (revised 2026-12-02, R-005, R-022, R-023, DEC-29)
-- A task that no longer matches the board filter after a refetch leaves with a short notice (RT-02).
-- The board shows a connection indicator: Live, or Reconnecting with the time of the last update received (RT-02). This replaces KX-01's last-refresh time.
-- **Open editors (RT-03).** On `task.changed` for an open task, the client refetches the task. The editor shows "Changed by <name>" and the new values from the refetched record. It keeps the user's unsaved text in fields that the user can still read. CON-01 still applies on save. AC-29 takes priority. The client discards unsaved text that can show data that the user can no longer read. Sign-out or an account switch discards all of it (01-work-management, RT-03). (revised 2026-12-02, R-014)
+- P (TanStack Query, section 3.3): An incoming event invalidates the affected TanStack Query entries. C (DEC-29.1, RT-02, DEC-31.4): The client refetches the open ones through REST. Cards and column counts change after the refetch (RT-02). Refetches are debounced per view (300 ms, section 5.3). (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (RT-02, DEC-31.4): A card that the user drags does not move until the drop ends. Refetches that affect it are held until then (RT-02). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-31.4, the rank and sort design of section 5.3): `column.changed` makes the client refetch the loaded window of that column, also while a board Sort by is active. The client never places a card from an event (section 5.3). (revised 2026-12-02, R-005, R-022, R-023, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (RT-02, DEC-31.4): A task that no longer matches the board filter after a refetch leaves with a short notice (RT-02). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (RT-02, DEC-31.4, DEC-17): The board shows a connection indicator: Live, or Reconnecting with the time of the last update received (RT-02). This replaces KX-01's last-refresh time. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- **Open editors (RT-03).** C (RT-03, DEC-31.4): When another user changes a task that is open in an editor, the client refetches the task. The editor shows "Changed by <name>" and the new values from the refetched record. P (the event names of section 6.1): The event is `task.changed`. P (AC-29, the RT-03 exceptions): It keeps the user's unsaved text in fields that the user can still read. C (RT-03, CON-01): CON-01 still applies on save. P (AC-29): AC-29 takes priority. The client discards unsaved text that can show data that the user can no longer read. Sign-out or an account switch discards all of it (01-work-management, RT-03). (revised 2026-12-02, R-014) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. The first sentence said "On `task.changed` for an open task, the client refetches the task."
 - **Purge on access loss (AC-29, 03-access-control).** On `subscription.closed`, on `view.refetch`, on sign-out and on an account switch, the client applies AC-29. It drops queued refetches and held events, removes the affected cached queries (all cached data on sign-out or account switch) and reloads the open views. An open editor keeps only the user's own input that shows no data the user can no longer read. (added 2026-12-02, R-014) (revised 2026-12-02, N-003, DEC-29)
 - **Browser state (C, DEC-29.5).** (added 2026-12-02, N-017, DEC-29)
   - URLs, history state and return state (KX-07) hold IDs only: record, team, user and option IDs, workflow states, field keys and sort direction. They never hold names, titles, search text or typed filter values. Search terms and date or number ranges stay in memory and are lost on reload.
   - On sign-out or account switch, the client clears history state, cached pages and stored query data before it renders anything. It replaces the current history entry with the signed-out page. Every tab clears browser storage and its in-memory caches.
   - A page restored from the browser's back-forward cache, or a resumed tab, shows no application content until the client confirms the current session. If the session ended or belongs to another user, the client clears everything first.
   - Authenticated responses use `Cache-Control: no-store` (section 10.2, OPS-04).
-- `notifications.changed` on the `user:{id}` topic makes the client refetch the unread count. When the connection is down, the client polls at most every 60 seconds, without the activity marker (RT-04). (revised 2026-12-02, DEC-29)
-- Dashboards and reports do not update live (RT-06). They refresh on load and on Refresh. There is no "new changes available" hint (C, DEC-28.7, RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28)
-- Presence ("who is viewing") is not in the first release (RT-07).
+- P (the event and topic names of section 6.1): `notifications.changed` on the `user:{id}` topic makes the client refetch the unread count. C (RT-04, DEC-31.4): When the connection is down, the client polls at most every 60 seconds, without the activity marker (RT-04). (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (RT-06, DEC-28.7, DEC-31.4): Dashboards and reports do not update live (RT-06). They refresh on load and on Refresh. There is no "new changes available" hint (RP-08 withdrawn). (revised 2026-12-02, R-016, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-28.7, RP-08 withdrawn)" followed the last sentence only.
+- C (RT-07, DEC-18, DEC-31.4): Presence ("who is viewing") is not in the first release (RT-07). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ### 6.7 Latency and scale
 
 - Budget for RT-01 (about 1 second): commit, NOTIFY wake-up, relay read and `NOTIFY` to the hub (target p95 under 100 ms, ADR-0008 validation), hub access check and send, and the client's REST refetch. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - The pass criterion is the single live-update metric in 04-non-functional-and-operations. It measures the time from the saved acknowledgement in one browser to the change shown in another browser, at p95. Commit-to-send and relay lag are recorded only as component timings (section 13). (revised 2026-12-02, R-041)
-- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. If there is a second replica, it also listens on PostgreSQL. PostgreSQL `LISTEN/NOTIFY` is then the shared fan-out (C, DEC-30.2). A reconnect to another replica needs no server state, because the client refetches its views. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+- One API process serves all WebSocket connections in the first release (C, DEC-28.6, section 12.1). It can hold hundreds of connections. C (DEC-30.2): If there is a second replica, it also listens on PostgreSQL. PostgreSQL `LISTEN/NOTIFY` is then the shared fan-out (C, DEC-30.2). C (DEC-29.1): A reconnect to another replica needs no server state, because the client refetches its views. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 
 ### 6.8 Limits and degraded mode
 
 (added 2026-12-02, R-038, R-040)
 
-All numbers are P. The live workload test (06-delivery-and-acceptance) confirms them, including slow clients, oversized messages, repeated reconnects and a reconnect burst. (revised 2026-12-02, DEC-29)
+All numbers are P, except the 300 ms refetch debounce. Section 5.3 decides it (C, DEC-31.4). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "All numbers are P." The live workload test (06-delivery-and-acceptance) confirms them, including slow clients, oversized messages, repeated reconnects and a reconnect burst. (revised 2026-12-02, DEC-29)
 
 | Limit | Value (P) | When exceeded |
 |---|---|---|
@@ -752,7 +762,7 @@ All numbers are P. The live workload test (06-delivery-and-acceptance) confirms 
 | Incoming message size | 16 KiB | The connection closes |
 | Incoming message rate | 20 per second per connection | The connection closes |
 | Outbound queue | 500 frames or 1 MiB per connection | The connection closes as a slow client. The client reconnects and reloads its views |
-| Refetch after events | Debounced per view, 300 ms (section 5.3) | — (revised 2026-12-02, DEC-29: resume requests removed) |
+| Refetch after events | C (DEC-31.4, section 5.3): debounced per view, 300 ms | — (revised 2026-12-02, DEC-29: resume requests removed) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the value was P under "Value (P)" |
 | Client reconnect | Exponential backoff with jitter, 1 to 30 seconds | — |
 
 Degraded mode:
@@ -760,7 +770,7 @@ Degraded mode:
 (revised 2026-12-02, DEC-30)
 
 - `/readyz` checks PostgreSQL only (section 13).
-- Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). There is no separate message service, so live events need no separate degraded mode. If the hub cannot read PostgreSQL, the closure rule of section 6.4 applies.
+- Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2). C (DEC-30.2): There is no separate message service, so live events need no separate degraded mode. P (AC-27, the 5-second value): If the hub cannot read PostgreSQL, the closure rule of section 6.4 applies. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
 - Job creation and export admission do not depend on the live consumer (section 6.2).
 
 > Superseded by DEC-30 (v0.7): "A Redis outage never takes the API out of service." When the hub lost Redis, it sent `live.degraded` and the client showed that live updates were paused. When Redis returned, the hub read the missed range from the outbox and sent `live.restored`. Job creation and export admission did not depend on Redis.
@@ -786,28 +796,28 @@ Procrastinate is the only component that retries a job (section 7.3). The applic
 - This also applies to jobs that users start, such as exports. The export request writes `export_job` and its outbox event in one transaction.
 - Jobs must still be idempotent, because Procrastinate can start a job again after a stalled worker. Each job does a check of the state before it acts, for example `WHERE state = 'queued'`. (revised 2026-12-02, R-017)
 
-Notifications are not jobs. They are written in the same transaction as the business event (01-work-management, NT-02) and delivered live through the outbox.
+C (NT-02, DEC-03): Notifications are not jobs. They are written in the same transaction as the business event (01-work-management, NT-02). P: They are delivered live through the outbox. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Notifications are not jobs. They are written in the same transaction as the business event (01-work-management, NT-02) and delivered live through the outbox."
 
 ### 7.2 Jobs and queues
 
 | Job | Trigger | Queue |
 |---|---|---|
-| PDF and CSV exports (JOB-01–JOB-05) | User request | `exports` (export worker only, one at a time) |
+| PDF and CSV exports (JOB-01–JOB-05) | User request | C (JOB-01, DEC-08): `exports` (export worker only, one at a time) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | Custom field option removal and safe type conversion (CF-10) | Definition change | `default` |
-| Export file expiry: `DELETE` of `export_file` rows older than 60 minutes (JOB-03, section 7.5) | Every 5 minutes and at start-up | `default` (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29: the `export-files` queue is removed) |
-| Display-ID high-water mark to the off-host security log (OPS-03, section 12.5) | Hourly | `default` (added 2026-12-02, R-033, DEC-29) |
+| Export file expiry: `DELETE` of `export_file` rows older than 60 minutes (JOB-03, section 7.5) | C (DEC-29.2, JOB-03): Every 5 minutes and at start-up | C (DEC-29.2, JOB-03): `default` (revised 2026-12-02, R-018) (revised 2026-12-02, DEC-29: the `export-files` queue is removed) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| Display-ID high-water mark to the off-host security log (OPS-03, section 12.5) | C (DEC-29.6): Hourly | P: `default` (added 2026-12-02, R-033, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | Stalled-job retry (Procrastinate, the only retry owner, section 7.3) | Every minute | `default` (added 2026-12-02, R-019) |
 | Start-up catch-up: overdue outbox and session purges (R-040) | Worker start | `default` (added 2026-12-02, R-040) |
 | Outbox purge (24 hours, rows that both relay consumers passed), expired session purge | Hourly | `default` (revised 2026-12-02, N-009, DEC-29) |
 | Notification retention purge, Procrastinate job-table clean-up | Nightly | `default` (revised 2026-12-02, R-043: activity partition creation deferred) |
-| Rank repair: rewrite long manual-order keys per board column, only if the benchmark shows the job is needed (DEC-23, section 5.3) | Nightly | `default` (revised 2026-12-02, R-025) |
-| Okta user-status check (OPS-02 automation option, not approved, OI-04) | Hourly, only if approved | `default` |
+| Rank repair: rewrite long manual-order keys per board column, only if the benchmark shows the job is needed (DEC-23, section 5.3) | C (DEC-31.4, section 5.3): Nightly | P: `default` (revised 2026-12-02, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| Okta user-status check (OPS-02 automation option, not adopted by DEC-31.3, OI-04 closed) | Not scheduled | — (revised 2026-12-04, DEC-31) Superseded by DEC-31: "not approved, OI-04", "Hourly, only if approved" and "`default`" |
 
 Removed from v0.2: due-date reminders, recurring items, automations, attachment processing, Monday.com and ClickUp import, email digests and Excel export. Fractional-index rebalancing was removed in v0.3 and is reinstated in v0.4 for manual card order (DEC-23). In v0.5 it is limited to measured long-key repair (R-025). Procrastinate schedules a missed period only within a bounded delay, so the workers run overdue clean-up once at start-up (R-040).
 
 ### 7.3 JOB-01
 
-**JOB-01  P.** Generate PDFs asynchronously. The API request validates filters and scope, creates a durable PostgreSQL job and returns the job status promptly. Procrastinate provides the durable job. A separate Compose worker service uses the same versioned application image, serves only the `exports` queue and starts with one render at a time. PostgreSQL stores actor, report/mode/filters, state, attempts, lease/expiry and safe error information in `export_job`. Use short lease transactions and recover expired leases after crashes. The render never holds a database lock or transaction open. Duplicate attempts must not publish obsolete or duplicate results. No additional broker is proposed. (revised 2026-12-02, DEC-15) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Redis is not used for jobs." DEC-30.2 drops Redis.
+**JOB-01  C / P.** C (DEC-08, selected by DEC-31.1): Generate PDFs asynchronously. The API request validates filters and scope, creates a durable PostgreSQL job and returns the job status promptly. P (DEC-08, DEC-31.2, the proposed queue library): Procrastinate provides the durable job. C (DEC-08): A separate Compose worker service uses the same versioned application image, serves only the `exports` queue and starts with one render at a time. PostgreSQL stores actor, report/mode/filters, state, attempts, lease/expiry and safe error information in `export_job`. Use short lease transactions and recover expired leases after crashes. The render never holds a database lock or transaction open. Duplicate attempts must not publish obsolete or duplicate results. No additional broker is used. (revised 2026-12-02, DEC-15) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Redis is not used for jobs." DEC-30.2 drops Redis. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P", and the last sentence said "No additional broker is proposed."
 
 Implementation (P):
 
@@ -819,40 +829,40 @@ Implementation (P):
 
 ### 7.4 JOB-02
 
-**JOB-02  P.** Propose at most one queued/running export per user and 20 queued jobs overall. Explicitly configure render wall-time, memory/CPU, input/page/output-size and temporary-disk limits after a representative benchmark. Use three milestones (06-delivery-and-acceptance, 07-decision-register DEC-08). Before Increment 2 (GATE-I2), show that the export design is feasible. Before Increment 6 starts, approve the numeric resource budgets. Before release, approve the supported maximum for every report/mode from the Increment 6 tests (02-reporting EX-02, DEC-28.2), and prove full-volume, crash/restart and saturation behaviour. Export all matching authorised records or return a clear limit/failure response. Never label a truncated result complete. Queue/status polling does not renew session activity. Approve a bounded maximum attempt count and retry backoff. Validation, permission and disclosure-revision failures are terminal. Retryable infrastructure failures stop at the attempt budget and become a visible failed job. A repeatedly crashing render cannot monopolise the worker indefinitely. (revised 2026-12-02, R-011, R-055, DEC-28) (revised 2026-12-02, N-019)
+**JOB-02  C.** C (DEC-08, selected by DEC-31.1): Allow at most one queued/running export per user and 20 queued jobs overall. Explicitly configure render wall-time, memory/CPU, input/page/output-size and temporary-disk limits after a representative benchmark. Use three milestones (06-delivery-and-acceptance, 07-decision-register DEC-08). Before Increment 2 (GATE-I2), show that the export design is feasible. Before Increment 6 starts, approve the numeric resource budgets. Before release, approve the supported maximum for every report/mode from the Increment 6 tests (02-reporting EX-02, DEC-28.2), and prove full-volume, crash/restart and saturation behaviour. Export all matching authorised records or return a clear limit/failure response. Never label a truncated result complete. Queue/status polling does not renew session activity. Approve a bounded maximum attempt count and retry backoff. Validation, permission and disclosure-revision failures are terminal. Retryable infrastructure failures stop at the attempt budget and become a visible failed job. A repeatedly crashing render cannot monopolise the worker indefinitely. (revised 2026-12-02, R-011, R-055, DEC-28) (revised 2026-12-02, N-019) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P", and the first sentence began "Propose at most one".
 
 Implementation (P): a partial unique index on `export_job (user_id) WHERE state IN ('queued', 'running')` enforces one export per user. The overall limit of 20 is checked in the request transaction under an advisory lock. The Procrastinate retry strategy sets the attempt budget and exponential backoff. The numbers need approval (DEC-08). Terminal failures raise an exception type that the retry strategy does not retry.
 
-Supported maximum (C, DEC-28.2. Detail P): the request transaction counts the matching authorised records through the POL-01 selectors. A request above the EX-02 maximum for that report and mode is refused at once with a clear message that suggests narrower filters. No job is created. The snapshot checks the count again. If it now exceeds the maximum, the job fails terminally with the same message. A partial file is never produced. (added 2026-12-02, R-011, DEC-28)
+Supported maximum (C, DEC-28.2. Detail P): P: the request transaction counts the matching authorised records through the POL-01 selectors. C (DEC-28.2, JOB-02): A request above the EX-02 maximum for that report and mode is refused at once with a clear message that suggests narrower filters. No job is created. P: The snapshot checks the count again. If it now exceeds the maximum, the job fails terminally with the same message. C (DEC-28.2): A partial file is never produced. P (EX-02, a scope-note ID of DEC-31.4): the maximum values, and the report, mode and maximum in the message. (added 2026-12-02, R-011, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the paragraph had one marker for all sentences, "(C, DEC-28.2. Detail P)".
 
 ### 7.5 JOB-03 and JOB-04
 
-**JOB-03  P.** Use the same job path for CSV initially. Take a short consistent authorised data snapshot with its disclosure revision, then render outside the transaction. Retain completed files privately for 60 minutes from publication. Serve them only through authenticated downloads by the requesting user only, subject to current authorisation. No public/static file URLs, permanent report history or ordinary backup of generated files. Remove expired/failed files and monitor cleanup/disk failures. Retain only safe job metadata under the approved audit policy.
+**JOB-03  C.** C (DEC-08, selected by DEC-31.1): Use the same job path for CSV initially. Take a short consistent authorised data snapshot with its disclosure revision, then render outside the transaction. Retain completed files privately for 60 minutes from publication. Serve them only through authenticated downloads by the requesting user only, subject to current authorisation. No public/static file URLs, permanent report history or ordinary backup of generated files. Remove expired/failed files and monitor cleanup/disk failures. Retain only safe job metadata under the approved audit policy. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 Implementation (P):
 
 - The snapshot is a `REPEATABLE READ, READ ONLY` transaction through the POL-01 selectors. It reads the disclosure revision in the same transaction.
 - **Bounded snapshot (P).** The snapshot transaction has a `statement_timeout` and an overall time limit (P: 60 seconds each, set from the JOB-02 benchmark). It streams rows with a server-side cursor, in batches of 1,000, into a staging file (JSON Lines) in the export worker's temporary directory (section 7.3). Memory holds one batch. The staging file has a byte limit derived from the EX-02 maximum. If the snapshot exceeds a limit, the attempt fails terminally with the EX-02 message. On cancellation or failure, the attempt's files are deleted. The snapshot is read-only, so it receives no transaction ID and cannot delay live events (section 6.2). Its time limit also bounds how long it holds back vacuum. Snapshot time is measured separately from render time (section 13). (added 2026-12-02, R-020) (revised 2026-12-02, DEC-29)
-- **File store (C, DEC-29.2).** Published files are stored in PostgreSQL, in the `export_file` table (section 5.1). There is no export volume. The table is `UNLOGGED`, so physical backups and WAL hold no file data. P (roles, open item OI-12, DEC-31.5): the migration (owner) role creates the table, so that role needs permission to create `UNLOGGED` tables on the central instance. The runtime role gets only the data permissions that it needs on the table. (revised 2026-12-02, DEC-31) Logical backups exclude its data. The output-size limit of JOB-02 bounds each row. Database size grows only by the active exports (60-minute retention). PostgreSQL empties an unlogged table after a crash. A download of a completed job whose file is gone is refused, and the user is invited to regenerate. (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
+- **File store (C, DEC-29.2).** Published files are stored in PostgreSQL, in the `export_file` table (section 5.1). There is no export volume. C (JOB-03, DEC-08): Physical backups and WAL hold no file data. P: The table is `UNLOGGED` for this purpose. P (roles, open item OI-12, DEC-31.5): the migration (owner) role creates the table, so that role needs permission to create `UNLOGGED` tables on the central instance. The runtime role gets only the data permissions that it needs on the table. (revised 2026-12-02, DEC-31) Logical backups exclude its data. The output-size limit of JOB-02 bounds each row. Database size grows only by the active exports (60-minute retention). PostgreSQL empties an unlogged table after a crash. A download of a completed job whose file is gone is refused, and the user is invited to regenerate. (revised 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The table is `UNLOGGED`, so physical backups and WAL hold no file data." was under the C marker of the File store bullet. DEC-29.2 does not select an unlogged table.
 - Downloads use `GET /api/v1/exports/{id}/file` with `Content-Disposition: attachment` and `Cache-Control: no-store`. The API reads the file from `export_file`. (revised 2026-12-02, DEC-29)
 - **Expiry (C, DEC-29.2).** Expiry is a `DELETE` of `export_file` rows older than 60 minutes. A periodic job on the `default` queue runs it every 5 minutes and at start-up (section 7.2). Denial at expiry does not depend on deletion: the download endpoint refuses a file more than 60 minutes after publication. Table size and expiry failures are monitored (section 13). (added 2026-12-02, R-018) (revised 2026-12-02, N-007, DEC-29)
 - CSV content rules are in 02-reporting (RP-02, RCF-03). The CSV formatter applies the formula-escaping policy RP-09 to every text-bearing column. (revised 2026-12-02, R-034)
 
-**JOB-04  P.** For this deployment, propose one organisation-wide disclosure revision. Increment it in the same transaction as changes to:
+**JOB-04  C / P.** C (DEC-08, selected by DEC-31.1): For this deployment, use one organisation-wide disclosure revision. Increment it in the same transaction as changes to: (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
 
-- grants
-- project ownership
-- membership
-- roles
-- suspension
-- visibility
-- task scope
-- published-text correction/withdrawal/restoration
-- custom field "Contributors only" flag changes, retirement or restoration
-- custom field promotion
-- the archive or restore of a project or task, including the effect of a parent project's archive on its tasks.
+- grants (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- project ownership (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- membership (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- roles (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- suspension (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- visibility (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- task scope (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- published-text correction/withdrawal/restoration (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- custom field "Contributors only" flag changes, retirement or restoration (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- custom field promotion (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the marker "JOB-04  P."
+- the archive or restore of a project or task. P (D-06, a scope-note ID of DEC-31.4): including the effect of a parent project's archive on its tasks (03-access-control, AC-25 rule 20).
 
-The authoritative list of triggers is 03-access-control AC-25. Capture the revision when the request is accepted and with report data. Recheck requesting actor state, role, current scope and revision before publication and on each download. Refuse obsolete results and invite regeneration. This deliberately invalidates more files than necessary. Maintain a complete mutation list and do tests on it, including bulk/administrator paths. An already-started authorised response or downloaded copy cannot be recalled. (revised 2026-12-02, DEC-16, R-006)
+The authoritative list of triggers is 03-access-control AC-25. Capture the revision when the request is accepted and with report data. Recheck requesting actor state, role, current scope and revision before publication and on each download. Refuse obsolete results and invite regeneration. This deliberately invalidates more files than necessary. Maintain a complete mutation list and do tests on it, including bulk/administrator paths. An already-started authorised response or downloaded copy cannot be recalled. (revised 2026-12-02, DEC-16, R-006) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P", and the first sentence said "For this deployment, propose one organisation-wide disclosure revision."
 
 Implementation (P): one service-layer function, `policy.bump_disclosure(tx)`, increments the counter, writes an `access.changed` outbox event and issues `NOTIFY disclosure_changed` (section 6.4). A test enumerates every mutation in the list, including bulk, administrator and parent-effect paths, and makes sure that it calls the function. (revised 2026-12-02, R-003, R-006)
 
@@ -867,7 +877,7 @@ The revision is checked at four points (added 2026-12-02, R-006):
 
 ### 7.6 JOB-05
 
-**JOB-05  P.** Select a maintained, pinned and security-patched WeasyPrint release. Render trusted application templates with all user text escaped. No user HTML/CSS/SVG or file attachments. Permit only fixed packaged fonts/images/styles through the selected release's supported fetcher API. Deny all other network/filesystem URLs, redirects, path traversal and symlink escape. Never use a general fetcher as a fallback. Limit the render subprocess's privileges, filesystem, runtime and memory. A container alone is not a network-fetch prohibition. Do tests with malicious references and long text.
+**JOB-05  C / P.** C (DEC-08, selected by DEC-31.1): Select a maintained, pinned and security-patched WeasyPrint release. Render trusted application templates with all user text escaped. No user HTML/CSS/SVG or file attachments. Permit only fixed packaged fonts/images/styles through the selected release's supported fetcher API. Deny all other network/filesystem URLs, redirects, path traversal and symlink escape. Never use a general fetcher as a fallback. Limit the render subprocess's privileges, filesystem, runtime and memory. A container alone is not a network-fetch prohibition. Do tests with malicious references and long text. P (DEC-08, DEC-31.2): the renderer library WeasyPrint. DEC-31.1 adopts the provider-independent rule, not the proposed library. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 Implementation (P): Jinja2 templates with autoescape. The field type registry formats custom field values, and the values are escaped (section 5.2). The render boundary is separate from the database-connected worker: (revised 2026-12-02, R-015)
 
@@ -886,9 +896,9 @@ The export-worker container runs as a non-root user with a read-only root file s
 
 Search behaviour is 01-work-management FND-01. PostgreSQL is enough at this scale:
 
-- Display-ID matching obeys the lookup rules in FND-01 (01-work-management): prefixed and unprefixed terms, record-type scope and ordering (DEC-26, DEC-27(7), section 5.4). The API identifies records by their canonical UUID, never by display number. Title and name matching uses `pg_trgm` GIN indexes. (revised 2026-12-02, R-049) The central instance must provide the `pg_trgm` extension (open item OI-12, DEC-31.5). (added 2026-12-02, DEC-31)
-- No search of comments, retained revisions, withdrawn text or custom field text (FND-01, CF-13).
-- Results come from the POL-01 selectors. Authorisation applies before matching, suggestions, totals and pagination.
+- C (FND-01, DEC-03, DEC-26, DEC-27(7)): Display-ID matching obeys the lookup rules in FND-01 (01-work-management): prefixed and unprefixed terms, record-type scope and ordering (DEC-26, DEC-27(7), section 5.4). The API identifies records by their canonical UUID, never by display number. P: Title and name matching uses `pg_trgm` GIN indexes. (revised 2026-12-02, R-049) The central instance must provide the `pg_trgm` extension (open item OI-12, DEC-31.5). (added 2026-12-02, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (FND-01, CF-13, DEC-03, DEC-31.4): No search of comments, retained revisions, withdrawn text or custom field text (FND-01, CF-13). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (POL-01, FND-01, DEC-07, DEC-03): Results come from the POL-01 selectors. Authorisation applies before matching, suggestions, totals and pagination. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - A command palette (⌘K / Ctrl+K) offers search and navigation.
 
 A separate search engine is not needed.
@@ -922,18 +932,18 @@ web/src/
   styles/           # Tailwind theme tokens
 ```
 
-The `admin/` area replaces the Django admin site that DEC-15 gives up.
+C (DEC-15): The administration area replaces the Django admin site that DEC-15 gives up. P: The area is the `admin/` folder. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document. It said "The `admin/` area replaces the Django admin site that DEC-15 gives up."
 
 ### 9.2 What makes it feel fast
 
-- **Optimistic edits.** Moves and saves update the TanStack Query cache at once. On failure the client restores the server state and announces the reason (01-work-management, KX-08). A reorder moves the card visually. The client never computes a rank (section 5.3). (revised 2026-12-02, R-025)
-- **Drag and drop with an equivalent control.** dnd-kit for dragging, and a Move to control usable by keyboard and simple tap (KX-08, 04-non-functional-and-operations accessibility).
-- **Reorder without dragging.** The card menu offers Move up, Move down, Move to top and Move to bottom, usable by keyboard and simple tap (KX-10, WCAG 2.5.7). Drag-to-reorder within a column and these four actions are off while a board Sort by is active (KX-11). (revised 2026-12-02, R-024)
-- **Task detail** opens in a side panel on desktop and as a full page on narrow screens (KX-07).
+- **Optimistic edits.** P (TanStack Query, section 3.3): Moves and saves update the TanStack Query cache at once. C (KX-08, DEC-03): On failure the client restores the server state and announces the reason (01-work-management, KX-08). C (DEC-31.4, section 5.3): A reorder moves the card visually. The client never computes a rank (section 5.3). (revised 2026-12-02, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- **Drag and drop with an equivalent control.** P (the dnd-kit library, section 3.3): dnd-kit for dragging. C (KX-08, KX-09, DEC-03): a Move to control usable by keyboard and simple tap (KX-08, 04-non-functional-and-operations accessibility). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the text said "dnd-kit for dragging, and a Move to control usable by keyboard and simple tap".
+- **Reorder without dragging (C, KX-10, KX-11, DEC-31.4).** The card menu offers Move up, Move down, Move to top and Move to bottom, usable by keyboard and simple tap (KX-10, WCAG 2.5.7). Drag-to-reorder within a column and these four actions are off while a board Sort by is active (KX-11). (revised 2026-12-02, R-024) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (KX-07, DEC-03): **Task detail** opens in a side panel on desktop and as a full page on narrow screens (KX-07). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - **Command palette** and keyboard shortcuts.
 - **Live updates** without refresh (section 6).
 - **Skeleton loaders** and route-level code splitting.
-- **Responsive layouts** with a column selector on phones (KX-09). No PWA (DEC-18).
+- C (KX-09, DEC-03, DEC-18): **Responsive layouts** with a column selector on phones (KX-09). No PWA (DEC-18). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - **Small animations** that respect `prefers-reduced-motion`.
 
 ### 9.3 Visual design system
@@ -941,11 +951,11 @@ The `admin/` area replaces the Django admin site that DEC-15 gives up.
 - **Design tokens** (CSS variables through Tailwind v4 `@theme`) for colour, radius, spacing and elevation.
 - **Option colour palette** of about 20 accessible colours for single-select and multi-select options (CF-04). Each colour has a tested foreground and background pair that meets WCAG AA contrast.
 - **Distinct identity:** our own colours, typography, icons (Lucide) and illustration style.
-- **Accessibility target:** WCAG 2.2 AA (04-non-functional-and-operations). Radix primitives provide focus management and ARIA. Playwright runs axe checks.
+- **Accessibility target:** C (DEC-11): WCAG 2.2 AA (04-non-functional-and-operations). P: Radix primitives provide focus management and ARIA. Playwright runs axe checks. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 
 ### 9.4 Content Security Policy — CSP-01
 
-**CSP-01  P.** Enforce a tested Content Security Policy with same-origin packaged scripts, styles and assets. Deny objects, framing and inline or eval scripts. Serve the SPA as packaged static files. Load no runtime CDN scripts, fonts or styles. Render all user text as text. Do not use `dangerouslySetInnerHTML` or any other HTML injection for user content. Render URL custom field values as links only for `http` and `https` schemes, with `rel="noopener noreferrer"`. Prefer components that do not inject `<style>` elements. If one is needed, allow it by hash or nonce, never by `'unsafe-inline'`. Verify the actual Okta redirect, the drag library, the chart library and every interactive screen with the policy enforced. Do not weaken it just to silence component failures. (revised 2026-12-02, DEC-15)
+**CSP-01  C.** C (DEC-07, selected by DEC-31.1): Enforce a tested Content Security Policy with same-origin packaged scripts, styles and assets. Deny objects, framing and inline or eval scripts. Serve the SPA as packaged static files. Load no runtime CDN scripts, fonts or styles. Render all user text as text. Do not use `dangerouslySetInnerHTML` or any other HTML injection for user content. Render URL custom field values as links only for `http` and `https` schemes, with `rel="noopener noreferrer"`. Prefer components that do not inject `<style>` elements. If one is needed, allow it by hash or nonce, never by `'unsafe-inline'`. Verify the actual Okta redirect, the drag library, the chart library and every interactive screen with the policy enforced. Do not weaken it just to silence component failures. (revised 2026-12-02, DEC-15) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 Proposed header (set by the proxy on `index.html` and by the API on its responses):
 
@@ -1015,7 +1025,7 @@ Interpretation (P): DEC-19 means one documented service boundary, not JSON for e
 
 - OpenAPI documents every HTTP endpoint under `/api/v1`, including binary downloads (`application/pdf`, `text/csv`) and their error responses.
 - The `/auth` routes (section 4.1) are browser redirects for sign-in. OpenAPI lists them, but they are not business operations.
-- A versioned live message schema, `live/v1`, documents the live protocol at `/api/v1/live`. It covers subscribe, event, control, error and limit messages. Events hold only identifiers and a coarse change type (section 6.1), so the schema is small. The schema is generated as JSON Schema from the Pydantic message models and stored next to the OpenAPI schema. CI checks it for breaking changes, as for OpenAPI. The access and limit rules are in section 6 and AC-27. (revised 2026-12-02, R-050, DEC-29)
+- A versioned live message schema, `live/v1`, documents the live protocol at `/api/v1/live`. It covers subscribe, event, control, error and limit messages. C (DEC-29.1): Events hold only identifiers and a coarse change type (section 6.1). P: Thus the schema is small. The schema is generated as JSON Schema from the Pydantic message models and stored next to the OpenAPI schema. CI checks it for breaking changes, as for OpenAPI. The access and limit rules are in section 6 and AC-27. (revised 2026-12-02, R-050, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Events hold only identifiers and a coarse change type (section 6.1), so the schema is small." was P under "Interpretation (P)".
 
 Conventions (P):
 
@@ -1028,17 +1038,17 @@ Conventions (P):
 | Filtering | Board and report filters as query parameters, including custom fields (CF-13, RCF-01) |
 | Custom fields | Values keyed by field key. Definitions available from the custom field endpoints, filtered by the actor's readable fields |
 | Partial updates | `PATCH` with only the fields to change, plus `If-Match` with the detail revision (CON-01) |
-| Moves | A narrow move operation with expected workflow and scope revisions (CON-01, KX-08). A drag can add its drop neighbours for the board where the drag happened (section 5.3) |
-| Reorder | `POST /api/v1/tasks/{id}/reorder` with `{board, column, before_id?, after_id?}` or `{board, column, to: top\|bottom}`. No revision check. `409` if the task left the named column. Last write wins for rank within a column. No response contains a rank (KX-10, section 5.3) (revised 2026-12-02, R-005, R-021) |
-| Board sort | `sort` and `dir` query parameters on board column endpoints. Nothing is stored (KX-11, section 5.3) |
-| Bulk actions | Selected-task operations of at most 100 IDs, in one transaction (01-work-management, BK-01 and BK-02) |
+| Moves | C (CON-01, KX-08, DEC-05, DEC-03, DEC-31.4): A narrow move operation with expected workflow and scope revisions (CON-01, KX-08). A drag can add its drop neighbours for the board where the drag happened (section 5.3) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under "Conventions (P)" |
+| Reorder | C (DEC-31.4, section 5.3): `POST /api/v1/tasks/{id}/reorder` with `{board, column, before_id?, after_id?}` or `{board, column, to: top\|bottom}`. No revision check. `409` if the task left the named column. Last write wins for rank within a column. No response contains a rank (KX-10, section 5.3) (revised 2026-12-02, R-005, R-021) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| Board sort | C (DEC-31.4, section 5.3): `sort` and `dir` query parameters on board column endpoints. Nothing is stored (KX-11, section 5.3) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
+| Bulk actions | C (BK-01, BK-02, DEC-05): Selected-task operations of at most 100 IDs, in one transaction (01-work-management, BK-01 and BK-02) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | Idempotency | `Idempotency-Key` header on create requests, so a retried submit never creates duplicates (KX-06) |
-| Activity class | Every endpoint declares `interactive` or `background` for SES-01 (section 4.3) |
+| Activity class | C (SES-01 implementation item 4, DEC-09): Every endpoint declares `interactive` or `background` for SES-01 (section 4.3) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | Correlation | Every response has an `X-Request-Id`, which also appears in server logs |
-| Caching | `Cache-Control: no-store` on every authenticated API response, not only on export files (OPS-04) (added 2026-12-02, R-039) |
+| Caching | C (DEC-29.5): `Cache-Control: no-store` on every authenticated API response, not only on export files (OPS-04) (added 2026-12-02, R-039) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. |
 | Live messages | Versioned `live/v1` schema next to OpenAPI (list before this table, section 6) (added 2026-12-02, R-050) |
 
-CI generates the OpenAPI schema. The TypeScript client is regenerated from it. CI compares the schema with the last release (for example with `oasdiff`) and reports breaking changes. This prepares for external access later (section 11).
+P: CI generates the OpenAPI schema. The TypeScript client is regenerated from it. CI compares the schema with the last release (for example with `oasdiff`) and reports breaking changes. This prepares for external access later (section 11). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the paragraph had no marker after the "Conventions (P)" table.
 
 ---
 
@@ -1064,7 +1074,7 @@ C: access for other programs (personal access tokens, service accounts, scopes, 
 - PATs: name, scopes, optional expiry (default 90 days, maximum set by administrators), hash-only storage, shown once, `pat_` prefix for secret scanning.
 - Service accounts: created by administrators, mapped to an Okta client ID, given access through the same AC rules as people.
 - Suspension or deactivation stops all tokens of a user at once.
-- **Okta licensing:** client credentials for our own API need an Okta custom authorization server, which comes with API Access Management. Org authorization server access tokens are for Okta's own APIs. Refer to open item **OI-04**. Without it, service accounts will use service-issued tokens.
+- **Okta licensing:** client credentials for our own API need an Okta custom authorization server, which comes with API Access Management. Org authorization server access tokens are for Okta's own APIs. C (DEC-31.3): DEC-31.3 closed open item **OI-04**. API Access Management is necessary only if external API access (DEC-19) is added later. P: Without it, service accounts will use service-issued tokens. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Refer to open item **OI-04**."
 
 ### 11.3 Scopes (later)
 
@@ -1112,7 +1122,7 @@ C: deploy on Linux using Docker Compose. Access only from the organisational net
 | Setting | Proposal |
 |---|---|
 | Distribution | P: the organisation's supported Linux standard. For a new host with no standard, Ubuntu Server 26.04 LTS after container and tool validation. Existing supported 24.04 hosts need not be upgraded for this project. O: actual host approval |
-| Starting resources | P: one VM with 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth and the export worker's temporary files. C (DEC-31.5): the database is not on this VM. (revised 2026-12-02, DEC-31) Superseded by DEC-31: “allowing for logs, images, growth, export files and temporary restore space”. |
+| Starting resources | C (DEC-11, selected by DEC-31.1): one VM. P: 4 vCPU, 8 GB RAM and 80 GB SSD. Validate with the scale fixture (06-delivery-and-acceptance, FIX-02), allowing for logs, images, growth and the export worker's temporary files. C (DEC-31.5): the database is not on this VM. (revised 2026-12-02, DEC-31) Superseded by DEC-31: “allowing for logs, images, growth, export files and temporary restore space”. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P: one VM with 4 vCPU". |
 | Database placement | C (DEC-31.5): an existing, centrally managed PostgreSQL 17 instance, outside the application VM. Development and production use it. The service runs no database container. The application connects to the instance with TLS. Network and TLS rules between the VM and the instance are open item OI-14 (revised 2026-12-02, DEC-31) Superseded by DEC-31: “P: PostgreSQL on the same VM with a named persistent volume. A separate database VM, or an existing managed PostgreSQL service, is an option”. |
 | Persistent storage | C (DEC-31.5): the application VM has no database volume. The central database service owns the database storage and its backups (section 12.5). Export files are in PostgreSQL, so there is no export volume (C, DEC-29.2, section 7.5) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “P: a named volume on supported storage for PostgreSQL. Container replacement must preserve it. It still needs independent off-host backups.” |
 | HTTPS | P: the organisation's proxy and certificate service where available, otherwise Nginx with a trusted certificate. C (DEC-31.5): the application connects to the central PostgreSQL instance with TLS (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “Keep database access private”. |
@@ -1125,14 +1135,14 @@ Container and process counts are stated separately. Acceptance tests use these c
 | Container | Containers | Processes per container | Notes |
 |---|---|---|---|
 | `proxy` (Nginx, unless the organisation's proxy is used) | 1 | Nginx default | TLS, CSP and security headers, serves SPA static files, proxies `/api/v1`, `/auth` and the WebSocket upgrade. Access logs record the path without the query string (section 13) (revised 2026-12-02, R-037, R-039) |
-| `api` | 1 | 1 Uvicorn worker process | C (DEC-28.6): one replica in the first release. P: one Uvicorn worker process, so that all live connections share one live hub (section 6). Also serves the WebSocket endpoint. A deploy causes a brief downtime outside working hours (section 12.7) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, N-018, DEC-29) |
-| `worker` | 1 | 1 Procrastinate worker process | `default` queue, periodic tasks (including export file expiry and the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock) (revised 2026-12-02, N-018, DEC-29) |
-| `export-worker` | 1 | 1 Procrastinate worker process, plus one sandboxed render subprocess while a PDF renders | Same image. Serves the `exports` queue with concurrency 1. Starts each PDF render in a sandboxed subprocess (section 7.6). No volume: a private `tmpfs` holds the files of the running attempt. Published files go to PostgreSQL (section 7.5). CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, N-018, DEC-29) |
-| `dex` | 0 | — | Development profile only. Never in the production profile (LOCAL-01) |
+| `api` | 1 | 1 Uvicorn worker process | C (DEC-28.6): one replica in the first release, with one Uvicorn worker process, so that all live connections share one live hub (section 6, section 6.7). Also serves the WebSocket endpoint. A deploy causes a brief downtime outside working hours (section 12.7) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-02, N-018, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P: one Uvicorn worker process, so that all live connections share one live hub (section 6)." |
+| `worker` | 1 | 1 Procrastinate worker process | P: `default` queue, periodic tasks (including the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock). C (JOB-03, DEC-08, DEC-29.2): export file expiry is a periodic job on the `default` queue. (revised 2026-12-02, N-018, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "`default` queue, periodic tasks (including export file expiry and the display-ID high-water mark) and the outbox relay (one active relay through an advisory lock)". |
+| `export-worker` | 1 | 1 Procrastinate worker process, plus one sandboxed render subprocess while a PDF renders | C (JOB-01, DEC-08): Same image. Serves the `exports` queue with concurrency 1. P (the fallback of section 7.6): Starts each PDF render in a sandboxed subprocess (section 7.6). C (DEC-29.2): No volume. P: a private `tmpfs` holds the files of the running attempt. C (DEC-29.2): Published files go to PostgreSQL (section 7.5). C (JOB-02, JOB-05, DEC-08): CPU and memory limits set in Compose (JOB-01, JOB-02, JOB-05) (revised 2026-12-02, R-015, R-018) (revised 2026-12-02, N-018, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the notes had no marker and were P under the rule of this document. |
+| `dex` | 0 | — | C (LOCAL-01, DEC-06): Development profile only. Never in the production profile (LOCAL-01) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the notes had no marker and were P under the rule of this document |
 
-There is no separate message-service container. Live events use PostgreSQL `LISTEN/NOTIFY` (C, DEC-30.2, section 6.2). (revised 2026-12-02, DEC-30)
+C (DEC-30.2): There is no separate message-service container. Live events use PostgreSQL `LISTEN/NOTIFY` (section 6.2). (revised 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-30.2, section 6.2)" followed the second sentence only.
 
-There is no database container. The application containers connect to the central PostgreSQL 17 instance with TLS (C, DEC-31.5). Superseded by DEC-31: the `postgres` row “1 | PostgreSQL default | PostgreSQL 18. Data on a named volume”. P (roles, OI-12): migrations use a migration (owner) role for Alembic DDL. That role creates every table, including the `UNLOGGED` tables. The application runs with a separate least-privilege runtime role. It gets only the data permissions that it needs. These roles, the `UNLOGGED` table permission and the extensions are open item OI-12. The connections and `LISTEN/NOTIFY` are open item OI-13. Maintenance windows, upgrades, monitoring access and network rules are open item OI-14. (added 2026-12-02, DEC-31)
+C (DEC-31.5): There is no database container. The application containers connect to the central PostgreSQL 17 instance with TLS. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-31.5)" followed the second sentence only. Superseded by DEC-31: the `postgres` row “1 | PostgreSQL default | PostgreSQL 18. Data on a named volume”. P (roles, OI-12): migrations use a migration (owner) role for Alembic DDL. That role creates every table, including the `UNLOGGED` tables. The application runs with a separate least-privilege runtime role. It gets only the data permissions that it needs. These roles, the `UNLOGGED` table permission and the extensions are open item OI-12. The connections and `LISTEN/NOTIFY` are open item OI-13. Maintenance windows, upgrades, monitoring access and network rules are open item OI-14. (added 2026-12-02, DEC-31)
 
 All containers run as non-root users. Restart policies and start at boot are configured.
 
@@ -1144,10 +1154,10 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
 
 - All configuration comes from environment variables (`pydantic-settings`).
 - Secrets (Okta client secret, database password, session and CSRF keys) come from the organisation's secret store or Docker secrets. They are never in the image or the repository.
-- **Production start-up checks (LOCAL-01):** the API refuses to start in production in these conditions:
-  - Development identity mode is on.
-  - The issuer or a secret matches a known development value.
-  - The issuer or callback URL is not in the approved configuration.
+- **Production start-up checks (C, LOCAL-01, DEC-06):** the API refuses to start in production in these conditions: (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+  - Development identity mode is on. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
+  - The issuer or a secret matches a known development value. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
+  - The issuer or callback URL is not in the approved configuration. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the rule of this document.
 
 ### 12.4 Network exposure
 
@@ -1166,30 +1176,30 @@ C (DEC-31.5): the central database service provides database backups, point-in-t
 |---|---|---|
 | PostgreSQL | C (DEC-31.5): the central database service backs up the instance and gives point-in-time recovery. The application team does not run backup tooling (revised 2026-12-02, DEC-31) Superseded by DEC-31: “**pgBackRest** (or Barman): nightly full backup plus continuous WAL archiving to off-host protected storage. Alternative: the organisational backup service, or logical exports with roles and configuration, if the schedule meets the RPO” | Meets the C targets. Evidence: OI-11 |
 | Configuration | Compose files and runbook in the repository. Secrets in the secret store | Rebuilds the host within the RTO |
-| Export files | In the unlogged `export_file` table, so backups hold no file data. Logical backups exclude its data (JOB-03, section 7.5) (revised 2026-12-02, DEC-29) | — |
+| Export files | C (DEC-29.2, JOB-03): In the `export_file` table. Backups hold no file data. Logical backups exclude its data (JOB-03, section 7.5). P: The table is unlogged. (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had no marker and was P under the rule of this document. The first sentence said "In the unlogged `export_file` table, so backups hold no file data." | — |
 | Recovery-point age | The central database service monitors it continuously, with an alert before the age approaches 24 hours. The application team needs monitoring access (OI-14) (revised 2026-12-02, DEC-31) | — |
 | Restore test | The central database service runs it before the pilot and at least quarterly (04-non-functional-and-operations). The restore-test record is OI-11 evidence (revised 2026-12-02, DEC-31) Superseded by DEC-31: “An automated monthly restore into staging is proposed” | Evidence for AT-34 |
 
-**Restore runbook (P).** The development operational lead runs it (C, DEC-28.5). The rules are in 04-non-functional-and-operations, OPS-03. After the database is back, and before the service reopens: (revised 2026-12-02, R-012, R-033, R-001, R-019, DEC-28) (revised 2026-12-02, R-033, DEC-29)
+**Restore runbook (C / P).** The development operational lead runs it (C, DEC-28.5). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Restore runbook (P)." The rules are in 04-non-functional-and-operations, OPS-03. After the database is back, and before the service reopens: (revised 2026-12-02, R-012, R-033, R-001, R-019, DEC-28) (revised 2026-12-02, R-033, DEC-29)
 
-1. Keep the service closed to users.
-2. Delete all `session` rows. Every user must sign in again.
-3. Replay the access-administration events after the recovery point from the off-host security log (section 13): suspensions, role changes, grant changes, membership changes and ownership changes. Each replayed change is an audited administrator action and increments the disclosure revision.
-4. Set each display-ID sequence (`T-`, `P-`, `RI-`) to the last high-water mark for that sequence in the off-host security log plus 1,000 (C, DEC-29.6). A worker job writes the marks every hour (section 7.2).
-5. Mark every queued and running export job as failed. Delete all rows of `export_file`.
-6. Let restored pending jobs run only after step 3. Each job does a check of authority inside its transaction (AC-28).
-7. Rotate the key for pagination cursors. Clients then reload their views. (There are no resume tokens, DEC-29.1.)
-8. Reopen the service.
+1. C (DEC-28.5): Keep the service closed to users. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Restore runbook (P)."
+2. C (DEC-28.5, SES-01 implementation item 9): Delete all `session` rows. Every user must sign in again. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Restore runbook (P)."
+3. C (DEC-28.5): Replay the access-administration events after the recovery point from the off-host security log (section 13): suspensions, role changes, grant changes, membership changes and ownership changes. C (JOB-04, DEC-08): Each replayed change increments the disclosure revision. P (07-decision-register, AT-111 entry: no C rule requires these audit entries): Each replayed change is an audited administrator action. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Restore runbook (P)." The last sentence said "Each replayed change is an audited administrator action and increments the disclosure revision."
+4. C (DEC-29.6): Set each display-ID sequence (`T-`, `P-`, `RI-`) to the last high-water mark for that sequence in the off-host security log plus 1,000. The marks are written every hour (section 7.2). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker "(C, DEC-29.6)" followed the first sentence only, and the second sentence said "A worker job writes the marks every hour (section 7.2)."
+5. P: Mark every queued and running export job as failed. Delete all rows of `export_file`.
+6. P (AC-28): Let restored pending jobs run only after step 3. Each job does a check of authority inside its transaction (AC-28).
+7. P: Rotate the key for pagination cursors. Clients then reload their views. (There are no resume tokens, DEC-29.1.)
+8. C (DEC-28.5): Reopen the service. (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under "Restore runbook (P)."
 
 ### 12.6 Environments
 
-`dev` (Compose on laptops with Dex, connected to the existing development PostgreSQL 17 instance, DEC-31.5) → `test`/`staging` (on-prem, separate real Okta test registration) → `production`.
+P (the environment names and their order): `dev` (Compose on laptops with Dex, connected to the existing development PostgreSQL 17 instance, DEC-31.5) → `test`/`staging` (on-prem, separate real Okta test registration) → `production`. C (LOCAL-01, DEC-06, DEC-31.5): Development uses Dex and the existing development PostgreSQL 17 instance. C (LOCAL-02, DEC-06): Staging uses a separate real Okta test registration. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document. The first version of this packet marked the whole sentence "C (LOCAL-01, LOCAL-02, DEC-06, DEC-31.5)".
 
 ### 12.7 Releases and database migrations
 
 - One version-controlled repository, locked dependencies, migrations, a release manifest and an operator runbook. Frontend assets are built into the release image.
 - Do a test of each release in the test environment. Before a risky migration, confirm a recent verified recovery point with the central database service (DEC-31.5). Deploy an immutable release tag. Run sign-in and task-move checks after deployment.
-- Migrations use **expand/contract** where, without it, a change can make an image rollback unsafe. A release adds tables, columns and indexes in a backward-compatible way. A later release removes or renames them. With one API replica (DEC-28.6), old and new versions do not run side by side. (revised 2026-12-02, R-043, DEC-28)
+- Migrations use **expand/contract** where, without it, a change can make an image rollback unsafe. A release adds tables, columns and indexes in a backward-compatible way. A later release removes or renames them. C (DEC-28.6): With one API replica (DEC-28.6), old and new versions do not run side by side. (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 - Migrations run as a one-off step before the new containers start, never at application start-up. They use the migration (owner) role. The application uses the separate runtime role (OI-12, DEC-31.5). (added 2026-12-02, DEC-31)
 - An image rollback alone cannot undo an incompatible migration. The runbook states the rollback limits.
 - A deploy stops the API and workers, runs the migrations and starts the new release. It causes a brief downtime and runs outside working hours (C, DEC-28.6). Rolling-deploy automation is deferred. (revised 2026-12-02, R-043, DEC-28)
@@ -1197,9 +1207,9 @@ C (DEC-31.5): the central database service provides database backups, point-in-t
 
 ### 12.8 Local development — LOCAL-01 and LOCAL-02
 
-**LOCAL-01  P.** Use a pinned Dex container as a development-only OIDC provider in an explicit Compose profile, with synthetic local users and stable issuer/subject identities. Exercise the same Authlib authorization-code flow, signed-token validation and profile mapping (ID-01) as production. There is no sign-in bypass. Document a single exact issuer hostname reachable by browser and containers. Seed roles against synthetic identity pairs, never production email. Production startup rejects development identity mode, known development issuers/secrets and unapproved issuer/callback configuration. The production profile excludes Dex. (revised 2026-12-02, DEC-15)
+**LOCAL-01  C / P.** C (DEC-06, selected by DEC-31.1): Use a pinned Dex container as a development-only OIDC provider in an explicit Compose profile, with synthetic local users and stable issuer/subject identities. Exercise the same Authlib authorization-code flow, signed-token validation and profile mapping (ID-01) as production. There is no sign-in bypass. Document a single exact issuer hostname reachable by browser and containers. Seed roles against synthetic identity pairs, never production email. Production startup rejects development identity mode, known development issuers/secrets and unapproved issuer/callback configuration. The production profile excludes Dex. P (DEC-06, DEC-31.2): the OIDC library Authlib. DEC-31.1 adopts the provider-independent rule, not the proposed library. (revised 2026-12-02, DEC-15) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
-**LOCAL-02  P.** (revised 2026-12-02, DEC-31) A newcomer must be able to start the app and local identity from a clean checkout. The app connects to the existing development PostgreSQL 17 instance (C, DEC-31.5). Each developer uses personal credentials that work only on that development instance (open item OI-14). A clean start needs no organisational secrets other than these development-only credentials. The newcomer must also be able to sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release.
+**LOCAL-02  C / P.** (revised 2026-12-02, DEC-31) C (DEC-06, selected by DEC-31.1): A newcomer must be able to start the app and local identity from a clean checkout. The app connects to the existing development PostgreSQL 17 instance (C, DEC-31.5). P (open item OI-14): Each developer uses personal credentials that work only on that development instance (open item OI-14). A clean start needs no organisational secrets other than these development-only credentials. C (DEC-06): The newcomer must also be able to sign in as each synthetic role without organisational secrets. Demonstrate this before Increment 2. Dex does not prove Okta assignments, MFA or organisational session behaviour. A separate real Okta test registration and staging verification are required before production release. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
 > Superseded by DEC-31 (DEC-31.5): "A newcomer must be able to start app, database and local identity from a clean checkout without organisational secrets." Development now connects to the existing development instance. Each developer uses personal, development-only credentials for that instance (OI-14).
 
@@ -1213,13 +1223,13 @@ The proxy sends `/` to the Vite development server, and `/api/v1`, `/api/v1/live
 
 | Concern | Tooling |
 |---|---|
-| Logs | Structured JSON (`structlog`) with request ID and user ID, sent to the organisation's log platform. Never log passwords, tokens, session secrets, restricted comment bodies or custom field values (04-non-functional-and-operations). Telemetry uses allowlisted fields and the redaction rules of OPS-04. Application, proxy and error logs contain no query string on `/auth/callback`, and no filter values, request bodies, cookies or authorisation headers. Access-administration audit entries also go to the off-host security log (90 days), with actor, target, change and time, so that a restore can replay them (OPS-03, section 12.5). The hourly display-ID high-water marks go to the same log (C, DEC-29.6) (revised 2026-12-02, R-012, R-039) (revised 2026-12-02, R-033, DEC-29) |
+| Logs | Structured JSON (`structlog`) with request ID and user ID, sent to the organisation's log platform. C (SES-01 implementation item 10, DEC-09): Never log tokens or session secrets. P (OPS-04, a scope-note ID of DEC-31.4): Never log passwords, restricted comment bodies or custom field values (04-non-functional-and-operations). Telemetry uses allowlisted fields and the redaction rules of OPS-04. Application, proxy and error logs contain no query string on `/auth/callback`, and no filter values, request bodies, cookies or authorisation headers. C (DEC-28.5, DEC-11, the retention row of 04-non-functional-and-operations): Access-administration audit entries also go to the off-host security log (90 days), so that a restore can replay them (OPS-03, section 12.5). P: The entries hold actor, target, change and time. C (DEC-29.6): The hourly display-ID high-water marks go to the same log (revised 2026-12-02, R-012, R-039) (revised 2026-12-02, R-033, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the row had one marker "(C, DEC-29.6)" on its last sentence, and the text said "Never log passwords, tokens, session secrets, restricted comment bodies or custom field values (04-non-functional-and-operations)." and "Access-administration audit entries also go to the off-host security log (90 days), with actor, target, change and time, so that a restore can replay them (OPS-03, section 12.5)." |
 | Metrics | The organisation's existing metrics platform, if there is one (section 17, question 2). The API exposes a Prometheus endpoint. No extra observability service is added for the first release (revised 2026-12-02, R-043) |
 | Errors | The organisation's existing error tracking, if there is one. Otherwise errors go to the logs. Self-hosted GlitchTip is deferred. Error reports carry no request bodies, query strings, cookies or user-entered values (OPS-04) (revised 2026-12-02, R-039, R-043) |
 | Jobs and outbox | Queue length, age of the oldest waiting job, failed and stalled jobs, outbox lag per relay consumer, outbox lock wait (section 6.2). Alert if outbox lag exceeds 30 seconds. The longest rank key (revised 2026-12-02, R-010, R-025) |
 | Exports | Running and queued exports, snapshot time and render time measured separately, limit failures, `export_file` table size, expiry failures (revised 2026-12-02, R-020) (revised 2026-12-02, DEC-29) |
 | Live updates | Open connections. The live-update metric of 04-non-functional-and-operations is the pass criterion. Commit-to-send latency is a component timing. Refetches after events, frames dropped by the check before send, closed subscriptions, slow-client closures, time from an access-change commit to closure (5-second deadline) (revised 2026-12-02, R-003, R-038, R-041) (revised 2026-12-02, DEC-29) |
-| Backups | Recovery-point age and last successful restore test, from the central database service (monitoring access: OI-14, DEC-31.5) (revised 2026-12-02, DEC-31) |
+| Backups | P (04-non-functional-and-operations, RPO row P part): Recovery-point age and last successful restore test. C (DEC-31.5): The central database service provides the backups. P (04-non-functional-and-operations, RPO row P part): The service also supplies these two values to monitoring. P (open item OI-14): monitoring access. (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: an earlier round of this packet said "C (DEC-31.5): The central database service provides the backups and these values." The first version of this packet marked the whole row "C (DEC-31.5)". Before that, the row had no marker and was P under the rule of this document. |
 | Host | Disk, certificate expiry, container restarts |
 | Tracing | Deferred. If it is added later, it uses the OPS-04 attribute allowlist (revised 2026-12-02, R-039, R-043) |
 | Health | `/healthz` (liveness), `/readyz` (PostgreSQL only). Live events also use PostgreSQL, so there is no separate live-service status (section 6.8) (revised 2026-12-02, R-040) (revised 2026-12-02, DEC-30) |
@@ -1230,23 +1240,23 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 
 ## 14. Security
 
-- Okta sign-in only. No local passwords. MFA by Okta policy.
-- TLS for browser traffic. Internal connections on the host stay on private networks. Connections to the central PostgreSQL instance use TLS (DEC-31.5). (revised 2026-12-02, DEC-31)
-- One policy boundary for every request, response field, live event, report and export (POL-01, POL-02, 03-access-control AC-27).
-- Identity keyed only by issuer and subject (ID-01).
-- Server-side sessions with two clocks and immediate revocation (SES-01).
+- C (AU-01): Okta sign-in only. No local passwords. MFA by Okta policy. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- TLS for browser traffic. Internal connections on the host stay on private networks. C (DEC-31.5): Connections to the central PostgreSQL instance use TLS (DEC-31.5). (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
+- C (POL-01, POL-02, DEC-07, AC-27): One policy boundary for every request, response field, live event, report and export (POL-01, POL-02, 03-access-control AC-27). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (ID-01, DEC-06): Identity keyed only by issuer and subject (ID-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (SES-01, DEC-09): Server-side sessions with two clocks and immediate revocation (SES-01). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - CSRF protection on cookie requests. `Origin` check on WebSocket upgrades.
-- Content Security Policy and security headers (CSP-01).
+- C (CSP-01, DEC-07): Content Security Policy (CSP-01). P (section 9.4 notes): the other security headers, HSTS, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document. An earlier round of this packet said "C (CSP-01, DEC-07): Content Security Policy and security headers (CSP-01)."
 - All user content is plain text. No HTML in comments, descriptions or custom fields (CF-11). URL fields allow only `http` and `https`.
-- No file uploads (DEC-18).
+- C (DEC-18): No file uploads (DEC-18). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - PDF rendering under JOB-05, in a sandboxed subprocess with no database credentials and no network (section 7.6). CSV formula escaping under 02-reporting RP-09. (revised 2026-12-02, R-015, R-034)
 - Live connection limits and slow-client handling (section 6.8). (added 2026-12-02, R-038)
-- Telemetry and log redaction (OPS-04, section 13). `Cache-Control: no-store` on authenticated responses (section 10.2). (added 2026-12-02, R-039)
+- P (OPS-04, a scope-note ID of DEC-31.4): Telemetry and log redaction (OPS-04, section 13). C (DEC-29.5): `Cache-Control: no-store` on authenticated responses (section 10.2). (added 2026-12-02, R-039) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 - Rate limiting: coarse per-IP limits at the proxy, and application limits on expensive operations such as search and export creation (JOB-02).
-- Leavers: OPS-02 local suspension, with the automation option of section 4.4.
+- Leavers: OPS-02 local suspension (C, DEC-09). C (DEC-31.3): DEC-31.3 does not adopt the automation option of section 4.4. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Leavers: OPS-02 local suspension, with the automation option of section 4.4."
 - Dependency scanning (`pip-audit`, `npm audit` or Renovate) and container scanning (Trivy) in CI.
-- Audit: `activity` holds task activity and administrator audit. Access administration and custom field definition changes are audited. Access-administration audit also goes to the off-host security log (section 13). (revised 2026-12-02, R-012)
-- The service is reachable from the internal network only (section 12.4).
+- Audit: `activity` holds task activity and administrator audit. P (07-decision-register, AT-111 entry: no C rule requires these entries): Access administration changes are audited. C (CF-12, DEC-31.4): Custom field definition changes are audited. C (DEC-28.5): Access-administration audit also goes to the off-host security log (section 13). (revised 2026-12-02, R-012) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker, and the text said "Access administration and custom field definition changes are audited."
+- C (the confirmed hosting rule): The service is reachable from the internal network only (section 12.4). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ---
 
@@ -1271,7 +1281,7 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 ### 15.2 CI pipeline
 
 1. Lint and type-check (Ruff, mypy, import-linter, ESLint, `tsc`).
-2. Unit and integration tests (pytest with real PostgreSQL 17 through testcontainers, the production version (DEC-31.5), Vitest). Include negative direct-request access tests for every endpoint and live topic (POL-02).
+2. Unit and integration tests (pytest with real PostgreSQL 17 through testcontainers, the production version (DEC-31.5), Vitest). C (POL-02, DEC-07): Include negative direct-request access tests for every endpoint and live topic (POL-02). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 3. Generate the OpenAPI schema. Fail if the TypeScript client is out of date. Report breaking changes.
 4. Build images, scan them (Trivy), push to the registry.
 5. Playwright end-to-end tests against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks.
@@ -1291,13 +1301,13 @@ The delivery plan is the seven-increment sequence and the GATE-I2 gate in **06-d
 
 Architecture work that must finish before GATE-I2 (refer to 06-delivery-and-acceptance and 07-decision-register for the decisions):
 
-- ID-01 identity and LOCAL-01/LOCAL-02 clean-checkout sign-in (DEC-06).
-- POL-01–POL-03 policy module, entry-point inventory and first deny cases, and CSP-01 (DEC-07).
-- Export topology and failure contract (JOB-01–JOB-04), including the ADR-0008 validation spike (DEC-08). This is the first of the three export milestones of JOB-02: design feasibility before Increment 2. Resource budgets follow before Increment 6, and supported maxima from the Increment 6 tests before release (section 7.4). (revised 2026-12-02, N-019)
-- CON-01 revisions (DEC-05).
-- The design of the rank columns, server-only ranks and lock order (section 5.3), and of the display-ID sequences (section 5.4). The reorder endpoint, display IDs and board Sort by on standard fields are built and accepted in Increment 2, where 06-delivery-and-acceptance places them (DEC-23, DEC-24, DEC-26). (revised 2026-12-02, R-025, R-044)
-- The outbox ordering and its open-transaction test, the check before send and the single lock order, and the render sandbox decision (sections 4.5, 6.2, 6.3, 7.6, ADR-0008 validation). (added 2026-12-02, R-001, R-010, R-015) (revised 2026-12-02, N-001, N-002, DEC-29: the resume-token scheme is removed)
-- Foundation evidence for the High findings that DEC-30.1 adds to GATE-I2: R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017. Each closes with its document fix and the matching test or spike evidence (section 16.1, 06-delivery-and-acceptance GATE-I2). (added 2026-12-02, DEC-30)
+- C (DEC-06): ID-01 identity and LOCAL-01/LOCAL-02 clean-checkout sign-in (DEC-06). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-07): POL-01–POL-03 policy module, entry-point inventory and first deny cases, and CSP-01 (DEC-07). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-08, the first export milestone): Export topology and failure contract (JOB-01–JOB-04), including the ADR-0008 validation spike (DEC-08). This is the first of the three export milestones of JOB-02: design feasibility before Increment 2. Resource budgets follow before Increment 6, and supported maxima from the Increment 6 tests before release (section 7.4). (revised 2026-12-02, N-019) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-05): CON-01 revisions (DEC-05). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-31.4, DEC-14, DEC-29.4, DEC-26): The design of the rank columns, server-only ranks and lock order (section 5.3), and of the display-ID sequences (section 5.4). The reorder endpoint, display IDs and board Sort by on standard fields are built and accepted in Increment 2, where 06-delivery-and-acceptance places them (DEC-23, DEC-24, DEC-26). (revised 2026-12-02, R-025, R-044) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-30.1: the evidence of the High findings R-001, R-010 and R-015 before GATE-I2): The outbox ordering and its open-transaction test, the check before send and the single lock order, and the render sandbox decision (sections 4.5, 6.2, 6.3, 7.6, ADR-0008 validation). (added 2026-12-02, R-001, R-010, R-015) (revised 2026-12-02, N-001, N-002, DEC-29: the resume-token scheme is removed) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
+- C (DEC-30.1): Foundation evidence for the High findings that DEC-30.1 adds to GATE-I2: R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017. Each closes with its document fix and the matching test or spike evidence (section 16.1, 06-delivery-and-acceptance GATE-I2). (added 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the bullet had no marker and was P under the rule of this document.
 
 ### 16.1 Engineering items for the foundation spike
 
@@ -1323,8 +1333,8 @@ C (DEC-29.7): external document review is closed. The remaining implementation-d
 
 Open items owned by 07-decision-register:
 
-- **OI-04** — Okta API service app for leaver automation (section 4.4). API Access Management for later external access (section 11.2).
-- **OI-05** — Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.6 relay, live-protocol and export designs (sections 6 and 7). (revised 2026-12-02, R-045) (revised 2026-12-02, DEC-29)
+- **OI-04** — Closed by DEC-31.3 (2026-12-02): there is no Okta API service app. Leaver handling stays manual (section 4.4). API Access Management is necessary only if external access is added later (section 11.2). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Okta API service app for leaver automation (section 4.4). API Access Management for later external access (section 11.2)."
+- **OI-05** — Closed by DEC-31.4 (2026-12-02): the requester approved the detail rules as written. The named scope includes the rank and sort design (section 5.3). The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (07-decision-register, section 5.10). (revised 2026-12-02, R-045) (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Approval of the proposed rules, with the scope that 07-decision-register records. DEC-27 items are decided and are no longer part of it. The new P rules from the independent review are added there. This architecture implements them, including the v0.6 relay, live-protocol and export designs (sections 6 and 7)."
 - **OI-09** — Closed by DEC-30.1 (2026-12-02): yes. Do the High findings of the independent review (R-001–R-015) and of its re-check (N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Each closes with its document fix and the matching foundation evidence (section 16.1). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - **OI-10** — Closed by DEC-30.2 (2026-12-02): PostgreSQL `LISTEN/NOTIFY` is the live fan-out (question 9 in this section). (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
 - **OI-11** — Backup and recovery: the central database service's backups and point-in-time recovery meet the RPO and RTO, with a restore-test record before the pilot (section 12.5). (added 2026-12-02, DEC-31)
@@ -1343,7 +1353,7 @@ Open items owned by 07-decision-register:
 
 Accepted risk (07-decision-register): **AR-01** — sequential display IDs allow inference of record counts (section 5.4, DEC-28.4). (added 2026-12-02, R-032, DEC-28)
 
-Closed on 2026-12-02 (07-decision-register): OI-01 by DEC-25 (no migration), OI-02 by DEC-22 (manual RAG rating), OI-03 by DEC-23 (manual card order), OI-06 by DEC-21 (custom fields for dates, priority and labels), OI-07 by DEC-26 (display IDs) and OI-08 by DEC-20 (build).
+Closed on 2026-12-02 (07-decision-register): OI-01 by DEC-25 (no migration), OI-02 by DEC-22 (manual RAG rating), OI-03 by DEC-23 (manual card order), OI-06 by DEC-21 (custom fields for dates, priority and labels), OI-07 by DEC-26 (display IDs) and OI-08 by DEC-20 (build). OI-04 by DEC-31.3 and OI-05 by DEC-31.4. (revised 2026-12-04, DEC-31)
 
 Architecture questions (P, to confirm with the development operational lead and the service product owner):
 
@@ -1373,17 +1383,17 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 | 2 | FastAPI + React. Python, Tailwind CSS, PostgreSQL and Docker Compose stay | C, DEC-15 |
 | 3 | FastAPI, SQLAlchemy 2, Alembic and Pydantic v2 on Python 3.14. The existing, centrally managed PostgreSQL 17 instance | C (PostgreSQL 17, DEC-31.5), P (Python 3.14 and the library set) (revised 2026-12-02, DEC-31) Superseded by DEC-31: “PostgreSQL 18 \| P” |
 | 4 | React + TypeScript SPA (Vite, TanStack, Tailwind, shadcn/ui) with a client generated from OpenAPI | P (React is C by DEC-15) |
-| 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | P (ID-01, SES-01) |
-| 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | P (POL-01–POL-03) |
+| 5 | Okta OIDC through a backend-for-frontend with Authlib. Identity keyed on issuer and subject. Server-side sessions in PostgreSQL. No tokens in the browser | C (ID-01, DEC-06. SES-01 implementation, DEC-09), P (Authlib and the details of section 4.1) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P (ID-01, SES-01)" |
+| 6 | One explicit-actor policy module for requests, fields, live events, reports and exports | C (POL-01–POL-03, DEC-07) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P (POL-01–POL-03)" |
 | 7 | Custom fields as definitions plus JSONB values keyed by field key on projects, tasks and risks/issues | C feature (DEC-16), P design |
 | 8 | Real-time through WebSockets, fed in order from a transactional outbox (position allocated just before commit, no oldest-transaction gate). Invalidation-only events, sent only to entitled recipients, checked against committed access state before send. The client refetches through REST, also after a reconnect. No replay. Fan-out through PostgreSQL `LISTEN/NOTIFY` | C target (DEC-17). C (DEC-29.1, DEC-29.3, DEC-30.2). P design (revised 2026-12-02, R-001, R-003, R-010) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) |
-| 9 | Optimistic UI with revision-checked writes (CON-01) | P |
-| 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker. Export files stored in PostgreSQL and published in one transaction with the job state | P (JOB-01–JOB-04, ADR-0008). C (DEC-29.2) (revised 2026-12-02, DEC-29) |
-| 11 | WeasyPrint for PDFs under JOB-05, in a sandboxed render subprocess | P (revised 2026-12-02, R-015) |
+| 9 | Optimistic UI with revision-checked writes (CON-01) | C (CON-01, DEC-05), P (the optimistic UI design of section 9.2) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P" |
+| 10 | Procrastinate on PostgreSQL for background jobs, exports and periodic tasks. No broker. Export files stored in PostgreSQL and published in one transaction with the job state | C (JOB-01–JOB-04, DEC-08. DEC-29.2), P (Procrastinate, ADR-0008) (revised 2026-12-02, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P (JOB-01–JOB-04, ADR-0008). C (DEC-29.2)" |
+| 11 | WeasyPrint for PDFs under JOB-05, in a sandboxed render subprocess | C (JOB-05 rule, DEC-08), P (WeasyPrint and the render subprocess design of section 7.6) (revised 2026-12-02, R-015) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P" |
 | 12 | PostgreSQL search with `pg_trgm`. No search engine | P |
-| 13 | One Linux VM with Docker Compose and one API replica. Kubernetes and Helm deferred | C (Compose. One API replica, DEC-28.6), P (one VM) (revised 2026-12-02, R-043, DEC-28) |
+| 13 | One Linux VM with Docker Compose and one API replica. Kubernetes and Helm deferred | C (Compose. One API replica, DEC-28.6. One VM, DEC-11) (revised 2026-12-02, R-043, DEC-28) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P (one VM)" |
 | 14 | API-first internally. External access deferred, design kept in section 11 | C, DEC-19 |
-| 15 | Manual card order per board with server-only fractional-index ranks (`COLLATE "C"`, `id` tie-break, one lock per column, measured repair). Temporary board Sort by, including custom fields, with per-column keyset pagination and opaque cursors | C feature (DEC-23, DEC-24), P design (revised 2026-12-02, R-005, R-022, R-025) |
+| 15 | Manual card order per board with server-only fractional-index ranks (`COLLATE "C"`, `id` tie-break, one lock per column, measured repair). Temporary board Sort by, including custom fields, with per-column keyset pagination and opaque cursors | C feature (DEC-23, DEC-24). C design (DEC-31.4), P (the AC-28 and LIF-03 checks, the 64-character repair length and the ICU root collation) (revised 2026-12-02, R-005, R-022, R-025) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P design" |
 | 16 | Manual project RAG rating stored on `project`, with each change in project history (`activity`) | C feature (DEC-22), P design |
 | 17 | Readable display IDs from PostgreSQL sequences (`T-` for tasks, `P-` for projects, `RI-` for risks/issues). Hourly high-water mark in the off-host security log for restore | C (DEC-26, DEC-27(7), DEC-29.6). Inference accepted as AR-01 (revised 2026-12-02, R-032, R-045) (revised 2026-12-02, R-033, DEC-29) |
 | 18 | One lock order for the whole application: project, board column, task. No lock upgrades | C (DEC-29.4), P detail (added 2026-12-02, N-002, DEC-29) |
@@ -1394,7 +1404,7 @@ Resolved or removed from v0.2: Kubernetes platform (Compose is C), object storag
 
 ### v0.8 (2026-12-02)
 
-Applies decision DEC-31.5 (07-decision-register): the service uses an existing, centrally managed PostgreSQL 17 instance. This version changes no other C / P marker. A separate packet applies the marker changes of DEC-31.2 and DEC-31.4. This document adds no requirement IDs. It refers to the new open items OI-11–OI-14. Status line and C-source statement now cite DEC-15–DEC-31.
+Applies decision DEC-31.5 (07-decision-register): the service uses an existing, centrally managed PostgreSQL 17 instance. This version also applies the C / P markers of DEC-31.2 and DEC-31.4 (marker part 7 of 7, last row). (revised 2026-12-04, DEC-31) Superseded by DEC-31: "This version changes no other C / P marker. A separate packet applies the marker changes of DEC-31.2 and DEC-31.4." This document adds no requirement IDs. It refers to the new open items OI-11–OI-14. Status line and C-source statement now cite DEC-15–DEC-31.
 
 | Item | Change | Sections |
 |---|---|---|
@@ -1404,6 +1414,7 @@ Applies decision DEC-31.5 (07-decision-register): the service uses an existing, 
 | DEC-31.5 | Backups, point-in-time recovery and restore come from the central database service. pgBackRest design removed. RPO and RTO unchanged. Evidence is OI-11 | 1, 12.5, 12.7, 13 |
 | DEC-31.5 | Tests and CI use PostgreSQL 17 in testcontainers. Development connects to the existing development instance with per-developer development-only credentials (OI-14). No local database container in the `dev` profile. LOCAL-02 old text in a "Superseded by DEC-31" note. LOCAL-02 stays P | 3.2, 12.6, 12.8, 15.2 |
 | DEC-31.5 | Migration (owner) role creates the `UNLOGGED` tables. Least-privilege runtime role. `pg_trgm` on the central instance. Session-level `LISTEN` connection. Open items OI-11–OI-14 referenced. Architecture question 1 closed | 6.2, 7.5, 8, 12.1, 12.7, 17 |
+| DEC-31.2, DEC-31.4 (marker part 7, 2026-12-04) | P to C where a selected DEC adopts the item or decides the clause. ID-01 and LOCAL-01, LOCAL-02 (DEC-06), POL-01–POL-03 and CSP-01 (DEC-07), CON-01 (DEC-05), JOB-01–JOB-05 (DEC-08) and SES-01 implementation (DEC-09). The rank and sort design (DEC-31.4). One VM and versions (DEC-11), the FIX-02 workload (DEC-14) and one API worker process (DEC-28.6). Kept P: the libraries, Python 3.14, and the parts that wait for AC-28, AC-29, LIF-03, D-06, EX-02, RP-09 or OPS-04. The OPS-02 automation option is not adopted (DEC-31.3). OI-04 and OI-05 are closed. Old text is in "Superseded by DEC-31" notes | 1–18 |
 
 ### v0.7 (2026-12-02)
 
