@@ -134,6 +134,10 @@ Out of scope / non-goals:
 | `PM_RUNTIME_DATABASE_ROLE` | Alembic | none | The runtime role for the grants above |
 | `PM_OPERATOR_ACCOUNT` | operator | the process user | The host account in the audit entry |
 
+- An empty value of `PM_OIDC_CA_FILE`, `PM_RUNTIME_DATABASE_ROLE` or `PM_OPERATOR_ACCOUNT` means "not set". Compose forwards an unset optional variable as an empty value.
+- Compose forwards each setting to every service that reads it. `migrate` gets `PM_RUNTIME_DATABASE_ROLE`. `api` and `api-dev` get the two session limits with the DEC-09 defaults.
+- A service leaves a setting out only for a listed reason, for example `PM_IDENTITY_MODE` in `prod`. A test compares the settings classes with each service, `.env.example` and the README.
+
 ### Production start-up checks (LOCAL-01, ARCHITECTURE.md 12.3)
 `IdentitySettings` refuses these values, so the API does not start:
 - In every environment:
@@ -169,6 +173,11 @@ Out of scope / non-goals:
   9. Creates the session row and sets `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. There is no `Max-Age`, because the server ends the session.
   10. Redirects (303) to `/`. There is no return URL parameter, so there is no open redirect.
 - Every failure returns a fixed HTML page with status 400 (403 for a suspended profile, 502 when the provider does not answer). The log gets one fixed reason code.
+- Secret values stay out of exception text and logs:
+  - Every database engine sets `hide_parameters=True`, so a database error shows no bound value.
+  - The OIDC client raises its errors without the original exception chain (`from None`).
+  - `repr()` of a login request and of the current session shows no state, nonce, verifier or CSRF token.
+  - `python -m pm` and the entry point start Uvicorn without the access log, which holds the callback query string.
 - `POST /auth/logout`: needs the CSRF token and the `Origin` check. Deletes the session row and clears the cookie. Returns 204.
 - `GET /auth/signed-out`: a fixed HTML page with a sign-in link. It needs no session.
 
@@ -184,6 +193,11 @@ Out of scope / non-goals:
   - `nonce` is present and equals the stored nonce (constant time)
   - `sub` is a non-empty string of at most 255 characters.
 - The discovery document must name the configured issuer exactly. An unknown key ID loads the JWK set again, once.
+- Each discovered endpoint (`authorization_endpoint`, `token_endpoint`, `jwks_uri`) must pass the issuer URL rule: `https`, a host, no user information and no fragment. A query is allowed. Otherwise the sign-in stops with `provider_document_invalid` (502).
+- The algorithm list is our allowlist limited to `id_token_signing_alg_values_supported`:
+  - A missing or empty list means `RS256` (OIDC Discovery 1.0, section 3).
+  - A list without one of our algorithms, or a value that is not a list, stops the sign-in with `provider_document_invalid`.
+  - The signature check refuses an empty list before it calls joserfc, because joserfc then uses its own default set.
 
 ### Sessions (SES-01)
 - The session token has 256 random bits. The database stores `sha256("pm-session:" + token)`.
@@ -206,9 +220,11 @@ Out of scope / non-goals:
 ### CSRF and `Origin` (ARCHITECTURE.md 4.1)
 - The middleware covers every request with a method other than `GET`, `HEAD`, `OPTIONS` and `TRACE`, on every path.
 - The request needs both:
-  - an `Origin` header equal to the origin of `PM_OIDC_REDIRECT_URI`
+  - an `Origin` header with the same canonical origin as `PM_OIDC_REDIRECT_URI`
   - an `X-PM-CSRF-Token` header equal to the CSRF token of the session cookie (constant time).
 - Otherwise: status 403 with `{"type": "csrf_rejected", "title": "The request was refused.", "status": 403}`.
+- The canonical origin has a lower-case scheme and host and no default port (443 for `https`, 80 for `http`). Other ports stay. An IPv6 host keeps its brackets.
+- The middleware brings the request `Origin` to the same canonical form before the comparison. A value that is not an origin, for example `null` or a value with a path, fails.
 
 ### `GET /api/v1/me`
 - Status 200: `{"id", "name", "email", "role", "csrf_token"}`. `email` can be null.
@@ -244,6 +260,8 @@ Out of scope / non-goals:
   1. posts `/auth/logout` with `X-PM-CSRF-Token` and the marker
   2. clears the in-memory user, `localStorage`, `sessionStorage`, the Cache Storage and the history state
   3. then replaces the location with `/auth/signed-out`.
+- Steps 2 and 3 run only when the logout response is a success or 401. With 401 the server session is already gone.
+- Any other status, or a network error, means the session can still be active. Then the page clears nothing, stays on the signed-in view and shows "Sign-out failed. Try again."
 
 ### Examples
 ```text
@@ -303,6 +321,13 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - AC20: Every route under `/api/v1` has the session dependency and declares one activity class. A test fails when a route has no session dependency.
 - AC21: A Docker test signs in through the pinned Dex image: the Dex login form, the callback, the session cookie and `/api/v1/me`. It also checks the `dev-seed` subjects against the real Dex tokens.
 - AC22: `README.md` tells how to sign in locally as each synthetic role and how to run the operator commands. `.env.example`, `CHANGELOG.md` and `log/changelog-2026-12-04.md` record the packet.
+- AC23: Each discovered endpoint must be `https` with a host, without user information or a fragment. The algorithm list is never empty. A missing or empty offered list means `RS256`. Other invalid lists stop the sign-in.
+- AC24: No database error, OIDC client error, traceback or `repr()` shows a state, nonce, code verifier, code, CSRF token or client secret. Every engine in `api/src/pm` sets `hide_parameters=True`.
+- AC25: The `Origin` check compares canonical origins. An upper-case host or a default port in the configuration or in the header passes. Another host, port or scheme fails.
+- AC26: `migrate` gets the optional `PM_RUNTIME_DATABASE_ROLE`. An empty value of an optional setting means "not set", and revision 0002 then grants nothing.
+- AC27: `api` and `api-dev` get the two session limits with the DEC-09 defaults. Every service gets each setting that its code reads, unless a listed reason excludes it. `.env.example` and the README name every setting.
+- AC28: Every Uvicorn start path turns the access log off: `python -m pm` and the entry point.
+- AC29: Sign-out clears the browser state and shows the signed-out page only after a successful or 401 logout response. After another status or a network error, the page keeps the user signed in and shows an error.
 
 ## Security considerations
 - Auth/authz impact:
@@ -339,6 +364,9 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - An ID token with `aud` as a list with a second audience and no `azp`.
 - An ID token signed with `HS256` with the client secret as the key, or with `alg: none`.
 - An ID token with an unknown `kid` after a key rotation.
+- A discovery document with an `http` token endpoint or JWK set URL, or with only `HS256` or `none` as algorithms.
+- A callback URL with an upper-case host or `:443`.
+- A sign-out that gets 403, 500 or a network error.
 - A sign-in at the same time as a suspension of the same user.
 - A request at the exact idle or absolute deadline, and concurrent requests at the idle deadline.
 - An interactive request with the marker that fails with an error.
@@ -370,6 +398,13 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - AC20 -> `api/tests/test_route_protection.py`
 - AC21 -> `api/tests/test_dex_sign_in.py`
 - AC22 -> `tests/test_workflow_docs.py::test_readme_sign_in_and_operator_commands`, `tests/test_web_config.py::test_env_example_has_placeholders_only`
+- AC23 -> `api/tests/test_provider_document.py`
+- AC24 -> `api/tests/test_secret_exposure.py`
+- AC25 -> `api/tests/test_origin.py`, `api/tests/test_csrf.py`
+- AC26 -> `api/tests/test_identity_settings.py` (`test_empty_optional_values_*`), `tests/test_compose_config.py::test_runtime_role_forwarded_to_migrate`
+- AC27 -> `tests/test_compose_config.py` (`test_session_limits_forwarded`, `test_service_environment_matches_settings`, `test_documents_name_every_setting`)
+- AC28 -> `tests/test_access_log.py`, `api/tests/test_app.py::test_main_module_runs_uvicorn_factory`
+- AC29 -> `web/src/api.test.ts`, `web/src/App.test.tsx`
 
 ## Follow-ups
 - SES-01 item 7: the live hub calls `check_session()` and closes connections at a deadline, on revocation and on suspension (Increment 2).
@@ -397,3 +432,7 @@ These document changes need a separate packet, because this packet must not edit
 - 2026-12-04: a minimal `admin_audit` table, not the `activity` table. `activity` also holds task and project history, which later packets design.
 - 2026-12-04: the operator commands use the migration URL. No new secret, and the API never holds it.
 - 2026-12-04: httpx2, not httpx, because Authlib 1.9 builds its httpx integration on httpx2.
+- 2026-12-04 (review round 2): a missing or empty offered algorithm list means `RS256`, as OIDC Discovery 1.0 says. Only a list without a common algorithm is refused.
+- 2026-12-04 (review round 2): the middleware normalises the request `Origin`, and does not refuse a non-canonical spelling. Browsers send the canonical form, so both choices give the same result for them.
+- 2026-12-04 (review round 2): a 401 from `POST /auth/logout` counts as signed out, because the server session is already gone.
+- 2026-12-04 (review round 2): an empty optional setting means "not set". Compose cannot leave a variable out of the environment, so it forwards an empty value.

@@ -62,6 +62,24 @@ Path: `docs/test-plans/007-identity-sessions.md`
 - AC20: `api/tests/test_route_protection.py` (all tests).
 - AC21: `api/tests/test_dex_sign_in.py` (`test_sign_in_through_dex_as_each_role`, `test_wrong_password_gives_no_session`).
 - AC22: `tests/test_workflow_docs.py::test_readme_sign_in_and_operator_commands`, `tests/test_web_config.py::test_env_example_has_placeholders_only`.
+- AC23 (review round 2, findings 1 and 2): `api/tests/test_provider_document.py`:
+  - `test_invalid_endpoint_refused` with 8 cases. Three cases use `http` for the token endpoint, the JWK set URL and the authorization endpoint.
+  - The other cases are no host, user information, a fragment, a value that is not text and a missing endpoint.
+  - `test_valid_endpoints_accepted`: an endpoint with a port and a query still works.
+  - `test_no_common_algorithm_refused`: only `HS256`, only `none`, both, and a value that is not a list.
+  - `test_empty_algorithm_list_means_rs256`: an empty and a missing list give `RS256`.
+  - `test_empty_algorithms_guard_at_call_site`: joserfc never runs with an empty list.
+- AC24 (finding 3 and the general check): `api/tests/test_secret_exposure.py`:
+  - `test_database_error_hides_parameters`: a unique violation on a login request insert shows no state, nonce or verifier in the traceback or the log.
+  - `test_every_engine_hides_parameters` and `test_adversarial_engine_without_hidden_parameters_detected`: an AST scan of every engine call.
+  - `test_repr_hides_secrets`, `test_exchange_error_has_no_chain`, `test_token_error_response_has_no_chain`, `test_refused_callback_logs_no_query`.
+- AC25 (finding 6): `api/tests/test_origin.py` (`test_canonical_origin` with 9 cases, `test_non_origins_refused` with 9 cases, `test_allowed_origin_is_canonical`, `test_origin_check_uses_canonical_forms` with 7 cases), and `api/tests/test_csrf.py`.
+- AC26 (finding 7): `api/tests/test_identity_settings.py` (`test_empty_optional_values_mean_not_set`, `test_empty_optional_values_from_environment`), `tests/test_compose_config.py::test_runtime_role_forwarded_to_migrate`.
+- AC27 (finding 8 and the general check): `tests/test_compose_config.py` (`test_session_limits_forwarded`, `test_service_environment_matches_settings` for 4 services, `test_documents_name_every_setting`).
+- AC28 (finding 4): `tests/test_access_log.py` (6 files and the entry point, `test_main_module_turns_access_log_off`, `test_adversarial_missing_flag_detected`), `api/tests/test_app.py::test_main_module_runs_uvicorn_factory`.
+- AC29 (finding 5):
+  - `web/src/api.test.ts`: status 200, 204, 401, 403 and 500, and a rejected fetch.
+  - `web/src/App.test.tsx`: 403, 500 and a network error keep the user on screen with an error.
 
 ## Edge cases
 - From spec:
@@ -76,6 +94,8 @@ Path: `docs/test-plans/007-identity-sessions.md`
   - A missing, `null` or other-port `Origin`: `test_origin_check` (6 cases).
   - An issuer with a trailing slash for `admin-bootstrap`: `test_bootstrap_refuses_other_issuer`.
 - Additional adversarial cases:
+  - Review round 2: an engine without `hide_parameters=True`, and a Uvicorn start without `--no-access-log`. The scans find both.
+  - Review round 2: an `Origin` that adds the service host as a prefix of another host, for example `https://pm.example.org.evil.example`, fails.
   - An email-only lookup added to the code: `api/tests/test_identity.py::test_adversarial_email_lookup_detected` proves that the source scan finds it. `test_no_email_lookup_in_source` runs the scan on `api/src/pm`.
   - An API route without the session dependency, or with two activity classes: `api/tests/test_route_protection.py` (`test_adversarial_unprotected_route_detected`, `test_adversarial_two_activity_classes_detected`).
   - Background traffic with the marker keeps an idle session alive: `test_adversarial_background_traffic_does_not_extend` proves that it does not.

@@ -11,6 +11,13 @@
 - Adds the LOCAL-01 production start-up checks. The API refuses development identity mode, the Dex issuer and secret, and missing identity values in production.
 - The dev stack: `api-dev` gets the Dex values and trusts the mkcert root certificate. A developer signs in through Dex as each synthetic role.
 - The front end shows a sign-in link, the signed-in user and a sign-out button. Sign-out clears the browser state before the signed-out page (DEC-29.5).
+- Review round 2 (8 Codex findings):
+  - Discovered endpoints must be `https`. The algorithm list is never empty.
+  - All engines hide bound parameters. OIDC errors drop their exception chain. Secret holders have a safe `repr()`.
+  - `python -m pm` turns the Uvicorn access log off.
+  - Sign-out checks the logout response and shows an error on failure.
+  - The `Origin` check compares canonical origins.
+  - Compose forwards `PM_RUNTIME_DATABASE_ROLE` to `migrate` and the session limits to both APIs. A test keeps every service in line with the settings classes.
 
 ## Spec
 - Spec: `docs/specs/007-identity-sessions.md`
@@ -47,6 +54,13 @@
 - [x] AC20: Every `/api/v1` route has the session dependency and one activity class. A test finds a route without it.
 - [x] AC21: A Docker test signs in each synthetic user through the pinned Dex image, with `dev-seed`, the callback, the cookie and `/api/v1/me`.
 - [x] AC22: The README, `.env.example`, `CHANGELOG.md` and the log record the packet.
+- [x] AC23: Discovered endpoints must be `https` with a host and without user information or a fragment. The algorithm list is never empty.
+- [x] AC24: No database error, OIDC error, traceback or `repr()` shows a secret value. Every engine sets `hide_parameters=True`.
+- [x] AC25: The `Origin` check compares canonical origins.
+- [x] AC26: `migrate` gets the optional runtime role. An empty optional setting means "not set".
+- [x] AC27: Both APIs get the session limits. Every service, `.env.example` and the README match the settings classes.
+- [x] AC28: Every Uvicorn start path turns the access log off.
+- [x] AC29: Sign-out clears state only after a successful or 401 response. Otherwise it shows an error and keeps the user signed in.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -68,8 +82,9 @@
 - [x] `make security`
 - [x] `make precommit`
 - Results:
-  - pytest: 890 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
-  - Vitest: 4 files, 45 tests passed.
+  - pytest: 958 passed, 0 skipped (review round 2). The PostgreSQL 17, Dex, image and proxy Docker tests ran.
+  - The Dex end-to-end tests ran and passed: `test_sign_in_through_dex_as_each_role` and `test_wrong_password_gives_no_session`.
+  - Vitest: 4 files, 54 tests passed.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - The tests ran in a private virtual environment, so the shared `.venv` did not change. `make sync` installs the three new packages.
 - Not checked:

@@ -127,3 +127,16 @@ Packet: `docs/specs/007-identity-sessions.md`
 ## Not done in this run
 
 - No sign-in on the dev stack in a browser. mkcert is not installed on the build host, and the run needs migration 0002 on the shared development database.
+
+## Packet 007, review round 2
+
+A Codex review of tip 341a759 found 8 problems. All 8 were valid.
+
+- Discovered endpoints: the token endpoint receives the client secret, the code and the PKCE verifier. An `http` endpoint sends them in clear text. The endpoints now pass the issuer URL rule. A query stays allowed, because some providers use one on the authorization endpoint.
+- Algorithms: an empty intersection gave joserfc an empty list, and joserfc then uses its own defaults. A missing or empty offered list now means `RS256`, as OIDC Discovery 1.0 says. A list without a common algorithm stops the sign-in. The signature check also refuses an empty list.
+- Bound parameters: SQLAlchemy prints them in the text of a database error, and Uvicorn logs uncaught errors. All three engines now set `hide_parameters=True`, and an AST scan keeps it so.
+- Exception chains: the OIDC client now raises with `from None`. The original errors can hold URLs or provider text, and a traceback prints the whole chain.
+- Access log: `python -m pm` now passes `access_log=False`, the same as the entry point. A scan checks every start path.
+- Sign-out: the client ignored the logout response. Now only a success or 401 clears the state. With 401 the server session is already gone.
+- Origin: browsers send a lower-case host without the default port. The allowed origin is now canonical, and the middleware brings the header to the same form. We chose to normalise, not to refuse other spellings, because the result for browsers is the same.
+- Compose: `migrate` did not get the runtime role, and the APIs did not get the session limits. Compose cannot leave a variable out, so it forwards an empty value, and the settings read an empty optional value as "not set". A new test compares the settings classes with each Compose service, `.env.example` and the README. It found two more gaps: `PM_OIDC_CA_FILE` and `PM_OPERATOR_ACCOUNT` were missing from `.env.example`, and `PM_OPERATOR_ACCOUNT` from the README.
