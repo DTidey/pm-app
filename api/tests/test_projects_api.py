@@ -91,6 +91,7 @@ async def test_limit_bounds(app: FastAPI, world: World, limit: str) -> None:
         encode_cursor("teams", ["Platform", str(uuid.uuid7())]),
         encode_cursor("projects:unarchived_only", ["1"]),
         encode_cursor("projects:unarchived_only", [1, 2]),
+        "",  # cursor= with no value
         "not-base64!",
         "e30",  # {} without context
         "x" * 2000,
