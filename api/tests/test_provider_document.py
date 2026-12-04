@@ -15,6 +15,7 @@ import fake_issuer
 from fake_issuer import FakeIssuer
 from identity_support import Browser, identity_settings, sign_in
 from pm.auth.oidc import OidcClient, ProviderMetadata, SignInError
+from pm.config import check_https_url
 
 INVALID_ENDPOINTS = [
     ("http-token-endpoint", "token_endpoint", "http://issuer.test.invalid/token"),
@@ -25,6 +26,11 @@ INVALID_ENDPOINTS = [
     ("fragment", "jwks_uri", "https://issuer.test.invalid/keys#x"),
     ("not-a-string", "token_endpoint", 42),
     ("missing", "jwks_uri", None),
+    ("bad-port-token", "token_endpoint", "https://issuer.test.invalid:bad/token"),
+    ("bad-port-jwks", "jwks_uri", "https://issuer.test.invalid:bad/keys"),
+    ("bad-port-authorization", "authorization_endpoint", "https://issuer.test.invalid:bad/a"),
+    ("port-out-of-range", "token_endpoint", "https://issuer.test.invalid:65536/token"),
+    ("port-zero", "jwks_uri", "https://issuer.test.invalid:0/keys"),
 ]
 
 
@@ -110,3 +116,23 @@ async def test_empty_algorithms_guard_at_call_site(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("pm.auth.oidc.jwt.decode", decode_must_not_run)
     with pytest.raises(SignInError, match="no_signing_algorithm"):
         await client.validate_id_token("a.b.c", "nonce")
+
+
+# AC4 and AC23 (review round 3 nit): a malformed port fails the URL check with ValueError, so
+# the sign-in shows the provider-failure page and never reaches httpx with an invalid URL.
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://issuer.test.invalid:bad/token",
+        "https://issuer.test.invalid:65536/token",
+        "https://issuer.test.invalid:-1/token",
+        "https://issuer.test.invalid:0/token",
+    ],
+)
+def test_check_https_url_rejects_malformed_port(value: str) -> None:
+    with pytest.raises(ValueError, match="must have a valid port"):
+        check_https_url("token_endpoint", value)
+
+
+def test_check_https_url_accepts_valid_port() -> None:
+    assert check_https_url("token_endpoint", "https://issuer.test.invalid:8443/token").port == 8443

@@ -175,6 +175,12 @@ def check_https_url(name: str, value: str, *, allow_query: bool = False) -> Spli
         raise ValueError(f"{name} must not have a fragment")
     if not allow_query and (parts.query or "?" in value):
         raise ValueError(f"{name} must not have a query")
+    try:
+        port = parts.port  # raises ValueError for a port that is not a number or out of range
+    except ValueError:
+        raise ValueError(f"{name} must have a valid port") from None
+    if port == 0:
+        raise ValueError(f"{name} must have a valid port")
     return parts
 
 
