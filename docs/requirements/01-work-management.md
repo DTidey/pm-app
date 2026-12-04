@@ -197,7 +197,7 @@ TK-03.P  C / P. C (DEC-04, DEC-01, selected by DEC-31.1): Allow zero assignees. 
 
 **KB-02  C. A team board contains tasks whose responsible team is the selected team, with project and operational origins together.**
 
-KB-02.P  C / P. C (DEC-01, selected by DEC-31.1): Apply the canonical entry and row visibility rules AC-17/AC-18 (refer to 03-access-control). P: Apply the visibility evaluation AC-04. C (KB-02, KX-02 by DEC-03): Display each permitted task once. Person assignments do not determine its team-board membership. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "KB-02.P  P. Apply canonical entry and row visibility rules AC-04/AC-17/AC-18 (refer to 03-access-control). Display each permitted task once. Person assignments do not determine its team-board membership."
+KB-02.P  C / P. C (DEC-01, selected by DEC-31.1): Apply the canonical entry and row visibility rules AC-17/AC-18 (refer to 03-access-control). C (AC-04, DEC-01, DEC-03, DEC-07, DEC-09): Apply the C parts of the visibility evaluation AC-04. P: Apply its additive routes and project inheritance. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P: Apply the visibility evaluation AC-04." C (KB-02, KX-02 by DEC-03): Display each permitted task once. Person assignments do not determine its team-board membership. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "KB-02.P  P. Apply canonical entry and row visibility rules AC-04/AC-17/AC-18 (refer to 03-access-control). Display each permitted task once. Person assignments do not determine its team-board membership."
 
 **KB-03  C.** Represent blocked work by placing its card in a separate Blocked column.
 
@@ -235,7 +235,7 @@ Visibility rules VS-01, VS-02, D-02 and D-03 are in 03-access-control.
 
 Archiving keeps custom field values unchanged. (added 2026-12-02, DEC-16)
 
-**D-06  C / P.** P: Parent/child archive truth table. A task is **effectively archived** when its own archive flag is set or its parent project is archived. C (DEC-10, 02-reporting `archived` field mapping): Lifecycle status (for example Completed) is separate from archive state. P: It never changes the results below. The archive scopes, the table and the rules after it are P. They stay P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-048) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
+**D-06  C / P.** P: Parent/child archive truth table. A task is **effectively archived** when its own archive flag is set or its parent project is archived. C (DEC-10, 02-reporting `archived` field mapping): Lifecycle status (for example Completed) is separate from archive state. P: It never changes the results below. The archive scopes, the table and the rules after it are P, except the sentence marked C (FL-01). They stay P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-048) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P". Superseded by DEC-31: "The archive scopes, the table and the rules after it are P."
 
 Archive scope has three values:
 
@@ -255,7 +255,7 @@ Archive scope has three values:
 * A project is included or excluded by its own archive flag in the same way.
 * Active boards (KX-01) always use Unarchived only.
 * Under Unarchived only, archived projects are not offered as filter choices. Under the other scopes, a project filter selects that project's tasks first. The table then decides which of them are included.
-* Counts, rows and downloads of one view or output use the same set of records. 02-reporting applies this table to dashboards, reports, attention flags and exports.
+* C (DEC-10, 02-reporting FL-01): Counts, rows and downloads of one view or output use the same set of records. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker of this sentence was "P" (D-06). P: 02-reporting applies this table to dashboards, reports, attention flags and exports.
 * Restore effects are in D-04 and LIF-02.
 
 (added 2026-12-02, R-048)
@@ -322,7 +322,7 @@ C (DEC-03, selected by DEC-31.1): Add global search, fixed My tasks and in-app i
 | Project overview | List permitted projects with owner, priority, dates, status and four task counts. Active/archived views. Contributors create projects. Portfolio viewers can open project details. |
 | Project details | Show standard project fields, progress updates and risks/issues. Portfolio viewers can read these. Owners/administrators manage records, access grants and archive. C (DEC-31.4): Also show permitted custom field values (CF-07). Owners/administrators manage the project's own project custom fields (CF-01). Open pages update live (RT-01). C (DEC-27, PR-05): Show the current RAG rating with its reason, who set it and when. Owners/administrators set it under PR-05. (revised 2026-12-02, DEC-16, DEC-17, DEC-22) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the custom field sentences and the RAG sentences had the marker "P" |
 | Project board | Contributors/administrators use KX-01–KX-09 for permitted project tasks across teams: create/open/filter/move. AC-02 gives the viewer exclusion. |
-| Team board | Use AC-18 team entry and AC-04/AC-17 row visibility, then KX interaction rules. Identify the origin: project or Operational. Never reveal hidden project labels or counts. |
+| Team board | C (AC-17 and AC-18 by DEC-01, AC-04, DEC-03, DEC-07, DEC-09): Use AC-18 team entry. Use AC-17 and the C parts of AC-04 for row visibility. P: Use the AC-04 additive routes and project inheritance, then KX interaction rules. Identify the origin: project or Operational. Never reveal hidden project labels or counts. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Use AC-18 team entry and AC-04/AC-17 row visibility, then KX interaction rules." had no marker and was P under section 6.1. |
 | Task details | KX-07 provides a stable task URL, editor, status, assignments, discussion and activity. Apply AC-08/AC-15 and the lifecycle conditions: LIF-01 (C, DEC-04), LIF-02 (C / P, DEC-04) and LIF-03 (C / P). Viewers have no access. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Apply AC-08/AC-15 and proposed lifecycle conditions." |
 | Administration | Administrators manage user roles/state, teams and memberships. Confirm the operator’s initial administrator setup separately. C (CF-01 by DEC-16, DEC-15): Administrators also manage organisation field definitions (CF-01). The application must provide these administration screens itself. No generic framework administration site is used (DEC-15). (revised 2026-12-02, DEC-15, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the field definition and administration screen sentences had the marker "P" |
 
@@ -874,7 +874,7 @@ P: Usability checklist for UX-01. Before the pilot, a review records evidence fo
 
 (added 2026-12-02, R-051)
 
-P: Feedback target. After a drag, Move to, a reorder action or a task-detail Save, the interface shows pending feedback within 100 ms of the input. This applies on the supported browsers and devices in 04-non-functional-and-operations. C (KX-07, DEC-03): Pending feedback is not a saved confirmation. The interface shows the saved state only after the server acknowledges the change. P: The acknowledgement target is in 04-non-functional-and-operations. (added 2026-12-02, R-051) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the two sentences on pending feedback and the saved state had the marker "P".
+P: Feedback target. After a drag, Move to, a reorder action or a task-detail Save, the interface shows pending feedback within 100 ms of the input. This applies on the supported browsers and devices in 04-non-functional-and-operations. C (KX-07, DEC-03): Pending feedback is not a saved confirmation. The interface shows the saved state only after the server acknowledges the change. C (DEC-11, 04-non-functional-and-operations write response row): The acknowledgement target is in 04-non-functional-and-operations. (added 2026-12-02, R-051) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker of "The acknowledgement target is in 04-non-functional-and-operations." was "P". Superseded by DEC-31: the two sentences on pending feedback and the saved state had the marker "P".
 
 Responsive behaviour, accessibility, browser support and time display are in 04-non-functional-and-operations.
 
@@ -1136,3 +1136,4 @@ Modals and meanings that the requester must examine:
 | Header | Version 0.6. Decision range DEC-15–DEC-31 | DEC-31 |
 | OPT-01, OPT-02 | Marked "Not adopted (DEC-31.1)". Text kept as history, with a note | DEC-31.1 |
 | Markers in sections 1–12, related documents | DEC-31 marker part 2 of 7. P to C where a selected DEC adopts or directly decides the rule (DEC-01–DEC-11, DEC-31.4). Mixed items split into C and P parts, for example the UX-01 design paragraph (KX-02, KX-07, KX-09). Parts that wait for LIF-03, D-06, CF-16, CF-17, AC-29 or RCF-07 stay P. Old markers and words kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
+| KB-02.P, D-06, section 6.1, section 12 | DEC-31 consistency pass, after parts 1–7. KB-02.P and the section 6.1 Team board row: AC-17, AC-18 and the C parts of AC-04 are C. The D-06 sentence on the same set of records is C (FL-01, DEC-10). The section 12 pointer to the acknowledgement target is C (04 write response row, DEC-11). Old markers and words kept in "Superseded by DEC-31" notes | DEC-31.2, DEC-31.4 |

@@ -412,7 +412,7 @@ AT-14–AT-24, AT-38, AT-39, AT-41 and AT-43 are in 03-access-control, with the 
 | AT-29 | C / P | C (AC-09, CO-01 and AC-27 rule 10 by DEC-31.4): Given a hidden comment, ordinary responses retain a placeholder without its body. The retained original is available to administrators. P (the task comment row of the 01-work-management data model, P): The record shows the moderation actor and time. (revised 2026-12-04, DEC-31) Superseded by DEC-31: basis "P", and the text said "The retained original is available to administrators, with moderation actor/time." |
 | AT-30 | C / P / O | C (OPS-02 and SES-01 by DEC-09, DEC-31.3): Given the agreed deployment policy, user offboarding revokes application sessions within that policy. P / O (the P local sign-out, restart and restore rehearsal rules in 04-non-functional-and-operations): Sign-out revokes application sessions within that policy. A service restart preserves business records, and a backup restore is demonstrated. (revised 2026-12-04, DEC-31) Superseded by DEC-31: basis "P / O", and the text said "Given the agreed deployment policy, sign-out and user offboarding revoke application sessions within that policy." |
 
-The quality requirements that these checks support are in 04-non-functional-and-operations, with their C and P parts. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The proposed quality requirements that these checks support are in 04-non-functional-and-operations."
+The quality requirements that these checks support are in 04-non-functional-and-operations, with their C, P and O parts. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The proposed quality requirements that these checks support are in 04-non-functional-and-operations." Superseded by DEC-31: "with their C and P parts".
 
 ### 5.6 Additional acceptance scenarios
 
@@ -832,7 +832,7 @@ These tests verify the rules that the independent review added or revised in 01-
   - C (JOB-01, DEC-08): one separate export worker service, on the same image, with one render at a time.
   - C (JOB-01, JOB-03, DEC-08, DEC-29.2): the export worker serves only the `exports` queue. Export file expiry runs as a periodic job on the `default` queue.
   - P (ARCHITECTURE.md, section 12.1): the `proxy` and `worker` container counts.
-  - P (the Procrastinate library and JOB-05 stay P): the Procrastinate worker process counts and the sandboxed render subprocess.
+  - P (the Procrastinate library and the render subprocess design of ARCHITECTURE.md, section 7.6, stay P): the Procrastinate worker process counts and the sandboxed render subprocess. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "P (the Procrastinate library and JOB-05 stay P)".
   - P (ARCHITECTURE.md, section 12.1, `worker` row): the rest of the queue and clean-up topology, for example the outbox relay.
 - Superseded (N-018): "The production deployment must run one API replica and one worker."
 - Rehearse a deploy outside working hours. Record the downtime.
@@ -1002,6 +1002,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | Increments 1 and 7, DEV-01, DEV-02 | Shared central PostgreSQL 17 instance, testcontainers for tests, development-only credentials, OI-11 restore-test record before the pilot. Old text kept in "Superseded by DEC-31.5" notes | DEC-31.5 |
 | AT-135 | Not adopted. Text kept | DEC-31.3 |
 | Header, sections 1–5 | DEC-31 marker part 6 of 7. P to C where a selected DEC or a C rule decides the item: DEC-02–DEC-11, DEC-14 (increment plan, TEST-01, FIX-01–FIX-03, DOC-01), DEC-16, DEC-17, DEC-28, DEC-29 and DEC-31.4 (AT-93–AT-99, AT-120–AT-139). Tests outside the named scope are C where their source is C. A sentence inside a P bullet of a scope-note ID gets its own C marker where a C rule decides it, for example FL-01. Mixed items split into C and P parts. Parts that wait for a scope-note ID, a P source rule or ARCHITECTURE.md stay P. Old text kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
+| Section 5.5, AT-132 | DEC-31 consistency pass, after parts 1–7. Section 5.5: the pointer to 04-non-functional-and-operations names its C, P and O parts. AT-132: the reason of the P bullet names the Procrastinate library and the render subprocess design of ARCHITECTURE.md, section 7.6. JOB-05 is C / P. The marker does not change. Old text kept in a "Superseded by DEC-31" note | DEC-31.2 |
 
 ### 6.3 Added requirements
 
