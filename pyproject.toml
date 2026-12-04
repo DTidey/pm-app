@@ -6,7 +6,10 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic==1.20.1",
+    "authlib==1.9.11",
     "fastapi==0.165.1",
+    "httpx2==2.18.0",
+    "joserfc==1.8.0",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
@@ -63,6 +66,11 @@ files = ["api/src", "api/tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# The docker SDK (a testcontainers dependency) ships no type information.
-module = ["docker", "docker.*"]
+# The docker SDK (a testcontainers dependency) and PyYAML (a test tool) ship no type information.
+module = ["docker", "docker.*", "yaml"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Authlib ships no type information (packet 007). pm.auth.oidc wraps it.
+module = ["authlib", "authlib.*"]
 ignore_missing_imports = true

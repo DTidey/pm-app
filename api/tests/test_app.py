@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 import pm.__main__
 from asgi_client import get
+from identity_support import identity_settings
 from pm import health
 from pm.config import RuntimeSettings
 from pm.main import create_app
@@ -28,6 +29,12 @@ LEAK_USER = "leakuser"
 LEAK_PASSWORD = "leak-password-7f3a"
 LEAK_DB = "leakdb"
 UNAVAILABLE = b'{"status":"unavailable"}'
+IDENTITY_ENVIRONMENT = {
+    "PM_OIDC_ISSUER": "https://issuer.example.invalid",
+    "PM_OIDC_CLIENT_ID": "pm-app",
+    "PM_OIDC_CLIENT_SECRET": "placeholder-secret",
+    "PM_OIDC_REDIRECT_URI": "https://pm.example.invalid/auth/callback",
+}
 
 
 def _url(host: str, port: int) -> str:
@@ -42,7 +49,7 @@ def _settings(url: str) -> RuntimeSettings:
 
 @asynccontextmanager
 async def _app(url: str) -> AsyncIterator[FastAPI]:
-    app = create_app(_settings(url))
+    app = create_app(_settings(url), identity_settings())
     try:
         yield app
     finally:
@@ -69,6 +76,8 @@ async def test_create_app_reads_settings_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("PM_DATABASE_URL", _url("db.example.internal", 5432))
+    for name, value in IDENTITY_ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
     app = create_app()
     try:
         assert app.state.engine.url.host == "db.example.internal"

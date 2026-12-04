@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from sqlalchemy import create_engine, text
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI
+from sqlalchemy import Engine, create_engine, make_url, text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.config import testcontainers_config
 
+import fake_issuer
 from docker_gate import require_docker
+from identity_support import Browser, identity_settings
+from pm.auth.oidc import OidcClient
+from pm.config import RuntimeSettings
+from pm.main import create_app
 
 # Pinned by tag and digest (DEC-11, packet 003 AC6). 17.12 is the release that postgres:17 named
 # on 2026-12-03. The Ryuk image removes the test containers. testcontainers names 0.8.1.
@@ -75,3 +84,76 @@ def runtime_url(postgres: PostgresContainer, owner_url: str) -> str:
         f"postgresql+psycopg://{RUNTIME_ROLE}:{quote(RUNTIME_PASSWORD)}@{host}:{port}/"
         f"{postgres.dbname}?sslmode=require"
     )
+
+
+# ---- Packet 007-identity-sessions: a migrated database and an application with a fake issuer ----
+
+IDENTITY_DATABASE = "pm_identity"
+ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
+IDENTITY_TABLES = '"user", session, login_request, admin_audit'
+
+
+def with_database(url: str, database: str) -> str:
+    return make_url(url).set(database=database).render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+def identity_urls(owner_url: str, runtime_url: str) -> tuple[str, str]:
+    """A separate database at revision head. Alembic grants the runtime role its privileges.
+
+    Returns the owner URL and the runtime URL of that database.
+    """
+    engine = create_engine(owner_url, isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql(f"CREATE DATABASE {IDENTITY_DATABASE}")
+            connection.exec_driver_sql(
+                f"GRANT CONNECT ON DATABASE {IDENTITY_DATABASE} TO {RUNTIME_ROLE}"
+            )
+    finally:
+        engine.dispose()
+    owner = with_database(owner_url, IDENTITY_DATABASE)
+    with pytest.MonkeyPatch.context() as patch:
+        for name in list(os.environ):
+            if name.startswith("PM_"):
+                patch.delenv(name)
+        patch.setenv("PM_MIGRATION_DATABASE_URL", owner)
+        patch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
+        command.upgrade(Config(str(ALEMBIC_INI)), "head")
+    return owner, with_database(runtime_url, IDENTITY_DATABASE)
+
+
+@pytest.fixture(scope="session")
+def owner_engine(identity_urls: tuple[str, str]) -> Iterator[Engine]:
+    engine = create_engine(identity_urls[0])
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def clean_identity(owner_engine: Engine) -> Engine:
+    """Empty identity tables for each test. Returns the owner engine for checks."""
+    with owner_engine.begin() as connection:
+        connection.exec_driver_sql(f"TRUNCATE {IDENTITY_TABLES} CASCADE")
+    return owner_engine
+
+
+@pytest.fixture
+def issuer() -> fake_issuer.FakeIssuer:
+    return fake_issuer.FakeIssuer()
+
+
+@pytest.fixture
+async def app(
+    identity_urls: tuple[str, str], clean_identity: Engine, issuer: fake_issuer.FakeIssuer
+) -> AsyncIterator[FastAPI]:
+    identity = identity_settings()
+    application = create_app(RuntimeSettings(database_url=identity_urls[1]), identity)
+    application.state.oidc = OidcClient(identity, transport=issuer.transport())
+    yield application
+    await application.state.engine.dispose()
+
+
+@pytest.fixture
+def browser(app: FastAPI) -> Browser:
+    return Browser(app)

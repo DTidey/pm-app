@@ -1,0 +1,61 @@
+"""Development only: map the synthetic Dex users to roles by (issuer, subject) (LOCAL-01).
+
+Never by email. The subjects are the `sub` values that Dex puts in its ID tokens. Dex encodes the
+static user ID and the connector ID `local` as a protobuf message, then base64url without
+padding. A Docker test compares these values with real Dex tokens.
+"""
+
+from __future__ import annotations
+
+import base64
+
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from pm.auth.bootstrap import bootstrap_administrator, write_audit
+from pm.auth.identity import ensure_profile, set_role
+from pm.auth.models import Role
+
+DEX_ISSUER = "https://pm.localhost:8443/dex"
+DEX_CONNECTOR = "local"
+SEED_ACTION = "dev_seed_role"
+
+# Username: (Dex userID in deploy/dex/config.dev.yaml, role)
+DEV_USERS: dict[str, tuple[str, Role]] = {
+    "admin": ("00000000-0000-4000-8000-000000000001", Role.SERVICE_ADMINISTRATOR),
+    "owner": ("00000000-0000-4000-8000-000000000002", Role.CONTRIBUTOR),
+    "contributor": ("00000000-0000-4000-8000-000000000003", Role.CONTRIBUTOR),
+    "viewer": ("00000000-0000-4000-8000-000000000004", Role.PORTFOLIO_VIEWER),
+}
+
+
+def _field(number: int, value: str) -> bytes:
+    data = value.encode("utf-8")
+    return bytes([number << 3 | 2, len(data)]) + data
+
+
+def dex_subject(user_id: str, connector: str = DEX_CONNECTOR) -> str:
+    """The Dex `sub` claim: IDTokenSubject{user_id = 1, conn_id = 2}, base64url, no padding."""
+    message = _field(1, user_id) + _field(2, connector)
+    return base64.urlsafe_b64encode(message).decode("ascii").rstrip("=")
+
+
+async def seed_roles(connection: AsyncConnection, operator_account: str) -> dict[str, str]:
+    """Give each synthetic user its role. Return the result for each username."""
+    results = {}
+    for username, (user_id, role) in DEV_USERS.items():
+        subject = dex_subject(user_id)
+        if role is Role.SERVICE_ADMINISTRATOR:
+            outcome = await bootstrap_administrator(
+                connection, DEX_ISSUER, subject, operator_account
+            )
+            results[username] = outcome.value
+            continue
+        profile, _created = await ensure_profile(connection, DEX_ISSUER, subject)
+        if profile.role is role:
+            results[username] = "unchanged"
+            continue
+        await set_role(connection, profile.id, role)
+        details = {"role": role.value, "issuer": DEX_ISSUER, "subject": subject}
+        await write_audit(connection, SEED_ACTION, operator_account, profile.id, details)
+        results[username] = f"role {role.value}"
+    return results
