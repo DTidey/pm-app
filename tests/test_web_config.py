@@ -40,6 +40,16 @@ ENV_NAMES = [
     "PM_MIGRATION_DATABASE_URL",
     "PM_ENVIRONMENT",
     "PM_DATABASE_TLS_DISABLED_FOR_TESTS",
+    "PM_OIDC_ISSUER",
+    "PM_OIDC_CLIENT_ID",
+    "PM_OIDC_CLIENT_SECRET",
+    "PM_OIDC_REDIRECT_URI",
+    "PM_IDENTITY_MODE",
+    "PM_SESSION_IDLE_SECONDS",
+    "PM_SESSION_ABSOLUTE_SECONDS",
+    "PM_RUNTIME_DATABASE_ROLE",
+    "PM_OIDC_CA_FILE",
+    "PM_OPERATOR_ACCOUNT",
 ]
 
 
@@ -222,6 +232,13 @@ def test_env_example_has_placeholders_only() -> None:
         assert "<password>" in values[name]
         assert values[name].endswith("?sslmode=verify-full")
     assert values["PM_DATABASE_TLS_DISABLED_FOR_TESTS"] == "false"
+    # Packet 007: placeholders only for the identity values, and the DEC-09 defaults.
+    assert values["PM_OIDC_CLIENT_SECRET"] == "<client-secret>"
+    assert values["PM_IDENTITY_MODE"] == "okta"
+    assert (values["PM_SESSION_IDLE_SECONDS"], values["PM_SESSION_ABSOLUTE_SECONDS"]) == (
+        "1800",
+        "28800",
+    )
 
 
 # AC15 adversarial: no tracked file is a real .env file

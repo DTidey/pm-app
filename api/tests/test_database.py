@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
 from asgi_client import get
+from identity_support import identity_settings
 from pm.config import RuntimeSettings
 from pm.main import create_app
 
@@ -38,7 +39,7 @@ def _alembic_versions(url: str) -> list[str]:
 
 # AC4: /healthz answers with a live database too
 async def test_healthz_with_database(runtime_url: str) -> None:
-    app = create_app(_settings(runtime_url))
+    app = create_app(_settings(runtime_url), identity_settings())
     try:
         status, body = await get(app, "/healthz")
     finally:
@@ -48,7 +49,7 @@ async def test_healthz_with_database(runtime_url: str) -> None:
 
 # AC5: /readyz answers 200 through the runtime role, and the connection really uses TLS
 async def test_readyz_ready_over_tls(runtime_url: str) -> None:
-    app = create_app(_settings(runtime_url))
+    app = create_app(_settings(runtime_url), identity_settings())
     try:
         status, body = await get(app, "/readyz")
         async with app.state.engine.connect() as connection:
@@ -68,7 +69,7 @@ def test_alembic_upgrade_and_downgrade(owner_url: str, monkeypatch: pytest.Monke
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", owner_url)
     config = Config(str(ALEMBIC_INI))
     command.upgrade(config, "head")
-    assert _alembic_versions(owner_url) == ["0001"]
+    assert _alembic_versions(owner_url) == ["0002"]
     command.downgrade(config, "base")
     assert _alembic_versions(owner_url) == []
 

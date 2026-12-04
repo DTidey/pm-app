@@ -243,3 +243,33 @@ def test_claude_md_local_stack() -> None:
     assert "`Dockerfile` and `deploy/`" in text
     assert f"{LOCAL_STACK_COMMAND} --profile dev up --build" in text
     assert "`Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files" in text
+
+
+# Packet 007 AC22 (LOCAL-02 part): the README tells how to sign in as each synthetic role and
+# how to run the operator commands
+def test_readme_sign_in_and_operator_commands() -> None:
+    readme = _read("README.md")
+    local = _section(readme, "Local stack")
+    for phrase in [
+        "operator dev-seed",
+        "-e PM_ENVIRONMENT=development -e PM_OIDC_ISSUER=https://pm.localhost:8443/dex",
+        ".dev-certs/rootCA.pem",
+        "never by email",
+        "Sign out",
+    ]:
+        assert phrase in local, phrase
+    operator = _section(readme, "Operator commands")
+    for phrase in [
+        "`admin-bootstrap --issuer <issuer> --subject <subject>`",
+        "`sessions-purge`",
+        "`dev-seed`",
+        "run --rm \\\n  operator admin-bootstrap",
+        "`PM_MIGRATION_DATABASE_URL`",
+        "exactly `PM_OIDC_ISSUER`",
+        "refuses a suspended profile",
+        "never becomes an administrator",
+    ]:
+        assert phrase in operator, phrase
+    variables = _section(readme, "Run the application")
+    for name in ("PM_OIDC_ISSUER", "PM_IDENTITY_MODE", "PM_RUNTIME_DATABASE_ROLE"):
+        assert f"`{name}`" in variables, name

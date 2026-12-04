@@ -197,10 +197,11 @@ def _modules_using(names: set[str]) -> set[str]:
     return found
 
 
-# AC2: only the Alembic environment uses the migration settings
+# AC2: only the Alembic environment uses the migration settings. Packet 007 adds the operator
+# commands, which run as one-off steps like `migrate`, never in the API process.
 def test_only_alembic_env_uses_migration_settings() -> None:
     users = _modules_using({"MigrationSettings", "migration_database_url"})
-    assert users == {"config.py", "db/migrations/env.py"}
+    assert users == {"config.py", "db/migrations/env.py", "operator/database.py"}
 
 
 # AC2 adversarial: the scan finds a runtime module that reads the migration URL

@@ -1,0 +1,143 @@
+"""Server-side sessions with two clocks (SES-01 implementation, ARCHITECTURE.md 4.3).
+
+Every time comparison uses database server time (`now()`), never the clock of the API process.
+The functions take a connection, so the caller decides the transaction. A later live hub can call
+`check_session()` without an HTTP request (SES-01 item 7).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import ColumnElement, Interval, delete, exists, func, literal, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from pm.auth.models import Role, login_request, session, user
+from pm.auth.tokens import new_token, session_token_hash
+
+# SES-01 item 6: one activity write per 30 seconds at most, so the idle deadline adds 30 seconds.
+# DEC-09 approves this tolerance.
+WRITE_INTERVAL = timedelta(seconds=30)
+IDLE_TOLERANCE = timedelta(seconds=30)
+
+
+@dataclass(frozen=True)
+class SessionLimits:
+    idle_seconds: int
+    absolute_seconds: int
+
+
+@dataclass(frozen=True)
+class ActiveSession:
+    session_id: uuid.UUID
+    user_id: uuid.UUID
+    name: str
+    email: str | None
+    role: Role
+
+
+def _interval(value: timedelta) -> ColumnElement[timedelta]:
+    return literal(value, Interval())
+
+
+def _valid(limits: SessionLimits) -> list[ColumnElement[bool]]:
+    """SES-01 item 2: not revoked, user not suspended, and both deadlines in the future."""
+    idle_deadline = session.c.last_user_activity_at + _interval(
+        timedelta(seconds=limits.idle_seconds) + IDLE_TOLERANCE
+    )
+    return [
+        session.c.revoked_at.is_(None),
+        # correlate_except: the subquery keeps its own "user" when the outer query joins "user".
+        exists()
+        .where(user.c.id == session.c.user_id, user.c.suspended.is_(False))
+        .correlate_except(user),
+        func.now() < session.c.absolute_expires_at,
+        func.now() < idle_deadline,
+    ]
+
+
+async def create_session(
+    connection: AsyncConnection, user_id: uuid.UUID, limits: SessionLimits
+) -> str:
+    """Create the session row. Return the token for the cookie. The row holds only its hash."""
+    token = new_token()
+    await connection.execute(
+        session.insert().values(
+            id=uuid.uuid7(),
+            token_hash=session_token_hash(token),
+            user_id=user_id,
+            authenticated_at=func.now(),
+            last_user_activity_at=func.now(),
+            absolute_expires_at=func.now() + _interval(timedelta(seconds=limits.absolute_seconds)),
+        )
+    )
+    return token
+
+
+async def check_session(
+    connection: AsyncConnection, token_hash: bytes, limits: SessionLimits
+) -> ActiveSession | None:
+    """Return the session when it is valid now, else None."""
+    row = (
+        await connection.execute(
+            select(session.c.id, session.c.user_id, user.c.name, user.c.email, user.c.role)
+            .join(user, user.c.id == session.c.user_id)
+            .where(session.c.token_hash == token_hash, *_valid(limits))
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return ActiveSession(row.id, row.user_id, row.name, row.email, Role(row.role))
+
+
+async def refresh_activity(
+    connection: AsyncConnection, session_id: uuid.UUID, limits: SessionLimits
+) -> bool:
+    """Record user activity (SES-01 items 4-6). Return True when the row changed.
+
+    greatest(...) never moves the clock back. The write happens at most once every 30 seconds,
+    and never for a session that is no longer valid, so a late request cannot revive it. The
+    absolute deadline does not change.
+    """
+    result = await connection.execute(
+        update(session)
+        .where(
+            session.c.id == session_id,
+            session.c.last_user_activity_at <= func.now() - _interval(WRITE_INTERVAL),
+            *_valid(limits),
+        )
+        .values(last_user_activity_at=func.greatest(session.c.last_user_activity_at, func.now()))
+    )
+    return result.rowcount == 1
+
+
+async def delete_session(connection: AsyncConnection, token_hash: bytes) -> None:
+    """Sign-out deletes the session row (ARCHITECTURE.md 4.1)."""
+    await connection.execute(delete(session).where(session.c.token_hash == token_hash))
+
+
+async def suspend_user(connection: AsyncConnection, user_id: uuid.UUID) -> int:
+    """Suspend the user and revoke all their sessions (SES-01 item 8, OPS-02).
+
+    Call it inside one transaction, so the suspension and the revocation commit together. The
+    access-change event of ARCHITECTURE.md 6.4 comes with the live hub (a later packet).
+    Return the number of revoked sessions.
+    """
+    await connection.execute(
+        update(user).where(user.c.id == user_id).values(suspended=True, updated_at=func.now())
+    )
+    result = await connection.execute(
+        update(session)
+        .where(session.c.user_id == user_id, session.c.revoked_at.is_(None))
+        .values(revoked_at=func.now())
+    )
+    return result.rowcount
+
+
+async def purge_sessions(connection: AsyncConnection) -> tuple[int, int]:
+    """Delete every session and login request (SES-01 item 9, restore runbook step 2)."""
+    sessions = (await connection.execute(delete(session))).rowcount
+    requests = (await connection.execute(delete(login_request))).rowcount
+    return sessions, requests

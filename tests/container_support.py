@@ -22,6 +22,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# Packet 007: production identity settings (placeholders). Without them the API refuses to
+# start (LOCAL-01 start-up checks). As `docker run` arguments.
+IDENTITY_ENV_ARGS = (
+    *("--env", "PM_OIDC_ISSUER=https://issuer.example.invalid"),
+    *("--env", "PM_OIDC_CLIENT_ID=pm-app"),
+    *("--env", "PM_OIDC_CLIENT_SECRET=placeholder-secret"),
+    *("--env", "PM_OIDC_REDIRECT_URI=https://pm.example.invalid/auth/callback"),
+)
 COMPOSE_FILE = ROOT / "deploy/compose/compose.yaml"
 BUILD_TIMEOUT = 1800
 RUN_TIMEOUT = 120

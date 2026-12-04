@@ -1,7 +1,8 @@
 """Settings from environment variables only (ARCHITECTURE.md section 12.3).
 
 The runtime role and the migration (owner) role have separate settings classes (OI-12).
-The API loads `RuntimeSettings` only. Only the Alembic environment loads `MigrationSettings`.
+The API loads `RuntimeSettings` and `IdentitySettings`. Only the Alembic environment and the
+operator commands (`pm.operator`) load `MigrationSettings` and `OperatorSettings`.
 """
 
 from __future__ import annotations
@@ -9,8 +10,9 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 from typing import Self
+from urllib.parse import SplitResult, urlsplit
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -114,11 +116,197 @@ class RuntimeSettings(_DatabaseSettings):
 
 
 class MigrationSettings(_DatabaseSettings):
-    """Settings for Alembic only. Connects as the migration (owner) role."""
+    """Settings for Alembic and the operator commands. Connects as the migration (owner) role."""
 
     migration_database_url: SecretStr
+    # OI-12: the role that gets the table privileges of the API. None: grant by hand.
+    runtime_database_role: str | None = None
+
+    # Compose forwards an unset variable as an empty string. Empty means "not set".
+    _role_empty_as_none = field_validator("runtime_database_role", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
         self._check_url("PM_MIGRATION_DATABASE_URL", self.migration_database_url)
+        role = self.runtime_database_role
+        if role is not None and not ROLE_NAME.fullmatch(role):
+            raise ValueError("PM_RUNTIME_DATABASE_ROLE must match [a-z_][a-z0-9_]{0,62}")
+        return self
+
+
+def _empty_as_none(value: object) -> object:
+    return None if value == "" else value
+
+
+# A plain PostgreSQL identifier that needs no quoting. It goes into a GRANT statement.
+ROLE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+# Known development values (LOCAL-01): the Dex values in deploy/dex/config.dev.yaml. A test keeps
+# these lists equal to that file.
+DEVELOPMENT_ISSUERS = frozenset({"https://pm.localhost:8443/dex"})
+DEVELOPMENT_CLIENT_SECRETS = frozenset({"dev-only-client-secret"})
+CALLBACK_PATH = "/auth/callback"
+MIN_IDLE_SECONDS = 60
+
+
+class IdentityMode(StrEnum):
+    OKTA = "okta"
+    DEVELOPMENT = "development"
+
+
+def _is_local_host(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    return host == "localhost" or host.endswith(".localhost")
+
+
+def check_https_url(name: str, value: str, *, allow_query: bool = False) -> SplitResult:
+    """Raise ValueError unless the value is a plain https URL with a host.
+
+    The issuer, the callback and the discovered provider endpoints use this one rule.
+    """
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname:
+        raise ValueError(f"{name} must be an https URL with a host")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(f"{name} must not hold user information")
+    if parts.fragment or "#" in value:
+        raise ValueError(f"{name} must not have a fragment")
+    if not allow_query and (parts.query or "?" in value):
+        raise ValueError(f"{name} must not have a query")
+    try:
+        port = parts.port  # raises ValueError for a port that is not a number or out of range
+    except ValueError:
+        raise ValueError(f"{name} must have a valid port") from None
+    if port == 0:
+        raise ValueError(f"{name} must have a valid port")
+    return parts
+
+
+DEFAULT_PORTS = {"https": 443, "http": 80}
+
+
+def canonical_origin(value: str) -> str:
+    """The browser form of an origin: lower-case scheme and host, no default port.
+
+    Raise ValueError for anything that is not exactly scheme://host[:port], for example "null",
+    a path, a query or user information. IPv6 hosts keep their brackets.
+    """
+    parts = urlsplit(value)
+    scheme = parts.scheme.lower()
+    host = parts.hostname
+    if scheme not in DEFAULT_PORTS or not host:
+        raise ValueError("not an origin")
+    if parts.path or parts.query or parts.fragment or "@" in parts.netloc:
+        raise ValueError("not an origin")
+    port = parts.port  # raises ValueError for a port that is not a number
+    if ":" in host:
+        host = f"[{host}]"
+    if port is None or port == DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
+
+
+def check_issuer(issuer: str, environment: Environment, mode: IdentityMode) -> None:
+    """LOCAL-01: the issuer rules that the API and the operator commands share."""
+    if not issuer:
+        raise ValueError("PM_OIDC_ISSUER is not configured")
+    parts = check_https_url("PM_OIDC_ISSUER", issuer)
+    development_value = issuer in DEVELOPMENT_ISSUERS
+    if environment is Environment.PRODUCTION:
+        if development_value or _is_local_host(parts.hostname or ""):
+            raise ValueError("PM_OIDC_ISSUER is a development issuer, refused in production")
+    elif development_value and mode is not IdentityMode.DEVELOPMENT:
+        raise ValueError("PM_OIDC_ISSUER is a development issuer. It needs development mode")
+
+
+class IdentitySettings(BaseSettings):
+    """OIDC client and session settings of the API (ARCHITECTURE.md 4.1, 4.3 and 12.3).
+
+    The validator is the LOCAL-01 production start-up check: create_app() reads these settings,
+    so the API does not start with a refused value.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="PM_", extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    environment: Environment = Environment.PRODUCTION
+    identity_mode: IdentityMode = IdentityMode.OKTA
+    oidc_issuer: str
+    oidc_client_id: str
+    oidc_client_secret: SecretStr
+    oidc_redirect_uri: str
+    oidc_ca_file: str | None = None
+    # DEC-09: 30 minutes idle and 8 hours absolute.
+    session_idle_seconds: int = 1800
+    session_absolute_seconds: int = 28800
+
+    _ca_file_empty_as_none = field_validator("oidc_ca_file", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
+
+    @property
+    def allowed_origin(self) -> str:
+        """The one browser origin of the service: the origin of the callback URL."""
+        parts = urlsplit(self.oidc_redirect_uri)
+        return canonical_origin(f"{parts.scheme}://{parts.netloc}")
+
+    @model_validator(mode="after")
+    def _validate(self) -> Self:
+        self._check_mode()
+        check_issuer(self.oidc_issuer, self.environment, self.identity_mode)
+        self._check_client()
+        self._check_redirect_uri()
+        self._check_session_limits()
+        return self
+
+    def _check_mode(self) -> None:
+        development = self.identity_mode is IdentityMode.DEVELOPMENT
+        if development and self.environment is Environment.PRODUCTION:
+            raise ValueError("PM_IDENTITY_MODE=development is refused in production")
+        if self.oidc_ca_file is not None and not development:
+            raise ValueError("PM_OIDC_CA_FILE is allowed only with PM_IDENTITY_MODE=development")
+
+    def _check_client(self) -> None:
+        if not self.oidc_client_id:
+            raise ValueError("PM_OIDC_CLIENT_ID is not configured")
+        secret = self.oidc_client_secret.get_secret_value()
+        if not secret:
+            raise ValueError("PM_OIDC_CLIENT_SECRET is not configured")
+        development = self.identity_mode is IdentityMode.DEVELOPMENT
+        if secret in DEVELOPMENT_CLIENT_SECRETS and not development:
+            raise ValueError("PM_OIDC_CLIENT_SECRET is a development secret, refused here")
+
+    def _check_redirect_uri(self) -> None:
+        if not self.oidc_redirect_uri:
+            raise ValueError("PM_OIDC_REDIRECT_URI is not configured")
+        parts = check_https_url("PM_OIDC_REDIRECT_URI", self.oidc_redirect_uri)
+        if parts.path != CALLBACK_PATH:
+            raise ValueError(f"PM_OIDC_REDIRECT_URI must use the path {CALLBACK_PATH}")
+        if self.environment is Environment.PRODUCTION and _is_local_host(parts.hostname or ""):
+            raise ValueError("PM_OIDC_REDIRECT_URI is a development host, refused in production")
+
+    def _check_session_limits(self) -> None:
+        if self.session_idle_seconds < MIN_IDLE_SECONDS:
+            raise ValueError(f"PM_SESSION_IDLE_SECONDS must be at least {MIN_IDLE_SECONDS}")
+        if self.session_absolute_seconds < self.session_idle_seconds:
+            raise ValueError("PM_SESSION_ABSOLUTE_SECONDS must be at least the idle limit")
+
+
+class OperatorSettings(MigrationSettings):
+    """Settings for the operator commands: the migration role and the configured issuer."""
+
+    oidc_issuer: str
+    operator_account: str | None = None
+
+    _account_empty_as_none = field_validator("operator_account", mode="before")(
+        lambda value: _empty_as_none(value)
+    )
+
+    @model_validator(mode="after")
+    def _validate_issuer(self) -> Self:
+        # The operator has no identity mode. The development issuer is refused in production.
+        check_issuer(self.oidc_issuer, self.environment, IdentityMode.DEVELOPMENT)
         return self

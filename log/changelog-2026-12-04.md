@@ -56,3 +56,87 @@ Packet: `docs/specs/006-dependabot-node-line.md`
 - The new adversarial test finds the `node` rule by name, not by position. A case that removes or moves the rule then still changes the correct rule.
 - The `moved-to-npm` case is important. The npm registry has a package called `node`, so a rule there looks correct but does not stop the image updates.
 - A manual run with the `node` rule deleted from `.github/dependabot.yml` failed `test_dependabot_config`. We then restored the file.
+
+# Packet 007: sign-in, the user profile and server-side sessions
+
+Packet: `docs/specs/007-identity-sessions.md`
+
+## Authlib, httpx2 and joserfc
+
+- ARCHITECTURE.md 3.2 names Authlib (P). We pinned 1.9.11, the newest release.
+- Since Authlib 1.8.0, its httpx integration runs on httpx2. Without httpx2, Authlib falls back to httpx and warns that the fallback goes away. We therefore pinned httpx2 2.18.0, not httpx.
+- `authlib.jose` is deprecated in favour of joserfc. The API imports joserfc directly for the signature check, so we pinned joserfc 1.8.0 too.
+- We read the installed source of the three libraries for the option names. The joserfc documentation site returned 404.
+
+## One code path, explicit checks
+
+- Authlib does the authorization URL with S256 PKCE and the code exchange. joserfc verifies the signature with an allowlist of asymmetric algorithms. HS256 is never allowed, because with HS256 the client secret is the key.
+- Authlib `CodeIDToken` checks the nonce only when the expected nonce is not empty. ID-01 asks for explicit checks, so `_explicit_checks` repeats the issuer, audience, `azp`, expiry, `iat`, nonce and subject checks. A test switches the Authlib check off and the explicit checks still refuse the tokens.
+- The discovery document must name the configured issuer exactly. An unknown key ID loads the JWK set again, once, for key rotation.
+
+## Where the login state lives
+
+- The state, nonce and PKCE verifier are in a `login_request` table. The `__Host-login` cookie holds only a random handle, and the table holds its hash.
+- A signed cookie needs a signing key, which is one more secret. The table needs no key. The callback deletes the row, so a request works once.
+- Binding the state to the browser cookie stops login CSRF: an attacker's code and state in another browser find no login request.
+
+## CSRF token
+
+- The CSRF token is `sha256("pm-csrf:" + session token)`. It is bound to the session, needs no column and no key, and does not reveal the session token.
+- A middleware checks every unsafe method on every path, so a new route cannot forget the check.
+
+## Activity refresh after success
+
+- The session dependency uses `Depends(..., scope="function")`. The code after `yield` runs after the route function and before the response.
+- An exception in the route goes up through the `yield`, so the activity write does not run. "Success" therefore means "the route function returned".
+- The refresh statement repeats the validity conditions. A request that passed the check just before the deadline cannot revive the session.
+
+## FastAPI 0.165 included routers
+
+- `app.routes` holds lazy included-router entries in FastAPI 0.165. The route guard uses the public `fastapi.routing.iter_route_contexts()` to flatten them. A test covers a session dependency on the including router.
+
+## The audit table
+
+- ARCHITECTURE.md 5.1 puts administrator audit entries in `activity`. That table also holds task activity and RAG history, which later packets design.
+- A minimal `admin_audit` table avoids a design decision for those packets. A Follow-up moves the entries into `activity` when it exists.
+- Each entry also goes to the `pm.audit` logger as one JSON line, for the off-host security log (DEC-28.5).
+
+## Operator commands and the database URL
+
+- The commands use `PM_MIGRATION_DATABASE_URL`, like `migrate`. They run as one-off steps on the host. The API never holds that URL, and the entry point still refuses it for `api` and `api-dev`.
+- A separate operator URL is one more secret with the same reach. The packet 002 scan test now allows `operator/database.py` as the one more reader.
+- `admin-bootstrap` refuses a suspended profile (section 2.7, rule 7, P). "Recovers a suspended last administrator" in the brief means: the command makes another named person an administrator (rule 10, C). It never lifts a suspension.
+
+## Runtime grants (OI-12)
+
+- The API needs privileges on the new tables. OI-12 keeps the role design open.
+- Revision 0002 grants them when `PM_RUNTIME_DATABASE_ROLE` is set, and grants nothing otherwise. The README lists the GRANT statements for the manual way.
+- The role name goes into SQL, so the settings accept only `[a-z_][a-z0-9_]{0,62}`.
+
+## Dex subjects
+
+- The Dex `sub` claim is not the static `userID`. Dex encodes the user ID and the connector ID `local` as a protobuf message, then base64url without padding.
+- `dev-seed` builds the same value. The Docker test signs in through the real Dex image after `dev-seed`. With a wrong subject, the sign-in makes a new viewer profile, and the role check fails.
+
+## Tests without network
+
+- The fake issuer signs real RS256 tokens. The API reaches it through an httpx2 `MockTransport`.
+- The Dex test reaches the container through a transport that sends `https://pm.localhost:8443/dex` to the container on loopback. The discovery document, the keys and the tokens are the real ones.
+- The session tests move the stored times relative to the database `now()`. A test moves the API clock 10 days ahead and the session stays valid.
+
+## Not done in this run
+
+- No sign-in on the dev stack in a browser. mkcert is not installed on the build host, and the run needs migration 0002 on the shared development database.
+
+## Packet 007, review round 2
+
+A Codex review of tip 341a759 found 8 problems. All 8 were valid.
+
+- Discovered endpoints: the token endpoint receives the client secret, the code and the PKCE verifier. An `http` endpoint sends them in clear text. The endpoints now pass the issuer URL rule. A query stays allowed, because some providers use one on the authorization endpoint.
+- Algorithms: an empty intersection gave joserfc an empty list, and joserfc then uses its own defaults. A missing or empty offered list now means `RS256`, as OIDC Discovery 1.0 says. A list without a common algorithm stops the sign-in. The signature check also refuses an empty list.
+- Bound parameters: SQLAlchemy prints them in the text of a database error, and Uvicorn logs uncaught errors. All three engines now set `hide_parameters=True`, and an AST scan keeps it so.
+- Exception chains: the OIDC client now raises with `from None`. The original errors can hold URLs or provider text, and a traceback prints the whole chain.
+- Access log: `python -m pm` now passes `access_log=False`, the same as the entry point. A scan checks every start path.
+- Sign-out: the client ignored the logout response. Now only a success or 401 clears the state. With 401 the server session is already gone.
+- Origin: browsers send a lower-case host without the default port. The allowed origin is now canonical, and the middleware brings the header to the same form. We chose to normalise, not to refuse other spellings, because the result for browsers is the same.
+- Compose: `migrate` did not get the runtime role, and the APIs did not get the session limits. Compose cannot leave a variable out, so it forwards an empty value, and the settings read an empty optional value as "not set". A new test compares the settings classes with each Compose service, `.env.example` and the README. It found two more gaps: `PM_OIDC_CA_FILE` and `PM_OPERATOR_ACCOUNT` were missing from `.env.example`, and `PM_OPERATOR_ACCOUNT` from the README.

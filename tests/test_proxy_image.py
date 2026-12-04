@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from container_support import (
+    IDENTITY_ENV_ARGS,
     answers,
     health_status,
     https_get,
@@ -90,7 +91,8 @@ def stack(images: dict[str, str], tls_dir: Path) -> Iterator[dict[str, str | int
             [
                 *("docker", "run", "--detach", "--name", api, "--network", network),
                 *("--network-alias", "api", "--env", f"PM_DATABASE_URL={url}"),
-                *("--env", f"PM_FORWARDED_ALLOW_IPS={subnet}", images["app"], "api"),
+                *("--env", f"PM_FORWARDED_ALLOW_IPS={subnet}", *IDENTITY_ENV_ARGS),
+                *(images["app"], "api"),
             ]
         )
         wait_until(lambda: health_status(api) == "healthy", what="the API container")
@@ -146,15 +148,22 @@ def test_hashed_asset_immutable(stack: dict[str, str | int]) -> None:
     assert _get(stack, "/assets/missing-0000.js").status == 404
 
 
-# AC9: /api/v1 and /auth reach the API. It answers 404 until later packets add routes.
-@pytest.mark.parametrize(
-    "path",
-    ["/api/v1", "/api/v1/projects", "/api/v1/live", "/auth", f"/auth/callback?code={SECRET}"],
-)
+# AC9: /api/v1 and /auth reach the API. It answers 404 where no route exists yet.
+@pytest.mark.parametrize("path", ["/api/v1", "/api/v1/projects", "/api/v1/live", "/auth"])
 def test_api_routes_reach_api(stack: dict[str, str | int], path: str) -> None:
     response = _get(stack, path)
     assert response.status == 404
     assert json.loads(response.body) == {"detail": "Not Found"}
+    _assert_security_headers(response.headers)
+
+
+# Packet 007: the callback route of the API answers through the proxy. Without a sign-in in
+# progress it gives the fixed failure page, and the query string reaches no log.
+def test_callback_reaches_api(stack: dict[str, str | int]) -> None:
+    response = _get(stack, f"/auth/callback?code={SECRET}")
+    assert response.status == 400
+    assert b"<h1>Sign-in failed</h1>" in response.body
+    assert response.headers["cache-control"] == "no-store"
     _assert_security_headers(response.headers)
 
 

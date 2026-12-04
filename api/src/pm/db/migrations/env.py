@@ -10,6 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from pm.auth.models import metadata
 from pm.config import MigrationSettings
 from pm.db.engine import driver_connect_args
 
@@ -20,13 +21,19 @@ if config.config_file_name is not None:
     # Keep the existing loggers, so that a caller (for example pytest) keeps its handlers.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# No models yet. A later packet sets the metadata for autogenerate.
-target_metadata = None
+target_metadata = metadata
+
+
+def _load_settings() -> MigrationSettings:
+    settings = MigrationSettings()
+    # Revision 0002 grants the table privileges of the API to this role (OI-12), when it is set.
+    config.attributes["pm_runtime_database_role"] = settings.runtime_database_role
+    return settings
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=MigrationSettings().migration_database_url.get_secret_value(),
+        url=_load_settings().migration_database_url.get_secret_value(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -47,10 +54,12 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    settings = MigrationSettings()
+    settings = _load_settings()
     engine = create_async_engine(
         settings.migration_database_url.get_secret_value(),
         poolclass=pool.NullPool,
+        # Bound values (state, nonce, verifier, token hashes) never reach exception text.
+        hide_parameters=True,
         connect_args=driver_connect_args(tls_required=settings.tls_required),
     )
     try:

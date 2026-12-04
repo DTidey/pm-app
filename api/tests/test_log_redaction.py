@@ -13,6 +13,7 @@ import logging
 import pytest
 
 from asgi_client import get
+from identity_support import identity_settings
 from pm.config import RuntimeSettings
 from pm.db.log_redaction import REDACTED_TEXT, RESOLVER_TEXT, install, readiness_check
 from pm.main import create_app
@@ -44,7 +45,7 @@ async def test_failed_readiness_check_logs_no_connection_details(
     caplog.set_level(logging.DEBUG)
     # psycopg sets its own logger to WARNING. An operator who debugs the driver lowers it.
     caplog.set_level(logging.DEBUG, logger="psycopg")
-    app = create_app(RuntimeSettings(database_url=URL))
+    app = create_app(RuntimeSettings(database_url=URL), identity_settings())
     try:
         status, _body = await get(app, "/readyz")
     finally:
@@ -120,7 +121,7 @@ async def test_loop_debug_mode_logs_no_connection_details(
     loop = asyncio.get_running_loop()
     was_debug = loop.get_debug()
     loop.set_debug(True)
-    app = create_app(RuntimeSettings(database_url=URL))
+    app = create_app(RuntimeSettings(database_url=URL), identity_settings())
     try:
         status, _body = await get(app, "/readyz")
     finally:
