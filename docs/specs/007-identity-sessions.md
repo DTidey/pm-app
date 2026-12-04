@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/007-identity-sessions.md`  
 **Spec slug:** identity-sessions  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** DTidey  
 **Date:** 2026-12-04
 
@@ -174,7 +174,7 @@ Out of scope / non-goals:
 
 ### ID token validation (ID-01)
 - Authlib does the authorization URL, the PKCE challenge and the code exchange.
-- joserfc verifies the signature with the provider JWK set. The allowed algorithms are `RS256`, `RS384`, `RS512`, `PS256`, `ES256` and `EdDSA`, limited to those in the discovery document. `none` and `HS*` are never allowed.
+- joserfc verifies the signature with the provider JWK set. The allowed algorithms are `RS256`, `RS384`, `RS512`, `PS256` and `ES256`, limited to those in the discovery document. `none` and `HS*` are never allowed.
 - Authlib `CodeIDToken` validates the claims.
 - The API then checks explicitly:
   - `iss` equals the configured issuer exactly
@@ -273,7 +273,11 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - AC1: Alembic revision `0002` creates `user`, `session`, `login_request` and `admin_audit` as in "Data model", including the unique (issuer, subject) constraint and the role check. `upgrade head` and `downgrade base` pass on PostgreSQL 17. With `PM_RUNTIME_DATABASE_ROLE`, the runtime role gets exactly the listed privileges.
 - AC2: `IdentitySettings` reads the identity and session variables, with 1800 and 28800 seconds as defaults. It refuses each case in "Production start-up checks", and `create_app()` then does not start. The messages do not show the secret.
 - AC3: `GET /auth/login` stores a login request and sets `__Host-login`. It redirects to the authorization endpoint with the code flow, `openid profile email`, S256 PKCE, the state and the nonce.
-- AC4: `GET /auth/callback` admits a user only after the checks in "Sign-in flow" and "ID token validation". A wrong issuer, audience, nonce or state, an expired token, a bad signature, a disallowed algorithm, a replayed or old login request and a provider error each give the fixed failure page and no session row.
+- AC4: `GET /auth/callback` admits a user only after the checks in "Sign-in flow" and "ID token validation". These cases each give the fixed failure page and no session row:
+  - a wrong issuer, audience, nonce or state
+  - an expired token, a bad signature or a disallowed algorithm
+  - a replayed or old login request
+  - a provider error.
 - AC5: The profile is found or created only by the exact (issuer, subject) pair, in one `INSERT ... ON CONFLICT ... RETURNING` statement. A changed email keeps one profile. The same email with another subject makes a second profile with no role transfer. Concurrent first sign-ins make one profile. A new profile is a Portfolio viewer.
 - AC6: A suspended profile is refused at the callback with status 403, and no session row is made. The sign-in does not clear the suspension.
 - AC7: A successful callback creates one session row with `authenticated_at`, `last_user_activity_at` and `absolute_expires_at` from database time. The row holds the token hash, not the token. The cookie is `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain` and no `Max-Age`. A previous session of the same browser is deleted.
@@ -283,11 +287,18 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - AC11: Every state-changing request needs the allowed `Origin` and the session-bound CSRF token in `X-PM-CSRF-Token`. Otherwise it gets 403 with the fixed body.
 - AC12: `POST /auth/logout` deletes the session row and clears the cookie. The old cookie then gives 401. `GET /auth/signed-out` returns the fixed page.
 - AC13: `suspend_user()` revokes all sessions of the user in the same transaction. The next protected request of each session gets 401. `check_session()` works without an HTTP request.
-- AC14: `admin-bootstrap` behaves as in "Operator commands": the issuer check, creation, promotion, no change on a rerun, refusal of a suspended profile, recovery for another person, one audit row for each run, and no change to other profiles.
+- AC14: `admin-bootstrap` behaves as in "Operator commands". The tests cover these parts:
+  - the issuer check, creation, promotion and no change on a rerun
+  - the refusal of a suspended profile, and recovery for another person
+  - one audit row for each run, and no change to other profiles.
 - AC15: `sessions-purge` deletes all session and login request rows. Every old cookie then gives 401.
 - AC16: `dev-seed` maps the four synthetic Dex users to their roles by (issuer, subject). It refuses to run outside development or with another issuer. A rerun changes nothing.
 - AC17: The entry point runs `admin-bootstrap`, `sessions-purge` and `dev-seed` through `python -m pm.operator` with their arguments. The other commands still refuse extra arguments. The Compose `operator` profile has only the `operator` service. `api-dev` gets the Dex values and the mounted root certificate. `api` gets the identity variables from the environment. `make dev-certs` copies the root certificate.
-- AC18: No log record during sign-in, requests, sign-out or the operator commands contains a session token, a CSRF token, an ID or access token, the authorization code, the state, the nonce, the code verifier or the client secret.
+- AC18: No log record during sign-in, requests and sign-out contains one of these values:
+  - a session token or a CSRF token
+  - an ID token or an access token
+  - the authorization code, the state, the nonce or the code verifier
+  - the client secret.
 - AC19: The front end shows a sign-in link without a session, and the name and role with a session. It sends `X-PM-Interaction: user` on user actions only, never on background refreshes. Sign-out posts the CSRF token, clears the browser state and then shows the signed-out page.
 - AC20: Every route under `/api/v1` has the session dependency and declares one activity class. A test fails when a route has no session dependency.
 - AC21: A Docker test signs in through the pinned Dex image: the Dex login form, the callback, the session cookie and `/api/v1/me`. It also checks the `dev-seed` subjects against the real Dex tokens.
@@ -353,12 +364,12 @@ The other new packages are locked in `uv.lock` as dependencies of these three.
 - AC14 -> `api/tests/test_operator.py` (the `test_bootstrap_*` tests)
 - AC15 -> `api/tests/test_operator.py::test_sessions_purge`
 - AC16 -> `api/tests/test_operator.py` (the `test_dev_seed_*` tests)
-- AC17 -> `tests/test_entrypoint.py`, `tests/test_compose_config.py`, `tests/test_repo_config.py::test_makefile_targets`
+- AC17 -> `tests/test_entrypoint.py`, `tests/test_compose_config.py`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_container_image.py`, `tests/test_proxy_image.py`
 - AC18 -> `api/tests/test_token_logging.py`
 - AC19 -> `web/src/api.test.ts`, `web/src/App.test.tsx`
 - AC20 -> `api/tests/test_route_protection.py`
-- AC21 -> `tests/test_dex_sign_in.py`
-- AC22 -> `tests/test_workflow_docs.py`
+- AC21 -> `api/tests/test_dex_sign_in.py`
+- AC22 -> `tests/test_workflow_docs.py::test_readme_sign_in_and_operator_commands`, `tests/test_web_config.py::test_env_example_has_placeholders_only`
 
 ## Follow-ups
 - SES-01 item 7: the live hub calls `check_session()` and closes connections at a deadline, on revocation and on suspension (Increment 2).

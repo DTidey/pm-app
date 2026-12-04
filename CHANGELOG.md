@@ -28,6 +28,14 @@ Release policy:
   - Nginx for production (TLS, the SPA, the API routes, the CSP-01 header) and for development (`https://pm.localhost:8443`)
   - Dex as the development-only identity provider, with four synthetic users
   - `make dev-certs`, Dependabot for `docker` and `docker-compose`, and the image build in CI.
+- Sign-in, the user profile and server-side sessions (packet `007-identity-sessions`):
+  - OIDC sign-in in the BFF pattern with Authlib, for Okta and Dex: `/auth/login`, `/auth/callback`, `/auth/logout` and the signed-out page
+  - profiles found or created only by the (issuer, subject) pair. A new profile is a Portfolio viewer
+  - sessions in PostgreSQL with the two SES-01 clocks (30 minutes idle, 8 hours absolute), the interaction marker and activity classes
+  - `GET /api/v1/me`, CSRF and `Origin` checks, and `Cache-Control: no-store`
+  - the operator commands `admin-bootstrap`, `sessions-purge` and `dev-seed`, and the Compose profile `operator`
+  - the production start-up checks of LOCAL-01
+  - a sign-in link, the signed-in user and sign-out in the web application.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

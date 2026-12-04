@@ -2,7 +2,7 @@
 
 The requirements, architecture and decision records for the internal project and portfolio management service: Kanban boards plus portfolio reporting, with configurable fields and live updates.
 
-The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003).
+The service is not built yet. This repository holds the document set that the build starts from. It also holds the application skeleton in `api/` and `web/` (packet 002), and the container image and Compose stack (packet 003). Packet 007 adds sign-in, the user profile and server-side sessions.
 
 ## Contents
 
@@ -78,6 +78,13 @@ The API reads its settings from environment variables only. `.env.example` names
 | `PM_MIGRATION_DATABASE_URL` | Migration (owner) role. Only Alembic reads it |
 | `PM_ENVIRONMENT` | `production` (default), `development` or `test` |
 | `PM_DATABASE_TLS_DISABLED_FOR_TESTS` | Test-only. Only `PM_ENVIRONMENT=test` accepts `true` |
+| `PM_OIDC_ISSUER` | The exact issuer of the identity provider. `https` only |
+| `PM_OIDC_CLIENT_ID`, `PM_OIDC_CLIENT_SECRET` | The OIDC client. Keep the secret in the secret store |
+| `PM_OIDC_REDIRECT_URI` | `https://<service-host>/auth/callback`. Its origin is the only allowed `Origin` |
+| `PM_IDENTITY_MODE` | `okta` (default) or `development`. Production refuses `development` |
+| `PM_OIDC_CA_FILE` | Development only: an extra trusted root certificate |
+| `PM_SESSION_IDLE_SECONDS`, `PM_SESSION_ABSOLUTE_SECONDS` | Session limits. The defaults are 1800 and 28800 (DEC-09) |
+| `PM_RUNTIME_DATABASE_ROLE` | Alembic only, optional. The runtime role that gets the table privileges of the API (OI-12) |
 
 The URLs use the form `postgresql+psycopg://<user>:<password>@<host>:5432/<database>?sslmode=verify-full`. The API refuses a URL without `sslmode=require`, `verify-ca` or `verify-full`.
 
@@ -91,6 +98,16 @@ npm --prefix web run dev                         # web development server
 ```
 
 The API answers `GET /healthz` (the process is alive) and `GET /readyz` (PostgreSQL answers).
+
+The API refuses to start without the identity variables. In production it also refuses development identity mode, the Dex issuer and the Dex client secret (LOCAL-01). Sign-in needs HTTPS and the `__Host-` cookie, so use the local stack to sign in.
+
+Without `PM_RUNTIME_DATABASE_ROLE`, the migration grants nothing. Then give the runtime role these privileges by hand:
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON "user" TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
+```
 
 ## Local stack
 
@@ -108,8 +125,10 @@ Compose stops with "required variable ... is missing a value" when a URL is not 
 
 ```bash
 mkcert -install    # adds the mkcert root to your trust stores
-make dev-certs     # writes .dev-certs/cert.pem and .dev-certs/key.pem for pm.localhost
+make dev-certs     # writes .dev-certs/cert.pem, .dev-certs/key.pem and .dev-certs/rootCA.pem
 ```
+
+`make dev-certs` also copies the mkcert root certificate, not its key, to `.dev-certs/rootCA.pem`. The API in `api-dev` trusts it, so it can reach the Dex issuer over HTTPS. If your `.dev-certs/` folder is from packet 003, run `make dev-certs` again.
 
 Git ignores `.dev-certs/`. Never commit a key or a certificate.
 
@@ -135,13 +154,24 @@ The first command starts Dex, the API with hot reload, the Vite development serv
 
 The proxy sends `/` to Vite, `/api/v1`, `/api/v1/live` and `/auth` to the API, and `/dex/` to Dex. Browsers resolve `pm.localhost` to your own computer. If a command-line tool does not, add `127.0.0.1 pm.localhost` to `/etc/hosts`.
 
-The sign-in flow arrives with a later packet. Until then, the API answers 404 on `/auth`.
+### Sign in as each synthetic role
+
+The roles of the synthetic users come from a development-only seed command. It maps each Dex user to its role by the issuer and subject pair, never by email (LOCAL-01). Run it once after the migration:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm \
+  -e PM_ENVIRONMENT=development -e PM_OIDC_ISSUER=https://pm.localhost:8443/dex operator dev-seed
+```
+
+Then open `https://pm.localhost:8443` and select "Sign in". Dex shows its login form. Sign in with an email and a password from the table that follows. The page shows your name and your role. "Sign out" ends the session and shows the signed-out page.
+
+A user who signs in without the seed is a Portfolio viewer (AC-01). The seed command refuses to run outside development or with another issuer.
 
 ### Synthetic users
 
 These users exist in Dex only. The passwords and the client secret are development-only values. They are public, so never use them outside local development.
 
-| User | Email | Intended role (03-access-control) | Password |
+| User | Email | Role after `dev-seed` (03-access-control) | Password |
 |---|---|---|---|
 | `admin` | `admin@example.invalid` | Service administrator | `dev-only-admin-password` |
 | `owner` | `owner@example.invalid` | Contributor who owns a project | `dev-only-owner-password` |
@@ -155,6 +185,7 @@ These users exist in Dex only. The passwords and the client secret are developme
 | `dev` | `dex`, `api-dev`, `web-dev`, `proxy-dev` |
 | `prod` | `proxy`, `api`. The production-like stack, with the built web bundle |
 | `migrate` | `migrate`. `docker compose run --rm migrate` selects it |
+| `operator` | `operator`. `docker compose run --rm operator <command>` selects it |
 
 | Variable | Default | Use |
 |---|---|---|
@@ -162,6 +193,30 @@ These users exist in Dex only. The passwords and the client secret are developme
 | `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
 | `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
 | `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
+
+## Operator commands
+
+The image entry point runs these one-off commands. They use the migration (owner) role in `PM_MIGRATION_DATABASE_URL`, like `migrate`. The API never receives that URL. Run them on the host through the `operator` service:
+
+| Command | What it does |
+|---|---|
+| `admin-bootstrap --issuer <issuer> --subject <subject>` | Makes the person with this issuer and subject a Service administrator (AC-16). It creates the profile if necessary |
+| `sessions-purge` | Deletes every session and sign-in request. Every user must sign in again. Use it after a database restore (SES-01) |
+| `dev-seed` | Development only. Gives the synthetic Dex users their roles |
+
+For example, for the first administrator:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.env run --rm \
+  operator admin-bootstrap --issuer https://<okta-domain> --subject <okta-user-id>
+```
+
+- Confirm the subject in the Okta administration console first.
+- The issuer must be exactly `PM_OIDC_ISSUER`. Otherwise the command stops with exit status 2 and writes nothing.
+- The command refuses a suspended profile with exit status 1. It does not lift a suspension.
+- A rerun for an administrator changes nothing. Each run writes one entry in the `admin_audit` table and in the `pm.audit` log.
+- When no enabled administrator remains, run the command for another named person.
+- The first person who signs in never becomes an administrator.
 
 ## Conventions
 
