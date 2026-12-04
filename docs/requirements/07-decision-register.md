@@ -67,6 +67,8 @@ GATE-I2, GATE-I2.P and the export approval paragraph are defined in 06-delivery-
 | DR-01 | Service product owner and development technical lead. Accepted Increment 2 default register, with IDs, authority, rationale and decision dates. |
 | DR-02 | Development technical lead. Clean-checkout local sign-in demonstration and production refusal of development identity configuration. Real-Okta release test planned. |
 
+The evidence record for the High findings that GATE-I2 names is in `docs/reviews/gate-i2-evidence.md`. (added 2026-12-04, GATE-I2 record)
+
 Note (2026-12-02): DEC-15 changes the stack. The TS-01, TS-03 and DR-02 evidence must come from the FastAPI + React stack. The engineering contracts (ID-01, POL-01–POL-03, LOCAL-01, LOCAL-02) are in ARCHITECTURE.md.
 
 Note (2026-12-02): The independent review and its re-check raised more High findings (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017). This table does not list them. By DEC-30.1 (section 5.9), they join GATE-I2, alongside the ten original High findings in this table. Each of them closes with its document fix and the matching foundation evidence (a test result or spike evidence). OI-09 is closed. (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Open item OI-09 asks whether they join GATE-I2."

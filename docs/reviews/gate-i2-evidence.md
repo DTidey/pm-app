@@ -1,0 +1,297 @@
+# GATE-I2 evidence record
+
+| | |
+|---|---|
+| **Document** | `docs/reviews/gate-i2-evidence.md` |
+| **Date** | 2026-12-04 |
+| **Commit on main** | `e0fa890` (`e0fa8903d39a125465895f4b8afcfcbad51bee49`), after packets 001-009 |
+| **Status** | Evidence for the approver. Not an approval |
+| **Approver** | To record |
+
+## 1. Purpose and scope
+
+Increment 1 code is on main (packets 001-009). GATE-I2 in 06-delivery-and-acceptance, section 2.1, must pass before Increment 2 begins.
+
+This record shows the position of each High finding that GATE-I2 names, and the evidence on main at commit `e0fa890`. The approver uses it to decide the gate.
+
+This record does not decide the gate. It records no approval, no option and no deferral. The approver records these items later.
+
+## 2. How to read this record
+
+### 2.1 Sources
+
+- GATE-I2, GATE-I2.P and the deferral rule: 06-delivery-and-acceptance, section 2.1.
+- The ten original High findings and their required disposition: 07-decision-register, section 3.
+- DEC-30.1: the High findings R-001–R-015, N-001, N-002, N-005, N-007, N-008 and N-017 join GATE-I2. Each closes with its document fix and the matching foundation evidence (a test result or spike evidence).
+- The review records: `docs/reviews/openai-review-raw.md`, `openai-review-triage.md`, `openai-recheck-raw.md` and `openai-recheck-triage.md`.
+- The packet specs and test plans 001-009 in `docs/specs/` and `docs/test-plans/`, and the tests under `api/tests/`, `tests/` and `web/src/`.
+
+### 2.2 Status values
+
+Each finding has exactly one status:
+
+| Status | Meaning in this record |
+|---|---|
+| Settled: decision and evidence present | A selected DEC (C) decides the finding. Every item of evidence that the register requires before Increment 2 exists on main |
+| Decision present, evidence missing | A selected DEC (C) decides the core of the fix. The documents place evidence before GATE-I2, and main does not have it yet |
+| Evidence present, approval missing | Main has the evidence, but no selected DEC or C rule decides the fix |
+| Open: needs an option or an approved deferral | No selected DEC or C rule decides the core of the fix. The fix rule is P |
+| Later increment: needs an approved deferral | A selected DEC (C) decides the fix. Only a later increment can give the foundation evidence, because the feature comes in that increment |
+
+### 2.3 Facts that apply to every row
+
+- Approver: every decision DEC-01–DEC-32 has the approver "To record" (07-decision-register, section 1). The requester selected them. This record does not say whether a selection counts as an approval. Refer to item 18 in section 7.
+- "Evidence" means a test on main at commit `e0fa890` that this record read. A test reference has the form `file::test name`. A Vitest reference gives the file and the test title in quotes.
+- "None" in the evidence column means that main has no code or test for the fix.
+- The increments come from 06-delivery-and-acceptance, section 2.3, and the planned increment column of the index in section 5.2.
+
+### 2.4 N-003
+
+The re-check rates N-003 as High (07-decision-register, section 8.6, "Seven are High"). DEC-30.1 lists only six re-check findings and leaves out N-003.
+
+The register treats N-003 as removed by the simplification S1, that is DEC-29.1 (07-decision-register, section 5.8, DEC-29.1 "Finding" column, and section 8.6). N-003 is therefore not a GATE-I2 finding, and this record does not list it in section 3. 03-access-control applies the N-003 document change to the AC-29 row and section 2.9 rules 2, 4 and 7.
+
+## 3. High findings
+
+Abbreviations in the table: "01" to "07" are the requirement documents. "ARCH" is `docs/ARCHITECTURE.md`. "ADR-0008" is `docs/adr/0008-job-queue.md`. "§" means section.
+
+| Finding | Short title | Required disposition / evidence | Decision that settles it | Document fix | Foundation evidence on main (`e0fa890`) | Status |
+|---|---|---|---|---|---|---|
+| GI-01 | Operational-task and team-board visibility | Service product owner. Selected visibility matrix for operational tasks and team boards, with the assignment and transfer effects (07 §3) | DEC-01 (C, selected by DEC-31.1) | 03 AC-17, AC-18 (C). 07 §8.1 GI-01 row | Not required before Increment 2: the finding needs a selection. Related code: `api/tests/test_authorize.py::test_team_board` (the AC-18 decision) | Settled: decision and evidence present |
+| GI-02 | Correction and withdrawal of published content | Service product owner and information owner. Selected correction and withdrawal policy, audit audience and freshness semantics. Read and export suppression cases defined (07 §3) | DEC-02 (C, selected by DEC-31.1) | 01 PUB-01–PUB-03 (C). 03 AC-20 (C), §2.9 rule 9 (C part). 02 M-05, M-06 and the update field mappings (C) | Not required before Increment 2: the finding needs a selection and defined cases. PUB-03, M-05 and M-06 define the read and export suppression as rules. The feature comes in Increment 4 (AT-02, owner manages project records) | Settled: decision and evidence present |
+| SU-01 | Title and ID search | Service product owner. Approved search scope, record types, actor-scoped results and counts. Implementation increment assigned (07 §3) | DEC-03 (C, selected by DEC-31.1) | 01 FND-01. 06 §2.3, Increment 2 ("selected search/My tasks basics") | Not required before Increment 2. Increment 2 is assigned | Settled: decision and evidence present |
+| SU-02 | Fixed My tasks | Service product owner. Approved fixed My tasks scope, defaults and access behaviour. Not a saved personal view (07 §3) | DEC-03 (C, selected by DEC-31.1) | 01 MY-01. 06 §2.3, Increment 2 | Not required before Increment 2 | Settled: decision and evidence present |
+| SU-03 | In-app notifications | Service product owner. Approved channel, event and recipient rules, visibility rules and increment (07 §3) | DEC-03 (C, selected by DEC-31.1). DEC-17 (C) for live delivery | 01 NT-01–NT-03, RT-04. 06 §2.3, Increments 2 and 3 (AT-64) | Not required before Increment 2. Increments 2 and 3 are assigned | Settled: decision and evidence present |
+| TS-01 | Identity by issuer and subject | Development technical lead with identity owner. No email matching. Foundation tests cover issuer/subject identity, email change and reuse, and concurrent admission (07 §3) | DEC-06 (C, selected by DEC-31.1). The library Authlib stays P | ARCH §4.2 ID-01 (C) | Present. Refer to section 5.1. For example `api/tests/test_identity.py::test_changed_email_keeps_one_profile` and `api/tests/test_identity.py::test_concurrent_callbacks_make_one_profile` | Settled: decision and evidence present |
+| TS-02 | Export execution topology | Development technical lead. Approved topology, limit strategy and failure contract, with representative feasibility evidence. Numeric limits before Increment 6 (07 §3) | DEC-08 (C, selected by DEC-31.1). Procrastinate and WeasyPrint stay P | ARCH §7, JOB-01–JOB-05. ADR-0008. 06 §2.1, export milestone 1 | None. ADR-0008 "Validation (spike before GATE-I2)" has no recorded result. Main has no export code | Decision present, evidence missing |
+| TS-03 | One policy boundary | Development technical lead. Canonical policy module and selector contract, entry-point inventory and passing foundation deny and non-disclosure cases (07 §3) | DEC-07 (C, selected by DEC-31.1) | ARCH §4.5 POL-01–POL-03 (C) | Present for projects and teams. Refer to section 5.2. For example `api/tests/test_projects_api.py::test_invisible_project_same_as_missing` | Settled: decision and evidence present |
+| DR-01 | Increment 2 default register | Service product owner and development technical lead. Accepted default register with IDs, authority, rationale and decision dates (07 §3) | DEC-31.1 (C) selects DEC-01–DEC-14 | 07 §4 (status column), 07 §8.4 DR-01 row | 07 §4 holds the IDs, the owner roles (authority), the due gates, the selected options and the date 2026-12-02. The rationale is missing: 07 §4 has no rationale field for DEC-01–DEC-14. The approver is "To record" | Decision present, evidence missing |
+| DR-02 | Clean-checkout sign-in and production refusal | Development technical lead. Clean-checkout local sign-in demonstration and production refusal of development identity configuration. Real-Okta release test planned (07 §3) | DEC-06 (C, selected by DEC-31.1) | ARCH §12.8 LOCAL-01, LOCAL-02 (C / P) | Production refusal: present (section 5.3). Automated Dex sign-in: present. Manual demonstration by a second developer: not recorded (section 6). Real-Okta test: Increment 7 | Decision present, evidence missing |
+| R-001 | Global sequence numbers reveal hidden activity | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C): invalidation-only events, no client sequence, no replay | 03 AC-27 (rule 14 replaced). ARCH §6.2, §6.5 | None. Main has no outbox or live hub. ARCH §16 places the outbox ordering test before GATE-I2 (ADR-0008 validation 7). AT-100 (C) is Increment 2 | Decision present, evidence missing |
+| R-002 | Removal events name undelivered tasks | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C): an event names only a task that the recipient can read | 03 AC-27 (rule 12 replaced). 01 RT-07. ARCH §6.3 | None. AT-101 (C). The live board comes in Increment 2 | Later increment: needs an approved deferral |
+| R-003 | No defined release boundary at revocation | Document fix and foundation evidence (DEC-30.1) | DEC-29.3 (C): check against committed access state before hand-off. The 5-second closure value stays P | 03 AC-27 rules 5, 18 and 24. ARCH §6.3, §6.4 | None. ARCH §16 places "the check before send" before GATE-I2. AT-102 (C / P) is Increment 2 | Decision present, evidence missing |
+| R-004 | RAG history audience | Document fix and foundation evidence (DEC-30.1) | DEC-27 clause 3 (C): full RAG history for the owner and administrators only | 01 PR-05. 03 AC-10 note 6. ARCH §5.1 | None. AT-103 (C). The RAG rating comes in Increment 4 | Later increment: needs an approved deferral |
+| R-005 | Rank values in live events | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C). The rank and sort design (C, DEC-31.4) keeps ranks on the server | 01 KX-10. 03 AC-08 notes 12-14. ARCH §5.3 | None. AT-104 (C), AT-92 (C / P). Manual card order comes in Increment 2 | Later increment: needs an approved deferral |
+| R-006 | Incomplete export invalidation | Document fix and foundation evidence (DEC-30.1) | DEC-08 (C, JOB-04 disclosure revalidation). DEC-29.2 (C, revision check at publication). The child-record effect (D-06) stays P | 03 AC-25 rules 20-21. ARCH JOB-04, §7.3, §7.5 | None. The `disclosure_revision` table exists (packet 008), but main has no export. AT-78 (P) is Increment 6 | Later increment: needs an approved deferral |
+| R-007 | Dormant custom values after a project move | Document fix and foundation evidence (DEC-30.1) | DEC-28.1 (C). The move preview and the activity entry of CF-17 stay P | 01 CF-17, CF-14. 03 AC-25 rule 23 | None. AT-123 (C / P). Custom fields come in Increment 3 | Later increment: needs an approved deferral |
+| R-008 | Project-link move authority and disclosure | Document fix and foundation evidence (DEC-30.1) | DEC-01 (C) for an operational source task (AC-17). None for the source read check, the same response and the disclosure preview: P (03 §2.1) | 03 §2.1 P paragraphs. 01 §6.4 | None. AT-105 (C / P). Task links come in Increment 2 | Open: needs an option or an approved deferral |
+| R-009 | Write authority under concurrent policy change | Document fix and foundation evidence (DEC-30.1) | AC-28 is P, a scope-note ID of DEC-31.4. DEC-29.4 (C) decides only the lock order. §2.8 rule 7 is C (BK-02, DEC-05) | 03 AC-28, §2.8. ARCH §4.5 | Partial: the packet 008 helper. `api/tests/test_protected_write.py::test_waits_for_access_change`, `api/tests/test_protected_write.py::test_access_change_waits_for_write`, `api/tests/test_protected_write.py::test_rereads_actor`. AT-106 (P) needs write endpoints (Increment 2) | Open: needs an option or an approved deferral |
+| R-010 | Oldest-transaction gate blocks the relay | Document fix and foundation evidence (DEC-30.1) | None. The requester accepted the triage fix (07 §8.5). ARCH §6.2 marks "Ordering without a global gate" P. DEC-30.2 (C) decides only the fan-out | ARCH §6.2. ADR-0008 "How it is used" item 2 and validation 7 | None. ADR-0008 validation 7 has no recorded result | Open: needs an option or an approved deferral |
+| R-011 | Export capacity contract | Document fix and foundation evidence (DEC-30.1) | DEC-28.2 (C). DEC-08 (C) three export milestones. EX-02 keeps P parts (scope-note ID) | 02 EX-02. ARCH JOB-02. 06 §2.1 export milestones | None. AT-125 (C / P). Load tests come in Increment 6 | Later increment: needs an approved deferral |
+| R-012 | Restore reconciliation source | Document fix and foundation evidence (DEC-30.1) | DEC-28.5 (C). DEC-29.6 (C) for the display-ID mark. OPS-03 keeps P parts (scope-note ID) | 04 OPS-03. ARCH §12.5. 07 §7 restore row | Partial: `api/tests/test_operator.py::test_sessions_purge` (fresh sign-in after a restore). AT-127 (C / P) is Increment 7 | Later increment: needs an approved deferral |
+| R-013 | Okta leaver automation | Document fix and foundation evidence (DEC-30.1) | DEC-31.3 (C): no automation, AT-135 not adopted. DEC-09 (C): manual action within one business day | 04 OPS-02. ARCH §4.4. 06 AT-135 (not adopted) | Partial: local suspension. `api/tests/test_sessions.py::test_suspension_revokes_all_sessions`, `api/tests/test_sessions.py::test_suspended_user_refused_on_open_session`. Process and staging evidence before pilot (DEC-09). AT-30 is Increment 7 | Later increment: needs an approved deferral |
+| R-014 | Client purge after partial access loss | Document fix and foundation evidence (DEC-30.1) | AC-29 P parts, a scope-note ID of DEC-31.4. DEC-29.5 (C) decides only sign-out and account switch | 03 AC-29, §2.9. 01 RT-02, RT-03, RT-07. ARCH §6.6 | Partial, sign-out only: `web/src/api.test.ts` "clearBrowserState empties storage and the history state". Partial access loss needs live views (Increment 2). AT-107 (C / P) | Open: needs an option or an approved deferral |
+| R-015 | Render subprocess isolation | Document fix and foundation evidence (DEC-30.1) | DEC-08 (C, JOB-05: limit the render subprocess). The sandbox design and its fallback stay P. The ADR-0008 spike decides them | ARCH §7.6 JOB-05. ADR-0008 validation 10 | None. ADR-0008 validation 10 has no recorded result | Decision present, evidence missing |
+| N-001 | Observed revision is not committed revision | Document fix and foundation evidence (DEC-30.1) | DEC-29.3 (C) | 03 AC-27 rules 5 and 18. ARCH §6.3, §6.4 | None. ARCH §16 places "the check before send" before GATE-I2 | Decision present, evidence missing |
+| N-002 | Conflicting lock rules | Document fix and foundation evidence (DEC-30.1) | DEC-29.4 (C): project, then board column, then task. No lock upgrades | ARCH §4.5 (stated once), §5.3, §7.5 | Partial, project rows only: `api/tests/test_protected_write.py::test_lock_order`, `api/tests/test_protected_write.py::test_opposite_order_does_not_deadlock`, `api/tests/test_protected_write.py::test_adversarial_unsorted_order_blocks`. Main has no column or task locks | Decision present, evidence missing |
+| N-005 | Resume does not identify the delivered set | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C): no resume token. After a reconnect the client refetches its open views | 03 AC-27 rule 15. 01 RT-07. ARCH §6.5 | None. AT-101 (C) reconnect case. The live board comes in Increment 2 | Later increment: needs an approved deferral |
+| N-007 | Clean-up can unlink a file before publication | Document fix and foundation evidence (DEC-30.1) | DEC-29.2 (C): export files in PostgreSQL, publication in one transaction, no volume | ARCH JOB-03, §7.3, §7.5. ADR-0008 validation 8 | None. ADR-0008 validation 8 has no recorded result | Decision present, evidence missing |
+| N-008 | A superseded export attempt can publish | Document fix and foundation evidence (DEC-30.1) | DEC-29.2 (C): publication checks the attempt number and the disclosure revision | ARCH §7.3. ADR-0008 validation 8 | None. ADR-0008 validation 8 has no recorded result | Decision present, evidence missing |
+| N-017 | Browser navigation state after sign-out | Document fix and foundation evidence (DEC-30.1) | DEC-29.5 (C) | 03 AC-29 (C part), §2.9. ARCH §6.6 | Partial: `web/src/api.test.ts` "sign-out posts the CSRF token, clears state, then shows the signed-out page". `api/tests/test_me.py::test_no_store_on_api_and_auth`. Two tabs, Back and Forward and an account switch are not tested (test plan 007, AT-108) | Decision present, evidence missing |
+
+Counts per status:
+
+| Status | Count | Findings |
+|---|---|---|
+| Settled: decision and evidence present | 7 | GI-01, GI-02, SU-01, SU-02, SU-03, TS-01, TS-03 |
+| Decision present, evidence missing | 11 | TS-02, DR-01, DR-02, R-001, R-003, R-015, N-001, N-002, N-007, N-008, N-017 |
+| Evidence present, approval missing | 0 | None |
+| Open: needs an option or an approved deferral | 4 | R-008, R-009, R-010, R-014 |
+| Later increment: needs an approved deferral | 9 | R-002, R-004, R-005, R-006, R-007, R-011, R-012, R-013, N-005 |
+| Total | 31 | |
+
+## 4. GATE-I2.P checklist
+
+GATE-I2.P (06-delivery-and-acceptance, section 2.1) has three C items:
+
+| Item | Text (C) | Result | Evidence |
+|---|---|---|---|
+| 1 | An approved option for each High finding (GATE-I2, DEC-30.1). P: an explicit approved deferral in place of an option | Missing | 7 findings are settled, with the approver "To record". 11 findings have a decision but no evidence. 4 findings have no C decision. 9 findings need evidence from a later increment. No deferral is recorded. Refer to section 3 |
+| 2 | An adopted Increment 2 default set (GATE-I2, DR-01). DEC-31.1 adopts it (DEC-01–DEC-14) | Present | 07-decision-register, section 4: every entry DEC-01–DEC-14 is "Selected (C) by DEC-31.1 (2026-12-02)". The approver is "To record". The DR-01 rationale is not recorded (section 3) |
+| 3 | Recorded foundation evidence for issuer/subject identity, direct-request non-disclosure and a second developer's clean-checkout sign-in (DEC-06, DEC-07, DEC-30.1) | Missing (one of three parts) | Issuer/subject identity: present (section 5.1). Direct-request non-disclosure: present for projects and teams (section 5.2). Clean-checkout sign-in by a second developer: not recorded (section 6) |
+
+The P sentence after the list applies to a deferral: "A deferral needs an owner, reason, impact and replacement gate. A deferral is not automatic acceptance." No selected DEC adopts the deferral rule (GATE-I2.P item 1, P part).
+
+## 5. Foundation evidence detail
+
+### 5.1 TS-01: identity by issuer and subject
+
+Requirement (07 §3): no email matching. Foundation tests cover issuer/subject identity, email change and reuse, and concurrent admission. Packet 007 built this part (`docs/specs/007-identity-sessions.md`, AC4 and AC5).
+
+| Topic | Tests |
+|---|---|
+| Identity by issuer and subject | `api/tests/test_identity.py::test_first_sign_in_creates_viewer`, `api/tests/test_identity.py::test_same_subject_other_issuer_is_another_profile` |
+| No email lookup path | `api/tests/test_identity.py::test_no_email_lookup_in_source`, `api/tests/test_identity.py::test_adversarial_email_lookup_detected` |
+| Email change | `api/tests/test_identity.py::test_changed_email_keeps_one_profile`. One profile, the email changes, the role stays |
+| Email reuse | `api/tests/test_identity.py::test_same_email_other_subject_is_another_profile`. A new subject with the email of a leaver gets a new Portfolio viewer profile, with no role transfer |
+| Concurrent admission | `api/tests/test_identity.py::test_concurrent_first_sign_ins_make_one_profile` (8 transactions), `api/tests/test_identity.py::test_concurrent_callbacks_make_one_profile` (5 HTTP callbacks) |
+| ID token checks before the claims are used | `api/tests/test_sign_in.py::test_callback_refuses_invalid_id_token` (16 cases, for example a wrong issuer, a trailing slash, an empty or long subject), `api/tests/test_sign_in.py::test_adversarial_explicit_checks_without_library_check` |
+| Suspended profile | `api/tests/test_sign_in.py::test_suspended_user_refused_without_session`, `api/tests/test_sessions.py::test_suspended_user_refused_on_open_session` |
+| No administrator by sign-in | `api/tests/test_operator.py::test_first_sign_in_without_admin_is_viewer`, `api/tests/test_operator.py::test_bootstrap_rerun_changes_nothing` |
+
+03-access-control marks AT-21 (issuer/subject identity) P. The tests above cover its parts (test plan 007).
+
+### 5.2 TS-03: policy module, selector contract, entry-point inventory, deny and non-disclosure cases
+
+Requirement (07 §3): canonical policy module and selector contract, entry-point inventory and passing foundation deny and non-disclosure cases. Packets 008 and 009 built this part for projects and teams. Tasks, boards and reports come in later increments.
+
+| Topic | Tests |
+|---|---|
+| Policy module: deny by default | `api/tests/test_authorize.py::test_unknown_action_denies`, `api/tests/test_authorize.py::test_missing_actor_denies`, `api/tests/test_authorize.py::test_suspended_actor_denied`, `api/tests/test_authorize.py::test_adversarial_wrong_record_type` |
+| Policy module: role limits | `api/tests/test_authorize.py::test_viewer_owner_gets_no_write`, `api/tests/test_authorize.py::test_project_board`, `api/tests/test_authorize.py::test_team_board`, `api/tests/test_authorize.py::test_viewer_member_gets_no_other_team_action` |
+| Selector contract: projects | `api/tests/test_project_selectors.py::test_fixture_visibility`, `api/tests/test_project_selectors.py::test_suspended_actor_sees_nothing`, `api/tests/test_project_selectors.py::test_missing_actor_sees_nothing`, `api/tests/test_project_selectors.py::test_adversarial_unfiltered_select_differs`, `api/tests/test_project_selectors.py::test_adversarial_membership_without_grant`, `api/tests/test_project_selectors.py::test_adversarial_retired_team_grant` |
+| Selector contract: teams | `api/tests/test_team_selectors.py::test_visible_teams`, `api/tests/test_team_selectors.py::test_adversarial_viewer_member_of_retired_team`, `api/tests/test_team_selectors.py::test_missing_actor_sees_no_team` |
+| Boundary enforcement (import-linter) | `api/tests/test_import_boundary.py::test_contracts_kept`, `api/tests/test_import_boundary.py::test_adversarial_forbidden_import_fails` (8 cases) |
+| Entry-point inventory | `api/tests/test_route_protection.py::test_every_api_route_is_protected`, `api/tests/test_route_protection.py::test_adversarial_unprotected_route_detected`, `api/tests/test_viewer_team_exposure.py::test_route_inventory` (fails for a route that the test does not list) |
+| Direct-request deny and non-disclosure: projects | `api/tests/test_projects_api.py::test_invisible_project_same_as_missing` (same status, body and headers as a missing project, 4 users), `api/tests/test_projects_api.py::test_adversarial_retired_team_grant_detail`, `api/tests/test_projects_api.py::test_routes_need_a_session` |
+| Counts never include hidden records | `api/tests/test_projects_api.py::test_adversarial_total_before_pagination`, `api/tests/test_projects_api.py::test_adversarial_forged_cursor_stays_filtered`, `api/tests/test_teams_api.py::test_viewer_team_pagination` |
+| Direct-request deny and non-disclosure: teams | `api/tests/test_teams_api.py::test_team_detail_access` (a retired team gives the same 404 as a missing team), `api/tests/test_viewer_team_exposure.py::test_viewer_route_walk`, `api/tests/test_viewer_team_exposure.py::test_viewer_guessed_team_routes` |
+| Access changes apply at the next request | `api/tests/test_access_changes.py::test_removing_routes`, `api/tests/test_access_changes.py::test_downgrade_applies_next_request`, `api/tests/test_access_changes.py::test_suspension_applies_next_request`, `api/tests/test_retired_teams.py::test_retired_grant_absent_from_api` |
+| Synthetic users through real Dex | `api/tests/test_dex_sign_in.py::test_sign_in_through_dex_as_each_role` (each user sees the fixture projects) |
+
+### 5.3 DR-02: production refusal of development identity configuration
+
+Requirement (07 §3): production refusal of development identity configuration. Packet 007 built this part (LOCAL-01 production start-up checks).
+
+| Topic | Tests |
+|---|---|
+| Settings refuse development values in production | `api/tests/test_identity_settings.py::test_production_refuses` (21 cases, including `dev-mode`, `dev-issuer`, `dev-secret`, `localhost-issuer`, `localhost-callback` and `ca-file`) |
+| Development values need the explicit development mode | `api/tests/test_identity_settings.py::test_development_values_need_development_mode` |
+| The API does not start | `api/tests/test_identity_settings.py::test_create_app_refuses_development_mode_in_production`, `api/tests/test_identity_settings.py::test_create_app_refuses_missing_identity` |
+| The refused values equal the Dex configuration | `api/tests/test_identity_settings.py::test_known_development_values_match_dex_config` |
+| Operator commands refuse the Dex issuer in production | `api/tests/test_identity_settings.py::test_operator_settings_refuse_dev_issuer_in_production` |
+| Compose: Dex only in `dev`, no development values in `prod` | `tests/test_compose_config.py::test_dex_only_in_dev`, `tests/test_compose_config.py::test_prod_api_identity_from_environment` |
+
+### 5.4 Test run
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-04, 21:15 UTC |
+| Commit | `e0fa8903d39a125465895f4b8afcfcbad51bee49` (main) |
+| Environment | A private virtual environment in `/dev/shm` from `uv.lock`. Docker Engine 29.10.0 |
+| Result | 423 tests collected, 423 passed, 0 failed, 0 skipped |
+
+Command (one line in the run):
+
+```bash
+uv run pytest api/tests/test_identity.py api/tests/test_identity_settings.py \
+  api/tests/test_sign_in.py api/tests/test_sessions.py api/tests/test_operator.py \
+  api/tests/test_project_selectors.py api/tests/test_team_selectors.py \
+  api/tests/test_authorize.py api/tests/test_projects_api.py api/tests/test_teams_api.py \
+  api/tests/test_route_protection.py api/tests/test_import_boundary.py \
+  api/tests/test_viewer_team_exposure.py api/tests/test_retired_teams.py \
+  api/tests/test_access_changes.py api/tests/test_actor.py api/tests/test_protected_write.py \
+  api/tests/test_dex_sign_in.py api/tests/test_me.py tests/test_compose_config.py \
+  -q -p no:cacheprovider --basetemp=/dev/shm/gate
+```
+
+The base temporary folder `/dev/shm/gate` was deleted after the run.
+
+What ran in Docker:
+
+- PostgreSQL 17 in testcontainers: every test that uses the `world`, `app`, `browser`, `clean_identity` or `operator_env` fixtures. Examples are all of `test_identity.py` except the two source scans, and all of `test_projects_api.py`, `test_teams_api.py`, `test_project_selectors.py` and `test_protected_write.py`.
+- The pinned Dex image: `api/tests/test_dex_sign_in.py`. This test also uses PostgreSQL 17.
+- The `docker compose config` command, with no container: `tests/test_compose_config.py`.
+
+What ran without Docker: `test_identity_settings.py`, `test_authorize.py`, `test_route_protection.py`, `test_import_boundary.py`, `test_viewer_team_exposure.py::test_route_inventory` and the two source scans in `test_identity.py`.
+
+The Vitest files that section 3 names ran in `make test` for this packet. On the same code, `make test` gave 1268 pytest tests passed, 0 skipped, and 54 Vitest tests passed.
+
+## 6. Clean-checkout sign-in (DR-02, GATE-I2.P item 3)
+
+This is a manual demonstration. A second developer does it on the development database. That database has migrations 0001-0003 (2026-12-04). LOCAL-02 (ARCHITECTURE.md, section 12.8) requires it before Increment 2. AT-40 verifies the related handover outcome.
+
+The steps come from `README.md`, sections "Local stack" and "Operator commands". The developer must not be the author of packets 007-009.
+
+### 6.1 Checklist
+
+- [ ] 1. Clean clone. Clone the repository into an empty folder. Check out the commit under test. Record its hash below.
+- [ ] 2. Prerequisites. Docker Engine with Compose v2 and mkcert are installed.
+- [ ] 3. Credentials file. `~/.config/pm-app/dev.env` exists with mode 600. It sets `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL` with personal, development-only credentials (OI-14). The file is outside the repository.
+- [ ] 4. mkcert root. Run `mkcert -install`, then `make dev-certs`. The folder `.dev-certs/` holds `cert.pem`, `key.pem` and `rootCA.pem`.
+- [ ] 5. Start the dev profile: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build`. Dex, `api-dev`, `web-dev` and `proxy-dev` start.
+- [ ] 6. Migrate: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate`. The development database has revisions 0001–0003 since 2026-12-04, so the step applies no revision.
+- [ ] 7. Seed: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm -e PM_ENVIRONMENT=development -e PM_OIDC_ISSUER=https://pm.localhost:8443/dex operator dev-seed`.
+- [ ] 8. For each synthetic user in section 6.2:
+  - Open `https://pm.localhost:8443` and select "Sign in". Dex shows its login form.
+  - Sign in with the email and the password from the README table "Synthetic users".
+  - The page shows the name and the role.
+  - In the same browser, open `https://pm.localhost:8443/api/v1/projects` and `https://pm.localhost:8443/api/v1/teams`. The lists agree with section 6.2.
+  - Select "Sign out". The signed-out page shows.
+- [ ] 9. Stop: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down`.
+
+### 6.2 What each synthetic user sees
+
+The values come from `README.md`, section "Access fixture".
+
+| User | Role on the page | Projects in `GET /api/v1/projects` | Teams in `GET /api/v1/teams` |
+|---|---|---|---|
+| `admin` | Service administrator | Intranet refresh, Research pipeline, Finance review, Board pack, Private budget | Data, Legacy, Platform |
+| `owner` | Contributor | Intranet refresh, Research pipeline, Private budget | Data, Platform |
+| `contributor` | Contributor | Intranet refresh, Research pipeline | Data, Platform |
+| `viewer` | Portfolio viewer | Intranet refresh, Finance review, Board pack | Data, Platform. Each item has only `id`, `name` and `retired` |
+
+### 6.3 Result
+
+| Field | Value |
+|---|---|
+| Date | To record |
+| Developer | To record |
+| Commit | To record |
+| Result | To record |
+| Notes | To record |
+
+## 7. Items for the approver
+
+Items 1-13 are the findings with the status "Open" or "Later increment". For a deferral, the deferral rule needs four fields (06-delivery-and-acceptance, GATE-I2.P, P). This record gives no option that the documents do not contain.
+
+1. R-008, project-link move authority and disclosure (Open).
+   - Decision needed: approve the P rules of 03-access-control, section 2.1, or record a deferral.
+   - Options in the documents: the triage fix in `openai-review-triage.md`, section A ("A project-link move needs read access to the task ... Show what becomes visible before the move"). The requester accepted it (07, section 8.5). It is P in 03 §2.1.
+   - Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+2. R-009, write authority under concurrent policy change (Open).
+   - Decision needed: confirm the DEC-31.4 scope note for AC-28 (refer to item 14), or record a deferral. AT-106 (P) needs the Increment 2 write endpoints.
+   - Options in the documents: AC-28 and 03-access-control, section 2.8, as written. The due gate in 06 §2.2 is "before Increment 2 begins".
+   - Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+3. R-010, oldest-transaction gate (Open).
+   - Decision needed: approve the outbox ordering design, or record a deferral.
+   - Options in the documents: ARCHITECTURE.md, section 6.2, "Ordering without a global gate (P)", which applies the accepted triage fix. ADR-0008 validation 7 is its evidence.
+   - Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+4. R-014, client purge after partial access loss (Open).
+   - Decision needed: confirm the DEC-31.4 scope note for AC-29 (refer to item 14), or record a deferral.
+   - Options in the documents: AC-29 and 03-access-control, section 2.9, as written. The due gate in 06 §2.2 is "before Increment 2 begins".
+   - Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+5. R-002, removal events (Later increment, Increment 2). Decision needed: a deferral to AT-101 in Increment 2. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+6. R-004, RAG history audience (Later increment, Increment 4). Decision needed: a deferral to AT-103 in Increment 4. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+7. R-005, rank values in live events (Later increment, Increment 2). Decision needed: a deferral to AT-104 and AT-92 in Increment 2. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+8. R-006, export invalidation (Later increment, Increment 6). Decision needed: a deferral to AT-78 in Increment 6. The D-06 part of AC-25 rule 20 stays P. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+9. R-007, custom values after a project move (Later increment, Increment 3). Decision needed: a deferral to AT-123 in Increment 3. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+10. R-011, export capacity (Later increment, Increment 6). Decision needed: a deferral to AT-125. The C export milestones of 06 §2.1 already name the due gates: budgets before Increment 6, supported maxima before release. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+11. R-012, restore reconciliation (Later increment, Increment 7). Decision needed: a deferral to AT-127 in Increment 7. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+12. R-013, Okta leaver automation (Later increment, Increment 7). Decision needed: a deferral of the manual-process evidence to the pilot (DEC-09: "Process and staging evidence before pilot") and AT-30. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+13. N-005, resume and the delivered set (Later increment, Increment 2). Decision needed: a deferral to the AT-101 reconnect case in Increment 2. Deferral fields: owner To record. Reason To record. Impact To record. Replacement gate To record.
+
+The open approver questions stay open as they are:
+
+14. The DEC-31.4 scope note (07-decision-register, section 5.10). The approver must confirm the extra IDs LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04 and the live-update metric in 04. Their P parts stay P until then.
+15. The tests outside the DEC-31.4 named scope, for example AT-70–AT-90 and the P tests AT-16, AT-21, AT-22 and AT-24. 03-access-control, section 5.3, says: "The approver decides the adoption of AT-70–AT-90."
+16. The four ARCHITECTURE.md C bullets that name implementation details.
+17. GATE-I2.P item 3: the clean-checkout sign-in record in section 6.3 is "To record".
+18. The approver name: every DEC entry has the approver "To record" (07-decision-register, section 1). Decide whether a requester selection meets "an approved option" in GATE-I2.P item 1, or record the approver for each DEC.
+19. DR-01, the rationale of the default register (Decision present, evidence missing).
+   - Decision needed: record the rationale for DEC-01–DEC-14.
+   - Source: 07-decision-register, section 4 (P), requires "selected option and rationale as separate fields". Section 3 (DR-01) requires the rationale.
+
+## 8. Follow-ups
+
+This record changes no requirement, marker, decision or test. These stale or inconsistent statements are for a later packet. The line numbers refer to the files after this change.
+
+1. `docs/requirements/07-decision-register.md:732`, `:734` and `:752` give the review files as `work/openai-*.md`. The files are in `docs/reviews/`. The same old paths are in these places, which are possibly history:
+   - `docs/requirements/07-decision-register.md:791` and `:792` (revision ledger)
+   - `docs/requirements/00-overview.md:19` and `:21`
+   - `docs/ARCHITECTURE.md:1512` and `:1538` (change log).
+2. `docs/requirements/06-delivery-and-acceptance.md:22` says "Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register". The register now holds DEC-01–DEC-32 and OI-01–OI-14.
+3. `docs/specs/009-viewer-team-read.md:13`, `:31` and `:32` say "to be recorded as DEC-32". 07-decision-register, section 5.11, now records DEC-32.
+4. `docs/requirements/07-decision-register.md:700`, `:702` and `:719` keep the disposition "Engineering gate" for TS-01, TS-03 and DR-02. Packets 007-009 now give part of the evidence. Section 8 is history under the outcome note at line 658, so a change is possibly not necessary.
+5. `docs/adr/0008-job-queue.md:123` names a validation spike before GATE-I2. Main holds no result of the spike. TS-02, R-010, R-015, N-007 and N-008 depend on it.
+6. `docs/requirements/07-decision-register.md:67` (section 3, DR-01) requires a register "with IDs, authority, rationale and decision dates". `:80` (section 4, P) and `:49` (section 2, P) require the rationale as a recorded field. The section 4 table at `:88`–`:101` has no rationale field for DEC-01–DEC-14.
