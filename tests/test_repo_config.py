@@ -1,7 +1,7 @@
 """CI, Dependabot, tooling and line-ending configuration.
 
 Packet 001-adopt-spec-first-workflow, extended by packets 002-api-web-skeleton,
-004-dependency-lines and 005-dependabot-python-line.
+004-dependency-lines, 005-dependabot-python-line and 006-dependabot-node-line.
 """
 
 from __future__ import annotations
@@ -166,7 +166,10 @@ def _assert_dependabot_ignores(updates: list[dict]) -> None:
         {
             "dependency-name": "python",
             "update-types": ["version-update:semver-major", "version-update:semver-minor"],
-        }
+        },
+        # Packet 006 AC1: no Node 23 or later images (David's decision: 22). Minor and patch
+        # updates still arrive.
+        {"dependency-name": "node", "update-types": ["version-update:semver-major"]},
     ]
     assert [u for u in updates if "ignore" in u] == [npm, docker]
 
@@ -239,6 +242,89 @@ def _ignore_on(index: int) -> Callable[[list[dict]], None]:
     ],
 )
 def test_adversarial_dependabot_python_rule_drift_detected(
+    mutate: Callable[[list[dict]], None],
+) -> None:
+    updates = _load(Path(".github/dependabot.yml"))["updates"]
+    mutate(updates)
+    with pytest.raises(AssertionError):
+        _assert_dependabot_ignores(updates)
+
+
+def _node_rule(updates: list[dict]) -> dict:
+    (rule,) = [r for r in updates[3]["ignore"] if r["dependency-name"] == "node"]
+    return rule
+
+
+def _drop_node_rule(updates: list[dict]) -> None:
+    updates[3]["ignore"].remove(_node_rule(updates))
+
+
+def _node_add(update_type: str) -> Callable[[list[dict]], None]:
+    def mutate(updates: list[dict]) -> None:
+        _node_rule(updates)["update-types"].append(update_type)
+
+    return mutate
+
+
+def _node_all_update_types(updates: list[dict]) -> None:
+    del _node_rule(updates)["update-types"]
+
+
+def _node_version_range(updates: list[dict]) -> None:
+    _node_rule(updates)["versions"] = [">=23"]
+
+
+def _node_renamed(updates: list[dict]) -> None:
+    _node_rule(updates)["dependency-name"] = "nginxinc/nginx-unprivileged"
+
+
+def _node_moved_to(index: int) -> Callable[[list[dict]], None]:
+    def mutate(updates: list[dict]) -> None:
+        rule = _node_rule(updates)
+        updates[3]["ignore"].remove(rule)
+        updates[index].setdefault("ignore", []).append(rule)
+
+    return mutate
+
+
+def _node_extra_dependency(updates: list[dict]) -> None:
+    updates[3]["ignore"].append(
+        {
+            "dependency-name": "nginxinc/nginx-unprivileged",
+            "update-types": ["version-update:semver-major"],
+        }
+    )
+
+
+# Packet 006 AC2 adversarial: the ignore check fails when the Node rule is removed, widened to
+# minor or patch updates, to every update or to a version range, renamed, moved to another
+# ecosystem, or when another dependency gets the same rule
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        _drop_node_rule,
+        _node_add("version-update:semver-minor"),
+        _node_add("version-update:semver-patch"),
+        _node_all_update_types,
+        _node_version_range,
+        _node_renamed,
+        _node_moved_to(2),
+        _node_moved_to(4),
+        _node_extra_dependency,
+    ],
+    ids=[
+        "rule-removed",
+        "minor-added",
+        "patch-added",
+        "all-update-types",
+        "version-range",
+        "other-dependency",
+        "moved-to-npm",
+        "moved-to-docker-compose",
+        "extra-dependency",
+    ],
+)
+def test_adversarial_dependabot_node_rule_drift_detected(
     mutate: Callable[[list[dict]], None],
 ) -> None:
     updates = _load(Path(".github/dependabot.yml"))["updates"]
