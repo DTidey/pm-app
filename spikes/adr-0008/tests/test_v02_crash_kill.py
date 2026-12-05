@@ -75,7 +75,7 @@ async def supervise(
 
 
 async def test_random_kills_exactly_one_job_and_effect(dsn: str, processes: Processes) -> None:
-    count = env_int("SPIKE_V2_EVENTS", 400)
+    count = env_int("SPIKE_V2_EVENTS", 1000)
     timeout = env_float("SPIKE_V2_SECONDS", 180)
     seed = env_int("SPIKE_V2_SEED", int(time.time()))
     rng = random.Random(seed)

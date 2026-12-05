@@ -40,7 +40,7 @@ The tests read these variables. The defaults give a run of under 15 minutes on p
 | Variable | Default | Meaning |
 |---|---|---|
 | `SPIKE_RESULTS_DIR` | `/dev/shm/spike0008-results` | The folder for the JSON results |
-| `SPIKE_V2_EVENTS` | `400` | Validation 2: the number of events that the writers append |
+| `SPIKE_V2_EVENTS` | `1000` | Validation 2: the number of events that the writers append |
 | `SPIKE_V2_SECONDS` | `180` | Validation 2: the time limit for convergence after the writers finish |
 | `SPIKE_V2_SEED` | the current time | Validation 2: the seed of the writers and of the random kills |
 | `SPIKE_V3_SECONDS` | `30` | Validation 3: how long the two workers run the periodic task |

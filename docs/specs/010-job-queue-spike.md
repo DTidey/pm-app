@@ -100,7 +100,7 @@ Out of scope / non-goals:
 - `make spike-0008`: `uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider`.
 
 ### Inputs / outputs
-- Inputs: environment variables with defaults. `spikes/adr-0008/README.md` lists them. Examples are `SPIKE_V2_EVENTS` (400), `SPIKE_V2_SECONDS` (90), `SPIKE_V4_BURST` (1000) and `SPIKE_V4_WRITERS` (20).
+- Inputs: environment variables with defaults. `spikes/adr-0008/README.md` lists them. Examples are `SPIKE_V2_EVENTS` (1000), `SPIKE_V2_SECONDS` (180), `SPIKE_V4_BURST` (1000) and `SPIKE_V4_WRITERS` (20).
 - Outputs: one JSON file for each validation point in `SPIKE_RESULTS_DIR` (default `/dev/shm/spike0008-results`), and a summary line on standard output.
 - Error handling:
   - The export task raises `TerminalExportError` for a permission or disclosure-revision failure. The retry strategy does not retry it.
