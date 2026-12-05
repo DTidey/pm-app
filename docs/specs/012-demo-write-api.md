@@ -9,6 +9,7 @@
 ## Problem statement
 - Problem: packets 008 and 009 built the access model and the read API for projects and teams. There is no task table, no board and no write endpoint. Nobody can show the first usable slice of 06-delivery-and-acceptance, section 2.4.
 - Decision: David (product owner) decided on 2026-12-05 to build the "demo slice" before GATE-I2 passes. The decision is for an internal demo on about 2026-12-11. A parallel docs packet records it as DEC-36. This spec cites "David's decision 2026-12-05 (to be recorded as DEC-36)".
+- Revision of the decision, also on 2026-12-05: the slice records task activity. The spec cites it as "David's decision 2026-12-05 (DEC-36, revised: the slice records ACT-01 events, activity display and read API excluded)".
 - Goal: the API and the data for the slice without its live part:
   1. create a project
   2. create a task with a responsible team
@@ -30,6 +31,8 @@
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
 | David's decision 2026-12-05 (to be recorded as DEC-36) | To record | 07-decision-register.md (parallel docs packet) | Build the demo slice API before GATE-I2 passes. The slice obeys every C rule that applies to it |
+| David's decision 2026-12-05 (DEC-36, revised: the slice records ACT-01 events, activity display and read API excluded) | To record | 07-decision-register.md (parallel docs packet) | The slice writes the task activity of create and move. No route reads it |
+| ACT-01 | C | 01-work-management.md, section 10.1 | Part: one event for each task creation and each workflow change, with actor, server time, action and safe before/after identifiers. It commits atomically with the task change. Assignee, team, project-link and archive events wait, because the slice has no such operations. Reading activity waits |
 | 06 section 2.4 | C | 06-delivery-and-acceptance.md | The first usable slice without its live part (DEC-17 sentence). Refer to "Follow-ups" |
 | PR-01 | C | 01-work-management.md, section 2 | A new project appears in the combined list of each user who can see it |
 | PR-02 | C / P | 01-work-management.md, section 2 | C: nonblank name, optional description and the creator as owner. Optional date-only start and target dates, with the target not before the start. Priority Low, Medium or High, default Medium. Status Planned at creation. Visibility organisation by default, or restricted. RAG and custom fields wait. Refer to "Follow-ups" |
@@ -47,7 +50,7 @@
 | KX-05 | C | 01-work-management.md, section 9.1 | The Done column shows the tasks that entered Done in the last 30 days. It shows the exact UTC cutoff, the recent count and the complete count. A request parameter shows all Done tasks |
 | KX-06 | C | 01-work-management.md, section 9.2 | Part (server side): title required, description optional, responsible team required, project or no project, start in To Do. The actor can see the project and create tasks in it. Assignees and the form rules wait |
 | KX-07 | C | 01-work-management.md, section 9.2 | Part: a stale write gives a conflict answer with the current state. The task detail page waits |
-| KX-08 | C | 01-work-management.md, section 9.2 | Part: the move sends the destination, the expected workflow revision and the expected scope revision. The server checks visibility, authority, archive and lifecycle state and the revisions in the transaction. The activity event waits |
+| KX-08 | C | 01-work-management.md, section 9.2 | Part: the move sends the destination, the expected workflow revision and the expected scope revision. The server checks visibility, authority, archive and lifecycle state and the revisions in the transaction. The move records one activity event |
 | D-05 | C | 01-work-management.md, section 4.1 | The narrow move uses CON-01. It rejects a stale move atomically with the current state |
 | LIF-01 | C | 01-work-management.md, section 11.1 | A Completed or Cancelled project denies new tasks and status changes |
 | LIF-02 | C / P | 01-work-management.md, section 11.1 | C: an archived project or task is read-only for task creation and moves |
@@ -67,7 +70,7 @@
 | POL-01 | C | ARCHITECTURE.md 4.5 | New selectors `visible_tasks()` and `counted_project_tasks()`. Counts come from the selectors before the limit. Unknown actions deny |
 | POL-02 | C | ARCHITECTURE.md 4.5 | Writes read the authorised current state, check the action and commit atomically. Negative direct-request tests |
 | POL-03 | C | ARCHITECTURE.md 4.5 | Part: no count of records that the actor cannot see |
-| CON-01 | C | ARCHITECTURE.md 5.4 | `detail_revision`, `workflow_revision` and `scope_revision` on `task`. The move compares the workflow and scope revisions and the lifecycle state, saves only workflow fields and does not change `detail_revision` |
+| CON-01 | C | ARCHITECTURE.md 5.4 | `detail_revision`, `workflow_revision` and `scope_revision` on `task`. The move compares the workflow and scope revisions and the lifecycle state, saves only workflow fields and does not change `detail_revision`. It saves the activity event in the same transaction |
 | DEC-29.4 | C | 07-decision-register.md, ARCHITECTURE.md 4.5 | The lock order: `disclosure_revision`, project rows, board column locks, task rows. Retries, then 503 |
 | ARCHITECTURE.md 5.3 | C / P | docs/ARCHITECTURE.md | C (DEC-31.4): `project_board_rank` and `team_board_rank` with `COLLATE "C"`, the `(rank, id)` order, one pinned Python fractional-indexing library, one advisory lock per column and server-only ranks. The reorder endpoint and the rank repair wait |
 | DEC-26, DEC-27(7) | C | 07-decision-register.md, ARCHITECTURE.md 5.4 | Task display numbers from their own sequence with the `T-` prefix. Projects keep `P-` |
@@ -106,7 +109,8 @@ In scope:
 Out of scope / non-goals. Each item waits for the named increment. "Follow-ups" names the C rules that each item touches.
 - Any edit under `docs/requirements/`, `docs/ARCHITECTURE.md` or `docs/adr/`.
 - Live events, the outbox, SSE or WebSocket, notifications, the open-editor notice and job workers (Increment 2, behind GATE-I2).
-- Task activity (ACT-01) (Increment 2).
+- Any route or screen that reads task activity (Increment 2, behind GATE-I2).
+- Activity events for assignees, archive and restore, project-link changes and edits. The slice has none of these operations.
 - Assignees, comments, risks and issues, progress updates, RAG, custom fields, filters, search, My tasks and team boards (Increments 2 to 4).
 - The reorder endpoint, drag drop positions, board Sort by, Load more and the column paging guarantees (Increment 2).
 - Task and project edit, archive and restore endpoints, grant and owner management, and administration screens (Increments 2 and 4).
@@ -122,6 +126,8 @@ Out of scope / non-goals. Each item waits for the named increment. "Follow-ups" 
 - The 01-work-management section 12.1 limits are P: task title 250, description 20,000 Unicode characters. We apply them as input bounds, because the server must bound every free-text input. The project name keeps its packet 008 limit of 200.
 - The board and the counts leave out tasks with their own archive flag set. The effect of an archived project on boards and counts (D-04 and D-06, P) waits for Increment 4. No endpoint sets the task archive flag yet.
 - A move to the current status changes nothing and returns the card with the same revisions. It still needs the move authority.
+- A move to the current status is a no-op, so it writes no activity event (ACT-01 records changes).
+- The activity audience of a task event is "task readers" (ARCHITECTURE.md 5.1). The reader of an entry gets it only when the reader can read the task at read time. The read API that applies this rule comes in Increment 2.
 - "30 elapsed days" in KX-05 means 30 times 24 hours before the request time, in UTC.
 
 ## Proposed behavior / API
@@ -141,13 +147,15 @@ Out of scope / non-goals. Each item waits for the named increment. "Follow-ups" 
   - `actions`: `Action.TASK_CREATE`, `Action.TASK_MOVE`, the records `TaskCreateRecord` and `TaskRecord`, and `ProjectRecord.lifecycle_status`
   - `write.lock_projects(connection, actor, projects)`: the project step of `protected_write()`, so a write can lock a project that it finds after the actor
   - `errors.InvalidReferenceError`.
-- `pm.operator.demo_fixture`: the demo projects and tasks. `dev-seed` writes them after the access fixture.
+- `pm.modules.activity`: `enums.py` (`ActivityAction`, `Audience`), `models.py` (the `activity` table) and `service.py` (`record_task_activity()`).
+- `pm.operator.demo_fixture`: the demo projects and tasks, with their activity. `dev-seed` writes them after the access fixture.
 
 ### Data model (Alembic revision `0004`)
 
 | Table | Change |
 |---|---|
 | `project` | New columns: `description` (text, optional, at most 20,000 characters), `start_date` and `target_date` (date, optional), `priority` (`low`, `medium` or `high`, default `medium`). A check keeps `target_date` not before `start_date` when both are set |
+| `activity` | `id`, `occurred_at`, `actor_id`, `action`, `audience`, `task_id`, `project_id`, `details`. Append-only |
 | `task` | `id`, `display_number`, `title`, `description`, `team_id`, `project_id`, `workflow_state`, `archived`, `detail_revision`, `workflow_revision`, `scope_revision`, `state_entered_at`, `project_board_rank`, `team_board_rank`, `created_at`, `created_by`, `updated_at`, `updated_by` |
 
 `task` rules:
@@ -161,9 +169,19 @@ Out of scope / non-goals. Each item waits for the named increment. "Follow-ups" 
 - With `PM_RUNTIME_DATABASE_ROLE` set, the migration grants the runtime role:
   - `task`: `SELECT, INSERT, UPDATE`
   - `project`: `INSERT`, in addition to `SELECT, UPDATE` of revision `0003`
-  - `project_display_number_seq` and `task_display_number_seq`: `USAGE`.
+  - `project_display_number_seq` and `task_display_number_seq`: `USAGE`
+  - `activity`: `SELECT, INSERT`. No `UPDATE`, so the table stays append-only.
 - The runtime role gets no `DELETE`. No business record is deleted (ARCHITECTURE.md 5.4).
-- The downgrade drops `task` and its sequence, drops the new project columns and revokes the new project and sequence grants.
+`activity` rules (ARCHITECTURE.md 5.1, ACT-01):
+- `occurred_at`: the server time of the transaction. `actor_id` refers to `user`.
+- `action`: `task.created` or `task.workflow_changed`. `audience`: `task_readers`, `project_readers`, `project_owner_and_administrators` or `administrators_only`. The slice writes `task_readers` only.
+- `task_id` refers to `task`. A check requires it for every `task.` action. `project_id` refers to `project` and is null for operational tasks.
+- `details` holds safe identifiers only, never titles or descriptions:
+  - `task.created`: `team_id`, `project_id` and `state` (`todo`)
+  - `task.workflow_changed`: `from_state` and `to_state`.
+- Index: `(task_id, occurred_at, id)`.
+
+- The downgrade drops `activity`, `task` and its sequence, drops the new project columns and revokes the new project and sequence grants.
 
 ### Policy (POL-01, POL-02)
 `visible_tasks(actor)` returns `select(task)` with an outer join to `project`:
@@ -212,6 +230,7 @@ All routes are interactive and use `InteractiveActor`. The CSRF middleware of pa
   3. The team does not exist, the actor cannot see it, or it is retired: 422 `invalid_reference`.
   4. `task.create` denies: 403 `forbidden`. Examples are a closed or archived project, and an operational task of a team that does not have the actor as a member.
 - The new task is in To Do, at the bottom of To Do on the project board and on the team board.
+- The same transaction writes one `task.created` event (ACT-01).
 
 `GET /api/v1/projects/{project_id}/board?done=recent|all&limit=`:
 - A missing project or a project that the actor cannot see: 404 `not_found`. A visible project with `project.board.read` denied (a viewer): 403 `forbidden`.
@@ -235,6 +254,8 @@ All routes are interactive and use `InteractiveActor`. The CSRF middleware of pa
   - It sets `state_entered_at` and `updated_at` to the transaction time, and sets `updated_by`.
   - It puts the card at the bottom of the destination column on both boards.
 - `detail_revision` and `scope_revision` do not change.
+- The same transaction writes one `task.workflow_changed` event with the before and after state (KX-08, CON-01). A move to the current state writes nothing.
+- A rejected create or move (403, 404, 409 or 422) writes no event.
 
 `GET /api/v1/projects` and `GET /api/v1/projects/{project_id}`:
 - `ProjectView` gains `description`, `start_date`, `target_date`, `priority` and `task_counts` (`todo`, `in_progress`, `blocked`, `done`).
@@ -274,6 +295,10 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 - AC14: Every new route is in OpenAPI under `/api/v1` and has one activity class. Without a session, it answers 401. A `POST` without the CSRF token gets 403 `csrf_rejected`. The route inventory test lists every route. A suspended user gets 401.
 - AC15: `dev-seed` writes the demo fixture after the access fixture. A rerun changes nothing. The demo board has tasks in all four columns, and one Done task is older than 30 days.
 - AC16: `README.md` lists the new routes and the demo data. `CHANGELOG.md` and `log/changelog-2026-12-05.md` record the packet.
+- AC17: A create writes exactly one `task.created` event, and each move writes exactly one `task.workflow_changed` event. The event has exactly the listed keys, the actor, the server time of the change and the safe identifiers.
+- AC18: A rejected create or move (403, 404, 409 or 422) writes no event. A move to the current state writes no event.
+- AC19: The task change and its event commit together. A failure after both writes and before commit keeps neither. A failing event write keeps no task change. Of two concurrent moves with the same revision, the server writes exactly one workflow event.
+- AC20: The runtime role can insert and read `activity` rows, but cannot update, delete or truncate them. The demo fixture writes a creation event for each task and a workflow event for each task outside To Do. A rerun writes no event.
 
 ## Security considerations
 - Auth/authz impact:
@@ -292,6 +317,8 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
   - The 409 body holds only the card of a task that the actor can see.
   - Viewers get only the four task counts of visible projects (D-03.C).
   - Display numbers come from sequences. The accepted risk AR-01 (DEC-28.4) applies.
+  - Activity events hold identifiers only, never titles or descriptions (ACT-01). No route returns them yet.
+  - The runtime role cannot change or delete activity, so a compromised API process cannot rewrite history.
 - File system access impact: none.
 - Network or external service impact: none.
 - Dependency or supply-chain impact: fractional-indexing 0.1.3 and setuptools 84.2.1 at run time. Both are pinned in `uv.lock` with hashes. pip-audit and Dependabot cover them.
@@ -331,11 +358,16 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 - AC14 -> `api/tests/test_route_protection.py`, `api/tests/test_viewer_team_exposure.py::test_route_inventory`, `api/tests/test_demo_slice.py` (the OpenAPI, 401 and CSRF tests)
 - AC15 -> `api/tests/test_operator.py` (the `dev_seed` tests), `api/tests/test_demo_fixture.py`
 - AC16 -> `tests/test_workflow_docs.py` (`test_readme_demo_slice`, `test_readme_grants_match_migrations`)
+- AC17 -> `api/tests/test_task_activity.py` (`test_create_writes_one_event`, `test_move_writes_one_event`)
+- AC18 -> `api/tests/test_task_activity.py` (`test_same_state_move_writes_no_event`, `test_rejected_creates_write_no_event`, `test_rejected_moves_write_no_event`)
+- AC19 -> `api/tests/test_task_activity.py` (`test_create_is_atomic`, `test_move_is_atomic`, `test_concurrent_moves_write_one_event`)
+- AC20 -> `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity`, `api/tests/test_task_migration.py`, `api/tests/test_demo_fixture.py::test_demo_history`
 
 ## Follow-ups
 C rules that this packet touches but does not complete. Each waits for the named increment:
 - 06 section 2.4, the DEC-17 sentence (C): a second user sees the move within about 1 second. RT-01, RT-02, RT-07, the outbox and AC-27 (Increment 2, behind GATE-I2).
-- ACT-01 (C): task activity for creation and moves. CON-01 (C) saves the activity event in the same transaction. KX-08 (C) records one activity event (Increment 2).
+- ACT-01 and AC-22 (C): the route that reads task activity (Increment 2, behind GATE-I2). It redacts old labels and gives administrators the full audit.
+- ACT-01 (C): events for assignees, responsible-team and project-link changes, archive and restore, and edits. They come with those operations (Increments 2 and 4).
 - NT-01 (C): notifications of workflow-state changes to assignees (Increment 2, with assignees).
 - TK-03 and KX-02 (C): assignees on tasks and cards (Increment 2).
 - KX-01 (C): filters, the scope label "Work you can access" and the connection indicator (Increment 2).
@@ -357,6 +389,7 @@ C rules that this packet touches but does not complete. Each waits for the named
 Document changes for a separate packet. This packet must not edit these documents:
 - 07-decision-register: record DEC-36 (the parallel docs packet).
 - ARCHITECTURE.md 4.5: add `task.create` and `task.move` to the action names, `visible_tasks()` and `counted_project_tasks()` to the selectors, and `lock_projects()` to the write helper.
+- ARCHITECTURE.md 5.1: record the `activity` columns, the event codes, the audience values and the append-only grants.
 - ARCHITECTURE.md 5.1: record the `task` columns, the new `project` columns, the check names and the runtime grants of revision `0004`.
 - ARCHITECTURE.md 5.3: record the advisory lock key (a 64-bit hash of board, scope ID and workflow state) and the pinned library `fractional-indexing` 0.1.3.
 - ARCHITECTURE.md 10.2: record the problem types `invalid_reference` (422) and `revision_conflict` (409), the board shape, the `done` parameter and the move body.
@@ -371,4 +404,8 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-05: missing and invisible references in a create body give 422 `invalid_reference`, not 404. The request URL names no record. One fixed body for every cause discloses nothing.
 - 2026-12-05: `lock_projects()` is a new step of the write helper. A move finds its project only after it reads the task with the fresh actor. The helper keeps the DEC-29.4 order.
 - 2026-12-05: a move first reads the task without a lock, then locks the project, the columns and the task. A concurrent change between the read and the lock gives 409, so the locked columns are always the right ones.
+- 2026-12-05 (revised DEC-36): task activity goes into revision `0004`, not a new revision. `0004` is not merged anywhere.
+- 2026-12-05 (revised DEC-36): the event names are `task.created` and `task.workflow_changed`. ARCHITECTURE.md names no event codes. They follow the `<record>.<change>` form of the action names.
+- 2026-12-05 (revised DEC-36): append-only through the grants: the runtime role has `SELECT, INSERT` only. A trigger is not added, because the migration role must stay able to repair data.
+- 2026-12-05 (revised DEC-36): the seeded history uses the seeded times. The creation event is one day before the state time, and the workflow event is at the state time.
 - 2026-12-05: the demo data lives in its own fixture module. The access fixture stays the same, so the packet 008 and 009 expectations do not change.
