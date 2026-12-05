@@ -87,7 +87,14 @@ async def wait_until(
     """Poll until `check` returns a true value. Fail after `timeout` seconds."""
     deadline = time.monotonic() + timeout
     while True:
-        value = await check()
+        remaining = max(deadline - time.monotonic(), 0.001)
+        try:
+            # A check that blocks (for example on a stalled database) cannot pass the deadline.
+            value = await asyncio.wait_for(check(), timeout=remaining)
+        except TimeoutError:
+            raise AssertionError(
+                f"condition not met within {timeout} s (the check blocked): {check}"
+            ) from None
         if value:
             return value
         if time.monotonic() > deadline:
@@ -95,20 +102,35 @@ async def wait_until(
         await asyncio.sleep(interval)
 
 
+# Timeouts for the helper connections, so a stalled database fails the test instead of hanging it.
+DB_CONNECT_TIMEOUT = env_int("SPIKE_DB_CONNECT_TIMEOUT", 10)
+DB_STATEMENT_TIMEOUT_MS = env_int("SPIKE_DB_STATEMENT_TIMEOUT_MS", 60_000)
+
+
+async def connect(dsn: str, *, autocommit: bool = False) -> psycopg.AsyncConnection[Any]:
+    """Open a helper connection with a connect timeout and a statement timeout."""
+    return await psycopg.AsyncConnection.connect(
+        dsn,
+        autocommit=autocommit,
+        connect_timeout=DB_CONNECT_TIMEOUT,
+        options=f"-c statement_timeout={DB_STATEMENT_TIMEOUT_MS}",
+    )
+
+
 async def scalar(dsn: str, sql: str, params: tuple[Any, ...] = ()) -> Any:
-    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+    async with await connect(dsn, autocommit=True) as conn:
         cur = await conn.execute(sql, params)  # type: ignore[arg-type]
         row = await cur.fetchone()
         return None if row is None else row[0]
 
 
 async def execute(dsn: str, sql: str, params: tuple[Any, ...] = ()) -> None:
-    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+    async with await connect(dsn, autocommit=True) as conn:
         await conn.execute(sql, params)  # type: ignore[arg-type]
 
 
 async def rows(dsn: str, sql: str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
-    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+    async with await connect(dsn, autocommit=True) as conn:
         cur = await conn.execute(sql, params)  # type: ignore[arg-type]
         return await cur.fetchall()
 
@@ -311,7 +333,7 @@ async def write_task_events(
     remaining = [count]
 
     async def one_writer() -> None:
-        async with await psycopg.AsyncConnection.connect(dsn) as conn:
+        async with await connect(dsn) as conn:
             while remaining[0] > 0:
                 size = min(remaining[0], rng.randint(1, 3))
                 remaining[0] -= size
@@ -364,7 +386,7 @@ async def request_export(
     """The export request transaction: `export_job` and its outbox event, committed together."""
     from spike0008.outbox import Event, append_and_commit
 
-    async with await psycopg.AsyncConnection.connect(dsn) as conn:
+    async with await connect(dsn) as conn:
         cur = await conn.execute(
             "INSERT INTO export_job (user_id, request_revision, render_mode, render_seconds)"
             " SELECT %s, value, %s, %s FROM disclosure_revision RETURNING id",
@@ -385,7 +407,7 @@ async def export_state(dsn: str, export_id: int) -> tuple[str, int, str | None]:
 
 
 async def add_users(dsn: str, *user_ids: int) -> None:
-    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+    async with await connect(dsn, autocommit=True) as conn:
         for user_id in user_ids:
             await conn.execute("INSERT INTO spike_user (id) VALUES (%s)", (user_id,))
             await conn.execute(

@@ -100,7 +100,7 @@ The approver records any status change. This packet changes none.
 
 ## Notes
 - Flaky risks:
-  - Validation 2 uses random kills. The seed is in the result (`SPIKE_V2_SEED` repeats a run).
+  - Validation 2 uses random kills. The seed is in the result. `SPIKE_V2_SEED` repeats the writer schedule and the kill choices, but not the exact run.
   - Validation 4 and 7 measure time on a shared host. Another job on the host can raise the delays.
   - Validation 9 waits for wall-clock periods of 15 seconds.
   - Validation 10 needs the Docker host gateway to reach the PostgreSQL port of the test container.
