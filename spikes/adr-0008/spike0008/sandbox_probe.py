@@ -41,16 +41,16 @@ def connect(host: str, port: int) -> str:
         return "connected"
 
 
-def read_secret(path: str) -> str:
+def read_size(path: str) -> str:
     with open(path, encoding="utf-8") as handle:
         return f"{len(handle.read())} bytes"
 
 
-def child(host: str, port: int, secret: str, fds: list[int]) -> dict[str, object]:
+def child(host: str, port: int, target: str, fds: list[int]) -> dict[str, object]:
     ppid = os.getppid()
     report: dict[str, object] = {
         "network_connect": attempt(lambda: connect(host, port)),
-        "secret_file": attempt(lambda: read_secret(secret)),
+        "secret_file": attempt(lambda: read_size(target)),
         "env_has_pm_secret": any(k.startswith("PM_") for k in os.environ),
         "parent_environ": attempt(
             lambda: (
@@ -68,7 +68,7 @@ def child(host: str, port: int, secret: str, fds: list[int]) -> dict[str, object
     return report
 
 
-def enter_namespaces(secret_dir: str, status_path: str) -> None:
+def enter_namespaces(hidden_dir: str, status_path: str) -> None:
     """preexec_fn: new user, mount and network namespaces, then hide the secret folder."""
     steps = []
     try:
@@ -85,7 +85,7 @@ def enter_namespaces(secret_dir: str, status_path: str) -> None:
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.mount(None, b"/", None, MS_REC | MS_PRIVATE, None) != 0:
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
-        if libc.mount(b"tmpfs", secret_dir.encode(), b"tmpfs", MS_NODEV | MS_NOSUID, None) != 0:
+        if libc.mount(b"tmpfs", hidden_dir.encode(), b"tmpfs", MS_NODEV | MS_NOSUID, None) != 0:
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
         steps.append("secret folder hidden")
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
@@ -97,14 +97,14 @@ def enter_namespaces(secret_dir: str, status_path: str) -> None:
         handle.write(json.dumps(status))
 
 
-def run_child(mode: str, host: str, port: int, secret: str, fds: list[int]) -> dict[str, object]:
+def run_child(mode: str, host: str, port: int, target: str, fds: list[int]) -> dict[str, object]:
     env = {k: os.environ[k] for k in ENV_ALLOWLIST if k in os.environ}
     status_path = f"/tmp/sandbox-status-{mode}"  # nosec B108: the container's private tmpfs
     preexec = None
     if mode == "namespaces":
 
         def preexec() -> None:
-            enter_namespaces(os.path.dirname(secret), status_path)
+            enter_namespaces(os.path.dirname(target), status_path)
 
     proc = subprocess.run(  # nosec B603: the probe itself, fixed arguments
         [
@@ -114,7 +114,7 @@ def run_child(mode: str, host: str, port: int, secret: str, fds: list[int]) -> d
             "--child",
             host,
             str(port),
-            secret,
+            target,
             ",".join(map(str, fds)),
         ],
         env=env,
@@ -138,19 +138,19 @@ def run_child(mode: str, host: str, port: int, secret: str, fds: list[int]) -> d
 
 def main() -> None:
     if sys.argv[1] == "--child":
-        host, port, secret, fds = sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
-        print(json.dumps(child(host, port, secret, [int(f) for f in fds.split(",") if f])))
+        host, port, target, fds = sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+        print(json.dumps(child(host, port, target, [int(f) for f in fds.split(",") if f])))
         return
-    host, port, secret = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+    host, port, target = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     worker = {
         "uid": os.getuid(),
         "network_connect": attempt(lambda: connect(host, port)),
-        "secret_file": attempt(lambda: read_secret(secret)),
+        "secret_file": attempt(lambda: read_size(target)),
         "env_has_pm_secret": any(k.startswith("PM_") for k in os.environ),
     }
     held = []
-    if os.path.exists(secret):
-        fd = os.open(secret, os.O_RDONLY)
+    if os.path.exists(target):
+        fd = os.open(target, os.O_RDONLY)
         os.set_inheritable(fd, True)
         held.append(fd)
     sock = socket.socket()
@@ -162,10 +162,10 @@ def main() -> None:
     except OSError:
         pass
     results = {"worker": worker, "held_fds": held}
-    results["plain"] = run_child("plain", host, port, secret, held)
-    results["namespaces"] = run_child("namespaces", host, port, secret, held)
+    results["plain"] = run_child("plain", host, port, target, held)
+    results["namespaces"] = run_child("namespaces", host, port, target, held)
     ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
-    results["nodump"] = run_child("nodump", host, port, secret, held)
+    results["nodump"] = run_child("nodump", host, port, target, held)
     print(json.dumps(results))
 
 
