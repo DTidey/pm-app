@@ -29,7 +29,7 @@ Results: `docs/reviews/adr-0008-spike.md`
 
 ## Choices inside the spike
 
-- Publication runs the compare-and-set on `export_job` before it inserts the `export_file` row. Both happen in one transaction, so the result is the same as in ARCHITECTURE.md 7.3. The order takes the `export_job` row lock first, so the file insert does not take a weaker lock and then a stronger one (DEC-29.4, no lock upgrades).
+- Publication runs the compare-and-set on `export_job` before it inserts the `export_file` row. Both happen in one transaction, so the result is the same as in ARCHITECTURE.md 7.3. The order takes the `export_job` row lock first. The file insert then takes no weaker lock before a stronger one (DEC-29.4, no lock upgrades).
 - The live consumer sends one batch of `NOTIFY` messages in one transaction, then updates its cursor in a second transaction. This is the at-least-once design of ADR-0008. A crash between the two sends the batch again.
 - The hub runs in the test process with in-process subscribers. Tasks, boards and WebSockets do not exist yet. The results record says so for each number.
 - Expiry uses a controllable clock: the test sets `published_at` to 59, 61 and 0 minutes before now. The expiry job uses the production rule.

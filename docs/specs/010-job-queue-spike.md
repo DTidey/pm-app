@@ -114,18 +114,30 @@ SPIKE_V2_EVENTS=2000 SPIKE_V4_BURST=5000 make spike-0008
 ```
 
 ## Acceptance criteria
-Each of AC1-AC10 is one ADR-0008 validation point. A criterion is met when its test runs the point as the ADR states it, the test asserts the pass condition, and the results record gives the measured result. A recorded "Fail" or "Partial" with its evidence also meets the criterion.
+Each of AC1-AC10 is one ADR-0008 validation point. A criterion is met when these three conditions are true:
+- Its test runs the point as the ADR states it.
+- The test asserts the pass condition.
+- The results record gives the measured result.
+
+A recorded "Fail" or "Partial" with its evidence also meets the criterion.
 
 - AC1: FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 run against PostgreSQL 17 in testcontainers. An export request through FastAPI goes through the outbox, the relay and a worker to a published file.
-- AC2: The test sends `SIGKILL` to the relay and the worker processes at random points, and at named points: inside the job-creation transaction and after a live `NOTIFY`. Every committed event produces exactly one job and exactly one effect for each job kind. A rolled-back event produces no job. The live consumer resumes from its persisted cursor.
+- AC2: The test sends `SIGKILL` to the relay and the worker processes at random points. It also kills them at named points: inside the job-creation transaction and after a live `NOTIFY`. Every committed event produces exactly one job and exactly one effect for each job kind. A rolled-back event produces no job. The live consumer resumes from its persisted cursor.
 - AC3: Two worker processes run the same periodic task. Each period gives exactly one job and one run.
 - AC4: The test measures the delay from commit to the hub through `LISTEN/NOTIFY` under a burst. The results give p50, p95 and p99, the burst size and the outbox lock wait. The target is p95 under 100 ms.
 - AC5: An export worker killed during a render: the job is recovered, retried within the attempt budget and published once. A permission failure and a disclosure-revision failure are not retried. A render that crashes on every attempt stops at the budget and becomes a visible failed job. A worker killed on every attempt also stops at the budget.
 - AC6: Jobs created on the relay's own connection roll back with the transaction and commit with the cursor update, in the same transaction.
-- AC7: An open write transaction with a transaction ID and an open `REPEATABLE READ` snapshot stay open. While they are open, an unrelated event reaches a second hub subscriber within the RT-01 target, an access-change event closes a subscription within 5 seconds, and a new export request is admitted. The test measures the outbox lock wait under a write burst.
+- AC7: An open write transaction with a transaction ID and an open `REPEATABLE READ` snapshot stay open. The test measures the outbox lock wait under a write burst. While both transactions are open, these results hold:
+  - An unrelated event reaches a second hub subscriber within the RT-01 target.
+  - An access-change event closes a subscription within 5 seconds.
+  - A new export request is admitted.
 - AC8: The test stops the heartbeat of an attempt's worker while the attempt renders, so that Procrastinate retries the job. Only one attempt publishes. The obsolete attempt stores no file. A late claim does not overwrite the newer attempt number. Expiry deletes the file 60 minutes after publication. A physical and a logical backup hold no `export_file` data.
 - AC9: All workers stop past a clean-up period. The start-up catch-up runs at the next start, before the next period.
-- AC10: In Docker, in the application image with the documented limits, the test records whether the render subprocess can open a network connection, read a secret file or use an inherited file descriptor. The results record the Docker version and the mechanism. If the sandbox cannot run there, the results record recommends the separate render container.
+- AC10: The test runs in Docker, in the application image with the documented limits. It records whether the render subprocess can do these actions:
+  - open a network connection
+  - read a secret file
+  - use an inherited file descriptor.
+  The results record gives the Docker version and the mechanism. If the sandbox cannot run there, the results record recommends the separate render container.
 - AC11: The spike is isolated:
   - `procrastinate==3.12.0` is in the `spike` group only. The default sync and the production image do not install it.
   - The default `testpaths` do not hold the spike tests. `make spike-0008` runs them.
@@ -178,6 +190,6 @@ Each of AC1-AC10 is one ADR-0008 validation point. A criterion is met when its t
 
 ## Decision log
 - 2026-12-05: the spike package is `spike0008` inside `spikes/adr-0008/`. A folder name with a hyphen cannot be a Python package name.
-- 2026-12-05: crash points use `SIGKILL` that a process sends to itself at a named point, as well as `SIGKILL` from the test at random times. A named point makes sure that every crash point of the ADR occurs in each run.
+- 2026-12-05: kills come from two sources. A process sends `SIGKILL` to itself at a named crash point. The test sends `SIGKILL` at random times. A named point makes sure that every crash point of the ADR occurs in each run.
 - 2026-12-05: the spike tests are not under mypy. Procrastinate is only in the `spike` group, so `make lint` cannot type-check them. Ruff checks them.
 - 2026-12-05: `make security` exports every dependency group to pip-audit, so a spike dependency with a known vulnerability fails the target.

@@ -47,7 +47,7 @@ Release policy:
   - a retired team gives a viewer the same 404 as a missing team
   - team boards, members, memberships and team administration stay denied to viewers.
 - The ADR-0008 job queue validation spike (packet `010-job-queue-spike`). It is evidence for GATE-I2, not the production job system:
-  - `spikes/adr-0008/`: an outbox writer, a relay with the jobs and live consumers, a minimal live hub, Procrastinate tasks, export attempts with the monotonic claim and the one-transaction publication, a stand-in renderer and a sandbox probe
+  - `spikes/adr-0008/`: an outbox writer, a relay with two consumers, a minimal live hub, Procrastinate tasks, export attempts, a stand-in renderer and a sandbox probe
   - one test module for each of the 10 validation points, on PostgreSQL 17 in testcontainers, with real process kills
   - `make spike-0008` and the dependency group `spike` with `procrastinate==3.12.0`. `make test`, CI and the production image do not use them
   - an import-linter contract: `pm` imports no spike code

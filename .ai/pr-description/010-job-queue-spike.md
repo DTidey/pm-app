@@ -1,6 +1,10 @@
 ## Summary
 - Runs the ADR-0008 validation spike and records the results for GATE-I2 in `docs/reviews/adr-0008-spike.md`. TS-02, R-010, R-015, N-007 and N-008 wait for this evidence.
-- The spike is in `spikes/adr-0008/`: an outbox writer, a relay with the jobs and live consumers, a minimal live hub, Procrastinate tasks, export attempts with the monotonic claim and the one-transaction publication, a stand-in renderer and a sandbox probe. It is not the production job system.
+- The spike is in `spikes/adr-0008/`. It is not the production job system. It holds:
+  - an outbox writer, and a relay with the jobs and live consumers
+  - a minimal live hub and the Procrastinate tasks
+  - export attempts with the monotonic claim and the one-transaction publication
+  - a stand-in renderer and a sandbox probe.
 - One test module for each validation point, on PostgreSQL 17 in testcontainers, with real `SIGKILL`, `SIGSTOP` and `SIGCONT` of the relay and worker processes.
 - Results:
   - Pass: points 1-7 and 9.
@@ -13,16 +17,20 @@
 - Test plan: `docs/test-plans/010-job-queue-spike.md`
 - PR draft path: `.ai/pr-description/010-job-queue-spike.md`
 - Results record: `docs/reviews/adr-0008-spike.md`
-- Requirements covered (evidence only): JOB-01 (C / P), JOB-02 (C), JOB-03 (C), JOB-04 (C / P), JOB-05 (C / P), DEC-08 (C), DEC-29.2 (C), DEC-29.4 (C), DEC-30.2 (C), DEC-31.5 (C), DEC-11 (C), RT-01 (C), AC-27 (C / P, part), ARCHITECTURE.md 6.2 "Ordering without a global gate" (P).
+- Requirements covered (evidence only):
+  - JOB-01 (C / P), JOB-02 (C), JOB-03 (C), JOB-04 (C / P), JOB-05 (C / P)
+  - DEC-08 (C), DEC-11 (C), DEC-29.2 (C), DEC-29.4 (C), DEC-30.2 (C), DEC-31.5 (C)
+  - RT-01 (C), AC-27 (C / P, part)
+  - ARCHITECTURE.md 6.2 "Ordering without a global gate" (P).
 
 ## Acceptance Criteria
 - [x] AC1: FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 run on PostgreSQL 17. An export request goes through the outbox, the relay and a worker to a published file. Pass.
 - [x] AC2: Random and named `SIGKILL`s of the relay and two workers. Every committed event gave exactly one job and one effect for each job kind. The live consumer resumed from its persisted cursor. Pass.
 - [x] AC3: Two workers gave exactly one job and one run in each period. Pass.
 - [x] AC4: Commit to hub under a burst of 1000 events: p50 26.45 ms, p95 42.64 ms, p99 57.09 ms. Pass.
-- [x] AC5: Recovery after a kill during a render, terminal failures not retried, and both crash cases stop at the budget as visible failed jobs. Pass.
+- [x] AC5: The export recovers after a kill during a render. Terminal failures are not retried. Both crash cases stop at the budget as visible failed jobs. Pass.
 - [x] AC6: Jobs on the relay's connection roll back with the transaction and commit with the cursor, in one transaction. Pass.
-- [x] AC7: With an open write transaction and an open snapshot: moves within the RT-01 target, closure in 0.011 seconds, export admitted in 0.074 seconds. Lock wait measured. Pass.
+- [x] AC7: An open write transaction and an open snapshot delay nothing. Moves stay within the RT-01 target. Closure takes 0.011 seconds. Admission takes 0.074 seconds. Lock wait measured. Pass.
 - [x] AC8: Only one attempt publishes, the obsolete attempt stores no file, a late claim changes nothing, expiry at 60 minutes, physical backup clean. Logical backup clean only with `--no-unlogged-table-data`. Partial.
 - [x] AC9: The start-up catch-up ran 0.32 seconds after the start, before the next period. Pass.
 - [x] AC10: The sandbox cannot run under the default Docker profiles. Docker version and mechanism recorded. The separate render container is recommended. Fail, recorded with evidence.
@@ -69,6 +77,6 @@
 ## Open Risks
 - Validation 10 failed. R-015 needs a decision on the render boundary. The record recommends the separate render container.
 - Validation 8 is Partial. The central database service must exclude unlogged table data from logical backups (OI-11).
-- The outbox lock wait under a burst of 10-20 writers with no pause was 251-258 ms at p95, above the 50 ms review value of ARCHITECTURE.md 6.2. The paced run gave 2.26 ms. The test container is not the central instance.
+- The outbox lock wait under a burst of 10-20 writers with no pause was 251-258 ms at p95. This is above the 50 ms review value of ARCHITECTURE.md 6.2. The paced run gave 2.26 ms. The test container is not the central instance.
 - The spike uses seconds where production uses minutes, and stand-ins for tasks, browsers and the renderer. The results record names the limits of each row.
 - The shared `.venv` was not changed. `uv.lock` has new packages in the `spike` group: procrastinate, psycopg-pool, croniter, attrs, python-dateutil and asgiref.

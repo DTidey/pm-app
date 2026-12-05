@@ -55,7 +55,7 @@ The approver records any status change. This packet changes none.
 - AC6: `spikes/adr-0008/tests/test_v06_external_connection.py`:
   - `test_jobs_roll_back_and_commit_with_cursor`: no job is visible to another connection before commit. A rollback leaves no job, no unique row and no cursor change. After the commit, the jobs, the unique rows and the cursor row have one transaction ID.
   - `test_fallback_creates_at_least_once_effect_once`: the non-atomic fallback creates a duplicate job after a crash, and the effect stays once.
-- AC7: `spikes/adr-0008/tests/test_v07_open_transaction.py::test_open_transactions_hold_back_nothing`. The test also checks that the open write transaction holds back `pg_snapshot_xmin`, so the removed "oldest open transaction" gate would hold every new event.
+- AC7: `spikes/adr-0008/tests/test_v07_open_transaction.py::test_open_transactions_hold_back_nothing`. The test also checks that the open write transaction holds back `pg_snapshot_xmin`. The removed "oldest open transaction" gate therefore holds every new event in this scenario.
 - AC8: `spikes/adr-0008/tests/test_v08_slow_attempt.py`:
   - `test_obsolete_attempt_never_publishes`
   - `test_late_claim_keeps_newer_attempt`
