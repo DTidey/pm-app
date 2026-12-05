@@ -81,21 +81,29 @@ def processes(dsn: str, tmp_path: Path) -> Iterator[Processes]:
 # its test failed or timed out before it recorded a result, or the run did not select it.
 EXPECTED_RESULTS = [
     "v01", "v02", "v02_named", "v03", "v04", "v05", "v06", "v06_fallback", "v07", "v08",
-    "v09", "v10",
+    "v09", "v10", "v11",
 ]  # fmt: skip
 _SESSION_START: list[float] = []
+_COLLECTED: set[str] = set()  # "v01" ... "v11": the point modules that this run selected
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     _SESSION_START.append(time.time())
 
 
+def pytest_collection_finish(session: pytest.Session) -> None:
+    # Packet 014: `make spike-0008-v11` selects one module, so list only the selected points.
+    _COLLECTED.update(item.path.name[5:8] for item in session.items)
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Write summary.json: the result of each expected point, or "missing"."""
+    """Write summary.json: the result of each selected point, or "missing"."""
     if not _SESSION_START:
         return
     summary: dict[str, str] = {}
     for name in EXPECTED_RESULTS:
+        if name[:3] not in _COLLECTED:
+            continue
         path = RESULTS_DIR / f"{name}.json"
         if path.exists() and path.stat().st_mtime >= _SESSION_START[0]:
             summary[name] = json.loads(path.read_text())["result"]

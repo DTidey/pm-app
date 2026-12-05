@@ -1,0 +1,668 @@
+"""Point 11 (packet 014): the check before send of ARCHITECTURE.md 6.3 (C, DEC-29.3).
+
+Not an ADR-0008 validation point. It serves ARCHITECTURE.md 6.3 and the High findings R-003 and
+N-001. The entitlement is the real `pm` board read check (spike0008.entitlement) on the `pm`
+schema at Alembic head. The writers connect as a runtime role with the migration grants only.
+
+Ordering is forced with pause hooks (asyncio events inside the writer) and with PostgreSQL lock
+waits that the test observes in pg_stat_activity. Sleeps only pace the race loop producers.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import time
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from spike_support import Processes, env_int, percentiles, wait_until, write_module_result
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testcontainers.community.postgres import PostgresContainer
+from v11_support import (
+    PmDb,
+    RaceStats,
+    World,
+    access_change,
+    create_pm_database,
+    evaluate,
+    grant_all,
+    revoke_grant,
+    seed,
+)
+
+from spike0008.outbox import Event, append_and_commit
+from spike0008.sendcheck import (
+    OBSERVED,
+    CheckedHub,
+    Connection,
+    Frame,
+    ObservedRevision,
+)
+
+SPIKE_ROOT = Path(__file__).resolve().parents[1]
+CONNECTIONS = env_int("SPIKE_V11_CONNECTIONS", 30)
+POOL = env_int("SPIKE_V11_POOL", 30)
+CHECK_TIMEOUT_MS = env_int("SPIKE_V11_CHECK_TIMEOUT_MS", 1000)
+CLOSURE_SECONDS = 5.0  # AC-27 rule 18, the P value
+OBSERVED_POLL_SECONDS = 1.0  # ARCHITECTURE.md 6.4: the revision row is read every second
+# The race loop offers more frames than the writers can check, so frames queue (AT-102 point 2).
+RACE_GAP_SECONDS = env_int("SPIKE_V11_GAP_MS", 5) / 1000
+# A paced load for the revocation wait in case f: 5 events per second to every recipient.
+PACED_GAP_SECONDS = env_int("SPIKE_V11_PACED_GAP_MS", 200) / 1000
+
+EXPECTED = [
+    "a_revocation_first",
+    "b_row_held_first",
+    "c_check_cannot_run",
+    "d_race_loop",
+    "e_observed_revision",
+    "f_cost",
+    "g_closure",
+    "adv_team_route",
+    "adv_suspension",
+    "adv_viewer_downgrade",
+    "adv_batch_boundary",
+    "adv_fan_out_stopped",
+]
+RESULTS: dict[str, dict[str, Any]] = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _write_module_result() -> Iterator[None]:
+    yield
+    write_module_result(
+        "v11",
+        EXPECTED,
+        RESULTS,
+        connections=CONNECTIONS,
+        pool=POOL,
+        check_lock_timeout_ms=CHECK_TIMEOUT_MS,
+    )
+
+
+@pytest.fixture
+def pm_db(postgres: PostgresContainer) -> PmDb:
+    return create_pm_database(postgres)
+
+
+@pytest.fixture
+async def engine(pm_db: PmDb) -> AsyncIterator[AsyncEngine]:
+    """The writer pool, on the runtime role. The lock timeout bounds a check that waits."""
+    engine = create_async_engine(
+        pm_db.runtime_sqlalchemy,
+        pool_size=POOL,
+        max_overflow=0,
+        connect_args={
+            "connect_timeout": 10,
+            "application_name": "v11-writer",
+            "options": f"-c lock_timeout={CHECK_TIMEOUT_MS}"
+            f" -c statement_timeout={CHECK_TIMEOUT_MS * 5}",
+        },
+    )
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def hubs(pm_db: PmDb, engine: AsyncEngine) -> AsyncIterator[list[CheckedHub]]:
+    """Hubs that the test creates. Each one is stopped at the end."""
+    created: list[CheckedHub] = []
+    yield created
+    for hub in created:
+        await hub.stop()
+
+
+def new_hub(hubs: list[CheckedHub], pm_db: PmDb, engine: AsyncEngine, **kwargs: Any) -> CheckedHub:
+    hub = CheckedHub(pm_db.runtime, engine, **kwargs)
+    hubs.append(hub)
+    return hub
+
+
+async def decided(frames: list[Frame], timeout: float = 15) -> None:
+    await asyncio.wait_for(asyncio.gather(*(f.decided.wait() for f in frames)), timeout)
+
+
+async def send(hub: CheckedHub, topic: str, count: int = 1) -> list[Frame]:
+    frames = [frame for _ in range(count) for frame in hub.fan_out(topic)]
+    await decided(frames)
+    return frames
+
+
+def outcomes(conn: Connection, frames: list[Frame]) -> list[str]:
+    return [f.outcome for f in frames if f in conn.frames]
+
+
+async def backend(dsn: str, name: str) -> tuple[int, str | None, list[int]] | None:
+    """pid, wait event type and blocking pids of the session with this application name."""
+    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+        cur = await conn.execute(
+            "SELECT pid, wait_event_type, pg_blocking_pids(pid) FROM pg_stat_activity"
+            " WHERE application_name = %s AND datname = current_database()",
+            (name,),
+        )
+        row = await cur.fetchone()
+        return None if row is None else (int(row[0]), row[1], list(row[2]))
+
+
+async def test_case_a_revocation_first_drops_frame(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    world = await seed(pm_db.owner, 2)
+    revoked_user, control_user = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    revoked = hub.connect(revoked_user, [world.project])
+    control = hub.connect(control_user, [world.project])
+    warm = await send(hub, world.topic)
+    assert outcomes(revoked, warm) == outcomes(control, warm) == ["delivered"]
+
+    rev = await revoke_grant(pm_db.owner, revoked_user, world.project)  # commits first
+    after = await send(hub, world.topic, 4)
+
+    assert outcomes(revoked, after) == ["denied"] * 4
+    assert outcomes(control, after) == ["delivered"] * 4
+    late = [f for f in revoked.socket if f.handed_at and f.handed_at > rev.lock_granted]
+    assert late == []
+    RESULTS["a_revocation_first"] = {
+        "verdict": "Pass",
+        "frames_after_revocation": 4,
+        "dropped": 4,
+        "control_delivered": 4,
+        "check_revision": [f.revision for f in after if f in revoked.frames],
+        "revocation_revision": rev.revision,
+    }
+
+
+async def test_case_b_held_row_delays_revocation(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    conn = hub.connect(user, [world.project])
+    pause = hub.writer(conn).hooks.arm("before_handoff")
+    (held,) = hub.fan_out(world.topic)
+    await asyncio.wait_for(pause.reached.wait(), 10)  # checked, row held, not yet handed over
+    assert pause.db is not None
+    writer_pid = (await pause.db.exec_driver_sql("SELECT pg_backend_pid()")).scalar_one()
+
+    name = f"v11-b-{uuid.uuid4().hex[:8]}"
+    revocation = asyncio.create_task(
+        revoke_grant(pm_db.owner, user, world.project, application_name=name)
+    )
+    waiting = await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
+    paused_at = time.monotonic()
+    assert not revocation.done()
+    assert writer_pid in waiting[2], "the revocation must wait for the writer's row lock"
+    pause.release.set()
+    rev = await asyncio.wait_for(revocation, 15)
+    await decided([held])
+
+    assert held.outcome == "delivered"
+    assert held.handed_at is not None and held.handed_at < rev.lock_granted
+    (after,) = await send(hub, world.topic)
+    assert after.outcome == "denied"
+    RESULTS["b_row_held_first"] = {
+        "verdict": "Pass",
+        "held_frame": held.outcome,
+        "next_frame": after.outcome,
+        "revocation_lock_wait_ms": round(rev.lock_wait * 1000, 2),
+        "wait_after_release_ms": round((rev.lock_granted - paused_at) * 1000, 2),
+        "handoff_before_lock_granted_ms": round((rev.lock_granted - held.handed_at) * 1000, 2),
+        "blocking_pid_was_writer": True,
+    }
+
+
+async def _lock_wait(dsn: str, name: str) -> tuple[int, str | None, list[int]] | None:
+    found = await backend(dsn, name)
+    return found if found and found[1] == "Lock" else None
+
+
+async def test_case_c_check_cannot_run(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    conn = hub.connect(user, [world.project])
+    writer_task = hub._writer_tasks[0]
+
+    # Variant 1: the check connection dies while the writer holds the row.
+    pause = hub.writer(conn).hooks.arm("locked")
+    (killed,) = hub.fan_out(world.topic)
+    await asyncio.wait_for(pause.reached.wait(), 10)
+    assert pause.db is not None
+    pid = (await pause.db.exec_driver_sql("SELECT pg_backend_pid()")).scalar_one()
+    async with await psycopg.AsyncConnection.connect(pm_db.owner, autocommit=True) as admin:
+        await admin.execute("SELECT pg_terminate_backend(%s)", (pid,))
+    pause.release.set()
+    await decided([killed])
+    assert killed.outcome == "error" and killed.handed_at is None
+    assert not writer_task.done()
+    (after_kill,) = await send(hub, world.topic)
+    assert after_kill.outcome == "delivered"
+
+    # Variant 2: another session holds the row exclusively; the check reaches its lock timeout.
+    async with await psycopg.AsyncConnection.connect(pm_db.owner) as blocker:
+        await blocker.execute("UPDATE disclosure_revision SET value = value")
+        started = time.monotonic()
+        (timed_out,) = await send(hub, world.topic)
+        dropped_after = time.monotonic() - started
+        await blocker.rollback()
+    assert timed_out.outcome == "error" and timed_out.handed_at is None
+    assert "lock timeout" in (timed_out.reason or "")
+    assert not writer_task.done()
+    (after_timeout,) = await send(hub, world.topic)
+    assert after_timeout.outcome == "delivered"
+    RESULTS["c_check_cannot_run"] = {
+        "verdict": "Pass",
+        "killed_connection": {"frame": killed.outcome, "reason": killed.reason},
+        "lock_timeout": {
+            "frame": timed_out.outcome,
+            "reason": timed_out.reason,
+            "dropped_after_ms": round(dropped_after * 1000, 1),
+        },
+        "next_frame_after_each": [after_kill.outcome, after_timeout.outcome],
+        "writer_survived": True,
+    }
+
+
+async def race_repetition(
+    hub: CheckedHub,
+    pm_db: PmDb,
+    world: World,
+    conns: dict[uuid.UUID, Connection],
+    stats: RaceStats,
+    rng: random.Random,
+    frames: int,
+    revokes: int,
+    gap: float = RACE_GAP_SECONDS,
+) -> None:
+    """One repetition: a frame stream (mean `gap` seconds apart) and revocations at random
+    points, concurrently."""
+    starts = {user_id: len(conn.frames) for user_id, conn in conns.items()}
+    duration = frames * gap
+    revocations = []
+
+    async def producer() -> None:
+        begun = time.monotonic()
+        for _ in range(frames):
+            hub.fan_out(world.topic)
+            stats.max_backlog = max(stats.max_backlog, *(c.queue.qsize() for c in conns.values()))
+            await asyncio.sleep(rng.uniform(0, 2 * gap))
+        stats.offered_seconds += time.monotonic() - begun
+
+    async def revoker() -> None:
+        for user_id in rng.sample(world.users, revokes):
+            await asyncio.sleep(rng.uniform(0, 2 * duration / revokes))
+            revocations.append(await revoke_grant(pm_db.owner, user_id, world.project))
+
+    started = time.monotonic()
+    await asyncio.gather(producer(), revoker())
+    await asyncio.wait_for(hub.drain(), 300)
+    stats.drained_seconds += time.monotonic() - started
+    evaluate(stats, conns, starts, revocations)
+
+
+async def regrant(pm_db: PmDb, world: World) -> None:
+    async with await psycopg.AsyncConnection.connect(pm_db.owner, autocommit=True) as conn:
+        await grant_all(conn, world.project, world.admin, world.users)
+
+
+async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]) -> None:
+    reps = env_int("SPIKE_V11_REPS", 5)
+    frames = env_int("SPIKE_V11_FRAMES", 400)
+    revokes = min(env_int("SPIKE_V11_REVOKES", 10), CONNECTIONS)
+    seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
+    rng = random.Random(seed_value)
+    world = await seed(pm_db.owner, CONNECTIONS)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    stats = RaceStats()
+    started = time.monotonic()
+    for _ in range(reps):
+        await regrant(pm_db, world)
+        await race_repetition(hub, pm_db, world, conns, stats, rng, frames, revokes)
+    summary = stats.summary()
+    ok = not (
+        stats.checked_after_commit
+        or stats.handed_after_commit
+        or stats.handed_after_lock
+        or stats.revision_after
+    )
+    RESULTS["d_race_loop"] = {
+        "verdict": "Pass" if ok else "Fail",
+        "seed": seed_value,
+        "repetitions": reps,
+        "frames_per_repetition": frames,
+        "revocations_per_repetition": revokes,
+        "seconds": round(time.monotonic() - started, 1),
+        "gap_ms_mean": RACE_GAP_SECONDS * 1000,
+        "offered_checks_per_second": round(stats.frames / stats.offered_seconds, 1),
+        "served_checks_per_second": round(stats.frames / stats.drained_seconds, 1),
+        "revocation_lock_wait": percentiles(stats.lock_waits),
+        **summary,
+    }
+    assert ok, summary
+
+
+async def test_case_e_observed_revision_race_loop(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    reps = env_int("SPIKE_V11_V05_REPS", 5)
+    frames = env_int("SPIKE_V11_FRAMES", 400)
+    revokes = min(env_int("SPIKE_V11_REVOKES", 10), CONNECTIONS)
+    seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
+    rng = random.Random(seed_value)
+    world = await seed(pm_db.owner, CONNECTIONS)
+    observed = ObservedRevision(engine, OBSERVED_POLL_SECONDS)
+    await observed.start()
+    hub = new_hub(hubs, pm_db, engine, mode=OBSERVED, observed=observed)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    stats = RaceStats()
+    ran = 0
+    try:
+        while ran < reps and not stats.checked_after_commit:
+            await regrant(pm_db, world)
+            current = await _revision(pm_db.owner)
+            await wait_until(lambda c=current: asyncio.sleep(0, observed.value == c), 10)
+            await race_repetition(hub, pm_db, world, conns, stats, rng, frames, revokes)
+            ran += 1
+    finally:
+        await observed.stop()
+    found = bool(stats.checked_after_commit)
+    RESULTS["e_observed_revision"] = {
+        "verdict": "Pass" if found else "Partial",
+        "meaning": "Pass: the race loop finds the v0.5 violation, so it can see the difference",
+        "seed": seed_value,
+        "repetitions_run": ran,
+        "repetitions_allowed": reps,
+        "poll_seconds": OBSERVED_POLL_SECONDS,
+        **stats.summary(),
+    }
+    assert found, f"no v0.5 violation within {ran} repetitions: {stats.summary()}"
+
+
+async def _revision(dsn: str) -> int:
+    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+        row = await (await conn.execute("SELECT value FROM disclosure_revision")).fetchone()
+        assert row is not None
+        return int(row[0])
+
+
+def _check_times(conns: list[Connection], *, per_frame: bool) -> list[float]:
+    times = []
+    for conn in conns:
+        for seconds, count in conn.transactions:
+            times.extend([seconds / count] * count if per_frame else [seconds])
+    return times
+
+
+async def cost_run(
+    hubs: list[CheckedHub],
+    pm_db: PmDb,
+    engine: AsyncEngine,
+    world: World,
+    recipients: int,
+    frames: int,
+    batch: int,
+) -> dict[str, Any]:
+    hub = new_hub(hubs, pm_db, engine, batch=batch)
+    conns = [hub.connect(user_id, [world.project]) for user_id in world.users[:recipients]]
+    await send(hub, world.topic)  # warm the pool
+    for conn in conns:
+        conn.transactions.clear()
+    sent = []
+    for _ in range(max(frames // batch, 1)):
+        sent += [f for _ in range(batch) for f in hub.fan_out(world.topic)]  # queued together
+        await decided(sent[-batch * recipients :], timeout=60)
+        await asyncio.sleep(0.005)  # pacing: the next round starts on idle writers
+    delivered = sum(f.outcome == "delivered" for f in sent)
+    frames_per_txn = [count for conn in conns for _s, count in conn.transactions]
+    return {
+        "recipients": recipients,
+        "frames": len(sent),
+        "delivered": delivered,
+        "batch": batch,
+        "mean_frames_per_transaction": round(sum(frames_per_txn) / len(frames_per_txn), 2),
+        "check_per_frame": percentiles(_check_times(conns, per_frame=True)),
+        "check_per_transaction": percentiles(_check_times(conns, per_frame=False)),
+    }
+
+
+async def test_case_f_check_cost(pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]) -> None:
+    frames = env_int("SPIKE_V11_COST_FRAMES", 100)
+    batch = env_int("SPIKE_V11_BATCH", 10)
+    world = await seed(pm_db.owner, CONNECTIONS)
+    single = await cost_run(hubs, pm_db, engine, world, 1, frames, 1)
+    many = await cost_run(hubs, pm_db, engine, world, CONNECTIONS, frames, 1)
+    batched = await cost_run(hubs, pm_db, engine, world, CONNECTIONS, frames, batch)
+    paced = await paced_revocation_wait(hubs, pm_db, engine, world)
+    runs = [single, many, batched]
+    ok = all(run["delivered"] == run["frames"] for run in runs) and not paced["violations"]
+    RESULTS["f_cost"] = {
+        "verdict": "Pass" if ok else "Fail",
+        "meaning": "Pass: measured with no failed check. No documented numeric target exists",
+        "one_connection": single,
+        "connections_one_frame_per_transaction": many,
+        "connections_batched": batched,
+        "revocation_wait_paced": paced,
+    }
+    assert ok, (runs, paced)
+
+
+async def paced_revocation_wait(
+    hubs: list[CheckedHub], pm_db: PmDb, engine: AsyncEngine, world: World
+) -> dict[str, Any]:
+    """The access change lock wait while the writers keep up with a paced frame stream."""
+    frames = env_int("SPIKE_V11_PACED_FRAMES", 50)
+    revokes = min(5, len(world.users))
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    stats = RaceStats()
+    rng = random.Random(env_int("SPIKE_V11_SEED", int(time.time())))
+    await race_repetition(
+        hub, pm_db, world, conns, stats, rng, frames, revokes, gap=PACED_GAP_SECONDS
+    )
+    summary = stats.summary()
+    return {
+        "gap_ms": PACED_GAP_SECONDS * 1000,
+        "frames": stats.frames,
+        "revocations": stats.revocations,
+        "max_backlog": stats.max_backlog,
+        "revocation_lock_wait": percentiles(stats.lock_waits),
+        "violations": sum(v for k, v in summary.items() if k.startswith("violations_")),
+    }
+
+
+async def test_case_g_closure_after_access_changed(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub], tmp_path: Path
+) -> None:
+    closures = env_int("SPIKE_V11_CLOSURES", 5)
+    world = await seed(pm_db.owner, closures + 1)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = [hub.connect(user_id, [world.project]) for user_id in world.users]
+    await hub.start()  # LISTEN live, as in packet 010
+    processes = Processes(pm_db.owner, tmp_path, SPIKE_ROOT)
+    processes.relay()
+    times, dropped_after_close = [], []
+    try:
+        await _publish_and_wait(pm_db, world, conns)
+        for conn in conns[:closures]:
+            rev = await revoke_grant(pm_db.owner, conn.user_id, world.project)
+            sub = conn.subscriptions[0]
+            await wait_until(lambda s=sub: asyncio.sleep(0, s.closed_at is not None), 15, 0.005)
+            assert sub.closed_at is not None
+            times.append(sub.closed_at - rev.committed)
+            late = Frame(sub, "queued-before-close", time.monotonic())  # still in the queue
+            conn.frames.append(late)
+            conn.queue.put_nowait(late)
+            await decided([late])
+            dropped_after_close.append(late.outcome)
+        received_before = [len(c.socket) for c in conns]
+        await _publish_and_wait(pm_db, world, conns[closures:])
+        received_after = [len(c.socket) for c in conns]
+    finally:
+        processes.kill_all()
+    assert received_after[:closures] == received_before[:closures]
+    assert dropped_after_close == ["closed"] * closures
+    ok = max(times) <= CLOSURE_SECONDS
+    RESULTS["g_closure"] = {
+        "verdict": "Pass" if ok else "Fail",
+        "closure_value_seconds_p": CLOSURE_SECONDS,
+        "revocations": closures,
+        "commit_to_closure": percentiles(times),
+        "commit_to_closure_ms": [round(t * 1000, 1) for t in times],
+        "queued_frame_after_close": dropped_after_close,
+    }
+    assert ok, times
+
+
+async def _publish_and_wait(pm_db: PmDb, world: World, conns: list[Connection]) -> None:
+    """A task.changed event through the outbox, the relay and LISTEN/NOTIFY to the writers."""
+    before = [len(c.socket) for c in conns]
+    async with await psycopg.AsyncConnection.connect(pm_db.owner) as conn:
+        await append_and_commit(conn, [Event("task.changed", {"topic": world.topic})])
+
+    async def arrived() -> bool:
+        return all(len(c.socket) > n for c, n in zip(conns, before, strict=True))
+
+    await wait_until(arrived, 15, 0.01)
+
+
+async def _change_then_send(
+    pm_db: PmDb,
+    hub: CheckedHub,
+    world: World,
+    user: uuid.UUID,
+    statement: str,
+    params: tuple[Any, ...],
+) -> str:
+    await access_change(pm_db.owner, user, world.project, statement, params)
+    (frame,) = [f for f in await send(hub, world.topic) if f.subscription.user_id == user]
+    return frame.outcome
+
+
+async def test_adversarial_team_route_keeps_frames(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """AC-27 rule 20: removing one route keeps the frames that another valid route allows."""
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    async with await psycopg.AsyncConnection.connect(pm_db.owner, autocommit=True) as conn:
+        await conn.execute(
+            "INSERT INTO team_membership (team_id, user_id, created_by) VALUES (%s, %s, %s)",
+            (world.team, user, world.admin),
+        )
+        await conn.execute(
+            "INSERT INTO project_access_grant (id, project_id, team_id, created_by)"
+            " VALUES (%s, %s, %s, %s)",
+            (uuid.uuid4(), world.project, world.team, world.admin),
+        )
+    hub = new_hub(hubs, pm_db, engine)
+    hub.connect(user, [world.project])
+    direct = "DELETE FROM project_access_grant WHERE project_id = %s AND user_id = %s"
+    after_direct = await _change_then_send(pm_db, hub, world, user, direct, (world.project, user))
+    membership = "DELETE FROM team_membership WHERE team_id = %s AND user_id = %s"
+    after_team = await _change_then_send(pm_db, hub, world, user, membership, (world.team, user))
+    assert (after_direct, after_team) == ("delivered", "denied")
+    RESULTS["adv_team_route"] = {
+        "verdict": "Pass",
+        "after_direct_grant_removed": after_direct,
+        "after_team_membership_removed": after_team,
+    }
+
+
+async def test_adversarial_suspension_drops_frames(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    hub.connect(user, [world.project])
+    statement = 'UPDATE "user" SET suspended = true WHERE id = %s AND %s IS NOT NULL'
+    outcome = await _change_then_send(pm_db, hub, world, user, statement, (user, world.project))
+    assert outcome == "denied"
+    RESULTS["adv_suspension"] = {"verdict": "Pass", "after_suspension": outcome}
+
+
+async def test_adversarial_viewer_downgrade_drops_frames(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """AC-02: a Portfolio viewer can still see the project through its grant, but not the board."""
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    hub.connect(user, [world.project])
+    statement = "UPDATE \"user\" SET role = 'portfolio_viewer' WHERE id = %s AND %s IS NOT NULL"
+    outcome = await _change_then_send(pm_db, hub, world, user, statement, (user, world.project))
+    assert outcome == "denied"
+    RESULTS["adv_viewer_downgrade"] = {"verdict": "Pass", "after_downgrade": outcome}
+
+
+async def test_adversarial_batch_boundary(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """A batch checked in one transaction holds the row for the whole batch: the revocation
+    waits, every frame of the batch arrives, and the next batch is dropped."""
+    size = 5
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine, batch=size)
+    conn = hub.connect(user, [world.project])
+    pause = hub.writer(conn).hooks.arm("before_handoff")
+    held = [f for _ in range(size) for f in hub.fan_out(world.topic)]
+    await asyncio.wait_for(pause.reached.wait(), 10)
+    name = f"v11-batch-{uuid.uuid4().hex[:8]}"
+    revocation = asyncio.create_task(
+        revoke_grant(pm_db.owner, user, world.project, application_name=name)
+    )
+    await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
+    pause.release.set()
+    rev = await asyncio.wait_for(revocation, 15)
+    await decided(held)
+    after = await send(hub, world.topic, size)
+    assert [f.outcome for f in held] == ["delivered"] * size
+    assert all(f.handed_at is not None and f.handed_at < rev.lock_granted for f in held)
+    assert [f.outcome for f in after] == ["denied"] * size
+    assert conn.transactions[0][1] == size
+    RESULTS["adv_batch_boundary"] = {
+        "verdict": "Pass",
+        "batch": size,
+        "held_batch": [f.outcome for f in held],
+        "next_batch": [f.outcome for f in after],
+        "revocation_lock_wait_ms": round(rev.lock_wait * 1000, 2),
+    }
+
+
+async def test_adversarial_fan_out_stopped(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """AT-102 point 3: the revocation commits while the event fan-out is stopped (no relay), so
+    `access.changed` never reaches the hub. Queued and late frames still meet the check."""
+    world = await seed(pm_db.owner, 1)
+    (user,) = world.users
+    hub = new_hub(hubs, pm_db, engine)
+    conn = hub.connect(user, [world.project])
+    await hub.start()  # LISTEN live, but no relay runs
+    await revoke_grant(pm_db.owner, user, world.project)
+    after = await send(hub, world.topic, 3)  # for example frames from a gap read
+    assert outcomes(conn, after) == ["denied"] * 3
+    sub = conn.subscriptions[0]
+    try:
+        await wait_until(lambda: asyncio.sleep(0, sub.closed_at is not None), CLOSURE_SECONDS)
+        closed = True
+    except AssertionError:
+        closed = False
+    RESULTS["adv_fan_out_stopped"] = {
+        "verdict": "Pass",
+        "meaning": "Pass: the check before send drops every frame without the fan-out",
+        "frames_after_commit": outcomes(conn, after),
+        "subscription_closed_within_closure_value": closed,
+        "closure_path": "access.changed through the relay only (the spike has no independent"
+        " disclosure_changed signal of ARCHITECTURE.md 6.4)",
+    }
