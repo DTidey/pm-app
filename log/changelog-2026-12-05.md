@@ -38,3 +38,12 @@ Results: `docs/reviews/adr-0008-spike.md`
 ## Test fixes during the work
 
 - The validation 2 convergence check first waited for the highest allocated position. When the last transaction rolled back, no cursor reached it, and the test timed out. The check now waits for the highest committed position. The design was not at fault.
+
+## Review round 2
+
+- The obsolete-completion race is a strict expected failure (`xfail(strict=True)`). The gap stays visible in every run as XFAIL, and `make spike-0008` stays usable. When a later design recovers the export, the test passes, strict mode turns that into a failure, and somebody must update the record.
+- The spike code does not change for this gap. The record reports it as a failing case of validation 8 and a reason for Partial in validation 5.
+- The late-claim test resumes attempt 1 while attempt 2 renders for 15 seconds. Before, attempt 2 had already completed, so the state predicate alone rejected attempt 1.
+- Validation 3 now checks every tick T with start + 5 seconds < T < stop - 3 seconds. The 5 seconds cover the start of the worker processes. The 3 seconds leave time for the last period to run before the stop. The run observed 11 such periods.
+- Modules with several cases list their expected cases. An absent case means a test stopped before it recorded a result. It now makes the module result Fail. `summary.json` does the same for whole points.
+- Commit `734dc93` holds all four test fixes, although its message names only the first two. The commits are not rewritten.

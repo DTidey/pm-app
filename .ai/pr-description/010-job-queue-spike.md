@@ -7,8 +7,9 @@
   - a stand-in renderer and a sandbox probe.
 - One test module for each validation point, on PostgreSQL 17 in testcontainers, with real `SIGKILL`, `SIGSTOP` and `SIGCONT` of the relay and worker processes.
 - Results:
-  - Pass: points 1-7 and 9.
-  - Partial: point 8. A default `pg_dump` includes `export_file` data. Only `--no-unlogged-table-data` excludes it.
+  - Pass: points 1-4, 6, 7 and 9.
+  - Partial: point 5. Its 4 cases pass, but point 8 shows a killed export that is not recovered.
+  - Fail: point 8. An obsolete attempt completes the Procrastinate job. Then a killed newer attempt is never retried, and the export stays `running`. Also, a default `pg_dump` includes `export_file` data.
   - Fail: point 10. Docker's default seccomp and AppArmor profiles block the namespace sandbox. The record recommends the separate render container of ARCHITECTURE.md 7.6.
 - `make spike-0008` runs the spike with the new `spike` dependency group (`procrastinate==3.12.0`). `make test`, CI and the production image do not install or run it. An import-linter contract forbids `pm` to import spike code.
 
@@ -26,12 +27,12 @@
 ## Acceptance Criteria
 - [x] AC1: FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 run on PostgreSQL 17. An export request goes through the outbox, the relay and a worker to a published file. Pass.
 - [x] AC2: Random and named `SIGKILL`s of the relay and two workers. Every committed event gave exactly one job and one effect for each job kind. The live consumer resumed from its persisted cursor. Pass.
-- [x] AC3: Two workers gave exactly one job and one run in each period. Pass.
+- [x] AC3: Two workers gave exactly one job, one success and one run in each of 11 fully observed periods, with no gap. Pass.
 - [x] AC4: Commit to hub under a burst of 1000 events: p50 26.45 ms, p95 42.64 ms, p99 57.09 ms. Pass.
-- [x] AC5: The export recovers after a kill during a render. Terminal failures are not retried. Both crash cases stop at the budget as visible failed jobs. Pass.
+- [x] AC5: The export recovers after a kill during a render. Terminal failures are not retried. Both crash cases stop at the budget as visible failed jobs. Partial, because of the recovery gap of AC8.
 - [x] AC6: Jobs on the relay's connection roll back with the transaction and commit with the cursor, in one transaction. Pass.
 - [x] AC7: An open write transaction and an open snapshot delay nothing. Moves stay within the RT-01 target. Closure takes 0.011 seconds. Admission takes 0.074 seconds. Lock wait measured. Pass.
-- [x] AC8: Only one attempt publishes, the obsolete attempt stores no file, a late claim changes nothing, expiry at 60 minutes, physical backup clean. Logical backup clean only with `--no-unlogged-table-data`. Partial.
+- [x] AC8: Only one attempt publishes. The obsolete attempt stores no file. A late claim during the newer render changes nothing. Expiry at 60 minutes. Fail: the recovery gap, and a default logical backup holds file data.
 - [x] AC9: The start-up catch-up ran 0.32 seconds after the start, before the next period. Pass.
 - [x] AC10: The sandbox cannot run under the default Docker profiles. Docker version and mechanism recorded. The separate render container is recommended. Fail, recorded with evidence.
 - [x] AC11: Procrastinate is in the `spike` group only. The default test paths exclude the spike. The import-linter contract and the source scan hold.
@@ -58,8 +59,9 @@
 - [x] `make precommit`
 - [x] `make spike-0008`
 - Results:
-  - `make spike-0008`: 19 tests passed in 239 seconds at commit `70b04b4`, with the default counts (validation 2: 1000 events).
-  - Six adversarial changes (section 4 of the results record). Five made a spike test fail. The sixth (the unique row ignored) made no test fail, and the record explains why.
+  - `make spike-0008`, run 1: 19 tests passed in 239 seconds at commit `70b04b4`, with the default counts (validation 2: 1000 events).
+  - `make spike-0008`, run 2 (review round 2): 19 passed and 1 strict xfail in 283 seconds at commit `734dc93`.
+  - Eight adversarial changes (section 4 of the results record). Seven made a spike test fail. A6 (the unique row ignored) made no test fail, and the record explains why.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - The tests ran in a private virtual environment. The worktree has its own `web/node_modules`.
 
@@ -75,8 +77,9 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- Validation 8 shows a recovery gap: an obsolete attempt that returns normally completes the Procrastinate job. A killed newer attempt then leaves the export `running`, and the user cannot request a new export.
 - Validation 10 failed. R-015 needs a decision on the render boundary. The record recommends the separate render container.
-- Validation 8 is Partial. The central database service must exclude unlogged table data from logical backups (OI-11).
+- The backups case of validation 8 is Partial. The central database service must exclude unlogged table data from logical backups (OI-11).
 - The outbox lock wait under a burst of 10-20 writers with no pause was 251-258 ms at p95. This is above the 50 ms review value of ARCHITECTURE.md 6.2. The paced run gave 2.26 ms. The test container is not the central instance.
 - The spike uses seconds where production uses minutes, and stand-ins for tasks, browsers and the renderer. The results record names the limits of each row.
 - The shared `.venv` was not changed. `uv.lock` has new packages in the `spike` group: procrastinate, psycopg-pool, croniter, attrs, python-dateutil and asgiref.

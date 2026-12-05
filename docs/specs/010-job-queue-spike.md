@@ -193,3 +193,4 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
 - 2026-12-05: kills come from two sources. A process sends `SIGKILL` to itself at a named crash point. The test sends `SIGKILL` at random times. A named point makes sure that every crash point of the ADR occurs in each run.
 - 2026-12-05: the spike tests are not under mypy. Procrastinate is only in the `spike` group, so `make lint` cannot type-check them. Ruff checks them.
 - 2026-12-05: `make security` exports every dependency group to pip-audit, so a spike dependency with a known vulnerability fails the target.
+- 2026-12-05 (review round 2): the recovery gap of validation 8 is a strict expected failure. The spike code does not change. The record reports the gap and the follow-up.
