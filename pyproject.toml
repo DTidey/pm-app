@@ -30,6 +30,11 @@ dev = [
     "ruff",
     "testcontainers[postgres]",
 ]
+# Packet 010: the ADR-0008 validation spike only. Not a default group, so `uv sync` and the
+# production image (`uv sync --no-dev`) do not install it. `make spike-0008` selects it.
+spike = [
+    "procrastinate==3.12.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14"]
@@ -43,8 +48,9 @@ module-root = "api/src"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-# First-party code for import sorting: the pm package and the API test helpers.
-src = [".", "api/src", "api/tests"]
+# First-party code for import sorting: the pm package, the API test helpers and the spike
+# package of packet 010.
+src = [".", "api/src", "api/tests", "spikes/adr-0008"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -120,3 +126,11 @@ name = "The policy package does not depend on module services or routes"
 type = "forbidden"
 source_modules = ["pm.policy"]
 forbidden_modules = ["pm.modules.*.service", "pm.modules.*.router", "pm.main"]
+
+# Packet 010: the ADR-0008 spike stays outside the application. `spike0008` is the spike package
+# in spikes/adr-0008/, and `spikes` is the folder as a namespace package.
+[[tool.importlinter.contracts]]
+name = "The pm package imports no spike code"
+type = "forbidden"
+source_modules = ["pm"]
+forbidden_modules = ["spike0008", "spikes"]

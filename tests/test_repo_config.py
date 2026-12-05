@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(".github/workflows")
-MAKE_TARGETS = ["sync", "lint", "test", "security", "precommit", "dev-certs"]
+MAKE_TARGETS = ["sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008"]
 GITATTRIBUTES = [
     "* text=auto eol=lf",
     "docs/requirements/*.md -text",
@@ -510,7 +510,7 @@ def _recipes(text: str) -> dict[str, list[str]]:
     recipes: dict[str, list[str]] = {}
     current: list[str] = []
     for line in text.replace("\\\n", " ").splitlines():
-        match = re.match(r"^([a-z][a-z-]*):", line)
+        match = re.match(r"^([a-z][a-z0-9-]*):", line)
         if match:
             current = recipes.setdefault(match.group(1), [])
         elif line.startswith("\t"):
@@ -520,9 +520,10 @@ def _recipes(text: str) -> dict[str, list[str]]:
 
 # AC7 (packet 001), packet 002 AC8, AC10, AC11, packet 003 AC10, packet 008 AC12: the targets
 # cover api/ and web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
+# Packet 010 AC11: `spike-0008` runs the spike tests, and `security` audits every group
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
-    targets = re.findall(r"^([a-z][a-z-]*):", text, flags=re.MULTILINE)
+    targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
     assert _recipes(text) == {
@@ -543,7 +544,8 @@ def test_makefile_targets() -> None:
         ],
         "security": [
             "uv run bandit -q -r .github/scripts api/src",
-            "uv export --locked --format requirements-txt --no-hashes --no-emit-project"
+            "uv export --locked --all-groups --format requirements-txt --no-hashes"
+            " --no-emit-project"
             " | uv run pip-audit --no-deps --disable-pip -r /dev/stdin",
             "npm --prefix web audit --omit=dev --audit-level=high",
         ],
@@ -556,6 +558,7 @@ def test_makefile_targets() -> None:
             "chmod 644 .dev-certs/key.pem",
             'install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem',
         ],
+        "spike-0008": ["uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s"],
     }
 
 

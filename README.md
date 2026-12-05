@@ -23,6 +23,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `api/` | The backend skeleton: FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic |
 | `web/` | The frontend skeleton: React 19, TypeScript and Vite |
 | `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
+| `spikes/adr-0008/` | The ADR-0008 job queue validation spike (packet 010). Not part of the application |
 
 There is no `05` document. The architecture fills that place.
 
@@ -53,9 +54,10 @@ The make targets are:
 | `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
 | `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`), `tsc --noEmit` and ESLint (`web/`) |
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
-| `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies, and `npm audit` on the web runtime dependencies |
+| `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies of every dependency group, and `npm audit` on the web runtime dependencies |
 | `make precommit` | Runs the pre-commit hooks on every file |
 | `make dev-certs` | Writes the local HTTPS certificate into `.dev-certs/` with mkcert. Refer to "Local stack" |
+| `make spike-0008` | Runs the ADR-0008 validation spike. Refer to "ADR-0008 validation spike" |
 
 A new clone needs these commands:
 
@@ -65,6 +67,14 @@ make lint
 make test
 make security
 ```
+
+## ADR-0008 validation spike
+
+Packet 010 holds the validation spike of `docs/adr/0008-job-queue.md` in `spikes/adr-0008/`. The results are in `docs/reviews/adr-0008-spike.md`.
+
+- `make spike-0008` runs the spike tests. It needs Docker. The default run takes about 5 minutes.
+- The target uses the `spike` dependency group. This group adds Procrastinate, pinned exactly. `make sync`, `make test`, CI and the production image do not install or run it.
+- `spikes/adr-0008/README.md` lists the environment variables for the repetition counts and the intervals.
 
 ## Run the application
 

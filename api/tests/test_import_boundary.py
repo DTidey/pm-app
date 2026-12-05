@@ -3,6 +3,7 @@
 ARCHITECTURE.md 4.5 "Boundary enforcement", POL-01, POL-02: only `pm.policy` and the module
 `service.py` files import the protected tables. Each adversarial case copies the package,
 adds one forbidden import, and runs `lint-imports` with the contracts of `pyproject.toml`.
+Packet 010 AC11 adds the fourth contract: `pm` imports no ADR-0008 spike code.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def _lint(cwd: Path, python_path: Path | None = None) -> subprocess.CompletedPro
 def test_contracts_kept() -> None:
     result = _lint(ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "3 kept, 0 broken" in result.stdout
+    assert "4 kept, 0 broken" in result.stdout
 
 
 # AC12 adversarial: one added import breaks the matching contract
@@ -86,6 +87,16 @@ def test_contracts_kept() -> None:
             "from pm.modules.projects import service",
             "The policy package does not depend on module services or routes",
         ),
+        (
+            "main.py",
+            "import spike0008",
+            "The pm package imports no spike code",
+        ),
+        (
+            "modules/projects/service.py",
+            "from spike0008.outbox import Event",
+            "The pm package imports no spike code",
+        ),
     ],
     ids=[
         "router-table",
@@ -96,6 +107,8 @@ def test_contracts_kept() -> None:
         "db-beside-registry",
         "users-router-sqlalchemy",
         "policy",
+        "main-spike",
+        "service-spike",
     ],
 )
 def test_adversarial_forbidden_import_fails(

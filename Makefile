@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs
+.PHONY: sync lint test security precommit dev-certs spike-0008
 
 sync:
 	uv sync --locked
@@ -23,7 +23,7 @@ test:
 
 security:
 	uv run bandit -q -r .github/scripts api/src
-	uv export --locked --format requirements-txt --no-hashes --no-emit-project \
+	uv export --locked --all-groups --format requirements-txt --no-hashes --no-emit-project \
 		| uv run pip-audit --no-deps --disable-pip -r /dev/stdin
 	npm --prefix web audit --omit=dev --audit-level=high
 
@@ -40,3 +40,9 @@ dev-certs:
 	mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost
 	chmod 644 .dev-certs/key.pem
 	install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem
+
+# ADR-0008 validation spike (packet 010). Not part of `make test` or CI: the `spike` dependency
+# group and the tests in spikes/adr-0008/ run only here. Needs Docker. Environment variables in
+# spikes/adr-0008/README.md set the repetition counts.
+spike-0008:
+	uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s
