@@ -52,6 +52,14 @@ Release policy:
   - `make spike-0008` and the dependency group `spike` with `procrastinate==3.12.0`. `make test`, CI and the production image do not use them
   - an import-linter contract: `pm` imports no spike code
   - the results record `docs/reviews/adr-0008-spike.md`.
+- The demo slice API (packet `012-demo-write-api`, David's decision of 2026-12-05, to be recorded as DEC-36). It comes before GATE-I2 and has no live updates:
+  - Alembic revision `0004`: the `task` table with the CON-01 revisions, server-only ranks and the display numbers `T-`
+  - the project fields description, start date, target date and priority
+  - `POST /api/v1/projects`, `POST /api/v1/tasks`, `GET /api/v1/projects/{project_id}/board` and `POST /api/v1/tasks/{task_id}/move`
+  - the project list and detail show the four task counts, also to Portfolio viewers
+  - a stale move gives `409` with the current card. Viewers get no board and no write
+  - `dev-seed` writes two demo projects with tasks in all four columns
+  - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3).
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

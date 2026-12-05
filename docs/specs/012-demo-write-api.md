@@ -23,7 +23,7 @@
   - `pm.modules.projects`: the create route and the task counts. New modules `pm.modules.tasks` and `pm.modules.boards`
   - `pm.operator`: a demo fixture for `dev-seed`
   - `pyproject.toml` and `uv.lock` (one new pinned dependency), the tests, `README.md`, `CHANGELOG.md` and `log/changelog-2026-12-05.md`.
-- Expected outcome: a Contributor creates a project and a task, sees the task in To Do on the board, moves it and reads the board again in a new request with the saved state.
+- Expected outcome: a Contributor creates a project and a task. The task shows in To Do on the board. The Contributor moves it, then reads the board again in a new request and sees the saved state.
 
 ## Requirements covered
 
@@ -32,11 +32,11 @@
 | David's decision 2026-12-05 (to be recorded as DEC-36) | To record | 07-decision-register.md (parallel docs packet) | Build the demo slice API before GATE-I2 passes. The slice obeys every C rule that applies to it |
 | 06 section 2.4 | C | 06-delivery-and-acceptance.md | The first usable slice without its live part (DEC-17 sentence). Refer to "Follow-ups" |
 | PR-01 | C | 01-work-management.md, section 2 | A new project appears in the combined list of each user who can see it |
-| PR-02 | C / P | 01-work-management.md, section 2 | C: nonblank name, optional description, creator as owner, optional date-only start and target dates with target not before start, priority Low, Medium or High with default Medium, status Planned at creation, visibility organisation by default or restricted. RAG and custom fields wait. Refer to "Follow-ups" |
+| PR-02 | C / P | 01-work-management.md, section 2 | C: nonblank name, optional description and the creator as owner. Optional date-only start and target dates, with the target not before the start. Priority Low, Medium or High, default Medium. Status Planned at creation. Visibility organisation by default, or restricted. RAG and custom fields wait. Refer to "Follow-ups" |
 | PR-03 | C | 01-work-management.md, section 2 | The project list shows the task counts for To Do, In Progress, Blocked and Done |
 | TK-01 | C | 01-work-management.md, section 3 | Part: project tasks and operational tasks. The project board shows the tasks of the project. Team boards wait |
 | TK-02 | C | 01-work-management.md, section 3 | Exactly one responsible team on every task. The column is required |
-| Task data table | C | 01-work-management.md, section 3 | Stable ID, display ID `T-` from a sequence (DEC-26), nonblank title, optional description, responsible team, zero or one project, status To Do at creation, archive flag, timestamps, actors and revisions. Assignees, comments and custom fields wait |
+| Task data table | C | 01-work-management.md, section 3 | Stable ID, display ID `T-` from a sequence (DEC-26), nonblank title and optional description. Responsible team, zero or one project and status To Do at creation. Archive flag, timestamps, actors and revisions. Assignees, comments and custom fields wait |
 | KB-01 | C | 01-work-management.md, section 3 | One board per project with the four columns |
 | KB-03 | C | 01-work-management.md, section 3 | A Blocked column |
 | Section 3.1 | C / P | 01-work-management.md, section 3.1 | C: a move between any two of the four states, also out of Done. P parts are not built |
@@ -44,8 +44,8 @@
 | KX-01 | C | 01-work-management.md, section 9.1 | Part: four columns in the fixed order. Column counts come before the limit. Filters, the connection indicator and the scope label wait |
 | KX-02 | C | 01-work-management.md, section 9.1 | Part: the card has the display ID, the title and the responsible team. Assignees and custom fields wait |
 | KX-04 | C | 01-work-management.md, section 9.1 | Part: at most 50 cards per column at first, with the total count. A new task goes to the bottom of To Do on every board. A move goes to the bottom of the destination column on both boards. Load more and the paging guarantees wait |
-| KX-05 | C | 01-work-management.md, section 9.1 | The Done column shows the tasks that entered Done in the last 30 days, with the exact UTC cutoff, the recent count and the complete count. A request parameter shows all Done tasks |
-| KX-06 | C | 01-work-management.md, section 9.2 | Part (server side): title required, description optional, responsible team required, project or no project, start in To Do, the project must be visible and writable. Assignees and the form rules wait |
+| KX-05 | C | 01-work-management.md, section 9.1 | The Done column shows the tasks that entered Done in the last 30 days. It shows the exact UTC cutoff, the recent count and the complete count. A request parameter shows all Done tasks |
+| KX-06 | C | 01-work-management.md, section 9.2 | Part (server side): title required, description optional, responsible team required, project or no project, start in To Do. The actor can see the project and create tasks in it. Assignees and the form rules wait |
 | KX-07 | C | 01-work-management.md, section 9.2 | Part: a stale write gives a conflict answer with the current state. The task detail page waits |
 | KX-08 | C | 01-work-management.md, section 9.2 | Part: the move sends the destination, the expected workflow revision and the expected scope revision. The server checks visibility, authority, archive and lifecycle state and the revisions in the transaction. The activity event waits |
 | D-05 | C | 01-work-management.md, section 4.1 | The narrow move uses CON-01. It rejects a stale move atomically with the current state |
@@ -179,8 +179,8 @@ New actions:
 
 | Action | Record | Allowed for | Source |
 |---|---|---|---|
-| `task.create` | `TaskCreateRecord` (project or none, team) | enabled Contributor or administrator, the team is not retired, and either the project is open, or there is no project and the actor is an administrator or a member of the team | AC-06, AC-07, AC-17, LIF-01, LIF-02 |
-| `task.move` | `TaskRecord` (task, project or none) | enabled Contributor or administrator, the task is not archived, and either the project is open, or there is no project and the actor is an administrator or a member of the team | AC-08, AC-17, LIF-01, LIF-02 |
+| `task.create` | `TaskCreateRecord` (project or none, team) | An enabled Contributor or administrator. The team is not retired. The project is open. For an operational task, an administrator or a member of the team | AC-06, AC-07, AC-17, LIF-01, LIF-02 |
+| `task.move` | `TaskRecord` (task, project or none) | An enabled Contributor or administrator. The task is not archived. The project is open. For an operational task, an administrator or a member of the team | AC-08, AC-17, LIF-01, LIF-02 |
 
 "Open project" means not archived, with the status Planned, Active or On Hold (LIF-01, LIF-02). `project.create` and `project.board.read` keep their packet 008 rules.
 
@@ -210,7 +210,7 @@ All routes are interactive and use `InteractiveActor`. The CSRF middleware of pa
   1. The fresh actor is not an enabled Contributor or administrator: 403 `forbidden`.
   2. The project does not exist or the actor cannot see it: 422 `invalid_reference`.
   3. The team does not exist, the actor cannot see it, or it is retired: 422 `invalid_reference`.
-  4. `task.create` denies, for example a closed or archived project or an operational task in a team of which the actor is not a member: 403 `forbidden`.
+  4. `task.create` denies: 403 `forbidden`. Examples are a closed or archived project, and an operational task of a team that does not have the actor as a member.
 - The new task is in To Do, at the bottom of To Do on the project board and on the team board.
 
 `GET /api/v1/projects/{project_id}/board?done=recent|all&limit=`:
@@ -230,7 +230,11 @@ All routes are interactive and use `InteractiveActor`. The CSRF middleware of pa
 - A missing task, or a task that the actor cannot see: 404 `not_found`. This includes every task for a Portfolio viewer, because viewers cannot read task records (AC-02).
 - A revision that differs from the locked row: 409 `revision_conflict` with the current card. Nothing changes.
 - `task.move` denies (an archived task, a closed or archived project): 403 `forbidden`.
-- Success: 200 with the new `TaskCard`. The move sets `workflow_state`, adds 1 to `workflow_revision`, sets `state_entered_at` and `updated_at` to the transaction time, sets `updated_by` and puts the card at the bottom of the destination column on both boards. `detail_revision` and `scope_revision` do not change.
+- Success: 200 with the new `TaskCard`. The move makes these changes:
+  - It sets `workflow_state` and adds 1 to `workflow_revision`.
+  - It sets `state_entered_at` and `updated_at` to the transaction time, and sets `updated_by`.
+  - It puts the card at the bottom of the destination column on both boards.
+- `detail_revision` and `scope_revision` do not change.
 
 `GET /api/v1/projects` and `GET /api/v1/projects/{project_id}`:
 - `ProjectView` gains `description`, `start_date`, `target_date`, `priority` and `task_counts` (`todo`, `in_progress`, `blocked`, `done`).
@@ -255,19 +259,19 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 
 ## Acceptance criteria
 - AC1: Alembic revision `0004` adds the project columns, the `task` table, the sequence, the checks and the two board indexes as in "Data model". `upgrade head` and `downgrade base` pass. The runtime role gets exactly the listed privileges. `compare_metadata` finds no difference.
-- AC2: `visible_tasks()` returns the tasks of the "Policy" rules for each role and relation: administrator, owner, organisation project, person grant, team grant, no route, operational member, operational non-member, retired team, viewer, suspended and missing actor.
-- AC3: `authorize()` follows the `task.create` and `task.move` rules. It denies a viewer, a suspended actor, a retired team, an archived task, a Completed, Cancelled or archived project and a non-member on an operational task. A record of the wrong type denies.
+- AC2: `visible_tasks()` returns the tasks of the "Policy" rules for each role and relation. The cases are administrator, owner, organisation project, person grant, team grant and no route. The other cases are operational member, operational non-member, retired team, viewer, suspended actor and missing actor.
+- AC3: `authorize()` follows the `task.create` and `task.move` rules. It denies a viewer, a suspended actor, a retired team and an archived task. It denies a Completed, Cancelled or archived project and a non-member on an operational task. A record of the wrong type denies.
 - AC4: `POST /api/v1/projects` creates a project for an administrator, an owner and a Contributor with the PR-02 defaults and the caller as owner. A viewer gets 403. A blank name, a target date before the start date, an unknown field such as `owner_id` and a bad priority give 422. The project then appears in the list of each user who can see it.
 - AC5: `POST /api/v1/tasks` creates a task in To Do with a `T-` display ID for an administrator, the project owner and a Contributor with access. A viewer gets 403. A missing project and a project that the actor cannot see give the same 422 body. A missing team and a retired team give the same 422 body. A closed or archived project gives 403. An operational task needs membership of the team or the administrator role.
 - AC6: `GET /api/v1/projects/{project_id}/board` returns the four columns in the fixed order, each in `(rank, id)` order with its total before the limit. A card has exactly the listed keys. A viewer gets 403. A missing project and an invisible project give the same 404 status, body and headers. A restricted project opens through a person grant and a team grant.
 - AC7: The Done column follows KX-05: the 30-day window with the UTC cutoff, `recent_total` and `all_total`. `done=all` shows every Done task.
 - AC8: `POST /api/v1/tasks/{task_id}/move` moves a task between any two of the four states, also out of Done. It adds 1 to `workflow_revision`, sets `state_entered_at`, keeps `detail_revision` and `scope_revision`, and puts the card at the bottom of the destination column on both boards.
 - AC9: A move with a stale workflow or scope revision gives 409 with the current card, and nothing changes. Of two concurrent moves with the same revision, exactly one succeeds.
-- AC10: A move by a viewer, or on a task that the actor cannot see, gives the same 404 status, body and headers as a missing task. An archived task or a closed project gives 403.
+- AC10: A move by a viewer gives the same 404 status, body and headers as a move on a missing task. A move on a task that the actor cannot see gives the same answer. An archived task or a closed project gives 403.
 - AC11: The reload check: create a project and a task, move the task, then read the board in a new request. The board shows the saved state.
 - AC12: No response holds a rank. The tests assert the exact key sets of every new schema and look for the rank values in every response body.
 - AC13: The project list and detail show the PR-02 fields and the PR-03 task counts for every role, viewers included. Each task counts once. Archived tasks, operational tasks and tasks of invisible projects add nothing. The list `total` does not change.
-- AC14: Every new route is in OpenAPI under `/api/v1`, has one activity class, answers 401 without a session and 403 `csrf_rejected` on `POST` without the CSRF token. The route inventory test lists every route. A suspended user gets 401.
+- AC14: Every new route is in OpenAPI under `/api/v1` and has one activity class. Without a session, it answers 401. A `POST` without the CSRF token gets 403 `csrf_rejected`. The route inventory test lists every route. A suspended user gets 401.
 - AC15: `dev-seed` writes the demo fixture after the access fixture. A rerun changes nothing. The demo board has tasks in all four columns, and one Done task is older than 30 days.
 - AC16: `README.md` lists the new routes and the demo data. `CHANGELOG.md` and `log/changelog-2026-12-05.md` record the packet.
 
@@ -331,7 +335,7 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 ## Follow-ups
 C rules that this packet touches but does not complete. Each waits for the named increment:
 - 06 section 2.4, the DEC-17 sentence (C): a second user sees the move within about 1 second. RT-01, RT-02, RT-07, the outbox and AC-27 (Increment 2, behind GATE-I2).
-- ACT-01 (C), CON-01 "Save the activity event in the same transaction" (C) and KX-08 "record one activity event" (C): task activity for creation and moves (Increment 2).
+- ACT-01 (C): task activity for creation and moves. CON-01 (C) saves the activity event in the same transaction. KX-08 (C) records one activity event (Increment 2).
 - NT-01 (C): notifications of workflow-state changes to assignees (Increment 2, with assignees).
 - TK-03 and KX-02 (C): assignees on tasks and cards (Increment 2).
 - KX-01 (C): filters, the scope label "Work you can access" and the connection indicator (Increment 2).
