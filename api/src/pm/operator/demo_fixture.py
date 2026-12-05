@@ -1,8 +1,9 @@
 """The demo fixture (packet 012): two projects with tasks in all four board columns.
 
-`dev-seed` writes it after the access fixture, so the demo starts with data. It is separate from
-the access fixture, so the packet 008 and 009 expectations do not change. The rows have fixed
-UUIDv7 IDs: a rerun changes nothing and takes no display number.
+`dev-seed` writes it after the access fixture, so the demo starts with data. Each new task also
+gets its ACT-01 history: a creation event, and a workflow event when it starts outside To Do.
+It is separate from the access fixture, so the packet 008 and 009 expectations do not change.
+The rows have fixed UUIDv7 IDs: a rerun changes nothing and takes no display number.
 
 This module writes protected tables directly. It is a reviewed operator exception of the
 import-linter contract (POL-01, ARCHITECTURE.md 4.5). Development only.
@@ -16,10 +17,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Column, func, select
+from sqlalchemy import Column, ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from pm.modules.activity.enums import ActivityAction
+from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import LifecycleStatus, Visibility
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.enums import WorkflowState
@@ -125,6 +128,7 @@ async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uu
     await lock_columns(connection, columns)
     ranks = {column.board: await bottom_rank(connection, column) for column in columns}
     entered = func.now() - datetime.timedelta(days=fixture.days_in_state)
+    created = entered - datetime.timedelta(days=1)
     await connection.execute(
         task.insert().values(
             id=fixture.id,
@@ -138,6 +142,39 @@ async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uu
             created_by=actor,
             updated_by=actor,
         )
+    )
+    await _record_history(connection, fixture, project_id, team, actor, created, entered)
+
+
+async def _record_history(
+    connection: AsyncConnection,
+    fixture: DemoTask,
+    project_id: uuid.UUID,
+    team: uuid.UUID,
+    actor: uuid.UUID,
+    created: ColumnElement[datetime.datetime],
+    entered: ColumnElement[datetime.datetime],
+) -> None:
+    """ACT-01: the history that a create and a move through the API write."""
+    await record_task_activity(
+        connection,
+        actor_id=actor,
+        action=ActivityAction.TASK_CREATED,
+        task_id=fixture.id,
+        project_id=project_id,
+        details=created_details(team, project_id),
+        occurred_at=created,
+    )
+    if fixture.state is WorkflowState.TODO:
+        return
+    await record_task_activity(
+        connection,
+        actor_id=actor,
+        action=ActivityAction.TASK_WORKFLOW_CHANGED,
+        task_id=fixture.id,
+        project_id=project_id,
+        details=workflow_details(WorkflowState.TODO.value, fixture.state.value),
+        occurred_at=entered,
     )
 
 

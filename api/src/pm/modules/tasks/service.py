@@ -1,5 +1,8 @@
 """Task writes through the policy boundary (POL-01, POL-02): create and the narrow move (CON-01).
 
+Each successful change appends its ACT-01 event in the same transaction (KX-08, CON-01). A
+rejected change and a move to the current state write no event.
+
 Every write runs in `run_protected_write()` and takes its locks in the DEC-29.4 order:
 `disclosure_revision`, the project row, the board columns, then the task row. The checks use the
 fresh actor of that transaction.
@@ -13,6 +16,8 @@ from typing import Any
 from sqlalchemy import Select, func
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.modules.activity.enums import ActivityAction
+from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
@@ -133,6 +138,14 @@ async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCrea
             updated_by=actor.user_id,
         )
     )
+    await record_task_activity(
+        connection,
+        actor_id=actor.user_id,
+        action=ActivityAction.TASK_CREATED,
+        task_id=task_id,
+        project_id=body.project_id,
+        details=created_details(body.team_id, body.project_id),
+    )
     return task_id
 
 
@@ -189,6 +202,14 @@ async def _apply_move(
             project_board_rank=ranks.get(Board.PROJECT),
             team_board_rank=ranks[Board.TEAM],
         )
+    )
+    await record_task_activity(
+        connection,
+        actor_id=actor.user_id,
+        action=ActivityAction.TASK_WORKFLOW_CHANGED,
+        task_id=row.id,
+        project_id=row.project_id,
+        details=workflow_details(row.workflow_state, state.value),
     )
 
 

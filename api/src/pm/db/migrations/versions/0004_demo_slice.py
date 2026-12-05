@@ -1,4 +1,5 @@
-"""Demo slice: the PR-02 project columns, the task table and the write grants (packet 012).
+"""Demo slice: the PR-02 project columns, the task and activity tables and the write grants
+(packet 012).
 
 Revision ID: 0004
 Revises: 0003
@@ -11,6 +12,7 @@ from datetime import datetime
 
 import sqlalchemy as sa
 from alembic import context, op
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import UUID
 
 # revision identifiers, used by Alembic.
@@ -27,6 +29,8 @@ RUNTIME_GRANTS = {
     "task": "SELECT, INSERT, UPDATE",
     "project_display_number_seq": "USAGE",
     "task_display_number_seq": "USAGE",
+    # Append-only (ACT-01, ARCHITECTURE.md 5.1): no UPDATE and no DELETE.
+    "activity": "SELECT, INSERT",
 }
 
 
@@ -119,6 +123,37 @@ def _create_task_table() -> None:
     )
 
 
+def _create_activity_table() -> None:
+    op.create_table(
+        "activity",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True),
+        _timestamp("occurred_at"),
+        _user_ref("actor_id"),
+        sa.Column("action", sa.Text, nullable=False),
+        sa.Column("audience", sa.Text, nullable=False),
+        sa.Column("task_id", UUID(as_uuid=True), sa.ForeignKey("task.id"), nullable=True),
+        sa.Column("project_id", UUID(as_uuid=True), sa.ForeignKey("project.id"), nullable=True),
+        sa.Column(
+            "details",
+            postgresql.JSONB,
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.CheckConstraint(
+            "action IN ('task.created', 'task.workflow_changed')", name="ck_activity_action"
+        ),
+        sa.CheckConstraint(
+            "audience IN ('task_readers', 'project_readers',"
+            " 'project_owner_and_administrators', 'administrators_only')",
+            name="ck_activity_audience",
+        ),
+        sa.CheckConstraint(
+            "action NOT LIKE 'task.%' OR task_id IS NOT NULL", name="ck_activity_task"
+        ),
+    )
+    op.create_index("ix_activity_task", "activity", ["task_id", "occurred_at", "id"])
+
+
 def _runtime_role() -> str | None:
     # env.py validated the name against [a-z_][a-z0-9_]{0,62}, so it needs no quoting.
     role = context.config.attributes.get("pm_runtime_database_role")
@@ -128,6 +163,7 @@ def _runtime_role() -> str | None:
 def upgrade() -> None:
     _add_project_columns()
     _create_task_table()
+    _create_activity_table()
     role = _runtime_role()
     if role is None:
         return
@@ -138,9 +174,11 @@ def upgrade() -> None:
 def downgrade() -> None:
     role = _runtime_role()
     if role is not None:
-        # The task grants go with the table. The other two objects stay.
+        # The task and activity grants go with the tables. The other two objects stay.
         op.execute(f"REVOKE INSERT ON project FROM {role}")
         op.execute(f"REVOKE USAGE ON project_display_number_seq FROM {role}")
+    op.drop_index("ix_activity_task", table_name="activity")
+    op.drop_table("activity")
     op.drop_index("ix_task_team_board", table_name="task")
     op.drop_index("ix_task_project_board", table_name="task")
     op.drop_table("task")  # also drops task_display_number_seq (OWNED BY)

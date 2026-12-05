@@ -128,9 +128,10 @@ GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
 GRANT USAGE ON project_display_number_seq TO <runtime-user>;
 GRANT USAGE ON task_display_number_seq TO <runtime-user>;
+GRANT SELECT, INSERT ON activity TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either.
 
 ## Local stack
 
@@ -291,6 +292,7 @@ Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, s
 - A stale revision gives `409` with the current card. Reload the board and try again.
 - A Portfolio viewer gets `403` on a board and `404` on a move. The project list shows the viewer the four task counts of each project.
 - The project list and the project detail show the task counts for To Do, In Progress, Blocked and Done.
+- Each create and each move writes one task activity event in the same transaction (ACT-01). There is no route that reads activity yet.
 
 `dev-seed` also writes demo data, so the demo starts with cards in every column. A rerun changes nothing.
 
