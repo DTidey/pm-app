@@ -56,6 +56,18 @@ async def protected_write(
     actor = await load_actor(connection, user_id)
     if actor is None or not actor.enabled:
         raise NotFoundError()
+    return WriteAuthority(actor, await lock_projects(connection, actor, projects))
+
+
+async def lock_projects(
+    connection: AsyncConnection, actor: Actor, projects: Mapping[uuid.UUID, LockMode]
+) -> dict[uuid.UUID, ProjectRecord]:
+    """Step 3 of protected_write(): lock project rows in ID order, each once.
+
+    A write that finds its project only after it reads a row with the fresh actor calls this
+    directly, before it takes any later lock of the DEC-29.4 order (packet 012). Raise
+    NotFoundError for a project that the actor cannot see.
+    """
     locked: dict[uuid.UUID, ProjectRecord] = {}
     # uuid.UUID orders by its 128-bit value, the same order as PostgreSQL's uuid type.
     for project_id in sorted(projects):
@@ -69,7 +81,7 @@ async def protected_write(
         if row is None:
             raise NotFoundError()
         locked[project_id] = ProjectRecord.from_row(row)
-    return WriteAuthority(actor, locked)
+    return locked
 
 
 def _retryable(error: DBAPIError) -> bool:

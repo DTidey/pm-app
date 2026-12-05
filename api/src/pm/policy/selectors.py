@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, 
 from pm.auth.models import Role, user
 from pm.modules.projects.enums import Visibility
 from pm.modules.projects.models import project, project_access_grant
+from pm.modules.tasks.models import task
 from pm.modules.teams.models import team
 from pm.policy.actor import Actor
 
@@ -74,6 +75,44 @@ def visible_teams(actor: Actor | None) -> Select[tuple[object, ...]]:
     if actor.role is Role.SERVICE_ADMINISTRATOR:
         return select(team)
     return select(team).where(team.c.retired.is_(False))
+
+
+def _task_visible(actor: Actor) -> ColumnElement[bool]:
+    """A Contributor reads a project task through its project (AC-04, AC-08) and an operational
+    task through membership of its team (AC-17). `team_ids` holds no retired team (DEC-32.1)."""
+    project_task = and_(task.c.project_id.is_not(None), project_visible(actor))
+    if not actor.team_ids:
+        return project_task
+    operational = and_(task.c.project_id.is_(None), task.c.team_id.in_(sorted(actor.team_ids)))
+    return or_(project_task, operational)
+
+
+def visible_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
+    """Every task record that the actor can read, with an outer join to `project`.
+
+    Portfolio viewers read no task record (AC-02). Administrators read every task. The service
+    adds the board, archive and order filters.
+    """
+    statement = select(task).outerjoin(project, project.c.id == task.c.project_id)
+    if actor is None or not actor.is_contributor:
+        return statement.where(false())
+    if actor.role is Role.SERVICE_ADMINISTRATOR:
+        return statement
+    return statement.where(_task_visible(actor))
+
+
+def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
+    """The project and status of each task that the project task counts include (PR-03).
+
+    D-03.C: every reader of a visible project sees its counts, viewers included, without task
+    records. Each task counts once (D-03.P). Tasks with their own archive flag and operational
+    tasks are not counted. Invisible projects add nothing (POL-03).
+    """
+    return (
+        select(task.c.project_id, task.c.workflow_state)
+        .join(project, project.c.id == task.c.project_id)
+        .where(project_visible(actor), task.c.archived.is_(False))
+    )
 
 
 def project_grants(actor: Actor | None, project_id: uuid.UUID) -> Select[tuple[object, ...]]:
