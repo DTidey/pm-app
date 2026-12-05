@@ -81,7 +81,12 @@ These wait for later increments:
 - AC17: `api/tests/test_task_activity.py` (`test_create_writes_one_event` for a project task and an operational task, `test_move_writes_one_event`). Each checks the exact key set.
 - AC18: `api/tests/test_task_activity.py` (`test_same_state_move_writes_no_event`, `test_rejected_creates_write_no_event`, `test_rejected_moves_write_no_event`).
 - AC19: `api/tests/test_task_activity.py` (`test_create_is_atomic`, `test_move_is_atomic`, `test_concurrent_moves_write_one_event`).
-- AC20: `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity` (the real grants), `api/tests/test_task_migration.py` (grants and downgrade), `api/tests/test_demo_fixture.py` (`test_demo_history`, `test_seed_is_idempotent`).
+- AC20: `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity` (the real grants), `api/tests/test_task_migration.py` (grants and downgrade), `api/tests/test_demo_fixture.py` (`test_demo_history`, `test_demo_rows_match_history`, `test_seed_is_idempotent`).
+- AC21: `api/tests/test_storable_text.py`:
+  - `test_project_text_with_nul` and `test_task_text_with_nul`: name, title and both descriptions give 422, and no project, task or activity row changes
+  - `test_unpaired_surrogate`: an unpaired surrogate escape gives 400 or 422, never 500
+  - `test_cursor_with_nul`: a cursor with a NUL gives 400
+  - `test_every_client_string_refuses_nul` and `test_adversarial_walk_finds_unchecked_field`: the walk over every route.
 - AC16: `tests/test_workflow_docs.py` (`test_readme_demo_slice`, `test_readme_grants_match_migrations`).
 
 ## Edge cases
@@ -110,7 +115,9 @@ These wait for later increments:
 
 ## Notes
 - Flaky risks:
-  - `test_adversarial_concurrent_moves` depends on two requests that run at the same time. The assertion holds also when the requests run one after the other, so the test cannot fail by timing. It can pass without a real overlap. `test_stale_workflow_revision` covers the serial case.
+  - `test_adversarial_concurrent_moves` and `test_concurrent_moves_write_one_event` force a real overlap. `force_move_overlap()` makes each move wait at an `asyncio.Barrier` after it reads the task and before the column locks.
+  - Both moves therefore read the same revision before either one locks. If one move finishes before the other starts, the barrier times out after 10 seconds and the test fails. It cannot hang.
+  - `test_stale_workflow_revision` covers the serial case.
   - `test_done_window` compares the cutoff with the clock before and after the request.
 - The atomicity tests replace `record_task_activity` in the task service with `monkeypatch`. The application then raises inside the write transaction, and the test checks the database afterwards.
 - Determinism considerations:

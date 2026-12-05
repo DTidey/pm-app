@@ -293,12 +293,13 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 - AC12: No response holds a rank. The tests assert the exact key sets of every new schema and look for the rank values in every response body.
 - AC13: The project list and detail show the PR-02 fields and the PR-03 task counts for every role, viewers included. Each task counts once. Archived tasks, operational tasks and tasks of invisible projects add nothing. The list `total` does not change.
 - AC14: Every new route is in OpenAPI under `/api/v1` and has one activity class. Without a session, it answers 401. A `POST` without the CSRF token gets 403 `csrf_rejected`. The route inventory test lists every route. A suspended user gets 401.
-- AC15: `dev-seed` writes the demo fixture after the access fixture. A rerun changes nothing. The demo board has tasks in all four columns, and one Done task is older than 30 days.
+- AC15: `dev-seed` writes the demo fixture after the access fixture. A rerun changes nothing. The demo board has tasks in all four columns, and one Done task is older than 30 days. Each seeded task row agrees with its seeded history: `created_at`, `updated_at`, `state_entered_at` and `workflow_revision`.
 - AC16: `README.md` lists the new routes and the demo data. `CHANGELOG.md` and `log/changelog-2026-12-05.md` record the packet.
 - AC17: A create writes exactly one `task.created` event, and each move writes exactly one `task.workflow_changed` event. The event has exactly the listed keys, the actor, the server time of the change and the safe identifiers.
 - AC18: A rejected create or move (403, 404, 409 or 422) writes no event. A move to the current state writes no event.
 - AC19: The task change and its event commit together. A failure after both writes and before commit keeps neither. A failing event write keeps no task change. Of two concurrent moves with the same revision, the server writes exactly one workflow event.
 - AC20: The runtime role can insert and read `activity` rows, but cannot update, delete or truncate them. The demo fixture writes a creation event for each task and a workflow event for each task outside To Do. A rerun writes no event.
+- AC21: Every client string that reaches the database refuses the NUL character and unpaired surrogates at validation time. The answer is 422, and no project, task or activity row changes. The 422 body never echoes a client value. A test walks every route and fails for a client string that does not refuse NUL.
 
 ## Security considerations
 - Auth/authz impact:
@@ -310,6 +311,8 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 - Input handling or injection risk:
   - Pydantic schemas refuse extra fields, so a caller cannot set `owner_id`, `display_number`, ranks or revisions.
   - Text inputs have length limits in the schema and in database checks. All SQL uses bound parameters.
+  - `pm.common.text.storable_text()` refuses the NUL character and unpaired surrogates in every client string that reaches the database. The cursor key check uses the same function.
+  - The 422 handler returns the FastAPI `detail` list with `type`, `loc` and `msg` only. It never echoes the client input, because an unencodable echo ended in a 500.
   - Path and body IDs are UUIDs. The advisory lock keys come from a hash, not from caller text.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact:
@@ -361,7 +364,8 @@ GET  /api/v1/projects/<id>/board   (Portfolio viewer)   -> 403 {"type": "forbidd
 - AC17 -> `api/tests/test_task_activity.py` (`test_create_writes_one_event`, `test_move_writes_one_event`)
 - AC18 -> `api/tests/test_task_activity.py` (`test_same_state_move_writes_no_event`, `test_rejected_creates_write_no_event`, `test_rejected_moves_write_no_event`)
 - AC19 -> `api/tests/test_task_activity.py` (`test_create_is_atomic`, `test_move_is_atomic`, `test_concurrent_moves_write_one_event`)
-- AC20 -> `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity`, `api/tests/test_task_migration.py`, `api/tests/test_demo_fixture.py::test_demo_history`
+- AC20 -> `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity`, `api/tests/test_task_migration.py`, `api/tests/test_demo_fixture.py` (`test_demo_history`, `test_demo_rows_match_history`)
+- AC21 -> `api/tests/test_storable_text.py`
 
 ## Follow-ups
 C rules that this packet touches but does not complete. Each waits for the named increment:
@@ -398,7 +402,7 @@ Document changes for a separate packet. This packet must not edit these document
 
 ## Decision log
 - 2026-12-05: the move body carries `expected_scope_revision` as well as `expected_workflow_revision`. KX-08 and CON-01 (C) need both. Cards therefore show `scope_revision`.
-- 2026-12-05: a pinned library computes the ranks, not our own code. ARCHITECTURE.md 5.3 (C, DEC-31.4) names one pinned Python fractional-indexing library. fractional-indexing 0.1.3 is a small, pure Python port of the fractional indexing algorithm, under the CC0 licence.
+- 2026-12-05: a pinned library computes the ranks, not our own code. ARCHITECTURE.md 5.3 (C, DEC-31.4) names one pinned Python fractional-indexing library. The chosen package is `fractional-indexing` 0.1.3. It is a small, pure Python port under the CC0 licence.
 - 2026-12-05: Load more waits. A column cursor holds a rank or an equal key, and ranks must never leave the server. The encrypted cursor of ARCHITECTURE.md 5.3 needs a key and a design of its own.
 - 2026-12-05: a viewer move gives 404, not 403. Viewers cannot read task records (AC-02), so for them every task is invisible. The board gives a viewer 403, because the viewer can see the project.
 - 2026-12-05: missing and invisible references in a create body give 422 `invalid_reference`, not 404. The request URL names no record. One fixed body for every cause discloses nothing.
@@ -408,4 +412,7 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-05 (revised DEC-36): the event names are `task.created` and `task.workflow_changed`. ARCHITECTURE.md names no event codes. They follow the `<record>.<change>` form of the action names.
 - 2026-12-05 (revised DEC-36): append-only through the grants: the runtime role has `SELECT, INSERT` only. A trigger is not added, because the migration role must stay able to repair data.
 - 2026-12-05 (revised DEC-36): the seeded history uses the seeded times. The creation event is one day before the state time, and the workflow event is at the state time.
+- 2026-12-05 (review round 2): one shared validator, `storable_text()`, serves the request schemas and the cursor keys. Two copies of the rule can drift apart.
+- 2026-12-05 (review round 2): the 422 body drops `input` and `ctx`. The FastAPI default echoed the client value, and an unpaired surrogate then failed to encode.
+- 2026-12-05 (review round 2): seeded task rows match their seeded events. A moved task has `workflow_revision` 2 and was updated at its workflow event.
 - 2026-12-05: the demo data lives in its own fixture module. The access fixture stays the same, so the packet 008 and 009 expectations do not change.

@@ -60,7 +60,8 @@ Release policy:
   - a stale move gives `409` with the current card. Viewers get no board and no write
   - each create and each move writes one task activity event in the same transaction (ACT-01, revised DEC-36). The append-only `activity` table has no read route yet
   - `dev-seed` writes two demo projects with tasks in all four columns and their activity history
-  - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3).
+  - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3)
+  - client text with a NUL character or an unpaired surrogate gives 422, not 500. The 422 body no longer echoes the client value.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

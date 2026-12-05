@@ -17,6 +17,11 @@
 - Policy: `visible_tasks()`, `counted_project_tasks()`, the actions `task.create` and `task.move`, and `lock_projects()` in the write helper. Writes take the DEC-29.4 locks: `disclosure_revision`, project, board columns (advisory locks), task.
 - Viewers get no board (403) and no write. A viewer move gives the same 404 as a missing task.
 - `dev-seed` writes two demo projects with tasks in all four columns.
+- Review round 2:
+  - Client text with a NUL character or an unpaired surrogate gives 422, not 500. One shared validator, `storable_text()`, serves the request schemas and the cursor keys.
+  - The 422 body keeps `type`, `loc` and `msg`, and no longer echoes the client value.
+  - The concurrent move tests force a real overlap with a bounded barrier.
+  - Seeded task rows match their seeded history.
 - New pinned runtime dependency: `fractional-indexing==0.1.3` (ARCHITECTURE.md 5.3, C). `uv.lock` adds `setuptools==84.2.1` as its dependency.
 
 ## Spec
@@ -55,6 +60,7 @@
 - [x] AC18: A rejected create or move (403, 404, 409 or 422) and a move to the current state write no event.
 - [x] AC19: The task change and its event commit together or not at all. Two concurrent moves with the same revision give exactly one workflow event.
 - [x] AC20: The runtime role cannot update, delete or truncate `activity`. The demo fixture writes the history of each task once.
+- [x] AC21: Every client string that reaches the database refuses NUL and unpaired surrogates with 422. No row changes, and the 422 body echoes no client value.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -69,6 +75,7 @@
   - `api/src/pm/modules/tasks/schemas.py` and `api/src/pm/modules/boards/schemas.py`: no rank field. Requests refuse extra fields.
   - `api/src/pm/db/migrations/versions/0004_demo_slice.py`: no `DELETE` grant, and only `SELECT, INSERT` on `activity`.
   - `api/src/pm/modules/activity/service.py`: event details hold identifiers and states only, never text.
+  - `api/src/pm/common/text.py` and `api/src/pm/main.py`: the NUL rule and the 422 handler without `input` and `ctx`.
 
 ## Validation
 - [x] `make lint`
@@ -76,8 +83,8 @@
 - [x] `make security`
 - [x] `make precommit`
 - Results:
-  - pytest: 1548 passed, 0 skipped in the full run after the activity change. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
-  - The new test files hold 210 tests, of which 14 are in `test_task_activity.py`. The first round found 8 failures in older tests: the runtime library list and the Dex sign-in project list. Both now know the new library and the demo projects.
+  - pytest: 1566 passed, 0 skipped in the full run after review round 2. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
+  - The new test files hold 228 tests: 14 in `test_task_activity.py` and 17 in `test_storable_text.py`. The first round found 8 failures in older tests: the runtime library list and the Dex sign-in project list. Both now know the new library and the demo projects.
   - `lint-imports`: 4 contracts kept. Vitest: 4 files, 54 tests passed.
   - `make security`: pip-audit found no known vulnerabilities, also in fractional-indexing and setuptools.
   - `.github/scripts/validate_pr.py` passed on this draft.

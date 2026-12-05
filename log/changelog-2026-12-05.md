@@ -125,3 +125,14 @@ Packet: `docs/specs/012-demo-write-api.md`
 - `details` holds identifiers and states only. Titles and descriptions never go into activity, so an old event cannot show old text (ACT-01).
 - A move to the current state changes nothing and records nothing. ACT-01 records changes, not requests.
 - The atomicity tests replace the activity writer: once it writes and then raises, once it writes a row that a database check refuses. Both leave no task change and no event.
+
+## Packet 012 review round 2
+
+- A NUL in a project name, a task title or either description passed Pydantic. PostgreSQL then refused it, and the request ended with a 500.
+- `pm.common.text.storable_text()` now holds the rule "text that a PostgreSQL text column can hold". The request schemas and `pagination.text_key()` share it.
+- The new test sent an unpaired surrogate escape. The validator refused it, but the FastAPI default 422 handler echoed the value and failed to encode it. That was a second 500 with the same cause.
+- The application now has its own 422 handler. It keeps the FastAPI `detail` list with `type`, `loc` and `msg`, and drops `input` and `ctx`.
+- A walk over every route checks each client string. Body strings must refuse NUL. String query parameters must be on a reviewed list. The pagination code decodes `cursor` and refuses a bad one with 400. The `/auth/callback` values never reach the database as text.
+- The ID token claims `name` and `email` reach the `user` table. They come from the issuer, not from the client request, and the sign-in code is outside this packet. They are not checked here.
+- The concurrent move tests now wait at an `asyncio.Barrier` before the column locks. The barrier proves that both moves read the task first. Its timeout stops a hang.
+- Seeded tasks now match their seeded events: `created_at` at the creation event, `updated_at` and `state_entered_at` at the last event, `workflow_revision` 2 after one move.
