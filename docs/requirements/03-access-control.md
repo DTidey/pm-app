@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 03-access-control.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-32, the independent review and its re-check) |
+| **Version** | 0.5 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-33, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner + security |
@@ -23,7 +23,7 @@ This document is the canonical permission source for the service. It contains:
 
 Other documents describe workflows and refer to the AC IDs here. They must not define separate permission conditions.
 
-The legend in 00-overview defines the status markers C (Confirmed), P (Proposed) and O (Open). Decisions DEC-01–DEC-32 are recorded in 07-decision-register. (revised 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) (revised 2026-12-04, DEC-32) Open items OI-01–OI-08 are also recorded there. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) DEC-31.3 closes OI-04. DEC-31.4 closes OI-05. (revised 2026-12-04, DEC-31) Superseded by DEC-32: "Decisions DEC-01–DEC-31 are recorded in 07-decision-register."
+The legend in 00-overview defines the status markers C (Confirmed), P (Proposed) and O (Open). Decisions DEC-01–DEC-33 are recorded in 07-decision-register. (revised 2026-12-02, DEC-30) (revised 2026-12-04, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) Open items OI-01–OI-08 are also recorded there. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) DEC-31.3 closes OI-04. DEC-31.4 closes OI-05. (revised 2026-12-04, DEC-31) Superseded by DEC-32: "Decisions DEC-01–DEC-31 are recorded in 07-decision-register." Superseded by DEC-33: "Decisions DEC-01–DEC-32 are recorded in 07-decision-register."
 
 P: Version 0.3 applies DEC-28 and the findings of the independent review that concern this document. DEC-27 and DEC-28 are recorded in 07-decision-register. Section 7.3 lists the changes. (added 2026-12-02, R-001–R-053, DEC-28)
 
@@ -187,6 +187,7 @@ Disclosure revision:
     - changing a project's visibility between organisation-visible and restricted (AC-03)
     - changing the project owner (AC-12)
     - adding or removing a team membership (AC-16)
+    - C (DEC-33): retiring a team (AC-04, AC-16, DEC-32.1) (added 2026-12-04, DEC-33)
     - changing a user's application role (AC-01, AC-16)
     - suspending a user or lifting a suspension
     - changing a task's scope: its project link (AC-15) or its responsible team (AC-17)
@@ -255,6 +256,7 @@ Access change and session end:
     - a suspension
     - a grant change
     - a team membership change
+    - C (DEC-33): a team retirement (added 2026-12-04, DEC-33)
     - a project owner or visibility change
     - an increment of the disclosure revision.
 18. The server must close each subscription that the user can no longer read. After the access change commits, the server must not hand another event to the connection under the old authority. The check before hand-off in rule 5 is the primary control. Closing the subscription is the second control. The server must close the subscription within the closure deadline after the access change commits (P: 5 seconds). This deadline also applies when the event fan-out is slow or unavailable. If the server cannot confirm current access within the deadline, it must close the connection. Frames handed to the network before the commit are covered by rule 24. (revised 2026-12-02, R-003) (revised 2026-12-02, N-001, R-003, DEC-29) (revised 2026-12-04, DEC-31) Superseded by DEC-31: "The server must close the subscription within 5 seconds after the access change commits."
@@ -666,3 +668,4 @@ Other changes: section 2.1 heading "Applying the project-link exception" became 
 | Header, sections 1–6 | DEC-31 marker part 4 of 7. Decision range DEC-15–DEC-31, version unchanged. P to C where a selected DEC or a C rule decides the item: DEC-01–DEC-07, DEC-09, DEC-10, DEC-14, DEC-29.5 and DEC-31.4 (AC-23–AC-27, AT-91, AT-92, AT-100–AT-111). Mixed items split into C and P parts. Parts that wait for LIF-03, D-06, AC-28 or AC-29 stay P. AT-70–AT-90 stay P. Old markers and words kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
 | Section 5.3 | DEC-31 consistency pass, after parts 1–7. The reason for AT-70–AT-90 uses the 06-delivery-and-acceptance wording for tests outside the DEC-31.4 named scope. Their adoption stays open for the approver. The markers do not change. Old words kept in a "Superseded by DEC-31" note | DEC-31.4 |
 | Header, section 1, AC-02, AC-03, AC-04 | DEC-32 (2026-12-04). Decision range DEC-15–DEC-32, version unchanged. AC-02 gets a C sentence: a Portfolio viewer can list and read the teams that are not retired, with the name and status only (DEC-32.2). AC-03 and AC-04 get a C sentence: a retired team gives no access through grants or memberships (DEC-32.1). No other marker changes. No test contradicts DEC-32. Old words kept in a "Superseded by DEC-32" note | DEC-32.1, DEC-32.2 |
+| Header, section 1, AC-25 rule 20, AC-27 rule 17 | DEC-33 (2026-12-04). Decision range DEC-15–DEC-33, version unchanged. AC-25 rule 20 lists team retirement as a disclosure revision trigger (C, DEC-33). AC-27 rule 17 lists team retirement as an event that starts the re-check of open subscriptions (C, DEC-33). No other marker changes. AT-88 does not test team retirement. AT-88 does not change (refer to 07-decision-register, section 5.12). Old words kept in a "Superseded by DEC-33" note | DEC-33 |
