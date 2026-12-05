@@ -23,18 +23,26 @@ from spike_support import (
     rows,
     scalar,
     wait_until,
-    write_result,
+    write_module_result,
 )
 
-RESULTS: dict[str, object] = {}
+RESULTS: dict[str, dict[str, object]] = {}
+EXPECTED = [
+    "killed_during_render",
+    "terminal_failures",
+    "render_crash_every_attempt",
+    "worker_killed_every_attempt",
+]
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _write_module_result() -> Iterator[None]:
     yield
-    if RESULTS:
-        verdict = "Pass" if all(r.get("ok") for r in RESULTS.values()) else "Fail"  # type: ignore[attr-defined]
-        write_result("v05", {"result": verdict, "budget": 3, **RESULTS})
+    cases = {
+        name: {"verdict": "Pass" if case["ok"] else "Fail", **case}
+        for name, case in RESULTS.items()
+    }
+    write_module_result("v05", EXPECTED, cases, budget=3)
 
 
 def start_stack(processes: Processes) -> None:

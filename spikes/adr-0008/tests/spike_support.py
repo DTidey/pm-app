@@ -41,6 +41,27 @@ def write_result(point: str, data: dict[str, Any]) -> None:
     print(f"\nSPIKE RESULT {point}: {json.dumps(data, default=str)}")
 
 
+def write_module_result(
+    point: str, expected: list[str], cases: dict[str, dict[str, Any]], **extra: Any
+) -> None:
+    """Write the result of a module with several cases. Each case holds a "verdict".
+
+    A case that is absent (for example a test that timed out before it recorded its entry)
+    or that failed makes the module result Fail. A Partial case with no failure gives Partial.
+    """
+    missing = [name for name in expected if name not in cases]
+    verdicts = [cases[name]["verdict"] for name in expected if name in cases]
+    if missing or "Fail" in verdicts:
+        verdict = "Fail"
+    elif all(v == "Pass" for v in verdicts):
+        verdict = "Pass"
+    else:
+        verdict = "Partial"
+    write_result(
+        point, {"result": verdict, "expected": expected, "missing": missing, **extra, **cases}
+    )
+
+
 def percentiles(values: list[float]) -> dict[str, float]:
     """p50, p95, p99 and max, in milliseconds, from values in seconds."""
     if not values:

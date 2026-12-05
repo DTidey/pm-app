@@ -9,34 +9,37 @@ Expiry uses a controllable clock: the test sets `published_at` before now.
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
+import time
 import uuid
 from collections.abc import Iterator
 
+import psycopg
 import pytest
 from spike_support import (
     Processes,
     add_users,
+    descendants,
     execute,
     export_state,
     request_export,
     rows,
     scalar,
     wait_until,
-    write_result,
+    write_module_result,
 )
 from testcontainers.community.postgres import PostgresContainer
 
 RESULTS: dict[str, dict[str, object]] = {}
+EXPECTED = ["overlap", "late_claim", "obsolete_completion_then_kill", "expiry", "backups"]
+OBSERVE_SECONDS = 20  # after the kill: longer than the 3-second stall time and 15 stall checks
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _write_module_result() -> Iterator[None]:
     yield
-    if RESULTS:
-        verdicts = {r["verdict"] for r in RESULTS.values()}
-        verdict = "Pass" if verdicts == {"Pass"} else "Fail" if "Fail" in verdicts else "Partial"
-        write_result("v08", {"result": verdict, **RESULTS})
+    write_module_result("v08", EXPECTED, RESULTS)
 
 
 async def wait_state(dsn: str, export_id: int, state: str, attempt: int) -> None:
@@ -105,11 +108,12 @@ async def test_obsolete_attempt_never_publishes(dsn: str, processes: Processes) 
 
 
 async def test_late_claim_keeps_newer_attempt(dsn: str, processes: Processes) -> None:
+    """Attempt 1 claims while attempt 2 still renders, so only the attempt predicate rejects it."""
     await add_users(dsn, 1)
     processes.relay()
     processes.worker("worker", "default")
     processes.worker("export-x", "exports", "--no-catch-up", SPIKE_PAUSE="export_before_claim:3")
-    export_id = await request_export(dsn, 1, seconds=[0.5])
+    export_id = await request_export(dsn, 1, seconds=[0.5, 15])
     await wait_until(
         lambda: scalar(
             dsn, "SELECT status = 'doing' FROM procrastinate_jobs WHERE task_name = 'export_report'"
@@ -119,23 +123,126 @@ async def test_late_claim_keeps_newer_attempt(dsn: str, processes: Processes) ->
     )
     processes.signal("export-x", signal.SIGSTOP)  # stopped before its claim
     processes.worker("export-y", "exports", "--no-catch-up")
-    await wait_state(dsn, export_id, "completed", 2)
+    await wait_state(dsn, export_id, "running", 2)  # attempt 2 claimed, renders for 15 seconds
     processes.signal("export-x", signal.SIGCONT)
-    await wait_until(lambda: scalar(dsn, "SELECT count(*) = 2 FROM attempt_log"), 20)
+    await wait_until(
+        lambda: scalar(
+            dsn,
+            "SELECT count(*) = 1 FROM attempt_log WHERE attempt = 1 AND outcome = 'obsolete_claim'",
+        ),
+        15,
+        0.05,
+    )
+    during = await export_state(dsn, export_id)
+    files_during = await scalar(dsn, "SELECT count(*) FROM export_file")
+    await wait_state(dsn, export_id, "completed", 2)
 
     log = await attempt_log(dsn, export_id)
     final = await export_state(dsn, export_id)
-    ok = log == [(2, "export-y", "published"), (1, "export-x", "obsolete_claim")] and final == (
-        "completed",
-        2,
-        None,
+    ok = (
+        during == ("running", 2, None)
+        and files_during == 0
+        and log == [(1, "export-x", "obsolete_claim"), (2, "export-y", "published")]
+        and final == ("completed", 2, None)
     )
     RESULTS["late_claim"] = {
         "verdict": "Pass" if ok else "Fail",
+        "state_after_late_claim": during,
+        "files_after_late_claim": files_during,
         "attempt_log": log,
         "final": final,
     }
     assert ok, RESULTS["late_claim"]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="recovery gap: the obsolete attempt completes the Procrastinate job (review round 2)",
+)
+async def test_obsolete_completion_then_newer_attempt_killed(
+    dsn: str, processes: Processes
+) -> None:
+    """Attempt 1 returns after its failed compare-and-set, then the worker of attempt 2 dies.
+
+    The test records what happens. It passes only if a retry or another job recovers the export.
+    """
+    await add_users(dsn, 1)
+    processes.relay()
+    processes.worker("worker", "default")
+    processes.worker("export-x", "exports", "--no-catch-up")
+    export_id = await request_export(dsn, 1, seconds=[6, 60])
+    await wait_state(dsn, export_id, "running", 1)
+    await asyncio.sleep(1.5)
+    processes.signal("export-x", signal.SIGSTOP)
+    processes.worker("export-y", "exports", "--no-catch-up")
+    await wait_state(dsn, export_id, "running", 2)
+    processes.signal("export-x", signal.SIGCONT)
+    await wait_until(
+        lambda: scalar(
+            dsn,
+            "SELECT count(*) = 1 FROM attempt_log"
+            " WHERE attempt = 1 AND outcome = 'obsolete_publish'",
+        ),
+        30,
+        0.05,
+    )
+    await wait_until(lambda: job_status_is(dsn, "succeeded"), 10, 0.05)
+    status_before_kill = await procrastinate_job(dsn)
+    y_pid = processes.procs["export-y"].popen.pid
+    killed_tree = [y_pid, *descendants(y_pid)]
+    processes.kill("export-y", "attempt 2")  # SIGKILL to the worker and its renderer
+    survivors = [pid for pid in killed_tree if os.path.exists(f"/proc/{pid}")]
+    killed_at = time.monotonic()
+    final = await export_state(dsn, export_id)
+    while time.monotonic() - killed_at < OBSERVE_SECONDS and final[0] == "running":
+        await asyncio.sleep(0.5)
+        final = await export_state(dsn, export_id)
+    observed = round(time.monotonic() - killed_at, 1)
+    job = await procrastinate_job(dsn)
+    log = await attempt_log(dsn, export_id)
+    stall_checks = await scalar(
+        dsn,
+        "SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'retry_stalled_jobs'"
+        " AND status = 'succeeded'",
+    )
+    expiry_runs = await scalar(
+        dsn,
+        "SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'expire_export_files'"
+        " AND status = 'succeeded'",
+    )
+    try:
+        await request_export(dsn, 1)
+        new_request = "admitted"
+    except psycopg.errors.UniqueViolation:
+        new_request = "refused: export_job_one_active_per_user"
+    recovered = final[0] in ("completed", "failed")
+    RESULTS["obsolete_completion_then_kill"] = {
+        "verdict": "Pass" if recovered else "Fail",
+        "procrastinate_job_before_kill": status_before_kill,
+        "killed_pids": len(killed_tree),
+        "surviving_pids": survivors,
+        "observed_seconds_after_kill": observed,
+        "export_job_final": final,
+        "procrastinate_job_final": job,
+        "attempt_log": log,
+        "stall_checks_run": stall_checks,
+        "expiry_runs": expiry_runs,
+        "new_request_same_user": new_request,
+    }
+    assert recovered, RESULTS["obsolete_completion_then_kill"]
+
+
+async def job_status_is(dsn: str, status: str) -> bool:
+    return (await procrastinate_job(dsn))[0] == status
+
+
+async def procrastinate_job(dsn: str) -> tuple[str, int]:
+    found = await rows(
+        dsn,
+        "SELECT status::text, attempts FROM procrastinate_jobs WHERE task_name = 'export_report'"
+        " ORDER BY id LIMIT 1",
+    )
+    return found[0]  # type: ignore[return-value]
 
 
 async def test_expiry_sixty_minutes_after_publication(dsn: str, processes: Processes) -> None:

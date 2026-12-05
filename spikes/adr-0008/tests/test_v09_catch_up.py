@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Iterator
 
+import pytest
 from spike_support import (
     Processes,
     add_users,
@@ -19,7 +21,7 @@ from spike_support import (
     rows,
     scalar,
     wait_until,
-    write_result,
+    write_module_result,
 )
 
 PERIOD = 15
@@ -28,7 +30,18 @@ CRONS = {
     "SPIKE_PURGE_CRON": "* * * * * */15",
     "SPIKE_PERIODIC_MAX_DELAY": "3",
 }
-RESULTS: dict[str, object] = {}
+RESULTS: dict[str, dict[str, object]] = {}
+EXPECTED = ["with_catch_up", "control_without_catch_up"]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _write_module_result() -> Iterator[None]:
+    yield
+    cases = {
+        name: {"verdict": "Pass" if case["ok"] else "Fail", **case}
+        for name, case in RESULTS.items()
+    }
+    write_module_result("v09", EXPECTED, cases, period_seconds=PERIOD, max_delay_seconds=3)
 
 
 def next_tick(at: float) -> int:
@@ -138,15 +151,4 @@ async def test_without_catch_up_overdue_work_waits(dsn: str, processes: Processe
         "cleaned_seconds_after_start": round(cleaned - started, 2),
         "missed_period_deferred_by_procrastinate": missed_deferred,
     }
-    write_result(
-        "v09",
-        {
-            "result": "Pass"
-            if all(r["ok"] for r in RESULTS.values())  # type: ignore[index]
-            else "Fail",
-            "period_seconds": PERIOD,
-            "max_delay_seconds": 3,
-            **RESULTS,
-        },
-    )
     assert ok, RESULTS["control_without_catch_up"]
