@@ -26,6 +26,7 @@ _STATE = (
     "'tasks', (SELECT json_agg(json_build_array(title, display_number, workflow_state,"
     " project_board_rank, team_board_rank) ORDER BY title) FROM task),"
     "'grants', (SELECT count(*) FROM project_access_grant),"
+    "'activity', (SELECT count(*) FROM activity),"
     "'task_sequence', (SELECT last_value FROM task_display_number_seq))"
 )
 
@@ -41,6 +42,26 @@ async def test_seed_is_idempotent(world: World) -> None:
     before = await value(world.engine, _STATE)
     assert await _seed(world) == (0, 0)
     assert await value(world.engine, _STATE) == before
+
+
+# AC15 (ACT-01): every demo task has a creation event. The 7 tasks outside To Do also have one
+# workflow event from To Do, at the time that they entered their state.
+async def test_demo_history(world: World) -> None:
+    await _seed(world)
+    history = await value(
+        world.engine,
+        "SELECT json_object_agg(t.title, (SELECT json_agg(json_build_array(a.action,"
+        " a.details->>'to_state', a.occurred_at <= t.state_entered_at) ORDER BY a.occurred_at)"
+        " FROM activity a WHERE a.task_id = t.id)) FROM task t",
+    )
+    for fixture in DEMO_TASKS:
+        events = history[fixture.title]
+        assert events[0][0] == "task.created"
+        if fixture.state.value == "todo":
+            assert len(events) == 1
+        else:
+            assert events[1:] == [["task.workflow_changed", fixture.state.value, True]]
+    assert await value(world.engine, "SELECT count(*) FROM activity") == 17
 
 
 # AC15 (KX-05): every column of the demo boards has cards, and one Done task is outside the

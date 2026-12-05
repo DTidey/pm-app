@@ -58,6 +58,8 @@ def test_runtime_role_task_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "task") == {"SELECT", "INSERT", "UPDATE"}
     assert _granted(owner_engine, "project") == {"SELECT", "INSERT", "UPDATE"}
     assert all(_sequence_usage(owner_engine, sequence) for sequence in SEQUENCES)
+    # Packet 012 AC20: activity is append-only.
+    assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
 # AC1 adversarial: the runtime role cannot delete or truncate tasks or projects
@@ -200,9 +202,12 @@ def test_downgrade_removes_demo_slice(
         "SELECT count(*) FROM information_schema.columns WHERE table_name = 'project'"
         " AND column_name IN ('description', 'start_date', 'target_date', 'priority')"
     )
-    tables = "SELECT count(*) FROM pg_class WHERE relname IN ('task', 'task_display_number_seq')"
+    tables = (
+        "SELECT count(*) FROM pg_class"
+        " WHERE relname IN ('task', 'task_display_number_seq', 'activity')"
+    )
     try:
-        assert (scalar(engine, columns), scalar(engine, tables)) == (4, 2)
+        assert (scalar(engine, columns), scalar(engine, tables)) == (4, 3)
         command.downgrade(config, "0003")
         assert (scalar(engine, columns), scalar(engine, tables)) == (0, 0)
         assert _granted(engine, "project") == {"SELECT", "UPDATE"}
@@ -210,6 +215,7 @@ def test_downgrade_removes_demo_slice(
         assert scalar(engine, "SELECT version_num FROM alembic_version") == "0003"
         command.upgrade(config, "head")
         assert _granted(engine, "task") == {"SELECT", "INSERT", "UPDATE"}
+        assert _granted(engine, "activity") == {"SELECT", "INSERT"}
         assert all(_sequence_usage(engine, sequence) for sequence in SEQUENCES)
     finally:
         engine.dispose()
