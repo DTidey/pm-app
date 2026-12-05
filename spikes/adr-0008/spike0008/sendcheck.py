@@ -63,7 +63,9 @@ class Frame:
     check_started: float | None = None  # time.monotonic() when the send decision started
     handed_at: float | None = None  # time.monotonic() of the hand-off to the socket stand-in
     revision: int | None = None  # the disclosure revision that the check read
-    outcome: str = "queued"  # delivered, denied, error or closed
+    # delivered, denied, error, closed, or delivered_then_commit_failed: handed over, but the
+    # COMMIT that proves the row lock was held through the hand-off failed (it cannot be recalled)
+    outcome: str = "queued"
     reason: str | None = None
     decided: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -82,6 +84,7 @@ class Connection:
     socket: list[Frame] = field(default_factory=list)  # frames handed over, in order
     frames: list[Frame] = field(default_factory=list)  # every frame and its outcome
     transactions: list[tuple[float, int]] = field(default_factory=list)  # (seconds, frames)
+    closed_reason: str | None = None  # set when the writer closes every subscription
 
 
 @dataclass
@@ -92,19 +95,23 @@ class Pause:
 
 
 class Hooks:
-    """Controlled pause points of one writer: `locked` (row held) and `before_handoff`."""
+    """Controlled pause points of one writer, in order: `before_lock` (frames taken from the
+    queue, no transaction yet), `locked` (row held), `before_handoff` (checked, before the
+    confirmation) and `after_confirm` (confirmed, immediately before the hand-off)."""
 
     def __init__(self) -> None:
         self._armed: dict[str, Pause] = {}
+        self.paused: list[str] = []  # every point where the writer really paused
 
     def arm(self, point: str) -> Pause:
         pause = Pause()
         self._armed[point] = pause
         return pause
 
-    async def pause(self, point: str, db: AsyncConnection) -> None:
+    async def pause(self, point: str, db: AsyncConnection | None) -> None:
         pause = self._armed.pop(point, None)
         if pause is not None:
+            self.paused.append(point)
             pause.db = db
             pause.reached.set()
             await pause.release.wait()
@@ -201,6 +208,7 @@ class Writer:
         self.connection.socket.append(frame)
 
     async def _send_checked(self, frames: list[Frame]) -> None:
+        await self.hooks.pause("before_lock", None)
         started = time.monotonic()
         for frame in frames:
             frame.check_started = started
@@ -216,6 +224,13 @@ class Writer:
                     for project_id in {frame.project_id for frame in frames}
                 }
                 await self.hooks.pause("before_handoff", db)
+                # Confirm in the same transaction that the session is alive, so the row lock is
+                # still held: a dead backend releases it, and a revocation can then commit. The
+                # window left is from this reply to the hand-off below (no await in between).
+                confirmed = int((await db.execute(READ_ROW)).scalar_one())
+                if confirmed != revision:
+                    raise RuntimeError("disclosure revision changed under FOR SHARE")
+                await self.hooks.pause("after_confirm", db)
                 for frame in frames:
                     frame.revision = revision
                     if allowed[frame.project_id]:
@@ -226,9 +241,20 @@ class Writer:
         except Exception as error:  # noqa: BLE001 - every failure of the check drops the frame
             self._fail(frames, error)
             await db.invalidate()  # never reuse a connection in an unknown state
+            if any(f.outcome == "delivered_then_commit_failed" for f in frames):
+                self._close_all("unconfirmed_handoff")
         finally:
             await db.close()
         self.connection.transactions.append((time.monotonic() - started, len(frames)))
+
+    def _close_all(self, reason: str) -> None:
+        """Fail closed: a frame left without proof that the row was held through its hand-off.
+        The client reconnects and refetches through REST, which applies current access."""
+        now = time.monotonic()
+        for sub in self.connection.subscriptions:
+            if sub.closed_at is None:
+                sub.closed_at = now
+        self.connection.closed_reason = reason
 
     async def _send_observed(self, frames: list[Frame]) -> None:
         """v0.5: reuse the result while the observed revision is unchanged. No row lock."""
@@ -275,10 +301,14 @@ class Writer:
 
     @staticmethod
     def _fail(frames: list[Frame], error: BaseException) -> None:
+        reason = f"{type(error).__name__}: {(str(error).splitlines() or [''])[0][:120]}"
         for frame in frames:
             if frame.outcome == "queued":
                 frame.outcome = "error"
-                frame.reason = f"{type(error).__name__}: {str(error).splitlines()[0][:120]}"
+                frame.reason = reason
+            elif frame.outcome == "delivered":  # handed over, then the COMMIT failed
+                frame.outcome = "delivered_then_commit_failed"
+                frame.reason = reason
 
 
 class CheckedHub(Hub):
