@@ -1,4 +1,4 @@
-"""The ADR-0008 spike stays outside the application -- packet 010 AC11. No Docker.
+"""The ADR-0008 spike stays outside the application -- packet 010 AC11, packet 014 AC9. No Docker.
 
 The spike code and tests live in spikes/adr-0008/. Only `make spike-0008` runs them, with the
 `spike` dependency group. The default sync, the production image and `make test` exclude them.
@@ -63,9 +63,19 @@ def test_make_target_runs_the_spike_tests() -> None:
     assert "spike" not in makefile.split("\ntest:\n", 1)[1].split("\n\n", 1)[0]
 
 
+# Packet 014 AC9: point 11 runs alone with its own target, also with the spike group
+def test_make_target_runs_point_11_alone() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("\nspike-0008-v11:\n", 1)[1].split("\n\n", 1)[0]
+    assert (
+        "uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py" in target
+    )
+
+
+# Points 1-10 are the ADR-0008 validation points. Point 11 (packet 014) serves ARCHITECTURE.md 6.3.
 def test_one_spike_test_module_per_validation_point() -> None:
     modules = sorted(path.name for path in (SPIKE / "tests").glob("test_v*.py"))
-    assert [name[:8] for name in modules] == [f"test_v{n:02d}" for n in range(1, 11)]
+    assert [name[:8] for name in modules] == [f"test_v{n:02d}" for n in range(1, 12)]
 
 
 def test_import_contract_forbids_spike_code_in_pm() -> None:
@@ -76,8 +86,31 @@ def test_import_contract_forbids_spike_code_in_pm() -> None:
     assert set(contract["forbidden_modules"]) == {"spike0008", "spikes"}
 
 
-def test_no_spike_file_imports_pm() -> None:
-    assert _spike_imports_pm(SPIKE) == []
+# Packet 014 narrows the packet 010 rule: only the point 11 entitlement module imports pm, to call
+# the real selector read-only. The direction pm -> spike stays forbidden (import-linter).
+ENTITLEMENT = SPIKE / "spike0008" / "entitlement.py"
+
+
+def test_only_the_entitlement_module_imports_pm() -> None:
+    assert _spike_imports_pm(SPIKE) == [str(ENTITLEMENT)]
+
+
+# The module imports only the read-side policy code: no write helper, no other table.
+READ_SIDE = {"Action", "ProjectRecord", "authorize", "load_actor", "visible_projects", "project"}
+
+
+def test_entitlement_module_imports_only_read_side_policy_code() -> None:
+    assert _imported_names(ENTITLEMENT) == READ_SIDE
+
+
+def _imported_names(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("pm.")
+        for alias in node.names
+    }
 
 
 # AC11 adversarial: the scans catch a broken isolation
