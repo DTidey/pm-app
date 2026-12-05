@@ -1,0 +1,101 @@
+# Test Plan: check-before-send-spike
+
+Path: `docs/test-plans/014-check-before-send-spike.md`
+
+## What changed
+- `spikes/adr-0008/spike0008/sendcheck.py`: a per-connection writer task with the check before send of ARCHITECTURE.md 6.3. It has a batch mode and the v0.5 comparison mode (`observed`). `CheckedHub` extends the packet 010 hub.
+- `spikes/adr-0008/spike0008/entitlement.py`: the real `pm` board read check, called read-only. It is the only spike file that imports `pm`.
+- `spikes/adr-0008/tests/test_v11_check_before_send.py` ("point 11") and its helpers in `spikes/adr-0008/tests/v11_support.py`.
+- `spikes/adr-0008/tests/conftest.py`: `summary.json` lists `v11`, and it lists only the points that a run selected.
+- `Makefile`: the target `spike-0008-v11` runs point 11 alone.
+- `tests/test_spike_isolation.py` and `tests/test_repo_config.py` describe the new module, the new target and the one module that can import `pm`.
+- The results record is `docs/reviews/check-before-send-spike.md`.
+
+## How the tests run
+- `make spike-0008-v11` runs `uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s`. `make spike-0008` runs point 11 with the packet 010 points. `make test` and CI do not run them.
+- One PostgreSQL 17.12 container with TLS serves the session (the packet 010 fixture). Each test creates its own database. The database holds:
+  - the packet 010 outbox and relay tables and the Procrastinate schema
+  - the `pm` schema at Alembic head, with the runtime grants of the migrations.
+  The packet 010 access stand-in tables and export tables are dropped before the migrations run.
+- The writers connect as the test role `spike_runtime`. The `pm` migrations grant its privileges. Its connections set `lock_timeout` to 1 second.
+- The access change stand-in runs `UPDATE disclosure_revision SET value = value + 1` first, then the change, then the `access.changed` outbox event under the outbox lock, in one transaction.
+- Pause hooks in the writer (`locked` and `before_handoff`) are `asyncio.Event` objects. The tests observe lock waits in `pg_stat_activity` and `pg_blocking_pids()`. Sleeps only pace the race loop producers.
+- The module writes `v11.json` to `SPIKE_RESULTS_DIR`, with one entry for each case and its verdict. An absent or failed case makes the module result Fail.
+- `spikes/adr-0008/README.md` lists every environment variable and its default. The default run takes about 2.5 minutes.
+
+## Acceptance tests (06 and 03-access-control)
+The spike gives component evidence. No acceptance test is complete, because the live hub, tasks and browsers do not exist yet.
+- AT-102 (C / P), part. The test removes the user's last grant at three points. The spike covers each point at component level:
+  - Point 1, "after an event's first access check and before the event is handed to the connection": `test_case_b_held_row_delays_revocation` and `test_adversarial_batch_boundary`. The revocation waits until the hand-off.
+  - Point 2, "while events are queued": `test_case_d_race_loop`. The writers fall behind the producer, so frames queue. Queued frames for a revoked user are dropped at hand-off (`queued_then_dropped`).
+  - Point 3, "while the event fan-out is stopped": `test_adversarial_fan_out_stopped`. No relay runs. Frames after the commit are dropped. The subscription does not close, because the spike has no independent signal (ARCHITECTURE.md 6.4).
+  - The closure deadline: `test_case_g_closure_after_access_changed` measures commit to closure against the 5-second value (P).
+- AT-88 (P), part: `test_case_g_closure_after_access_changed`, `test_case_a_revocation_first_drops_frame`, `test_adversarial_suspension_drops_frames` and `test_adversarial_viewer_downgrade_drops_frames`. Grant removal, suspension and the downgrade to Portfolio viewer drop the frames. Team membership removal: `test_adversarial_team_route_keeps_frames`.
+
+## Findings that the tests serve
+The approver records any status change. This packet changes none.
+
+| Finding | Cases | Tests |
+|---|---|---|
+| R-003 no defined release boundary at revocation | a, b, c, d, g | `test_case_a_revocation_first_drops_frame`, `test_case_b_held_row_delays_revocation`, `test_case_c_check_cannot_run`, `test_case_d_race_loop`, `test_case_g_closure_after_access_changed` |
+| N-001 observed revision is not committed revision | d, e | `test_case_d_race_loop`, `test_case_e_observed_revision_race_loop` |
+| AT-102 (later acceptance test) | b, d, g | Refer to "Acceptance tests" |
+
+## Acceptance criteria coverage
+- AC1: every point 11 test runs through the writer and the real `pm` entitlement, as the runtime role. `tests/test_spike_isolation.py::test_entitlement_module_imports_only_read_side_policy_code` checks the read-only imports. No file under `api/src/pm` changes (`git diff --stat main`).
+- AC2 (case a): `test_case_a_revocation_first_drops_frame`. The revocation commits first. 4 frames for the revoked user are dropped. The control user receives all 4.
+- AC3 (case b): `test_case_b_held_row_delays_revocation`. The writer pauses after its check, before the hand-off. The test waits until the revocation session shows `wait_event_type = 'Lock'` and the writer's backend in `pg_blocking_pids()`. After the release, the frame is handed over before the revocation takes the row. The next frame is dropped.
+- AC4 (case c): `test_case_c_check_cannot_run`:
+  - Variant 1: `pg_terminate_backend()` on the writer's connection while it holds the row. The frame is dropped with `AdminShutdown`.
+  - Variant 2: another session holds the row with `UPDATE`. The check reaches its lock timeout. The frame is dropped with `LockNotAvailable`.
+  - After each variant, the writer task is alive, and the next frame arrives.
+- AC5 (case d): `test_case_d_race_loop`. 30 writers, 5 repetitions of 400 frames and 10 revocations. Four criteria, each zero:
+  - check started after the revocation commit returned (the brief criterion)
+  - handed over after the revocation commit returned (the AT-102 criterion)
+  - handed over after the revocation took the row (the design criterion)
+  - the check read the revocation's revision and still delivered.
+- AC6 (case e): `test_case_e_observed_revision_race_loop`. The same loop with the `observed` writer. The test passes when the loop finds at least one frame that was checked after the revocation commit and delivered.
+- AC7 (case f): `test_case_f_check_cost`. One connection, 30 connections with one frame for each transaction, and 30 connections with batches of 10 frames. It also measures the revocation lock wait under a paced load of 5 events per second.
+- AC8 (case g): `test_case_g_closure_after_access_changed`. 5 revocations through the relay and `LISTEN/NOTIFY`. Each closure is compared with 5 seconds. A frame queued for a closed subscription is dropped. Later events reach only the open subscriptions.
+- AC9:
+  - `tests/test_spike_isolation.py`: `test_default_test_paths_exclude_the_spike`, `test_make_target_runs_point_11_alone`, `test_one_spike_test_module_per_validation_point` (now points 1-11), `test_only_the_entitlement_module_imports_pm`, `test_entitlement_module_imports_only_read_side_policy_code`, `test_spike_group_pins_procrastinate_exactly` (no new dependency).
+  - `tests/test_repo_config.py::test_makefile_targets` (the `spike-0008-v11` recipe).
+  - `api/tests/test_import_boundary.py::test_contracts_kept` (`pm` imports no spike code).
+  - The full `make spike-0008` run gives the packet 010 results of `docs/reviews/adr-0008-spike.md`.
+- AC10: `docs/reviews/check-before-send-spike.md`, reviewed by hand against `v11.json` of the full run.
+- AC11: `.github/scripts/validate_pr.py` on the PR draft, and a review by hand.
+
+## Edge cases
+- From spec:
+  - A revocation commits while a frame waits in the queue: `test_case_d_race_loop` (`queued_then_dropped`).
+  - A revocation starts while the writer holds the row: `test_case_b_held_row_delays_revocation`.
+  - The check connection dies while the writer holds the row: `test_case_c_check_cannot_run`, variant 1.
+  - The check waits on the row past its lock timeout: `test_case_c_check_cannot_run`, variant 2.
+  - The pool connection is broken after a failure: `test_case_c_check_cannot_run` (the next frame arrives on a new connection).
+  - Another valid route remains: `test_adversarial_team_route_keeps_frames`.
+  - Suspension and the downgrade to Portfolio viewer: `test_adversarial_suspension_drops_frames`, `test_adversarial_viewer_downgrade_drops_frames`.
+  - A batch checked in one transaction while a revocation waits: `test_adversarial_batch_boundary`.
+  - A subscription closes while frames for it are queued: `test_case_g_closure_after_access_changed`.
+- Adversarial cases in the point 11 module (beyond the spec cases):
+  - `test_adversarial_team_route_keeps_frames`: the check must not over-drop. A team route keeps the frames after the direct grant is removed (AC-27 rule 20).
+  - `test_adversarial_suspension_drops_frames` and `test_adversarial_viewer_downgrade_drops_frames`: the check uses the real actor and `authorize()`, not only the grant table.
+  - `test_adversarial_batch_boundary`: the batch mode keeps the boundary for the whole batch.
+  - `test_adversarial_fan_out_stopped`: the check holds without the fan-out.
+  - `test_case_e_observed_revision_race_loop`: the race loop sees the v0.5 design break.
+- Adversarial design breaks. Each one is a temporary change to `sendcheck.py`. We ran cases a-d and the batch case (2 repetitions of 200 frames in case d), then restored the code. `git status` was clean after each one.
+
+| Break | Change | Failing tests | Not detected by |
+|---|---|---|---|
+| M1 | `SELECT value FROM disclosure_revision` with no `FOR SHARE` | `test_case_b_held_row_delays_revocation` (the revocation does not wait), `test_case_c_check_cannot_run` (variant 2 delivers), `test_case_d_race_loop` (30 frames handed over after the revocation took the row), `test_adversarial_batch_boundary` | The brief criterion and the AT-102 criterion of case d. The in-process hand-off follows the check within microseconds |
+| M2 | Hand-off after the transaction ends | `test_case_b_held_row_delays_revocation`, `test_adversarial_batch_boundary` (the revocation does not wait) | Case d: no criterion found a frame |
+| M3 | Deliver the frame when the check raises | `test_case_c_check_cannot_run` (variant 1 delivers) | Not applicable |
+
+## Notes
+- Flaky risks:
+  - Case d and case e use random schedules. The seed is in the result. `SPIKE_V11_SEED` repeats the schedule, but not the exact interleaving.
+  - Case e can miss the violation in a run. The loop runs up to `SPIKE_V11_V05_REPS` repetitions and stops at the first violation.
+  - Case f and case g measure time on a shared host with 4 vCPUs. Another job on the host raises the numbers.
+  - Case g needs the relay process. A slow start raises the first closure time.
+- Determinism considerations:
+  - Cases a, b and c and the adversarial cases force their order with events and observed lock waits. They do not depend on timing.
+  - Each test uses its own database, so no state passes between tests.

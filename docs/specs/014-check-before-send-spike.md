@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/014-check-before-send-spike.md`  
 **Spec slug:** check-before-send-spike  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** DTidey  
 **Date:** 2026-12-05
 
@@ -34,7 +34,7 @@ The packet gives evidence for these IDs. It implements no production behaviour.
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
 | DEC-29.3 | C | 07-decision-register.md | Evidence: the check against committed access state immediately before the hand-off, and the accepted boundary (cases a, b, c and d) |
-| AC-27 | C / P | 03-access-control.md, section 2.5 | Evidence for rule 5 (check before hand-off, no grace period), rule 18 (no frame under the old authority after the commit, closure as the second control) and rule 24 (the accepted boundary). Rule 20 (another valid route keeps the frames) as an adversarial case. The 5-second closure value stays P (case g) |
+| AC-27 | C / P | 03-access-control.md, section 2.5 | Evidence for rule 5: the check before hand-off, with no grace period. Evidence for rule 18: no frame under the old authority after the commit, and closure as the second control. Evidence for rule 24: the accepted boundary. Rule 20 (another valid route keeps the frames) as an adversarial case. The 5-second closure value stays P (case g) |
 | AT-102 | C / P | 03-access-control.md, section 5 | Not run. The spike serves the later acceptance test. Its three revocation points map to cases b, d and g. AT-102 runs in Increment 2 against the real live hub |
 | DEC-29.4 | C | 07-decision-register.md, ARCHITECTURE.md 4.5 | The writer takes the `disclosure_revision` row `FOR SHARE` as step 1 of the lock order. The access change stand-in takes it with `UPDATE` first, and the outbox lock last |
 | DEC-30.1 | C | 07-decision-register.md | Foundation evidence for R-003 and N-001 before GATE-I2. The approver records any status change |
@@ -63,7 +63,7 @@ In scope:
 - A batch mode of the writer: it checks several queued frames of one connection in one transaction (ARCHITECTURE.md 6.3 cost note).
 - A v0.5 stand-in mode of the writer (`observed`). It caches the entitlement result for each observed revision and takes no `FOR SHARE`. A poller updates the observed revision every second. The mode exists only to show that the race loop can see the difference.
 - The entitlement module `spikes/adr-0008/spike0008/entitlement.py`. It is the only spike file that imports `pm`. It calls the real `pm` selector and `authorize()` read-only.
-- The access change stand-in in the test module, as ARCHITECTURE.md 4.5 states: `UPDATE disclosure_revision SET value = value + 1` first, then the grant removal, then the `access.changed` outbox event, in one transaction.
+- The access change stand-in in the test module. It follows ARCHITECTURE.md 4.5 in one transaction: `UPDATE disclosure_revision SET value = value + 1` first. Then the grant removal. Then the `access.changed` outbox event.
 - The point 11 database: the `pm` Alembic migrations at head, the packet 010 outbox and relay tables and the Procrastinate schema. The packet 010 access stand-in tables and export tables are not created in it.
 - The test module `spikes/adr-0008/tests/test_v11_check_before_send.py` with cases a-g and the adversarial cases.
 - The Makefile target `spike-0008-v11`.
@@ -106,9 +106,11 @@ Out of scope / non-goals:
   - `SPIKE_V11_REPS` (5): the repetitions of the race loop in case d
   - `SPIKE_V11_FRAMES` (400): the frames for each repetition of the race loop
   - `SPIKE_V11_REVOKES` (10): the revocations for each repetition of the race loop
-  - `SPIKE_V11_V05_REPS` (5): the repetitions of the race loop in the v0.5 mode
+  - `SPIKE_V11_GAP_MS` (5): the mean gap between two frames of the race loop, in milliseconds
+  - `SPIKE_V11_V05_REPS` (5): the maximum repetitions of the race loop in the v0.5 mode
   - `SPIKE_V11_COST_FRAMES` (100): the frames of the cost run in case f
   - `SPIKE_V11_BATCH` (10): the batch size of the batch run in case f
+  - `SPIKE_V11_PACED_FRAMES` (50) and `SPIKE_V11_PACED_GAP_MS` (200): the paced run of case f, which measures the revocation lock wait at 5 events per second
   - `SPIKE_V11_CLOSURES` (5): the revocations of case g
   - `SPIKE_V11_POOL` (30): the size of the writer connection pool
   - `SPIKE_V11_CHECK_TIMEOUT_MS` (1000): the lock timeout of the check
@@ -141,7 +143,7 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
   Each time, the frame is dropped and the writer survives. The next frame is checked again and arrives.
 - AC5 (case d): The race loop. 30 writers receive a stream of frames while revocations commit at random points. No frame whose check started after the revocation commit is delivered. No frame for a revoked record is handed over after the revocation commit. The results give the frame count, the revocation count and every violation.
 - AC6 (case e): The race loop runs with the v0.5 mode of the writer (observed revision, no `FOR SHARE`). The results show that the race loop finds a violation, or they record that it did not within the repetitions.
-- AC7 (case f): The results give p50 and p95 of the check for each frame with 30 connections. They also give p50 and p95 for each frame and for each transaction when the writer checks several queued frames of one connection in one transaction.
+- AC7 (case f): The results give p50 and p95 of the check for each frame with 30 connections. The writer can also check several queued frames of one connection in one transaction. For this batch mode, the results give p50 and p95 for each frame and for each transaction. They also give the access change lock wait under a paced load, for comparison with the race loop.
 - AC8 (case g): After the `access.changed` event reaches the hub through the relay and `LISTEN/NOTIFY`, the hub closes the affected subscription. The results give the time from the revocation commit to the closure for each revocation, against the 5-second value (P). The writer drops frames that were queued for the closed subscription.
 - AC9: Isolation:
   - The point 11 tests stay outside the default `testpaths`. `make spike-0008` and `make spike-0008-v11` run them. `make test` and CI do not.
@@ -176,9 +178,10 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
 - The user is suspended or becomes a Portfolio viewer. The frames stop (AC-02, AC-27 rule 17).
 - A batch of queued frames is checked in one transaction while a revocation waits. The whole batch arrives. The next batch is dropped.
 - A subscription closes while frames for it are queued. The writer drops them.
+- The revocation commits while the event fan-out is stopped. The check before send still drops every frame. The subscription closes only through the relay in the spike.
 
 ## Test guidance
-- AC1 -> `test_v11_check_before_send.py`: every case, through the writer. `test_adversarial_team_route_keeps_frames`, `test_adversarial_suspension_drops_frames`, `test_adversarial_viewer_downgrade_drops_frames`
+- AC1 -> `test_v11_check_before_send.py`: every case, through the writer. `test_adversarial_team_route_keeps_frames`, `test_adversarial_suspension_drops_frames`, `test_adversarial_viewer_downgrade_drops_frames`, `test_adversarial_batch_boundary`, `test_adversarial_fan_out_stopped`
 - AC2 -> `test_case_a_revocation_first_drops_frame`
 - AC3 -> `test_case_b_held_row_delays_revocation`
 - AC4 -> `test_case_c_check_cannot_run` (two variants)
@@ -186,7 +189,7 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
 - AC6 -> `test_case_e_observed_revision_race_loop`
 - AC7 -> `test_case_f_check_cost`
 - AC8 -> `test_case_g_closure_after_access_changed`
-- AC9 -> `tests/test_spike_isolation.py`, `tests/test_repo_config.py::test_makefile_targets`, `api/tests/test_import_boundary.py`, the `make spike-0008` run
+- AC9 -> `tests/test_spike_isolation.py` (`test_only_the_entitlement_module_imports_pm`, `test_entitlement_module_imports_only_read_side_policy_code`, `test_make_target_runs_point_11_alone`), `tests/test_repo_config.py::test_makefile_targets`, `api/tests/test_import_boundary.py`, the `make spike-0008` run
 - AC10 -> `docs/reviews/check-before-send-spike.md`, reviewed by hand
 - AC11 -> `.github/scripts/validate_pr.py` on the PR draft, reviewed by hand
 

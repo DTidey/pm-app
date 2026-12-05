@@ -52,6 +52,12 @@ Release policy:
   - `make spike-0008` and the dependency group `spike` with `procrastinate==3.12.0`. `make test`, CI and the production image do not use them
   - an import-linter contract: `pm` imports no spike code
   - the results record `docs/reviews/adr-0008-spike.md`.
+- Point 11 of the spike: the "check before send" of ARCHITECTURE.md 6.3 (packet `014-check-before-send-spike`). It is evidence for R-003 and N-001 before GATE-I2, not the production live hub:
+  - `spikes/adr-0008/spike0008/sendcheck.py`: a per-connection writer that holds the `disclosure_revision` row `FOR SHARE` from the check to the hand-off, and a hub that extends the packet 010 hub
+  - `spikes/adr-0008/spike0008/entitlement.py`: the real `pm` board read check, called read-only. It is the only spike module that imports `pm`
+  - `spikes/adr-0008/tests/test_v11_check_before_send.py`: cases a-g and five adversarial cases on the `pm` schema at Alembic head
+  - `make spike-0008-v11` runs point 11 alone. `make test` and CI do not run it
+  - the results record `docs/reviews/check-before-send-spike.md`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

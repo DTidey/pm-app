@@ -2,7 +2,9 @@
 
 This folder holds the validation spike of `docs/adr/0008-job-queue.md`. The spike proves or disproves the job queue design. It is not the production job system. The results are in `docs/reviews/adr-0008-spike.md`. The spec is `docs/specs/010-job-queue-spike.md`.
 
-The `pm` package never imports this code. An import-linter contract in `pyproject.toml` enforces this rule.
+The folder also holds point 11 (packet 014). It is not an ADR-0008 validation point. It proves the "check before send" of `docs/ARCHITECTURE.md` 6.3 (C, DEC-29.3). Its results are in `docs/reviews/check-before-send-spike.md`. Its spec is `docs/specs/014-check-before-send-spike.md`.
+
+The `pm` package never imports this code. An import-linter contract in `pyproject.toml` enforces this rule. One spike module, `spike0008/entitlement.py`, imports the read-side `pm` policy code for point 11. `tests/test_spike_isolation.py` allows only this module.
 
 ## Run
 
@@ -10,7 +12,13 @@ The `pm` package never imports this code. An import-linter contract in `pyprojec
 make spike-0008
 ```
 
-The target runs `uv run --group spike pytest spikes/adr-0008/tests`. The `spike` dependency group adds `procrastinate==3.12.0`. The default `uv sync`, the production image and `make test` do not install or run it.
+The target runs `uv run --group spike pytest spikes/adr-0008/tests`. It includes point 11. To run point 11 alone:
+
+```bash
+make spike-0008-v11
+```
+
+ The `spike` dependency group adds `procrastinate==3.12.0`. The default `uv sync`, the production image and `make test` do not install or run it.
 
 The tests need Docker. They start one PostgreSQL 17 container (with TLS) and build the application image for validation 10. Each test uses its own database. The tests remove every container and image tag that they start. If a test stalls on disk I/O, add `PYTEST_ADDOPTS=--basetemp=/dev/shm/<folder>` and delete the folder afterwards.
 
@@ -31,11 +39,14 @@ Each test module writes its measurements to `SPIKE_RESULTS_DIR` as one JSON file
 | `spike0008/worker.py` | The worker process: start-up catch-up, then a Procrastinate worker |
 | `spike0008/api.py` | The minimal FastAPI application |
 | `spike0008/crash.py` | Named crash points (`SIGKILL` to the own process) and pause points |
+| `spike0008/sendcheck.py` | Point 11: the per-connection writer with the check before send, and `CheckedHub`, which extends the hub |
+| `spike0008/entitlement.py` | Point 11: the real `pm` board read check, called read-only |
 | `tests/test_v01_stack.py` ... `tests/test_v10_sandbox.py` | One test module for each validation point |
+| `tests/test_v11_check_before_send.py` and `tests/v11_support.py` | Point 11: cases a-g and the adversarial cases. The database holds the `pm` schema at Alembic head |
 
 ## Environment variables
 
-The tests read these variables. The defaults give a run of under 15 minutes on pvectaidev.
+The tests read these variables. The defaults give a run of under 15 minutes on pvectaidev. Point 11 alone takes under 5 minutes.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -50,6 +61,20 @@ The tests read these variables. The defaults give a run of under 15 minutes on p
 | `SPIKE_V7_MOVES` | `20` | Validation 7: the number of unrelated stand-in task moves |
 | `SPIKE_V7_BURST` | `300` | Validation 7: the number of events in the write burst |
 | `SPIKE_SANDBOX_IMAGE` | not set | Validation 10: an existing image. If it is not set, the test builds the `app` target of the `Dockerfile` |
+| `SPIKE_V11_CONNECTIONS` | `30` | Point 11: the number of connections in cases d, e and f |
+| `SPIKE_V11_REPS` | `5` | Point 11, case d: the repetitions of the race loop |
+| `SPIKE_V11_FRAMES` | `400` | Point 11, cases d and e: the frames in each repetition |
+| `SPIKE_V11_REVOKES` | `10` | Point 11, cases d and e: the revocations in each repetition |
+| `SPIKE_V11_GAP_MS` | `5` | Point 11, cases d and e: the mean gap between two frames, in milliseconds |
+| `SPIKE_V11_V05_REPS` | `5` | Point 11, case e: the maximum repetitions of the v0.5 race loop. The loop stops at the first violation |
+| `SPIKE_V11_COST_FRAMES` | `100` | Point 11, case f: the frames of each cost run |
+| `SPIKE_V11_BATCH` | `10` | Point 11, case f: the batch size of the batched cost run |
+| `SPIKE_V11_PACED_FRAMES` | `50` | Point 11, case f: the frames of the paced revocation-wait run |
+| `SPIKE_V11_PACED_GAP_MS` | `200` | Point 11, case f: the mean gap between two frames of the paced run |
+| `SPIKE_V11_CLOSURES` | `5` | Point 11, case g: the number of revocations |
+| `SPIKE_V11_POOL` | `30` | Point 11: the size of the writer connection pool |
+| `SPIKE_V11_CHECK_TIMEOUT_MS` | `1000` | Point 11: the lock timeout of the check, in milliseconds |
+| `SPIKE_V11_SEED` | the current time | Point 11, cases d, e and f: the seed of the random schedule |
 
 The tests set these variables for the relay and worker processes. Production uses minutes where the spike uses seconds.
 
