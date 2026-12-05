@@ -19,7 +19,7 @@ This document defines how the first release is delivered and how it is accepted.
 - every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-139) (revised 2026-12-02, R-044)
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26)
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-35 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26"
 
 Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28)
 
@@ -1005,6 +1005,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | AT-135 | Not adopted. Text kept | DEC-31.3 |
 | Header, sections 1–5 | DEC-31 marker part 6 of 7. P to C where a selected DEC or a C rule decides the item: DEC-02–DEC-11, DEC-14 (increment plan, TEST-01, FIX-01–FIX-03, DOC-01), DEC-16, DEC-17, DEC-28, DEC-29 and DEC-31.4 (AT-93–AT-99, AT-120–AT-139). Tests outside the named scope are C where their source is C. A sentence inside a P bullet of a scope-note ID gets its own C marker where a C rule decides it, for example FL-01. Mixed items split into C and P parts. Parts that wait for a scope-note ID, a P source rule or ARCHITECTURE.md stay P. Old text kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
 | Section 5.5, AT-132 | DEC-31 consistency pass, after parts 1–7. Section 5.5: the pointer to 04-non-functional-and-operations names its C, P and O parts. AT-132: the reason of the P bullet names the Procrastinate library and the render subprocess design of ARCHITECTURE.md, section 7.6. JOB-05 is C / P. The marker does not change. Old text kept in a "Superseded by DEC-31" note | DEC-31.2 |
+| Section 1 | The range of decisions in 07-decision-register is DEC-01–DEC-35. GATE-I2.P item 3 does not change. DEC-35 names the run for its second-developer part. Old text kept in a "Superseded by DEC-35" note | DEC-35 |
 
 ### 6.3 Added requirements
 

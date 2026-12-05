@@ -40,7 +40,7 @@ Each finding has exactly one status:
 
 ### 2.3 Facts that apply to every row
 
-- Approver: every decision DEC-01–DEC-34 has the approver "To record" (07-decision-register, section 1). The requester selected them. This record does not say whether a selection counts as an approval. Refer to item 18 in section 7.
+- Approver: every decision DEC-01–DEC-35 has the approver "To record" (07-decision-register, section 1). The requester selected them. This record does not say whether a selection counts as an approval. Refer to item 18 in section 7.
 - "Evidence" means a test on main at commit `e0fa890` that this record read. A test reference has the form `file::test name`. A Vitest reference gives the file and the test title in quotes.
 - The rows TS-02, R-010, R-015, N-007 and N-008 also cite the ADR-0008 spike on main at commit `27233e7`. Its record is `docs/reviews/adr-0008-spike.md`. A spike test reference starts with `spikes/adr-0008/tests/`.
 - "None" in the evidence column means that main has no code or test for the fix.
@@ -67,7 +67,7 @@ Abbreviations in the table: "01" to "07" are the requirement documents. "ARCH" i
 | TS-02 | Export execution topology | Development technical lead. Approved topology, limit strategy and failure contract, with representative feasibility evidence. Numeric limits before Increment 6 (07 §3) | DEC-08 (C, selected by DEC-31.1). DEC-34.1 (C): the periodic check of running exports. DEC-34.2 (C): the separate render container. Procrastinate and WeasyPrint stay P. The recovery action, the render container image, transport and limits stay P | ARCH §7, JOB-01–JOB-05, §7.3 and §7.6 (DEC-34). ADR-0008, "Validation result". 06 §2.1, export milestone 1 | Partial, spike at `27233e7`. Point 1 Pass: `spikes/adr-0008/tests/test_v01_stack.py::test_request_to_published_file`. Point 5 Partial: the 4 tests of `test_v05_export_recovery.py` pass, for example `test_killed_during_render_is_recovered` and `test_worker_killed_every_attempt_stops_at_budget`. Point 8 Fail: `test_v08_slow_attempt.py::test_obsolete_completion_then_newer_attempt_killed` is a strict XFAIL. The export stays `running`. Point 10 Fail: `test_v10_sandbox.py::test_render_subprocess_sandbox`. The DEC-34 fixes are not built, so their evidence is missing. Main has no export code | Decision present, evidence missing |
 | TS-03 | One policy boundary | Development technical lead. Canonical policy module and selector contract, entry-point inventory and passing foundation deny and non-disclosure cases (07 §3) | DEC-07 (C, selected by DEC-31.1) | ARCH §4.5 POL-01–POL-03 (C) | Present for projects and teams. Refer to section 5.2. For example `api/tests/test_projects_api.py::test_invisible_project_same_as_missing` | Settled: decision and evidence present |
 | DR-01 | Increment 2 default register | Service product owner and development technical lead. Accepted default register with IDs, authority, rationale and decision dates (07 §3) | DEC-31.1 (C) selects DEC-01–DEC-14 | 07 §4 (status column), 07 §8.4 DR-01 row | 07 §4 holds the IDs, the owner roles (authority), the due gates, the selected options and the date 2026-12-02. The rationale is missing: 07 §4 has no rationale field for DEC-01–DEC-14. The approver is "To record" | Decision present, evidence missing |
-| DR-02 | Clean-checkout sign-in and production refusal | Development technical lead. Clean-checkout local sign-in demonstration and production refusal of development identity configuration. Real-Okta release test planned (07 §3) | DEC-06 (C, selected by DEC-31.1) | ARCH §12.8 LOCAL-01, LOCAL-02 (C / P) | Production refusal: present (section 5.3). Automated Dex sign-in: present. Manual demonstration by a second developer: not recorded (section 6). Real-Okta test: Increment 7 | Decision present, evidence missing |
+| DR-02 | Clean-checkout sign-in and production refusal | Development technical lead. Clean-checkout local sign-in demonstration and production refusal of development identity configuration. Real-Okta release test planned (07 §3) | DEC-06 (C, selected by DEC-31.1). DEC-35 (C): the 2026-12-05 run counts as the second developer's run | ARCH §12.8 LOCAL-01, LOCAL-02 (C / P) | Production refusal: present (section 5.3). Automated Dex sign-in: present. Manual demonstration by a second developer: recorded on 2026-12-05 at commit `63c0353`, "Pass with deviations" (section 6.3). Step 6 passed only with a database CA override outside the repository. Packet 011 fixes the deviations and is not merged. The approver decides whether the run closes the evidence (section 7, item 17). Real-Okta test: Increment 7 | Decision present, evidence missing |
 | R-001 | Global sequence numbers reveal hidden activity | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C): invalidation-only events, no client sequence, no replay | 03 AC-27 (rule 14 replaced). ARCH §6.2, §6.5 | None. Main has no outbox or live hub. ARCH §16 places the outbox ordering test before GATE-I2 (ADR-0008 validation 7). AT-100 (C) is Increment 2 | Decision present, evidence missing |
 | R-002 | Removal events name undelivered tasks | Document fix and foundation evidence (DEC-30.1) | DEC-29.1 (C): an event names only a task that the recipient can read | 03 AC-27 (rule 12 replaced). 01 RT-07. ARCH §6.3 | None. AT-101 (C). The live board comes in Increment 2 | Later increment: needs an approved deferral |
 | R-003 | No defined release boundary at revocation | Document fix and foundation evidence (DEC-30.1) | DEC-29.3 (C): check against committed access state before hand-off. The 5-second closure value stays P | 03 AC-27 rules 5, 18 and 24. ARCH §6.3, §6.4 | None. ARCH §16 places "the check before send" before GATE-I2. AT-102 (C / P) is Increment 2 | Decision present, evidence missing |
@@ -109,7 +109,7 @@ GATE-I2.P (06-delivery-and-acceptance, section 2.1) has three C items:
 |---|---|---|---|
 | 1 | An approved option for each High finding (GATE-I2, DEC-30.1). P: an explicit approved deferral in place of an option | Missing | 7 findings are settled, with the approver "To record". 11 findings have a decision but no evidence. 4 findings have no C decision. One of them (R-010) has evidence. 9 findings need evidence from a later increment. No deferral is recorded. Refer to section 3 |
 | 2 | An adopted Increment 2 default set (GATE-I2, DR-01). DEC-31.1 adopts it (DEC-01–DEC-14) | Present | 07-decision-register, section 4: every entry DEC-01–DEC-14 is "Selected (C) by DEC-31.1 (2026-12-02)". The approver is "To record". The DR-01 rationale is not recorded (section 3) |
-| 3 | Recorded foundation evidence for issuer/subject identity, direct-request non-disclosure and a second developer's clean-checkout sign-in (DEC-06, DEC-07, DEC-30.1) | Missing (one of three parts) | Issuer/subject identity: present (section 5.1). Direct-request non-disclosure: present for projects and teams (section 5.2). Clean-checkout sign-in by a second developer: not recorded (section 6) |
+| 3 | Recorded foundation evidence for issuer/subject identity, direct-request non-disclosure and a second developer's clean-checkout sign-in (DEC-06, DEC-07, DEC-30.1) | Recorded. Closure open (section 7, item 17) | Issuer/subject identity: present (section 5.1). Direct-request non-disclosure: present for projects and teams (section 5.2). Clean-checkout sign-in by a second developer: recorded on 2026-12-05, "Pass with deviations" (section 6.3). DEC-35 counts the run as the second developer's run. Step 6 passed only with a database CA override outside the repository. The approver decides whether the run closes the item now or after packet 011 |
 
 The P sentence after the list applies to a deferral: "A deferral needs an owner, reason, impact and replacement gate. A deferral is not automatic acceptance." No selected DEC adopts the deferral rule (GATE-I2.P item 1, P part).
 
@@ -202,24 +202,30 @@ The Vitest files that section 3 names ran in `make test` for this packet. On the
 
 This is a manual demonstration. A second developer does it on the development database. That database has migrations 0001-0003 (2026-12-04). LOCAL-02 (ARCHITECTURE.md, section 12.8) requires it before Increment 2. AT-40 verifies the related handover outcome.
 
-The steps come from `README.md`, sections "Local stack" and "Operator commands". The developer must not be the author of packets 007-009.
+The steps come from `README.md`, sections "Local stack" and "Operator commands". The developer must not be the author of packets 007-009. DEC-35 (07-decision-register, section 5.14) decides that the 2026-12-05 run counts as the second developer's run. The rule about the author does not apply to this run.
 
 ### 6.1 Checklist
 
-- [ ] 1. Clean clone. Clone the repository into an empty folder. Check out the commit under test. Record its hash below.
-- [ ] 2. Prerequisites. Docker Engine with Compose v2 and mkcert are installed.
-- [ ] 3. Credentials file. `~/.config/pm-app/dev.env` exists with mode 600. It sets `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL` with personal, development-only credentials (OI-14). The file is outside the repository.
-- [ ] 4. mkcert root. Run `mkcert -install`, then `make dev-certs`. The folder `.dev-certs/` holds `cert.pem`, `key.pem` and `rootCA.pem`.
-- [ ] 5. Start the dev profile: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build`. Dex, `api-dev`, `web-dev` and `proxy-dev` start.
-- [ ] 6. Migrate: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate`. The development database has revisions 0001–0003 since 2026-12-04, so the step applies no revision.
-- [ ] 7. Seed: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm -e PM_ENVIRONMENT=development -e PM_OIDC_ISSUER=https://pm.localhost:8443/dex operator dev-seed`.
-- [ ] 8. For each synthetic user in section 6.2:
+- [x] 1. Clean clone. Clone the repository into an empty folder. Check out the commit under test. Record its hash below.
+- [x] 2. Prerequisites. Docker Engine with Compose v2 and mkcert are installed.
+  - Deviation 1 (2026-12-05): mkcert, libnss3-tools and make were not installed. The developer installed them. README "Prerequisites" lists mkcert only. It does not list make or libnss3-tools.
+- [x] 3. Credentials file. `~/.config/pm-app/dev.env` exists with mode 600. It sets `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL` with personal, development-only credentials (OI-14). The file is outside the repository.
+- [x] 4. mkcert root. Run `mkcert -install`, then `make dev-certs`. The folder `.dev-certs/` holds `cert.pem`, `key.pem` and `rootCA.pem`.
+- [x] 5. Start the dev profile: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build`. Dex, `api-dev`, `web-dev` and `proxy-dev` start.
+- [x] 6. Migrate: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate`. The development database has revisions 0001–0003 since 2026-12-04, so the step applies no revision.
+  - Deviation 2 (2026-12-05): the command failed as written. psycopg reported that the root certificate file `/home/david/.config/pm-app/pvectpostgres-ca.crt` does not exist.
+  - The database URL uses `sslmode=verify-full` with `sslrootcert=<host path>`. `deploy/compose/compose.yaml` mounts no database CA into `migrate`, `operator` or `api-dev`.
+  - The developer used an override file outside the repository. It bind-mounts the CA file read-only at the same path into these three services. Then steps 5-9 passed. TLS verification stayed `verify-full`.
+- [x] 7. Seed: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm -e PM_ENVIRONMENT=development -e PM_OIDC_ISSUER=https://pm.localhost:8443/dex operator dev-seed`.
+- [x] 8. For each synthetic user in section 6.2:
   - Open `https://pm.localhost:8443` and select "Sign in". Dex shows its login form.
   - Sign in with the email and the password from the README table "Synthetic users".
   - The page shows the name and the role.
   - In the same browser, open `https://pm.localhost:8443/api/v1/projects` and `https://pm.localhost:8443/api/v1/teams`. The lists agree with section 6.2.
   - Select "Sign out". The signed-out page shows.
-- [ ] 9. Stop: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down`.
+  - Result (2026-12-05): all four synthetic users signed in through Dex. Each page showed the correct name and role. The two lists agreed with section 6.2. "Sign out" showed the signed-out page ("Signed out", "You are signed out of the service.").
+  - Deviation 3 (2026-12-05): the browser ran on a separate client machine. It showed a certificate warning. The mkcert root ("mkcert david@pvectaidev") is trusted only on the development host, where `mkcert -install` ran. README assumes that the browser runs on the stack host.
+- [x] 9. Stop: `docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down`.
 
 ### 6.2 What each synthetic user sees
 
@@ -236,11 +242,11 @@ The values come from `README.md`, section "Access fixture".
 
 | Field | Value |
 |---|---|
-| Date | To record |
-| Developer | To record |
-| Commit | To record |
-| Result | To record |
-| Notes | To record |
+| Date | 2026-12-05 |
+| Developer | David Tidey (DEC-35) |
+| Commit | `63c0353` |
+| Result | Pass with deviations |
+| Notes | The stack ran on the development host. The browser ran on a separate client machine.<br>- Deviation 1 (step 2): make and libnss3-tools are not in README "Prerequisites". The developer installed mkcert, libnss3-tools and make.<br>- Deviation 2 (step 6): `run --rm migrate` failed as written, because Compose mounts no database CA. An override file outside the repository mounted the CA. TLS verification stayed `verify-full`.<br>- Deviation 3 (step 8): certificate warning on the client machine. The mkcert root is trusted only on the development host.<br>Packet 011 fixes deviations 1-3. It is not merged |
 
 ## 7. Items for the approver
 
@@ -278,8 +284,15 @@ The open approver questions stay open as they are:
 14. The DEC-31.4 scope note (07-decision-register, section 5.10). The approver must confirm the extra IDs LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, AC-28, AC-29, OPS-03, OPS-04 and the live-update metric in 04. Their P parts stay P until then.
 15. The tests outside the DEC-31.4 named scope, for example AT-70–AT-90 and the P tests AT-16, AT-21, AT-22 and AT-24. 03-access-control, section 5.3, says: "The approver decides the adoption of AT-70–AT-90."
 16. The four ARCHITECTURE.md C bullets that name implementation details.
-17. GATE-I2.P item 3: the clean-checkout sign-in record in section 6.3 is "To record".
-18. The approver name: every DEC entry has the approver "To record" (07-decision-register, section 1). Decide whether a requester selection meets "an approved option" in GATE-I2.P item 1, or record the approver for each DEC.
+17. GATE-I2.P item 3: the clean-checkout sign-in by a second developer (section 6.3). DEC-35 counts the 2026-12-05 run as the second developer's run. The result is "Pass with deviations". Step 6 passed only with a database CA override outside the repository.
+   - Decision needed: does the run close GATE-I2.P item 3 and the DR-02 manual demonstration?
+   - Option A: the run closes the item now.
+   - Option B: the item closes after packet 011 merges, with a re-run of step 6 as written.
+   - Option C: the item closes after packet 011 merges, with no re-run.
+   - Also open: do later runs need a different person? DEC-35 decides only the 2026-12-05 run.
+   - Until the approver decides, DR-02 stays "Decision present, evidence missing" (section 3).
+   - Old text: "GATE-I2.P item 3: the clean-checkout sign-in record in section 6.3 is \"To record\"."
+18. The approver name: every DEC entry has the approver "To record" (07-decision-register, section 1). Decide whether a requester selection meets "an approved option" in GATE-I2.P item 1, or record the approver for each DEC. This includes DEC-35: decide whether the approver accepts the decision of the requester that the 2026-12-05 run counts.
 19. DR-01, the rationale of the default register (Decision present, evidence missing).
    - Decision needed: record the rationale for DEC-01–DEC-14.
    - Source: 07-decision-register, section 4 (P), requires "selected option and rationale as separate fields". Section 3 (DR-01) requires the rationale.
@@ -292,14 +305,18 @@ This record changes no requirement, marker, decision or test. These stale or inc
    - `docs/requirements/07-decision-register.md:791` and `:792` (revision ledger)
    - `docs/requirements/00-overview.md:19` and `:21`
    - `docs/ARCHITECTURE.md:1512` and `:1538` (change log).
-2. `docs/requirements/06-delivery-and-acceptance.md:22` says "Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register". The register now holds DEC-01–DEC-32 and OI-01–OI-14.
+2. Done in part (2026-12-05, DEC-35). `docs/requirements/06-delivery-and-acceptance.md:22` now gives the range DEC-01–DEC-35. It still gives the open items as OI-01–OI-08. The register holds OI-01–OI-15. Old text: "`docs/requirements/06-delivery-and-acceptance.md:22` says \"Decisions DEC-01–DEC-26 and open items OI-01–OI-08 are in 07-decision-register\". The register now holds DEC-01–DEC-32 and OI-01–OI-14."
 3. `docs/specs/009-viewer-team-read.md:13`, `:31` and `:32` say "to be recorded as DEC-32". 07-decision-register, section 5.11, now records DEC-32.
 4. `docs/requirements/07-decision-register.md:700`, `:702` and `:719` keep the disposition "Engineering gate" for TS-01, TS-03 and DR-02. Packets 007-009 now give part of the evidence. Section 8 is history under the outcome note at line 658, so a change is possibly not necessary.
 5. Done in part (2026-12-05). `docs/reviews/adr-0008-spike.md` (commit `27233e7`) records the spike results. Points 1-4, 6, 7 and 9 Pass. Point 5 is Partial. Points 8 and 10 Fail. ADR-0008 has a "Validation result" section that points to the record. DEC-34 answers points 8 and 10, but its fixes are not built. ADR-0008 stays Proposed. The approver decides its status (spike record, follow-up 1). Old text: "`docs/adr/0008-job-queue.md:123` names a validation spike before GATE-I2. Main holds no result of the spike. TS-02, R-010, R-015, N-007 and N-008 depend on it."
 6. `docs/requirements/07-decision-register.md:67` (section 3, DR-01) requires a register "with IDs, authority, rationale and decision dates". `:80` (section 4, P) and `:49` (section 2, P) require the rationale as a recorded field. The section 4 table at `:88`–`:101` has no rationale field for DEC-01–DEC-14.
+7. README "Prerequisites" lists mkcert only. It does not list make or libnss3-tools (section 6.1, deviation 1). Packet 011 plans the fix.
+8. `deploy/compose/compose.yaml` mounts no database CA into `migrate`, `operator` or `api-dev`. With `sslmode=verify-full` and a host path in `sslrootcert`, `run --rm migrate` fails (section 6.1, deviation 2). Packet 011 plans the fix.
+9. README has no trust step for a browser on a separate client machine. The mkcert root is trusted only on the stack host (section 6.1, deviation 3). Packet 011 plans the fix.
 
 ## 9. Change notes
 
 | Date | Change |
 |---|---|
 | 2026-12-05 | ADR-0008 spike results (`docs/reviews/adr-0008-spike.md`, commit `27233e7`) and DEC-34. Section 2.3: the approver fact names DEC-01–DEC-34, and a new fact names the spike commit. Section 3: TS-02, R-015, N-007 and N-008 cite the spike tests and stay "Decision present, evidence missing". Their spike points are Fail or Partial, and the DEC-34 fixes are not built. R-010 changes from "Open: needs an option or an approved deferral" to "Evidence present, approval missing", because validations 4 and 7 pass and no C rule decides the ordering design. The old evidence of the five rows was "None. ADR-0008 validation N has no recorded result". Counts, section 4 item 1, section 7 item 3 and section 8 item 5 follow |
+| 2026-12-05 | DEC-35 and the clean-checkout sign-in of 2026-12-05 at commit `63c0353`. Section 2.3: the approver fact names DEC-01–DEC-35. Section 6: DEC-35 sentence after the author rule, which stays. Section 6.1: steps 1-9 ticked, with notes for deviations 1-3 and the step 8 result. Section 6.3: "Pass with deviations". Section 3, DR-02: the evidence and decision columns name the run and DEC-35. The status stays "Decision present, evidence missing", because the approver decides whether the run closes the evidence. The old evidence was "Manual demonstration by a second developer: not recorded (section 6)". Section 4, item 3: the result changes from "Missing (one of three parts)" to "Recorded. Closure open". Section 7, items 17 and 18, and section 8, items 2, 7, 8 and 9 follow. Counts unchanged |
