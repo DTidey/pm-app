@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, run
+from access_support import World, run, value
 from identity_support import Browser
 from pm.operator.access_fixture import project_id, team_id
 from task_support import (
@@ -25,6 +25,7 @@ from task_support import (
     board,
     column,
     create_task,
+    force_move_overlap,
     insert_task,
     move,
     task_row,
@@ -165,13 +166,15 @@ async def test_stale_scope_revision(app: FastAPI, world: World) -> None:
     assert (await task_row(world.engine, card["id"]))["workflow_state"] == "todo"
 
 
-# AC9 adversarial (AT-28): two concurrent moves with the same revision. Exactly one wins, the
-# other gets 409, and workflow_revision goes up by exactly 1.
+# AC9 adversarial (AT-28): two concurrent moves with the same revision. A barrier makes both
+# read the task before either locks a column, so they really overlap. Exactly one wins, the
+# other gets 409, workflow_revision goes up by exactly 1, and one workflow event is written.
 @pytest.mark.parametrize("targets", [("done", "blocked"), ("in_progress", "in_progress")])
 async def test_adversarial_concurrent_moves(
-    app: FastAPI, world: World, targets: tuple[str, str]
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, targets: tuple[str, str]
 ) -> None:
     card = await _new(await world.browser(app, "owner"))
+    arrivals = force_move_overlap(monkeypatch)
     browsers = [await world.browser(app, name) for name in ("owner", "contributor")]
     results = await asyncio.gather(
         *(move(b, card, target) for b, target in zip(browsers, targets, strict=True))
@@ -180,6 +183,13 @@ async def test_adversarial_concurrent_moves(
     (winner,) = [result.json() for result in results if result.status == 200]
     row = await task_row(world.engine, card["id"])
     assert (row["workflow_state"], row["workflow_revision"]) == (winner["status"], 2)
+    assert arrivals == ["passed", "passed"]
+    events = await value(
+        world.engine,
+        "SELECT count(*) FROM activity WHERE action = 'task.workflow_changed' AND task_id = :t",
+        t=uuid.UUID(card["id"]),
+    )
+    assert events == 1
 
 
 # AC10 (AC-02, AT-38): a Portfolio viewer cannot read task records, so a move gives the same

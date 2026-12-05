@@ -23,7 +23,7 @@ from access_support import World, run, value
 from identity_support import execute
 from pm.modules.activity.service import record_task_activity
 from pm.operator.access_fixture import project_id, team_id
-from task_support import create_task, move, post, task_row
+from task_support import create_task, force_move_overlap, move, post, task_row
 
 PLATFORM, LEGACY = team_id("Platform"), team_id("Legacy")
 INTRANET, PRIVATE = project_id("Intranet refresh"), project_id("Private budget")
@@ -196,9 +196,12 @@ async def test_move_is_atomic(
 
 
 # AC19 adversarial (AT-28, KX-08): of two concurrent moves with the same revision, exactly one
-# workflow event is written
-async def test_concurrent_moves_write_one_event(app: FastAPI, world: World) -> None:
+# workflow event is written. The barrier makes both moves read the task before either locks.
+async def test_concurrent_moves_write_one_event(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     card = await _new(world, app)
+    arrivals = force_move_overlap(monkeypatch)
     browsers = [await world.browser(app, name) for name in ("owner", "contributor")]
     results = await asyncio.gather(
         move(browsers[0], card, "done"), move(browsers[1], card, "blocked")
@@ -207,6 +210,8 @@ async def test_concurrent_moves_write_one_event(app: FastAPI, world: World) -> N
     (winner,) = [result.json() for result in results if result.status == 200]
     workflow = [e for e in await _events(world) if e["action"] == "task.workflow_changed"]
     assert [e["details"]["to_state"] for e in workflow] == [winner["status"]]
+    assert arrivals == ["passed", "passed"]
+    assert (await task_row(world.engine, card["id"]))["workflow_revision"] == 2
 
 
 # AC20 (ARCHITECTURE.md 5.1): append-only. The runtime role can insert and read activity, but

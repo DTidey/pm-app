@@ -6,6 +6,7 @@ row directly on the owner role, for selector tests and states that no endpoint s
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -17,6 +18,7 @@ from access_support import get, run, value
 from asgi_client import Result
 from identity_support import USER_MARKER, Browser
 from pm.auth.tokens import csrf_token
+from pm.modules.tasks.ranks import lock_columns
 
 # The exact keys of each new schema (AC12). No rank, ever.
 CARD_KEYS = {"id", "display_id", "title", "team", "status", "workflow_revision", "scope_revision"}
@@ -128,3 +130,27 @@ async def task_row(engine: AsyncEngine, task_id: uuid.UUID | str) -> dict[str, A
         engine, "SELECT row_to_json(t) FROM task t WHERE id = :id", id=uuid.UUID(str(task_id))
     )
     return row
+
+
+OVERLAP_TIMEOUT_SECONDS = 10
+
+
+def force_move_overlap(monkeypatch: Any, parties: int = 2) -> list[str]:
+    """Make concurrent moves overlap (round 2). Each move waits at a barrier after it read the
+    task and locked the project, before the board column locks. So every move reads the same
+    revision before any of them locks. The barrier has a timeout, so a test cannot hang.
+
+    Returns the list of arrivals. A move appends to it when it passes the barrier.
+    """
+    barrier = asyncio.Barrier(parties)
+    arrivals: list[str] = []
+    original = lock_columns
+
+    async def lock_after_barrier(connection: Any, columns: Any) -> None:
+        async with asyncio.timeout(OVERLAP_TIMEOUT_SECONDS):
+            await barrier.wait()
+        arrivals.append("passed")
+        await original(connection, columns)
+
+    monkeypatch.setattr("pm.modules.tasks.service.lock_columns", lock_after_barrier)
+    return arrivals
