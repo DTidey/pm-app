@@ -34,6 +34,8 @@ EXPECTED_TABLES = {
     "project",
     "project_access_grant",
     "disclosure_revision",
+    # Packet 012: the demo slice (revision 0004).
+    "task",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the

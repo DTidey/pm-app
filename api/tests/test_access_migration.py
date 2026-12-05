@@ -20,7 +20,8 @@ from test_identity_migration import PRIVILEGES
 EXPECTED_GRANTS = {
     "team": {"SELECT"},
     "team_membership": {"SELECT"},
-    "project": {"SELECT", "UPDATE"},
+    # Packet 012 (revision 0004) adds INSERT for POST /api/v1/projects. Still no DELETE.
+    "project": {"SELECT", "INSERT", "UPDATE"},
     "project_access_grant": {"SELECT"},
     "disclosure_revision": {"SELECT", "UPDATE"},
 }
