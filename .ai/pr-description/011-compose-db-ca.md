@@ -42,7 +42,8 @@
 - [x] `make security`
 - [x] `make precommit`
 - Results:
-  - `make test`: see the final run in the packet summary. `tests/test_database_ca.py` RAN (6 tests, Docker present), and did not skip.
+  - `make test`: 1330 pytest tests passed, 0 skipped. 54 Vitest tests passed. The web build and the no-eval check passed.
+  - `tests/test_database_ca.py` RAN (6 tests, Docker present). It did not skip.
   - `tests/test_compose_config.py`: 111 tests passed, with 11 CA mutations.
   - The Docker tests leave no container, network or image tag with the test prefix.
   - `.github/scripts/validate_pr.py` passed on this draft.
