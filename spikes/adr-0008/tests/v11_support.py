@@ -23,7 +23,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from spike0008.db import apply_schema
 from spike0008.outbox import Event, append_and_commit
-from spike0008.sendcheck import Connection
+from spike0008.sendcheck import Connection, Frame
 
 ALEMBIC_INI = Path(__file__).resolve().parents[3] / "api" / "alembic.ini"
 # A test-only login role inside the throwaway container. The pm migrations grant its privileges.
@@ -186,24 +186,43 @@ class RaceStats:
     delivered: int = 0
     denied: int = 0
     errors: int = 0
+    closed: int = 0
+    delivered_then_commit_failed: int = 0  # handed over, then the proving COMMIT failed
     revocations: int = 0
+    repetitions: int = 0
     checked_after_commit: list[dict[str, Any]] = field(default_factory=list)  # brief criterion
     handed_after_commit: list[dict[str, Any]] = field(default_factory=list)  # AT-102 criterion
     handed_after_lock: list[dict[str, Any]] = field(default_factory=list)  # design criterion
     revision_after: list[dict[str, Any]] = field(default_factory=list)  # check saw the revocation
     boundary_frames: int = 0  # delivered while the revocation waited (accepted boundary)
     queued_then_dropped: int = 0  # queued before the revocation started, dropped at hand-off
+    post_commit_checks: int = 0  # frames of a revoked user checked after its commit
+    post_commit_drops: int = 0  # ... and dropped (denied)
+    control_deliveries: int = 0  # deliveries to users not revoked in the repetition
+    coverage_failures: list[str] = field(default_factory=list)  # the case did not exercise...
     lock_waits: list[float] = field(default_factory=list)
     max_backlog: int = 0  # the longest writer queue seen by the producer
     offered_seconds: float = 0.0
     drained_seconds: float = 0.0
 
+    @property
+    def violations(self) -> int:
+        return (
+            len(self.checked_after_commit)
+            + len(self.handed_after_commit)
+            + len(self.handed_after_lock)
+            + len(self.revision_after)
+        )
+
     def summary(self) -> dict[str, Any]:
         return {
+            "repetitions_evaluated": self.repetitions,
             "frames": self.frames,
             "delivered": self.delivered,
             "denied": self.denied,
             "errors": self.errors,
+            "closed": self.closed,
+            "delivered_then_commit_failed": self.delivered_then_commit_failed,
             "revocations": self.revocations,
             "violations_checked_after_commit": len(self.checked_after_commit),
             "violations_handed_after_commit": len(self.handed_after_commit),
@@ -211,6 +230,10 @@ class RaceStats:
             "violations_revision_seen": len(self.revision_after),
             "boundary_frames": self.boundary_frames,
             "queued_then_dropped": self.queued_then_dropped,
+            "post_commit_checks": self.post_commit_checks,
+            "post_commit_drops": self.post_commit_drops,
+            "control_deliveries": self.control_deliveries,
+            "coverage_failures": self.coverage_failures[:10],
             "max_backlog": self.max_backlog,
             "examples": (self.checked_after_commit + self.handed_after_commit)[:5],
         }
@@ -221,40 +244,88 @@ def evaluate(
     conns: dict[uuid.UUID, Connection],
     starts: dict[uuid.UUID, int],
     revocations: list[Revocation],
+    *,
+    expected_frames: int,
+    expected_revocations: int,
+    checked: bool = True,
 ) -> None:
-    """Add one repetition: frame outcomes, then every frame of a revoked user against its
-    revocation."""
+    """Add one repetition: frame outcomes, coverage, then every frame of a revoked user against
+    its revocation. A frame that reached the socket counts as delivered for the criteria, also
+    when its COMMIT failed afterwards."""
+    stats.repetitions += 1
+    rep = stats.repetitions
+    frames = [f for user_id, conn in conns.items() for f in conn.frames[starts[user_id] :]]
+    _count_outcomes(stats, frames)
+    if len(frames) != expected_frames:
+        stats.coverage_failures.append(
+            f"rep {rep}: {len(frames)} frames, {expected_frames} expected"
+        )
+    if len(revocations) != expected_revocations:
+        stats.coverage_failures.append(
+            f"rep {rep}: {len(revocations)} revocations, {expected_revocations} expected"
+        )
+    if any(f.outcome == "error" for f in frames):
+        stats.coverage_failures.append(f"rep {rep}: frames with outcome error")
+    revoked = {rev.user_id for rev in revocations}
     for user_id, conn in conns.items():
-        for frame in conn.frames[starts[user_id] :]:
-            stats.frames += 1
-            stats.delivered += frame.outcome == "delivered"
-            stats.denied += frame.outcome == "denied"
-            stats.errors += frame.outcome == "error"
+        if user_id in revoked:
+            continue
+        delivered = sum(f.outcome == "delivered" for f in conn.frames[starts[user_id] :])
+        stats.control_deliveries += delivered
+        if delivered == 0:
+            stats.coverage_failures.append(f"rep {rep}: control user {str(user_id)[:8]} got none")
     for rev in revocations:
         stats.revocations += 1
         stats.lock_waits.append(rev.lock_wait)
-        conn = conns[rev.user_id]
-        for frame in conn.frames[starts[rev.user_id] :]:
-            if frame.project_id != rev.project_id:
-                continue
-            if frame.outcome == "denied" and frame.enqueued_at < rev.started:
-                stats.queued_then_dropped += 1
-            if frame.outcome != "delivered":
-                continue
-            assert frame.check_started is not None and frame.handed_at is not None
-            info = {
-                "user": str(rev.user_id)[:8],
-                "event": frame.event_id,
-                "check_minus_commit_ms": round((frame.check_started - rev.committed) * 1000, 2),
-                "handoff_minus_commit_ms": round((frame.handed_at - rev.committed) * 1000, 2),
-            }
-            if frame.check_started > rev.committed:
-                stats.checked_after_commit.append(info)
-            if frame.handed_at > rev.committed:
-                stats.handed_after_commit.append(info)
-            if frame.handed_at > rev.lock_granted:
-                stats.handed_after_lock.append(info)
-            elif frame.handed_at >= rev.started:
-                stats.boundary_frames += 1
-            if frame.revision is not None and frame.revision >= rev.revision:
-                stats.revision_after.append(info)
+        _evaluate_revocation(stats, conns[rev.user_id].frames[starts[rev.user_id] :], rev, checked)
+
+
+def _count_outcomes(stats: RaceStats, frames: list[Frame]) -> None:
+    for frame in frames:
+        stats.frames += 1
+        stats.delivered += frame.outcome == "delivered"
+        stats.denied += frame.outcome == "denied"
+        stats.errors += frame.outcome == "error"
+        stats.closed += frame.outcome == "closed"
+        stats.delivered_then_commit_failed += frame.outcome == "delivered_then_commit_failed"
+
+
+def _evaluate_revocation(
+    stats: RaceStats, frames: list[Frame], rev: Revocation, checked: bool
+) -> None:
+    post_checks = post_drops = 0
+    for frame in frames:
+        if frame.project_id != rev.project_id:
+            continue
+        if frame.check_started is not None and frame.check_started > rev.committed:
+            post_checks += 1
+            post_drops += frame.outcome == "denied"
+        if frame.outcome == "denied" and frame.enqueued_at < rev.started:
+            stats.queued_then_dropped += 1
+        if frame.handed_at is None:
+            continue
+        assert frame.check_started is not None
+        info = {
+            "user": str(rev.user_id)[:8],
+            "event": frame.event_id,
+            "outcome": frame.outcome,
+            "check_minus_commit_ms": round((frame.check_started - rev.committed) * 1000, 2),
+            "handoff_minus_commit_ms": round((frame.handed_at - rev.committed) * 1000, 2),
+        }
+        if frame.check_started > rev.committed:
+            stats.checked_after_commit.append(info)
+        if frame.handed_at > rev.committed:
+            stats.handed_after_commit.append(info)
+        if frame.handed_at > rev.lock_granted:
+            stats.handed_after_lock.append(info)
+        elif frame.handed_at >= rev.started:
+            stats.boundary_frames += 1
+        if checked and frame.revision is not None and frame.revision >= rev.revision:
+            stats.revision_after.append(info)
+    stats.post_commit_checks += post_checks
+    stats.post_commit_drops += post_drops
+    user = str(rev.user_id)[:8]
+    if post_checks == 0:
+        stats.coverage_failures.append(f"no frame of {user} was checked after its revocation")
+    elif checked and post_drops == 0:
+        stats.coverage_failures.append(f"no post-commit frame of {user} was dropped")

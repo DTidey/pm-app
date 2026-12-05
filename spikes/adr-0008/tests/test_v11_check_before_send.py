@@ -26,6 +26,7 @@ from testcontainers.community.postgres import PostgresContainer
 from v11_support import (
     PmDb,
     RaceStats,
+    Revocation,
     World,
     access_change,
     create_pm_database,
@@ -37,6 +38,7 @@ from v11_support import (
 
 from spike0008.outbox import Event, append_and_commit
 from spike0008.sendcheck import (
+    CHECKED,
     OBSERVED,
     CheckedHub,
     Connection,
@@ -63,6 +65,7 @@ EXPECTED = [
     "e_observed_revision",
     "f_cost",
     "g_closure",
+    "h_backend_dies_before_handoff",
     "adv_team_route",
     "adv_suspension",
     "adv_viewer_downgrade",
@@ -137,6 +140,13 @@ def outcomes(conn: Connection, frames: list[Frame]) -> list[str]:
     return [f.outcome for f in frames if f in conn.frames]
 
 
+def assert_checked_after(frames: list[Frame], rev: Revocation) -> None:
+    """Positive control: each frame's check really ran after the commit and read the row."""
+    for frame in frames:
+        assert frame.check_started is not None and frame.check_started > rev.committed
+        assert frame.revision is not None and frame.revision >= rev.revision
+
+
 async def backend(dsn: str, name: str) -> tuple[int, str | None, list[int]] | None:
     """pid, wait event type and blocking pids of the session with this application name."""
     async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
@@ -165,6 +175,8 @@ async def test_case_a_revocation_first_drops_frame(
 
     assert outcomes(revoked, after) == ["denied"] * 4
     assert outcomes(control, after) == ["delivered"] * 4
+    assert all(f.revision is not None and f.revision < rev.revision for f in warm)
+    assert_checked_after([f for f in after if f in revoked.frames], rev)
     late = [f for f in revoked.socket if f.handed_at and f.handed_at > rev.lock_granted]
     assert late == []
     RESULTS["a_revocation_first"] = {
@@ -184,9 +196,9 @@ async def test_case_b_held_row_delays_revocation(
     (user,) = world.users
     hub = new_hub(hubs, pm_db, engine)
     conn = hub.connect(user, [world.project])
-    pause = hub.writer(conn).hooks.arm("before_handoff")
+    pause = hub.writer(conn).hooks.arm("after_confirm")
     (held,) = hub.fan_out(world.topic)
-    await asyncio.wait_for(pause.reached.wait(), 10)  # checked, row held, not yet handed over
+    await asyncio.wait_for(pause.reached.wait(), 10)  # confirmed, row held, hand-off is next
     assert pause.db is not None
     writer_pid = (await pause.db.exec_driver_sql("SELECT pg_backend_pid()")).scalar_one()
 
@@ -195,17 +207,20 @@ async def test_case_b_held_row_delays_revocation(
         revoke_grant(pm_db.owner, user, world.project, application_name=name)
     )
     waiting = await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
-    paused_at = time.monotonic()
     assert not revocation.done()
     assert writer_pid in waiting[2], "the revocation must wait for the writer's row lock"
+    paused_at = time.monotonic()
     pause.release.set()
     rev = await asyncio.wait_for(revocation, 15)
     await decided([held])
 
+    assert hub.writer(conn).hooks.paused == ["after_confirm"]
+    assert rev.lock_granted > paused_at, "the revocation took the row only after the release"
     assert held.outcome == "delivered"
     assert held.handed_at is not None and held.handed_at < rev.lock_granted
     (after,) = await send(hub, world.topic)
     assert after.outcome == "denied"
+    assert_checked_after([after], rev)
     RESULTS["b_row_held_first"] = {
         "verdict": "Pass",
         "held_frame": held.outcome,
@@ -242,6 +257,8 @@ async def test_case_c_check_cannot_run(
     pause.release.set()
     await decided([killed])
     assert killed.outcome == "error" and killed.handed_at is None
+    assert "AdminShutdown" in (killed.reason or ""), killed.reason
+    assert hub.writer(conn).hooks.paused == ["locked"]
     assert not writer_task.done()
     (after_kill,) = await send(hub, world.topic)
     assert after_kill.outcome == "delivered"
@@ -300,12 +317,28 @@ async def race_repetition(
         for user_id in rng.sample(world.users, revokes):
             await asyncio.sleep(rng.uniform(0, 2 * duration / revokes))
             revocations.append(await revoke_grant(pm_db.owner, user_id, world.project))
+            hub.fan_out(world.topic)  # coverage: a frame that is surely checked after the commit
 
     started = time.monotonic()
     await asyncio.gather(producer(), revoker())
     await asyncio.wait_for(hub.drain(), 300)
     stats.drained_seconds += time.monotonic() - started
-    evaluate(stats, conns, starts, revocations)
+    evaluate(
+        stats,
+        conns,
+        starts,
+        revocations,
+        expected_frames=(frames + revokes) * len(conns),
+        expected_revocations=revokes,
+        checked=hub.mode == CHECKED,
+    )
+
+
+def race_verdict(stats: RaceStats) -> str:
+    """Fail on a violation. Partial when the loop did not exercise what it claims."""
+    if stats.violations or stats.delivered_then_commit_failed:
+        return "Fail"
+    return "Partial" if stats.coverage_failures else "Pass"
 
 
 async def regrant(pm_db: PmDb, world: World) -> None:
@@ -328,14 +361,9 @@ async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[Che
         await regrant(pm_db, world)
         await race_repetition(hub, pm_db, world, conns, stats, rng, frames, revokes)
     summary = stats.summary()
-    ok = not (
-        stats.checked_after_commit
-        or stats.handed_after_commit
-        or stats.handed_after_lock
-        or stats.revision_after
-    )
+    verdict = race_verdict(stats)
     RESULTS["d_race_loop"] = {
-        "verdict": "Pass" if ok else "Fail",
+        "verdict": verdict,
         "seed": seed_value,
         "repetitions": reps,
         "frames_per_repetition": frames,
@@ -347,7 +375,8 @@ async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[Che
         "revocation_lock_wait": percentiles(stats.lock_waits),
         **summary,
     }
-    assert ok, summary
+    assert verdict == "Pass", summary
+    assert stats.post_commit_drops >= stats.revocations == reps * revokes
 
 
 async def test_case_e_observed_revision_race_loop(
@@ -375,8 +404,9 @@ async def test_case_e_observed_revision_race_loop(
     finally:
         await observed.stop()
     found = bool(stats.checked_after_commit)
+    covered = not stats.coverage_failures
     RESULTS["e_observed_revision"] = {
-        "verdict": "Pass" if found else "Partial",
+        "verdict": "Pass" if found and covered else "Partial",
         "meaning": "Pass: the race loop finds the v0.5 violation, so it can see the difference",
         "seed": seed_value,
         "repetitions_run": ran,
@@ -385,6 +415,7 @@ async def test_case_e_observed_revision_race_loop(
         **stats.summary(),
     }
     assert found, f"no v0.5 violation within {ran} repetitions: {stats.summary()}"
+    assert covered, stats.coverage_failures
 
 
 async def _revision(dsn: str) -> int:
@@ -423,9 +454,12 @@ async def cost_run(
         await asyncio.sleep(0.005)  # pacing: the next round starts on idle writers
     delivered = sum(f.outcome == "delivered" for f in sent)
     frames_per_txn = [count for conn in conns for _s, count in conn.transactions]
+    expected = max(frames // batch, 1) * batch * recipients
     return {
         "recipients": recipients,
+        "expected_frames": expected,
         "frames": len(sent),
+        "transactions": len(frames_per_txn),
         "delivered": delivered,
         "batch": batch,
         "mean_frames_per_transaction": round(sum(frames_per_txn) / len(frames_per_txn), 2),
@@ -443,7 +477,13 @@ async def test_case_f_check_cost(pm_db: PmDb, engine: AsyncEngine, hubs: list[Ch
     batched = await cost_run(hubs, pm_db, engine, world, CONNECTIONS, frames, batch)
     paced = await paced_revocation_wait(hubs, pm_db, engine, world)
     runs = [single, many, batched]
-    ok = all(run["delivered"] == run["frames"] for run in runs) and not paced["violations"]
+    ok = (
+        all(run["delivered"] == run["frames"] == run["expected_frames"] for run in runs)
+        and all(run["mean_frames_per_transaction"] == run["batch"] for run in runs)
+        and all(run["check_per_frame"]["count"] == run["frames"] for run in runs)
+        and not paced["violations"]
+        and not paced["coverage_failures"]
+    )
     RESULTS["f_cost"] = {
         "verdict": "Pass" if ok else "Fail",
         "meaning": "Pass: measured with no failed check. No documented numeric target exists",
@@ -475,7 +515,11 @@ async def paced_revocation_wait(
         "revocations": stats.revocations,
         "max_backlog": stats.max_backlog,
         "revocation_lock_wait": percentiles(stats.lock_waits),
-        "violations": sum(v for k, v in summary.items() if k.startswith("violations_")),
+        "violations": stats.violations + stats.delivered_then_commit_failed,
+        "post_commit_drops": stats.post_commit_drops,
+        "control_deliveries": stats.control_deliveries,
+        "errors": stats.errors,
+        "coverage_failures": summary["coverage_failures"],
     }
 
 
@@ -489,37 +533,67 @@ async def test_case_g_closure_after_access_changed(
     await hub.start()  # LISTEN live, as in packet 010
     processes = Processes(pm_db.owner, tmp_path, SPIKE_ROOT)
     processes.relay()
-    times, dropped_after_close = [], []
+    times: list[float] = []
+    queued_outcomes: list[list[str]] = []
+    after_close: list[str] = []
     try:
         await _publish_and_wait(pm_db, world, conns)
         for conn in conns[:closures]:
-            rev = await revoke_grant(pm_db.owner, conn.user_id, world.project)
+            times.append(await _close_with_queued_frames(pm_db, hub, world, conn, queued_outcomes))
             sub = conn.subscriptions[0]
-            await wait_until(lambda s=sub: asyncio.sleep(0, s.closed_at is not None), 15, 0.005)
-            assert sub.closed_at is not None
-            times.append(sub.closed_at - rev.committed)
-            late = Frame(sub, "queued-before-close", time.monotonic())  # still in the queue
-            conn.frames.append(late)
-            conn.queue.put_nowait(late)
-            await decided([late])
-            dropped_after_close.append(late.outcome)
+            submitted = Frame(sub, "submitted-after-close", time.monotonic())
+            conn.frames.append(submitted)
+            conn.queue.put_nowait(submitted)
+            await decided([submitted])
+            after_close.append(submitted.outcome)
         received_before = [len(c.socket) for c in conns]
         await _publish_and_wait(pm_db, world, conns[closures:])
         received_after = [len(c.socket) for c in conns]
     finally:
         processes.kill_all()
     assert received_after[:closures] == received_before[:closures]
-    assert dropped_after_close == ["closed"] * closures
+    assert after_close == ["closed"] * closures
+    relayed = sum(d.event_type == "access.changed" for d in hub.deliveries.values())
+    assert relayed == closures and len(hub.closures) == closures  # closed by the re-check
     ok = max(times) <= CLOSURE_SECONDS
     RESULTS["g_closure"] = {
         "verdict": "Pass" if ok else "Fail",
         "closure_value_seconds_p": CLOSURE_SECONDS,
         "revocations": closures,
+        "access_changed_through_relay": relayed,
         "commit_to_closure": percentiles(times),
         "commit_to_closure_ms": [round(t * 1000, 1) for t in times],
-        "queued_frame_after_close": dropped_after_close,
+        "frames_queued_while_open": queued_outcomes,
+        "frame_submitted_after_close": after_close,
     }
     assert ok, times
+
+
+async def _close_with_queued_frames(
+    pm_db: PmDb, hub: CheckedHub, world: World, conn: Connection, record: list[list[str]]
+) -> float:
+    """Queue two frames while the subscription is open, with the writer paused before it takes
+    the row. Revoke, wait for the closure, resume: neither frame may reach the socket."""
+    writer = hub.writer(conn)
+    pause = writer.hooks.arm("before_lock")
+    first = [f for f in hub.fan_out(world.topic) if f in conn.frames]
+    await asyncio.wait_for(pause.reached.wait(), 10)
+    second = [f for f in hub.fan_out(world.topic) if f in conn.frames]
+    mine = first + second
+    assert len(mine) == 2 and conn.queue.qsize() == 1  # one held by the writer, one queued
+    socket_before = len(conn.socket)
+    rev = await revoke_grant(pm_db.owner, conn.user_id, world.project)
+    sub = conn.subscriptions[0]
+    await wait_until(lambda: asyncio.sleep(0, sub.closed_at is not None), 15, 0.005)
+    assert sub.closed_at is not None
+    assert all(f.enqueued_at < rev.committed < sub.closed_at for f in mine)
+    pause.release.set()
+    await decided(mine)
+    assert writer.hooks.paused[-1] == "before_lock"
+    assert len(conn.socket) == socket_before
+    assert all(f.handed_at is None and f.outcome in ("closed", "denied") for f in mine)
+    record.append([f.outcome for f in mine])
+    return sub.closed_at - rev.committed
 
 
 async def _publish_and_wait(pm_db: PmDb, world: World, conns: list[Connection]) -> None:
@@ -542,8 +616,13 @@ async def _change_then_send(
     statement: str,
     params: tuple[Any, ...],
 ) -> str:
-    await access_change(pm_db.owner, user, world.project, statement, params)
+    """A delivered frame first (the path works), then the access change, then a frame whose
+    check provably ran after the commit. Return that frame's outcome."""
+    (before,) = [f for f in await send(hub, world.topic) if f.subscription.user_id == user]
+    assert before.outcome == "delivered"
+    rev = await access_change(pm_db.owner, user, world.project, statement, params)
     (frame,) = [f for f in await send(hub, world.topic) if f.subscription.user_id == user]
+    assert_checked_after([frame], rev)
     return frame.outcome
 
 
@@ -630,6 +709,8 @@ async def test_adversarial_batch_boundary(
     assert all(f.handed_at is not None and f.handed_at < rev.lock_granted for f in held)
     assert [f.outcome for f in after] == ["denied"] * size
     assert conn.transactions[0][1] == size
+    assert hub.writer(conn).hooks.paused == ["before_handoff"]
+    assert_checked_after(after, rev)
     RESULTS["adv_batch_boundary"] = {
         "verdict": "Pass",
         "batch": size,
@@ -649,9 +730,13 @@ async def test_adversarial_fan_out_stopped(
     hub = new_hub(hubs, pm_db, engine)
     conn = hub.connect(user, [world.project])
     await hub.start()  # LISTEN live, but no relay runs
-    await revoke_grant(pm_db.owner, user, world.project)
+    warm = await send(hub, world.topic)
+    assert outcomes(conn, warm) == ["delivered"]
+    rev = await revoke_grant(pm_db.owner, user, world.project)
     after = await send(hub, world.topic, 3)  # for example frames from a gap read
     assert outcomes(conn, after) == ["denied"] * 3
+    assert_checked_after(after, rev)
+    assert not hub.deliveries, "no event may reach the hub without the relay"
     sub = conn.subscriptions[0]
     try:
         await wait_until(lambda: asyncio.sleep(0, sub.closed_at is not None), CLOSURE_SECONDS)
@@ -666,3 +751,66 @@ async def test_adversarial_fan_out_stopped(
         "closure_path": "access.changed through the relay only (the spike has no independent"
         " disclosure_changed signal of ARCHITECTURE.md 6.4)",
     }
+
+
+async def test_case_h_backend_dies_before_handoff(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """The writer's backend dies after the check, so PostgreSQL releases the row and a
+    revocation commits without waiting. Variant 1: before the confirmation round trip, which
+    then fails, and the frame drops. Variant 2: after the confirmation (the window that remains):
+    the frame is handed over and cannot be recalled. The failed COMMIT marks it, and the writer
+    closes the connection's subscriptions."""
+    world = await seed(pm_db.owner, 2)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = [hub.connect(user_id, [world.project]) for user_id in world.users]
+    before = await _kill_then_revoke(pm_db, hub, world, conns[0], "before_handoff")
+    assert before["frame"].outcome == "error" and before["frame"].handed_at is None
+    (next_frame,) = [f for f in await send(hub, world.topic) if f in conns[0].frames]
+    assert next_frame.outcome == "denied"
+    after = await _kill_then_revoke(pm_db, hub, world, conns[1], "after_confirm")
+    frame, rev = after["frame"], after["rev"]
+    assert frame.outcome == "delivered_then_commit_failed"
+    assert frame.handed_at is not None and frame.handed_at > rev.committed  # a real late frame
+    assert conns[1].closed_reason == "unconfirmed_handoff"
+    assert [f for f in hub.fan_out(world.topic) if f in conns[1].frames] == []
+    RESULTS["h_backend_dies_before_handoff"] = {
+        "verdict": "Partial",
+        "meaning": "Partial: the confirmation closes the window up to its reply. A backend death"
+        " between the reply and the hand-off still lets one frame out after the commit. The"
+        " failed COMMIT detects it, and the writer closes the subscriptions",
+        "before_confirmation": {
+            "frame": before["frame"].outcome,
+            "reason": before["frame"].reason,
+            "revocation_lock_wait_ms": round(before["rev"].lock_wait * 1000, 2),
+            "next_frame": next_frame.outcome,
+        },
+        "after_confirmation": {
+            "frame": frame.outcome,
+            "reason": frame.reason,
+            "revocation_lock_wait_ms": round(rev.lock_wait * 1000, 2),
+            "handoff_minus_commit_ms": round((frame.handed_at - rev.committed) * 1000, 2),
+            "connection_closed_reason": conns[1].closed_reason,
+        },
+    }
+
+
+async def _kill_then_revoke(
+    pm_db: PmDb, hub: CheckedHub, world: World, conn: Connection, point: str
+) -> dict[str, Any]:
+    """Pause the writer at `point`, terminate its backend, commit a revocation (it must not wait
+    for the writer), then release the writer."""
+    writer = hub.writer(conn)
+    pause = writer.hooks.arm(point)
+    (frame,) = [f for f in hub.fan_out(world.topic) if f in conn.frames]
+    await asyncio.wait_for(pause.reached.wait(), 10)
+    assert pause.db is not None
+    pid = (await pause.db.exec_driver_sql("SELECT pg_backend_pid()")).scalar_one()
+    async with await psycopg.AsyncConnection.connect(pm_db.owner, autocommit=True) as admin:
+        await admin.execute("SELECT pg_terminate_backend(%s, 5000)", (pid,))
+    rev = await asyncio.wait_for(revoke_grant(pm_db.owner, conn.user_id, world.project), 10)
+    assert not pause.release.is_set() and frame.outcome == "queued"  # committed while paused
+    assert writer.hooks.paused[-1] == point
+    pause.release.set()
+    await decided([frame])
+    return {"frame": frame, "rev": rev}
