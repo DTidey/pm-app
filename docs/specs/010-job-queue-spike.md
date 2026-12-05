@@ -14,7 +14,7 @@
   - a new top-level folder `spikes/adr-0008/` with the spike code and the spike tests
   - `pyproject.toml` and `uv.lock`: a new dependency group `spike`, an import-linter contract and the Ruff source paths
   - `Makefile`: the target `spike-0008`, and the `security` target audits every dependency group
-  - `api/tests/test_import_boundary.py` and a new default test `tests/test_spike_isolation.py`
+  - `api/tests/test_import_boundary.py`, `tests/test_repo_config.py` and a new default test `tests/test_spike_isolation.py`
   - the results record `docs/reviews/adr-0008-spike.md`, `README.md`, `CHANGELOG.md` and `log/changelog-2026-12-05.md`.
 - Expected outcome:
   - `make spike-0008` runs one test module for each validation point. Each module writes its measurements to a results folder.
@@ -172,7 +172,7 @@ Each of AC1-AC10 is one ADR-0008 validation point. A criterion is met when its t
 - AC8 -> `spikes/adr-0008/tests/test_v08_slow_attempt.py`
 - AC9 -> `spikes/adr-0008/tests/test_v09_catch_up.py`
 - AC10 -> `spikes/adr-0008/tests/test_v10_sandbox.py`
-- AC11 -> `tests/test_spike_isolation.py`, `api/tests/test_import_boundary.py`
+- AC11 -> `tests/test_spike_isolation.py`, `api/tests/test_import_boundary.py`, `tests/test_repo_config.py::test_makefile_targets`
 - AC12 -> `docs/reviews/adr-0008-spike.md`, reviewed by hand
 - AC13 -> `.github/scripts/validate_pr.py` on the PR draft, reviewed by hand
 

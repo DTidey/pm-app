@@ -67,6 +67,7 @@ The approver records any status change. This packet changes none.
 - AC10: `spikes/adr-0008/tests/test_v10_sandbox.py::test_render_subprocess_sandbox`. The test passes when the sandbox works in the deployed configuration, or when the fallback mechanism holds. The JSON result records which one.
 - AC11:
   - `tests/test_spike_isolation.py` (exact pin, non-default group, lock file, test paths, make target, one module for each point, contract, no spike file imports `pm`)
+  - `tests/test_repo_config.py::test_makefile_targets` (the `spike-0008` recipe and the `--all-groups` audit)
   - `api/tests/test_import_boundary.py::test_contracts_kept` (4 contracts) and `test_adversarial_forbidden_import_fails[main-spike]`, `[service-spike]`.
 - AC12: `docs/reviews/adr-0008-spike.md`, reviewed by hand against the JSON results of the full run.
 - AC13: `.github/scripts/validate_pr.py` on the PR draft, and a review by hand.
