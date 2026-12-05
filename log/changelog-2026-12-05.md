@@ -106,3 +106,20 @@ Packet: `docs/specs/014-check-before-send-spike.md`
 
 - The three design breaks (M1-M3) were temporary edits to `sendcheck.py`. `git checkout` was not allowed in this run, so we restored each edit with the editor. `git status` was clean after each one.
 - M1 and M2 pass the brief and AT-102 criteria of the race loop. The in-process hand-off follows the check within microseconds, so the window is too small. The forced cases b and the batch case catch both breaks every time. The results record states this limit.
+
+## Review round 2 (packet 014)
+
+### Why a confirmation, and what it does not close
+
+- Codex found that a writer whose backend died after the entitlement check still handed the frame over. PostgreSQL releases the row when the backend dies, so a revocation can commit first. Nothing asked the database between the check and the hand-off.
+- The writer now runs one more statement in the same transaction immediately before the hand-off. A reply proves that the transaction was alive when PostgreSQL sent it, so the row was still held then.
+- A hand-off cannot be undone. A backend can die after it sends the reply and before the writer appends the frame. A revocation can then commit first. No ordering of statements closes this window: the hand-off is outside the database. The confirmation only makes the window as small as one reply and the client step after it.
+- The COMMIT after the hand-off is the proof that the row was held through the hand-off. When it fails, the frame is marked `delivered_then_commit_failed`. The writer closes every subscription of the connection, because it cannot confirm current access (AC-27 rule 18). The client reloads through REST, which applies current access. The frame carries identifiers only (DEC-29.1).
+- Cost: one more round trip for each transaction, 6 instead of 5.
+
+### Why positive controls
+
+- A case that only checks that no violation exists passes when nothing ran. The race loop now checks its frame and revocation counts, the control deliveries and zero errors. It also checks one dropped post-commit frame for each revocation, and it sends one extra frame after each revocation so that this frame exists.
+- Mutation M6 (deny every frame) shows the difference. Round 1 case d found zero violations and passed. Round 2 case d is Partial with "control user got none".
+- Case g in round 1 queued its frame after the closure. The frame now waits in the queue while the subscription is open, with the writer paused before it takes the row.
+- Case b now pauses at `after_confirm`, the last point before the hand-off. With mutation M2 (hand-off after the transaction), the revocation then does not wait, so case b fails. At `before_handoff`, the row is still held under M2, and case b missed M2.
