@@ -9,6 +9,9 @@
 # There is no database service in any profile (DEC-31.5). The services connect to the central
 # PostgreSQL 17 instance with TLS. The URLs come from the file that --env-file names, normally
 # ~/.config/pm-app/dev.env (mode 600). Compose stops when a URL is missing. There is no default.
+# PM_DATABASE_CA_FILE (packet 011) is the absolute host path of the root certificate that signed
+# the database server certificate. Every service that connects to the database gets it read-only
+# at the same path, so one sslrootcert=<that path> in the URLs works on the host and in Compose.
 #
 # Run from the repository root, for example:
 #   docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env \
@@ -23,6 +26,18 @@ x-app-build: &app-build
 
 x-runtime-url: &runtime-url >-
   ${PM_DATABASE_URL:?PM_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+
+# The database root certificate (packet 011). Required: an unset or empty value stops Compose.
+# A wrong path stops the container start, because Compose does not create the host path.
+x-database-ca: &database-ca
+  type: bind
+  source: >-
+    ${PM_DATABASE_CA_FILE:?PM_DATABASE_CA_FILE is not set. Put the absolute path of the database root certificate in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+  target: >-
+    ${PM_DATABASE_CA_FILE:?PM_DATABASE_CA_FILE is not set. Put the absolute path of the database root certificate in the file that --env-file names, normally ~/.config/pm-app/dev.env}
+  read_only: true
+  bind:
+    create_host_path: false
 
 services:
   # ---- prod ----
@@ -78,6 +93,8 @@ services:
     # One replica (DEC-28.6). The entry point starts one Uvicorn worker process.
     deploy:
       replicas: 1
+    volumes:
+      - *database-ca
     networks:
       - pm
 
@@ -95,6 +112,8 @@ services:
         ${PM_MIGRATION_DATABASE_URL:?PM_MIGRATION_DATABASE_URL is not set. Put it in the file that --env-file names, normally ~/.config/pm-app/dev.env}
       # Optional (packet 007). Empty means "not set": revision 0002 then grants nothing.
       PM_RUNTIME_DATABASE_ROLE: ${PM_RUNTIME_DATABASE_ROLE:-}
+    volumes:
+      - *database-ca
     healthcheck:
       disable: true
     networks:
@@ -117,6 +136,8 @@ services:
       PM_ENVIRONMENT: ${PM_ENVIRONMENT:-production}
       # The host account for the audit entry (03-access-control, section 2.7, rule 8).
       PM_OPERATOR_ACCOUNT: ${USER:-unknown}
+    volumes:
+      - *database-ca
     healthcheck:
       disable: true
     networks:
@@ -159,6 +180,7 @@ services:
     volumes:
       # Hot reload: the source replaces the copy in the image, read-only.
       - ../../api/src:/app/api/src:ro
+      - *database-ca
       # The mkcert root certificate (`make dev-certs`), so the API trusts the Dex issuer.
       - type: bind
         source: ../../.dev-certs/rootCA.pem

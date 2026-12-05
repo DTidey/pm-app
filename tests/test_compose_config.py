@@ -1,4 +1,4 @@
-"""Compose stack configuration -- packet 003-local-stack (AC4-AC8).
+"""Compose stack configuration -- packet 003-local-stack (AC4-AC8), packet 011 (AC1-AC3).
 
 The tests read the output of `docker compose config` for each profile. Each check is a function
 that returns a list of problems, so the adversarial tests can run it on a changed model.
@@ -20,6 +20,13 @@ from pm.config import IdentitySettings, MigrationSettings, OperatorSettings, Run
 
 RUNTIME_URL = "postgresql+psycopg://rt:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
 MIGRATION_URL = "postgresql+psycopg://ow:placeholder@db.example.invalid:5432/pm?sslmode=verify-full"
+# Packet 011: the host path of the database root certificate. Compose needs no file for `config`.
+CA_FILE = "/home/developer/.config/pm-app/db-ca.crt"
+URLS = {
+    "PM_DATABASE_URL": RUNTIME_URL,
+    "PM_MIGRATION_DATABASE_URL": MIGRATION_URL,
+    "PM_DATABASE_CA_FILE": CA_FILE,
+}
 PROFILES = {
     "": set(),
     "prod": {"proxy", "api"},
@@ -37,6 +44,8 @@ OPERATOR_ENVIRONMENT = {
 }
 ONE_OFF_SERVICES = {"migrate", "operator"}
 PROXY_FOR_API = {"api": "proxy", "api-dev": "proxy-dev"}
+# Packet 011: exactly the services that connect to the database get the CA file.
+DATABASE_SERVICES = {"api", "api-dev", "migrate", "operator"}
 # An external image: registry path, a version tag of at least major.minor (so not `latest` and
 # not a moving major tag such as `v2`) and a sha256 digest.
 PINNED_IMAGE = re.compile(
@@ -64,11 +73,7 @@ def _compose(env_file: Path, profile: str, *args: str):
 @pytest.fixture(scope="module")
 def models(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     require_compose_cli(os.environ)
-    env_file = _env_file(
-        tmp_path_factory.mktemp("compose"),
-        PM_DATABASE_URL=RUNTIME_URL,
-        PM_MIGRATION_DATABASE_URL=MIGRATION_URL,
-    )
+    env_file = _env_file(tmp_path_factory.mktemp("compose"), **URLS)
     result = {}
     for profile in PROFILES:
         output = _compose(env_file, profile, "--format", "json")
@@ -176,8 +181,36 @@ def restart_user_problems(model: dict) -> list[str]:
     return problems
 
 
+def database_ca_problems(model: dict, ca_file: str = CA_FILE) -> list[str]:
+    """Packet 011: one read-only bind of the CA file at the same absolute path, on exactly the
+    services that connect to the database. Compose must not create a missing host path."""
+    expected = {
+        "type": "bind",
+        "source": ca_file,
+        "target": ca_file,
+        "read_only": True,
+        "bind": {"create_host_path": False},
+    }
+    problems = [] if ca_file.startswith("/") else [f"CA file {ca_file!r} is not absolute"]
+    for name, service in _services(model).items():
+        mounts = [
+            volume
+            for volume in service.get("volumes") or []
+            if ca_file in (volume.get("source"), volume.get("target"))
+        ]
+        environment = service.get("environment") or {}
+        if name not in DATABASE_SERVICES:
+            if mounts:
+                problems.append(f"{name}: has the database CA file, but no database")
+            if any(key.endswith("DATABASE_URL") for key in environment):
+                problems.append(f"{name}: connects to the database, but is not in the CA set")
+        elif mounts != [expected]:
+            problems.append(f"{name}: database CA mount {mounts}")
+    return problems
+
+
 ALL_MODEL_CHECKS = [database_problems, image_problems, api_problems, restart_user_problems]
-ALL_MODEL_CHECKS += [forwarded_problems]
+ALL_MODEL_CHECKS += [forwarded_problems, database_ca_problems]
 
 
 # AC4: each profile has exactly its services. No profile selects no service.
@@ -279,7 +312,7 @@ def test_dev_issuer_host_and_dex_config(models: dict[str, dict]) -> None:
 @pytest.mark.parametrize("profile", ["prod", "dev", "migrate", "operator"])
 def test_missing_url_fails(tmp_path: Path, missing: str, present: dict, profile: str) -> None:
     require_compose_cli(os.environ)
-    output = _compose(_env_file(tmp_path, **present), profile)
+    output = _compose(_env_file(tmp_path, PM_DATABASE_CA_FILE=CA_FILE, **present), profile)
     assert output.returncode != 0
     assert f"required variable {missing} is missing a value" in output.stderr
     assert "~/.config/pm-app/dev.env" in output.stderr
@@ -288,7 +321,7 @@ def test_missing_url_fails(tmp_path: Path, missing: str, present: dict, profile:
 # AC8 adversarial: an empty URL counts as missing. Compose never uses a default credential.
 def test_adversarial_empty_url_fails(tmp_path: Path) -> None:
     require_compose_cli(os.environ)
-    env_file = _env_file(tmp_path, PM_DATABASE_URL="", PM_MIGRATION_DATABASE_URL=MIGRATION_URL)
+    env_file = _env_file(tmp_path, **{**URLS, "PM_DATABASE_URL": ""})
     output = _compose(env_file, "prod")
     assert output.returncode != 0
     assert "required variable PM_DATABASE_URL is missing a value" in output.stderr
@@ -368,6 +401,75 @@ def _dex_config_in_prod_proxy(models: dict[str, dict]) -> dict[str, dict]:
     return models
 
 
+def _ca_mount(models: dict[str, dict], profile: str, service: str) -> dict:
+    (mount,) = [
+        v for v in models[profile]["services"][service]["volumes"] if v["source"] == CA_FILE
+    ]
+    return mount
+
+
+def _ca_dropped_from_migrate(models: dict[str, dict]) -> dict[str, dict]:
+    models["migrate"]["services"]["migrate"]["volumes"] = []
+    return models
+
+
+def _ca_dropped_from_api_dev(models: dict[str, dict]) -> dict[str, dict]:
+    volumes = models["dev"]["services"]["api-dev"]["volumes"]
+    volumes.remove(_ca_mount(models, "dev", "api-dev"))
+    return models
+
+
+def _ca_added_to_dex(models: dict[str, dict]) -> dict[str, dict]:
+    mount = copy.deepcopy(_ca_mount(models, "dev", "api-dev"))
+    models["dev"]["services"]["dex"]["volumes"].append(mount)
+    return models
+
+
+def _ca_added_to_proxy_dev(models: dict[str, dict]) -> dict[str, dict]:
+    mount = copy.deepcopy(_ca_mount(models, "dev", "api-dev"))
+    models["dev"]["services"]["proxy-dev"]["volumes"].append(mount)
+    return models
+
+
+def _ca_added_to_web_dev(models: dict[str, dict]) -> dict[str, dict]:
+    mount = copy.deepcopy(_ca_mount(models, "dev", "api-dev"))
+    models["dev"]["services"]["web-dev"]["volumes"].append(mount)
+    return models
+
+
+def _database_service_without_ca(models: dict[str, dict]) -> dict[str, dict]:
+    worker = copy.deepcopy(models["prod"]["services"]["api"])
+    worker["volumes"] = []
+    models["prod"]["services"]["worker"] = worker
+    return models
+
+
+def _ca_read_only_removed(models: dict[str, dict]) -> dict[str, dict]:
+    del _ca_mount(models, "operator", "operator")["read_only"]
+    return models
+
+
+def _ca_writable(models: dict[str, dict]) -> dict[str, dict]:
+    _ca_mount(models, "prod", "api")["read_only"] = False
+    return models
+
+
+def _ca_creates_host_path(models: dict[str, dict]) -> dict[str, dict]:
+    _ca_mount(models, "migrate", "migrate")["bind"]["create_host_path"] = True
+    return models
+
+
+def _ca_other_target(models: dict[str, dict]) -> dict[str, dict]:
+    _ca_mount(models, "dev", "api-dev")["target"] = "/etc/pm-app/db-ca.crt"
+    return models
+
+
+def _ca_mounted_twice(models: dict[str, dict]) -> dict[str, dict]:
+    mount = copy.deepcopy(_ca_mount(models, "operator", "operator"))
+    models["operator"]["services"]["operator"]["volumes"].append(mount)
+    return models
+
+
 MUTATIONS: list[Callable[[dict[str, dict]], dict[str, dict]]] = [
     _add_dex_to_prod,
     _give_api_migration_url,
@@ -382,6 +484,21 @@ MUTATIONS: list[Callable[[dict[str, dict]], dict[str, dict]]] = [
     _two_api_replicas,
     _dex_config_in_prod_proxy,
 ]
+# Packet 011: the database CA mount
+CA_MUTATIONS: list[Callable[[dict[str, dict]], dict[str, dict]]] = [
+    _ca_dropped_from_migrate,
+    _ca_dropped_from_api_dev,
+    _ca_added_to_dex,
+    _ca_added_to_proxy_dev,
+    _ca_added_to_web_dev,
+    _database_service_without_ca,
+    _ca_read_only_removed,
+    _ca_writable,
+    _ca_creates_host_path,
+    _ca_other_target,
+    _ca_mounted_twice,
+]
+MUTATIONS += CA_MUTATIONS
 
 
 def all_problems(models: dict[str, dict]) -> list[str]:
@@ -409,6 +526,7 @@ POLLUTED_SHELL = {
     "COMPOSE_PROFILES": "dev,prod,migrate",
     "COMPOSE_FILE": "/nonexistent/compose.yaml",
     "COMPOSE_PROJECT_NAME": "polluted",
+    "PM_DATABASE_CA_FILE": "/shell/ca.crt",
 }
 
 
@@ -432,10 +550,7 @@ def test_adversarial_shell_variables_ignored(
 ) -> None:
     for name, value in POLLUTED_SHELL.items():
         monkeypatch.setenv(name, value)
-    env_file = _env_file(
-        tmp_path, PM_DATABASE_URL=RUNTIME_URL, PM_MIGRATION_DATABASE_URL=MIGRATION_URL
-    )
-    output = _compose(env_file, profile, "--format", "json")
+    output = _compose(_env_file(tmp_path, **URLS), profile, "--format", "json")
     assert output.returncode == 0, output.stderr
     assert json.loads(output.stdout) == models[profile]
 
@@ -447,7 +562,10 @@ def test_adversarial_shell_url_does_not_fill_missing(
     require_compose_cli(os.environ)
     for name, value in POLLUTED_SHELL.items():
         monkeypatch.setenv(name, value)
-    output = _compose(_env_file(tmp_path, PM_MIGRATION_DATABASE_URL=MIGRATION_URL), "prod")
+    env_file = _env_file(
+        tmp_path, PM_MIGRATION_DATABASE_URL=MIGRATION_URL, PM_DATABASE_CA_FILE=CA_FILE
+    )
+    output = _compose(env_file, "prod")
     assert output.returncode != 0
     assert "required variable PM_DATABASE_URL is missing a value" in output.stderr
 
@@ -495,9 +613,7 @@ def test_operator_service(models: dict[str, dict]) -> None:
 
 
 def _render(tmp_path: Path, profile: str, **extra: str) -> dict:
-    env_file = _env_file(
-        tmp_path, PM_DATABASE_URL=RUNTIME_URL, PM_MIGRATION_DATABASE_URL=MIGRATION_URL, **extra
-    )
+    env_file = _env_file(tmp_path, **{**URLS, **extra})
     output = _compose(env_file, profile, "--format", "json")
     assert output.returncode == 0, output.stderr
     return json.loads(output.stdout)["services"]
@@ -583,3 +699,81 @@ def test_documents_name_every_setting() -> None:
     table = readme.split("## Run the application", 1)[1].split("\n## ", 1)[0]
     for name in names:
         assert f"`{name}`" in table, name
+
+
+# Packet 011 AC1: exactly api, api-dev, migrate and operator get the CA file, read-only, at the
+# same absolute path as on the host, and Compose does not create a missing host path
+@pytest.mark.parametrize("profile", list(PROFILES), ids=lambda p: p or "none")
+def test_database_ca_mount(models: dict[str, dict], profile: str) -> None:
+    assert database_ca_problems(models[profile]) == []
+
+
+def test_database_ca_services_are_exact(models: dict[str, dict]) -> None:
+    with_ca = {
+        name
+        for model in models.values()
+        for name, service in _services(model).items()
+        if any(v.get("source") == CA_FILE for v in service.get("volumes") or [])
+    }
+    assert with_ca == DATABASE_SERVICES
+
+
+# Packet 011 AC2: an unset or empty CA file stops every Compose command, for every profile,
+# with a message that names the variable and the env file
+@pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
+@pytest.mark.parametrize("profile", list(PROFILES), ids=lambda p: p or "none")
+def test_missing_ca_file_fails(tmp_path: Path, profile: str, value: str | None) -> None:
+    require_compose_cli(os.environ)
+    values = {name: url for name, url in URLS.items() if name != "PM_DATABASE_CA_FILE"}
+    if value is not None:
+        values["PM_DATABASE_CA_FILE"] = value
+    output = _compose(_env_file(tmp_path, **values), profile)
+    assert output.returncode != 0
+    assert "required variable PM_DATABASE_CA_FILE is missing a value" in output.stderr
+    assert "~/.config/pm-app/dev.env" in output.stderr
+
+
+# Packet 011 AC3: the Compose file sets no TLS mode, no libpq variable and no default CA file.
+# The URLs from the env file keep their sslmode, for example verify-full.
+def test_compose_file_keeps_tls_settings_in_the_urls(models: dict[str, dict]) -> None:
+    lines = COMPOSE_FILE.read_text(encoding="utf-8").splitlines()
+    text = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+    for word in ("sslmode", "sslrootcert", "PGSSL", "PGSERVICE", "PGHOST"):
+        assert word not in text, word
+    assert re.findall(r"\$\{PM_DATABASE_CA_FILE([^}]{0,2})", text) == [":?", ":?"]
+    for model in models.values():
+        for service in _services(model).values():
+            for name, value in (service.get("environment") or {}).items():
+                assert not name.startswith("PG"), name
+                if name.endswith("DATABASE_URL"):
+                    assert value in (RUNTIME_URL, MIGRATION_URL), value
+
+
+# Packet 011 AC1 adversarial: a relative or `~` path gives a target that differs from the host
+# path, and the check refuses it. The README asks for an absolute path.
+@pytest.mark.parametrize("value", ["relative/db-ca.crt", "~/db-ca.crt"])
+def test_adversarial_relative_ca_file_detected(tmp_path: Path, value: str) -> None:
+    require_compose_cli(os.environ)
+    services = _render(tmp_path, "migrate", PM_DATABASE_CA_FILE=value)
+    assert database_ca_problems({"services": services}, value) != []
+
+
+# Packet 011 AC3 adversarial: a URL with a weaker sslmode in the env file reaches the services
+# unchanged. Compose adds nothing, and the settings still refuse a URL without TLS.
+def test_adversarial_url_passes_unchanged(tmp_path: Path) -> None:
+    require_compose_cli(os.environ)
+    weak = RUNTIME_URL.replace("verify-full", "disable")
+    services = _render(tmp_path, "prod", PM_DATABASE_URL=weak)
+    assert services["api"]["environment"]["PM_DATABASE_URL"] == weak
+
+
+# Packet 011 AC1 adversarial: each CA mutation fails the CA check itself, not only another check
+@pytest.mark.parametrize("mutate", CA_MUTATIONS, ids=lambda m: m.__name__.lstrip("_"))
+def test_adversarial_ca_mount_change_detected(
+    models: dict[str, dict], mutate: Callable[[dict[str, dict]], dict[str, dict]]
+) -> None:
+    def ca_problems(changed: dict[str, dict]) -> list[str]:
+        return [problem for model in changed.values() for problem in database_ca_problems(model)]
+
+    assert ca_problems(models) == []
+    assert ca_problems(mutate(copy.deepcopy(models))) != []
