@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-33, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-34, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-33 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32"
+- the decisions DEC-01–DEC-34 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33"
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,13 +26,15 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The approver name for DEC-01–DEC-33 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33)
+No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34 on 2026-12-05. The approver name for DEC-01–DEC-34 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34)
 
 > Superseded by DEC-31: "DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record."
 >
 > Superseded by DEC-32: "The approver name for DEC-01–DEC-31 is to record."
 >
 > Superseded by DEC-33: "The requester selected DEC-32 on 2026-12-04. The approver name for DEC-01–DEC-32 is to record."
+>
+> Superseded by DEC-34: "The approver name for DEC-01–DEC-33 is to record."
 
 ## 2 Decisions and technical acceptance checks (v1.11 section 18)
 
@@ -102,9 +104,9 @@ Status of every entry in this table: Selected (C) by DEC-31.1 (2026-12-02). The 
 | **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02. Otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 | Selected (C) by DEC-31.1 (2026-12-02). OPT-02 is not adopted. Create-then-transfer stays |
 | **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 | Selected (C) by DEC-31.1 (2026-12-02). The recommended choice is selected |
 
-## 5 Decisions DEC-15–DEC-33 (2026-12-02 and 2026-12-04)
+## 5 Decisions DEC-15–DEC-34 (2026-12-02, 2026-12-04 and 2026-12-05)
 
-These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12). The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)."
+These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34 on 2026-12-05 (section 5.13). The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)."
 
 | ID | Decision (C) |
 |---|---|
@@ -646,6 +648,54 @@ DEC-33 supersedes no confirmed rule text. It adds C list items and C sentences t
 
 DEC-33 changes one proposed (P) text. The partial access loss condition in ARCHITECTURE.md, section 6.4, now names team retirement. The old text is in a "Superseded by DEC-33" note.
 
+### 5.13 Decision DEC-34 (2026-12-05, export recovery check and separate render container)
+
+DEC-34 is C. On 2026-12-05 the requester (the service product owner) answered two follow-ups of the ADR-0008 validation spike (PR #32). The record is `docs/reviews/adr-0008-spike.md`. (added 2026-12-05, DEC-34)
+
+- The spike failed validation 8 (the obsolete completion case) and validation 10 (render sandbox). It recorded validation 5 as Partial.
+- Follow-up 7 asked for an export recovery option. Follow-up 2 asked for the render boundary.
+- The answer was "1. Periodic check. 2. Agreed what is in 7.6 of architecture". Answer 1 refers to follow-up 7. Answer 2 refers to follow-up 2.
+- The approver name is to record.
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-34.1 Periodic check of running exports** | Question: an obsolete attempt can complete the shared Procrastinate job while the newer attempt still renders. If the newer attempt then dies, nothing retries the export (spike record, section 3.1, item 1). How does the design recover it? Answer: a periodic check.<br>- A periodic check finds each `running` export whose Procrastinate job is not `doing`. It recovers that export.<br>- No export stays `running` without a live job.<br>- The other option is not selected: "The obsolete attempt leaves the job to the newer attempt".<br>- Not decided (P): the exact recovery action. The proposal is to re-queue the export within the JOB-02 attempt budget, and to fail it at the budget.<br>- Not decided (P): the period of the check and the detection query. How the check treats an export whose newer attempt still renders (a concurrent attempt) is part of the detection query and the recovery action. It stays P.<br>- Not decided (P): the check runs on the `default` queue.<br>- P: operator dashboards read `export_job` for the export state, not the Procrastinate job state (spike record, section 3.1). | ADR-0008 spike, follow-up 7 (validation 8, obsolete completion case, and validation 5). No open item |
+| **DEC-34.2 Separate render container** | Question: the deployed runtime (Docker default profiles) does not allow the namespace sandbox (spike validation 10). Which render boundary applies? Answer: the separate render container of ARCHITECTURE.md, section 7.6, "Fallback".<br>- The renderer runs in a separate container.<br>- The render container has `network_mode: none` and no secrets.<br>- The render container receives its input over a pipe or socket.<br>- The in-worker namespace sandbox (bubblewrap with `--unshare-net`) is no longer the design.<br>- The JOB-05 rule (C, DEC-08) does not change. The WeasyPrint fetcher restrictions stay, because a container alone is not a network-fetch prohibition.<br>- Not decided (P): the image of the render container, the transport details and the limits. | ADR-0008 spike, follow-up 2 (validation 10). ARCHITECTURE.md, section 17, question 10. No open item |
+
+Marker changes for DEC-34: (added 2026-12-05, DEC-34)
+
+- This version applies the DEC-34 markers. There are no separate marker parts.
+- ARCHITECTURE.md, section 7.3: the periodic check of running exports is C (DEC-34.1). The queue, the recovery action, the period and the detection query stay P. The budget check of the stalled-job retry is P.
+- ARCHITECTURE.md, section 7.2: the periodic check runs on the `default` queue (P). Its period stays P.
+- ARCHITECTURE.md, section 7.6: the separate render container is C (DEC-34.2). The no-network part and the no-secrets part are C. Input over a pipe or socket is C. The image, the transport details and the limits stay P. Two new bullets are P:
+  - `PR_SET_DUMPABLE` or another user for a child process (spike follow-up 3)
+  - a render that does not block the event loop (spike follow-up 6).
+- ARCHITECTURE.md, sections 2, 12.1, 14 and 18: the render container parts are C (DEC-34.2). The container name, the counts and the other details stay P. Section 17, question 10 is closed by DEC-34.2.
+- ARCHITECTURE.md, section 13: the export state for operator dashboards comes from `export_job` (P).
+- ADR-0008: the JOB-05 row and the risk "Render isolation" name DEC-34.2 (C). How it is used, items 3, 5 and 6, and the risk "Stuck jobs" name DEC-34.1 (C). The `default` queue of item 5 is P. The budget check of the stalled-job retry is P. The new "Validation result" section records the spike results. ADR-0008 stays Proposed.
+- AT-132 (06-delivery-and-acceptance) counts the containers of ARCHITECTURE.md, section 12.1. Its P part names the sandboxed render subprocess. AT-132 does not change. The same applies to the AT-132 entry in section 5.10 of this register. A later test packet adds the render container.
+- No acceptance test checks the periodic check of running exports. A later test packet adds the case.
+- No other marker changes. The scope-note IDs of DEC-31.4 stay P. The JOB-01–JOB-05 rules stay C (DEC-08).
+
+#### 5.13.1 Record fields for DEC-34
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-34.1 | Selected (C) | The requester, 2026-12-05 | To record | ARCHITECTURE.md, JOB-01 and sections 7.2, 7.3 and 13. ADR-0008, How it is used, items 3, 5 and 6, and the risk "Stuck jobs". `docs/reviews/adr-0008-spike.md`, validations 5 and 8, follow-up 7 |
+| DEC-34.2 | Selected (C) | The requester, 2026-12-05 | To record | ARCHITECTURE.md, JOB-05 and sections 2, 7.6, 12.1, 14, 17 (question 10) and 18. ADR-0008, the JOB-05 row and the risk "Render isolation". `docs/reviews/adr-0008-spike.md`, validation 10, follow-up 2 |
+
+#### 5.13.2 Superseded rule text for DEC-34
+
+DEC-34 supersedes no confirmed rule text. JOB-01 and JOB-05 (ARCHITECTURE.md, C, DEC-08) stay in force. JOB-05 names the "render subprocess". The renderer process in the render container is that process, so the JOB-05 limits apply to it. DEC-34 adds C sentences to ARCHITECTURE.md, sections 2, 7.2, 7.3, 7.6, 12.1, 14 and 18, and to ADR-0008.
+
+DEC-34 changes proposed (P) text:
+
+- ARCHITECTURE.md, section 7.6: the bullets "New process", "No network and a minimal file system", "Limits and termination" and "Fallback". The sandbox with its own network namespace (bubblewrap with `--unshare-net`) is no longer the design.
+- ARCHITECTURE.md: the sandboxed render subprocess in sections 2, 12.1 (`export-worker` row), 14 and 18, and section 17, question 10.
+- ADR-0008: the JOB-05 row and the risk "Render isolation".
+
+The old text is in "Superseded by DEC-34" notes.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -662,7 +712,7 @@ Open items are O. Owner and due gate are to record unless stated. Closed items k
 | OI-08 | **Closed** by DEC-20 (2026-12-02) | Build vs buy: v1.11 §13 already recorded as C that the internal team builds the service, and DEC-15 selects a build stack. Decide whether ADR-0000 is closed as "build" or whether the evaluation still runs | ADR-0000, DEC-15, DEC-20 |
 | OI-09 | **Closed** by DEC-30.1 (2026-12-02) | Do the High findings of the independent review (R-001–R-015 and N-001, N-002, N-005, N-007, N-008, N-017) join GATE-I2 alongside the ten original High findings? Recommended: yes. Its document fix and the matching foundation evidence close each finding (added 2026-12-02, DEC-29) | GATE-I2 (06-delivery-and-acceptance), section 3, section 8.5, section 8.6, DEC-30.1 |
 | OI-10 | **Closed** by DEC-30.2 (2026-12-02) | Redis (architecture question 9). With one API replica (DEC-28.6) and invalidation-only events (DEC-29.1), Redis is optional. P proposal: use PostgreSQL LISTEN/NOTIFY for the fan-out of live events and drop Redis. Confirm or reject (added 2026-12-02, DEC-29) | ARCHITECTURE.md, question 9. DEC-28.6, DEC-29.1. 04-non-functional-and-operations, OPS-01. DEC-30.2 |
-| OI-11 | Open | Backup and recovery: the central database service's backups and point-in-time recovery meet the confirmed RPO (24 elapsed hours) and RTO (four supported hours). A restore-test record is necessary before the pilot. Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5, 04-non-functional-and-operations (operating targets and recovery), OPS-03, section 7 (restore row), 06-delivery-and-acceptance (pilot recovery evidence) |
+| OI-11 | Open | Backup and recovery: the central database service's backups and point-in-time recovery meet the confirmed RPO (24 elapsed hours) and RTO (four supported hours). A restore-test record is necessary before the pilot. Owner: the database service owner. (added 2026-12-02, DEC-31) Logical backups use `pg_dump --no-unlogged-table-data`, or they exclude the `export_file` data in another way. A default `pg_dump` includes the data of unlogged tables (ADR-0008 spike, validation 8). ARCHITECTURE.md, section 7.5, says that logical backups exclude the `export_file` data. (added 2026-12-05, ADR-0008 spike follow-up 4) | DEC-31.5, 04-non-functional-and-operations (operating targets and recovery), OPS-03, section 7 (restore row), 06-delivery-and-acceptance (pilot recovery evidence) |
 | OI-12 | Open | Roles and features on the central instance:<br>- A migration (owner) role for the Alembic DDL. This role creates every table, including the UNLOGGED tables such as `export_file` (DEC-29.2).<br>- A separate least-privilege runtime role. It gets only the data permissions that the application needs.<br>- Permission for the migration role to create UNLOGGED tables.<br>- The extensions that the architecture uses, for example `pg_trgm` (ARCHITECTURE.md section 8).<br>Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5. DEC-29.2. ARCHITECTURE.md sections 3.4, 7.5, 8 and 12. |
 | OI-13 | Open | Connections and notifications:<br>- Enough connections for the API, the worker and the live `LISTEN` connection.<br>- The central service allows `LISTEN/NOTIFY` on a session-level connection.<br>A transaction-pooling connection pooler cannot carry `LISTEN`. Thus the live listener needs a direct or session-pooled connection (DEC-30.2). Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5. DEC-30.2. ARCHITECTURE.md sections 6.2 and 12. ADR-0008. |
 | OI-14 | Open | Operations:<br>- Maintenance windows.<br>- The version upgrade policy, from 17 to later versions.<br>- Monitoring access.<br>- The network and TLS rules between the application VM and the instance.<br>- Personal, development-only credentials for each developer on the development instance (ARCHITECTURE.md, LOCAL-02).<br>Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5. DEC-11. ARCHITECTURE.md sections 3.5 and 12, LOCAL-02. |
@@ -833,6 +883,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.6 · 2 Dec 2026 | Recorded DEC-31 (five parts) as decided by the requester on 2026-12-02. Approver name: to record. DEC-31.1 selects DEC-01–DEC-14. OPT-01 (DEC-12) and OPT-02 (DEC-13) are not adopted. DEC-31.3 closes OI-04 (no Okta API service app). DEC-31.4 closes OI-05 (detail rules approved). DEC-31.5 moves development and production to an existing, centrally managed PostgreSQL 17 instance. Added open items OI-11–OI-14. Marker part 1 of 7 applies the DEC-31 markers to 00-overview and this register. The markers in the other documents change in parts 2–7, one document at a time (section 5.10). ARCHITECTURE.md moved to Draft v0.8. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.6, DEC-32 · 4 Dec 2026 | Recorded DEC-32 (two parts) as decided by the requester on 2026-12-04. Approver name: to record. DEC-32.1: a retired team gives no access through grants or memberships. DEC-32.2: a Portfolio viewer can list and read the teams that are not retired, with the team name and status only. 03-access-control (AC-02, AC-03, AC-04) and 01-work-management (section 5.1) record the C rules. ARCHITECTURE.md does not change. Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.6, DEC-33 · 4 Dec 2026 | Recorded DEC-33 as decided by the requester on 2026-12-04. Approver name: to record. Team retirement is an access change. It increments the disclosure revision and publishes the `access.changed` event. 03-access-control (AC-25 rule 20, AC-27 rule 17), 01-work-management (section 5.1) and ARCHITECTURE.md (JOB-04, sections 5.1 and 6.4) record the C rules. Added open item OI-15 (team reactivation). Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
+| Split set 0.6, DEC-34 · 5 Dec 2026 | Recorded DEC-34 (two parts) as decided by the requester on 2026-12-05. Approver name: to record. DEC-34.1: a periodic check recovers each `running` export whose Procrastinate job is not `doing`. Its queue (`default`) is P. DEC-34.2: the renderer runs in a separate render container with `network_mode: none` and no secrets, with input over a pipe or socket. ARCHITECTURE.md (sections 2, 7.2, 7.3, 7.6, 12.1, 13, 14, 17 and 18) and ADR-0008 record the C rules. OI-11 names the logical backup option for `export_file` and stays open. Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -892,6 +943,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Sections 5.10 and 8.1 | — | Version 0.6, DEC-31 consistency pass, after parts 1–7. Section 5.10: the marker progress list gives the PR of each part (#13–#18). No other list entry in section 5.10 changes. Section 8.1: GI-01 states that AC-17 and AC-18 are C. GI-05 names the C and P parts of ON-02 and ON-03, as in 01-work-management |
 | Version line, sections 1, 5 and 5.11, revision ledger | — | DEC-32 (2026-12-04): section 5.11 records DEC-32, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-32. Section 1 gives the range DEC-01–DEC-32 and the selection date of DEC-32. The section 5 introduction gives the selection date of DEC-32. Added the "Split set 0.6, DEC-32" ledger row. Version unchanged. Old text kept in "Superseded by DEC-32" notes |
 | Version line, sections 1, 5, 5.12 and 6, revision ledger | — | DEC-33 (2026-12-04): section 5.12 records DEC-33, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-33. Section 1 gives the range DEC-01–DEC-33 and the selection date of DEC-33. The section 5 introduction gives the selection date of DEC-33. Section 6 adds OI-15. Added the "Split set 0.6, DEC-33" ledger row. Version unchanged. Old text kept in "Superseded by DEC-33" notes |
+| Version line, sections 1, 5, 5.13 and 6, revision ledger | — | DEC-34 (2026-12-05): section 5.13 records DEC-34 (two parts), with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-34. Section 1 gives the range DEC-01–DEC-34 and the selection date of DEC-34. The section 5 introduction gives the selection date of DEC-34. Section 6, OI-11: logical backups exclude the `export_file` data (ADR-0008 spike follow-up 4). OI-11 stays open. Added the "Split set 0.6, DEC-34" ledger row. Version unchanged. Old text kept in "Superseded by DEC-34" notes |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 

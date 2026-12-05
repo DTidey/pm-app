@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5) |
-| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30 and DEC-31 (07-decision-register) |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05) |
+| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md` |
 
 ## Context
 
@@ -17,6 +17,7 @@ The application needs background work for:
   - the hourly display-ID high-water mark for the off-host security log (DEC-29.6)
   - outbox and session purges
   - stalled-job retry
+  - the periodic check of running exports (DEC-34.1) (added 2026-12-05, DEC-34)
   - nightly retention and job-table clean-up.
 - Nightly rank repair for manual card order. It rewrites long fractional-index keys for each board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3).
 - Not adopted (DEC-31.3): an hourly Okta user-status check (OPS-02 automation option). DEC-31.3 closed open item OI-04. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04)."
@@ -68,7 +69,7 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
 | JOB-02 bounded retries and terminal failures | Retry strategy with a maximum attempt count and backoff | Exception types for validation, permission and disclosure-revision failures that are never retried. One export per user and 20 queued overall, enforced in `export_job` |
 | JOB-03 consistent snapshot and private files | — | Bounded read-only snapshot. Files stored in the unlogged `export_file` table in PostgreSQL. Authenticated download. Expiry is a `DELETE` by a periodic job on the `default` queue. No volume (revised 2026-12-02, N-007, DEC-29) |
 | JOB-04 disclosure revision | — | Revision captured at request and with the data. Checked at snapshot, at publication (under the revision row lock, in the lock order of ARCHITECTURE.md section 4.5) and on download |
-| JOB-05 safe rendering | — | Render subprocess with no database credentials and no network, input over a pipe. WeasyPrint fetcher restrictions and resource limits |
+| JOB-05 safe rendering | — | C (DEC-34.2): a separate render container with `network_mode: none` and no secrets, input over a pipe or socket. P: WeasyPrint fetcher restrictions and resource limits, the image of the render container and the transport details (revised 2026-12-05, DEC-34) Superseded by DEC-34: "Render subprocess with no database credentials and no network, input over a pipe." |
 
 ### How it is used
 
@@ -81,14 +82,20 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
    The consumers are independent. A failure of the live consumer stops only live events. Jobs, including export admission, are still created. (revised 2026-12-02, DEC-30)
 
    Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') AND attempt < :attempt` that records the attempt number. A late claim by an older attempt changes nothing. (revised 2026-12-02, N-008)
+
+   An obsolete attempt can still return normally and complete the shared Procrastinate job while the newer attempt renders (validation 8). If the newer attempt then dies, the periodic check of item 6 recovers the export (C, DEC-34.1). (added 2026-12-05, DEC-34)
 4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
 5. **Queues:** (revised 2026-12-02, R-018) (revised 2026-12-02, N-018, DEC-29)
-   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks.
+   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks. P: the periodic check of running exports (DEC-34.1) also runs on this queue. (added 2026-12-05, DEC-34)
    - `exports`: PDF and CSV exports, served only by the export worker, one at a time.
    - `webhooks`: only if webhooks are added after the first release (DEC-19).
 
    A long export never delays `default`, because separate containers serve the queues. We removed the `export-files` queue: export files are in PostgreSQL (DEC-29.2), so no container needs a volume mount. The export worker runs one worker process (ARCHITECTURE.md section 12.1).
 6. **Retries (revised 2026-12-02, R-019):** Procrastinate is the **only** retry owner. Its worker heartbeat is the lease. A slow attempt keeps its lease while its worker sends heartbeats. A periodic stalled-job retry re-queues a job when its worker heartbeat stops, within the JOB-02 attempt budget. The application has no second lease or expiry check. An attempt claims the job only with a higher attempt number than the stored one. Publication inserts the file into `export_file` and marks the job done in one transaction, with a compare-and-set on the attempt number. An attempt that Procrastinate replaced therefore cannot publish, and it leaves no stored file. Its temporary files are in the export worker's private `tmpfs`, which the next attempt empties. (revised 2026-12-02, N-007, N-008, DEC-29)
+
+   C (DEC-34.1): a periodic check finds each `running` export whose Procrastinate job is not `doing`, and recovers it. No export stays `running` without a live job. P: the check runs on the `default` queue. P: the recovery action is a re-queue within the JOB-02 attempt budget, and a terminal failure at the budget. P: the period and the detection query. P: how the check treats an export whose newer attempt still renders (a concurrent attempt), as part of the detection query and the recovery action. (added 2026-12-05, DEC-34)
+
+   P: the stalled-job retry checks the JOB-02 budget itself and fails the job at the budget. The reason is that Procrastinate's `retry_job()` does not apply the retry strategy (spike record, section 3.1, item 2). (added 2026-12-05, DEC-34)
 7. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. The relay's `(event_id, job_kind)` row deduplicates event-driven job creation, not `queueing_lock`. Avoid `lock` (one *running* copy at a time) unless it is really necessary. If a worker is killed during a job, that job stays marked as running. It then blocks every later job with the same lock until someone takes action on it.
 8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. For export files, the JOB-03 rule (60 minutes) applies, not this rule.
 
@@ -115,8 +122,8 @@ The outbox already guarantees consistency, and creating every job from the relay
 - **Smaller community than Celery,** and fewer ready-made integrations. Mitigation: we wrap the job code in our own thin `worker/` module. Thus a later switch will affect only that module.
 - **No built-in workflows** (chains, chords). We do not need them.
 - **psycopg 3 instead of asyncpg:** asyncpg is slightly faster in benchmarks, but that does not matter at this scale.
-- **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and the periodic stalled-job retry, and alert on jobs that run longer than expected. Procrastinate is the only retry owner. The application keeps no second lease. (revised 2026-12-02, R-019)
-- **Render isolation and resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits and a sandboxed render subprocess with no database credentials and no network, fed over a pipe (JOB-05, ARCHITECTURE.md section 7.6). (revised 2026-12-02, R-015)
+- **Stuck jobs:** if a worker is killed during a job, the job stays marked as running. Configure Procrastinate's stalled-job detection and the periodic stalled-job retry, and alert on jobs that run longer than expected. Procrastinate is the only retry owner. The application keeps no second lease. (revised 2026-12-02, R-019) The stalled-job retry sees only `doing` jobs. The periodic check of running exports also recovers an export whose job an obsolete attempt completed (C, DEC-34.1, item 6). The stalled-job retry checks the attempt budget itself (P). (added 2026-12-05, DEC-34)
+- **Render isolation and resource limits** are outside Procrastinate. The export worker needs container CPU and memory limits. C (DEC-34.2): the renderer runs in a separate render container with `network_mode: none` and no secrets, fed over a pipe or socket (JOB-05, ARCHITECTURE.md section 7.6). The namespace sandbox in the export worker does not run under the Docker default profiles (validation 10). (revised 2026-12-02, R-015) (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The export worker needs container CPU and memory limits and a sandboxed render subprocess with no database credentials and no network, fed over a pipe (JOB-05, ARCHITECTURE.md section 7.6)."
 - **Outbox commit lock:** every event-writing transaction takes one advisory lock just before commit (item 2). Lock wait is monitored. Per-stream ordering is the fallback if the wait becomes significant. (added 2026-12-02, R-010)
 - **Export files in the database:** database size grows by the active exports only (60-minute retention). The JOB-02 output-size limit bounds each file. PostgreSQL empties an unlogged table after a database crash. If the file of a completed job is lost, the application refuses the download and invites the user to regenerate the file. (added 2026-12-02, DEC-29) The migration (owner) role creates `export_file` and any other unlogged table. The runtime role gets only the data permissions that it needs. These roles and the permission to create unlogged tables on the central instance are open item OI-12 (DEC-31.5). (revised 2026-12-02, DEC-31)
 
@@ -150,6 +157,24 @@ The outbox already guarantees consistency, and creating every job from the relay
 
 If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) will conflict with JOB-01's "no additional broker". It will also need a recorded decision change. The outbox design stays the same in either case.
 
+## Validation result
+
+(added 2026-12-05, DEC-34)
+
+The spike ran on 2026-12-05 (packet 010, PR #32). `docs/reviews/adr-0008-spike.md` records the result of each point:
+
+- Pass: points 1, 2, 3, 4, 6, 7 and 9.
+- Partial: point 5. The four export cases pass. The recovery fails when an obsolete attempt completed the job before the newer attempt died.
+- Fail: point 8, in the obsolete completion case. The other checks of point 8 hold. The logical-backup check holds only with `pg_dump --no-unlogged-table-data` (open item OI-11).
+- Fail: point 10. The namespace sandbox does not start under the Docker default profiles.
+
+DEC-34 answers points 8 and 10:
+
+- DEC-34.1 selects a periodic check of running exports ("How it is used", item 6).
+- DEC-34.2 selects the separate render container (ARCHITECTURE.md section 7.6).
+
+The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed.
+
 ## Change history
 
 | Date | Change |
@@ -162,6 +187,7 @@ If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (T
 | 2026-12-02 | Revised for architecture v0.7 and DEC-30. DEC-30.2 drops Redis. PostgreSQL `LISTEN/NOTIFY` is the live-event fan-out. JOB-01 row: "Redis is used only for live-update pub/sub, never for jobs" replaced. The live consumer sends events through `LISTEN/NOTIFY`. Fewer stateful systems: the Redis sentence replaced. Validation 2: "after a Redis publish" is now "after a live `NOTIFY`". Validation 4: measures commit to the hub through `LISTEN/NOTIFY`. The commit-to-Redis-publish measurement is removed. Validation 9: the Redis loss and restart steps are removed. They were: `/readyz` stays ready, jobs still created, live updates shown as paused, outbox read when Redis returns. The start-up catch-up test stays. Related sections updated to v0.7 |
 | 2026-12-02 | Revised for architecture v0.8 and DEC-31.5: the shared central PostgreSQL 17 instance. Validation 1: PostgreSQL 18 is now PostgreSQL 17. Fewer stateful systems: "the proposed pgBackRest design exceeds it" replaced by the central database service and OI-11. Connection pooling: OI-13 added. Export files in the database: migration role and least-privilege runtime role (OI-12). Status stays Proposed. Related sections updated to v0.8 |
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
+| 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
