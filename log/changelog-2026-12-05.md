@@ -115,3 +115,13 @@ Packet: `docs/specs/012-demo-write-api.md`
 - The concurrent move test sends both moves with `asyncio.gather` through the in-process application. Each request has its own database connection. The board column locks serialise them, and the second sees the new workflow revision.
 - The rank leak test reads the stored ranks from the database and searches every response body of the slice for them.
 - `test_route_protection.py` checks GET and POST on `/api/v1/projects` separately. The packet 007 helper `activity_class()` expects one route for each path, and this packet does not change the session module.
+
+## Revised DEC-36: task activity in the demo slice
+
+- David revised DEC-36 on 2026-12-05: the slice records the ACT-01 events. Activity display and the read API stay out.
+- The `activity` table goes into revision `0004`. That revision is not merged anywhere, so a separate revision adds no value.
+- ARCHITECTURE.md names no event codes. `task.created` and `task.workflow_changed` follow the `<record>.<change>` form of the policy action names.
+- Append-only comes from the grants: the runtime role has `SELECT, INSERT` only. A trigger also blocks the migration role, which must stay able to repair data.
+- `details` holds identifiers and states only. Titles and descriptions never go into activity, so an old event cannot show old text (ACT-01).
+- A move to the current state changes nothing and records nothing. ACT-01 records changes, not requests.
+- The atomicity tests replace the activity writer: once it writes and then raises, once it writes a row that a database check refuses. Both leave no task change and no event.

@@ -7,7 +7,8 @@ Path: `docs/test-plans/012-demo-write-api.md`
 - `visible_tasks()`, `counted_project_tasks()`, the actions `task.create` and `task.move`, and `lock_projects()`.
 - Four routes: `POST /api/v1/projects`, `POST /api/v1/tasks`, `GET /api/v1/projects/{project_id}/board` and `POST /api/v1/tasks/{task_id}/move`.
 - The project list and detail show the PR-02 fields and the PR-03 task counts.
-- The demo fixture of `dev-seed`.
+- The demo fixture of `dev-seed`, with its task activity.
+- Revised DEC-36: the `activity` table in revision `0004`. A create writes `task.created`, and a move writes `task.workflow_changed`, in the same transaction.
 
 ## How the tests run
 - The database tests use PostgreSQL 17 in testcontainers and the `world` fixture of packet 008:
@@ -40,6 +41,7 @@ These wait for later increments:
 - AT-106 (P) and AT-120 (C / P): Increments 2 and 4.
 
 ## Catalogue rows
+- ACT-01 (C), part, KX-08 (activity part), CON-01 (same transaction): AC17 to AC20. Reading activity (ACT-01, AC-22) waits for Increment 2.
 - PR-01, PR-02 (C parts), PR-03: AC4 and AC13.
 - TK-01, TK-02, the task data table, KX-06 (server part): AC5.
 - KB-01, KB-03, SC-04, KX-01, KX-02 and KX-04 (parts), KX-05: AC6 and AC7.
@@ -76,6 +78,10 @@ These wait for later increments:
 - AC13: `api/tests/test_task_counts.py`, `api/tests/test_task_selectors.py::test_counted_project_tasks`, `api/tests/test_projects_api.py` (`VIEW_KEYS`).
 - AC14: `api/tests/test_route_protection.py::test_every_api_route_is_protected`, `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk` with the board route), `api/tests/test_demo_slice.py` (`test_new_routes_need_a_session`, `test_posts_need_csrf`, `test_openapi_lists_demo_routes`), `api/tests/test_board_api.py::test_board_access` (suspended user: 401).
 - AC15: `api/tests/test_demo_fixture.py`, `api/tests/test_operator.py` (`test_dev_seed_fixture`, `test_dev_seed_rerun`).
+- AC17: `api/tests/test_task_activity.py` (`test_create_writes_one_event` for a project task and an operational task, `test_move_writes_one_event`). Each checks the exact key set.
+- AC18: `api/tests/test_task_activity.py` (`test_same_state_move_writes_no_event`, `test_rejected_creates_write_no_event`, `test_rejected_moves_write_no_event`).
+- AC19: `api/tests/test_task_activity.py` (`test_create_is_atomic`, `test_move_is_atomic`, `test_concurrent_moves_write_one_event`).
+- AC20: `api/tests/test_task_activity.py::test_runtime_role_cannot_change_activity` (the real grants), `api/tests/test_task_migration.py` (grants and downgrade), `api/tests/test_demo_fixture.py` (`test_demo_history`, `test_seed_is_idempotent`).
 - AC16: `tests/test_workflow_docs.py` (`test_readme_demo_slice`, `test_readme_grants_match_migrations`).
 
 ## Edge cases
@@ -98,11 +104,15 @@ These wait for later increments:
   - An invisible board gives the same answer as a missing board: `test_adversarial_invisible_board_same_as_missing`.
   - A wrong record type denies every task action: `test_adversarial_wrong_record_type`.
   - The runtime role cannot delete or truncate tasks or projects: `test_adversarial_runtime_role_cannot_delete`.
+  - A forced failure after the task write and the event write, before commit, keeps neither: `test_create_is_atomic`, `test_move_is_atomic` (case `after-both`).
+  - A failing event write, refused by a database check, keeps no task change: the same tests (case `event-write`).
+  - The runtime role cannot update, delete or truncate activity: `test_runtime_role_cannot_change_activity`.
 
 ## Notes
 - Flaky risks:
   - `test_adversarial_concurrent_moves` depends on two requests that run at the same time. The assertion holds also when the requests run one after the other, so the test cannot fail by timing. It can pass without a real overlap. `test_stale_workflow_revision` covers the serial case.
   - `test_done_window` compares the cutoff with the clock before and after the request.
+- The atomicity tests replace `record_task_activity` in the task service with `monkeypatch`. The application then raises inside the write transaction, and the test checks the database afterwards.
 - Determinism considerations:
   - Each test starts from empty tables (`TRUNCATE ... CASCADE` through `user`).
   - Display numbers come from sequences. Tests compare their order, not their values.

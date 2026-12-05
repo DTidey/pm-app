@@ -1,10 +1,13 @@
 ## Summary
 - Implements David's decision of 2026-12-05 (to be recorded as DEC-36): the demo slice API comes before GATE-I2. GATE-I2 still applies to the rest of Increment 2.
+- Implements the revision of that decision: "David's decision 2026-12-05 (DEC-36, revised: the slice records ACT-01 events, activity display and read API excluded)".
 - The first usable slice of 06-delivery-and-acceptance, section 2.4, without its live part. Packet 013 adds the screens.
 - Alembic revision `0004`:
   - `project` gains `description`, `start_date`, `target_date` and `priority` (PR-02), with the date and priority checks
   - the `task` table with `detail_revision`, `workflow_revision` and `scope_revision` (CON-01), `state_entered_at`, the display numbers `T-` (DEC-26) and the server-only ranks `project_board_rank` and `team_board_rank` (`COLLATE "C"`)
-  - the runtime role gets `SELECT, INSERT, UPDATE` on `task`, `INSERT` on `project` and `USAGE` on both display-number sequences. No `DELETE`.
+  - the append-only `activity` table (ARCHITECTURE.md 5.1) with the audience column
+  - the runtime role gets `SELECT, INSERT, UPDATE` on `task`, `INSERT` on `project`, `SELECT, INSERT` on `activity` and `USAGE` on both display-number sequences. No `DELETE`, and no `UPDATE` on `activity`.
+- Task activity (ACT-01, KX-08, CON-01): a create writes one `task.created` event, and a move writes one `task.workflow_changed` event with the before and after state. Both go into the same transaction as the task change. A rejected change and a move to the current state write nothing. No route reads activity yet.
 - New routes, all interactive, all behind the CSRF middleware for `POST`:
   - `POST /api/v1/projects`: 201, 401, 403, 422, 503. The caller is the owner, the status is Planned.
   - `POST /api/v1/tasks`: 201, 401, 403, 422, 503. To Do, one responsible team, a project or operational work.
@@ -28,6 +31,7 @@
   - KX-01, KX-02, KX-04, KX-06, KX-07 and KX-08 (parts), KX-05, D-05, LIF-01, LIF-02 (C)
   - AC-02, AC-04, AC-05, AC-06, AC-07, AC-08, AC-15 (part), AC-17, AC-18, AC-19 (C parts), VS-01, VS-02, D-02, D-03.C, D-03.P
   - POL-01, POL-02, POL-03 (part), CON-01, DEC-29.4, ARCHITECTURE.md 5.3 (C parts), DEC-26, DEC-27(7), DEC-29.5, DEC-19
+  - ACT-01 (C, part: creation and workflow events)
   - AT-01, AT-03, AT-13 (C), AT-06, AT-07, AT-28, AT-38, AT-41, AT-98 (C, parts).
 
 ## Acceptance Criteria
@@ -47,6 +51,10 @@
 - [x] AC14: Every new route is in OpenAPI, has one activity class, answers 401 without a session and 403 `csrf_rejected` without the CSRF token. The route inventory lists every route.
 - [x] AC15: `dev-seed` writes the demo fixture. A rerun changes nothing. The demo board has cards in all four columns and one Done task older than 30 days.
 - [x] AC16: `README.md` lists the routes and the demo data. `CHANGELOG.md` and `log/changelog-2026-12-05.md` record the packet.
+- [x] AC17: A create writes exactly one `task.created` event, and each move writes exactly one `task.workflow_changed` event. Each event has the exact keys, the actor, the server time and the safe identifiers.
+- [x] AC18: A rejected create or move (403, 404, 409 or 422) and a move to the current state write no event.
+- [x] AC19: The task change and its event commit together or not at all. Two concurrent moves with the same revision give exactly one workflow event.
+- [x] AC20: The runtime role cannot update, delete or truncate `activity`. The demo fixture writes the history of each task once.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -59,7 +67,8 @@
   - `api/src/pm/policy/selectors.py`: `visible_tasks()` gives viewers nothing and keeps the AC-17 rule for operational tasks.
   - `api/src/pm/policy/actions.py`: the `task.create` and `task.move` rules, with LIF-01 and LIF-02.
   - `api/src/pm/modules/tasks/schemas.py` and `api/src/pm/modules/boards/schemas.py`: no rank field. Requests refuse extra fields.
-  - `api/src/pm/db/migrations/versions/0004_demo_slice.py`: no `DELETE` grant.
+  - `api/src/pm/db/migrations/versions/0004_demo_slice.py`: no `DELETE` grant, and only `SELECT, INSERT` on `activity`.
+  - `api/src/pm/modules/activity/service.py`: event details hold identifiers and states only, never text.
 
 ## Validation
 - [x] `make lint`
@@ -67,8 +76,8 @@
 - [x] `make security`
 - [x] `make precommit`
 - Results:
-  - pytest: 1533 passed, 0 skipped in the full run. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
-  - The new test files hold 196 tests. The first full run found 8 failures in older tests: the runtime library list and the Dex sign-in project list. Both now know the new library and the demo projects.
+  - pytest: 1548 passed, 0 skipped in the full run after the activity change. The PostgreSQL 17, Dex, image and proxy Docker tests ran.
+  - The new test files hold 210 tests, of which 14 are in `test_task_activity.py`. The first round found 8 failures in older tests: the runtime library list and the Dex sign-in project list. Both now know the new library and the demo projects.
   - `lint-imports`: 4 contracts kept. Vitest: 4 files, 54 tests passed.
   - `make security`: pip-audit found no known vulnerabilities, also in fractional-indexing and setuptools.
   - `.github/scripts/validate_pr.py` passed on this draft.
@@ -90,7 +99,7 @@
 
 ## Open Risks
 - DEC-36 is not in the decision register yet. The parallel docs packet records it. Until then, the spec cites David's decision of 2026-12-05.
-- The slice skips C rules that wait for Increment 2: live updates, task activity (ACT-01), notifications, assignees, filters, Load more, reorder and Sort by. The spec lists each one under "Follow-ups".
+- The slice skips C rules that wait for Increment 2. These are live updates, reading task activity (ACT-01, AC-22), notifications and assignees. Filters, Load more, reorder and Sort by also wait. The spec lists each one under "Follow-ups".
 - The board shows the first 50 cards of each column only. Load more needs the encrypted cursor of ARCHITECTURE.md 5.3.
 - A new restricted project has no grants, and there is no grant endpoint yet. Only its owner and administrators see it.
 - `fractional-indexing` 0.1.3 is a small library from 2023. It pulls `setuptools` into the production image.

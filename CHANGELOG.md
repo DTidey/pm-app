@@ -58,7 +58,8 @@ Release policy:
   - `POST /api/v1/projects`, `POST /api/v1/tasks`, `GET /api/v1/projects/{project_id}/board` and `POST /api/v1/tasks/{task_id}/move`
   - the project list and detail show the four task counts, also to Portfolio viewers
   - a stale move gives `409` with the current card. Viewers get no board and no write
-  - `dev-seed` writes two demo projects with tasks in all four columns
+  - each create and each move writes one task activity event in the same transaction (ACT-01, revised DEC-36). The append-only `activity` table has no read route yet
+  - `dev-seed` writes two demo projects with tasks in all four columns and their activity history
   - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3).
 
 ### Changed
