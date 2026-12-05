@@ -47,3 +47,28 @@ Results: `docs/reviews/adr-0008-spike.md`
 - Validation 3 now checks every tick T with start + 5 seconds < T < stop - 3 seconds. The 5 seconds cover the start of the worker processes. The 3 seconds leave time for the last period to run before the stop. The run observed 11 such periods.
 - Modules with several cases list their expected cases. An absent case means a test stopped before it recorded a result. It now makes the module result Fail. `summary.json` does the same for whole points.
 - Commit `734dc93` holds all four test fixes, although its message names only the first two. The commits are not rewritten.
+
+# Packet 011: the database root certificate in Compose
+
+Packet: `docs/specs/011-compose-db-ca.md`
+
+## Why the same path in the container
+
+- The 2026-12-05 sign-in failed at step 6. The `dev.env` URLs name the host path of the CA file in `sslrootcert`, and no container had that path.
+- A mount at the same path keeps one URL rule for `uv run` on the host and for Compose. A fixed container path needs a second URL or a second file on the host.
+- `PGSSLROOTCERT` is a second mechanism next to the URL. The settings do not see it, and the URL value wins when both exist.
+- David's workaround was an override file with the same mount. An override needs a second `-f` in every command, so the packet puts the mount in the main file.
+
+## Why required, not optional
+
+- Compose has no conditional mount. An optional variable needs a placeholder file, and a missing setting then fails late, inside psycopg.
+- Compose resolves `${VAR:?}` for every command, so the message comes first and names the variable. This matches the two database URLs.
+- `sslrootcert=system` does not trust a self-signed certificate. `sslmode=require` weakens `verify-full`. Neither is a default.
+
+## Test details
+
+- The Docker test runs the real `docker compose run --rm migrate`. `compose create` makes the project network first, so the PostgreSQL test container can join it with a network alias that matches the server certificate.
+- PostgreSQL refuses a key that the server user does not own. The container command copies the key with `install -o postgres -m 600`, then starts the image entry point.
+- libpq reports a file with mode 600 as "could not read root certificate file", followed by an unreadable OpenSSL reason. The test matches the first part only.
+- The success test keeps the CA file in a folder with mode 700. This shows that the README rule "the folder can keep mode 700" holds. The Docker daemon resolves the bind source as root.
+- The CA mutation tests run against the CA check alone. The mutation "a new database service without the mount" also fails the profile check, so the combined test alone does not prove the CA check.
