@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-35, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-36, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-35 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34"
+- the decisions DEC-01–DEC-36 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "the decisions DEC-01–DEC-35"
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,7 +26,7 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34 and DEC-35 on 2026-12-05. The approver name for DEC-01–DEC-35 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35)
+No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34–DEC-36 on 2026-12-05. The approver name for DEC-01–DEC-36 is to record. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36)
 
 > Superseded by DEC-31: "DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record."
 >
@@ -37,6 +37,8 @@ No approval in this register is inferred. The requester selected DEC-15–DEC-31
 > Superseded by DEC-34: "The approver name for DEC-01–DEC-33 is to record."
 >
 > Superseded by DEC-35: "The requester selected DEC-34 on 2026-12-05. The approver name for DEC-01–DEC-34 is to record."
+>
+> Superseded by DEC-36: "The requester selected DEC-34 and DEC-35 on 2026-12-05. The approver name for DEC-01–DEC-35 is to record."
 
 ## 2 Decisions and technical acceptance checks (v1.11 section 18)
 
@@ -106,9 +108,9 @@ Status of every entry in this table: Selected (C) by DEC-31.1 (2026-12-02). The 
 | **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02. Otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 | Selected (C) by DEC-31.1 (2026-12-02). OPT-02 is not adopted. Create-then-transfer stays |
 | **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 | Selected (C) by DEC-31.1 (2026-12-02). The recommended choice is selected |
 
-## 5 Decisions DEC-15–DEC-35 (2026-12-02, 2026-12-04 and 2026-12-05)
+## 5 Decisions DEC-15–DEC-36 (2026-12-02, 2026-12-04 and 2026-12-05)
 
-These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14). The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)"
+These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34–DEC-36 on 2026-12-05 (sections 5.13–5.15). The approver name is to record. DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14)"
 
 | ID | Decision (C) |
 |---|---|
@@ -730,6 +732,46 @@ Marker changes for DEC-35: (added 2026-12-05, DEC-35)
 
 DEC-35 supersedes no confirmed rule text. It changes no proposed (P) text. The rule "The developer must not be the author of packets 007-009" is in the evidence record, not in a requirement document. It stays in the evidence record. DEC-35 states that it does not apply to the 2026-12-05 run.
 
+### 5.15 Decision DEC-36 (2026-12-05, demo slice before GATE-I2)
+
+DEC-36 is C. On 2026-12-05 the requester (the service product owner) decided that the demo slice can start before GATE-I2 passes. (added 2026-12-05, DEC-36)
+
+- The requester wants to show the service to a small internal group of colleagues in about one week, around 2026-12-11.
+- A working flow is enough. The demo needs no polish and no drag and drop.
+- GATE-I2 (06-delivery-and-acceptance, section 2.1) says "Settle these High review findings before Increment 2 begins".
+- The gate record (`docs/reviews/gate-i2-evidence.md`) shows that the gate cannot close within one week.
+- The answer was "DEC-36: allow the demo slice before the gate (the gate still applies to the rest of Increment 2)".
+- The approver name is to record.
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-36 Demo slice before GATE-I2** | Question: can the demo slice be built and merged to main before GATE-I2 passes? Answer: yes.<br>- The demo slice is the first usable slice of 06-delivery-and-acceptance, section 2.4, without its live part.<br>- The live part is the second signed-in contributor who sees the status change within about 1 second.<br>- The demo slice has these steps:<br>  1. Create a project.<br>  2. Create a task with a responsible team.<br>  3. Show the project board with the four workflow columns (KB-01).<br>  4. Change the task status.<br>  5. Reload, and the change is still there.<br>- Server-side authorisation applies from the start (06-delivery-and-acceptance, section 2.4).<br>- In the demo slice: the slice writes one ACT-01 activity event for task creation and one for each status change.<br>  - Each event records the actor, the server time, the action and safe before/after identifiers.<br>  - The server writes each event in the same transaction as the task change.<br>  - This obeys ACT-01 and KX-08.<br>- In the demo slice: a new task goes to the bottom of To Do on every board where it appears. A status change places the card at the bottom of the destination column. This obeys KX-04.<br>- In the demo slice: NT-01 notifies the assignees of a task. The demo slice has no assignees, so it creates no notification records.<br>- Condition: the demo slice code obeys every C rule that applies to it. Examples are the policy layer (POL-01, POL-02), CON-01, the display IDs, the C parts of PR-02 (PR-02 is C / P) and the TK rules.<br>- Condition: GATE-I2 and GATE-I2.P do not change. They apply to every other part of Increment 2.<br>- Condition: section 2.4 is complete only after its live part and the reload check pass. The live part waits for GATE-I2.<br>- Condition: the Increment 2 acceptance tests for these features still run in Increment 2.<br>- Not in the demo slice. These items stay Increment 2 work behind GATE-I2:<br>  - the live board (RT-01, RT-02, RT-07)<br>  - the open-editor change notice (RT-03)<br>  - live notifications (RT-04) and RT-05<br>  - the live-event access checks of AC-27<br>  - assignees and assignment notifications<br>  - the activity display and the activity read API (ACT-01 reader rules)<br>  - comments, filters, search and My tasks<br>  - manual reorder (KX-10), with drag and the non-drag reorder actions<br>  - the administration screens.<br>- Not decided: whether the demo slice packets count as Increment 2 delivery when GATE-I2 passes.<br>- Not decided: any change to a High finding or to its status.<br>- Not decided: whether the approver accepts the decision of the requester. | No finding and no open item. GATE-I2 stays open |
+
+Planned work (facts, not part of the decision):
+
+- Packet 012: the write API for projects, tasks and status changes, and the project board read.
+- Packet 013: minimal web screens.
+- The demo runs on the development stack, with Dex sign-in and the shared development database.
+
+Marker changes for DEC-36: (added 2026-12-05, DEC-36)
+
+- There are no marker changes. There are no separate marker parts.
+- GATE-I2 stays C and GATE-I2.P stays C / P (06-delivery-and-acceptance, section 2.1). Their text does not change.
+- 06-delivery-and-acceptance, sections 2.1 and 2.4, each get a new C note for DEC-36. The section 2.4 text does not change.
+- The increment plan of 06-delivery-and-acceptance, section 2.3, does not change.
+- ARCHITECTURE.md does not change.
+- The scope-note IDs of DEC-31.4 stay P.
+
+#### 5.15.1 Record fields for DEC-36
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-36 | Selected (C) | The requester, 2026-12-05 | To record | 06-delivery-and-acceptance, GATE-I2 and GATE-I2.P (no text change), section 1 (range of DEC numbers), sections 2.1 and 2.4 (new notes). `docs/reviews/gate-i2-evidence.md`, sections 1, 2.3 and 7 |
+
+#### 5.15.2 Superseded rule text for DEC-36
+
+DEC-36 supersedes no confirmed rule text. It changes no proposed (P) text. GATE-I2 stays in force with its text. DEC-36 adds one C exception for the demo slice in new notes in 06-delivery-and-acceptance, sections 2.1 and 2.4. DEC-36 does not decide whether the demo slice is part of Increment 2.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -919,6 +961,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.6, DEC-33 · 4 Dec 2026 | Recorded DEC-33 as decided by the requester on 2026-12-04. Approver name: to record. Team retirement is an access change. It increments the disclosure revision and publishes the `access.changed` event. 03-access-control (AC-25 rule 20, AC-27 rule 17), 01-work-management (section 5.1) and ARCHITECTURE.md (JOB-04, sections 5.1 and 6.4) record the C rules. Added open item OI-15 (team reactivation). Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.6, DEC-34 · 5 Dec 2026 | Recorded DEC-34 (two parts) as decided by the requester on 2026-12-05. Approver name: to record. DEC-34.1: a periodic check recovers each `running` export whose Procrastinate job is not `doing`. Its queue (`default`) is P. DEC-34.2: the renderer runs in a separate render container with `network_mode: none` and no secrets, with input over a pipe or socket. ARCHITECTURE.md (sections 2, 7.2, 7.3, 7.6, 12.1, 13, 14, 17 and 18) and ADR-0008 record the C rules. OI-11 names the logical backup option for `export_file` and stays open. Version unchanged. Existing IDs preserved. No other approvals recorded. Implementation evidence remains pending. |
 | Split set 0.6, DEC-35 · 5 Dec 2026 | Recorded DEC-35 as decided by the requester on 2026-12-05. Approver name: to record. The 2026-12-05 clean-checkout sign-in of the requester counts as the second developer's run of GATE-I2.P item 3 and DR-02. The rule "must not be the author of packets 007-009" of the evidence record does not apply to this run. The closure of GATE-I2.P item 3 stays with the approver. 06-delivery-and-acceptance, section 1, gives the range DEC-01–DEC-35. No marker changes. Version unchanged. Existing IDs preserved. No other approvals recorded. |
+| Split set 0.6, DEC-36 · 5 Dec 2026 | Recorded DEC-36 as decided by the requester on 2026-12-05. Approver name: to record. The demo slice can be built and merged to main before GATE-I2 passes. The demo slice is the first usable slice of 06-delivery-and-acceptance, section 2.4, without its live part. The demo slice records task activity for task creation and each status change (ACT-01, KX-08). The activity display and the activity read API stay behind GATE-I2. GATE-I2 and GATE-I2.P do not change, and they apply to every other part of Increment 2. 06-delivery-and-acceptance, sections 2.1 and 2.4, get C notes. Its section 1 gives the range DEC-01–DEC-36. No marker changes. Version unchanged. Existing IDs preserved. No other approvals recorded. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -980,6 +1023,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Version line, sections 1, 5, 5.12 and 6, revision ledger | — | DEC-33 (2026-12-04): section 5.12 records DEC-33, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-33. Section 1 gives the range DEC-01–DEC-33 and the selection date of DEC-33. The section 5 introduction gives the selection date of DEC-33. Section 6 adds OI-15. Added the "Split set 0.6, DEC-33" ledger row. Version unchanged. Old text kept in "Superseded by DEC-33" notes |
 | Version line, sections 1, 5, 5.13 and 6, revision ledger | — | DEC-34 (2026-12-05): section 5.13 records DEC-34 (two parts), with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-34. Section 1 gives the range DEC-01–DEC-34 and the selection date of DEC-34. The section 5 introduction gives the selection date of DEC-34. Section 6, OI-11: logical backups exclude the `export_file` data (ADR-0008 spike follow-up 4). OI-11 stays open. Added the "Split set 0.6, DEC-34" ledger row. Version unchanged. Old text kept in "Superseded by DEC-34" notes |
 | Version line, sections 1, 5 and 5.14, revision ledger | — | DEC-35 (2026-12-05): section 5.14 records DEC-35, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-35. Section 1 gives the range DEC-01–DEC-35 and the selection date of DEC-35. The section 5 introduction gives the selection date of DEC-35. Added the "Split set 0.6, DEC-35" ledger row. Version unchanged. Old text kept in "Superseded by DEC-35" notes |
+| Version line, sections 1, 5 and 5.15, revision ledger | — | DEC-36 (2026-12-05): section 5.15 records DEC-36, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-36. Section 1 gives the range DEC-01–DEC-36 and the selection date of DEC-36. The section 5 introduction gives the selection date of DEC-36. Added the "Split set 0.6, DEC-36" ledger row. Version unchanged. Old text kept in "Superseded by DEC-36" notes |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
