@@ -64,6 +64,34 @@ async def test_demo_history(world: World) -> None:
     assert await value(world.engine, "SELECT count(*) FROM activity") == 17
 
 
+# AC15 (round 2): each seeded task row agrees with its history. created_at is the time of its
+# task.created event, updated_at and state_entered_at are the time of its last event, and
+# workflow_revision is 1 plus the number of workflow events.
+async def test_demo_rows_match_history(world: World) -> None:
+    await _seed(world)
+    rows = await value(
+        world.engine,
+        "SELECT json_agg(json_build_object('title', t.title,"
+        " 'created', t.created_at = (SELECT occurred_at FROM activity"
+        "   WHERE task_id = t.id AND action = 'task.created'),"
+        " 'updated', t.updated_at = (SELECT max(occurred_at) FROM activity WHERE task_id = t.id),"
+        " 'entered', t.state_entered_at = (SELECT max(occurred_at) FROM activity"
+        "   WHERE task_id = t.id),"
+        " 'revision', t.workflow_revision = 1 + (SELECT count(*) FROM activity"
+        "   WHERE task_id = t.id AND action = 'task.workflow_changed'),"
+        " 'order', t.created_at <= t.state_entered_at)) FROM task t",
+    )
+    assert len(rows) == len(DEMO_TASKS)
+    for row in rows:
+        assert all(row[key] for key in ("created", "updated", "entered", "revision", "order")), row
+    revisions = await value(
+        world.engine,
+        "SELECT json_object_agg(title, workflow_revision) FROM task",
+    )
+    for fixture in DEMO_TASKS:
+        assert revisions[fixture.title] == (1 if fixture.state.value == "todo" else 2)
+
+
 # AC15 (KX-05): every column of the demo boards has cards, and one Done task is outside the
 # 30-day window. The restricted demo project opens through its Platform team grant only.
 async def test_demo_boards(app: FastAPI, world: World) -> None:

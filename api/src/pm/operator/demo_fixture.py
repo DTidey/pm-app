@@ -127,8 +127,11 @@ async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uu
     columns = task_columns(project_id, team, {fixture.state})
     await lock_columns(connection, columns)
     ranks = {column.board: await bottom_rank(connection, column) for column in columns}
-    entered = func.now() - datetime.timedelta(days=fixture.days_in_state)
-    created = entered - datetime.timedelta(days=1)
+    # The row agrees with its seeded history: created at the task.created event, and for a task
+    # outside To Do, moved once at the workflow event (workflow_revision 2, updated then).
+    moved = fixture.state is not WorkflowState.TODO
+    created = func.now() - datetime.timedelta(days=fixture.days_in_state + 1)
+    entered = func.now() - datetime.timedelta(days=fixture.days_in_state) if moved else created
     await connection.execute(
         task.insert().values(
             id=fixture.id,
@@ -136,10 +139,13 @@ async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uu
             team_id=team,
             project_id=project_id,
             workflow_state=fixture.state.value,
+            workflow_revision=2 if moved else 1,
             state_entered_at=entered,
             project_board_rank=ranks[Board.PROJECT],
             team_board_rank=ranks[Board.TEAM],
+            created_at=created,
             created_by=actor,
+            updated_at=entered,
             updated_by=actor,
         )
     )
