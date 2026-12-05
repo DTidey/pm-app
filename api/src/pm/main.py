@@ -6,7 +6,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 
 from pm import health
 from pm.auth import router as auth_router
@@ -69,6 +70,18 @@ async def _revision_conflict(_request: Request, exc: Exception) -> Response:
     return problem({**REVISION_CONFLICT, "current": exc.current.model_dump(mode="json")})
 
 
+async def _validation_failed(_request: Request, exc: Exception) -> Response:
+    """The FastAPI 422 body without `input` and `ctx`. They echo client values, and a value that
+    cannot be encoded (an unpaired surrogate) turned the answer into a 500 (packet 012)."""
+    if not isinstance(exc, RequestValidationError):  # registered for this type only
+        raise exc
+    detail = [
+        {"type": error["type"], "loc": list(error["loc"]), "msg": error["msg"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
 async def _write_retry_exhausted(_request: Request, _exc: Exception) -> Response:
     response = problem(WRITE_CONFLICT_RETRY)
     response.headers["Retry-After"] = "1"
@@ -102,6 +115,7 @@ def create_app(
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
     for error in _POLICY_PROBLEMS:
         app.add_exception_handler(error, _policy_problem)
+    app.add_exception_handler(RequestValidationError, _validation_failed)
     app.add_exception_handler(RevisionConflictError, _revision_conflict)
     app.add_exception_handler(WriteRetryExhaustedError, _write_retry_exhausted)
     app.add_middleware(CsrfMiddleware, allowed_origin=identity.allowed_origin)

@@ -15,6 +15,8 @@ import json
 import uuid
 from typing import Any
 
+from pm.common.text import storable_text
+
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 # The largest valid cursor is a teams cursor with a 100-character name of control characters.
@@ -73,14 +75,13 @@ def bigint_key(value: Any, minimum: int = BIGINT_MIN) -> int:
 
 
 def text_key(value: Any, max_length: int) -> str:
-    """Text that a PostgreSQL text column can hold: no NUL, valid UTF-8, at most `max_length`."""
-    if type(value) is not str or "\x00" in value or len(value) > max_length:
+    """Text that a PostgreSQL text column can hold (`storable_text()`), at most `max_length`."""
+    if type(value) is not str or len(value) > max_length:
         raise InvalidCursorError()
     try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:  # an unpaired surrogate, for example "\ud800"
+        return storable_text(value)
+    except ValueError:
         raise InvalidCursorError() from None
-    return value
 
 
 def uuid_key(value: Any) -> uuid.UUID:

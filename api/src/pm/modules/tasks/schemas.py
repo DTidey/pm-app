@@ -11,6 +11,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from pm.common.text import StorableText
 from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, WorkflowState
 
 
@@ -25,8 +26,10 @@ def nonblank(value: str) -> str:
     return value
 
 
-Title = Annotated[str, Field(min_length=1, max_length=TASK_TITLE_MAX), AfterValidator(nonblank)]
-Description = Annotated[str, Field(max_length=DESCRIPTION_MAX)]
+Title = Annotated[
+    StorableText, Field(min_length=1, max_length=TASK_TITLE_MAX), AfterValidator(nonblank)
+]
+Description = Annotated[StorableText, Field(max_length=DESCRIPTION_MAX)]
 
 
 class TaskCreate(_Strict):

@@ -14,6 +14,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from pm.common.text import StorableText
 from pm.modules.projects.enums import PROJECT_NAME_MAX, LifecycleStatus, Priority, Visibility
 from pm.modules.tasks.enums import DESCRIPTION_MAX
 
@@ -39,9 +40,9 @@ class ProjectCreate(_Strict):
     the body has neither. Extra fields are refused."""
 
     name: Annotated[
-        str, Field(min_length=1, max_length=PROJECT_NAME_MAX), AfterValidator(_nonblank)
+        StorableText, Field(min_length=1, max_length=PROJECT_NAME_MAX), AfterValidator(_nonblank)
     ]
-    description: Annotated[str, Field(max_length=DESCRIPTION_MAX)] | None = None
+    description: Annotated[StorableText, Field(max_length=DESCRIPTION_MAX)] | None = None
     start_date: datetime.date | None = None
     target_date: datetime.date | None = None
     priority: Priority = Priority.MEDIUM
