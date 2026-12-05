@@ -2,8 +2,8 @@
 
   admin-bootstrap --issuer ISSUER --subject SUBJECT   create or restore an administrator (AC-16)
   sessions-purge                                      delete every session (SES-01 item 9)
-  dev-seed                                            development only: synthetic user roles
-                                                      and the access fixture
+  dev-seed                                            development only: synthetic user roles,
+                                                      the access fixture and the demo fixture
 
 Exit status: 0 done, 1 refused, 2 invalid input or settings.
 """
@@ -23,7 +23,7 @@ from pm.auth.bootstrap import BootstrapOutcome, bootstrap_administrator
 from pm.auth.sessions import purge_sessions
 from pm.config import Environment, OperatorSettings
 from pm.operator.database import operator_engine
-from pm.operator.dev_seed import DEX_ISSUER, seed_fixture, seed_roles
+from pm.operator.dev_seed import DEX_ISSUER, seed_demo, seed_fixture, seed_roles
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -38,7 +38,8 @@ def _parser() -> argparse.ArgumentParser:
     bootstrap.add_argument("--subject", required=True)
     commands.add_parser("sessions-purge", help="delete every session")
     commands.add_parser(
-        "dev-seed", help="development only: roles of the synthetic Dex users, access fixture"
+        "dev-seed",
+        help="development only: roles of the synthetic Dex users, access and demo fixtures",
     )
     return parser
 
@@ -92,6 +93,7 @@ async def _dev_seed(settings: OperatorSettings) -> int:
         async with engine.begin() as connection:
             results = await seed_roles(connection, _operator_account(settings))
             results["fixture"] = await seed_fixture(connection)
+            results["demo"] = await seed_demo(connection)
     finally:
         await engine.dispose()
     for username, result in results.items():

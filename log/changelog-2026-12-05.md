@@ -72,3 +72,67 @@ Packet: `docs/specs/011-compose-db-ca.md`
 - libpq reports a file with mode 600 as "could not read root certificate file", followed by an unreadable OpenSSL reason. The test matches the first part only.
 - The success test keeps the CA file in a folder with mode 700. This shows that the README rule "the folder can keep mode 700" holds. The Docker daemon resolves the bind source as root.
 - The CA mutation tests run against the CA check alone. The mutation "a new database service without the mount" also fails the profile check, so the combined test alone does not prove the CA check.
+
+# Packet 012: the demo slice write API
+
+Packet: `docs/specs/012-demo-write-api.md`
+
+## Why the move body has two revisions
+
+- The brief named only `workflow_revision`. KX-08 and CON-01 (C) send the expected workflow revision and the expected scope revision.
+- The scope revision changes with a project, team or archive change. No endpoint changes it yet, but a client written now keeps working when the edit endpoints come.
+
+## Why a library for the ranks
+
+- ARCHITECTURE.md 5.3 is C (DEC-31.4) and names one pinned Python fractional-indexing library. Our own "append" code contradicts it.
+- `fractional-indexing` 0.1.3 is one pure Python module under CC0. It declares setuptools as a run-time dependency, although it does not import it. The lock file therefore holds setuptools 84.2.1.
+- Only `generate_key_between(last, None)` is in use. The keys use the characters 0-9, A-Z and a-z, so the byte order of `COLLATE "C"` is the library order.
+
+## Why the board has no Load more yet
+
+- KX-04 (C) asks for Load more with paging guarantees. A keyset cursor holds the rank of the last card, and ranks must never leave the server.
+- ARCHITECTURE.md 5.3 asks for an encrypted, authenticated cursor. That needs a key in the secret store and a design of its own. The board therefore returns the first 50 cards of each column and the totals. The demo boards hold far fewer cards.
+
+## Why the move reads the task twice
+
+- The write helper of packet 008 locks the projects that the caller names before the work starts. A move knows its project only after it reads the task.
+- `lock_projects()` is the project step of the helper as its own function. The move reads the task without a lock, locks the project, then the board columns, then the task row. This keeps the DEC-29.4 order.
+- A change between the first read and the task lock makes the locked columns possibly wrong. The move then answers 409, as for a stale revision. The client reloads.
+
+## Why viewers get 404 on a move and 403 on a board
+
+- AC-02 denies task records to viewers. `visible_tasks()` returns no row for a viewer, so a move finds no task: 404, the same as a missing task.
+- A viewer can read the project. The board of a visible project is a visible record with a denied action: 403, as packet 008 does for `project.board.read`.
+
+## Why references in a create body give 422
+
+- `POST /api/v1/tasks` names a project and a team in the body, not in the URL. A 404 answer tells the caller that the route does not exist.
+- One fixed `invalid_reference` body covers a missing project, an invisible project, a missing team and a retired team. A caller cannot tell them apart.
+- The role check comes before the reference checks. A viewer always gets 403 and learns nothing about the IDs.
+
+## Test details
+
+- The concurrent move test sends both moves with `asyncio.gather` through the in-process application. Each request has its own database connection. The board column locks serialise them, and the second sees the new workflow revision.
+- The rank leak test reads the stored ranks from the database and searches every response body of the slice for them.
+- `test_route_protection.py` checks GET and POST on `/api/v1/projects` separately. The packet 007 helper `activity_class()` expects one route for each path, and this packet does not change the session module.
+
+## Revised DEC-36: task activity in the demo slice
+
+- David revised DEC-36 on 2026-12-05: the slice records the ACT-01 events. Activity display and the read API stay out.
+- The `activity` table goes into revision `0004`. That revision is not merged anywhere, so a separate revision adds no value.
+- ARCHITECTURE.md names no event codes. `task.created` and `task.workflow_changed` follow the `<record>.<change>` form of the policy action names.
+- Append-only comes from the grants: the runtime role has `SELECT, INSERT` only. A trigger also blocks the migration role, which must stay able to repair data.
+- `details` holds identifiers and states only. Titles and descriptions never go into activity, so an old event cannot show old text (ACT-01).
+- A move to the current state changes nothing and records nothing. ACT-01 records changes, not requests.
+- The atomicity tests replace the activity writer: once it writes and then raises, once it writes a row that a database check refuses. Both leave no task change and no event.
+
+## Packet 012 review round 2
+
+- A NUL in a project name, a task title or either description passed Pydantic. PostgreSQL then refused it, and the request ended with a 500.
+- `pm.common.text.storable_text()` now holds the rule "text that a PostgreSQL text column can hold". The request schemas and `pagination.text_key()` share it.
+- The new test sent an unpaired surrogate escape. The validator refused it, but the FastAPI default 422 handler echoed the value and failed to encode it. That was a second 500 with the same cause.
+- The application now has its own 422 handler. It keeps the FastAPI `detail` list with `type`, `loc` and `msg`, and drops `input` and `ctx`.
+- A walk over every route checks each client string. Body strings must refuse NUL. String query parameters must be on a reviewed list. The pagination code decodes `cursor` and refuses a bad one with 400. The `/auth/callback` values never reach the database as text.
+- The ID token claims `name` and `email` reach the `user` table. They come from the issuer, not from the client request, and the sign-in code is outside this packet. They are not checked here.
+- The concurrent move tests now wait at an `asyncio.Barrier` before the column locks. The barrier proves that both moves read the task first. Its timeout stops a hang.
+- Seeded tasks now match their seeded events: `created_at` at the creation event, `updated_at` and `state_entered_at` at the last event, `workflow_revision` 2 after one move.

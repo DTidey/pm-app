@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 from pm.auth.models import Role
+from pm.modules.projects.enums import LifecycleStatus
 from pm.policy.actions import Action, ProjectRecord, TeamRecord, authorize
 from pm.policy.actor import Actor
 
@@ -30,7 +31,12 @@ def _actor(role: Role, *, enabled: bool = True, teams: tuple[uuid.UUID, ...] = (
 
 
 def _project(*, owner: uuid.UUID = OTHER, archived: bool = False) -> ProjectRecord:
-    return ProjectRecord(id=uuid.uuid7(), owner_id=owner, archived=archived)
+    return ProjectRecord(
+        id=uuid.uuid7(),
+        owner_id=owner,
+        archived=archived,
+        lifecycle_status=LifecycleStatus.ACTIVE,
+    )
 
 
 OWNED = _project(owner=ME)

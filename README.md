@@ -122,12 +122,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
 GRANT SELECT ON team TO <runtime-user>;
 GRANT SELECT ON team_membership TO <runtime-user>;
-GRANT SELECT, UPDATE ON project TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON project TO <runtime-user>;
 GRANT SELECT ON project_access_grant TO <runtime-user>;
 GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
+GRANT USAGE ON project_display_number_seq TO <runtime-user>;
+GRANT USAGE ON task_display_number_seq TO <runtime-user>;
+GRANT SELECT, INSERT ON activity TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either.
 
 ## Local stack
 
@@ -273,6 +277,31 @@ These users exist in Dex only. The passwords and the client secret are developme
 - A Portfolio viewer sees only `id`, `name` and `retired` for each team (packet 009). The viewer sees no description, member or grant. Team boards stay denied.
 - A project that you cannot see gives the same 404 as a project that does not exist.
 - Only the owner and administrators see the grant list of a project in `GET /api/v1/projects/{project_id}`.
+
+### Demo slice
+
+Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, section 2.4) without live updates. Packet 013 adds the screens. Every `POST` needs the CSRF token of `GET /api/v1/me` in `X-PM-CSRF-Token`.
+
+| Route | What it does | Who can use it |
+|---|---|---|
+| `POST /api/v1/projects` | Creates a project. The caller is the owner. The status is Planned | Contributors and administrators |
+| `POST /api/v1/tasks` | Creates a task in To Do with one responsible team, in a project or as operational work | Contributors and administrators who can see the project. Operational work needs membership of the team |
+| `GET /api/v1/projects/{project_id}/board` | The four columns To Do, In Progress, Blocked and Done, at most 50 cards each, with totals. Done shows the last 30 days. `?done=all` shows every Done task | Contributors and administrators who can see the project |
+| `POST /api/v1/tasks/{task_id}/move` | Moves a task to another status with `expected_workflow_revision` and `expected_scope_revision` | Contributors and administrators who can see the task |
+
+- A stale revision gives `409` with the current card. Reload the board and try again.
+- A Portfolio viewer gets `403` on a board and `404` on a move. The project list shows the viewer the four task counts of each project.
+- The project list and the project detail show the task counts for To Do, In Progress, Blocked and Done.
+- Each create and each move writes one task activity event in the same transaction (ACT-01). There is no route that reads activity yet.
+
+`dev-seed` also writes demo data, so the demo starts with cards in every column. A rerun changes nothing.
+
+| Demo project | Visibility | Owner | Tasks |
+|---|---|---|---|
+| Website relaunch | organisation | `owner` | 2 To Do, 1 In Progress, 1 Blocked, 2 Done (one older than 30 days) |
+| Data warehouse | restricted, team Platform | `owner` | 1 in each column |
+
+Every synthetic user sees Website relaunch. Only `admin`, `owner` and `contributor` see Data warehouse.
 
 ### Profiles and optional variables
 

@@ -34,6 +34,7 @@ from pm.config import RuntimeSettings
 from pm.main import create_app
 from pm.operator.__main__ import main
 from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS
+from pm.operator.demo_fixture import WAREHOUSE, WEBSITE
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER
 
 ROOT = Path(__file__).parents[2]
@@ -203,9 +204,11 @@ async def test_sign_in_through_dex_as_each_role(
             role,
         )
         projects = (await browser.send("GET", "/api/v1/projects", headers=USER_MARKER)).json()
+        # Packet 012: dev-seed adds the demo projects after the access fixture.
+        demo = [WEBSITE] if role == "portfolio_viewer" else [WEBSITE, WAREHOUSE]
         assert [item["name"] for item in projects["items"]] == [
             fixture.name for fixture in PROJECTS if fixture.name in EXPECTED_VISIBLE[username]
-        ]
+        ] + demo
         assert (
             await browser.logout(me["csrf_token"], origin="https://pm.localhost:8443")
         ).status == 204

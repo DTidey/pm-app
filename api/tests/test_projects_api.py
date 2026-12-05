@@ -20,6 +20,8 @@ from pm.operator.access_fixture import EXPECTED_VISIBLE, PROJECTS, project_id
 
 ORDER = [fixture.name for fixture in PROJECTS]
 VIEW_KEYS = {"id", "display_id", "name", "owner", "visibility", "lifecycle_status", "archived"}
+# Packet 012 AC13: the PR-02 fields and the PR-03 task counts, for every audience.
+VIEW_KEYS |= {"description", "start_date", "target_date", "priority", "task_counts"}
 
 
 def _in_order(selected: set[str] | tuple[str, ...]) -> list[str]:

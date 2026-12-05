@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from pm.operator.access_fixture import EXPECTED_TEAMS, EXPECTED_VISIBLE, PROJECTS, TEAMS
+from pm.operator.demo_fixture import DEMO_PROJECTS
 
 ROLES = sorted(Path(".ai/roles").glob("*.md"))
 TEMPLATES = sorted(Path(".ai/templates").glob("*.md"))
@@ -269,6 +270,22 @@ def test_readme_access_fixture() -> None:
     ]
     for phrase in phrases:
         assert phrase in fixture, phrase
+
+
+# Packet 012 AC16: the README lists the demo slice routes and the demo data of dev-seed
+def test_readme_demo_slice() -> None:
+    section = _section(_read("README.md"), "Local stack")
+    for route in (
+        "`POST /api/v1/projects`",
+        "`POST /api/v1/tasks`",
+        "`GET /api/v1/projects/{project_id}/board`",
+        "`POST /api/v1/tasks/{task_id}/move`",
+    ):
+        assert f"| {route} |" in section, route
+    for project in DEMO_PROJECTS:
+        assert f"| {project.name} | {project.visibility.value}" in section, project.name
+    for phrase in ("`409` with the current card", "`X-PM-CSRF-Token`", "`?done=all`"):
+        assert phrase in section, phrase
 
 
 MIGRATIONS = Path("api/src/pm/db/migrations/versions")

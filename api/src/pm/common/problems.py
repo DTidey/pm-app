@@ -38,6 +38,19 @@ INVALID_CURSOR: dict[str, Any] = {
     "title": "The cursor is not valid.",
     "status": 400,
 }
+# Packet 012: a missing, invisible or unusable record named in a request body.
+INVALID_REFERENCE: dict[str, Any] = {
+    "type": "invalid_reference",
+    "title": "A referenced record is not available.",
+    "status": 422,
+}
+# Packet 012 (CON-01): a stale revision. The answer adds `current`, the record as the actor sees
+# it now.
+REVISION_CONFLICT: dict[str, Any] = {
+    "type": "revision_conflict",
+    "title": "The record changed. Reload it and try again.",
+    "status": 409,
+}
 WRITE_CONFLICT_RETRY: dict[str, Any] = {
     "type": "write_conflict_retry",
     "title": "Try the request again.",
@@ -61,6 +74,25 @@ FORBIDDEN_RESPONSE: dict[int | str, dict[str, Any]] = {
 }
 INVALID_CURSOR_RESPONSE: dict[int | str, dict[str, Any]] = {
     400: _response("The cursor is not valid for this list.", INVALID_CURSOR)
+}
+
+
+# Packet 012: the extra error responses of the write routes.
+WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **UNAUTHENTICATED_RESPONSE,
+    403: _response("The CSRF check failed, or the actor cannot do this action.", FORBIDDEN),
+    503: _response("Deadlocks or lock timeouts on every attempt. Retry.", WRITE_CONFLICT_RETRY),
+}
+INVALID_REFERENCE_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: _response(
+        "The body is not valid, or a referenced record is missing, invisible or unusable.",
+        INVALID_REFERENCE,
+    )
+}
+REVISION_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
+    409: _response(
+        "The expected revisions are stale. `current` holds the record.", REVISION_CONFLICT
+    )
 }
 
 

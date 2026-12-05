@@ -6,7 +6,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 
 from pm import health
 from pm.auth import router as auth_router
@@ -20,7 +21,9 @@ from pm.common.pagination import InvalidCursorError
 from pm.common.problems import (
     FORBIDDEN,
     INVALID_CURSOR,
+    INVALID_REFERENCE,
     NOT_FOUND,
+    REVISION_CONFLICT,
     UNAUTHENTICATED,
     WRITE_CONFLICT_RETRY,
     problem,
@@ -28,16 +31,25 @@ from pm.common.problems import (
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine
+from pm.modules.boards import router as boards_router
 from pm.modules.projects import router as projects_router
+from pm.modules.tasks import router as tasks_router
+from pm.modules.tasks.errors import RevisionConflictError
 from pm.modules.teams import router as teams_router
 from pm.modules.users import router as users_router
-from pm.policy.errors import ForbiddenError, NotFoundError, WriteRetryExhaustedError
+from pm.policy.errors import (
+    ForbiddenError,
+    InvalidReferenceError,
+    NotFoundError,
+    WriteRetryExhaustedError,
+)
 
 # Fixed bodies for the policy outcomes (ARCHITECTURE.md 4.5 and 10.2).
 _POLICY_PROBLEMS = {
     NotFoundError: NOT_FOUND,
     ForbiddenError: FORBIDDEN,
     InvalidCursorError: INVALID_CURSOR,
+    InvalidReferenceError: INVALID_REFERENCE,
 }
 
 
@@ -50,6 +62,24 @@ async def _unauthenticated(_request: Request, exc: Exception) -> Response:
 
 async def _policy_problem(_request: Request, exc: Exception) -> Response:
     return problem(_POLICY_PROBLEMS[type(exc)])
+
+
+async def _revision_conflict(_request: Request, exc: Exception) -> Response:
+    if not isinstance(exc, RevisionConflictError):  # registered for this type only
+        raise exc
+    return problem({**REVISION_CONFLICT, "current": exc.current.model_dump(mode="json")})
+
+
+async def _validation_failed(_request: Request, exc: Exception) -> Response:
+    """The FastAPI 422 body without `input` and `ctx`. They echo client values, and a value that
+    cannot be encoded (an unpaired surrogate) turned the answer into a 500 (packet 012)."""
+    if not isinstance(exc, RequestValidationError):  # registered for this type only
+        raise exc
+    detail = [
+        {"type": error["type"], "loc": list(error["loc"]), "msg": error["msg"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 async def _write_retry_exhausted(_request: Request, _exc: Exception) -> Response:
@@ -85,6 +115,8 @@ def create_app(
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
     for error in _POLICY_PROBLEMS:
         app.add_exception_handler(error, _policy_problem)
+    app.add_exception_handler(RequestValidationError, _validation_failed)
+    app.add_exception_handler(RevisionConflictError, _revision_conflict)
     app.add_exception_handler(WriteRetryExhaustedError, _write_retry_exhausted)
     app.add_middleware(CsrfMiddleware, allowed_origin=identity.allowed_origin)
     app.add_middleware(NoStoreMiddleware)
@@ -93,4 +125,6 @@ def create_app(
     app.include_router(users_router.router)
     app.include_router(projects_router.router)
     app.include_router(teams_router.router)
+    app.include_router(tasks_router.router)
+    app.include_router(boards_router.router)
     return app

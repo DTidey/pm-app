@@ -30,11 +30,18 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/projects/{project_id}": [
         f"/api/v1/projects/{record}" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
     ],
+    # Packet 012: a viewer gets 403 on the board of a visible project and 404 on the others.
+    "/api/v1/projects/{project_id}/board": [
+        f"/api/v1/projects/{record}/board" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
     "/api/v1/teams": ["/api/v1/teams"],
     "/api/v1/teams/{team_id}": [
         f"/api/v1/teams/{record}" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
     ],
 }
+# Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
+# with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
+API_WRITE_ROUTES = {"/api/v1/tasks", "/api/v1/tasks/{task_id}/move"}
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {
     "/healthz",
@@ -81,7 +88,7 @@ async def test_route_inventory() -> None:
         }
     finally:
         await app.state.engine.dispose()
-    assert paths == set(API_GET_ROUTES) | OTHER_ROUTES
+    assert paths == set(API_GET_ROUTES) | API_WRITE_ROUTES | OTHER_ROUTES
 
 
 # AC7: every API GET route, called by a viewer who is a member of Data and by a viewer with no
@@ -91,7 +98,7 @@ async def test_viewer_route_walk(app: FastAPI, world: World, name: str) -> None:
     browser = await world.browser(app, name)
     for path in [path for paths in API_GET_ROUTES.values() for path in paths]:
         result = await get(browser, path)
-        assert result.status in {200, 404}, path
+        assert result.status in {200, 403, 404}, path
         found = set(_keys(result.json())) & FORBIDDEN_KEYS
         assert not found, (path, found)
         # Legacy is retired. It holds a grant on Finance review, which the viewer can read.

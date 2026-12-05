@@ -17,6 +17,16 @@ class ForbiddenError(Exception):
         super().__init__("forbidden")
 
 
+class InvalidReferenceError(Exception):
+    """A record named in a request body is missing, invisible or not usable (422).
+
+    One fixed answer for every cause, so it does not disclose which one (packet 012).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("invalid_reference")
+
+
 class WriteRetryExhaustedError(Exception):
     """Deadlocks or lock timeouts on every attempt (DEC-29.4). The answer is a retryable 503."""
 
