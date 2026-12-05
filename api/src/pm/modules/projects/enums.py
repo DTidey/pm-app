@@ -32,3 +32,12 @@ class ArchiveScope(StrEnum):
 
 
 DISPLAY_PREFIX = "P-"  # DEC-26, DEC-27(7)
+PROJECT_NAME_MAX = 200  # 01-work-management, section 12.1
+
+
+class Priority(StrEnum):
+    """PR-02 project priority. The default is Medium (DEC-04)."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"

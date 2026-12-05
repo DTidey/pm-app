@@ -2,7 +2,8 @@
 `project_access_grant`. Protected: only `pm.policy` and `pm.modules.*.service` import this
 module (import-linter, ARCHITECTURE.md 4.5).
 
-Increment 2 adds the other project columns (description, dates, priority, RAG, custom values).
+Packet 012 adds the PR-02 columns description, start and target dates and priority. RAG and
+custom values come with later packets.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -24,12 +26,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 
 from pm.auth.models import metadata
-from pm.modules.projects.enums import LifecycleStatus, Visibility
+from pm.modules.projects.enums import PROJECT_NAME_MAX, LifecycleStatus, Priority, Visibility
+from pm.modules.tasks.enums import DESCRIPTION_MAX
 
-PROJECT_NAME_MAX = 200  # 01-work-management, section 12.1
 
-
-def _values(enum: type[Visibility] | type[LifecycleStatus]) -> str:
+def _values(enum: type[Visibility] | type[LifecycleStatus] | type[Priority]) -> str:
     return ", ".join(f"'{member.value}'" for member in enum)
 
 
@@ -56,9 +57,24 @@ project = Table(
     Column("created_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
+    # PR-02 (packet 012): optional description and date-only dates, priority Medium by default.
+    Column("description", Text, nullable=True),
+    Column("start_date", Date, nullable=True),
+    Column("target_date", Date, nullable=True),
+    Column("priority", Text, nullable=False, server_default=Priority.MEDIUM.value),
     CheckConstraint(
         f"btrim(name) <> '' AND char_length(name) <= {PROJECT_NAME_MAX}", name="ck_project_name"
     ),
+    CheckConstraint(
+        f"description IS NULL OR char_length(description) <= {DESCRIPTION_MAX}",
+        name="ck_project_description",
+    ),
+    # PR-02 (C, DEC-04): the target cannot precede the start when both are present.
+    CheckConstraint(
+        "start_date IS NULL OR target_date IS NULL OR target_date >= start_date",
+        name="ck_project_dates",
+    ),
+    CheckConstraint(f"priority IN ({_values(Priority)})", name="ck_project_priority"),
     CheckConstraint(f"visibility IN ({_values(Visibility)})", name="ck_project_visibility"),
     CheckConstraint(
         f"lifecycle_status IN ({_values(LifecycleStatus)})", name="ck_project_lifecycle_status"
