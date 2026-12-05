@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import importlib.util
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -129,6 +130,14 @@ def unique_name(purpose: str) -> str:
 
 def build_image(target: str, tag: str) -> None:
     run(["docker", "build", "--target", target, "--tag", tag, "."], timeout=BUILD_TIMEOUT)
+
+
+def postgres_test_image() -> str:
+    """The pinned PostgreSQL 17 test image (DEC-11). `api/tests/conftest.py` is the one source."""
+    text = (ROOT / "api/tests/conftest.py").read_text(encoding="utf-8")
+    match = re.search(r"^POSTGRES_IMAGE = \(\s*\"([^\"]+)\"\s*\)", text, re.M)
+    assert match, "POSTGRES_IMAGE not found in api/tests/conftest.py"
+    return match.group(1)
 
 
 def remove_container(name: str) -> None:
