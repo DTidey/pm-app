@@ -341,3 +341,37 @@ def test_readme_sign_in_and_operator_commands() -> None:
     variables = _section(readme, "Run the application")
     for name in ("PM_OIDC_ISSUER", "PM_IDENTITY_MODE", "PM_RUNTIME_DATABASE_ROLE"):
         assert f"`{name}`" in variables, name
+
+
+# Packet 011 AC5: the README names the database CA setting, the full prerequisites and the
+# steps for a browser on another computer
+def test_readme_database_ca_and_remote_browser() -> None:
+    readme = _read("README.md")
+    local = _section(readme, "Local stack")
+    for phrase in [
+        "`make`",
+        "`libnss3-tools`",
+        "sudo apt install make libnss3-tools",
+        "`PM_DATABASE_CA_FILE`",
+        "mode 644",
+        "absolute path",
+        "&sslrootcert=",
+        "`api`, `api-dev`, `migrate` and `operator`",
+        "### Browser on another computer",
+        "ssh -L 8443:127.0.0.1:8443",
+        "Copy only `.dev-certs/rootCA.pem`",
+        "Never copy `rootCA-key.pem`",
+        "`certutil -user -addstore Root rootCA.pem`",
+        "security add-trusted-cert",
+        "update-ca-certificates",
+        "Firefox uses its own trust store",
+        "Remove the root when you no longer need it.",
+    ]:
+        assert phrase in local, phrase
+    for command in ["mkcert -install", "make dev-certs", "operator dev-seed"]:
+        assert command in local, command
+    assert "sslrootcert" in _section(readme, "Run the application")
+    assert "`PM_DATABASE_CA_FILE`" in _section(readme, "Operator commands")
+    assert "sslmode=require" not in readme.replace(
+        "The API refuses a URL without `sslmode=require`", ""
+    )

@@ -99,6 +99,8 @@ The API reads its settings from environment variables only. `.env.example` names
 
 The URLs use the form `postgresql+psycopg://<user>:<password>@<host>:5432/<database>?sslmode=verify-full`. The API refuses a URL without `sslmode=require`, `verify-ca` or `verify-full`.
 
+The development PostgreSQL instance has a self-signed certificate. Add `&sslrootcert=<absolute path of the root certificate>` to both URLs. The Compose stack reads the same path from `PM_DATABASE_CA_FILE` (refer to "Database root certificate" in "Local stack").
+
 Keep your credentials file outside the repository, for example `~/.config/pm-app/dev.env` with mode 600. Never commit a `.env` file. Load the file into your shell, then start the parts:
 
 ```bash
@@ -134,10 +136,35 @@ The Compose stack starts the application and the development identity provider f
 ### Prerequisites
 
 - Docker Engine with Compose v2.
+- `make`. On Debian and Ubuntu, the package is `make`.
 - [mkcert](https://github.com/FiloSottile/mkcert), for a locally trusted certificate.
-- Your credentials file `~/.config/pm-app/dev.env` with mode 600. It must set `PM_DATABASE_URL` and `PM_MIGRATION_DATABASE_URL`. Put a value that contains `$` in single quotes.
+- On Linux, `certutil`. On Debian and Ubuntu, the package is `libnss3-tools`. `mkcert -install` needs it to add the mkcert root to the Firefox and Chrome trust stores. Without it, these browsers show a certificate warning.
+- Your credentials file `~/.config/pm-app/dev.env` with mode 600. It must set `PM_DATABASE_URL`, `PM_MIGRATION_DATABASE_URL` and `PM_DATABASE_CA_FILE`. Put a value that contains `$` in single quotes.
+- The root certificate of the database CA, in a file with mode 644. Refer to "Database root certificate".
 
-Compose stops with "required variable ... is missing a value" when a URL is not set. There is no default credential.
+On Debian and Ubuntu, this command installs `make` and `certutil`:
+
+```bash
+sudo apt install make libnss3-tools
+```
+
+Compose stops with "required variable ... is missing a value" when a URL or `PM_DATABASE_CA_FILE` is not set. There is no default credential.
+
+### Database root certificate
+
+The development PostgreSQL instance has a self-signed certificate. The URLs use `sslmode=verify-full`, so every client needs the root certificate that signed it. For a self-signed certificate, the root certificate is the server certificate. Do these steps once:
+
+1. Put the root certificate in a file on the host, for example `/home/<user>/.config/pm-app/db-ca.crt`. It is a public certificate. Never put a private key in this file.
+2. Give the file mode 644. The containers run as UID 10001, so they must be able to read it. The folder can keep mode 700.
+3. In `dev.env`, set `PM_DATABASE_CA_FILE` to the absolute path of the file. Do not use `~` or a relative path.
+4. Add `&sslrootcert=` with the same absolute path to both URLs.
+
+```text
+PM_DATABASE_CA_FILE=/home/<user>/.config/pm-app/db-ca.crt
+PM_DATABASE_URL='postgresql+psycopg://<runtime-user>:<password>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=/home/<user>/.config/pm-app/db-ca.crt'
+```
+
+Compose mounts the file read-only at the same path into `api`, `api-dev`, `migrate` and `operator`. The same `dev.env` therefore works for `uv run` on the host and for Compose. A wrong path stops the container start. Compose does not create the missing path.
 
 ### One-time certificate step
 
@@ -171,6 +198,24 @@ The first command starts Dex, the API with hot reload, the Vite development serv
 | Redirect URI | `https://pm.localhost:8443/auth/callback` |
 
 The proxy sends `/` to Vite, `/api/v1`, `/api/v1/live` and `/auth` to the API, and `/dex/` to Dex. Browsers resolve `pm.localhost` to your own computer. If a command-line tool does not, add `127.0.0.1 pm.localhost` to `/etc/hosts`.
+
+### Browser on another computer
+
+The steps above assume that the browser runs on the stack host. `mkcert -install` adds the mkcert root to the trust stores of the stack host only. For a browser on another computer (the client), do these steps on the client:
+
+1. Forward the port. The development proxy listens on `127.0.0.1:8443` of the stack host only. Run `ssh -L 8443:127.0.0.1:8443 <user>@<stack-host>` and keep the session open.
+2. Copy only `.dev-certs/rootCA.pem` from the stack host. Never copy `rootCA-key.pem` from the `mkcert -CAROOT` folder.
+3. Add `rootCA.pem` to the trust store of the client with one of these commands:
+
+| Client | Add the root | Remove the root |
+|---|---|---|
+| Windows | `certutil -user -addstore Root rootCA.pem` | `certutil -user -delstore Root <serial number>`. `certutil -dump rootCA.pem` shows the serial number |
+| macOS | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain rootCA.pem` | `sudo security delete-certificate -c "<common name>" /Library/Keychains/System.keychain` |
+| Linux (Debian, Ubuntu) | `sudo cp rootCA.pem /usr/local/share/ca-certificates/pm-app-mkcert.crt && sudo update-ca-certificates` | `sudo rm /usr/local/share/ca-certificates/pm-app-mkcert.crt && sudo update-ca-certificates --fresh` |
+
+Firefox uses its own trust store. Import `rootCA.pem` under Settings, Privacy & Security, Certificates, View Certificates, Authorities. Chrome on Linux also uses its own store (NSS). On macOS and Linux, a client with mkcert and `certutil` can use `CAROOT=<folder with rootCA.pem> mkcert -install` instead. It adds the root to the system store and to the Firefox and Chrome stores. It does not need the key. `mkcert -uninstall` with the same `CAROOT` removes the root again.
+
+Then open `https://pm.localhost:8443` on the client. The client now trusts every certificate that the mkcert root signs, for every web site. Remove the root when you no longer need it.
 
 ### Sign in as each synthetic role
 
@@ -240,6 +285,7 @@ These users exist in Dex only. The passwords and the client secret are developme
 
 | Variable | Default | Use |
 |---|---|---|
+| `PM_DATABASE_CA_FILE` | none. Required in every profile | Absolute host path of the database root certificate, mode 644. `api`, `api-dev`, `migrate` and `operator` get it read-only at the same path. Use the same path in `sslrootcert` |
 | `PM_SERVICE_HOST` | none | Service host name. The `prod` proxy refuses to start without it |
 | `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
 | `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
@@ -262,6 +308,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.e
   operator admin-bootstrap --issuer https://<okta-domain> --subject <okta-user-id>
 ```
 
+- `prod.env` must also set `PM_DATABASE_CA_FILE`, as `dev.env` does.
 - Confirm the subject in the Okta administration console first.
 - The issuer must be exactly `PM_OIDC_ISSUER`. Otherwise the command stops with exit status 2 and writes nothing.
 - The command refuses a suspended profile with exit status 1. It does not lift a suspension.
