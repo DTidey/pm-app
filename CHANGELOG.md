@@ -46,6 +46,12 @@ Release policy:
   - `GET /api/v1/teams` and `GET /api/v1/teams/{team_id}` give a Portfolio viewer the teams that are not retired, with `id`, `name` and `retired` only
   - a retired team gives a viewer the same 404 as a missing team
   - team boards, members, memberships and team administration stay denied to viewers.
+- The ADR-0008 job queue validation spike (packet `010-job-queue-spike`). It is evidence for GATE-I2, not the production job system:
+  - `spikes/adr-0008/`: an outbox writer, a relay with the jobs and live consumers, a minimal live hub, Procrastinate tasks, export attempts with the monotonic claim and the one-transaction publication, a stand-in renderer and a sandbox probe
+  - one test module for each of the 10 validation points, on PostgreSQL 17 in testcontainers, with real process kills
+  - `make spike-0008` and the dependency group `spike` with `procrastinate==3.12.0`. `make test`, CI and the production image do not use them
+  - an import-linter contract: `pm` imports no spike code
+  - the results record `docs/reviews/adr-0008-spike.md`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
@@ -58,4 +64,5 @@ Release policy:
 - jsdom moves to the 31 line (31.0.1, was 29.1.1). `engines.node` in `web/package.json` is `^22.22.2`, the jsdom 31 floor (packet `004-dependency-lines`, David's decision).
 - Dependabot ignores minor and major updates of the `python` base image, so it offers no Python 3.15 or later images. Python 3.14 patch updates still arrive (packet `005-dependabot-python-line`, David's decision).
 - Dependabot ignores major updates of the `node` base image, so it offers no Node 23 or later images. Node 22 minor and patch updates still arrive (packet `006-dependabot-node-line`, David's decision).
+- `make security` audits the locked dependencies of every dependency group, so pip-audit also checks the `spike` group (packet `010-job-queue-spike`).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).
