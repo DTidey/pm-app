@@ -234,7 +234,9 @@ class RaceStats:
     closed: int = 0
     delivered_then_commit_failed: int = 0  # handed over, then the proving COMMIT failed
     revocations: int = 0
-    repetitions: int = 0
+    repetitions: int = 0  # complete repetitions, with the coverage checks
+    partial_repetitions: int = 0  # aborted repetitions, evaluated for violations only
+    undecided_at_abort: int = 0  # frames still queued when an aborted repetition was evaluated
     checked_after_commit: list[dict[str, Any]] = field(default_factory=list)  # brief criterion
     handed_after_commit: list[dict[str, Any]] = field(default_factory=list)  # AT-102 criterion
     handed_after_lock: list[dict[str, Any]] = field(default_factory=list)  # design criterion
@@ -251,6 +253,7 @@ class RaceStats:
     max_backlog: int = 0  # the longest writer queue seen by the producer
     offered_seconds: float = 0.0
     drained_seconds: float = 0.0
+    wall_seconds: float = 0.0  # the whole race loop, set also when it stops early
 
     @property
     def violations(self) -> int:
@@ -275,6 +278,8 @@ class RaceStats:
         everything = [entry for entries in lists.values() for entry in entries]
         return {
             "repetitions_evaluated": self.repetitions,
+            "partial_repetitions_evaluated": self.partial_repetitions,
+            "undecided_frames_at_abort": self.undecided_at_abort,
             "frames": self.frames,
             "delivered": self.delivered,
             "denied": self.denied,
@@ -309,13 +314,29 @@ def evaluate(
     expected_frames: int,
     expected_revocations: int,
     checked: bool = True,
+    partial: bool = False,
 ) -> None:
     """Add one repetition: frame outcomes, coverage, then every frame of a revoked user against
     its revocation. A frame that reached the socket counts as delivered for the criteria, also
-    when its COMMIT failed afterwards."""
-    stats.repetitions += 1
-    rep = stats.repetitions
+    when its COMMIT failed afterwards.
+
+    `partial=True` is for an aborted repetition: it keeps every violation against the
+    revocations that did commit, but the coverage checks do not apply (the run stopped early).
+    """
     frames = [f for user_id, conn in conns.items() for f in conn.frames[starts[user_id] :]]
+    if partial:
+        stats.partial_repetitions += 1
+        rep = stats.repetitions + stats.partial_repetitions
+        _count_outcomes(stats, frames)
+        stats.undecided_at_abort += sum(f.outcome == "queued" for f in frames)
+        for rev in revocations:
+            stats.revocations += 1
+            stats.lock_waits.append(rev.lock_wait)
+            frames_of_user = conns[rev.user_id].frames[starts[rev.user_id] :]
+            _evaluate_revocation(stats, frames_of_user, rev, checked, rep, coverage=False)
+        return
+    stats.repetitions += 1
+    rep = stats.repetitions + stats.partial_repetitions
     _count_outcomes(stats, frames)
     if not frames:
         stats.coverage_failures.append(f"rep {rep}: no frame")
@@ -386,7 +407,13 @@ def _violation(criterion: str, repetition: int, frame: Frame, rev: Revocation) -
 
 
 def _evaluate_revocation(
-    stats: RaceStats, frames: list[Frame], rev: Revocation, checked: bool, rep: int
+    stats: RaceStats,
+    frames: list[Frame],
+    rev: Revocation,
+    checked: bool,
+    rep: int,
+    *,
+    coverage: bool = True,
 ) -> None:
     post_checks = post_drops = 0
     for frame in frames:
@@ -413,6 +440,8 @@ def _evaluate_revocation(
     stats.post_commit_checks += post_checks
     stats.post_commit_drops += post_drops
     user = str(rev.user_id)
+    if not coverage:
+        return
     if post_checks == 0:
         stats.coverage_failures.append(f"no frame of {user} was checked after its revocation")
     elif checked and post_drops == 0:

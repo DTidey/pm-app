@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import sys
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -67,6 +68,7 @@ REPETITION_TIMEOUT_S = env_int("SPIKE_V11_REP_TIMEOUT_S", 300)
 PRODUCER_TASK = "v11-race-producer"
 REVOKER_TASK = "v11-race-revoker"
 RACE_TASKS = {PRODUCER_TASK, REVOKER_TASK}
+ABORT_DRAIN_SECONDS = 5.0  # writers decide queued frames before an aborted repetition is evaluated
 # A paced load for the revocation wait in case f: 5 events per second to every recipient.
 PACED_GAP_SECONDS = env_int("SPIKE_V11_PACED_GAP_MS", 200) / 1000
 
@@ -320,8 +322,9 @@ async def race_repetition(
 ) -> bool:
     """One repetition: a frame stream (mean `gap` seconds apart) and revocations at random
     points, concurrently. The whole repetition is bounded. A timeout or a failed access change
-    is recorded in `stats.aborted` (a Fail), and the repetition is not evaluated. Return
-    whether it completed."""
+    is recorded in `stats.aborted` (a Fail). After the cleanup, an aborted repetition is still
+    evaluated for violations against the revocations that committed. Return whether it
+    completed."""
     starts = {user_id: len(conn.frames) for user_id, conn in conns.items()}
     duration = frames * gap
     revocations = []
@@ -345,21 +348,40 @@ async def race_repetition(
         asyncio.create_task(producer(), name=PRODUCER_TASK),
         asyncio.create_task(revoker(), name=REVOKER_TASK),
     ]
+    completed = False
     try:
         async with asyncio.timeout(timeout):
             await asyncio.gather(*tasks)  # the first error propagates at once
             await hub.drain()
+        completed = True
     except TimeoutError as error:
         stats.aborted.append(f"repetition timed out after {timeout} s")
         stats.abort_errors.append(error)
-        return False
     except psycopg.Error as error:
         stats.aborted.append(f"access change failed: {type(error).__name__}: {error}")
         stats.abort_errors.append(error)
-        return False
     finally:
         # On every exit path: no producer or revoker keeps running into the next step.
         await stop_tasks(tasks)
+    if not completed:
+        # Keep every leak: the frames so far against the revocations that did commit. The
+        # writers get a short, bounded chance to decide the frames that are still queued.
+        try:
+            async with asyncio.timeout(ABORT_DRAIN_SECONDS):
+                await hub.drain()
+        except TimeoutError:
+            pass  # the undecided frames are counted in the summary
+        evaluate(
+            stats,
+            conns,
+            starts,
+            revocations,
+            expected_frames=0,
+            expected_revocations=0,
+            checked=hub.mode == CHECKED,
+            partial=True,
+        )
+        return False
     stats.drained_seconds += time.monotonic() - started
     evaluate(
         stats,
@@ -389,31 +411,60 @@ async def regrant(pm_db: PmDb, world: World) -> None:
 
 
 async def run_checked_race(
-    hubs: list[CheckedHub], pm_db: PmDb, engine: AsyncEngine, config: RaceConfig, seed_value: int
-) -> tuple[RaceStats, float]:
+    hubs: list[CheckedHub],
+    pm_db: PmDb,
+    engine: AsyncEngine,
+    config: RaceConfig,
+    seed_value: int,
+    stats: RaceStats,
+) -> float:
+    """Run the repetitions into `stats`, which the caller owns: an unexpected error keeps the
+    evidence gathered so far (recorded in `stats.aborted`, then raised)."""
     rng = random.Random(seed_value)
-    world = await seed(pm_db.owner, config.connections)
-    hub = new_hub(hubs, pm_db, engine)
-    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
-    stats = RaceStats()
     started = time.monotonic()
-    for _ in range(config.repetitions):
-        await regrant(pm_db, world)
-        args = (hub, pm_db, world, conns, stats, rng, config.frames, config.revokes)
-        if not await race_repetition(*args):
-            break
-    return stats, time.monotonic() - started
+    try:
+        world = await seed(pm_db.owner, config.connections)
+        hub = new_hub(hubs, pm_db, engine)
+        conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+        for _ in range(config.repetitions):
+            await regrant(pm_db, world)
+            args = (hub, pm_db, world, conns, stats, rng, config.frames, config.revokes)
+            if not await race_repetition(*args):
+                break
+    except Exception as error:
+        record_unexpected(stats, error)
+        raise
+    finally:
+        stats.wall_seconds = time.monotonic() - started
+    return stats.wall_seconds
+
+
+def record_unexpected(stats: RaceStats, error: BaseException) -> None:
+    stats.aborted.append(f"unexpected error: {type(error).__name__}: {error}")
+    stats.abort_errors.append(error)
 
 
 async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]) -> None:
     config = race_config("SPIKE_V11_REPS", 5)
-    reps, frames, revokes = config.repetitions, config.frames, config.revokes
+    reps, revokes = config.repetitions, config.revokes
     seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
-    stats, seconds = await run_checked_race(hubs, pm_db, engine, config, seed_value)
+    stats = RaceStats()
+    try:
+        await run_checked_race(hubs, pm_db, engine, config, seed_value, stats)
+    finally:
+        record_case_d(stats, config, seed_value)
     summary = stats.summary()
     verdict = race_verdict(stats)
+    assert verdict == "Pass", summary
+    assert stats.post_commit_drops >= stats.revocations == reps * revokes
+    assert stats.control_deliveries > 0
+
+
+def record_case_d(stats: RaceStats, config: RaceConfig, seed_value: int) -> None:
+    reps, frames, revokes = config.repetitions, config.frames, config.revokes
+    seconds = stats.wall_seconds
     RESULTS["d_race_loop"] = {
-        "verdict": verdict,
+        "verdict": race_verdict(stats),
         "seed": seed_value,
         "repetitions": reps,
         "frames_per_repetition": frames,
@@ -425,11 +476,8 @@ async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[Che
         "offered_checks_per_second": round(stats.frames / max(stats.offered_seconds, 1e-9), 1),
         "served_checks_per_second": round(stats.frames / max(stats.drained_seconds, 1e-9), 1),
         "revocation_lock_wait": percentiles(stats.lock_waits),
-        **summary,
+        **stats.summary(),
     }
-    assert verdict == "Pass", summary
-    assert stats.post_commit_drops >= stats.revocations == reps * revokes
-    assert stats.control_deliveries > 0
 
 
 async def test_case_d_minimal_mixed_configuration(
@@ -437,14 +485,17 @@ async def test_case_d_minimal_mixed_configuration(
 ) -> None:
     """The smallest supported race: 2 connections, 1 revocation, 1 control user."""
     config = RaceConfig(connections=2, repetitions=1, frames=20, revokes=1)
-    stats, seconds = await run_checked_race(hubs, pm_db, engine, config, seed_value=11)
+    stats = RaceStats()
+    try:
+        await run_checked_race(hubs, pm_db, engine, config, 11, stats)
+    finally:
+        RESULTS["d_minimal_mixed"] = {
+            "verdict": race_verdict(stats),
+            "configuration": {"connections": 2, "repetitions": 1, "frames": 20, "revokes": 1},
+            "seconds": round(stats.wall_seconds, 1),
+            **stats.summary(),
+        }
     verdict = race_verdict(stats)
-    RESULTS["d_minimal_mixed"] = {
-        "verdict": verdict,
-        "configuration": {"connections": 2, "repetitions": 1, "frames": 20, "revokes": 1},
-        "seconds": round(seconds, 1),
-        **stats.summary(),
-    }
     assert verdict == "Pass", stats.summary()
     assert stats.revocations == 1 and stats.post_commit_drops >= 1
     assert stats.control_deliveries == 21  # 20 frames and 1 coverage frame to the control user
@@ -471,23 +522,31 @@ async def test_case_e_observed_revision_race_loop(
             await wait_until(lambda c=current: asyncio.sleep(0, observed.value == c), 10)
             await race_repetition(hub, pm_db, world, conns, stats, rng, frames, revokes)
             ran += 1
+    except Exception as error:
+        record_unexpected(stats, error)
+        raise
     finally:
         await observed.stop()
+        RESULTS["e_observed_revision"] = {
+            "verdict": verdict_case_e(stats),
+            "meaning": "Pass: the race loop finds the v0.5 violation, so it can see the difference",
+            "seed": seed_value,
+            "repetitions_run": ran,
+            "repetitions_allowed": reps,
+            "poll_seconds": OBSERVED_POLL_SECONDS,
+            **stats.summary(),
+        }
     found = bool(stats.checked_after_commit)
     covered = stats.repetitions > 0 and not stats.coverage_failures
-    verdict = "Fail" if stats.aborted else "Pass" if found and covered else "Partial"
-    RESULTS["e_observed_revision"] = {
-        "verdict": verdict,
-        "meaning": "Pass: the race loop finds the v0.5 violation, so it can see the difference",
-        "seed": seed_value,
-        "repetitions_run": ran,
-        "repetitions_allowed": reps,
-        "poll_seconds": OBSERVED_POLL_SECONDS,
-        **stats.summary(),
-    }
     assert not stats.aborted, stats.aborted
     assert found, f"no v0.5 violation within {ran} repetitions: {stats.summary()}"
     assert covered, stats.coverage_failures
+
+
+def verdict_case_e(stats: RaceStats) -> str:
+    found = bool(stats.checked_after_commit)
+    covered = stats.repetitions > 0 and not stats.coverage_failures
+    return "Fail" if stats.aborted else "Pass" if found and covered else "Partial"
 
 
 async def _revision(dsn: str) -> int:
@@ -581,23 +640,23 @@ async def paced_revocation_wait(
     conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
     stats = RaceStats()
     rng = random.Random(env_int("SPIKE_V11_SEED", int(time.time())))
-    await race_repetition(
-        hub, pm_db, world, conns, stats, rng, frames, revokes, gap=PACED_GAP_SECONDS
-    )
-    summary = stats.summary()
+    try:
+        await race_repetition(
+            hub, pm_db, world, conns, stats, rng, frames, revokes, gap=PACED_GAP_SECONDS
+        )
+    except Exception as error:  # recorded as a Fail of case f, with the evidence so far
+        record_unexpected(stats, error)
+    return paced_result(stats)
+
+
+def paced_result(stats: RaceStats) -> dict[str, Any]:
+    """The paced run result: the same full summary as case d, including every violation."""
     return {
         "gap_ms": PACED_GAP_SECONDS * 1000,
-        "frames": stats.frames,
-        "revocations": stats.revocations,
-        "max_backlog": stats.max_backlog,
         "revocation_lock_wait": percentiles(stats.lock_waits),
-        "violations": stats.violations + stats.delivered_then_commit_failed,
-        "post_commit_drops": stats.post_commit_drops,
-        "control_deliveries": stats.control_deliveries,
-        "errors": stats.errors,
-        "coverage_failures": summary["coverage_failures"],
-        "aborted": stats.aborted,
+        "violations_total": stats.violations + stats.delivered_then_commit_failed,
         "verdict": race_verdict(stats),
+        **stats.summary(),
     }
 
 
@@ -1144,3 +1203,101 @@ async def test_regression_failed_revocation_stops_the_producer(
     assert elapsed < 10
     assert leaked == []
     assert race_verdict(stats) == "Fail"
+
+
+# ---- Round 5 regressions: the paced result and an aborted repetition keep every violation.
+
+
+def test_regression_paced_result_keeps_every_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats, conns, revocations = _violating_race()
+    evaluate(
+        stats,
+        conns,
+        {user: 0 for user in conns},
+        revocations,
+        expected_frames=7,
+        expected_revocations=1,
+    )
+    monkeypatch.setattr(spike_support, "RESULTS_DIR", tmp_path)
+    write_module_result("v11_paced", ["paced"], {"paced": paced_result(stats)})
+    written = json.loads((tmp_path / "v11_paced.json").read_text())["paced"]
+    lists = written["violations"]
+    assert {name: len(entries) for name, entries in lists.items()} == {
+        "checked_after_commit": 3,
+        "handed_after_commit": 4,
+        "handed_after_row_lock": 5,
+        "revision_seen": 1,
+    }
+    for name, entries in lists.items():
+        assert written["violations_" + name] == len(entries)  # each count equals its list
+    assert written["violations_total"] == 13
+    assert written["verdict"] == "Fail"
+
+
+async def _always_allow(_db: Any, _user: uuid.UUID, _project: uuid.UUID) -> bool:
+    return True  # a broken entitlement: it lets a frame leak after a revocation commits
+
+
+async def test_regression_aborted_repetition_keeps_its_violations(
+    pm_db: PmDb,
+    engine: AsyncEngine,
+    hubs: list[CheckedHub],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Revocation 1 commits. A frame of that user is handed over after the commit (the
+    entitlement is broken on purpose). Only then does revocation 2 fail with a database error.
+    The leak must reach the summary and v11.json, with the original error and a Fail."""
+    world = await seed(pm_db.owner, 3)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    for conn in conns.values():
+        hub.writer(conn).entitlement = _always_allow
+    committed: list[Revocation] = []
+    real_revoke = revoke_grant
+
+    async def scripted_revoke(dsn: str, user_id: uuid.UUID, project_id: uuid.UUID) -> Revocation:
+        if not committed:
+            rev = await real_revoke(dsn, user_id, project_id)
+            committed.append(rev)
+            return rev
+        leaked = conns[committed[0].user_id]  # controlled pause: wait for the late hand-off
+        await wait_until(
+            lambda: asyncio.sleep(
+                0, any(f.handed_at and f.handed_at > committed[0].committed for f in leaked.socket)
+            ),
+            10,
+            0.005,
+        )
+        async with await psycopg.AsyncConnection.connect(dsn) as blocker:
+            await blocker.execute("UPDATE disclosure_revision SET value = value")
+            try:
+                return await real_revoke(dsn, user_id, project_id, statement_timeout_ms=300)
+            finally:
+                await blocker.rollback()
+
+    monkeypatch.setattr(sys.modules[__name__], "revoke_grant", scripted_revoke)
+    stats = RaceStats()
+    completed = await race_repetition(
+        hub, pm_db, world, conns, stats, _EarlyRandom(5), 2000, 2, timeout=60
+    )
+    leaked_tasks = [t.get_name() for t in asyncio.all_tasks() if t.get_name() in RACE_TASKS]
+    assert not completed
+    assert stats.partial_repetitions == 1 and stats.repetitions == 0
+    assert isinstance(stats.abort_errors[0], psycopg.errors.QueryCanceled)
+    assert stats.aborted[0].startswith("access change failed: QueryCanceled: ")
+    assert stats.revocations == 1  # only the revocation that committed
+    revoked = str(committed[0].user_id)
+    late = [v for v in stats.checked_after_commit if v["user"] == revoked]
+    assert late and stats.handed_after_commit
+    assert race_verdict(stats) == "Fail"
+    assert leaked_tasks == []
+    monkeypatch.setattr(spike_support, "RESULTS_DIR", tmp_path)
+    write_module_result("v11_aborted", ["aborted"], {"aborted": paced_result(stats)})
+    written = json.loads((tmp_path / "v11_aborted.json").read_text())["aborted"]
+    assert len(written["violations"]["checked_after_commit"]) == len(stats.checked_after_commit)
+    assert written["violations_checked_after_commit"] == len(stats.checked_after_commit)
+    assert written["partial_repetitions_evaluated"] == 1
+    assert all(v["repetition"] == 1 for v in written["violations"]["checked_after_commit"])
