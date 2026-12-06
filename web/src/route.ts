@@ -5,22 +5,58 @@ import { useCallback, useEffect, useState } from "react";
 export type Route =
   | { name: "projects" }
   | { name: "board"; projectId: string }
+  | { name: "admin-users" }
+  | { name: "admin-teams" }
+  | { name: "admin-team"; teamId: string }
   | { name: "not-found" };
 
 export const PROJECTS_PATH = "/projects";
+// Packet 018: the administration screens.
+export const ADMIN_USERS_PATH = "/admin/users";
+export const ADMIN_TEAMS_PATH = "/admin/teams";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOARD_PATH = /^\/projects\/([^/]+)\/?$/;
+const ADMIN_TEAM_PATH = /^\/admin\/teams\/([^/]+)\/?$/;
+
+// A path with or without one trailing slash.
+function isPath(pathname: string, path: string): boolean {
+  return pathname === path || pathname === `${path}/`;
+}
+
+// The ID of a path that matches `pattern`, in lower case, or null when it is not a UUID.
+function idOf(pattern: RegExp, pathname: string): string | null {
+  const match = pattern.exec(pathname);
+  return match !== null && UUID.test(match[1]) ? match[1].toLowerCase() : null;
+}
 
 export function parseRoute(pathname: string): Route {
-  if (pathname === "/" || pathname === PROJECTS_PATH || pathname === `${PROJECTS_PATH}/`) {
+  if (pathname === "/" || isPath(pathname, PROJECTS_PATH)) {
     return { name: "projects" };
   }
-  const match = BOARD_PATH.exec(pathname);
-  if (match !== null && UUID.test(match[1])) {
-    return { name: "board", projectId: match[1].toLowerCase() };
+  if (isPath(pathname, "/admin") || isPath(pathname, ADMIN_USERS_PATH)) {
+    return { name: "admin-users" };
+  }
+  if (isPath(pathname, ADMIN_TEAMS_PATH)) {
+    return { name: "admin-teams" };
+  }
+  const projectId = idOf(BOARD_PATH, pathname);
+  if (projectId !== null) {
+    return { name: "board", projectId };
+  }
+  const teamId = idOf(ADMIN_TEAM_PATH, pathname);
+  if (teamId !== null) {
+    return { name: "admin-team", teamId };
   }
   return { name: "not-found" };
+}
+
+export function isAdminRoute(route: Route): boolean {
+  return route.name === "admin-users" || route.name === "admin-teams" || route.name === "admin-team";
+}
+
+export function adminTeamPath(teamId: string): string {
+  return `${ADMIN_TEAMS_PATH}/${teamId}`;
 }
 
 export function projectPath(projectId: string): string {

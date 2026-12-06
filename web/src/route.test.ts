@@ -1,7 +1,7 @@
 // Packet 013 AC1: the URL scheme.
 import { expect, test } from "vitest";
 
-import { parseRoute, projectPath } from "./route";
+import { adminTeamPath, isAdminRoute, parseRoute, projectPath } from "./route";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 
@@ -24,6 +24,34 @@ test.each([
   "/projects/..%2Fapi%2Fv1%2Fme",
   "/auth/signed-out",
   "/tasks",
+])("%s is not found", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "not-found" });
+});
+
+// Packet 018 AC13: the administration paths.
+test.each(["/admin", "/admin/", "/admin/users", "/admin/users/"])("%s is the user screen", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "admin-users" });
+});
+
+test.each(["/admin/teams", "/admin/teams/"])("%s is the team screen", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "admin-teams" });
+});
+
+test("a team path with a UUID is the member screen, with the ID in lower case", () => {
+  expect(parseRoute(`/admin/teams/${ID.toUpperCase()}`)).toEqual({ name: "admin-team", teamId: ID });
+  expect(adminTeamPath(ID)).toBe(`/admin/teams/${ID}`);
+  expect(isAdminRoute(parseRoute(adminTeamPath(ID)))).toBe(true);
+  expect(isAdminRoute(parseRoute("/projects"))).toBe(false);
+});
+
+// Adversarial: nothing that is not a UUID reaches an admin API path.
+test.each([
+  "/admin/teams/abc",
+  `/admin/teams/${ID}/memberships`,
+  "/admin/teams/..%2F..%2Fapi%2Fv1%2Fusers",
+  "/admin/users/x",
+  "/administration",
+  "/admin/projects",
 ])("%s is not found", (path) => {
   expect(parseRoute(path)).toEqual({ name: "not-found" });
 });

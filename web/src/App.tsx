@@ -9,10 +9,20 @@ import {
   fetchMe,
   signOut,
 } from "./api";
+import { AdminTeamMembers } from "./AdminTeamMembers";
+import { AdminTeams } from "./AdminTeams";
+import { AdminUsers } from "./AdminUsers";
 import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
-import { type Navigate, PROJECTS_PATH, type Route, useRoute } from "./route";
+import {
+  ADMIN_USERS_PATH,
+  type Navigate,
+  PROJECTS_PATH,
+  type Route,
+  isAdminRoute,
+  useRoute,
+} from "./route";
 import { MountInteraction } from "./useApiData";
 
 type SessionState =
@@ -193,6 +203,12 @@ export function App({ navigate = replaceLocation }: AppProps) {
               Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
               {" "}({ROLE_LABELS[session.me.role]})
             </p>
+            {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
+            {session.me.role === "service_administrator" && (
+              <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
+                Administration
+              </Link>
+            )}
             <button type="button" onClick={() => void handleSignOut(session.me, session.epoch)}>
               Sign out
             </button>
@@ -223,6 +239,28 @@ interface ScreenProps {
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
+  // Packet 018: a user who is not an administrator gets the "not found" screen on an admin path,
+  // and the page sends no admin request. The server denies these requests anyway.
+  if (isAdminRoute(route) && me.role !== "service_administrator") {
+    return <NotFound navigate={navigate} />;
+  }
+  if (route.name === "admin-users") {
+    return <AdminUsers me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+  }
+  if (route.name === "admin-teams") {
+    return <AdminTeams me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+  }
+  if (route.name === "admin-team") {
+    return (
+      <AdminTeamMembers
+        key={route.teamId}
+        teamId={route.teamId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+      />
+    );
+  }
   if (route.name === "projects") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
   }
@@ -237,6 +275,10 @@ function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
       />
     );
   }
+  return <NotFound navigate={navigate} />;
+}
+
+function NotFound({ navigate }: { navigate: Navigate }) {
   return (
     <section aria-labelledby="not-found-heading">
       <h2 id="not-found-heading">Page not found.</h2>

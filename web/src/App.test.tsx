@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import {
+  ADMIN,
   type Handler,
+  PLATFORM,
   PROJECT_ID,
   board,
   callsTo,
@@ -954,4 +956,54 @@ test("a 401 of user B after the switch from user A ends the session of B", async
   });
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
+});
+
+// ---- Packet 018 AC13: the Administration link and the admin paths ----
+
+const USERS = "GET /api/v1/users?limit=200";
+
+test("an administrator gets the Administration link, which opens the user screen", async () => {
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(ADMIN),
+    [USERS]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  const link = await screen.findByRole("link", { name: "Administration" });
+  expect(link.getAttribute("href")).toBe("/admin/users");
+  fireEvent.click(link);
+  expect(await screen.findByRole("heading", { name: "Users" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/admin/users");
+  expect(callsTo(fetchMock, USERS)).toHaveLength(1);
+  expect(screen.getByRole("navigation", { name: "Administration" })).toBeTruthy();
+});
+
+test("a page load on an admin team path opens the member screen for an administrator", async () => {
+  window.history.replaceState(null, "", `/admin/teams/${PLATFORM.id}`);
+  signedIn({
+    "GET /api/v1/me": () => json(ADMIN),
+    [`GET /api/v1/teams/${PLATFORM.id}`]: () =>
+      json({ ...PLATFORM, description: null, retired: false }),
+    [`GET /api/v1/teams/${PLATFORM.id}/memberships?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    [USERS]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Team Platform" })).toBeTruthy();
+});
+
+// Adversarial: a Contributor or a Portfolio viewer gets no link, and an admin path shows the
+// "not found" screen without any admin request. The stub fails the test on any other request.
+test.each([
+  ["contributor", "/admin"],
+  ["contributor", "/admin/users"],
+  ["portfolio_viewer", "/admin/teams"],
+  ["portfolio_viewer", `/admin/teams/${PLATFORM.id}`],
+])("a %s on %s sees Page not found and sends no admin request", async (role, path) => {
+  window.history.replaceState(null, "", path);
+  const fetchMock = signedIn({ "GET /api/v1/me": () => json({ ...ME, role }) });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  const paths = fetchMock.mock.calls.map(([input]) => String(input));
+  expect(paths.every((requested) => requested === "/api/v1/me")).toBe(true);
 });
