@@ -392,3 +392,23 @@ Packet: `docs/specs/016-e2e-ci.md`
 
 - The DEC-38 note in 06 says that Playwright runs local smoke tests only "for now". David decided the CI job on 2026-12-06, before the decision register records it as DEC-39.
 - We recommend that the DEC-39 docs packet merges before or together with this packet.
+
+# Packet 016, review round 2: no traces in the artifact, and the PR draft in the diff
+
+## Why an allowlist for the artifact
+
+- Round 1 uploaded all of `e2e/test-results/`. A Playwright trace holds the request headers with the session cookies, the Dex login form post and DOM snapshots.
+- The stack is gone before the upload. That does not make the trace safe, because a cleanup can fail.
+- The upload `path` now names three patterns: `run.log`, `stack.log` and the PNG screenshots. A file type that a later Playwright version adds stays out.
+- Rejected: an exclude pattern for `trace.zip`. The READMEs of `upload-artifact` and `@actions/glob` do not state how include and exclude patterns interact. An exclude list also lets unknown files through.
+- Rejected: traces off in CI only. The run script passes no `CI` variable to the runner container. A local run keeps the trace for the developer.
+
+## The file names
+
+- The names come from the source of Playwright 1.65.2 (`lib/index.js`): `trace.zip`, `test-failed-<n>.png`, `error-context.md`, `video.webm`, `attachments/` and `.last-run.json`.
+- The Dex v2.46.1 template `password.html` renders the password input with `type="password"`. A screenshot therefore shows the password masked.
+
+## Why the PR draft is now committed
+
+- `validate_pr.py` requires the PR draft in the diff of the PR, as for packets 011-015. The round 1 brief said not to commit it. That was wrong.
+
