@@ -58,7 +58,7 @@ OBSERVED_POLL_SECONDS = 1.0  # ARCHITECTURE.md 6.4: the revision row is read eve
 # The race loop offers more frames than the writers can check, so frames queue (AT-102 point 2).
 RACE_GAP_SECONDS = env_int("SPIKE_V11_GAP_MS", 5) / 1000
 # The bound of one whole race repetition (producer, revocations and drain). Round 2 measured
-# about 21 s per default repetition, with lock waits up to 19.4 s. A breach is a Fail.
+# about 21 s per default repetition. Lock waits reached 25.8 s (round 3). A breach is a Fail.
 REPETITION_TIMEOUT_S = env_int("SPIKE_V11_REP_TIMEOUT_S", 300)
 # A paced load for the revocation wait in case f: 5 events per second to every recipient.
 PACED_GAP_SECONDS = env_int("SPIKE_V11_PACED_GAP_MS", 200) / 1000

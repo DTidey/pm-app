@@ -30,7 +30,8 @@ ALEMBIC_INI = Path(__file__).resolve().parents[3] / "api" / "alembic.ini"
 RUNTIME_ROLE = "spike_runtime"
 RUNTIME_PASSWORD = "spike-runtime-test-only"  # nosec B105: testcontainers role, never reused
 # Bounds of the access change stand-in. The measured lock wait under an overloaded hub reached
-# 19.4 s in round 2, so the statement bound leaves about 3x margin. A breach raises: never a Pass.
+# 19.4 s (round 2) and 25.8 s (round 3), so the 60 s statement bound leaves more than 2x margin.
+# A breach raises: never a Pass.
 ACCESS_CONNECT_TIMEOUT_S = int(os.environ.get("SPIKE_V11_ACCESS_CONNECT_TIMEOUT_S", "10"))
 ACCESS_STATEMENT_TIMEOUT_MS = int(os.environ.get("SPIKE_V11_ACCESS_TIMEOUT_MS", "60000"))
 STAND_INS = "export_file, attempt_log, export_job, access_grant, spike_user, disclosure_revision"
