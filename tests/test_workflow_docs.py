@@ -122,8 +122,17 @@ def test_agents_github_enforcement() -> None:
     assert "`npm` (`/web`)" in section
     assert "`web/package.json`, `web/package-lock.json`" in section
     # Packet 003 AC12, AC15: Docker joins Dependabot. The section no longer calls it later work.
-    assert "`docker` (`/`) and `docker-compose` (`/deploy/compose`)" in section
+    assert "`docker` (`/`), `docker-compose` (`/deploy/compose`)" in section
     assert "`Dockerfile`, `deploy/compose/compose.yaml`" in section
+    # Packet 016 AC7, AC9: Dependabot covers e2e/, and the E2E workflow is not required.
+    assert "`npm` (`/e2e`) and `docker` (`/e2e`)" in section
+    assert "`e2e/package.json`, `e2e/package-lock.json`, `e2e/Dockerfile`" in section
+    assert (
+        "The workflow `E2E` (job `e2e`) runs the browser smoke test on push to `main` and on "
+        "manual start. It does not run on pull requests. It is not a required status check."
+    ) in section
+    required = section.split("before merge:", 1)[1].split("\n- ", 1)[0]
+    assert "E2E" not in required and "`e2e`" not in required
     assert "A later packet adds `docker`" not in section
 
 
@@ -419,6 +428,7 @@ def test_readme_database_ca_and_remote_browser() -> None:
 
 # Packet 015 AC12: the README tells how to run the browser smoke test, what it checks, that it
 # never touches the development database or a running stack, and where the failure files are
+# Packet 016 AC9: CI runs it on push to main and on manual start, with a failure artifact
 def test_readme_browser_smoke_test() -> None:
     readme = _read("README.md")
     section = _section(readme, "Browser smoke test")
@@ -432,7 +442,13 @@ def test_readme_browser_smoke_test() -> None:
         "`admin`, `owner`, `contributor` and `viewer`",
         '"Demo walk-through"',
         "Back after sign-out (N-017)",
-        "`make test` and CI do not run it.",
+        "`make test` and the `CI` workflow do not run it.",
+        # Packet 016 AC9: the E2E workflow, its triggers and the failure artifact
+        "The `E2E` workflow runs `make e2e-dev` on every push to `main`",
+        "on a manual start in the Actions tab",
+        "It does not run on pull requests, and it is not a required check.",
+        "the artifact `e2e-failure-<run id>-<attempt>` for 7 days",
+        "`run.log`",
         "never touches the development database or a running development stack",
         "never reads `~/.config/pm-app/dev.env`",
         "It never uses port 8443, the project `pm-app` or the image tag `local`.",

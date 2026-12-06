@@ -278,8 +278,16 @@ def test_dependabot_allowed_root_files_are_exact() -> None:
         "web/package-lock.json",
         "Dockerfile",
         "deploy/compose/compose.yaml",
+        "e2e/package.json",
+        "e2e/package-lock.json",
+        "e2e/Dockerfile",
     }
     assert mod.is_dependabot_dependency_only(["requirements.txt"]) is False
+    # Packet 016 AC7: the e2e npm files and the runner image only, not the rest of e2e/.
+    assert mod.is_dependabot_dependency_only(["e2e/package.json", "e2e/package-lock.json"])
+    assert mod.is_dependabot_dependency_only(["e2e/Dockerfile"]) is True
+    assert mod.is_dependabot_dependency_only(["e2e/package.json", "e2e/run_e2e.py"]) is False
+    assert mod.is_dependabot_dependency_only(["e2e/tests/sign-in.spec.ts"]) is False
     # Packet 003 AC12: the Dockerfile and the compose file only, not the rest of deploy/.
     assert mod.is_dependabot_dependency_only(["Dockerfile", "deploy/compose/compose.yaml"])
     assert mod.is_dependabot_dependency_only(["Dockerfile", "deploy/nginx/nginx.conf"]) is False

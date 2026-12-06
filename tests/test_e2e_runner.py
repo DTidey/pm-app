@@ -60,6 +60,16 @@ def _smoke_test_files() -> list[Path]:
     return files + sorted((E2E / "tests").glob("*.ts")) + [E2E / "compose.e2e.yaml"]
 
 
+# DEC-38: Playwright is pinned exactly on the 1.65 line. Packet 016: any patch version.
+PLAYWRIGHT_LINE = re.compile(r"1\.65\.(0|[1-9][0-9]*)")
+PLAYWRIGHT_LOCK_ENTRIES = (
+    "node_modules/@playwright/test",
+    "node_modules/playwright",
+    "node_modules/playwright-core",
+)
+NODE_IMAGE = re.compile(r"node:22\.[0-9]+\.[0-9]+-trixie-slim@sha256:[0-9a-f]{64}")
+
+
 def certificate_bypass_problems(text: str) -> list[str]:
     return sorted(set(CERTIFICATE_BYPASS.findall(text)))
 
@@ -186,6 +196,37 @@ def test_compose_command(tmp_path: Path) -> None:
         str(E2E / "compose.e2e.yaml"),
     ]
     assert command[8:] == ["--env-file", str(tmp_path / "e2e.env"), "ps"]
+
+
+# Packet 016 AC5: the server does not log the failed statement of the runtime role step
+def test_runtime_role_sql() -> None:
+    sql = runner.runtime_role_sql("0123abcd")
+    assert sql.splitlines() == [
+        "SET log_min_error_statement = panic;",
+        "CREATE ROLE pm_e2e_runtime LOGIN PASSWORD '0123abcd';",
+    ]
+
+
+# Packet 016 AC5: a failed runtime role step names no password, also when psql echoes the
+# statement, and the password still goes to psql on standard input only
+def test_runtime_role_error_hides_password(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    password = "5ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e7"
+    calls: list[tuple[list[str], str | None]] = []
+
+    def failing(command, step, *, timeout=0, stdin=None, check=True):
+        calls.append((list(command), stdin))
+        echo = f"LINE 2: CREATE ROLE pm_e2e_runtime LOGIN PASSWORD '{password}';"
+        raise runner.E2EError(f"{step} failed with exit status 3\nERROR: syntax\n{echo}")
+
+    monkeypatch.setattr(runner, "execute", failing)
+    with pytest.raises(runner.E2EError) as caught:
+        runner.create_runtime_role(_run(tmp_path), password)
+    message = str(caught.value)
+    assert password not in message
+    assert "runtime role failed with exit status 3" in message and "<password>" in message
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    ((command, stdin),) = calls
+    assert password not in " ".join(command) and password in (stdin or "")
 
 
 # AC4, AC6: the runner gets the run's URL and CA, the host user, and no certificate bypass
@@ -354,7 +395,8 @@ def test_adversarial_certificate_bypass_detected(line: str) -> None:
     assert certificate_bypass_problems(changed) != []
 
 
-# AC10: `make test` and CI do not run the smoke test
+# AC10: `make test` and CI do not run the smoke test. Packet 016 AC1: only the `E2E` workflow
+# runs it. `ci.yml` still does not name it, and no other workflow runs it
 def test_e2e_not_in_make_test_or_ci() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text("utf-8")
     assert 'testpaths = ["tests", "api/tests"]' in pyproject
@@ -365,9 +407,14 @@ def test_e2e_not_in_make_test_or_ci() -> None:
         # `make security` audits the e2e lock file only. It installs and runs nothing.
         recipe = recipe.replace("npm --prefix e2e audit --audit-level=high", "")
         assert "e2e" not in recipe and "playwright" not in recipe.lower(), target
-    for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+    ci = (ROOT / ".github/workflows/ci.yml").read_text("utf-8").lower()
+    assert "e2e" not in ci and "playwright" not in ci
+    workflows = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
+    for workflow in [path for path in workflows if path.name != "e2e.yml"]:
+        # The Dependabot file list names e2e/ files. No other workflow runs the smoke test.
         text = workflow.read_text("utf-8").lower()
-        assert "e2e" not in text and "playwright" not in text, workflow
+        assert "make e2e" not in text and "run_e2e" not in text, workflow
+        assert "playwright" not in text, workflow
     web = json.loads((ROOT / "web/package.json").read_text("utf-8"))
     assert not any("playwright" in name for name in web.get("devDependencies", {}))
 
@@ -421,24 +468,109 @@ def test_tests_use_roles_and_no_sleep() -> None:
 
 
 # DEC-11: Playwright is pinned exactly, with Chromium only, and the runner image is pinned
-def test_playwright_pinned_exactly() -> None:
+def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
+    """Empty when Playwright is pinned exactly on the 1.65 line (DEC-38) and the lock file has
+    the same version. Packet 016 AC8: a Dependabot patch update on the 1.65 line passes."""
+    version = package.get("devDependencies", {}).get("@playwright/test", "")
+    problems = []
+    if list(package.get("devDependencies", {})) != ["@playwright/test"]:
+        problems.append(f"devDependencies {package.get('devDependencies')}")
+    if "dependencies" in package:
+        problems.append("dependencies")
+    if not PLAYWRIGHT_LINE.fullmatch(version):
+        problems.append(f"@playwright/test {version!r} is not an exact 1.65 version")
+    versions = {name: lock[name].get("version") for name in lock if name}
+    if versions != {name: version for name in PLAYWRIGHT_LOCK_ENTRIES}:
+        problems.append(f"lock file {versions}")
+    return problems
+
+
+def _playwright_files() -> tuple[dict, dict]:
     package = json.loads((E2E / "package.json").read_text("utf-8"))
-    assert package["devDependencies"] == {"@playwright/test": "1.65.2"}
-    assert "dependencies" not in package
-    lock = json.loads((E2E / "package-lock.json").read_text("utf-8"))["packages"]
-    versions = {name: lock[name]["version"] for name in lock if name}
-    assert versions == {
-        "node_modules/@playwright/test": "1.65.2",
-        "node_modules/playwright": "1.65.2",
-        "node_modules/playwright-core": "1.65.2",
-    }
+    return package, json.loads((E2E / "package-lock.json").read_text("utf-8"))["packages"]
+
+
+def test_playwright_pinned_exactly() -> None:
+    assert playwright_pin_problems(*_playwright_files()) == []
     dockerfile = (E2E / "Dockerfile").read_text("utf-8")
     # Review round 2: the full Chromium. The headless shell has no back-forward cache.
     assert "npx playwright install --with-deps --no-shell chromium" in dockerfile
     assert '    channel: "chromium",' in CONFIG.read_text("utf-8")
-    assert pin_problems(dockerfile) == []
-    root_images = set(external_images((ROOT / "Dockerfile").read_text("utf-8")))
-    assert set(external_images(dockerfile)) <= root_images
+
+
+def _set_playwright(package: dict, lock: dict, version: str, lock_version: str) -> None:
+    package["devDependencies"]["@playwright/test"] = version
+    for name in PLAYWRIGHT_LOCK_ENTRIES:
+        lock[name]["version"] = lock_version
+
+
+# Packet 016 AC8: a Dependabot patch update on the 1.65 line passes
+@pytest.mark.parametrize("version", ["1.65.3", "1.65.10"])
+def test_playwright_pin_accepts_a_patch_update(version: str) -> None:
+    package, lock = _playwright_files()
+    _set_playwright(package, lock, version, version)
+    assert playwright_pin_problems(package, lock) == []
+
+
+# Packet 016 AC8 adversarial: a range, another line or a lock file that disagrees fails
+@pytest.mark.parametrize(
+    ("version", "lock_version"),
+    [
+        ("^1.65.2", "1.65.2"),
+        ("~1.65.2", "1.65.2"),
+        ("1.66.0", "1.66.0"),
+        ("2.0.0", "2.0.0"),
+        ("1.65.3", "1.65.2"),
+        ("1.65", "1.65"),
+        ("1.65.3-beta.1", "1.65.3-beta.1"),
+    ],
+    ids=["caret", "tilde", "minor", "major", "lock-behind", "no-patch", "prerelease"],
+)
+def test_adversarial_playwright_pin_drift_detected(version: str, lock_version: str) -> None:
+    package, lock = _playwright_files()
+    _set_playwright(package, lock, version, lock_version)
+    assert playwright_pin_problems(package, lock) != []
+
+
+def runner_base_problems(dockerfile: str) -> list[str]:
+    """The runner image uses pinned images only, and a Node 22 trixie-slim base, as the root
+    Dockerfile. Packet 016 AC8: Dependabot updates the two files in separate PRs, so the
+    exact image may differ for a while."""
+    problems = pin_problems(dockerfile)
+    images = [image for image in external_images(dockerfile) if not image.startswith("docker/")]
+    if len(images) != 1 or not NODE_IMAGE.fullmatch(images[0]):
+        problems.append(f"base images {images}")
+    root = external_images((ROOT / "Dockerfile").read_text("utf-8"))
+    syntax = [image for image in external_images(dockerfile) if image.startswith("docker/")]
+    if not set(syntax) <= set(root):
+        problems.append(f"BuildKit frontend {syntax} is not the one of the root Dockerfile")
+    return problems
+
+
+# AC14 (packet 015), packet 016 AC8: a pinned Node 22 base image and the root frontend
+def test_runner_base_image() -> None:
+    assert runner_base_problems((E2E / "Dockerfile").read_text("utf-8")) == []
+    dockerfile = (E2E / "Dockerfile").read_text("utf-8")
+    newer = re.sub(r"node:22\.[0-9]+\.[0-9]+", "node:22.99.0", dockerfile)
+    assert runner_base_problems(newer) == [], "a Node 22 update must pass"
+
+
+# Packet 016 AC8 adversarial: another Node line, a missing digest or another image fails
+@pytest.mark.parametrize(
+    ("pattern", "replacement"),
+    [
+        (r"node:22\.", "node:24."),
+        (r"(FROM node:\S+)@sha256:[0-9a-f]{64}", r"\1"),
+        (r"-trixie-slim", "-alpine"),
+        (r"FROM node:\S+", "FROM mcr.microsoft.com/playwright:v1.65.2-noble"),
+    ],
+    ids=["node-24", "no-digest", "alpine", "other-image"],
+)
+def test_adversarial_runner_base_image_drift_detected(pattern: str, replacement: str) -> None:
+    dockerfile = (E2E / "Dockerfile").read_text("utf-8")
+    changed = re.sub(pattern, replacement, dockerfile, count=1)
+    assert changed != dockerfile
+    assert runner_base_problems(changed) != []
 
 
 # ---- review round 2: the cleanup never stops early and never reports a false success ----
