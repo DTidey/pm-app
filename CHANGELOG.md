@@ -84,6 +84,12 @@ Release policy:
   - the run never reads `dev.env`, never uses port 8443 and never touches a running dev stack. `make test` and CI do not run it
   - each run writes its traces, screenshots and `stack.log` into its own folder, `e2e/test-results/<run id>/`. The folders stay after the run
   - the README section "Browser smoke test".
+- Manual card order, board Sort by and Load more on the project board (packet `017-board-order`, David's decision of 2026-12-06, Increment 2 after GATE-I2):
+  - `POST /api/v1/tasks/{task_id}/reorder`: the board, the column that the user saw and the new neighbours, or Move to top or bottom of the whole column (KX-10). A `409` when the task left the column or every neighbour left. Equal keys are respaced and keys over 64 characters are repaired in the same transaction. No revision change and no activity event
+  - `sort` and `dir` on the board: manual order, task ID, title, time entered the column and last updated, with ties on the task ID (KX-11)
+  - Load more: a sealed `next_cursor` on each column and `GET /api/v1/projects/{project_id}/board/columns/{status}`. A cursor of another context gives `400`, a changed column `409` (KX-04)
+  - the board screen: drag within a column, Move up, Move down, Move to top and Move to bottom by keyboard and tap, Sort by in the page address with the "drag to reorder is off" notice, and Load more
+  - no new dependency and no migration.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

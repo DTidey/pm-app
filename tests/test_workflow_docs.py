@@ -280,6 +280,9 @@ def test_readme_demo_slice() -> None:
         "`POST /api/v1/tasks`",
         "`GET /api/v1/projects/{project_id}/board`",
         "`POST /api/v1/tasks/{task_id}/move`",
+        # Packet 017 AC17: the reorder and the column page of Load more.
+        "`POST /api/v1/tasks/{task_id}/reorder`",
+        "`GET /api/v1/projects/{project_id}/board/columns/{status}`",
     ):
         assert f"| {route} |" in section, route
     for project in DEMO_PROJECTS:

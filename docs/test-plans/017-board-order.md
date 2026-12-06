@@ -1,0 +1,95 @@
+# Test Plan: board-order
+
+Path: `docs/test-plans/017-board-order.md`
+
+Spec: `docs/specs/017-board-order.md`
+
+## What changed
+- `POST /api/v1/tasks/{task_id}/reorder`: manual reorder within one column of one board, with the inline respace and rank repair.
+- The action `task.reorder` with the `task.move` rule.
+- `sort` and `dir` on the project board, and a sealed `next_cursor` on each column.
+- `GET /api/v1/projects/{project_id}/board/columns/{status}`: the column page of Load more.
+- `pm.common.sealing.CursorSealer`: the encrypted and authenticated cursor.
+- The board screen: drag within a column, the four non-drag reorder actions, Sort by in the page address and Load more.
+
+## How the tests run
+- The API tests use PostgreSQL 17 in testcontainers and the `world` fixture of packet 008. The users are `admin`, `owner`, `contributor`, `viewer`, `stranger` (a Contributor with no relation) and `outsider` (a Portfolio viewer with no relation).
+- The API tests call the application in-process with a session row and the CSRF headers of packet 007.
+- `task_support.board_order()` reads a whole board column in `(rank, id)` order on the owner role. So a test can check the team board, archived cards and cards that the actor cannot read.
+- The concurrency tests replace `lock_columns()` in the reorder module. Two reorders then meet at a barrier after their first read, before the column lock. The race test runs a move at that point instead.
+- The rank tests write ranks directly on the owner role: equal keys, and keys of 70 to 80 characters.
+- `test_sealed_cursor.py` needs no Docker.
+- The web tests use Vitest, jsdom and Testing Library. `testSupport.stubApi()` answers each request by "METHOD path" and fails a test on any other request.
+- The Docker tests must run. They ran in the local run. None was skipped.
+
+## Acceptance criteria and tests
+
+| AC | Tests |
+|---|---|
+| AC1 | `test_task_reorder_api.py`: `test_between_neighbours`, `test_before_only`, `test_after_only`, `test_top_and_bottom_whole_column` |
+| AC2 | `test_task_reorder_api.py`: `test_other_board_keeps_order`, `test_narrow_operation`, `test_order_survives_reload`, `test_new_task_and_move_to_go_to_bottom` |
+| AC3 | `test_task_reorder_api.py`: `test_who_reorders`, `test_reorder_denied`, `test_operational_and_invisible`, `test_viewer_reorder_is_not_found`, `test_team_board_needs_membership`. `test_task_authorize.py`: `test_reorder_matches_move`, `test_adversarial_reorder_wrong_record`. `test_demo_slice.py`: `test_new_routes_need_a_session` (401), `test_posts_need_csrf` (403) |
+| AC4 | `test_task_reorder_api.py`: `test_intended_column`, `test_one_neighbour_left`, `test_both_neighbours_left`, `test_unreadable_neighbour_counts_as_left`, `test_archived_neighbour_counts_as_left`, `test_neighbours_out_of_order` |
+| AC5 | `test_task_reorder_api.py`: `test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order` |
+| AC6 | `test_task_reorder_api.py`: `test_equal_keys_respaced`, `test_long_keys_repaired`, `test_one_long_key_starts_repair` |
+| AC7 | `test_board_sort_api.py`: `test_sort_options` (9 cases), `test_title_is_case_insensitive`, `test_default_and_cleared_sort`, `test_sort_changes_nothing`, `test_adversarial_sort_values` |
+| AC8 | `test_board_paging_api.py`: `test_each_card_once` (9 sorts), `test_limit_one`, `test_done_scopes` |
+| AC9 | `test_board_paging_api.py`: `test_first_page_reloads_loaded_range`, `test_cursor_bound_to_context`, `test_cursor_bound_to_direction`, `test_cursor_bound_to_project`, `test_cursor_bound_to_actor`, `test_adversarial_broken_cursors`, `test_restart_invalidates_cursors`, `test_column_changed` (4 changes), `test_change_after_loaded_range`. `test_sealed_cursor.py`: every test |
+| AC10 | `test_demo_slice.py::test_no_rank_in_any_response` (the reorder, its 409, the board with cursors, the column pages and the 400 body). `test_sealed_cursor.py`: `test_payload_is_encrypted`, `test_every_changed_byte_is_refused`. The key-set asserts in each new test file |
+| AC11 | `test_demo_slice.py::test_openapi_lists_demo_routes`, `test_viewer_team_exposure.py::test_route_inventory` and the viewer route walk, `test_route_protection.py::test_every_api_route_is_protected`, `test_board_paging_api.py::test_column_page_access`, `test_adversarial_column_parameters` |
+| AC12 | `BoardOrder.test.tsx`: "a drag of %s onto %s sends the right body" (3 cases), "a drop in another column or on the same card sends no reorder", "a Portfolio viewer sees no drag and no reorder controls" |
+| AC13 | `BoardOrder.test.tsx`: "%s by keyboard sends the right body" (6 cases), "the first and last cards disable the actions that cannot act", "the last loaded card of an incomplete column can move to the bottom". `boardSort.test.ts`: `actionPlacement`, `dropPlacement` |
+| AC14 | `BoardOrder.test.tsx`: "a 409 shows the reload notice and reloads the column", the 403, 404 and 503 cases, "a pending reorder disables the other reorder and Move to buttons", "the reload after a reorder asks for every loaded card" |
+| AC15 | `BoardOrder.test.tsx`: "Sort by updates the address, reloads, and turns reordering off", "a board address with a sort loads the sorted board", "the address %s gives manual order" (4 cases). `boardSort.test.ts`: `parseOrder`, `orderQuery`. `route.test.ts`: `replaceQuery` |
+| AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count", the 409 and 400 cases, "Load more keeps the sort, and a new board answer drops the loaded pages" |
+| AC17 | `tests/test_workflow_docs.py::test_readme_demo_slice`. `make e2e-dev` (the walk-through and the leak checks of packet 015) |
+
+## Acceptance tests (06-delivery-and-acceptance)
+- AT-95 (C), project-board parts:
+  - per-board order: `test_other_board_keeps_order`
+  - a new task at the bottom of To Do, Move to at the bottom on both boards: `test_new_task_and_move_to_go_to_bottom`
+  - the order stays after a reload: `test_order_survives_reload`.
+- AT-96 (C):
+  - the four actions by keyboard and tap: the AC13 web tests
+  - top and bottom on the whole column, with cards that are not loaded: `test_top_and_bottom_whole_column`
+  - both concurrent reorders succeed, the last write wins: `test_concurrent_reorders_both_succeed`
+  - no conflict with a detail edit, no task activity: `test_narrow_operation` (no revision changes and no event)
+  - the intended column, no change to another column, the reload notice: `test_intended_column`, `test_reorder_races_move`, and the web 409 test.
+- AT-97 (C), standard-field parts:
+  - the five options: `test_sort_options`, and the Sort by select in `BoardOrder.test.tsx`
+  - empty values last: no standard option can be empty (all are `NOT NULL`). The ordering uses `NULLS LAST`
+  - within each column and across paging, no card missing or repeated: `test_each_card_once`
+  - drag off with the notice, a move to another column still possible: "Sort by updates the address, reloads, and turns reordering off"
+  - clearing the sort returns the manual order: `test_default_and_cleared_sort` and the web Sort by test
+  - the sort in the page address, not saved: `test_default_and_cleared_sort` (another user gets the manual order) and the web address tests.
+- AT-139 (C), project-board part:
+  - the four actions off while sorted: the web Sort by test
+  - Move to goes to the bottom of the destination column on both boards: `test_new_task_and_move_to_go_to_bottom`. The move route ignores the sort, so the sorted case is the same server path
+  - clearing the sort shows the manual order: the web Sort by test.
+
+These wait for later work:
+- AT-96 live bullet and AT-97 live events while sorted: the live updates behind ADR-0008 (Proposed).
+- AT-96 filter bullet: board filters (KX-03).
+- AT-95 bullet 3 and AT-139 bullet 2, drag part: a drag to another column with a drop position.
+- AT-95 bullets 5 and 6: comments, edits, assignee changes, team and project-link changes and restore do not exist yet.
+- AT-95, AT-97 and AT-139 team-board parts, and the AT-97 custom-field bullets: Increment 3.
+
+## Adversarial cases beyond the spec edge cases
+1. `test_adversarial_bodies`: eight bodies that are not valid (no neighbour and no edge, both forms, an unknown edge, an unknown board, an unknown column, an extra `rank` field, a bad UUID, no board). Each gives `422`, and the row does not change.
+2. `test_adversarial_self_and_same_neighbours`: the same card as both neighbours, and the card as its own neighbour.
+3. `test_unreadable_neighbour_counts_as_left`: a hidden card as a neighbour gives the same body as a card that does not exist (AC-08 note 12).
+4. `test_adversarial_sort_values`: `sort=evil`, `sort=rank`, `dir=sideways`, `sort=manual&dir=desc`, `dir=desc` alone and a custom-field style key. Each gives `422` without the value in the body.
+5. `test_adversarial_broken_cursors`: a changed byte, a cut cursor, an empty cursor, 2,000 characters, `!!!!`, `%00` and a cursor of another key. Each gives `400`, never `500`.
+6. `test_cursor_bound_to_actor` and `test_cursor_bound_to_project`: a cursor reused by another user, or on another readable project.
+7. `test_every_changed_byte_is_refused`: one flipped bit at every position of a sealed cursor.
+8. Web: "the address %s gives manual order" with `__proto__` and `?dir=desc` alone. `boardSort.test.ts` with `toString` and `constructor`.
+9. Web: "no request body holds a rank".
+
+## Mutation checks
+- The fingerprint check removed from `column_page()`: `test_column_changed` failed for `move-out` and `archive`.
+- The respace call removed from the reorder: `test_equal_keys_respaced` failed.
+- Both changes were restored, and the tests passed again.
+
+## Limits
+- jsdom does not turn Enter or Space on a button into a click. The keyboard tests check a focusable, named `button`, then fire the click on the focused element. Browsers fire that click for Enter and Space.
+- No new Playwright test (packet 016 owns the e2e suite). `make e2e-dev` ran the packet 015 smoke test against the new board markup.
