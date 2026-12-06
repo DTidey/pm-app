@@ -1,0 +1,102 @@
+// Packet 013 AC3, AC12, AC13: the project list, the viewer rule and the focus refresh.
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { ProjectList } from "./ProjectList";
+import {
+  CONTRIBUTOR,
+  PROJECT_ID,
+  VIEWER,
+  callsTo,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
+
+const LIST = "GET /api/v1/projects?limit=200";
+const PROJECT = {
+  id: PROJECT_ID,
+  display_id: "P-7",
+  name: "Website relaunch",
+  lifecycle_status: "on_hold",
+  task_counts: { todo: 2, in_progress: 1, blocked: 3, done: 4 },
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderList(me = CONTRIBUTOR, onSignedOut = vi.fn<() => void>()) {
+  const navigate = vi.fn<(path: string) => void>();
+  render(<ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />);
+  return { navigate, onSignedOut };
+}
+
+test("shows display ID, name, status and the four task counts. Opening is a user action", async () => {
+  const fetchMock = stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+  renderList();
+  const row = (await screen.findByText("P-7")).closest("tr") as HTMLElement;
+  const cells = within(row).getAllByRole("cell").map((cell) => cell.textContent);
+  expect(cells).toEqual(["P-7", "Website relaunch", "On Hold", "2", "1", "3", "4"]);
+  const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
+  expect(headers).toEqual(["ID", "Name", "Status", "To Do", "In Progress", "Blocked", "Done"]);
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
+});
+
+test("a Contributor gets Create project and a board link", async () => {
+  stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+  const { navigate } = renderList();
+  const link = await screen.findByRole("link", { name: "Website relaunch" });
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}`);
+  link.click();
+  expect(navigate).toHaveBeenCalledWith(`/projects/${PROJECT_ID}`);
+  expect(screen.getByRole("button", { name: "Create project" })).toBeTruthy();
+});
+
+test("a Portfolio viewer gets no Create project and no board link", async () => {
+  stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+  renderList(VIEWER);
+  await screen.findByText("Website relaunch");
+  expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText("4")).toBeTruthy();
+});
+
+test("says how many are shown when the API has more", async () => {
+  stubApi({ [LIST]: () => json({ items: [PROJECT], total: 250, next_cursor: "c" }) });
+  renderList();
+  expect(await screen.findByText("1 of 250 shown.")).toBeTruthy();
+});
+
+test("an empty list says No projects.", async () => {
+  stubApi({ [LIST]: () => json({ items: [], total: 0, next_cursor: null }) });
+  renderList();
+  expect(await screen.findByText("No projects.")).toBeTruthy();
+});
+
+test("a failed load shows an alert", async () => {
+  stubApi({ [LIST]: () => json({}, 500) });
+  renderList();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The projects could not be loaded. Try Refresh.",
+  );
+});
+
+test("401 signs the user out on screen", async () => {
+  stubApi({ [LIST]: () => json({ type: "unauthenticated" }, 401) });
+  const { onSignedOut } = renderList();
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+});
+
+test("a focus refresh reloads the list without the marker", async () => {
+  const fetchMock = stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+  renderList();
+  await screen.findByText("P-7");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual({});
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+});

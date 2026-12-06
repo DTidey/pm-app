@@ -303,6 +303,36 @@ Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, s
 
 Every synthetic user sees Website relaunch. Only `admin`, `owner` and `contributor` see Data warehouse.
 
+### Demo walk-through
+
+Packet 013 adds the screens of the demo slice. You can do the whole slice in a browser. There are no live updates yet.
+
+Prepare the stack once:
+
+1. Start the `dev` profile and run the migration ("Start, migrate and stop").
+2. Run `dev-seed` with the `operator` command in "Sign in as each synthetic role". It gives the synthetic users their roles and loads the access fixture and the demo projects.
+
+Do the slice:
+
+1. Open `https://pm.localhost:8443` and select "Sign in". Sign in as `contributor`.
+2. The page shows the projects at `/projects`, with the status and the task counts for To Do, In Progress, Blocked and Done.
+3. Select "Create project". Type a name and select "Create". The new project appears in the list.
+4. Select the name of the project. Its board opens at `/projects/<project_id>`.
+5. Select "Create task". Type a title, choose a responsible team and select "Create". The task appears at the bottom of To Do.
+6. On the card, select a state under "Move to", for example "Blocked". The card moves to the bottom of that column.
+7. Reload the page. The board shows the same state.
+
+To see the conflict message, open one board in two tabs. Move a card in the first tab, then move the same card in the second tab. The second tab shows "This task changed. The board is reloaded." and the current board.
+
+| User | What the user can do on the screens |
+|---|---|
+| `admin` | Sees every project. Creates projects and tasks, and moves tasks on every board |
+| `owner` | Sees the organisation projects and every project that the owner owns. Creates projects and tasks, and moves tasks |
+| `contributor` | Sees the organisation projects, and Research pipeline and Data warehouse through team Platform. Creates projects and tasks, and moves tasks |
+| `viewer` | Sees the project list with the status and the task counts. Gets no Create project, no board and no Move to. A board address shows "You do not have access to this board." |
+
+The screens hide the controls that a role cannot use. The server still checks every request.
+
 ### Profiles and optional variables
 
 | Profile | Services |

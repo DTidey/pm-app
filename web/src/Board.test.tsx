@@ -1,0 +1,263 @@
+// Packet 013 AC6, AC7, AC10 to AC14: the board, the Done window, Move to and its failures.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import type { Me } from "./api";
+import { Board } from "./Board";
+import type { ProjectBoard, TaskCard } from "./boardApi";
+import {
+  CONTRIBUTOR,
+  PROJECT_ID,
+  VIEWER,
+  board,
+  bodyOf,
+  callsTo,
+  card,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
+
+const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
+const BOARD_ALL = `GET /api/v1/projects/${PROJECT_ID}/board?done=all`;
+const moveKey = (c: TaskCard) => `POST /api/v1/tasks/${c.id}/move`;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderBoard(me: Me = CONTRIBUTOR) {
+  const onSignedOut = vi.fn<() => void>();
+  render(<Board projectId={PROJECT_ID} me={me} navigate={vi.fn()} onSignedOut={onSignedOut} />);
+  return { onSignedOut };
+}
+
+// Answers the board reads in order. The last answer repeats.
+function boards(...answers: ProjectBoard[]) {
+  let index = 0;
+  return () => json(answers[Math.min(index++, answers.length - 1)]);
+}
+
+function moveButton(displayId: string, state: string) {
+  return within(screen.getByRole("group", { name: `Move ${displayId} to` })).getByRole("button", {
+    name: state,
+  });
+}
+
+test("four labelled columns in the fixed order, cards with ID, title and team", async () => {
+  const fetchMock = stubApi({ [BOARD]: boards(board([card(1, "todo"), card(2, "blocked")])) });
+  renderBoard();
+  expect((await screen.findByRole("heading", { level: 2 })).textContent).toBe(
+    "Website relaunch (P-7)",
+  );
+  expect(screen.getByText("Work you can access")).toBeTruthy();
+  const columns = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  expect(columns).toEqual(["To Do (1)", "In Progress (0)", "Blocked (1)", "Done (0)"]);
+  const todo = screen.getByRole("region", { name: "To Do (1)" });
+  expect(within(todo).getByText("T-1")).toBeTruthy();
+  expect(within(todo).getByText("Task 1")).toBeTruthy();
+  expect(within(todo).getByText("Team: Platform")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "In Progress (0)" })).getByText("No tasks.")).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user" });
+});
+
+test("a column with more cards than shown says so", async () => {
+  const cards = Array.from({ length: 50 }, (_, i) => card(i + 1, "todo"));
+  stubApi({ [BOARD]: boards(board(cards, { todo: 73 })) });
+  renderBoard();
+  expect(await screen.findByText("50 of 73 shown")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "To Do (73)" })).toBeTruthy();
+});
+
+test("the Done column shows the UTC cutoff and both counts. Show older Done reads done=all", async () => {
+  const recent = board([card(5, "done")]);
+  const all: ProjectBoard = {
+    ...board([card(5, "done"), card(6, "done")]),
+    done_window: { ...recent.done_window, scope: "all", all_total: 2 },
+  };
+  const fetchMock = stubApi({ [BOARD]: boards(recent), [BOARD_ALL]: boards(all) });
+  renderBoard();
+  expect(
+    await screen.findByText("Entered Done since 2026-11-06 09:30 UTC: 1 of 2 Done tasks."),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
+  expect(await screen.findByText("All 2 Done tasks.")).toBeTruthy();
+  expect(screen.getByText("T-6")).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, BOARD_ALL)[0])).toEqual({ "X-PM-Interaction": "user" });
+  fireEvent.click(screen.getByRole("button", { name: "Show recent Done" }));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+});
+
+test("Refresh reads the board again as a user action", async () => {
+  const fetchMock = stubApi({ [BOARD]: boards(board([])) });
+  renderBoard();
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({ "X-PM-Interaction": "user" });
+});
+
+test("Move to sends the card's revisions with the CSRF token, then reloads without the marker", async () => {
+  const task = card(1, "todo", 3);
+  const fetchMock = stubApi({
+    [BOARD]: boards(board([task]), board([{ ...task, status: "blocked", workflow_revision: 4 }])),
+    [moveKey(task)]: () => json({ ...task, status: "blocked", workflow_revision: 4 }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  const group = screen.getByRole("group", { name: "Move T-1 to" });
+  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "In Progress",
+    "Blocked",
+    "Done",
+  ]);
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  expect((await screen.findByRole("status")).textContent).toBe("T-1 moved to Blocked.");
+  const [call] = callsTo(fetchMock, moveKey(task));
+  expect(bodyOf(call)).toEqual({
+    status: "blocked",
+    expected_workflow_revision: 3,
+    expected_scope_revision: 1,
+  });
+  expect(headersOf(call)).toEqual({
+    "X-PM-Interaction": "user",
+    "X-PM-CSRF-Token": "csrf-abc",
+    "Content-Type": "application/json",
+  });
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Blocked (1)" })).toBeTruthy());
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+});
+
+// Adversarial: after a 409, the second change uses the revision of the reloaded card.
+test("409 shows the message, reloads, and the next move uses the new revision", async () => {
+  const stale = card(1, "todo", 1);
+  const current = { ...stale, status: "in_progress" as const, workflow_revision: 2 };
+  const moves: unknown[] = [];
+  stubApi({
+    [BOARD]: boards(board([stale]), board([current])),
+    [moveKey(stale)]: (init) => {
+      moves.push(JSON.parse(String(init?.body)));
+      return moves.length === 1
+        ? json({ type: "revision_conflict", status: 409, current }, 409)
+        : json({ ...current, status: "done", workflow_revision: 3 });
+    },
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This task changed. The board is reloaded.",
+  );
+  await screen.findByRole("heading", { name: "In Progress (1)" });
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(moveButton("T-1", "Done"));
+  await screen.findByText("T-1 moved to Done.");
+  expect(moves).toEqual([
+    { status: "blocked", expected_workflow_revision: 1, expected_scope_revision: 1 },
+    { status: "done", expected_workflow_revision: 2, expected_scope_revision: 1 },
+  ]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([
+  [403, "You cannot move this task. The board is reloaded."],
+  [404, "This task is no longer available. The board is reloaded."],
+  [503, "The move failed. The board is reloaded."],
+])("a move answered with %i shows its reason and reloads the board", async (status, message) => {
+  const task = card(1, "todo");
+  const fetchMock = stubApi({
+    [BOARD]: boards(board([task])),
+    [moveKey(task)]: () => json({ status }, status),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Done"));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+});
+
+test("nothing moves on screen before the server answers, and the buttons wait", async () => {
+  const task = card(1, "todo");
+  const pending = deferred();
+  stubApi({ [BOARD]: boards(board([task])), [moveKey(task)]: () => pending.promise });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  expect(screen.getByRole("heading", { name: "To Do (1)" })).toBeTruthy();
+  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => {
+    pending.resolve(json({ type: "revision_conflict" }, 409));
+  });
+  await screen.findByText("This task changed. The board is reloaded.");
+  expect(screen.getByRole("heading", { name: "To Do (1)" })).toBeTruthy();
+});
+
+test("a network error on a move reloads the board", async () => {
+  const task = card(1, "todo");
+  stubApi({
+    [BOARD]: boards(board([task])),
+    [moveKey(task)]: () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Done"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The move failed. The board is reloaded.",
+  );
+});
+
+test("a Portfolio viewer sees no Create task and no Move to", async () => {
+  stubApi({ [BOARD]: boards(board([card(1, "todo")])) });
+  renderBoard(VIEWER);
+  await screen.findByText("T-1");
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
+});
+
+test.each([
+  [403, "You do not have access to this board."],
+  [404, "This project was not found."],
+  [500, "The board could not be loaded. Try Refresh."],
+])("a board answered with %i shows its own message", async (status, message) => {
+  stubApi({ [BOARD]: () => json({ status }, status) });
+  renderBoard(VIEWER);
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(screen.queryByRole("region", { name: /^To Do/ })).toBeNull();
+});
+
+test("401 on the board signs the user out on screen", async () => {
+  stubApi({ [BOARD]: () => json({ type: "unauthenticated" }, 401) });
+  const { onSignedOut } = renderBoard();
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+});
+
+test("a focus refresh reloads the board without the marker", async () => {
+  const fetchMock = stubApi({ [BOARD]: boards(board([card(1, "todo")])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+});
+
+// Adversarial (CSP-01): user text with HTML renders as text and adds no element.
+test("a title and a team name with HTML show as text", async () => {
+  const evil = {
+    ...card(1, "todo"),
+    title: '<img src=x onerror="alert(1)"><b>bold</b>',
+    team: { id: "t", name: "<script>alert(2)</script>" },
+  };
+  stubApi({ [BOARD]: boards(board([evil])) });
+  const { container } = render(
+    <Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />,
+  );
+  expect(await screen.findByText(evil.title)).toBeTruthy();
+  expect(screen.getByText("Team: <script>alert(2)</script>")).toBeTruthy();
+  expect(container.querySelector("img, b, script")).toBeNull();
+});

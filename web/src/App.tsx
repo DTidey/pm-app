@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { type Me, ROLE_LABELS, SIGN_IN_PATH, fetchMe, signOut } from "./api";
+import { Board } from "./Board";
+import { Link } from "./Link";
+import { ProjectList } from "./ProjectList";
+import { type Navigate, PROJECTS_PATH, type Route, useRoute } from "./route";
 
 type SessionState =
   | { status: "loading" }
@@ -18,6 +22,9 @@ function replaceLocation(url: string): void {
 export function App({ navigate = replaceLocation }: AppProps) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const [route, navigateRoute] = useRoute();
+  // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
+  const onSignedOut = useCallback(() => setSession({ status: "signed-out" }), []);
 
   useEffect(() => {
     let active = true;
@@ -60,16 +67,54 @@ export function App({ navigate = replaceLocation }: AppProps) {
       )}
       {session.status === "signed-in" && (
         <>
-          <p>
-            Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
-            {" "}({ROLE_LABELS[session.me.role]})
-          </p>
-          <button type="button" onClick={() => void handleSignOut(session.me)}>
-            Sign out
-          </button>
+          <div className="user-bar">
+            <p>
+              Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
+              {" "}({ROLE_LABELS[session.me.role]})
+            </p>
+            <button type="button" onClick={() => void handleSignOut(session.me)}>
+              Sign out
+            </button>
+          </div>
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
+          <Screen route={route} me={session.me} navigate={navigateRoute} onSignedOut={onSignedOut} />
         </>
       )}
     </main>
+  );
+}
+
+interface ScreenProps {
+  route: Route;
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: () => void;
+}
+
+// Packet 013: the screen of the current address. The key gives each board its own state.
+function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
+  if (route.name === "projects") {
+    return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+  }
+  if (route.name === "board") {
+    return (
+      <Board
+        key={route.projectId}
+        projectId={route.projectId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+      />
+    );
+  }
+  return (
+    <section aria-labelledby="not-found-heading">
+      <h2 id="not-found-heading">Page not found.</h2>
+      <p>
+        <Link to={PROJECTS_PATH} navigate={navigate}>
+          All projects
+        </Link>
+      </p>
+    </section>
   );
 }

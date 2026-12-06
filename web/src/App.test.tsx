@@ -1,8 +1,19 @@
 // Packet 002 AC9: the page renders. Packet 007 AC19: sign-in link, signed-in user, sign-out.
+// Packet 013 AC1, AC13: the screen of the address, Back, and 401 from a screen.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
+import {
+  type Handler,
+  PROJECT_ID,
+  board,
+  callsTo,
+  card,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
 
 const fetchMock = vi.fn<typeof fetch>();
 const ME = {
@@ -12,10 +23,35 @@ const ME = {
   role: "contributor",
   csrf_token: "csrf-abc",
 };
+const LIST = "GET /api/v1/projects?limit=200";
+const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
+const PROJECTS = {
+  items: [
+    {
+      id: PROJECT_ID,
+      display_id: "P-7",
+      name: "Website relaunch",
+      lifecycle_status: "active",
+      task_counts: { todo: 1, in_progress: 0, blocked: 0, done: 0 },
+    },
+  ],
+  total: 1,
+  next_cursor: null,
+};
 
 function markerOf(call: number): string | undefined {
   const headers = (fetchMock.mock.calls[call][1]?.headers ?? {}) as Record<string, string>;
   return headers["X-PM-Interaction"];
+}
+
+// The signed-in user with a project list and one board.
+function signedIn(extra: Record<string, Handler> = {}) {
+  return stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [LIST]: () => json(PROJECTS),
+    [BOARD]: () => json(board([card(1, "todo")])),
+    ...extra,
+  });
 }
 
 beforeEach(() => {
@@ -26,6 +62,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   fetchMock.mockReset();
+  window.history.replaceState(null, "", "/");
 });
 
 test("renders the page heading", async () => {
@@ -43,30 +80,34 @@ test("without a session, shows the sign-in link", async () => {
 });
 
 test("with a session, shows the name and the role. The page load is a user action", async () => {
-  fetchMock.mockResolvedValue(new Response(JSON.stringify(ME), { status: 200 }));
+  const mock = signedIn();
   render(<App />);
   await screen.findByText("Ada Lovelace");
   expect(screen.getByRole("main").textContent).toContain("(Contributor)");
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/me");
-  expect(markerOf(0)).toBe("user");
+  expect(mock.mock.calls[0][0]).toBe("/api/v1/me");
+  expect(headersOf(mock.mock.calls[0])["X-PM-Interaction"]).toBe("user");
 });
 
 test("a refresh on window focus is background traffic without the marker", async () => {
-  fetchMock.mockImplementation(async () => new Response(JSON.stringify(ME), { status: 200 }));
+  const mock = signedIn();
   render(<App />);
-  await screen.findByText("Ada Lovelace");
+  await screen.findByText("Website relaunch");
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  expect(markerOf(1)).toBeUndefined();
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
+  await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
+  expect(headersOf(callsTo(mock, "GET /api/v1/me")[1])).toEqual({});
+  expect(headersOf(callsTo(mock, LIST)[1])).toEqual({});
 });
 
 test("sign-out posts the CSRF token, removes the user and goes to the signed-out page", async () => {
   fetchMock.mockImplementation(async (input) =>
     input === "/auth/logout"
       ? new Response(null, { status: 204 })
-      : new Response(JSON.stringify(ME), { status: 200 }),
+      : input === "/api/v1/me"
+        ? new Response(JSON.stringify(ME), { status: 200 })
+        : new Response(JSON.stringify(PROJECTS), { status: 200 }),
   );
   window.sessionStorage.setItem("draft", "text");
   const navigate = vi.fn<(url: string) => void>();
@@ -77,16 +118,13 @@ test("sign-out posts the CSRF token, removes the user and goes to the signed-out
   expect(logout?.[1]?.headers).toEqual({ "X-PM-Interaction": "user", "X-PM-CSRF-Token": "csrf-abc" });
   expect(window.sessionStorage.length).toBe(0);
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(markerOf(0)).toBe("user");
 });
 
 test.each([403, 500])(
   "a failed sign-out (status %i) keeps the user on screen and shows an error",
   async (status) => {
-    fetchMock.mockImplementation(async (input) =>
-      input === "/auth/logout"
-        ? new Response(null, { status })
-        : new Response(JSON.stringify(ME), { status: 200 }),
-    );
+    signedIn({ "POST /auth/logout": () => new Response(null, { status }) });
     const navigate = vi.fn<(url: string) => void>();
     render(<App navigate={navigate} />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
@@ -97,11 +135,10 @@ test.each([403, 500])(
 );
 
 test("a network error during sign-out shows the error", async () => {
-  fetchMock.mockImplementation(async (input) => {
-    if (input === "/auth/logout") {
+  signedIn({
+    "POST /auth/logout": () => {
       throw new TypeError("Failed to fetch");
-    }
-    return new Response(JSON.stringify(ME), { status: 200 });
+    },
   });
   const navigate = vi.fn<(url: string) => void>();
   render(<App navigate={navigate} />);
@@ -109,4 +146,46 @@ test("a network error during sign-out shows the error", async () => {
   await screen.findByRole("alert");
   expect(screen.getByText("Ada Lovelace")).toBeTruthy();
   expect(navigate).not.toHaveBeenCalled();
+});
+
+test("a page load on /projects/<id> opens the board as a user action", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const mock = signedIn();
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Website relaunch (P-7)" })).toBeTruthy();
+  expect(callsTo(mock, LIST)).toHaveLength(0);
+  expect(headersOf(callsTo(mock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user" });
+});
+
+test("a link opens the board with pushState, and Back returns to the list", async () => {
+  signedIn();
+  render(<App />);
+  fireEvent.click(await screen.findByRole("link", { name: "Website relaunch" }));
+  expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
+  await screen.findByRole("heading", { name: "Website relaunch (P-7)" });
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => expect(window.location.pathname).toBe("/"));
+  expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+});
+
+test.each(["/projects/not-a-uuid", "/nothing-here"])(
+  "%s shows Page not found and reads no board",
+  async (path) => {
+    window.history.replaceState(null, "", path);
+    const mock = signedIn();
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+    expect(mock.mock.calls.map(([input]) => String(input))).toEqual(["/api/v1/me"]);
+  },
+);
+
+test("401 from a screen shows the sign-in link", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  signedIn({ [BOARD]: () => json({ type: "unauthenticated" }, 401) });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
 });

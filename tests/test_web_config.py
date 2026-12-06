@@ -446,3 +446,67 @@ def test_readme_names_node_floor() -> None:
     assert f"- Node {floor} or later within Node 22, with npm." in readme
     assert "`web/.nvmrc` names the version that CI uses." in readme
     assert "Node 22 LTS with npm" not in readme
+
+
+# Packet 013 AC2: the development server serves index.html for every page path, for example
+# /projects/<id>, as the production proxy does with `try_files $uri /index.html`
+def test_vite_serves_spa_fallback() -> None:
+    config = (WEB / "vite.config.ts").read_text(encoding="utf-8")
+    assert re.findall(r"\bappType:\s*\"(\w+)\"", config) == ["spa"]
+
+
+WEB_SOURCE_FORBIDDEN = {
+    "dangerouslySetInnerHTML": re.compile(r"dangerouslySetInnerHTML"),
+    "innerHTML": re.compile(r"\b(?:inner|outer)HTML\b|insertAdjacentHTML"),
+    "style attribute": re.compile(r"\bstyle=\{|\bstyle=\""),
+    "style element": re.compile(r"<style\b"),
+}
+STYLESHEET_IMPORT = re.compile(r"^import\s+\"(\./[^\"]+\.css)\";", re.M)
+
+
+def web_source_problems(files: dict[str, str]) -> list[str]:
+    """CSP-01 in the source: user text renders as text, and styles come from one stylesheet."""
+    problems = [
+        f"{name}: {label}"
+        for name, text in files.items()
+        for label, pattern in WEB_SOURCE_FORBIDDEN.items()
+        if pattern.search(text)
+    ]
+    imports = {name: STYLESHEET_IMPORT.findall(text) for name, text in files.items()}
+    stylesheets = [(name, css) for name, found in imports.items() for css in found]
+    if stylesheets != [("main.tsx", "./styles.css")]:
+        problems.append(f"stylesheet imports: {stylesheets}")
+    return problems
+
+
+def _web_source() -> dict[str, str]:
+    source = WEB / "src"
+    return {
+        path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(source.rglob("*.ts*"))
+        if not path.name.endswith((".test.ts", ".test.tsx")) and path.name != "testSupport.ts"
+    }
+
+
+# Packet 013 AC14 (CSP-01): no HTML injection, no inline style, one packaged stylesheet
+def test_web_source_renders_text_only() -> None:
+    assert web_source_problems(_web_source()) == []
+
+
+# Packet 013 AC14 adversarial: each forbidden form, and a second stylesheet, is detected
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "<p dangerouslySetInnerHTML={{ __html: title }} />",
+        "element.innerHTML = title;",
+        'element.insertAdjacentHTML("beforeend", title);',
+        "<p style={{ color: 'red' }}>x</p>",
+        '<p style="color: red">x</p>',
+        "<style>{css}</style>",
+        'import "./other.css";',
+    ],
+)
+def test_adversarial_web_source_problem_detected(extra: str) -> None:
+    files = _web_source()
+    files["Board.tsx"] += "\n" + extra + "\n"
+    assert web_source_problems(files) != []

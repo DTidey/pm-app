@@ -1,0 +1,95 @@
+// Packet 013: a fetch stub that answers by "METHOD path", and the API data of the tests.
+import { vi } from "vitest";
+
+import type { Me } from "./api";
+import type { ProjectBoard, TaskCard } from "./boardApi";
+import type { WorkflowState } from "./labels";
+
+export type Handler = (init: RequestInit | undefined) => Response | Promise<Response>;
+
+export const PROJECT_ID = "0190a000-0000-7000-8000-000000000001";
+export const PLATFORM = { id: "0190b000-0000-7000-8000-000000000001", name: "Platform" };
+export const DATA = { id: "0190b000-0000-7000-8000-000000000002", name: "Data" };
+
+export const CONTRIBUTOR: Me = {
+  id: "0190-user",
+  name: "Ada Lovelace",
+  email: "ada@example.invalid",
+  role: "contributor",
+  csrf_token: "csrf-abc",
+};
+export const VIEWER: Me = { ...CONTRIBUTOR, name: "Vera Viewer", role: "portfolio_viewer" };
+
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+export function card(n: number, status: WorkflowState, revision = 1): TaskCard {
+  return {
+    id: `0190c000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    display_id: `T-${n}`,
+    title: `Task ${n}`,
+    team: PLATFORM,
+    status,
+    workflow_revision: revision,
+    scope_revision: 1,
+  };
+}
+
+export function board(cards: TaskCard[], totals: Partial<Record<WorkflowState, number>> = {}) {
+  const states: WorkflowState[] = ["todo", "in_progress", "blocked", "done"];
+  const result: ProjectBoard = {
+    project: { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" },
+    columns: states.map((status) => {
+      const items = cards.filter((c) => c.status === status);
+      return { status, items, total: totals[status] ?? items.length };
+    }),
+    done_window: {
+      scope: "recent",
+      cutoff: "2026-11-06T09:30:00.123456Z",
+      recent_total: cards.filter((c) => c.status === "done").length,
+      all_total: cards.filter((c) => c.status === "done").length + 1,
+    },
+  };
+  return result;
+}
+
+// Answers each request with the handler for "METHOD path". An unknown request fails the test.
+export function stubApi(handlers: Record<string, Handler>) {
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const key = `${init?.method ?? "GET"} ${String(input)}`;
+    const handler = handlers[key];
+    if (handler === undefined) {
+      throw new Error(`unexpected request: ${key}`);
+    }
+    return handler(init);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+export type FetchMock = ReturnType<typeof stubApi>;
+
+export function callsTo(fetchMock: FetchMock, key: string) {
+  return fetchMock.mock.calls.filter(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key);
+}
+
+export function headersOf(call: Parameters<typeof fetch>): Record<string, string> {
+  return (call[1]?.headers ?? {}) as Record<string, string>;
+}
+
+export function bodyOf(call: Parameters<typeof fetch>): unknown {
+  return JSON.parse(String(call[1]?.body));
+}
+
+// A response that the test releases later, to hold a request open.
+export function deferred() {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}

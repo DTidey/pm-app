@@ -1,0 +1,128 @@
+// Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
+import { useState } from "react";
+
+import { type ApiResult, type Me, canWrite } from "./api";
+import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
+import { Link } from "./Link";
+import { ProjectForm } from "./ProjectForm";
+import { type Project, type ProjectPage, listProjects } from "./projectsApi";
+import { type Navigate, projectPath } from "./route";
+import { useApiData } from "./useApiData";
+
+interface ProjectListProps {
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: () => void;
+}
+
+export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
+  const { result, reload } = useApiData(listProjects, onSignedOut);
+  const [formOpen, setFormOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const writer = canWrite(me.role);
+
+  const onCreated = (project: Project) => {
+    setFormOpen(false);
+    setNotice(`Project ${project.display_id} created: ${project.name}`);
+    // A reload after a write is a refetch, not a user action (SES-01 item 3).
+    void reload("background");
+  };
+
+  return (
+    <section aria-labelledby="projects-heading">
+      <h2 id="projects-heading">Projects</h2>
+      <div className="actions">
+        {writer && !formOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              setNotice("");
+              setFormOpen(true);
+            }}
+          >
+            Create project
+          </button>
+        )}
+        <button type="button" onClick={() => void reload("user")}>
+          Refresh
+        </button>
+      </div>
+      <p role="status">{notice}</p>
+      {writer && formOpen && (
+        <ProjectForm
+          csrfToken={me.csrf_token}
+          onCreated={onCreated}
+          onCancel={() => setFormOpen(false)}
+          onSignedOut={onSignedOut}
+        />
+      )}
+      <ProjectTable result={result} linked={writer} navigate={navigate} />
+    </section>
+  );
+}
+
+interface ProjectTableProps {
+  result: ApiResult<ProjectPage> | null;
+  linked: boolean;
+  navigate: Navigate;
+}
+
+// A Portfolio viewer gets no board (AC-02), so the names are text for a viewer.
+function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
+  if (result === null) {
+    return <p>Loading.</p>;
+  }
+  if (result.kind === "signed-out") {
+    return null;
+  }
+  if (result.kind !== "ok") {
+    return <p role="alert">The projects could not be loaded. Try Refresh.</p>;
+  }
+  const { items, total } = result.data;
+  if (items.length === 0) {
+    return <p>No projects.</p>;
+  }
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+            {WORKFLOW_STATES.map((state) => (
+              <th scope="col" key={state}>
+                {WORKFLOW_LABELS[state]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((project) => (
+            <tr key={project.id}>
+              <td>{project.display_id}</td>
+              <td>
+                {linked ? (
+                  <Link to={projectPath(project.id)} navigate={navigate}>
+                    {project.name}
+                  </Link>
+                ) : (
+                  project.name
+                )}
+              </td>
+              <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
+              {WORKFLOW_STATES.map((state) => (
+                <td key={state}>{project.task_counts[state]}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {total > items.length && (
+        <p>
+          {items.length} of {total} shown.
+        </p>
+      )}
+    </>
+  );
+}
