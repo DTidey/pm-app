@@ -328,7 +328,11 @@ def evaluate(
         stats.partial_repetitions += 1
         rep = stats.repetitions + stats.partial_repetitions
         _count_outcomes(stats, frames)
-        stats.undecided_at_abort += sum(f.outcome == "queued" for f in frames)
+        # Still queued, or cancelled in flight when the writers stopped: never handed over.
+        stats.undecided_at_abort += sum(
+            f.outcome == "queued" or (f.outcome == "error" and f.reason == "cancelled")
+            for f in frames
+        )
         for rev in revocations:
             stats.revocations += 1
             stats.lock_waits.append(rev.lock_wait)

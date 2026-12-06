@@ -319,6 +319,7 @@ async def race_repetition(
     revokes: int,
     gap: float = RACE_GAP_SECONDS,
     timeout: float = REPETITION_TIMEOUT_S,
+    abort_drain: float = ABORT_DRAIN_SECONDS,
 ) -> bool:
     """One repetition: a frame stream (mean `gap` seconds apart) and revocations at random
     points, concurrently. The whole repetition is bounded. A timeout or a failed access change
@@ -349,6 +350,7 @@ async def race_repetition(
         asyncio.create_task(revoker(), name=REVOKER_TASK),
     ]
     completed = False
+    unexpected: BaseException | None = None  # re-raised after the evaluation
     try:
         async with asyncio.timeout(timeout):
             await asyncio.gather(*tasks)  # the first error propagates at once
@@ -360,17 +362,27 @@ async def race_repetition(
     except psycopg.Error as error:
         stats.aborted.append(f"access change failed: {type(error).__name__}: {error}")
         stats.abort_errors.append(error)
+    except (Exception, asyncio.CancelledError) as error:  # any other exit: evaluate, re-raise
+        record_unexpected(stats, error)
+        unexpected = error
     finally:
         # On every exit path: no producer or revoker keeps running into the next step.
-        await stop_tasks(tasks)
+        try:
+            await stop_tasks(tasks)
+        except RuntimeError as error:
+            record_unexpected(stats, error)
+            unexpected = unexpected or error
+            completed = False
     if not completed:
         # Keep every leak: the frames so far against the revocations that did commit. The
-        # writers get a short, bounded chance to decide the frames that are still queued.
+        # writers get a short, bounded chance to decide the queued frames. Then they stop, so
+        # the snapshot below is final: no frame can be handed over after it.
         try:
-            async with asyncio.timeout(ABORT_DRAIN_SECONDS):
+            async with asyncio.timeout(abort_drain):
                 await hub.drain()
         except TimeoutError:
             pass  # the undecided frames are counted in the summary
+        await stop_tasks(hub._writer_tasks)
         evaluate(
             stats,
             conns,
@@ -381,6 +393,8 @@ async def race_repetition(
             checked=hub.mode == CHECKED,
             partial=True,
         )
+        if unexpected is not None:
+            raise unexpected
         return False
     stats.drained_seconds += time.monotonic() - started
     evaluate(
@@ -440,6 +454,9 @@ async def run_checked_race(
 
 
 def record_unexpected(stats: RaceStats, error: BaseException) -> None:
+    """Record an unexpected error once, also when several layers see it."""
+    if any(known is error for known in stats.abort_errors):
+        return
     stats.aborted.append(f"unexpected error: {type(error).__name__}: {error}")
     stats.abort_errors.append(error)
 
@@ -1301,3 +1318,102 @@ async def test_regression_aborted_repetition_keeps_its_violations(
     assert written["violations_checked_after_commit"] == len(stats.checked_after_commit)
     assert written["partial_repetitions_evaluated"] == 1
     assert all(v["repetition"] == 1 for v in written["violations"]["checked_after_commit"])
+
+
+# ---- Round 6 regressions: evaluation on every exit path, on a final snapshot.
+
+
+async def test_regression_unexpected_error_keeps_the_violations(
+    pm_db: PmDb,
+    engine: AsyncEngine,
+    hubs: list[CheckedHub],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Revocation 1 commits and a frame of that user leaks after the commit (the entitlement is
+    broken on purpose). Then the revoker raises RuntimeError. The repetition is still
+    evaluated, the RuntimeError surfaces once, and the leak reaches v11.json."""
+    world = await seed(pm_db.owner, 3)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    for conn in conns.values():
+        hub.writer(conn).entitlement = _always_allow
+    committed: list[Revocation] = []
+    real_revoke = revoke_grant
+
+    async def scripted_revoke(dsn: str, user_id: uuid.UUID, project_id: uuid.UUID) -> Revocation:
+        if not committed:
+            committed.append(await real_revoke(dsn, user_id, project_id))
+            return committed[0]
+        leaked = conns[committed[0].user_id]  # controlled pause: wait for the late hand-off
+        await wait_until(
+            lambda: asyncio.sleep(
+                0, any(f.handed_at and f.handed_at > committed[0].committed for f in leaked.socket)
+            ),
+            10,
+            0.005,
+        )
+        raise RuntimeError("forced revoker failure")
+
+    monkeypatch.setattr(sys.modules[__name__], "revoke_grant", scripted_revoke)
+    stats = RaceStats()
+    with pytest.raises(RuntimeError, match="forced revoker failure"):
+        await race_repetition(hub, pm_db, world, conns, stats, _EarlyRandom(6), 2000, 2, timeout=60)
+    record_unexpected(stats, stats.abort_errors[0])  # a caller seeing it again records nothing
+    leaked_tasks = [t.get_name() for t in asyncio.all_tasks() if t.get_name() in RACE_TASKS]
+    assert stats.aborted == ["unexpected error: RuntimeError: forced revoker failure"]
+    assert len(stats.abort_errors) == 1 and isinstance(stats.abort_errors[0], RuntimeError)
+    assert stats.partial_repetitions == 1 and stats.revocations == 1
+    revoked = str(committed[0].user_id)
+    assert [v for v in stats.checked_after_commit if v["user"] == revoked]
+    assert race_verdict(stats) == "Fail"
+    assert leaked_tasks == []
+    monkeypatch.setattr(spike_support, "RESULTS_DIR", tmp_path)
+    write_module_result("v11_unexpected", ["case"], {"case": paced_result(stats)})
+    written = json.loads((tmp_path / "v11_unexpected.json").read_text())["case"]
+    assert len(written["violations"]["checked_after_commit"]) == len(stats.checked_after_commit)
+    assert written["violations_checked_after_commit"] == len(stats.checked_after_commit) > 0
+
+
+async def test_regression_writers_stop_before_the_aborted_snapshot(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A writer pauses at the hand-off point, holding the row. The revocation waits behind it
+    and hits its statement bound, so the repetition aborts. The drain bound expires. The
+    writers must stop before the evaluation, and the paused frame is never handed over."""
+    world = await seed(pm_db.owner, 3)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    paused_conn = conns[world.users[0]]
+    pause = hub.writer(paused_conn).hooks.arm("after_confirm")
+    monkeypatch.setattr(v11_support, "ACCESS_STATEMENT_TIMEOUT_MS", 300)
+    real_revoke = revoke_grant
+
+    async def revoke_after_pause(dsn: str, user_id: uuid.UUID, project_id: uuid.UUID) -> Revocation:
+        await asyncio.wait_for(pause.reached.wait(), 10)  # the writer holds the row first
+        return await real_revoke(dsn, user_id, project_id)
+
+    writers_done_at_evaluate: list[bool] = []
+    real_evaluate = evaluate
+
+    def checking_evaluate(*args: Any, **kwargs: Any) -> None:
+        writers_done_at_evaluate.append(all(t.done() for t in hub._writer_tasks))
+        real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(sys.modules[__name__], "revoke_grant", revoke_after_pause)
+    monkeypatch.setattr(sys.modules[__name__], "evaluate", checking_evaluate)
+    stats = RaceStats()
+    completed = await race_repetition(
+        hub, pm_db, world, conns, stats, _EarlyRandom(7), 40, 1, timeout=60, abort_drain=0.5
+    )
+    paused_frames = [f for f in paused_conn.frames if f.check_started is not None]
+    held = paused_frames[0]
+    pause.release.set()  # too late: the writer is already stopped
+    await asyncio.sleep(0.2)
+    assert not completed and pause.reached.is_set()
+    assert stats.aborted[0].startswith("access change failed: QueryCanceled: ")
+    assert writers_done_at_evaluate == [True]
+    assert held.handed_at is None and held not in paused_conn.socket
+    assert (held.outcome, held.reason) == ("error", "cancelled")
+    assert stats.undecided_at_abort >= 1
+    assert race_verdict(stats) == "Fail"
