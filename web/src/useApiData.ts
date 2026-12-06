@@ -22,9 +22,15 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
   const loadRef = useRef(load);
   const onSignedOutRef = useRef(onSignedOut);
   const latest = useRef(0);
+  // False after unmount: a late caller, for example a move that answers after navigation, then
+  // sends no request.
+  const mounted = useRef(false);
   const newest = useRef<Promise<void>>(Promise.resolve());
 
   const reload = useCallback(async (interaction: Interaction) => {
+    if (!mounted.current) {
+      return;
+    }
     const request = ++latest.current;
     const answered = loadRef.current(interaction).then((next) => {
       if (request !== latest.current) {
@@ -44,6 +50,18 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
     }
   }, []);
 
+  // Declared first, so it runs before the effect that loads.
+  useEffect(() => {
+    mounted.current = true;
+    const refresh = () => void reload("background");
+    window.addEventListener("focus", refresh);
+    return () => {
+      mounted.current = false;
+      latest.current += 1;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [reload]);
+
   useEffect(() => {
     onSignedOutRef.current = onSignedOut;
   }, [onSignedOut]);
@@ -52,15 +70,6 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
     loadRef.current = load;
     void reload("user");
   }, [load, reload]);
-
-  useEffect(() => {
-    const refresh = () => void reload("background");
-    window.addEventListener("focus", refresh);
-    return () => {
-      latest.current += 1;
-      window.removeEventListener("focus", refresh);
-    };
-  }, [reload]);
 
   return { result, reload };
 }

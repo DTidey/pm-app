@@ -135,7 +135,8 @@ export function TaskForm({ projectId, csrfToken, onCreated, onCancel, onSignedOu
         <button type="submit" disabled={pending}>
           Create
         </button>
-        <button type="button" onClick={onCancel}>
+        {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}
+        <button type="button" onClick={onCancel} disabled={pending}>
           Cancel
         </button>
       </div>

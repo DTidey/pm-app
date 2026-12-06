@@ -79,7 +79,8 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
       )}
       <p role="status">{notice}</p>
       {alert !== "" && <p role="alert">{alert}</p>}
-      {writer && formOpen && result?.kind === "ok" && (
+      {/* The form stays mounted while a refresh fails, so a pending create keeps its text. */}
+      {writer && formOpen && (
         <TaskForm
           projectId={projectId}
           csrfToken={me.csrf_token}

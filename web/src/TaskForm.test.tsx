@@ -1,5 +1,5 @@
 // Packet 013 AC5, AC8, AC9: Create task on the board.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { Board } from "./Board";
@@ -13,6 +13,7 @@ import {
   bodyOf,
   callsTo,
   card,
+  deferred,
   headersOf,
   json,
   stubApi,
@@ -187,4 +188,76 @@ test("403 shows that the project denies new tasks", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "You cannot create a task in this project.",
   );
+});
+
+// Round 2: Cancel waits for a pending create, so a late answer cannot close a newer form.
+test("Cancel is disabled while the create is pending, and the answer closes the form", async () => {
+  const pending = deferred();
+  stubApi({
+    [BOARD]: () => json(board([])),
+    [TEAMS]: () => teamPage(PLATFORM),
+    [CREATE]: () => pending.promise,
+  });
+  await openForm();
+  await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
+  submit();
+  expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => {
+    pending.resolve(json({ display_id: "T-4" }, 201));
+  });
+  expect((await screen.findByRole("status")).textContent).toBe("Task T-4 created.");
+  expect(screen.queryByLabelText("Title")).toBeNull();
+});
+
+// Round 2 adversarial: a Cancel click during the pending create does nothing. The text stays and
+// no second create starts.
+test("a Cancel click during a pending create keeps the form and its text", async () => {
+  const pending = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: () => json(board([])),
+    [TEAMS]: () => teamPage(PLATFORM),
+    [CREATE]: () => pending.promise,
+  });
+  await openForm();
+  await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
+  submit();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
+  expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
+  submit();
+  await act(async () => {
+    pending.resolve(json({ type: "forbidden" }, 403));
+  });
+  expect(await screen.findByText("You cannot create a task in this project.")).toBeTruthy();
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
+});
+
+// Round 2 adversarial: a failed focus refresh during a pending create must not unmount the form.
+// A remounted form would lose the text and its pending guard.
+test("a failed board refresh during a pending create keeps the form", async () => {
+  const pending = deferred();
+  let boardAnswers = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++boardAnswers === 2 ? json({}, 500) : json(board([]))),
+    [TEAMS]: () => teamPage(PLATFORM),
+    [CREATE]: () => pending.promise,
+  });
+  await openForm();
+  await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
+  submit();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
+  submit();
+  await act(async () => {
+    pending.resolve(json({ display_id: "T-5" }, 201));
+  });
+  expect(await screen.findByText("Task T-5 created.")).toBeTruthy();
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
 });

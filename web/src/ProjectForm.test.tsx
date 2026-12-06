@@ -1,5 +1,5 @@
 // Packet 013 AC4, AC5: Create project sends the right body and shows the server's 422 errors.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ProjectList } from "./ProjectList";
@@ -164,4 +164,47 @@ test("a second submit while one is pending sends nothing", async () => {
   pending.resolve(json(CREATED, 201));
   await screen.findByText("Project P-9 created: Launch");
   await waitFor(() => expect(callsTo(fetchMock, CREATE)).toHaveLength(1));
+});
+
+// Round 2: Cancel waits for a pending create, so a late answer cannot close a newer form.
+test("Cancel is disabled while the create is pending, and the answer closes the form", async () => {
+  const pending = deferred();
+  stubApi({
+    [LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+    [CREATE]: () => pending.promise,
+  });
+  await openForm();
+  type("Name", "Launch");
+  submit();
+  const cancel = screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+  expect(cancel.disabled).toBe(true);
+  pending.resolve(json(CREATED, 201));
+  expect((await screen.findByRole("status")).textContent).toBe("Project P-9 created: Launch");
+  expect(screen.queryByLabelText("Name")).toBeNull();
+});
+
+// Round 2 adversarial: a Cancel click during the pending create does nothing. The text stays,
+// no second create starts, and a 422 answer still lands in the same form.
+test("a Cancel click during a pending create keeps the form and its text", async () => {
+  const pending = deferred();
+  const fetchMock = stubApi({
+    [LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+    [CREATE]: () => pending.promise,
+  });
+  await openForm();
+  type("Name", "Launch");
+  submit();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Launch");
+  expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
+  submit();
+  await act(async () => {
+    pending.resolve(
+      json({ detail: [{ type: "string_too_long", loc: ["body", "name"], msg: "Too long" }] }, 422),
+    );
+  });
+  expect(await screen.findByText("Too long")).toBeTruthy();
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Launch");
+  expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
 });

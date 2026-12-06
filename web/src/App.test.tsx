@@ -10,6 +10,7 @@ import {
   board,
   callsTo,
   card,
+  deferred,
   headersOf,
   json,
   stubApi,
@@ -188,4 +189,47 @@ test("401 from a screen shows the sign-in link", async () => {
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+});
+
+// Round 2: a late answer of an unmounted screen cannot change the newer screen.
+test("a project create that answers after navigation changes nothing on the newer list", async () => {
+  const pending = deferred();
+  const mock = signedIn({ "POST /api/v1/projects": () => pending.promise });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Launch" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  fireEvent.click(screen.getByRole("link", { name: "Website relaunch" }));
+  await screen.findByRole("heading", { name: "Website relaunch (P-7)" });
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole("heading", { name: "Projects" });
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Second draft" } });
+  const listReads = callsTo(mock, LIST).length;
+  await act(async () => {
+    pending.resolve(json({ ...PROJECTS.items[0], display_id: "P-9", name: "Launch" }, 201));
+  });
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second draft");
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(callsTo(mock, LIST)).toHaveLength(listReads);
+});
+
+test("a move that answers after navigation changes nothing and reads no board", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pending = deferred();
+  const task = card(1, "todo");
+  const mock = signedIn({ [`POST /api/v1/tasks/${task.id}/move`]: () => pending.promise });
+  render(<App />);
+  await screen.findByText("T-1");
+  fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
+  fireEvent.click(screen.getByRole("link", { name: "All projects" }));
+  await screen.findByRole("heading", { name: "Projects" });
+  await act(async () => {
+    pending.resolve(json({ ...task, status: "blocked", workflow_revision: 2 }));
+  });
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(callsTo(mock, BOARD)).toHaveLength(1);
 });
