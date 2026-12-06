@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess  # nosec B404 - the tests run git with fixed arguments
 import sys
 from pathlib import Path
@@ -291,7 +292,8 @@ def test_leftover_check(capsys: pytest.CaptureFixture[str]) -> None:
     assert "make e2e-clean" in output and "network abc123" in output
     assert runner.report(0, []) == 0
     assert (
-        "no container, network, volume or image tag of the run remains" in capsys.readouterr().out
+        "no container, network, volume, image tag or folder of the run remains"
+        in capsys.readouterr().out
     )
 
 
@@ -427,6 +429,238 @@ def test_playwright_pinned_exactly() -> None:
     assert pin_problems(dockerfile) == []
     root_images = set(external_images((ROOT / "Dockerfile").read_text("utf-8")))
     assert set(external_images(dockerfile)) <= root_images
+
+
+# ---- review round 2: the cleanup never stops early and never reports a false success ----
+
+OTHER_PROJECT = "pm-app"  # the developer's stack: `make e2e-clean` must never touch it
+
+
+class FakeHost:
+    """A fake Docker host behind `run_e2e.execute`. It answers the cleanup commands, records the
+    step names, and fails a step once (`fail_once`) or always (`fail_always`)."""
+
+    def __init__(self, project: str = PROJECT, tag: str = f"e2e-{RUN_ID}") -> None:
+        self.objects = {
+            "container": {"c1": project, "c-dev": OTHER_PROJECT},
+            "network": {"n1": project, "n-dev": OTHER_PROJECT},
+            "volume": {"v1": project},
+        }
+        self.tags = {f"{repository}:{tag}" for repository in runner.REPOSITORIES}
+        self.tags.add("pm-app:local")
+        self.stuck_tags: set[str] = set()
+        self.steps: list[str] = []
+        self.fail_once: dict[str, BaseException] = {}
+        self.fail_always: dict[str, BaseException] = {}
+        self.hooks: dict[str, object] = {}
+
+    def __call__(self, command, step, *, timeout=0, stdin=None, check=True):
+        self.steps.append(step)
+        if step in self.hooks:
+            self.hooks[step]()  # type: ignore[operator]
+        if step in self.fail_always:
+            raise self.fail_always[step]
+        if step in self.fail_once:
+            raise self.fail_once.pop(step)
+        returncode, stdout, stderr = self._answer(list(command))
+        if check and returncode != 0:
+            raise runner.E2EError(f"{step} failed with exit status {returncode}")
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    def _answer(self, command: list[str]) -> tuple[int, str, str]:
+        kinds = {"ps": "container", "network": "network", "volume": "volume"}
+        verb = command[1]
+        if verb == "image":
+            return self._image(command)
+        if verb == "rm":
+            return self._remove("container", command[4:])
+        if verb in ("network", "volume") and command[2] == "rm":
+            items = [item for item in command[3:] if not item.startswith("--")]
+            return self._remove(kinds[verb], items)
+        if "--format" in command:  # the label listing of `make e2e-clean`
+            labels = self.objects[kinds[verb]].values()
+            return 0, "".join(f"{label}\n" for label in labels), ""
+        if "--quiet" in command:
+            project = command[-1].split("=", 2)[2]
+            items = [i for i, p in self.objects[kinds[verb]].items() if p == project]
+            return 0, "\n".join(items), ""
+        if verb == "compose" and "down" in command:  # removes the objects of its project
+            project = command[command.index("--project-name") + 1]
+            for kind in self.objects.values():
+                for item in [i for i, p in kind.items() if p == project]:
+                    kind.pop(item)
+        return 0, "", ""  # runner removal, compose down, compose logs
+
+    def _remove(self, kind: str, items: list[str]) -> tuple[int, str, str]:
+        for item in items:
+            self.objects[kind].pop(item, None)
+        return 0, "", ""
+
+    def _image(self, command: list[str]) -> tuple[int, str, str]:
+        if command[2] == "ls":
+            return 0, "".join(f"{tag}\n" for tag in sorted(self.tags)), ""
+        tag = command[3]
+        if command[2] == "inspect":
+            return (0, "[]", "") if tag in self.tags else (1, "", f"Error: No such image: {tag}")
+        if tag in self.stuck_tags:
+            return 1, "", "conflict: unable to remove repository reference"
+        self.tags.discard(tag)
+        return 0, "", ""
+
+    def project_objects(self, project: str = PROJECT) -> list[str]:
+        return [i for kind in self.objects.values() for i, p in kind.items() if p == project]
+
+
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeHost:
+    fake = FakeHost()
+    monkeypatch.setattr(runner, "execute", fake)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results")
+    return fake
+
+
+def _run_with_folder(tmp_path: Path) -> object:
+    folder = tmp_path / "run"
+    folder.mkdir()
+    (folder / "e2e.env").write_text("PM_E2E_POSTGRES_PASSWORD=secret\n", "utf-8")
+    (folder / "tls").mkdir()
+    (folder / "tls" / "ca.pem").write_text("certificate\n", "utf-8")
+    return runner.Run(RUN_ID, 18443, folder)
+
+
+def _assert_teardown_finished(host: FakeHost, current: object) -> None:
+    """Every Docker step ran after the failed one, and nothing of the run remains."""
+    for step in ("runner removal", "down", "container list", "network list", "volume list"):
+        assert step in host.steps, step
+    assert host.project_objects() == []
+    assert host.tags == {"pm-app:local"}
+    assert not current.folder.exists()  # type: ignore[attr-defined]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 2, finding 1: a failed or stalled step is recorded, and every later step runs
+@pytest.mark.parametrize(
+    ("step", "error", "message"),
+    [
+        ("container list", runner.E2EError("Cannot connect to the Docker daemon"), "container"),
+        ("down", subprocess.TimeoutExpired(["docker", "compose"], 10), "compose down failed"),
+        ("runner removal", OSError("docker: not found"), "runner removal failed"),
+    ],
+    ids=["listing-error", "timeout", "os-error"],
+)
+def test_cleanup_continues_after_a_failed_step(
+    host: FakeHost, tmp_path: Path, step: str, error: BaseException, message: str
+) -> None:
+    current = _run_with_folder(tmp_path)
+    host.fail_once[step] = error
+    remaining = runner.cleanup(current, failed=False)
+    _assert_teardown_finished(host, current)
+    assert len(remaining) == 1 and message in remaining[0], remaining
+
+
+# Review round 2, finding 1: a failed write of stack.log stops nothing
+def test_cleanup_continues_after_a_log_write_error(host: FakeHost, tmp_path: Path) -> None:
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("a file, so mkdir below it fails\n", "utf-8")
+    runner.RESULTS = blocked / "results"
+    current = _run_with_folder(tmp_path)
+    remaining = runner.cleanup(current, failed=True)
+    assert host.steps[0] == "runner removal"  # mkdir failed before `compose logs`
+    _assert_teardown_finished(host, current)
+    assert [item.split(":")[0] for item in remaining] == ["stack log failed"]
+
+
+# Review round 2, finding 1: SIGTERM and SIGINT during the cleanup wait. Every step still runs,
+# the run fails, and the handlers are back afterwards.
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT], ids=["sigterm", "sigint"])
+def test_cleanup_defers_a_signal(host: FakeHost, tmp_path: Path, number: int) -> None:
+    current = _run_with_folder(tmp_path)
+    before = signal.getsignal(number)
+    host.hooks["runner removal"] = lambda: os.kill(os.getpid(), number)
+    remaining = runner.cleanup(current, failed=False)
+    _assert_teardown_finished(host, current)
+    assert remaining == [f"signal {int(number)} came during the cleanup and waited"]
+    assert signal.getsignal(number) is before
+
+
+# Review round 2, findings 1 and 4: a folder that cannot be removed is reported, not hidden
+def test_cleanup_reports_a_folder_that_remains(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = _run_with_folder(tmp_path)
+
+    def refuse(path: Path) -> None:
+        raise PermissionError(f"Permission denied: {path}")
+
+    monkeypatch.setattr(runner.shutil, "rmtree", refuse)
+    remaining = runner.cleanup(current, failed=False)
+    assert host.project_objects() == [] and host.tags == {"pm-app:local"}
+    assert f"temporary folder {current.folder}" in remaining  # type: ignore[attr-defined]
+    assert any(item.startswith("temporary folder removal failed") for item in remaining)
+    assert runner.report(0, remaining) == 1
+
+
+# Review round 2, finding 4: an object that cannot be checked counts as remaining
+def test_cleanup_reports_an_unchecked_kind_and_tag(host: FakeHost, tmp_path: Path) -> None:
+    current = _run_with_folder(tmp_path)
+    host.fail_always["volume list"] = runner.E2EError("Cannot connect to the Docker daemon")
+    host.stuck_tags.add(f"pm-app:e2e-{RUN_ID}")
+    remaining = runner.cleanup(current, failed=False)
+    assert f"volumes of {PROJECT}: not checked (E2EError: Cannot connect to the Docker daemon)" in (
+        remaining
+    )
+    assert f"image pm-app:e2e-{RUN_ID}" in remaining
+    assert not current.folder.exists()  # type: ignore[attr-defined]
+
+
+def _temporary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    (temporary / f"pm-app-e2e-{RUN_ID}").mkdir()
+    (temporary / "other-folder").mkdir()
+    monkeypatch.setattr(runner.tempfile, "gettempdir", lambda: str(temporary))
+    return temporary
+
+
+# Review round 2, finding 4: `make e2e-clean` lists again after the removal and passes only on an
+# empty host. It never touches the developer's `pm-app` objects or the `local` tags.
+def test_clean_all_passes_on_an_empty_host(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    assert runner.clean_all() == 0
+    assert host.project_objects() == [] and host.tags == {"pm-app:local"}
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.steps.count("label list") == 6  # three listings before and three after
+
+
+# Review round 2, finding 4: a removal that fails makes `make e2e-clean` fail with the list
+@pytest.mark.parametrize("failure", ["stuck-tag", "folder", "second-listing"])
+def test_clean_all_fails_when_something_remains(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    expected = {
+        "stuck-tag": f"image pm-app-web-dev:e2e-{RUN_ID}",
+        "folder": f"temporary folder {temporary / f'pm-app-e2e-{RUN_ID}'}",
+        "second-listing": "the second listing failed: E2EError: daemon gone",
+    }[failure]
+    if failure == "stuck-tag":
+        host.stuck_tags.add(f"pm-app-web-dev:e2e-{RUN_ID}")
+    elif failure == "folder":
+        monkeypatch.setattr(runner.shutil, "rmtree", lambda path: (_ for _ in ()).throw(OSError()))
+    else:
+        host.hooks["images"] = lambda: host.fail_always.setdefault(
+            "label list", runner.E2EError("daemon gone")
+        )
+    assert runner.clean_all() == 1
+    assert expected in capsys.readouterr().out
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
 
 
 # Review round 2, finding 2: only the Back project drops Playwright's default switch

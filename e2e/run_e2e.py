@@ -28,7 +28,8 @@ import subprocess  # nosec B404 - fixed argument lists, no shell
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -441,6 +442,39 @@ def run_playwright(run: Run) -> int:
 
 
 # ---- cleanup ----
+#
+# Every cleanup step is independent. A failed step is recorded, and the next step still runs.
+# The result lists what remains or could not be checked. Only an empty result is a clean run.
+
+CLEANUP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+NO_SUCH_IMAGE = "no such image"
+
+
+def summary(error: BaseException) -> str:
+    lines = str(error).strip().splitlines()
+    return f"{type(error).__name__}: {lines[0] if lines else 'no message'}"
+
+
+def attempt(problems: list[str], step: str, action: Callable[[], object]) -> None:
+    """Run one cleanup step. Record any failure, so that teardown never stops early."""
+    try:
+        action()
+    except Exception as error:  # Broad on purpose: every failure is recorded, none is hidden
+        problems.append(f"{step} failed: {summary(error)}")
+
+
+@contextmanager
+def deferred_signals() -> Iterator[list[int]]:
+    """While cleanup runs, SIGINT and SIGTERM are recorded instead of raising."""
+    received: list[int] = []
+    previous = {number: signal.getsignal(number) for number in CLEANUP_SIGNALS}
+    for number in CLEANUP_SIGNALS:
+        signal.signal(number, lambda signum, _frame: received.append(signum))
+    try:
+        yield received
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def labelled(kind: str, project: str) -> list[str]:
@@ -451,60 +485,100 @@ def labelled(kind: str, project: str) -> list[str]:
     return execute(command, f"{kind} list").stdout.split()
 
 
-def existing_tags(tags: Sequence[str]) -> list[str]:
-    found = []
-    for tag in tags:
-        result = execute(["docker", "image", "inspect", tag], "image check", check=False)
-        if result.returncode == 0:
-            found.append(tag)
-    return found
+def tag_exists(tag: str) -> bool:
+    """True when the tag exists. Raise when Docker cannot say, so the caller records it."""
+    result = execute(["docker", "image", "inspect", tag], "image check", check=False)
+    if result.returncode == 0:
+        return True
+    if NO_SUCH_IMAGE in (result.stdout + result.stderr).lower():
+        return False
+    raise E2EError(f"image check of {tag} failed with exit status {result.returncode}")
 
 
-def leftovers(project: str, tags: Sequence[str]) -> list[str]:
-    check_project(project)
-    found = [
-        f"{kind} {item}"
-        for kind in ("container", "network", "volume")
-        for item in labelled(kind, project)
-    ]
-    return found + [f"image {tag}" for tag in existing_tags(tags)]
-
-
-def remove_project(project: str, tags: Sequence[str]) -> None:
+def remove_project(project: str, tags: Sequence[str], problems: list[str]) -> None:
     """Remove the labelled objects of one smoke test project, then its image tags."""
     check_project(project)
     remove = {"container": ["rm", "--force", "--volumes"], "network": ["network", "rm"]}
     remove["volume"] = ["volume", "rm", "--force"]
-    for kind in ("container", "network", "volume"):
+
+    def remove_kind(kind: str) -> None:
         items = labelled(kind, project)
         if items:
-            execute(["docker", *remove[kind], *items], f"{kind} removal", check=False)
-    for tag in existing_tags(tags):
-        execute(["docker", "image", "rm", tag], "image tag removal", check=False)
+            execute(["docker", *remove[kind], *items], f"{kind} removal")
+
+    for kind in ("container", "network", "volume"):
+        attempt(problems, f"{kind} removal of {project}", lambda kind=kind: remove_kind(kind))
+    for tag in tags:
+        attempt(problems, f"image tag removal of {tag}", lambda tag=tag: remove_tag(tag))
+
+
+def remove_tag(tag: str) -> None:
+    if tag_exists(tag):
+        execute(["docker", "image", "rm", tag], "image tag removal")
+
+
+def remove_folder(folder: Path) -> None:
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
+def leftovers(project: str, tags: Sequence[str], folders: Sequence[Path] = ()) -> list[str]:
+    """What remains of a run. An object that cannot be checked counts as remaining."""
+    check_project(project)
+    found: list[str] = []
+    for kind in ("container", "network", "volume"):
+        try:
+            found += [f"{kind} {item}" for item in labelled(kind, project)]
+        except Exception as error:  # Broad on purpose: an unchecked kind is reported
+            found.append(f"{kind}s of {project}: not checked ({summary(error)})")
+    for tag in tags:
+        try:
+            if tag_exists(tag):
+                found.append(f"image {tag}")
+        except Exception as error:  # Broad on purpose: an unchecked tag is reported
+            found.append(f"image {tag}: not checked ({summary(error)})")
+    return found + [f"temporary folder {folder}" for folder in folders if folder.exists()]
 
 
 def save_stack_log(run: Run) -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     result = execute(
-        compose_command(run, *PROFILES, "logs", "--no-color", "--timestamps"),
-        "stack logs",
-        check=False,
+        compose_command(run, *PROFILES, "logs", "--no-color", "--timestamps"), "stack logs"
     )
     (RESULTS / "stack.log").write_text(result.stdout + result.stderr, "utf-8")
 
 
-def cleanup(run: Run, failed: bool) -> list[str]:
-    """Remove everything of the run. Return what remains, which must be nothing."""
-    log("clean up")
+def teardown(run: Run, failed: bool, problems: list[str]) -> None:
+    """The Docker steps of the cleanup, each one independent of the others."""
     if failed and run.env_file.exists():
-        save_stack_log(run)
-    execute(["docker", "rm", "--force", run.runner_container], "runner removal", check=False)
+        attempt(problems, "stack log", lambda: save_stack_log(run))
+    runner = ["docker", "rm", "--force", run.runner_container]
+    attempt(problems, "runner removal", lambda: execute(runner, "runner removal"))
     if run.env_file.exists():
         down = compose_command(run, *PROFILES, "down", "--volumes", "--remove-orphans")
-        execute([*down, "--timeout", "10"], "compose down", check=False)
-    remove_project(run.project, run.image_tags())
-    shutil.rmtree(run.folder, ignore_errors=True)
-    return leftovers(run.project, run.image_tags())
+        attempt(problems, "compose down", lambda: execute([*down, "--timeout", "10"], "down"))
+    remove_project(run.project, run.image_tags(), problems)
+
+
+def cleanup(run: Run, failed: bool) -> list[str]:
+    """Remove everything of the run. Return what remains and every failed step.
+
+    SIGINT and SIGTERM wait until the cleanup ends. The temporary folder with the passwords
+    and the CA files goes in its own `finally`, also when a Docker step fails.
+    """
+    log("clean up")
+    problems: list[str] = []
+    with deferred_signals() as received:
+        try:
+            attempt(problems, "teardown", lambda: teardown(run, failed, problems))
+        finally:
+            attempt(problems, "temporary folder removal", lambda: remove_folder(run.folder))
+        try:
+            remaining = leftovers(run.project, run.image_tags(), [run.folder])
+        except Exception as error:  # Broad on purpose: an unchecked run is not a clean run
+            remaining = [f"leftover check failed: {summary(error)}"]
+    problems += [f"signal {number} came during the cleanup and waited" for number in received]
+    return remaining + problems
 
 
 # ---- make e2e-clean ----
@@ -527,23 +601,56 @@ def e2e_tags(references: Sequence[str]) -> list[str]:
     return sorted({ref for ref in (r.strip() for r in references) if pattern.fullmatch(ref)})
 
 
-def clean_all() -> int:
+def e2e_folders(temporary: Path) -> list[Path]:
+    """The temporary folders of earlier runs that belong to this user."""
+    return sorted(
+        folder
+        for folder in temporary.glob(f"{TEMP_PREFIX}*")
+        if folder.is_dir() and folder.stat().st_uid == os.getuid()
+    )
+
+
+def e2e_objects() -> tuple[list[str], list[str], list[Path]]:
+    """Every smoke test project, image tag and temporary folder on this host."""
     label = f'{{{{.Label "{PROJECT_LABEL}"}}}}'
     labels: list[str] = []
     for listing in (["ps", "--all"], ["network", "ls"], ["volume", "ls"]):
-        command = ["docker", *listing, "--format", label]
-        labels += execute(command, "label list").stdout.splitlines()
+        labels += execute(["docker", *listing, "--format", label], "label list").stdout.splitlines()
     images = execute(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"], "images")
-    for project in e2e_projects(labels):
-        log(f"remove {project}")
-        remove_project(project, [])
-    for tag in e2e_tags(images.stdout.splitlines()):
-        log(f"remove image tag {tag}")
-        execute(["docker", "image", "rm", tag], "image tag removal", check=False)
-    for folder in Path(tempfile.gettempdir()).glob(f"{TEMP_PREFIX}*"):
-        if folder.is_dir() and folder.stat().st_uid == os.getuid():
-            shutil.rmtree(folder, ignore_errors=True)
-    return 0
+    folders = e2e_folders(Path(tempfile.gettempdir()))
+    return e2e_projects(labels), e2e_tags(images.stdout.splitlines()), folders
+
+
+def clean_all() -> int:
+    """Remove every smoke test object, then list again. Return 1 when anything remains."""
+    problems: list[str] = []
+    with deferred_signals():
+        projects, tags, folders = e2e_objects()
+        for project in projects:
+            log(f"remove {project}")
+            remove_project(project, [], problems)
+        for tag in tags:
+            log(f"remove image tag {tag}")
+            attempt(problems, f"image tag removal of {tag}", lambda tag=tag: remove_tag(tag))
+        for folder in folders:
+            attempt(problems, f"removal of {folder}", lambda folder=folder: remove_folder(folder))
+        try:
+            projects, tags, folders = e2e_objects()
+            remaining = [f"project {p}" for p in projects] + [f"image {t}" for t in tags]
+            remaining += [f"temporary folder {folder}" for folder in folders]
+        except Exception as error:  # Broad on purpose: an unchecked host counts as not clean
+            remaining = [f"the second listing failed: {summary(error)}"]
+    return report_clean(remaining + problems)
+
+
+def report_clean(remaining: Sequence[str]) -> int:
+    if not remaining:
+        log("no container, network, volume, image tag or temporary folder of a run remains")
+        return 0
+    log("these objects remain or could not be checked:")
+    for item in remaining:
+        log(f"  {item}")
+    return 1
 
 
 # ---- main ----
@@ -582,12 +689,12 @@ def run_steps(run: Run) -> int:
 
 def report(status: int, remaining: Sequence[str]) -> int:
     if remaining:
-        log("cleanup left these objects. Run `make e2e-clean`:")
+        log("cleanup left these objects or failed these steps. Run `make e2e-clean`:")
         for item in remaining:
             log(f"  {item}")
         status = status or 1
     else:
-        log("cleanup: no container, network, volume or image tag of the run remains")
+        log("cleanup: no container, network, volume, image tag or folder of the run remains")
     if status != 0:
         log(f"FAILED. Traces, screenshots and stack.log are in {RESULTS}")
     else:
@@ -608,7 +715,9 @@ def smoke_test(environ: Mapping[str, str]) -> int:
         log("interrupted")
         status = 130
     finally:
+        # The cleanup records later signals itself. Until it starts, a signal is ignored.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         remaining = cleanup(run, failed=status != 0)
     return report(status, remaining)
 
@@ -619,7 +728,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     try:
         return clean_all() if arguments.clean else smoke_test(os.environ)
-    except E2EError as error:
+    except STEP_ERRORS as error:
         log(f"error: {error}")
         return 2
 
