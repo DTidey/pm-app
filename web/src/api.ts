@@ -28,6 +28,8 @@ interface RequestOptions {
   interaction: Interaction;
   method?: "GET" | "POST";
   csrfToken?: string;
+  // Packet 013: a JSON request body. Only the write routes send one.
+  body?: unknown;
 }
 
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
@@ -38,12 +40,93 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
   if (options.csrfToken !== undefined) {
     headers["X-PM-CSRF-Token"] = options.csrfToken;
   }
-  return fetch(path, {
+  const init: RequestInit = {
     method: options.method ?? "GET",
     headers,
     credentials: "same-origin",
     cache: "no-store",
-  });
+  };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(options.body);
+  }
+  return fetch(path, init);
+}
+
+// Packet 013: the outcome of one API call, so that each screen handles every answer of the
+// packet 012 routes explicitly. `invalid` holds the FastAPI 422 `detail` list.
+export interface ValidationItem {
+  loc: (string | number)[];
+  msg: string;
+}
+
+export type ApiResult<T> =
+  | { kind: "ok"; data: T }
+  | { kind: "signed-out" }
+  | { kind: "forbidden" }
+  | { kind: "not-found" }
+  | { kind: "conflict" }
+  | { kind: "invalid"; items: ValidationItem[] }
+  | { kind: "invalid-reference" }
+  | { kind: "failed" };
+
+async function readBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function validationItems(body: unknown): ValidationItem[] | null {
+  if (typeof body !== "object" || body === null || !("detail" in body)) {
+    return null;
+  }
+  const detail = (body as { detail: unknown }).detail;
+  return Array.isArray(detail) ? (detail as ValidationItem[]) : null;
+}
+
+async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
+  switch (response.status) {
+    case 401:
+      return { kind: "signed-out" };
+    case 403:
+      return { kind: "forbidden" };
+    case 404:
+      return { kind: "not-found" };
+    case 409:
+      return { kind: "conflict" };
+    case 422: {
+      const body = await readBody(response);
+      const items = validationItems(body);
+      if (items !== null) {
+        return { kind: "invalid", items };
+      }
+      const type = (body as { type?: unknown } | null)?.type;
+      return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
+    }
+    default:
+      return { kind: "failed" };
+  }
+}
+
+// One request, read as JSON on success. A network error is a failure, never an exception.
+export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await apiFetch(path, options);
+  } catch {
+    return { kind: "failed" };
+  }
+  if (!response.ok) {
+    return failureOf<T>(response);
+  }
+  const data = await readBody(response);
+  return data === null ? { kind: "failed" } : { kind: "ok", data: data as T };
+}
+
+export function canWrite(role: Role): boolean {
+  return role === "contributor" || role === "service_administrator";
 }
 
 // The signed-in user, or null without a valid session.
@@ -58,15 +141,16 @@ export async function fetchMe(interaction: Interaction): Promise<Me | null> {
   return (await response.json()) as Me;
 }
 
-// DEC-29.5: remove every piece of application data that the browser holds.
-export async function clearBrowserState(): Promise<void> {
+// DEC-29.5: remove every piece of application data that the browser holds. Sign-out goes to
+// "/". An account switch keeps the current path, which holds IDs only.
+export async function clearBrowserState(path = "/"): Promise<void> {
   window.localStorage.clear();
   window.sessionStorage.clear();
   if ("caches" in window) {
     const names = await window.caches.keys();
     await Promise.all(names.map((name) => window.caches.delete(name)));
   }
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", path);
 }
 
 export interface SignOutSteps {

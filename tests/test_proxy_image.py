@@ -128,7 +128,18 @@ def _assert_security_headers(headers: dict[str, str]) -> None:
 
 
 # AC9: / and an SPA route give index.html with the CSP-01 header and no caching
-@pytest.mark.parametrize("path", ["/", "/projects/42", "/api/v1foo", "/authx"])
+# Packet 013 AC2: the demo screen paths /projects and /projects/<uuid> also give index.html.
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/projects",
+        "/projects/0190a000-0000-7000-8000-000000000001",
+        "/projects/42",
+        "/api/v1foo",
+        "/authx",
+    ],
+)
 def test_spa_index(stack: dict[str, str | int], path: str) -> None:
     response = _get(stack, path)
     assert response.status == 200

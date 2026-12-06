@@ -68,6 +68,15 @@ Release policy:
   - `spikes/adr-0008/tests/test_v11_check_before_send.py`: cases a-h and five adversarial cases on the `pm` schema at Alembic head. Case h is Partial: a writer backend that dies after the confirmation still lets one frame out, and the writer then closes the connection's subscriptions. The race loop rejects counts that leave no revocation or no control user, and its waits are bounded
   - `make spike-0008-v11` runs point 11 alone. `make test` and CI do not run it
   - the results record `docs/reviews/check-before-send-spike.md`.
+- The demo slice screens (packet `013-demo-web`, DEC-36). A user can do the whole slice in a browser, without live updates:
+  - the project list at `/projects` with the status and the four task counts, and Create project
+  - the project board at `/projects/<project_id>` with the four columns, the Done window with the exact UTC cutoff, Create task and Move to buttons on each card
+  - a reload keeps the open screen. Every write reloads the data from the server. A stale move shows "This task changed. The board is reloaded."
+  - a pending create keeps its form open, and a late answer never changes a newer screen or undoes a sign-out
+  - an account switch in another tab clears all data of the old user. A resumed tab shows nothing until `/me` confirms the session
+  - Portfolio viewers get the list without create, board or move controls. The server still checks every request
+  - no new dependency. One packaged stylesheet keeps the CSP unchanged
+  - the README section "Demo walk-through".
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

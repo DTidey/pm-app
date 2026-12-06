@@ -288,6 +288,29 @@ def test_readme_demo_slice() -> None:
         assert phrase in section, phrase
 
 
+# Packet 013 AC16: the README walks through the demo slice in the browser, names what each
+# synthetic user can do, and points at dev-seed
+def test_readme_demo_walk_through() -> None:
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### Demo walk-through\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no Demo walk-through section"
+    walk = match.group(1)
+    for phrase in (
+        "`dev-seed`",
+        '"Sign in"',
+        "`/projects`",
+        '"Create project"',
+        "`/projects/<project_id>`",
+        '"Create task"',
+        '"Move to"',
+        "Reload the page",
+        "This task changed. The board is reloaded.",
+    ):
+        assert phrase in walk, phrase
+    for user in ("admin", "owner", "contributor", "viewer"):
+        assert f"| `{user}` |" in walk, user
+
+
 MIGRATIONS = Path("api/src/pm/db/migrations/versions")
 README_GRANT = re.compile(r"^GRANT ([A-Z, ]+) ON (\S+) TO <runtime-user>;$", re.M)
 

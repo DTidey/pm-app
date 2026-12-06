@@ -1,0 +1,123 @@
+/* Packet 013: the demo layout. One packaged stylesheet, so the CSP keeps style-src 'self'
+   (CSP-01). Tailwind CSS v4 (DEC-15) replaces this file in a later packet. */
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+  color: #1a1a1a;
+  background: #ffffff;
+}
+
+main {
+  max-width: 90rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.user-bar,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+button {
+  font: inherit;
+  padding: 0.25rem 0.75rem;
+}
+
+:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+table {
+  border-collapse: collapse;
+  margin-top: 1rem;
+}
+
+th,
+td {
+  border: 1px solid #c4c4c4;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+}
+
+.panel {
+  max-width: 36rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #c4c4c4;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.75rem;
+}
+
+.field input,
+.field textarea,
+.field select {
+  font: inherit;
+  padding: 0.25rem;
+}
+
+.field-error,
+[role="alert"] {
+  color: #a40000;
+}
+
+/* KX-01: four columns side by side on a wide screen, one below the other on a narrow one. */
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 60rem) {
+  .board {
+    grid-template-columns: 1fr;
+  }
+}
+
+.board-column {
+  padding: 0.5rem;
+  background: #f2f2f2;
+  border: 1px solid #c4c4c4;
+}
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.card {
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  background: #ffffff;
+  border: 1px solid #c4c4c4;
+}
+
+.card p {
+  margin: 0 0 0.25rem;
+}
+
+.card-id {
+  font-weight: bold;
+}
+
+.card-title {
+  overflow-wrap: anywhere;
+}
+
+.move-to {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
