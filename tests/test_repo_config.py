@@ -15,7 +15,9 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(".github/workflows")
-MAKE_TARGETS = ["sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008"]
+MAKE_TARGETS = [
+    "sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008", "spike-0008-v11",
+]  # fmt: skip
 GITATTRIBUTES = [
     "* text=auto eol=lf",
     "docs/requirements/*.md -text",
@@ -523,6 +525,7 @@ def _recipes(text: str) -> dict[str, list[str]]:
 # AC7 (packet 001), packet 002 AC8, AC10, AC11, packet 003 AC10, packet 008 AC12: the targets
 # cover api/ and web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
 # Packet 010 AC11: `spike-0008` runs the spike tests, and `security` audits every group
+# Packet 014 AC9: `spike-0008-v11` runs point 11 alone
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
@@ -561,6 +564,10 @@ def test_makefile_targets() -> None:
             'install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem',
         ],
         "spike-0008": ["uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s"],
+        "spike-0008-v11": [
+            "uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py"
+            " -p no:cacheprovider -s"
+        ],
     }
 
 
