@@ -17,7 +17,17 @@ test.each([
   expect(exactUtc(value)).toBe(shown);
 });
 
-test.each(["not a date", "", "2026-11-06T09:30:15", "2026-11-06 09:30:15Z", "2026-13-45T99:99:99Z"])(
+test.each([
+  "not a date",
+  "",
+  "2026-11-06T09:30:15",
+  "2026-11-06 09:30:15Z",
+  "2026-13-45T99:99:99Z",
+  // Round 3: offsets that match the pattern but are not valid. Formatting must not throw.
+  "2026-11-06T09:30:15+25:00",
+  "2026-11-06T09:30:15-24:00",
+  "2026-11-06T09:30:15.5+05:60",
+])(
   "an unparseable value %j shows unchanged",
   (value) => {
     expect(exactUtc(value)).toBe(value);

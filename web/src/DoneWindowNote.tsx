@@ -20,8 +20,13 @@ export function exactUtc(value: string): string {
   if (Number.isNaN(asUtc.getTime()) || asUtc.toISOString().slice(0, 19) !== wallClock) {
     return value;
   }
-  const utc = new Date(`${wallClock}${offset}`).toISOString().slice(0, 19).replace("T", " ");
-  return `${utc}${fraction} UTC`;
+  // An offset such as +25:00 matches the pattern but gives an invalid date. Formatting it would
+  // throw during render, so the server value shows unchanged.
+  const converted = new Date(`${wallClock}${offset}`);
+  if (Number.isNaN(converted.getTime())) {
+    return value;
+  }
+  return `${converted.toISOString().slice(0, 19).replace("T", " ")}${fraction} UTC`;
 }
 
 interface DoneWindowNoteProps {
