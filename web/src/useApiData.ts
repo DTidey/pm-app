@@ -11,7 +11,8 @@ export type Loader<T> = (interaction: Interaction) => Promise<ApiResult<T>>;
 
 export interface ApiData<T> {
   result: ApiResult<T> | null;
-  // Resolves when the newest request has its answer, also when a later request replaced this one.
+  // Resolves when the newest request has its answer, whether or not this call's own request
+  // ever answers. An unmount also resolves it.
   reload: (interaction: Interaction) => Promise<void>;
 }
 
@@ -25,30 +26,37 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
   // False after unmount: a late caller, for example a move that answers after navigation, then
   // sends no request.
   const mounted = useRef(false);
-  const newest = useRef<Promise<void>>(Promise.resolve());
+  // Every caller that waits for the newest answer. The newest answer releases all of them, so a
+  // stalled older request cannot hold a caller.
+  const waiting = useRef<(() => void)[]>([]);
 
-  const reload = useCallback(async (interaction: Interaction) => {
-    if (!mounted.current) {
-      return;
-    }
-    const request = ++latest.current;
-    const answered = loadRef.current(interaction).then((next) => {
-      if (request !== latest.current) {
-        return;
-      }
-      if (next.kind === "signed-out") {
-        onSignedOutRef.current();
-      }
-      setResult(next);
-    });
-    newest.current = answered;
-    let waiting = answered;
-    await waiting;
-    while (newest.current !== waiting) {
-      waiting = newest.current;
-      await waiting;
-    }
+  const release = useCallback(() => {
+    const callers = waiting.current;
+    waiting.current = [];
+    callers.forEach((resolve) => resolve());
   }, []);
+
+  const reload = useCallback(
+    (interaction: Interaction) => {
+      if (!mounted.current) {
+        return Promise.resolve();
+      }
+      const request = ++latest.current;
+      const settled = new Promise<void>((resolve) => waiting.current.push(resolve));
+      void loadRef.current(interaction).then((next) => {
+        if (request !== latest.current || !mounted.current) {
+          return;
+        }
+        if (next.kind === "signed-out") {
+          onSignedOutRef.current();
+        }
+        setResult(next);
+        release();
+      });
+      return settled;
+    },
+    [release],
+  );
 
   // Declared first, so it runs before the effect that loads.
   useEffect(() => {
@@ -59,8 +67,9 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
       mounted.current = false;
       latest.current += 1;
       window.removeEventListener("focus", refresh);
+      release();
     };
-  }, [reload]);
+  }, [reload, release]);
 
   useEffect(() => {
     onSignedOutRef.current = onSignedOut;

@@ -336,3 +336,31 @@ test("the board region has its heading while it loads", () => {
   renderBoard();
   expect(screen.getByRole("region", { name: "Board" })).toBeTruthy();
 });
+
+// Round 3: the reload after a move stalls. A focus refresh answers OK. The board shows the
+// refresh, and the move buttons work again.
+test("a stalled reload after a move does not keep the move buttons disabled", async () => {
+  const task = card(1, "todo");
+  const moved = { ...task, status: "blocked" as const, workflow_revision: 2 };
+  const stalled = deferred();
+  const answers = [() => json(board([task])), () => stalled.promise, () => json(board([moved]))];
+  let index = 0;
+  stubApi({
+    [BOARD]: () => answers[Math.min(index++, answers.length - 1)](),
+    [moveKey(task)]: () => json(moved),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  await screen.findByText("T-1 moved to Blocked.");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByRole("heading", { name: "Blocked (1)" });
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  await act(async () => {
+    stalled.resolve(json(board([task])));
+  });
+  expect(screen.getByRole("heading", { name: "Blocked (1)" })).toBeTruthy();
+});
+
