@@ -610,36 +610,61 @@ def e2e_folders(temporary: Path) -> list[Path]:
     )
 
 
-def e2e_objects() -> tuple[list[str], list[str], list[Path]]:
-    """Every smoke test project, image tag and temporary folder on this host."""
+LABEL_LISTINGS = {
+    "containers": ["ps", "--all"],
+    "networks": ["network", "ls"],
+    "volumes": ["volume", "ls"],
+}
+
+
+def project_labels(kind: str) -> list[str]:
+    """The Compose project labels of every container, network or volume on this host."""
     label = f'{{{{.Label "{PROJECT_LABEL}"}}}}'
+    command = ["docker", *LABEL_LISTINGS[kind], "--format", label]
+    return execute(command, "label list").stdout.splitlines()
+
+
+def image_references() -> list[str]:
+    command = ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]
+    return execute(command, "images").stdout.splitlines()
+
+
+def e2e_objects(problems: list[str], stage: str) -> tuple[list[str], list[str], list[Path]]:
+    """Every smoke test project, image tag and temporary folder on this host.
+
+    Each listing is independent. A failed listing is recorded in `problems`, and the other
+    listings still run. The folders need no Docker, so a Docker failure never hides them.
+    """
     labels: list[str] = []
-    for listing in (["ps", "--all"], ["network", "ls"], ["volume", "ls"]):
-        labels += execute(["docker", *listing, "--format", label], "label list").stdout.splitlines()
-    images = execute(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"], "images")
-    folders = e2e_folders(Path(tempfile.gettempdir()))
-    return e2e_projects(labels), e2e_tags(images.stdout.splitlines()), folders
+    references: list[str] = []
+    folders: list[Path] = []
+    for kind in LABEL_LISTINGS:
+        step = f"{stage} listing of {kind}"
+        attempt(problems, step, lambda kind=kind: labels.extend(project_labels(kind)))
+    attempt(problems, f"{stage} listing of images", lambda: references.extend(image_references()))
+    step = f"{stage} listing of temporary folders"
+    attempt(problems, step, lambda: folders.extend(e2e_folders(Path(tempfile.gettempdir()))))
+    return e2e_projects(labels), e2e_tags(references), folders
 
 
 def clean_all() -> int:
-    """Remove every smoke test object, then list again. Return 1 when anything remains."""
+    """Remove every smoke test object, then list again. Return 1 when anything remains,
+    when a removal failed, or when a listing failed, before or after the removal."""
     problems: list[str] = []
     with deferred_signals():
-        projects, tags, folders = e2e_objects()
+        projects, tags, folders = e2e_objects(problems, "first")
         for project in projects:
             log(f"remove {project}")
-            remove_project(project, [], problems)
+            step = f"removal of {project}"
+            attempt(problems, step, lambda project=project: remove_project(project, [], problems))
         for tag in tags:
             log(f"remove image tag {tag}")
             attempt(problems, f"image tag removal of {tag}", lambda tag=tag: remove_tag(tag))
         for folder in folders:
             attempt(problems, f"removal of {folder}", lambda folder=folder: remove_folder(folder))
-        try:
-            projects, tags, folders = e2e_objects()
-            remaining = [f"project {p}" for p in projects] + [f"image {t}" for t in tags]
-            remaining += [f"temporary folder {folder}" for folder in folders]
-        except Exception as error:  # Broad on purpose: an unchecked host counts as not clean
-            remaining = [f"the second listing failed: {summary(error)}"]
+        projects, tags, folders = e2e_objects(problems, "second")
+    remaining = [f"project {p}" for p in projects] + [f"image {t}" for t in tags]
+    remaining += [f"temporary folder {folder}" for folder in folders]
     return report_clean(remaining + problems)
 
 

@@ -648,7 +648,7 @@ def test_clean_all_fails_when_something_remains(
     expected = {
         "stuck-tag": f"image pm-app-web-dev:e2e-{RUN_ID}",
         "folder": f"temporary folder {temporary / f'pm-app-e2e-{RUN_ID}'}",
-        "second-listing": "the second listing failed: E2EError: daemon gone",
+        "second-listing": "second listing of containers failed: E2EError: daemon gone",
     }[failure]
     if failure == "stuck-tag":
         host.stuck_tags.add(f"pm-app-web-dev:e2e-{RUN_ID}")
@@ -679,3 +679,65 @@ def test_back_project_allows_the_back_forward_cache() -> None:
     assert '"BackForwardCacheDisabledByCommandLine",' in spec
     assert '"BackForwardCacheDisabledForDelegate",' in spec
     assert spec.count("await page.goto(") == 2  # the list and the board as full page loads
+
+
+# ---- review round 3 ----
+
+
+# Review round 3, finding 1: a failed Docker listing at the start of `make e2e-clean` stops
+# nothing. The other listings still run, the folders with the credentials still go, and the
+# command exits 1 with the failed listing named.
+def test_clean_all_continues_after_a_failed_container_listing(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_once["label list"] = runner.E2EError("Cannot connect to the Docker daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    assert "first listing of containers failed: E2EError: Cannot connect" in output
+    # The network and volume listings still found the project, so it is gone completely.
+    assert host.project_objects() == []
+    assert host.tags == {"pm-app:local"}
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 3, finding 1: a failed image listing at the start still removes the projects and
+# the folders. The tags stay, the second listing names them, and the command exits 1.
+def test_clean_all_continues_after_a_failed_image_listing(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_once["images"] = runner.E2EError("Cannot connect to the Docker daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    assert "first listing of images failed: E2EError: Cannot connect" in output
+    assert f"image pm-app:e2e-{RUN_ID}" in output
+    assert host.project_objects() == []
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 3, finding 1: the folders need no Docker. With every Docker listing failing,
+# `make e2e-clean` still removes them, and it exits 1 with each failed listing named.
+def test_clean_all_removes_folders_without_docker(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_always["label list"] = runner.E2EError("no daemon")
+    host.fail_always["images"] = runner.E2EError("no daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    for stage in ("first", "second"):
+        for kind in ("containers", "networks", "volumes", "images"):
+            assert f"{stage} listing of {kind} failed: E2EError: no daemon" in output
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
