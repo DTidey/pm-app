@@ -57,12 +57,21 @@ export function board(cards: TaskCard[], totals: Partial<Record<WorkflowState, n
   return result;
 }
 
+// Requests that no handler answers. The production code catches a rejected fetch, so a throw
+// alone does not fail a test. `testSetup.ts` checks this list after every test.
+const unexpected: string[] = [];
+
+export function takeUnexpectedRequests(): string[] {
+  return unexpected.splice(0, unexpected.length);
+}
+
 // Answers each request with the handler for "METHOD path". An unknown request fails the test.
 export function stubApi(handlers: Record<string, Handler>) {
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
     const handler = handlers[key];
     if (handler === undefined) {
+      unexpected.push(key);
       throw new Error(`unexpected request: ${key}`);
     }
     return handler(init);
