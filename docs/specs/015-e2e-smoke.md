@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/015-e2e-smoke.md`  
 **Spec slug:** e2e-smoke  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** DTidey  
 **Date:** 2026-12-06
 
