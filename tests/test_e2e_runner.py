@@ -335,6 +335,9 @@ def test_no_certificate_bypass() -> None:
     script = (E2E / "run-tests.sh").read_text("utf-8")
     assert 'certutil -A -d "sql:$database" -n pm-app-e2e-throwaway-ca -t "C,,"' in script
     assert "ssl.create_default_context(cafile=" in (E2E / "run_e2e.py").read_text("utf-8")
+    assert "context.minimum_version = ssl.TLSVersion.TLSv1_2" in (E2E / "run_e2e.py").read_text(
+        "utf-8"
+    )
 
 
 # AC6 adversarial: a configuration that turns off the certificate check is detected

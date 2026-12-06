@@ -405,6 +405,7 @@ def migrate_and_seed(run: Run) -> None:
 def https_status(port: int, path: str, ca_file: Path) -> int | None:
     """GET https://pm.localhost:<port><path> on 127.0.0.1, with the full certificate check."""
     context = ssl.create_default_context(cafile=str(ca_file))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     connection = http.client.HTTPSConnection(HOST, port, context=context, timeout=10)
     try:
         sock = socket.create_connection(("127.0.0.1", port), timeout=10)
