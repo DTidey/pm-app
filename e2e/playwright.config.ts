@@ -1,5 +1,6 @@
 // Browser smoke test (packet 015). `make e2e-dev` runs it in the runner image against a
-// throwaway stack. It never runs in `make test` or in CI.
+// throwaway stack. It never runs in `make test` or in the `CI` workflow. The `E2E` workflow runs
+// `make e2e-dev` on push to main and on manual start (packet 016).
 import { defineConfig, devices } from "@playwright/test";
 
 // The one Node global that this file reads. The package has no @types/node.

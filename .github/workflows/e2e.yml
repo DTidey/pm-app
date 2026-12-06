@@ -1,0 +1,57 @@
+name: E2E
+
+# The browser smoke test of packet 015 (packet 016, David's decision 2026-12-06, to be recorded
+# as DEC-39). Only on push to main and on manual start: never on pull requests, so PR code never
+# runs here. Not a required status check.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per ref at a time. A running smoke test is never cancelled, so each commit on main
+# keeps its result and its cleanup.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    # Without a layer cache the run builds four images, Chromium included (estimate 10-20
+    # minutes). The step limits of run_e2e.py add up to more than two hours, so this stops a
+    # stuck run much sooner than the default of 360 minutes.
+    timeout-minutes: 45
+    env:
+      # run_e2e.py uses the standard library only: uv installs Python 3.14 from
+      # .python-version and no project dependencies.
+      UV_NO_PROJECT: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.1
+
+      # bash sets pipefail, so a failed smoke test fails the step despite the tee.
+      - name: Browser smoke test
+        shell: bash
+        run: |
+          mkdir -p e2e/test-results
+          make e2e-dev 2>&1 | tee e2e/test-results/run.log
+
+      # Traces, screenshots, stack.log and run.log. The CA, the certificates and the env file
+      # with the database passwords live in a temporary folder outside e2e/test-results/.
+      - name: Upload failure files
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e/test-results/
+          retention-days: 7
+
+      # Finds nothing after a clean run. Fails the job when a run left something behind.
+      - name: Remove leftovers
+        if: always()
+        run: |
+          make e2e-clean

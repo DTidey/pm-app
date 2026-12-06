@@ -1,0 +1,214 @@
+"""The `E2E` workflow -- packet 016-e2e-ci (AC1-AC4).
+
+The workflow runs `make e2e-dev` on push to main and on manual start only. These tests parse
+the YAML. They never start the workflow or the smoke test.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+import yaml
+
+WORKFLOWS = Path(".github/workflows")
+E2E_WORKFLOW = WORKFLOWS / "e2e.yml"
+TIMEOUT_MINUTES = 45
+RUN_STEP = "mkdir -p e2e/test-results\nmake e2e-dev 2>&1 | tee e2e/test-results/run.log"
+UPLOAD = {
+    "name": "e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}",
+    "path": "e2e/test-results/",
+    "retention-days": 7,
+}
+
+
+def _load(path: Path = E2E_WORKFLOW) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _trigger(workflow: dict) -> dict:
+    # PyYAML (YAML 1.1) loads the bare key `on` as boolean True.
+    return workflow.get("on", workflow.get(True))
+
+
+def _job(workflow: dict) -> dict:
+    return workflow["jobs"]["e2e"]
+
+
+def _steps(workflow: dict) -> list[dict]:
+    return _job(workflow)["steps"]
+
+
+def _step(workflow: dict, name: str) -> dict:
+    (step,) = [step for step in _steps(workflow) if step.get("name") == name]
+    return step
+
+
+def trigger_problems(workflow: dict) -> list[str]:
+    """Empty when the triggers are exactly push to main and a manual start with no inputs."""
+    trigger = _trigger(workflow)
+    if not isinstance(trigger, dict):
+        return [f"trigger is not a mapping: {trigger!r}"]
+    problems = []
+    if set(trigger) != {"push", "workflow_dispatch"}:
+        problems.append(f"events {sorted(trigger)}")
+    if trigger.get("push") != {"branches": ["main"]}:
+        problems.append(f"push {trigger.get('push')}")
+    if trigger.get("workflow_dispatch") is not None:
+        problems.append("workflow_dispatch has inputs or options")
+    return problems
+
+
+def permission_problems(workflow: dict) -> list[str]:
+    problems = []
+    if workflow.get("permissions") != {"contents": "read"}:
+        problems.append(f"workflow permissions {workflow.get('permissions')}")
+    problems += [f"job {name} sets permissions" for name, job in workflow["jobs"].items()
+                 if "permissions" in job]  # fmt: skip
+    return problems
+
+
+def _uses(workflow: dict) -> dict[str, str]:
+    """Action name -> version of every `uses` in every job."""
+    pairs = [
+        step["uses"].split("@", 1)
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "uses" in step
+    ]
+    return dict(pairs)
+
+
+# AC1: one job `e2e` with no `name` key, so GitHub reports the check as `e2e`
+def test_e2e_workflow_name_and_job() -> None:
+    workflow = _load()
+    assert workflow["name"] == "E2E"
+    assert list(workflow["jobs"]) == ["e2e"]
+    assert "name" not in _job(workflow)
+    assert _job(workflow)["runs-on"] == "ubuntu-latest"
+
+
+# AC1: push to main and a manual start only. Never a pull request trigger or a schedule
+def test_e2e_workflow_triggers() -> None:
+    workflow = _load()
+    assert trigger_problems(workflow) == []
+    text = E2E_WORKFLOW.read_text(encoding="utf-8")
+    for event in ("pull_request", "pull_request_target", "schedule", "workflow_run"):
+        assert event not in _trigger(workflow), event
+    assert "pull_request" not in text
+
+
+# AC1 adversarial: every added or widened trigger is detected
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda t: t.__setitem__("pull_request", None),
+        lambda t: t.__setitem__("pull_request_target", {"branches": ["main"]}),
+        lambda t: t.__setitem__("schedule", [{"cron": "0 3 * * *"}]),
+        lambda t: t.__setitem__("push", {"branches": ["main", "hermes/**"]}),
+        lambda t: t.__setitem__("push", None),
+        lambda t: t.__setitem__("workflow_dispatch", {"inputs": {"ref": {"type": "string"}}}),
+        lambda t: t.pop("workflow_dispatch"),
+    ],
+    ids=["pr", "pr-target", "schedule", "other-branch", "every-push", "inputs", "no-manual"],
+)
+def test_adversarial_e2e_trigger_drift_detected(mutate: Callable[[dict], None]) -> None:
+    workflow = copy.deepcopy(_load())
+    mutate(_trigger(workflow))
+    assert trigger_problems(workflow) != []
+
+
+# AC2: a read-only token at workflow level, and no job widens it
+def test_e2e_workflow_permissions() -> None:
+    assert permission_problems(_load()) == []
+
+
+# AC2 adversarial: a write permission or a job-level permission is detected
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda w: w["permissions"].__setitem__("contents", "write"),
+        lambda w: w["permissions"].__setitem__("actions", "write"),
+        lambda w: w.__setitem__("permissions", "write-all"),
+        lambda w: w.pop("permissions"),
+        lambda w: w["jobs"]["e2e"].__setitem__("permissions", {"pull-requests": "write"}),
+    ],
+    ids=["contents-write", "actions-write", "write-all", "default-token", "job-level"],
+)
+def test_adversarial_e2e_permission_drift_detected(mutate: Callable[[dict], None]) -> None:
+    workflow = copy.deepcopy(_load())
+    mutate(workflow)
+    assert permission_problems(workflow) != []
+
+
+# AC2: no secret reaches the job
+def test_e2e_workflow_has_no_secrets() -> None:
+    text = E2E_WORKFLOW.read_text(encoding="utf-8")
+    assert "secrets." not in text and "secrets[" not in text
+    assert "GITHUB_TOKEN" not in text and "github.token" not in text
+
+
+# AC2: one run per ref at a time, never cancelled, and a job limit
+def test_e2e_workflow_concurrency_and_timeout() -> None:
+    workflow = _load()
+    assert workflow["concurrency"] == {
+        "group": "e2e-${{ github.ref }}",
+        "cancel-in-progress": False,
+    }
+    assert _job(workflow)["timeout-minutes"] == TIMEOUT_MINUTES
+
+
+# AC3: checkout and setup-uv as in ci.yml, upload-artifact pinned the same way (major tag)
+def test_e2e_workflow_actions_match_ci() -> None:
+    uses = _uses(_load())
+    ci = _uses(_load(WORKFLOWS / "ci.yml"))
+    assert uses == {
+        "actions/checkout": ci["actions/checkout"],
+        "astral-sh/setup-uv": ci["astral-sh/setup-uv"],
+        "actions/upload-artifact": "v7",
+    }
+    assert "actions/setup-node" not in uses, "the host needs no Node: the runner image has it"
+
+
+# AC3: Python 3.14 only, no project install, and `make e2e-dev` with pipefail and a run log
+def test_e2e_workflow_steps() -> None:
+    workflow = _load()
+    assert _job(workflow)["env"] == {"UV_NO_PROJECT": "1"}
+    steps = _steps(workflow)
+    assert [step.get("uses", step.get("name")) for step in steps] == [
+        "actions/checkout@v7",
+        "astral-sh/setup-uv@v10.4.1",
+        "Browser smoke test",
+        "actions/upload-artifact@v7",
+        "Remove leftovers",
+    ]
+    assert "with" not in steps[0], "the smoke test needs no git history"
+    smoke = _step(workflow, "Browser smoke test")
+    # `shell: bash` runs `bash -eo pipefail`, so the tee does not hide a failed run.
+    assert smoke["shell"] == "bash"
+    assert smoke["run"].strip() == RUN_STEP
+    assert "if" not in smoke
+    runs = "\n".join(step.get("run", "") for step in steps)
+    assert "make sync" not in runs and "npm" not in runs and "uv sync" not in runs
+
+
+# AC4: the failure files are uploaded only after a failure, for 7 days, then the cleanup runs
+def test_e2e_workflow_failure_artifact() -> None:
+    workflow = _load()
+    upload = _step(workflow, "Upload failure files")
+    assert upload["if"] == "failure()"
+    assert upload["uses"] == "actions/upload-artifact@v7"
+    # No `include-hidden-files`: the action leaves hidden files out by default.
+    assert upload["with"] == UPLOAD
+
+
+# AC4: `make e2e-clean` always runs, after the upload
+def test_e2e_workflow_clean_always() -> None:
+    workflow = _load()
+    clean = _step(workflow, "Remove leftovers")
+    assert clean["if"] == "always()"
+    assert clean["run"].strip() == "make e2e-clean"
+    steps = _steps(workflow)
+    assert steps.index(clean) == steps.index(_step(workflow, "Upload failure files")) + 1
