@@ -50,3 +50,27 @@ updates:
     labels:
       - "dependencies"
     open-pull-requests-limit: 10
+
+  - package-ecosystem: "npm"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+    # Playwright stays on the 1.65 line, pinned exactly (DEC-38): patch updates only.
+    ignore:
+      - dependency-name: "@playwright/test"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+    # Node stays on 22 (David's decision), as in the root entry. Minor and patch updates still arrive.
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 10
