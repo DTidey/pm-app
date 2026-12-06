@@ -2,13 +2,13 @@
 
 **Spec file:** `docs/specs/018-admin-screens.md`  
 **Spec slug:** admin-screens  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** DTidey  
 **Date:** 2026-12-06
 
 ## Problem statement
 - Problem:
-  - 06-delivery-and-acceptance, section 2.3, Increment 2 row (C) adds "administration screens for user roles, suspension, teams and memberships, because there is no generated administration site (DEC-15)".
+  - 06-delivery-and-acceptance, section 2.3, Increment 2 row (C) adds the administration screens. The quoted text is "administration screens for user roles, suspension, teams and memberships, because there is no generated administration site (DEC-15)".
   - Packet 008 built the actions `user.manage`, `team.manage` and `team.membership.manage`. It built no write endpoint and no screen for them (packet 008, "Follow-ups").
   - Today an administrator can change a role, a suspension, a team or a membership only with SQL.
 - David's decision 2026-12-06: build the Increment 2 administration screens next, as packet 018. The scope is exactly these four areas:
@@ -86,11 +86,11 @@ Out of scope / non-goals:
 - Team retirement and outstanding work. 01-work-management, section 5.1 holds the C sentence "Reassign its outstanding work before final retirement" (BK-02, DEC-05).
   - The brief for this packet calls the sentence P. The document marks it C.
   - A retire endpoint that retires a team with outstanding work contradicts the C sentence.
-  - This packet therefore refuses to retire a team that has an outstanding task: a task of the team that is not archived and not Done (00-overview, glossary, "Outstanding task").
+  - This packet therefore refuses to retire a team that has an outstanding task. An outstanding task is a task of the team that is not archived and not Done (00-overview, glossary).
   - The answer is `409` with `team_has_outstanding_work`. The administrator first finishes the tasks, or a later packet reassigns them (BK-02).
   - "Questions for David" asks whether this is the intended reading.
 - A new membership on a retired team. 01-work-management, section 5.1 (P) says that retirement blocks new assignments. No rule allows new members on a retired team. This packet refuses the add with `409` and `team_retired`. This resolves a P rule. It does not invent a new rule.
-- A new membership needs an enabled user. A suspended user cannot be added. The web picker lists enabled users only. The server gives `422` with `invalid_reference` for a missing or suspended user.
+- A new membership needs an enabled user. The server refuses a suspended user. The web picker lists enabled users only. The server gives `422` with `invalid_reference` for a missing or suspended user.
 - Removing a membership deletes the `team_membership` row. The `admin_audit` row keeps the history. A soft delete changes the actor and every selector, and no rule asks for it.
 - Team names are unique among all teams, also retired teams. The comparison ignores letter case and leading or trailing spaces. No C rule states a uniqueness rule. Two teams with the same name confuse pickers and lists.
 - A request that changes nothing gives `200` with the current record. It writes no audit row and does not increment `disclosure_revision`. The cases are: the same role, the suspension of a suspended user and the reactivation of an enabled user.
@@ -130,7 +130,7 @@ Every write of this packet runs in `run_protected_write()`. The transaction take
    - An access change (`access_change=True`) takes it `FOR UPDATE`. It increments the value with `bump_disclosure_revision()` only when the state changes. The row lock covers the update, so there is no lock upgrade.
    - A team create or a team rename takes it `FOR SHARE`, as every other protected write does.
 2. The helper re-reads the actor after step 1. A missing or suspended actor gives the 404 of packet 008.
-3. Step 5, other rows, in this order: `team` rows, then `user` rows, then `session` and `team_membership` rows. A changed row is locked `FOR NO KEY UPDATE` the first time. A row that the write only reads is locked `FOR SHARE`.
+3. Step 5, other rows, in this order: `team` rows, then `user` rows, then `session` and `team_membership` rows. The write locks a row that it changes `FOR NO KEY UPDATE` the first time. It locks a row that it only reads `FOR SHARE`.
 
 Effects:
 - Two access changes never run at the same time. The second waits and then sees the committed result of the first.
@@ -173,7 +173,7 @@ Pagination of the user list and the member list:
 - Role change:
   - A missing user gives 404.
   - The same role gives `200` and changes nothing.
-  - The last-administrator rule: when the user is an enabled administrator and the new role is not administrator, at least one other enabled administrator must remain. Otherwise `409` with `last_administrator`.
+  - The last-administrator rule applies when the user is an enabled administrator and the new role is not administrator. Then at least one other enabled administrator must remain. Otherwise `409` with `last_administrator`.
   - Else the role changes, `disclosure_revision` increments and one audit row `user.role_changed` records the old and the new role.
 - Suspend:
   - A missing user gives 404. A suspended user gives `200` and changes nothing.
@@ -181,22 +181,22 @@ Pagination of the user list and the member list:
   - No rule blocks a suspension. This includes the last enabled administrator and the actor (section 2.7 rule 9).
 - Reactivate:
   - A missing user gives 404. An enabled user gives `200` and changes nothing.
-  - Else `reactivate_user()` clears `suspended`, `disclosure_revision` increments and the audit row `user.reactivated` is written.
+  - Else `reactivate_user()` clears `suspended`, `disclosure_revision` increments and the service writes the audit row `user.reactivated`.
   - This route is the only path that clears a suspension. Sign-in never clears it.
 - Team create: the name must be unique (`409` with `team_name_taken`). The audit row is `team.created`. No `disclosure_revision` change.
 - Team update: the name rules of create. The audit row `team.updated` records the old and new values of the changed fields. No `disclosure_revision` change. A body with no field gives 422.
 - Team retire:
   - A retired team gives `409` with `team_retired`.
   - A team with an outstanding task gives `409` with `team_has_outstanding_work`.
-  - Else `retired` becomes true, `disclosure_revision` increments and the audit row `team.retired` is written.
+  - Else `retired` becomes true, `disclosure_revision` increments and the service writes the audit row `team.retired`.
 - Membership add:
   - A retired team gives `409` with `team_retired`.
   - A missing or suspended user gives `422` with `invalid_reference`.
   - An existing membership gives `409` with `membership_exists`.
-  - Else the row is inserted, `disclosure_revision` increments and the audit row `team.membership_added` is written. No role changes (AC-01).
+  - Else the service inserts the row, increments `disclosure_revision` and writes the audit row `team.membership_added`. No role changes (AC-01).
 - Membership remove:
   - A user who is not a member gives 404.
-  - Else the row is deleted, `disclosure_revision` increments and the audit row `team.membership_removed` is written. No role changes (AC-01). A retired team also allows the removal.
+  - Else the service deletes the row, increments `disclosure_revision` and writes the audit row `team.membership_removed`. No role changes (AC-01). A retired team also allows the removal.
 - A team audit row has `target_user_id` null, except a membership row, which names the member. `details` holds the team ID.
 
 ### Denials
@@ -264,7 +264,7 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 - AC6: `POST /api/v1/teams` creates a team with `201`, `TeamView` and `Location`, and writes one `team.created` audit row. A blank, too long or not storable name, a too long description and an extra field give 422. A name that matches another team, ignoring case and outer spaces, gives `409` with `team_name_taken`. `disclosure_revision` does not change.
 - AC7: `PATCH /api/v1/teams/{team_id}` changes the name, the description or both, and writes one `team.updated` audit row. It follows the name rules of AC6. An empty body gives 422. `disclosure_revision` does not change.
 - AC8: `POST /api/v1/teams/{team_id}/retire` retires the team, increments `disclosure_revision` and writes one `team.retired` audit row. The next request of a member no longer has access through the team. A retired team gives `409` with `team_retired`. A team with an outstanding task gives `409` with `team_has_outstanding_work` and stays active.
-- AC9: `GET /api/v1/teams/{team_id}/memberships` gives an administrator the members of the team as `UserView` items, ordered by name and ID, with `total` before pagination and a working cursor.
+- AC9: `GET /api/v1/teams/{team_id}/memberships` gives an administrator the members of the team as `UserView` items, ordered by name and ID. `total` comes before pagination, and the cursor works.
 - AC10: `POST /api/v1/teams/{team_id}/memberships` adds the member with `201`, and `DELETE /api/v1/teams/{team_id}/memberships/{user_id}` removes the member with `204`. Each increments `disclosure_revision` and writes one audit row. The next request of that user has the new team set. No role changes. A retired team gives `409` with `team_retired` on add. A missing or suspended user gives `422` with `invalid_reference`. An existing membership gives `409` with `membership_exists`. A removal of a non-member gives 404.
 - AC11: Every new route denies a Contributor, a Portfolio viewer, a suspended user and an anonymous caller who send the request directly. The answers are 401, 403 or 404 as in "Denials", and nothing changes. Every unsafe route refuses a missing CSRF token. Every new route is in the route inventories of packets 008 and 009 and in OpenAPI. An inventory test lists every unsafe API route and fails when its service does not use `run_protected_write()`.
 - AC12: Concurrent changes are ordered (AC-28). A write that waits for a concurrent access change is checked under the committed new state. Cases: an actor demoted or suspended while the write waits gets 403 or 404 and nothing commits. A membership add that waits for the retirement of its team gets `team_retired`. Two concurrent demotions of the last two enabled administrators leave one enabled administrator.
@@ -272,7 +272,7 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 - AC14: The user screen shows every user with name, email, role and status. "Save role", "Suspend" and "Reactivate" send the right method, path, body and CSRF token as a user action, then reload the list. Each server error shows in an alert, and a `409 last_administrator` shows its own message.
 - AC15: The team screen shows every team. "Create team", "Edit" and "Retire" send the right requests with the CSRF token and then reload the list. "Retire" sends nothing before the confirmation. Field errors and `409` messages show at the form or in an alert. No control restores a retired team.
 - AC16: The member screen shows the team and its members. "Add member" offers only enabled users who are not members, and "Remove" removes one member. Both send the CSRF token and then reload the members. A retired team shows no add form. Errors show in an alert.
-- AC17: The screens render names and descriptions as text, have no inline style or HTML injection, use labelled fields and real buttons, and change no data on screen before the server answers. The CSP does not change.
+- AC17: The screens render names and descriptions as text. They have no inline style or HTML injection, and they use labelled fields and real buttons. They change no data on screen before the server answers. The CSP does not change.
 - AC18: `README.md` describes the new routes and the administration walk-through. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet.
 
 ## Security considerations
@@ -289,7 +289,7 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 - Data exposure or privacy impact:
   - The user list holds names and emails. Only administrators get it.
   - The member list goes only to administrators. Contributors and Portfolio viewers still see no members (DEC-32.2).
-  - The audit rows and the `pm.audit` log hold the actor ID, the target user ID, team IDs and names, and the old and new roles. They hold no token.
+  - The audit rows and the `pm.audit` log hold the actor ID, the target user ID, team IDs and names. They also hold the old and new roles. They hold no token.
 - File system access impact: none.
 - Network or external service impact: none.
 - Dependency or supply-chain impact: none. No new dependency.
@@ -336,7 +336,7 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 ## Questions for David
 - Restoring a retired team: no C or P rule defines it. Is a "restore team" action wanted? If yes, does a restore bring back the old memberships and grants at once?
 - Downgrading the last enabled administrator (section 2.7 rule 9, P part) and its UI warning: this packet refuses the downgrade with `last_administrator`. Is the P proposal (allow it after a warning) wanted instead?
-- Team retirement with outstanding work: this packet reads the C sentence "Reassign its outstanding work before final retirement" (01-work-management, section 5.1) as a precondition. Retirement is refused while the team has a task that is not Done and not archived. Is that the intended reading, or is the reassignment a manual step only?
+- Team retirement with outstanding work: this packet reads the C sentence "Reassign its outstanding work before final retirement" (01-work-management, section 5.1) as a precondition. The service refuses retirement while the team has a task that is not Done and not archived. Is that the intended reading, or is the reassignment a manual step only?
 
 ## Follow-ups
 - ARCHITECTURE.md 4.5, lock order: record that step 5 for administration writes is `team` rows, then `user` rows, then `session` and `team_membership` rows. Record that an access change takes `disclosure_revision` `FOR UPDATE` first and updates the value only when the state changes.
@@ -344,11 +344,12 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 - ARCHITECTURE.md 5.1: record the unique team-name rule and that removing a membership deletes its row.
 - ARCHITECTURE.md 10.2: record the routes of this packet and the problem types `last_administrator`, `team_name_taken`, `team_retired`, `team_has_outstanding_work` and `membership_exists`.
 - 03-access-control or 01-work-management: record the rules that this packet chose for team names, retired teams and suspended users in memberships.
-- AC-25 rule 20: the operator commands `bootstrap-admin` and `dev-seed` change roles without an increment of `disclosure_revision`. A later packet adds the increment, so the operator path also follows the trigger list.
+- AC-25 rule 20: the operator commands `admin-bootstrap` and `dev-seed` change roles without an increment of `disclosure_revision`. A later packet adds the increment, so the operator path also follows the trigger list.
 - The reassignment of outstanding work before retirement (BK-02 team-retirement checklist), with the bulk team change of Increment 3.
 - A task move does not check whether the team is retired. A Done task of a retired team can therefore move back to an outstanding state. Decide this with task edit (packet 019) or BK-02.
 - The live `access.changed` event and the re-check of open connections (AC-27) for every access change of this packet.
 - `If-Match` for the team update. Teams have no revision column, so the last write wins today.
+- A profile that the operator command or `dev-seed` created has no name and no email until the first sign-in. The user screen shows it as "Unnamed user", so two such profiles look the same. A later packet can show another identifying value. Okta subjects are not shown today.
 - The two open questions in "Questions for David".
 
 ## Decision log

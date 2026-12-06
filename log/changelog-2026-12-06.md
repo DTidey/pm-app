@@ -348,3 +348,39 @@ David chose option 1 of the review on 2026-12-06: fix both findings in this pack
 - The port is part of the Dex issuer, and the service finds users by the issuer and subject pair.
 - On a database with the sample data, a new port gives the synthetic users new profiles. `dev-seed` does not write the access fixture again, so the new `owner` and `viewer` have no grants.
 - The README now says that a port change of the `dev` profile needs a fresh database. `make e2e-dev` always uses a fresh throwaway database.
+
+# Packet 018: administration screens
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why an access change takes the revision row FOR UPDATE first
+
+- ARCHITECTURE.md 4.5 says that an access change takes `disclosure_revision` exclusively with `UPDATE`.
+- `protected_write()` took the row `FOR SHARE`. An `UPDATE` after that is a lock upgrade, which DEC-29.4 forbids. Two access changes that both hold the shared lock and then update the row deadlock.
+- The helper therefore takes the row `FOR UPDATE` at once in the new `access_change` mode. `bump_disclosure_revision()` updates the value only when the request changes access state. A request that changes nothing then does not invalidate reports (JOB-04).
+- A mutation check confirmed it: with `FOR SHARE` in the access-change mode, the lock-order test and the ordering test fail. The race test of two self-downgrades still passes, because the later `UPDATE` deadlocks and the retry checks again. That is also correct behaviour, but the helper tests are the guard.
+
+## Why retirement is refused while a team has outstanding work
+
+- 01-work-management, section 5.1 marks "Reassign its outstanding work before final retirement" as C (BK-02, DEC-05). The brief called it P.
+- A retire endpoint that ignores outstanding work contradicts a C sentence. No reassignment tool exists yet (BK-02 and task edit come later).
+- The conservative reading: refuse with `team_has_outstanding_work` while a task of the team is not Done and not archived. The spec asks David whether this is the intended reading.
+
+## Why the user list cursor holds the user ID only
+
+- User names come from Okta and have no length limit. A cursor with the name can pass `MAX_CURSOR_LENGTH`, and then the server cannot accept its own cursor.
+- The service reads the name of the cursor user in the same snapshot and continues after (name, ID). Users are never deleted, so the anchor always exists. A renamed anchor moves the start of the next page only.
+
+## Why membership removal deletes the row
+
+- A soft delete changes `load_actor()` and every membership condition of the selectors.
+- The `admin_audit` row keeps the history. The runtime role gets `DELETE` on `team_membership` only. ARCHITECTURE.md 4.5 says that no grant includes `DELETE`, so the spec lists this as a follow-up for the document.
+
+## Why the web form resets a refused role
+
+- The user row is keyed by the user ID and the server role, so an accepted change remounts the row.
+- A refused change (for example `last_administrator`) keeps the server role, so the key stays and the select kept the stale choice. A Vitest case found this. The row now resets its select to the server role after a refused change.
+
+## Why the smoke test runs
+
+- The Administration link is in the user bar, which the smoke test shares. One step in `e2e/tests/sign-in.spec.ts` checks that only `admin` sees the link and the user screen. Every other user gets "Page not found." on `/admin/users`.

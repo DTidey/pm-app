@@ -84,6 +84,15 @@ Release policy:
   - the run never reads `dev.env`, never uses port 8443 and never touches a running dev stack. `make test` and CI do not run it
   - each run writes its traces, screenshots and `stack.log` into its own folder, `e2e/test-results/<run id>/`. The folders stay after the run
   - the README section "Browser smoke test".
+- The administration screens for user roles, suspension, teams and memberships (packet `018-admin-screens`, David's decision of 2026-12-06, 06-delivery-and-acceptance section 2.3, Increment 2 row):
+  - the routes `GET /api/v1/users`, `PATCH /api/v1/users/{user_id}`, `POST /api/v1/users/{user_id}/suspend` and `POST /api/v1/users/{user_id}/reactivate`
+  - the routes `POST /api/v1/teams`, `PATCH /api/v1/teams/{team_id}` and `POST /api/v1/teams/{team_id}/retire`
+  - the routes `GET` and `POST /api/v1/teams/{team_id}/memberships` and `DELETE /api/v1/teams/{team_id}/memberships/{user_id}`
+  - service administrators only. Every write uses the protected-write helper. Access changes take the disclosure revision row exclusively and increment it, and every change writes one `admin_audit` row
+  - Alembic revision `0005`: a unique team-name index (letter case and outer spaces ignored) and the runtime write privileges on `team`, `team_membership` and `admin_audit`
+  - the screens `/admin/users`, `/admin/teams` and `/admin/teams/<team_id>`, and an Administration link for administrators only
+  - an inventory test that fails when an unsafe API route does not use the protected-write helper (DEC-37.9)
+  - the README section "Administration".
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

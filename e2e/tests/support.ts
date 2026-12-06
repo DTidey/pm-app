@@ -83,6 +83,8 @@ export const SIGN_OUT_FAILED = "Sign-out failed. Try again.";
 export const CREATE_PROJECT = "Create project";
 export const CREATE_TASK = "Create task";
 export const ALL_PROJECTS = "All projects";
+// Packet 018: the user-bar link that only service administrators see.
+export const ADMINISTRATION = "Administration";
 
 // The user bar as the page renders it: "Signed in as <name> (<role label>)". Dex gives the
 // synthetic users their username as the name.
