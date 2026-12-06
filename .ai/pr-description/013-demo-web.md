@@ -62,7 +62,7 @@
 - Disposition: the server authorisation of packet 012 does not change. The screens hide controls by role for convenience only. The new client code renders user text as text, keeps the CSRF token in memory and puts only IDs in the page address. No new dependency.
 - Results:
   - `make test`: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the new `/projects` paths of `test_spa_index`. Vitest and the build with `check:no-eval` passed in the same run.
-  - Vitest after review round 1: 11 files, 127 tests passed. The new and changed web files hold 73 of them.
+  - Vitest after review round 1: 10 files, 127 tests passed.
   - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities) and `make precommit` passed.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - A mutation check: three deliberate faults (a marked reload, a fixed revision, an open `canWrite()`) each made tests fail.
