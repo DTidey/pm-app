@@ -369,7 +369,7 @@ test("Load more answered with 400 reloads the column with a message", async () =
   await screen.findByText("1 of 2 shown");
   fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "More cards could not be loaded. The column is reloaded.",
+    "More cards did not load. The column is reloaded.",
   );
   await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2"]));
 });

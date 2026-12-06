@@ -23,7 +23,7 @@ interface Changed {
 const FIRST_PAGE = 50;
 const MAX_PAGE = 200;
 const COLUMN_CHANGED = "This column changed. It is reloaded.";
-const LOAD_FAILED = "More cards could not be loaded. The column is reloaded.";
+const LOAD_FAILED = "More cards did not load. The column is reloaded.";
 
 export function useColumnPages(
   board: ProjectBoard | null,

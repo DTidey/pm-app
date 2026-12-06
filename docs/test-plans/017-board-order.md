@@ -37,11 +37,11 @@ Spec: `docs/specs/017-board-order.md`
 | AC9 | `test_board_paging_api.py`: `test_first_page_reloads_loaded_range`, `test_cursor_bound_to_context`, `test_cursor_bound_to_direction`, `test_cursor_bound_to_project`, `test_cursor_bound_to_actor`, `test_adversarial_broken_cursors`, `test_restart_invalidates_cursors`, `test_column_changed` (4 changes), `test_change_after_loaded_range`. `test_sealed_cursor.py`: every test |
 | AC10 | `test_demo_slice.py::test_no_rank_in_any_response` (the reorder, its 409, the board with cursors, the column pages and the 400 body). `test_sealed_cursor.py`: `test_payload_is_encrypted`, `test_every_changed_byte_is_refused`. The key-set asserts in each new test file |
 | AC11 | `test_demo_slice.py::test_openapi_lists_demo_routes`, `test_viewer_team_exposure.py::test_route_inventory` and the viewer route walk, `test_route_protection.py::test_every_api_route_is_protected`, `test_board_paging_api.py::test_column_page_access`, `test_adversarial_column_parameters` |
-| AC12 | `BoardOrder.test.tsx`: "a drag of %s onto %s sends the right body" (3 cases), "a drop in another column or on the same card sends no reorder", "a Portfolio viewer sees no drag and no reorder controls" |
-| AC13 | `BoardOrder.test.tsx`: "%s by keyboard sends the right body" (6 cases), "the first and last cards disable the actions that cannot act", "the last loaded card of an incomplete column can move to the bottom". `boardSort.test.ts`: `actionPlacement`, `dropPlacement` |
-| AC14 | `BoardOrder.test.tsx`: "a 409 shows the reload notice and reloads the column", the 403, 404 and 503 cases, "a pending reorder disables the other reorder and Move to buttons", "the reload after a reorder asks for every loaded card" |
-| AC15 | `BoardOrder.test.tsx`: "Sort by updates the address, reloads, and turns reordering off", "a board address with a sort loads the sorted board", "the address %s gives manual order" (4 cases). `boardSort.test.ts`: `parseOrder`, `orderQuery`. `route.test.ts`: `replaceQuery` |
-| AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count", the 409 and 400 cases, "Load more keeps the sort, and a new board answer drops the loaded pages" |
+| AC12 | `BoardOrder.test.tsx`: "a drag of %s onto %s sends the right body" (3 cases). "a drop in another column or on the same card sends no reorder". "a Portfolio viewer sees no drag and no reorder controls" |
+| AC13 | `BoardOrder.test.tsx`: "%s by keyboard sends the right body" (6 cases). "the first and last cards disable the actions that cannot act". "the last loaded card of an incomplete column can move to the bottom". `boardSort.test.ts`: `actionPlacement`, `dropPlacement` |
+| AC14 | `BoardOrder.test.tsx`: "a 409 shows the reload notice and reloads the column". The 403, 404 and 503 cases. "a pending reorder disables the other reorder and Move to buttons". "the reload after a reorder asks for every loaded card" |
+| AC15 | `BoardOrder.test.tsx`: "Sort by updates the address, reloads, and turns reordering off". "a board address with a sort loads the sorted board". "the address %s gives manual order" (4 cases). `boardSort.test.ts`: `parseOrder`, `orderQuery`. `route.test.ts`: `replaceQuery` |
+| AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count". The 409 and 400 cases. "Load more keeps the sort, and a new board answer drops the loaded pages" |
 | AC17 | `tests/test_workflow_docs.py::test_readme_demo_slice`. `make e2e-dev` (the walk-through and the leak checks of packet 015) |
 
 ## Acceptance tests (06-delivery-and-acceptance)
@@ -75,7 +75,10 @@ These wait for later work:
 - AT-95, AT-97 and AT-139 team-board parts, and the AT-97 custom-field bullets: Increment 3.
 
 ## Adversarial cases beyond the spec edge cases
-1. `test_adversarial_bodies`: eight bodies that are not valid (no neighbour and no edge, both forms, an unknown edge, an unknown board, an unknown column, an extra `rank` field, a bad UUID, no board). Each gives `422`, and the row does not change.
+1. `test_adversarial_bodies`: eight bodies that are not valid. Each gives `422`, and the row does not change. The bodies are:
+   - no neighbour and no edge, and both forms together
+   - an unknown edge, an unknown board and an unknown column
+   - an extra `rank` field, a bad UUID and no board.
 2. `test_adversarial_self_and_same_neighbours`: the same card as both neighbours, and the card as its own neighbour.
 3. `test_unreadable_neighbour_counts_as_left`: a hidden card as a neighbour gives the same body as a card that does not exist (AC-08 note 12).
 4. `test_adversarial_sort_values`: `sort=evil`, `sort=rank`, `dir=sideways`, `sort=manual&dir=desc`, `dir=desc` alone and a custom-field style key. Each gives `422` without the value in the body.

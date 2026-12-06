@@ -37,7 +37,7 @@
 | KX-11 | C (DEC-24) | 01-work-management.md, section 9.3 | Manual order (default), task ID, title, time entered the current column and last updated. Ascending or descending. Empty values last. The sort is in the page address only. Reorder controls and drag are off while a sort is active, with the notice "Sorted by <field> — drag to reorder is off". Move to stays available. Custom fields wait |
 | Reorder card row | C (DEC-31.4) | 01-work-management.md, section 8 table | The request names the board, the intended column and the neighbours, or Move to top or bottom. No workflow or detail revision check |
 | LIF-03 reorder cells | C (LIF-03, DEC-37.3) | 01-work-management.md, section 11.1 | Manual reorder is denied for a Closed project, an archived project and an archived task |
-| ARCHITECTURE.md 5.3 | C (DEC-31.4) / P | docs/ARCHITECTURE.md | C: the reorder endpoint, the intended column, the narrow operation, last write wins, the lock order, the neighbour rules, the equal-key respace, top and bottom on the whole column, server-only ranks, the sort parameters, empty values last, ties on `id`, the per-column keyset pagination and the encrypted and authenticated cursor. P: the 64-character repair length and the ICU root collation. The repair runs inline, not as a nightly job (refer to "Decision log") |
+| ARCHITECTURE.md 5.3 | C (DEC-31.4) / P | docs/ARCHITECTURE.md | C: the reorder endpoint, the intended column, the narrow operation, last write wins and the lock order. C: the neighbour rules, the equal-key respace, top and bottom on the whole column and server-only ranks. C: the sort parameters, empty values last, ties on `id`, the per-column keyset pagination and the encrypted and authenticated cursor. P: the 64-character repair length and the ICU root collation. The repair runs inline, not as a nightly job (refer to "Decision log") |
 | ARCHITECTURE.md 4.5, lock order | C (DEC-29.4) | docs/ARCHITECTURE.md | `disclosure_revision`, the project row, the board column lock, then the task row. Retry 3 times, then `503` |
 | POL-01, POL-02 | C | ARCHITECTURE.md 4.5 | Every new read uses `visible_projects()` and `visible_tasks()`. The reorder runs in `run_protected_write()` and calls `authorize()` with the fresh actor. Deny by default |
 | CON-01 | C | ARCHITECTURE.md 5.4 | The reorder does not check or change `detail_revision`, `workflow_revision` or `scope_revision` |
@@ -63,7 +63,11 @@ In scope:
 - `GET /api/v1/projects/{project_id}/board/columns/{status}`: one column page, the next page with a cursor, or a reload of the loaded range.
 - The sealed cursor in `pm.common.sealing`, with Python standard library primitives only.
 - The action `task.reorder` in `pm.policy.actions`.
-- Web, project board only: drag within a column, Move up, Move down, Move to top, Move to bottom, Sort by in the page address, the sort notice and Load more.
+- Web, project board only:
+  - drag within a column
+  - Move up, Move down, Move to top and Move to bottom
+  - Sort by in the page address, with the sort notice
+  - Load more.
 - Tests for each role and relation, concurrency, the neighbour rules, the repair, paging and the cursor binding. Web tests for both the drag path and the keyboard path.
 - README, CHANGELOG and the log.
 
@@ -82,7 +86,12 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 
 ## Assumptions
 - `before_id` names the card that comes directly before the moved card after the reorder. `after_id` names the card that comes directly after it. "Before" means higher up in the column.
-- A neighbour is "in the column" when the fresh actor can read it, it is not archived, it is on the same board scope and it has the named workflow state. Any other neighbour has "left the column". This includes a neighbour that the actor cannot read (AC-08 note 12, P).
+- A neighbour is "in the column" when all of these are true:
+  - the fresh actor can read it
+  - it is not archived
+  - it is on the same board scope
+  - it has the named workflow state.
+- Any other neighbour has "left the column". This includes a neighbour that the actor cannot read (AC-08 note 12, P).
 - When both named neighbours are in the column but `before_id` does not come before `after_id`, the view of the client is stale. The server then places the card directly after `before_id`. KX-10 asks that both concurrent reorders succeed, so this case is not a `409`.
 - A reorder is not a task edit. It does not change `updated_at` or `updated_by`. "Last updated" (KX-11) therefore does not change after a reorder.
 - With the current task table, no standard sort option can give an empty value. `display_number`, `title`, `state_entered_at` and `updated_at` are `NOT NULL`. The project rank is `NOT NULL` for every project task. The ordering still puts empty values last, so a later nullable sort key obeys KX-11.
@@ -114,7 +123,10 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 - `web/src`: `Board.tsx`, `BoardColumn.tsx`, `boardApi.ts`, `route.ts`, and the new `ReorderControls.tsx`, `SortControl.tsx`, `boardSort.ts`, `useColumnPages.ts` and `useReorderTask.ts`.
 
 ### Policy (POL-01, POL-02)
-- `task.reorder` has its own action name. Its rule is the `task.move` rule: an enabled Contributor or administrator, a task without its own archive flag, an open project (LIF-01, LIF-02, LIF-03) or, for an operational task, membership of the team or the administrator role (AC-17).
+- `task.reorder` has its own action name. Its rule is the `task.move` rule:
+  - an enabled Contributor or administrator
+  - a task without its own archive flag
+  - an open project (LIF-01, LIF-02, LIF-03), or for an operational task, membership of the team or the administrator role (AC-17).
 - Reason for a separate name: AC-08 note 9 makes a reorder a card move "for authority purposes". The rules are the same today. A separate name keeps each write traceable and lets a later rule change touch one action.
 - For `board: team`, the reorder also needs `team.board.read` on the responsible team (AC-08 note 10, AC-18).
 
@@ -150,7 +162,7 @@ New rank:
   - Both in order: a key between the two keys.
   - `before_id` only, or both but out of order: a key between `before_id` and the next key of the whole column.
   - `after_id` only: a key between the previous key of the whole column and `after_id`.
-- Rank repair: when the new key or the longest key of the column has more than `RANK_REPAIR_LENGTH` (64) characters, the server rewrites every key of the column in the current `(rank, id)` order, with the moved card at its new place. The keys come from `generate_n_keys_between(None, None, n)`. The visible order does not change.
+- Rank repair: the new key or the longest key of the column can have more than `RANK_REPAIR_LENGTH` (64) characters. Then the server rewrites every key of the column in the current `(rank, id)` order, with the moved card at its new place. The keys come from `generate_n_keys_between(None, None, n)`. The visible order does not change.
 - The respace and the repair update the other rows in `id` order, under the column lock. Every rank writer of a column (create, move, reorder) takes that column lock, so they are serialised.
 
 The reorder:
@@ -226,7 +238,7 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 - After the answer, the client reloads the loaded range of that column (`limit` = the number of loaded cards, from 50 to 200). Nothing moves on screen before the answer (packet 013 rule).
 - Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). `409`: "This card moved. The column is reloaded." `403`: "You cannot reorder this task. The column is reloaded." `404`: "This task is no longer available. The column is reloaded." Others: "The reorder failed. The column is reloaded."
 - Load more: a button "Load more" with the name "Load more in <column>" under each column with `next_cursor`. It appends the next page and updates "N of M shown".
-- A `409` on Load more shows "This column changed. It is reloaded." Every other failure, also a `400`, shows "More cards could not be loaded. The column is reloaded." Both reload the loaded range of that column.
+- A `409` on Load more shows "This column changed. It is reloaded." Every other failure, also a `400`, shows "More cards did not load. The column is reloaded." Both reload the loaded range of that column.
 - A Portfolio viewer gets no board (packet 013). In tests, a viewer sees no drag and no reorder controls.
 
 ### Examples
@@ -240,20 +252,20 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 ```
 
 ## Acceptance criteria
-- AC1: `POST /api/v1/tasks/{task_id}/reorder` places the card between two neighbours, after `before_id` only, before `after_id` only, at the top and at the bottom of the whole column. Top and bottom also pass cards that the actor cannot read and archived cards. The answer is `200` with exactly the card keys.
+- AC1: `POST /api/v1/tasks/{task_id}/reorder` places the card between two neighbours, after `before_id` only or before `after_id` only. It also places the card at the top or the bottom of the whole column. Top and bottom also pass cards that the actor cannot read and archived cards. The answer is `200` with exactly the card keys.
 - AC2: A reorder changes only the named board's rank. The other board keeps its order. `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` and `updated_by` stay. No activity event is written. The order stays after a reload.
 - AC3: An administrator, the project owner and a Contributor who can view the task reorder it. A Contributor without move authority gets `403` (Closed project, archived project, archived task) or `404` (operational task of another team, invisible project). A Portfolio viewer gets the same `404` as a missing task. Without a session the answer is `401`, and without the CSRF token `403`. On the team board, a Contributor who is not a member of the team gets `403`.
-- AC4: A reorder that names a column or a board where the task is not gives `409 reorder_conflict` with the current card, and nothing changes. One named neighbour that left the column places the card next to the other. A neighbour that the actor cannot read counts as left. All named neighbours left gives `409`. Neighbours out of order place the card after `before_id`.
+- AC4: A reorder that names a column or a board without the task gives `409 reorder_conflict` with the current card. Nothing changes. One named neighbour that left the column places the card next to the other. A neighbour that the actor cannot read counts as left. All named neighbours left gives `409`. Neighbours out of order place the card after `before_id`.
 - AC5: Two reorders in the same column at the same moment both succeed, and the last write sets the final position. A reorder that races a move out of the named column gives `409`, and the move stays. The reorder takes the named column lock after the project row and before the task row.
 - AC6: Equal neighbour keys are respaced in the same transaction, and the card lands at the asked place. A column with a key longer than 64 characters is rewritten in the same order with every key at most 64 characters.
-- AC7: The board and the column route sort each column by `manual`, `task_id`, `title` (case-insensitive), `state_entered_at` and `updated_at`, ascending and descending, with ties on `id`. An unknown `sort` or `dir`, and `manual` with `desc`, give `422`.
-- AC8: Each column has `next_cursor`. The column route returns the next page. With unchanged data, paging through a column under every sort and both Done scopes returns each card exactly once, in order, and the last page has `next_cursor` `null`.
-- AC9: A cursor used with another project, column, sort, direction, Done scope or actor, and a cursor that is changed, cut, empty or too long, give `400 invalid_cursor`. A changed loaded range or total gives `409 column_changed`. A first page without a cursor reloads the loaded range.
+- AC7: The board and the column route sort each column by `manual`, `task_id`, `title` (case-insensitive), `state_entered_at` and `updated_at`. Each sort works ascending and descending, with ties on `id`. An unknown `sort` or `dir`, and `manual` with `desc`, give `422`.
+- AC8: Each column has `next_cursor`. The column route returns the next page. With unchanged data, paging under every sort and both Done scopes returns each card exactly once, in order. The last page has `next_cursor` `null`.
+- AC9: A cursor used with another project, column, sort, direction, Done scope or actor gives `400 invalid_cursor`. A cursor that is changed, cut, empty or too long also gives `400`. A changed loaded range or total gives `409 column_changed`. A first page without a cursor reloads the loaded range.
 - AC10: No answer, cursor or error body holds a rank key or a rank value. The tests check the exact key sets of the card, the column, the column page and the problem bodies. The cursor opens only with the key of the process. Its bytes do not show the payload.
 - AC11: Both new routes are in OpenAPI under `/api/v1` with their answers. They are interactive and in the route inventory. A viewer gets `403` on the column route of a visible project and `404` on an invisible or missing one.
-- AC12: Web: a drag of a card onto another card of the same column sends the reorder with the right neighbours and the CSRF token. A drop in another column sends nothing. A viewer gets no draggable card and no reorder controls.
+- AC12: Web: a drag onto another card of the same column sends the reorder with the right neighbours and the CSRF token. A drop in another column sends nothing. A viewer gets no draggable card and no reorder controls.
 - AC13: Web: Move up, Move down, Move to top and Move to bottom are labelled buttons that work by keyboard and by click. Each sends the right body. The first and last cards disable the buttons that cannot act. Success announces the reorder in the status line.
-- AC14: Web: after a reorder, and after a `409` or another failure, the client reloads the loaded range of that column and shows the message. One write runs at a time.
+- AC14: Web: after a reorder, a `409` or another failure, the client reloads the loaded range of that column. It shows the message. One write runs at a time.
 - AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
 - AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
@@ -321,7 +333,7 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 ## Follow-ups
 C rules that this packet touches but does not complete:
 - KX-10 and RT-01 (C): "Other viewers see the new order live". AT-96 live bullet and AT-97 live events while sorted. The outbox event of ARCHITECTURE.md 5.3 and `column.changed`. This waits for the live-update work behind ADR-0008 (Proposed).
-- KX-04 paging guarantee 4 (C): "When a live change removes or adds a card in the loaded range, the client receives the new range from the server." It needs live events (ADR-0008).
+- KX-04 paging guarantee 4 (C): a live change removes or adds a card in the loaded range. Then the client receives the new range from the server. It needs live events (ADR-0008).
 - KX-10 and KX-03 (C): filtered neighbours and the filter binding of the cursor. They come with board filters.
 - KX-04 and DEC-27 (C): a drag to another column with a drop position. The move route needs a position for that. AT-95 bullet 3 and AT-139 bullet 2 (drag part) wait for it. Move to already goes to the bottom on both boards.
 - KX-11 and CF-15 (C): Sort by custom fields, with the explicit empty-value keyset predicate (Increment 3). AT-97 custom-field bullets.
@@ -335,15 +347,15 @@ C rules that this packet touches but does not complete:
 Document changes for a separate docs packet. This packet must not edit these documents:
 - 07-decision-register: record David's decision 2026-12-06 (packet 017 scope).
 - ARCHITECTURE.md 4.5, action names: add "`task.reorder` (added 2026-12-06, packet 017). P: It has the `task.move` rule (AC-08 note 9). On a team board it also needs `team.board.read` (AC-18)."
-- ARCHITECTURE.md 5.3, "Built in the demo slice": add "P: Packet 017 built the reorder endpoint, the inline respace and repair, Sort by on standard fields and Load more for the project board. The repair runs inside the reorder write, under the column lock, when a key has more than 64 characters. No nightly job exists."
-- ARCHITECTURE.md 5.3, "Pagination": add "P: The cursor holds the ID of the last card, the number of loaded cards and a SHA-256 fingerprint of the loaded IDs and the total. It holds no rank and no sort value. The server reads the sort key of the last card in the same snapshot. A changed fingerprint gives `409 column_changed`. The cursor is sealed with HMAC-SHA256 encrypt-then-MAC and a key for each process."
+- ARCHITECTURE.md 5.3, "Built in the demo slice": add "P: Packet 017 built the reorder endpoint and the inline respace and repair. It also built Sort by on standard fields and Load more for the project board. The repair runs inside the reorder write, under the column lock, when a key has more than 64 characters. No nightly job exists."
+- ARCHITECTURE.md 5.3, "Pagination": add "P: The cursor holds the ID of the last card and the number of loaded cards. It also holds a SHA-256 fingerprint of the loaded IDs and the total. It holds no rank and no sort value. The server reads the sort key of the last card in the same snapshot. A changed fingerprint gives `409 column_changed`. The cursor is sealed with HMAC-SHA256 encrypt-then-MAC and a key for each process."
 - ARCHITECTURE.md 10.2: record the problem types `reorder_conflict` (409) and `column_changed` (409), the column route, the reorder body and the `sort` and `dir` parameters.
 
 ## Decision log
 - 2026-12-06: the cursor holds the anchor card ID, not its sort key. The server reads the key of the anchor in the same snapshot. With the fingerprint check, this gives each card once, also when the anchor got a new key in the same place. The cursor then holds no rank and no hidden sort value.
 - 2026-12-06: the fingerprint covers the loaded IDs and the total. A change after the loaded range that keeps the total does not change the loaded range, so the next page is still correct.
 - 2026-12-06: the cursor uses standard library primitives, not `cryptography`. `cryptography` is only a transitive dependency of `joserfc` and Authlib. A direct import needs a new direct dependency (DEC-11).
-- 2026-12-06: the cursor key is random for each process. DEC-28.6 (C) gives one API replica with one worker process. A new environment variable would change the Compose and e2e configuration, which this packet must not touch.
+- 2026-12-06: the cursor key is random for each process. DEC-28.6 (C) gives one API replica with one worker process. A new environment variable needs changes to the Compose and e2e configuration, which this packet must not touch.
 - 2026-12-06: the rank repair runs inline in the reorder write. The reorder already holds the column lock, so it needs no job, scheduler or worker. Only the reorder makes keys longer: create and move add a key after the last key.
 - 2026-12-06: `task.reorder` is a separate action with the `task.move` rule. Refer to "Policy".
 - 2026-12-06: no drag library. DEC-11 asks to avoid new dependencies, and no DEC selects `dnd-kit`. HTML drag-and-drop events and the four buttons cover KX-10 and WCAG 2.5.7.
