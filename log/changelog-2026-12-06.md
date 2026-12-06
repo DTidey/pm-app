@@ -315,3 +315,36 @@ Packet: `docs/specs/015-e2e-smoke.md`
   - the result folder `e2e/test-results/<run id>/`
   - the Compose project, its network, the image tags and the runner container name
   - `/tmp`, `/home/e2e` and `/run/pm-e2e` inside the containers of the run.
+
+# Packet 015, review round 4: the user bar in the N-017 leak check, and a port change
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+David chose option 1 of the review on 2026-12-06: fix both findings in this packet.
+
+## Why the leak check forbids the user bar
+
+- In round 3, the leak check of the recorded frames matched only project names and task titles. The end-state assertions wait until "Sign in" shows.
+- A cached page can therefore show the user bar for a moment, then clear it, and still pass. N-017 forbids any signed-in content after Back.
+- `e2e/tests/leaks.ts` now builds the forbidden texts from the constants of `support.ts`, which the sign-in steps use. The match is case-exact, because the page renders the texts exactly.
+- The list holds the user bar (prefix, name, e-mail address, role label), "Sign out", the sign-out error and three screen controls, next to the session data.
+- The Back test still passed with the wider list. The app clears the user bar before the first frame after a restore. No application bug was found.
+
+## Why the negative control runs on static pages
+
+- The control must not need David's stack. Playwright serves three static pages through a route, so no network, no stack and no certificate take part.
+- The pages use the real recorder in a real document, so the control proves the same code path as the Back test.
+- The user-bar-only page fails, the page that clears the user bar after one frame fails, and the signed-out shell passes.
+- The Back test depends on the `leak-check` project, so a broken leak check stops it.
+
+## Why some signed-in texts stay out of the list
+
+- Every signed-in screen renders the user bar, so "Signed in as" and "Sign out" catch any signed-in screen.
+- Common words such as "Name", "Status" or "Done" can appear on the Dex pages after Back, so they give false failures.
+- The test plan lists each text of `web/src` that the leak check covers or leaves out, with the reason.
+
+## Why a port change needs a fresh database
+
+- The port is part of the Dex issuer, and the service finds users by the issuer and subject pair.
+- On a database with the sample data, a new port gives the synthetic users new profiles. `dev-seed` does not write the access fixture again, so the new `owner` and `viewer` have no grants.
+- The README now says that a port change of the `dev` profile needs a fresh database. `make e2e-dev` always uses a fresh throwaway database.

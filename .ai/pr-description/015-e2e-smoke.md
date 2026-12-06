@@ -38,7 +38,7 @@
 - [x] AC6: The browser trusts the throwaway CA through a temporary NSS database. No file of the smoke test turns off a certificate check.
 - [x] AC7: The sign-in test passes for the four synthetic users.
 - [x] AC8: The walk-through test passes as `contributor` and as `viewer`.
-- [x] AC9: The Back test passes with the back-forward cache on. No page text after the first Back holds a project name or a card title. The test records the restore path of each Back step. It fails when the first Back neither restores from the cache nor names a page reason.
+- [x] AC9: The Back test passes with the back-forward cache on. No page text after the first Back holds a project name, a card title or a signed-in text of the user bar. A static negative control proves that a frame with only the user bar fails. The test records the restore path of each Back step. It fails when the first Back neither restores from the cache nor names a page reason.
 - [x] AC10: `make test` and CI do not run the Playwright tests. A test in `make test` proves this.
 - [x] AC11: One result line for each test with its time. On a failure, the run prints where the trace, the screenshot and `stack.log` are. The folders are git-ignored.
 - [x] AC12: README "Browser smoke test" and the variable `PM_DEV_HTTPS_PORT` in "Profiles and optional variables".
@@ -88,6 +88,19 @@
   - Control A, the Playwright switch `--disable-back-forward-cache` back on: the Back test failed with `BackForwardCacheDisabledByCommandLine`.
   - Control B, the `pageshow` handler of the app off: the test passed, because the `visibilitychange` resume of the app also hides the content. With both off, the test failed: the restored page kept the signed-in content.
   - The faults were local edits and are gone. `web/src` has no change.
+- Review round 4 (Codex review of `7001178`, David chose option 1), one blocker and one note fixed:
+  - The N-017 leak check now also forbids the user bar of the user under test. That covers "Signed in as", the name, the e-mail address and the role label. It also covers "Sign out", the sign-out error and three screen controls. The list comes from the constants of the sign-in steps.
+  - A new Playwright project `leak-check` serves static pages without the stack. A page with only the user bar fails, a page that clears it after one frame fails, and the signed-out shell passes. The Back test depends on it.
+  - README: a port change of the `dev` profile needs a fresh database, because the synthetic users get new identities. `make e2e-dev` always uses a fresh throwaway database.
+- `make e2e-dev` once after review round 4, while David's `pm-app` stack ran:
+  - 10 passed in 22.1 s, the three new `leak-check` tests included. The whole run took 55 s, exit 0, on port 50025.
+  - The Back test passed with the wider forbidden list. No application bug was found.
+  - `docker ps --filter label=com.docker.compose.project=pm-app` showed the same four container IDs before the run, after the run and after `make e2e-clean`. The network and the `local` images did not change.
+  - `make e2e-clean` after the run: exit 0. No container, network, volume, image tag or temporary folder of a run remained.
+- Checks after review round 4:
+  - `make test`: pytest 1687 passed, 0 skipped. Every Docker test ran. Vitest: 12 files, 186 tests passed. The web build passed `check:no-eval`.
+  - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities in `web/` and `e2e/`) and `make precommit` passed.
+  - `.github/scripts/validate_pr.py` passed on this draft.
 - Review round 3 (Codex review of `81c3440`), two blockers fixed:
   - `make e2e-clean` ran its first listing without a guard. Each listing now runs in its own guard, and the folder listing needs no Docker. A failed listing makes the command exit 1 and names the listing.
   - All runs shared `e2e/test-results`, and Playwright empties its output folder at the start. Each run now writes only into `e2e/test-results/<run id>/`, and the FAILED message names that folder.

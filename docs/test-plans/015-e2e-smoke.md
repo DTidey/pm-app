@@ -29,7 +29,7 @@ Spec: `docs/specs/015-e2e-smoke.md`
 | AC6 | `tests/test_e2e_runner.py`: `test_no_certificate_bypass`, `test_adversarial_certificate_bypass_detected`, `test_runner_command`. The `make e2e-dev` runs: the browser reaches the stack only through the throwaway CA |
 | AC7 | `e2e/tests/sign-in.spec.ts`: one test for each of `admin`, `owner`, `contributor` and `viewer`. `tests/test_e2e_runner.py`: `test_playwright_projects`, `test_tests_use_roles_and_no_sleep` |
 | AC8 | `e2e/tests/walk-through.spec.ts`: the `contributor` test and the `viewer` test |
-| AC9 | `e2e/tests/back-after-sign-out.spec.ts`, with the back-forward cache on. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. Negative controls A and B of round 2 |
+| AC9 | `e2e/tests/back-after-sign-out.spec.ts`, with the back-forward cache on. Review round 4: `e2e/tests/leak-check.spec.ts` (the negative control on static pages), `tests/test_e2e_runner.py`: `test_signed_in_texts_match_the_app`, `test_leak_check_covers_the_user_bar`, `test_adversarial_missing_user_bar_text_detected`. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. Negative controls A and B of round 2 |
 | AC10 | `tests/test_e2e_runner.py::test_e2e_not_in_make_test_or_ci` |
 | AC11 | `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`. Review round 3: `test_each_run_has_its_own_results_folder`, `test_stack_log_goes_into_the_run_folder`. The negative control: the failure files were in `e2e/test-results/` |
 | AC12 | `tests/test_workflow_docs.py::test_readme_browser_smoke_test` |
@@ -69,6 +69,34 @@ Beyond the spec edge cases:
 
 12. Review round 3: every Docker listing of `make e2e-clean` fails, before and after the removal. The command still removes the temporary folders and names all eight failed listings (`test_clean_all_removes_folders_without_docker`).
 13. Review round 3: another run left a `stack.log` in its own result folder. A new `stack.log` goes into the folder of the current run, and the other file stays unchanged (`test_stack_log_goes_into_the_run_folder`).
+14. Review round 4: a page shows the user bar for one frame, then the signed-out shell. Its end state passes the end-state assertions, but the leak check fails (`leak-check.spec.ts`).
+15. Review round 4: a leak check without "Signed in as", the username, the role label or "Sign out" is detected (`test_adversarial_missing_user_bar_text_detected`).
+
+## Signed-in texts of the app (review round 4)
+The review asked for every text that the app renders only for a signed-in user. `test_signed_in_texts_match_the_app` makes sure that each covered constant is in `web/src`.
+
+The leak check covers these texts:
+- the user bar of `App.tsx`: "Signed in as", the name, the e-mail address (the fallback when the name is empty) and the role label of the user under test
+- "Sign out" and "Sign-out failed. Try again." (`App.tsx`)
+- "Create project" (`ProjectList.tsx`), "Create task" and "All projects" (`Board.tsx`)
+- the project names and the task titles of the session.
+
+The leak check leaves out these texts, for the reasons that follow:
+- "unnamed user": the fallback when a profile has no name and no e-mail address. The synthetic users have both, so the page never renders it in this test.
+- The other role labels, "Portfolio viewer" and "Service administrator": they are not the role of the user under test.
+- Screen texts without user data: "Projects", "Board", "Refresh", "Work you can access", "Page not found.", "Move to:", "No projects.", "No tasks." and the error messages of the screens.
+- Labels that are common words:
+  - the table headers "ID", "Name" and "Status"
+  - the column labels "To Do", "In Progress", "Blocked" and "Done"
+  - the status, priority and visibility labels, and the form labels.
+- Team names on the cards: every role sees them, and the task title on the same card is a forbidden text.
+- Every signed-in screen renders the user bar, so "Signed in as" and "Sign out" already catch any signed-in screen. Common words can also appear on the Dex pages after Back, so they give false failures.
+
+## Negative controls of review round 4
+- `leak-check.spec.ts` runs in every `make e2e-dev`, before the Back test. Playwright serves the pages through a route, so the control needs no stack, no network and no certificate.
+- A page with only the user bar fails the leak check. The check finds "Signed in as", the username, the role label and "Sign out".
+- A page that clears the user bar after one frame fails the leak check. Its end state shows "Sign in" and no "Signed in as".
+- A page with only the signed-out shell passes the leak check.
 
 ## Negative controls of review round 2
 - Control A: the Back project with the Playwright switch `--disable-back-forward-cache` again. The Back test failed: the first Back gave the set-up reasons `BackForwardCacheDisabled` and `BackForwardCacheDisabledByCommandLine`.

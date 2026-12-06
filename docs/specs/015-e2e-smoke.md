@@ -155,7 +155,18 @@ All tests use roles, labels and visible text (`getByRole`, `getByLabel`, `getByT
   - no project name and no card title of the session
   - empty `localStorage` and `sessionStorage`
   - `GET /api/v1/me` gives 401.
-- A recorder in every document reports `pagehide` and `pageshow` with `persisted`. It also reports the page text at the first frame after `pageshow`, and after every change. No report after the first Back holds a project name or a card title. The `pageshow` report itself is not a leak, because the page has not painted yet.
+- A recorder in every document reports `pagehide` and `pageshow` with `persisted`. It also reports the page text at the first frame after `pageshow`, and after every change. No report after the first Back holds a forbidden text. The `pageshow` report itself is not a leak, because the page has not painted yet.
+- The forbidden texts (`e2e/tests/leaks.ts`, review round 4) are these:
+  - the project names and the task titles of the session
+  - the user bar of the user under test as rendered: "Signed in as", the name, the e-mail address and the role label
+  - "Sign out" and the sign-out error "Sign-out failed. Try again."
+  - the screen controls "Create project", "Create task" and "All projects".
+- The forbidden texts come from the constants of `e2e/tests/support.ts`, which the sign-in steps use. The match is case-exact, as the page renders the texts.
+- `leak-check.spec.ts` is the negative control. Playwright serves static pages through a route, so it needs no stack and no network:
+  - a page with only the user bar fails the leak check
+  - a page that shows the user bar for one frame and then the signed-out shell fails it
+  - a page with only the signed-out shell passes it.
+- The Back test depends on `leak-check`, so it runs only when the control passes.
 - The test records the restore path of each Back step:
   - `back-forward-cache`: a `pageshow` with `persisted` true
   - `new-document`: a new document from the HTTP cache or the network
@@ -188,7 +199,7 @@ make e2e-clean                         # after an interrupted run
 - AC6: The browser trusts the throwaway CA through a temporary NSS database in the runner container. No file of the smoke test turns off a certificate check: no `ignoreHTTPSErrors`, no `--ignore-certificate-errors` and no `NODE_TLS_REJECT_UNAUTHORIZED`.
 - AC7: The sign-in test passes for the four synthetic users. It tests the Dex login form and the name and role on the page. It compares the project and team lists with section 6.2, plus the demo projects. It ends with sign-out to `/auth/signed-out`.
 - AC8: The walk-through test passes. As `contributor`: create project, open board, create task with a team, move it, reload, same state. As `viewer`: no Create project, no board link, no Move to, and the access message on a board address.
-- AC9: The Back test passes with the back-forward cache on. After sign-out, Back shows no signed-in content and no user data. No page text after the first Back holds a project name or a card title. The test records the restore path of each Back step. It fails when the first Back neither comes from the back-forward cache nor names a page reason.
+- AC9: The Back test passes with the back-forward cache on. After sign-out, Back shows no signed-in content and no user data. No page text after the first Back holds a project name, a card title or a signed-in text of the user bar. A static negative control proves that a frame with only the user bar fails. The test records the restore path of each Back step. It fails when the first Back neither comes from the back-forward cache nor names a page reason.
 - AC10: `make test` and CI do not run the Playwright tests. pytest does not collect `e2e/`, and the CI workflow does not name `e2e`. A test in `make test` proves this.
 - AC11: `make e2e-dev` writes one result line for each test with its time. On a failure, it prints the result folder of the run, `e2e/test-results/<run id>/`, with the trace, the screenshot and `stack.log`. Two runs at the same time never write into the same folder. `e2e/test-results/` and `e2e/playwright-report/` are git-ignored.
 - AC14: Playwright is pinned exactly (`@playwright/test` 1.65.2, with `playwright` and `playwright-core` 1.65.2 in the lock file). The runner image installs Chromium only, and uses only base images that the root `Dockerfile` pins.
@@ -239,6 +250,7 @@ make e2e-clean                         # after an interrupted run
 - Playwright empties its output folder at the start. The output folder is `e2e/test-results/<run id>/playwright`, not the mount point itself. It never empties the folder of another run.
 - Docker answers no listing during `make e2e-clean`: the command still removes the temporary folders and exits 1 with each failed listing.
 - A Dex login form without a `label` element for the email field: the test finds the field by its accessible name.
+- A developer changes `PM_DEV_HTTPS_PORT` on a database that already holds the sample data. The Dex issuer changes, so the synthetic users get new identities. `dev-seed` does not move the fixture grants to them. A port change of the `dev` profile therefore needs a fresh database. The README says so. `make e2e-dev` always uses a fresh throwaway database.
 
 ## Test guidance
 - AC1 -> `tests/test_compose_config.py`: `test_published_ports`, `test_api_dev_identity`, `test_dev_https_port_custom`, `test_dev_https_port_only_in_dev`, `test_dev_https_port_long_syntax`, `test_adversarial_dev_https_port_not_a_port`. `tests/test_proxy_image.py::test_adversarial_dev_proxy_refuses_bad_port`
@@ -249,7 +261,7 @@ make e2e-clean                         # after an interrupted run
 - AC6 -> `tests/test_e2e_runner.py`: `test_no_certificate_bypass`, `test_adversarial_certificate_bypass_detected`. The runs of `make e2e-dev`
 - AC7 -> `e2e/tests/sign-in.spec.ts`. `tests/test_e2e_runner.py`: `test_playwright_projects`, `test_tests_use_roles_and_no_sleep`
 - AC8 -> `e2e/tests/walk-through.spec.ts`
-- AC9 -> `e2e/tests/back-after-sign-out.spec.ts`. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. The negative controls of round 2 in the test plan
+- AC9 -> `e2e/tests/back-after-sign-out.spec.ts`, `e2e/tests/leak-check.spec.ts`. `tests/test_e2e_runner.py`: `test_back_project_allows_the_back_forward_cache`, `test_signed_in_texts_match_the_app`, `test_leak_check_covers_the_user_bar`, `test_adversarial_missing_user_bar_text_detected`. The negative controls of round 2 in the test plan
 - AC10 -> `tests/test_e2e_runner.py::test_e2e_not_in_make_test_or_ci`
 - AC11 -> `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`, `test_each_run_has_its_own_results_folder`, `test_stack_log_goes_into_the_run_folder`
 - AC12 -> `tests/test_workflow_docs.py::test_readme_browser_smoke_test`
@@ -288,5 +300,8 @@ make e2e-clean                         # after an interrupted run
 - 2026-12-06 (review round 2): the runner joins the network of the run's project, with the TCP pass-through `e2e/forward.mjs`. On the host network, the full Chromium stopped a page with `ERR_NETWORK_CHANGED` when a container started on the host. The pass-through also keeps the runner away from the host loopback.
 - 2026-12-06 (review round 2): the long Compose port syntax replaces the short one. The short syntax accepted `18443-18444` and published two ports. Compose accepts 0, 65536 and a leading zero in the long syntax too, so a start-up check in `proxy-dev` refuses them. The resolved default `dev` model is byte-identical to the model before the change.
 - 2026-12-06 (review round 3): each listing of `make e2e-clean` runs in its own guard, before and after the removal. In round 2, the first listing was unguarded, so a Docker error stopped the command before it removed the folders with the credentials.
+- 2026-12-06 (review round 4): the leak check forbids the signed-in texts of the user bar, not only the session data. A cached page can show the user bar for a moment and then clear it. The end-state assertions wait for "Sign in", so they cannot catch that.
+- 2026-12-06 (review round 4): the negative control is a Playwright project on static pages, not a unit test outside the browser. It then proves the real recorder in a real document.
+- 2026-12-06 (review round 4): the leak check leaves out texts that also appear without a session, or that are common words. Examples are "pm-app", "Loading.", "Sign in", "Board", "Done" and the column labels. The test plan lists each text.
 - 2026-12-06 (review round 3): each run writes into its own result folder, `e2e/test-results/<run id>/`. In round 2, all runs shared one folder, and Playwright empties its output folder at the start. Two runs at the same time therefore deleted the traces of the other run. The folders stay after the run for debugging. `make e2e-clean` keeps them, because they hold synthetic data only and are not Docker objects.
 - 2026-12-06 (review round 2): every cleanup step runs in its own guard and records its failure. Rejected: one `try` around the whole cleanup, because one failure then skips the removal of the folder with the passwords.
