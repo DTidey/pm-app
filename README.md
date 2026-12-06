@@ -123,8 +123,8 @@ Without `PM_RUNTIME_DATABASE_ROLE`, the migration grants nothing. Then give the 
 GRANT SELECT, INSERT, UPDATE ON "user" TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
-GRANT SELECT ON team TO <runtime-user>;
-GRANT SELECT ON team_membership TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON team TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON team_membership TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON project TO <runtime-user>;
 GRANT SELECT ON project_access_grant TO <runtime-user>;
 GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
@@ -132,9 +132,10 @@ GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
 GRANT USAGE ON project_display_number_seq TO <runtime-user>;
 GRANT USAGE ON task_display_number_seq TO <runtime-user>;
 GRANT SELECT, INSERT ON activity TO <runtime-user>;
+GRANT INSERT ON admin_audit TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only.
 
 ## Local stack
 

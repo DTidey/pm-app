@@ -28,6 +28,7 @@ from pm.policy.write import (
     MAX_RETRIES,
     LockMode,
     WriteAuthority,
+    bump_disclosure_revision,
     protected_write,
     run_protected_write,
 )
@@ -321,3 +322,67 @@ async def test_retry_exhausted_gives_503(app: FastAPI, world: World) -> None:
     result = await get(await world.browser(app, "owner"), "/api/v1/test-retry")
     assert (result.status, result.json()) == (503, WRITE_CONFLICT_RETRY)
     assert result.header("retry-after") == "1"
+
+
+# ---- Packet 018 AC2: the access-change mode (AC-25 rule 20, DEC-29.4) ----
+
+
+# AC2: an access change takes disclosure_revision FOR UPDATE as its first statement, then re-reads
+# the actor. It takes no FOR SHARE lock on the row, so there is no lock upgrade.
+async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
+    statements = _record_statements(runtime)
+    async with runtime.begin() as connection:
+        await protected_write(connection, world.users["admin"], {}, access_change=True)
+        await bump_disclosure_revision(connection)
+    texts = [statement for statement, _ in statements]
+    first = texts.index("SELECT disclosure_revision.value FROM disclosure_revision FOR UPDATE")
+    actor = next(i for i, statement in enumerate(texts) if 'FROM "user"' in statement)
+    assert first < actor
+    assert not any('"user"' in statement for statement in texts[:first])
+    assert not any(statement.endswith("FOR SHARE") for statement in texts)
+    assert any(statement.startswith("UPDATE disclosure_revision") for statement in texts[actor:])
+
+
+# AC2: the increment commits with the write. A write that fails after the increment rolls it
+# back, so the value stays.
+async def test_bump_commits_or_rolls_back(world: World, runtime: AsyncEngine) -> None:
+    start = await value(world.engine, "SELECT value FROM disclosure_revision")
+
+    async def bump(connection: AsyncConnection, _authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection)
+
+    await run_protected_write(runtime, world.users["admin"], {}, bump, access_change=True)
+    assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
+
+    async def bump_then_fail(connection: AsyncConnection, _authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection)
+        raise NotFoundError()
+
+    with pytest.raises(NotFoundError):
+        await run_protected_write(
+            runtime, world.users["admin"], {}, bump_then_fail, access_change=True
+        )
+    assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
+
+
+# AC2 (AC-28 rules 3 and 4): an access change waits for a protected write that holds the row FOR
+# SHARE, and a second access change waits for the first. Each then re-reads the actor.
+async def test_access_changes_are_ordered(world: World, runtime: AsyncEngine) -> None:
+    async with runtime.connect() as first, runtime.connect() as second:
+        await first.begin()
+        await protected_write(first, world.users["admin"], {}, access_change=True)
+        await second.begin()
+        pid = await _pid(second)
+        task = asyncio.create_task(
+            protected_write(second, world.users["admin"], {}, access_change=True)
+        )
+        await _wait_for_lock_wait(world.engine, pid)
+        assert not task.done()
+        await first.execute(
+            text('UPDATE "user" SET suspended = true WHERE id = :id'),
+            {"id": world.users["admin"]},
+        )
+        await first.commit()
+        with pytest.raises(NotFoundError):  # the admin is suspended now
+            await task
+        await second.rollback()

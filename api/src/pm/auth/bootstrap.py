@@ -23,6 +23,12 @@ audit_logger = logging.getLogger("pm.audit")
 BOOTSTRAP_ACTION = "admin_bootstrap"
 
 
+def api_operator_account(user_id: uuid.UUID) -> str:
+    """The `operator_account` of an audit row that an administrator writes through the API
+    (packet 018). The operator commands record the host account instead."""
+    return f"api:{user_id}"
+
+
 class BootstrapOutcome(StrEnum):
     CREATED = "created"
     PROMOTED = "promoted"
@@ -34,10 +40,13 @@ async def write_audit(
     connection: AsyncConnection,
     action: str,
     operator_account: str,
-    target_user_id: uuid.UUID,
+    target_user_id: uuid.UUID | None,
     details: dict[str, Any],
 ) -> None:
-    """Append one audit row in the caller's transaction, and log the same entry."""
+    """Append one audit row in the caller's transaction, and log the same entry.
+
+    A team action of packet 018 has no target user, so `target_user_id` is None.
+    """
     await connection.execute(
         admin_audit.insert().values(
             id=uuid.uuid7(),
@@ -50,7 +59,7 @@ async def write_audit(
     entry = {
         "action": action,
         "operator_account": operator_account,
-        "target_user_id": str(target_user_id),
+        "target_user_id": None if target_user_id is None else str(target_user_id),
         **details,
     }
     audit_logger.info("%s", json.dumps(entry, sort_keys=True))

@@ -38,10 +38,27 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/teams/{team_id}": [
         f"/api/v1/teams/{record}" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
     ],
+    # Packet 018: administrators only. A viewer gets 403 on the user list and on the members of a
+    # visible team, and 404 on the members of a retired or missing team.
+    "/api/v1/users": ["/api/v1/users"],
+    "/api/v1/teams/{team_id}/memberships": [
+        f"/api/v1/teams/{record}/memberships" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
-API_WRITE_ROUTES = {"/api/v1/tasks", "/api/v1/tasks/{task_id}/move"}
+API_WRITE_ROUTES = {
+    "/api/v1/tasks",
+    "/api/v1/tasks/{task_id}/move",
+    # Packet 018: the administration writes. Viewers get 403 or 404 (test_admin_denials.py).
+    # `POST /api/v1/teams`, `PATCH /api/v1/teams/{team_id}` and the membership add share their
+    # paths with GET routes above.
+    "/api/v1/users/{user_id}",
+    "/api/v1/users/{user_id}/suspend",
+    "/api/v1/users/{user_id}/reactivate",
+    "/api/v1/teams/{team_id}/retire",
+    "/api/v1/teams/{team_id}/memberships/{user_id}",
+}
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {
     "/healthz",
@@ -105,9 +122,10 @@ async def test_viewer_route_walk(app: FastAPI, world: World, name: str) -> None:
         assert b"Legacy" not in result.body, path
 
 
-# AC7 (AC-02, AC-18): there is no member, membership or board route. A viewer who guesses one
-# gets 404 or 405, never data.
-@pytest.mark.parametrize("suffix", ["members", "memberships", "board", "grants", "report"])
+# AC7 (AC-02, AC-18): there is no member or board route. A viewer who guesses one gets 404 or
+# 405, never data. Packet 018 added `/memberships` for administrators. The route walk above covers
+# it: a viewer gets 403 or 404 and no member key.
+@pytest.mark.parametrize("suffix", ["members", "board", "grants", "report"])
 async def test_viewer_guessed_team_routes(app: FastAPI, world: World, suffix: str) -> None:
     browser = await world.browser(app, "viewer")
     result = await get(browser, f"/api/v1/teams/{TEAMS[1].id}/{suffix}")

@@ -18,8 +18,9 @@ from identity_support import execute, scalar
 from test_identity_migration import PRIVILEGES
 
 EXPECTED_GRANTS = {
-    "team": {"SELECT"},
-    "team_membership": {"SELECT"},
+    # Packet 018 (revision 0005) adds the team and membership writes. Still no DELETE on team.
+    "team": {"SELECT", "INSERT", "UPDATE"},
+    "team_membership": {"SELECT", "INSERT", "DELETE"},
     # Packet 012 (revision 0004) adds INSERT for POST /api/v1/projects. Still no DELETE.
     "project": {"SELECT", "INSERT", "UPDATE"},
     "project_access_grant": {"SELECT"},
@@ -84,16 +85,17 @@ def test_runtime_role_access_privileges(owner_engine: Engine) -> None:
     assert {table: _granted(owner_engine, table) for table in ACCESS_TABLES} == EXPECTED_GRANTS
 
 
-# AC1 adversarial: the runtime role cannot add grants or memberships, or delete a project
+# AC1 adversarial: the runtime role cannot add grants, or delete a project or a team. Packet 018
+# (revision 0005) allows membership writes, so a team delete replaces the membership insert.
 @pytest.mark.parametrize(
     "statement",
     [
         "INSERT INTO project_access_grant (id) VALUES (gen_random_uuid())",
-        "INSERT INTO team_membership (team_id) VALUES (gen_random_uuid())",
+        "DELETE FROM team",
         "DELETE FROM project",
         "DELETE FROM disclosure_revision",
     ],
-    ids=["grant", "membership", "delete-project", "delete-revision"],
+    ids=["grant", "delete-team", "delete-project", "delete-revision"],
 )
 def test_adversarial_runtime_role_cannot_write_access(
     identity_urls: tuple[str, str], statement: str

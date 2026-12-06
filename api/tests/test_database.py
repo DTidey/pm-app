@@ -65,12 +65,13 @@ async def test_readyz_ready_over_tls(runtime_url: str) -> None:
 
 
 # AC6: upgrade head and downgrade base run with the migration URL, in the public schema.
-# Packet 008 AC1: head is revision 0003. Packet 012 AC1: head is revision 0004.
+# Packet 008 AC1: head is revision 0003. Packet 012 AC1: head is revision 0004. Packet 018 AC1:
+# head is revision 0005.
 def test_alembic_upgrade_and_downgrade(owner_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", owner_url)
     config = Config(str(ALEMBIC_INI))
     command.upgrade(config, "head")
-    assert _alembic_versions(owner_url) == ["0004"]
+    assert _alembic_versions(owner_url) == ["0005"]
     command.downgrade(config, "base")
     assert _alembic_versions(owner_url) == []
 

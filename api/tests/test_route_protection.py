@@ -60,11 +60,23 @@ async def test_every_api_route_is_protected() -> None:
             "GET": {ActivityClass.INTERACTIVE},
             "POST": {ActivityClass.INTERACTIVE},
         }
+        # Packet 018 AC11: the team and membership writes share their paths with the reads.
+        for path, methods in (
+            ("/api/v1/teams", {"GET", "POST"}),
+            ("/api/v1/teams/{team_id}", {"GET", "PATCH"}),
+            ("/api/v1/teams/{team_id}/memberships", {"GET", "POST"}),
+        ):
+            assert _method_classes(app, path) == dict.fromkeys(methods, {ActivityClass.INTERACTIVE})
         for path in (
             "/api/v1/me",
             "/api/v1/projects/{project_id}",
-            "/api/v1/teams",
-            "/api/v1/teams/{team_id}",
+            # Packet 018 AC11: the administration routes.
+            "/api/v1/users",
+            "/api/v1/users/{user_id}",
+            "/api/v1/users/{user_id}/suspend",
+            "/api/v1/users/{user_id}/reactivate",
+            "/api/v1/teams/{team_id}/retire",
+            "/api/v1/teams/{team_id}/memberships/{user_id}",
             # Packet 012 AC14: the demo slice routes.
             "/api/v1/projects/{project_id}/board",
             "/api/v1/tasks",

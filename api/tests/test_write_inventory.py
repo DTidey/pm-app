@@ -1,0 +1,149 @@
+"""Every protected write uses the protected-write helper -- packet 018 AC11.
+
+DEC-37.9 (C): in Increment 2, every protected write goes through the protected-write helper, and
+an inventory test fails when one does not (ARCHITECTURE.md 4.5). This test lists every unsafe
+`/api/v1` route, calls each one as an administrator with a valid request, and checks that the
+request ran `run_protected_write()`. A new unsafe route without an entry here fails the test.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import pytest
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+
+import pm.modules
+from access_support import World
+from admin_support import DATA, PLATFORM, send
+from asgi_client import Result
+from identity_support import Browser
+from pm.operator.access_fixture import project_id
+from pm.policy import write
+from pm.policy.dependencies import InteractiveActor
+from task_support import create_task, move, post
+
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
+
+
+async def _create_task(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    result = await create_task(browser, PLATFORM, project_id("Intranet refresh"), "Inventory")
+    made["card"] = result.json()
+    return result
+
+
+async def _move(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await move(browser, made["card"], "blocked")
+
+
+async def _create_team(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await send(browser, "POST", "/api/v1/teams", {"name": "Inventory"})
+
+
+# Each unsafe route and a valid request, in this order (the move needs the created task).
+REQUESTS: dict[tuple[str, str], Call] = {
+    ("POST", "/api/v1/projects"): lambda b, w, m: post(b, "/api/v1/projects", {"name": "Inv"}),
+    ("POST", "/api/v1/tasks"): _create_task,
+    ("POST", "/api/v1/tasks/{task_id}/move"): _move,
+    ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
+        b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
+    ),
+    ("POST", "/api/v1/users/{user_id}/suspend"): lambda b, w, m: send(
+        b, "POST", f"/api/v1/users/{w.users['stranger']}/suspend"
+    ),
+    ("POST", "/api/v1/users/{user_id}/reactivate"): lambda b, w, m: send(
+        b, "POST", f"/api/v1/users/{w.users['suspended']}/reactivate"
+    ),
+    ("POST", "/api/v1/teams"): _create_team,
+    ("PATCH", "/api/v1/teams/{team_id}"): lambda b, w, m: send(
+        b, "PATCH", f"/api/v1/teams/{DATA}", {"description": "Inventory"}
+    ),
+    ("POST", "/api/v1/teams/{team_id}/memberships"): lambda b, w, m: send(
+        b, "POST", f"/api/v1/teams/{DATA}/memberships", {"user_id": str(w.users["owner"])}
+    ),
+    ("DELETE", "/api/v1/teams/{team_id}/memberships/{user_id}"): lambda b, w, m: send(
+        b, "DELETE", f"/api/v1/teams/{DATA}/memberships/{w.users['viewer']}"
+    ),
+    ("POST", "/api/v1/teams/{team_id}/retire"): lambda b, w, m: send(
+        b, "POST", f"/api/v1/teams/{DATA}/retire"
+    ),
+}
+
+
+def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:
+    found = set()
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        path = context.path or route.path
+        if isinstance(route, APIRoute) and path.startswith("/api/v1/"):
+            found |= {(method, path) for method in (route.methods or ()) if method in UNSAFE}
+    return found
+
+
+def _spy_on_helper(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Replace `run_protected_write` in every module service with a counting wrapper."""
+    calls: list[int] = []
+    original = write.run_protected_write
+
+    async def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return await original(*args, **kwargs)
+
+    for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules."):
+        if module.name.endswith(".service"):
+            loaded = importlib.import_module(module.name)
+            if hasattr(loaded, "run_protected_write"):
+                monkeypatch.setattr(loaded, "run_protected_write", counting)
+    return calls
+
+
+async def _unguarded(
+    app: FastAPI, world: World, requests: dict[tuple[str, str], Call], calls: list[int]
+) -> list[str]:
+    """The routes whose valid request did not run the helper exactly once."""
+    browser = await world.browser(app, "admin")
+    made: dict[str, Any] = {}
+    unguarded = []
+    for (method, path), call in requests.items():
+        before = len(calls)
+        result = await call(browser, world, made)
+        assert result.status < 300, (method, path, result.body)
+        if len(calls) != before + 1:
+            unguarded.append(f"{method} {path}")
+    return unguarded
+
+
+# AC11 (DEC-37.9): the inventory holds every unsafe route, and each one uses the helper
+async def test_every_write_uses_the_helper(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _unsafe_routes(app) == set(REQUESTS)
+    calls = _spy_on_helper(monkeypatch)
+    assert await _unguarded(app, world, REQUESTS, calls) == []
+
+
+# AC11 adversarial: a write route that skips the helper is found
+async def test_adversarial_write_without_helper_detected(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    router = APIRouter(prefix="/api/v1")
+
+    @router.post("/unguarded")
+    async def unguarded(actor: InteractiveActor) -> dict[str, str]:
+        return {}
+
+    app.include_router(router)
+    assert ("POST", "/api/v1/unguarded") in _unsafe_routes(app) - set(REQUESTS)
+    calls = _spy_on_helper(monkeypatch)
+
+    async def call(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+        return await send(browser, "POST", "/api/v1/unguarded", {})
+
+    assert await _unguarded(app, world, {("POST", "/api/v1/unguarded"): call}, calls) == [
+        "POST /api/v1/unguarded"
+    ]

@@ -136,6 +136,17 @@ async def suspend_user(connection: AsyncConnection, user_id: uuid.UUID) -> int:
     return result.rowcount
 
 
+async def reactivate_user(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Lift the suspension of the user (packet 018). Only the administrator action calls it.
+
+    Sign-in never clears a suspension. The revoked sessions stay revoked, so the user signs in
+    again.
+    """
+    await connection.execute(
+        update(user).where(user.c.id == user_id).values(suspended=False, updated_at=func.now())
+    )
+
+
 async def purge_sessions(connection: AsyncConnection) -> tuple[int, int]:
     """Delete every session and login request (SES-01 item 9, restore runbook step 2)."""
     sessions = (await connection.execute(delete(session))).rowcount

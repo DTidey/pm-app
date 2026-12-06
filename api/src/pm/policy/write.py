@@ -2,7 +2,8 @@
 (DEC-29.4 C).
 
 Every protected write uses this helper. In order, it:
-1. takes the `disclosure_revision` row FOR SHARE, which an access change takes with UPDATE
+1. takes the `disclosure_revision` row FOR SHARE. An access change (packet 018) takes it FOR UPDATE
+   instead, and calls `bump_disclosure_revision()` when it changes access state
 2. re-reads the actor, so the check uses the committed state after that lock
 3. locks the named project rows in ID order, each once, in the mode that the caller needs.
 The caller then calls `authorize()` and writes in the same transaction.
@@ -15,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -45,14 +46,23 @@ class WriteAuthority:
 
 
 async def protected_write(
-    connection: AsyncConnection, user_id: uuid.UUID, projects: Mapping[uuid.UUID, LockMode]
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    projects: Mapping[uuid.UUID, LockMode],
+    *,
+    access_change: bool = False,
 ) -> WriteAuthority:
     """Take the locks in the DEC-29.4 order inside the caller's transaction.
+
+    An access change (AC-25 rule 20) takes the `disclosure_revision` row exclusively, so it is
+    ordered with every other protected write and every other access change. It takes the row
+    FOR UPDATE at once: FOR SHARE first and an UPDATE later is a lock upgrade (DEC-29.4).
 
     Raise NotFoundError for a missing or disabled actor, or a project that the fresh actor
     cannot see. The error does not disclose which one.
     """
-    await connection.execute(select(disclosure_revision.c.value).with_for_update(read=True))
+    revision = select(disclosure_revision.c.value)
+    await connection.execute(revision.with_for_update(read=not access_change))
     actor = await load_actor(connection, user_id)
     if actor is None or not actor.enabled:
         raise NotFoundError()
@@ -84,6 +94,17 @@ async def lock_projects(
     return locked
 
 
+async def bump_disclosure_revision(connection: AsyncConnection) -> None:
+    """Increment the disclosure revision (JOB-04, AC-25 rule 20) in the caller's transaction.
+
+    Call it only inside a protected write with `access_change=True`, which already holds the row
+    FOR UPDATE, and only when the write changes access state.
+    """
+    await connection.execute(
+        update(disclosure_revision).values(value=disclosure_revision.c.value + 1)
+    )
+
+
 def _retryable(error: DBAPIError) -> bool:
     return getattr(error.orig, "sqlstate", None) in RETRYABLE_SQLSTATES
 
@@ -93,12 +114,16 @@ async def run_protected_write[T](
     user_id: uuid.UUID,
     projects: Mapping[uuid.UUID, LockMode],
     work: Callable[[AsyncConnection, WriteAuthority], Awaitable[T]],
+    *,
+    access_change: bool = False,
 ) -> T:
     """Run `work` in one transaction after protected_write(). Retry deadlocks and lock timeouts."""
     for _attempt in range(1 + MAX_RETRIES):
         try:
             async with engine.begin() as connection:
-                authority = await protected_write(connection, user_id, projects)
+                authority = await protected_write(
+                    connection, user_id, projects, access_change=access_change
+                )
                 return await work(connection, authority)
         except DBAPIError as error:
             if not _retryable(error):
