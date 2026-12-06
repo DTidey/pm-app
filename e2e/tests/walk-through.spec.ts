@@ -2,6 +2,8 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  CREATE_PROJECT,
+  CREATE_TASK,
   type Named,
   USERS,
   card,
@@ -25,8 +27,8 @@ test("contributor creates a project and a task, moves the task, and a reload kee
   });
 
   await test.step("Create project: the new project is in the list", async () => {
-    await page.getByRole("button", { name: "Create project" }).click();
-    const form = page.getByRole("form", { name: "Create project" });
+    await page.getByRole("button", { name: CREATE_PROJECT }).click();
+    const form = page.getByRole("form", { name: CREATE_PROJECT });
     await form.getByLabel("Name").fill(projectName);
     await form.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByRole("status")).toContainText(`created: ${projectName}`);
@@ -42,8 +44,8 @@ test("contributor creates a project and a task, moves the task, and a reload kee
   });
 
   await test.step("Create task with the responsible team Platform: the card is in To Do", async () => {
-    await page.getByRole("button", { name: "Create task" }).click();
-    const form = page.getByRole("form", { name: "Create task" });
+    await page.getByRole("button", { name: CREATE_TASK }).click();
+    const form = page.getByRole("form", { name: CREATE_TASK });
     await form.getByLabel("Title").fill(taskTitle);
     await form.getByLabel("Responsible team").selectOption({ label: "Platform" });
     await form.getByRole("button", { name: "Create", exact: true }).click();
@@ -74,7 +76,7 @@ test("viewer gets no Create project, no board link and no Move to, and a board a
   await test.step("sign in as viewer: the list without Create project and board links", async () => {
     await signIn(page, USERS.viewer);
     await expect(page.getByRole("row", { name: /Website relaunch/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create project" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: CREATE_PROJECT })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Website relaunch" })).toHaveCount(0);
   });
 
@@ -84,7 +86,7 @@ test("viewer gets no Create project, no board link and no Move to, and a board a
     expect(project).toBeDefined();
     await page.goto(`/projects/${project?.id}`);
     await expect(page.getByRole("alert")).toHaveText("You do not have access to this board.");
-    await expect(page.getByRole("button", { name: "Create task" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: CREATE_TASK })).toHaveCount(0);
     await expect(page.getByRole("group", { name: /^Move / })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Blocked" })).toHaveCount(0);
   });

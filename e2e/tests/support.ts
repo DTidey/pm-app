@@ -75,8 +75,19 @@ export function sortedNames(items: Named[]): string[] {
   return items.map((item) => item.name).sort();
 }
 
+// Texts that the application renders only for a signed-in user (web/src/App.tsx and the
+// screens). The steps and the N-017 leak check (leaks.ts) use these same constants.
+export const SIGNED_IN_PREFIX = "Signed in as";
+export const SIGN_OUT = "Sign out";
+export const SIGN_OUT_FAILED = "Sign-out failed. Try again.";
+export const CREATE_PROJECT = "Create project";
+export const CREATE_TASK = "Create task";
+export const ALL_PROJECTS = "All projects";
+
+// The user bar as the page renders it: "Signed in as <name> (<role label>)". Dex gives the
+// synthetic users their username as the name.
 export function signedInText(person: SyntheticUser): string {
-  return `Signed in as ${person.username} (${person.role})`;
+  return `${SIGNED_IN_PREFIX} ${person.username} (${person.role})`;
 }
 
 // Open the service, select "Sign in" and sign in on the Dex login form.
@@ -92,7 +103,7 @@ export async function signIn(page: Page, person: SyntheticUser): Promise<void> {
 
 // Select "Sign out" and land on the signed-out page of the API.
 export async function signOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: SIGN_OUT }).click();
   await expect(page).toHaveURL(/\/auth\/signed-out$/);
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
   await expect(page.getByText("You are signed out of the service.")).toBeVisible();

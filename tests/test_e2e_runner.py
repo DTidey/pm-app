@@ -401,8 +401,11 @@ def test_playwright_projects() -> None:
     assert "workers: 1," in config and "forbidOnly: true," in config
     assert '{ name: "sign-in", testMatch: "sign-in.spec.ts" },' in config
     assert 'dependencies: ["sign-in"]' in config
-    for name in ("sign-in", "walk-through", "back-after-sign-out"):
+    for name in ("sign-in", "walk-through", "back-after-sign-out", "leak-check"):
         assert (E2E / "tests" / f"{name}.spec.ts").is_file(), name
+    # Review round 4: the Back test runs only after its negative control passes
+    assert '{ name: "leak-check", testMatch: "leak-check.spec.ts" },' in config
+    assert 'dependencies: ["leak-check"],' in config
 
 
 # AC7-AC9: the tests use roles, labels and text, and no fixed wait
@@ -770,3 +773,72 @@ def test_stack_log_goes_into_the_run_folder(host: FakeHost, tmp_path: Path) -> N
     assert (current.results / "stack.log").is_file()  # type: ignore[attr-defined]
     assert not (runner.RESULTS / "stack.log").exists()
     assert (other.results / "stack.log").read_text("utf-8") == "the log of another run\n"
+
+
+# ---- review round 4: the N-017 leak check covers the signed-in user bar ----
+
+SUPPORT = E2E / "tests/support.ts"
+LEAKS = E2E / "tests/leaks.ts"
+WEB_SOURCE = ROOT / "web/src"
+# The constants of support.ts with the signed-in-only texts, and the web source file of each.
+SIGNED_IN_ONLY = {
+    "SIGNED_IN_PREFIX": "App.tsx",
+    "SIGN_OUT": "App.tsx",
+    "SIGN_OUT_FAILED": "App.tsx",
+    "CREATE_PROJECT": "ProjectList.tsx",
+    "CREATE_TASK": "Board.tsx",
+    "ALL_PROJECTS": "Board.tsx",
+}
+
+
+def _support_constants() -> dict[str, str]:
+    text = SUPPORT.read_text("utf-8")
+    return dict(re.findall(r'^export const ([A-Z_]+) = "([^"]+)";$', text, re.M))
+
+
+def _leak_check_names(text: str) -> set[str]:
+    body = text.split("export function signedInOnlyTexts", 1)[1].split("\n}\n", 1)[0]
+    return set(re.findall(r"^\s+([A-Za-z_.()]+),$", body, re.M))
+
+
+# Review round 4 (N-017): each signed-in-only constant is the text that the app renders, so the
+# leak check and the steps match the real page. A renamed control in web/src fails this test.
+def test_signed_in_texts_match_the_app() -> None:
+    constants = _support_constants()
+    assert set(SIGNED_IN_ONLY) <= set(constants)
+    for name, source in SIGNED_IN_ONLY.items():
+        rendered = (WEB_SOURCE / source).read_text("utf-8")
+        assert constants[name] in rendered, (name, source)
+    roles = (WEB_SOURCE / "api.ts").read_text("utf-8")
+    support = SUPPORT.read_text("utf-8")
+    for label in re.findall(r'^  [a-z_]+: "([^"]+)",$', roles.split("ROLE_LABELS", 1)[1], re.M)[:3]:
+        assert f'"{label}")' in support, label  # each role label of the app is a USERS role
+
+
+# Review round 4 (N-017): the leak check forbids the user bar (prefix, name, e-mail address, role
+# label), the "Sign out" control and the screen controls, next to the session data
+def test_leak_check_covers_the_user_bar() -> None:
+    names = _leak_check_names(LEAKS.read_text("utf-8"))
+    assert names == {
+        "signedInText(person)",
+        "person.username",
+        "person.email",
+        "person.role",
+        *SIGNED_IN_ONLY,
+    }
+    back = (E2E / "tests/back-after-sign-out.spec.ts").read_text("utf-8")
+    assert "forbidden = forbiddenTexts(person, secrets);" in back
+    assert "const leaks = leakingReports(reports, forbidden);" in back
+    assert "secrets.some(" not in back
+    control = (E2E / "tests/leak-check.spec.ts").read_text("utf-8")
+    assert "const forbidden = forbiddenTexts(person, []);" in control
+    assert "expect(leakingReports(reports, forbidden)).not.toEqual([]);" in control
+    assert "expect(leakingReports(reports, forbidden)).toEqual([]);" in control
+
+
+# Review round 4 adversarial: a leak check without the user bar texts is detected
+@pytest.mark.parametrize("name", ["SIGNED_IN_PREFIX", "person.username", "person.role", "SIGN_OUT"])
+def test_adversarial_missing_user_bar_text_detected(name: str) -> None:
+    changed = LEAKS.read_text("utf-8").replace(f"    {name},\n", "", 1)
+    assert changed != LEAKS.read_text("utf-8")
+    assert name not in _leak_check_names(changed)

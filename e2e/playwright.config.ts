@@ -37,9 +37,13 @@ export default defineConfig({
   projects: [
     { name: "sign-in", testMatch: "sign-in.spec.ts" },
     { name: "walk-through", testMatch: "walk-through.spec.ts", dependencies: ["sign-in"] },
+    // Review round 4: the negative control of the N-017 leak check, on static pages. The Back
+    // test runs only when the control passes.
+    { name: "leak-check", testMatch: "leak-check.spec.ts" },
     {
       name: "back-after-sign-out",
       testMatch: "back-after-sign-out.spec.ts",
+      dependencies: ["leak-check"],
       // Review round 2: Playwright starts Chromium with --disable-back-forward-cache
       // (chromiumSwitches.ts, 1.65.2). Without it, Back can restore a page from the
       // back-forward cache, as in a browser of a person. Only this project drops the switch.

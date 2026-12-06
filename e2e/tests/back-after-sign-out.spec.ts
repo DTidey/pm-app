@@ -7,7 +7,8 @@
 // The test records which path happened, and fails when it cannot prove one of them.
 import { type Page, expect, test } from "@playwright/test";
 
-import { type Named, USERS, signIn, signOut } from "./support";
+import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
+import { type Named, SIGN_OUT, SIGNED_IN_PREFIX, USERS, signIn, signOut } from "./support";
 
 // At most this many Back steps. The history before the application holds the Dex pages.
 const MAX_BACK_STEPS = 6;
@@ -22,14 +23,6 @@ const SET_UP_REASONS = [
 
 interface BoardColumnData {
   items: { title: string }[];
-}
-
-// One report of the recorder in the page.
-interface Report {
-  event: "pagehide" | "pageshow" | "first-frame" | "change";
-  persisted: boolean;
-  path: string;
-  text: string;
 }
 
 // How the browser showed a page after Back.
@@ -85,13 +78,13 @@ async function navigationEntry(
   });
 }
 
-async function expectNoSessionContent(page: Page, secrets: string[]): Promise<void> {
+async function expectNoSessionContent(page: Page, forbidden: string[]): Promise<void> {
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByText("Signed in as")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(page.getByText(SIGNED_IN_PREFIX)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: SIGN_OUT })).toHaveCount(0);
   const text = await page.locator("body").innerText();
-  for (const secret of secrets) {
-    expect(text, `page text after Back holds "${secret}"`).not.toContain(secret);
+  for (const item of forbidden) {
+    expect(text, `page text after Back holds "${item}"`).not.toContain(item);
   }
   const storage = await page.evaluate(() => [localStorage.length, sessionStorage.length]);
   expect(storage, "localStorage and sessionStorage").toEqual([0, 0]);
@@ -103,36 +96,10 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
   page,
   context,
 }) => {
-  // A recorder in every document. It reports pagehide and pageshow with `persisted`, the page
-  // text at the first frame after a pageshow (the text that the browser paints), and the page
-  // text after every change. Only reports after the first Back count as leaks.
+  // A recorder in every document (leaks.ts). Only reports after the first Back count.
   const reports: Report[] = [];
   let armed = false;
-  await context.exposeBinding("pmE2eReport", (_source, report: Report) => {
-    if (armed) {
-      reports.push(report);
-    }
-  });
-  await context.addInitScript(() => {
-    const target = window as unknown as { pmE2eReport?: (report: unknown) => Promise<void> };
-    const send = (event: string, persisted = false) =>
-      void target.pmE2eReport?.({
-        event,
-        persisted,
-        path: location.pathname,
-        text: document.body?.innerText ?? "",
-      });
-    new MutationObserver(() => send("change")).observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    window.addEventListener("pagehide", (event) => send("pagehide", event.persisted));
-    window.addEventListener("pageshow", (event) => {
-      send("pageshow", event.persisted);
-      requestAnimationFrame(() => send("first-frame", event.persisted));
-    });
-  });
+  await installRecorder(context, reports, () => armed);
 
   // Chromium only: the DevTools protocol names each reason why Back did not use the cache.
   const cacheNotUsed: string[][] = [];
@@ -142,10 +109,14 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
     cacheNotUsed.push(event.notRestoredExplanations.map((item) => item.reason));
   });
 
+  // Review round 4: the forbidden texts are the session data and every signed-in-only text of
+  // this user, for example the user bar and "Sign out". A frame with only the user bar leaks.
+  const person = USERS.contributor;
   let secrets: string[] = [];
+  let forbidden: string[] = [];
   let boardPath = "";
   await test.step("sign in as contributor and open the list and a board as full page loads", async () => {
-    await signIn(page, USERS.contributor);
+    await signIn(page, person);
     await page.getByRole("link", { name: "Website relaunch" }).click();
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
     boardPath = new URL(page.url()).pathname;
@@ -158,6 +129,7 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
     secrets = await sessionData(page, boardPath.split("/").pop() ?? "");
     expect(secrets).toContain("Website relaunch");
     expect(secrets.length).toBeGreaterThan(5);
+    forbidden = forbiddenTexts(person, secrets);
   });
 
   await test.step("sign out", async () => {
@@ -178,7 +150,7 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
       if (page.url() === before || !isApplicationPage(page.url())) {
         break;
       }
-      await expectNoSessionContent(page, secrets);
+      await expectNoSessionContent(page, forbidden);
       const path = new URL(page.url()).pathname;
       const restored = reports
         .slice(shownFrom)
@@ -209,10 +181,7 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
         expect(restore.cacheNotUsedReasons, `${restore.path}: set-up reason`).not.toContain(reason);
       }
     }
-    const leaks = reports.filter(
-      (report) =>
-        report.event !== "pageshow" && secrets.some((secret) => report.text.includes(secret)),
-    );
-    expect(leaks, "page text with session data after Back").toEqual([]);
+    const leaks = leakingReports(reports, forbidden);
+    expect(leaks, "page text with signed-in content or session data after Back").toEqual([]);
   });
 });
