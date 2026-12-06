@@ -97,8 +97,10 @@ export function bodyOf(call: Parameters<typeof fetch>): unknown {
 // A response that the test releases later, to hold a request open.
 export function deferred() {
   let resolve: (response: Response) => void = () => undefined;
-  const promise = new Promise<Response>((r) => {
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<Response>((r, j) => {
     resolve = r;
+    reject = j;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }

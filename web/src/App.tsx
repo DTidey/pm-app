@@ -96,8 +96,16 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // A resume: the document becomes visible after a hidden period, or a focus follows one. The
     // content hides until /me answers. The read is background traffic, without the marker.
     let wasHidden = document.visibilityState === "hidden";
+    // Round 6: a resume or a restore starts a new "nothing confirmed" state. Every read sent
+    // before it counts as applied, and a switch that waits on the clearing stops. Only a read sent
+    // after this boundary can end the hidden state or set the session.
+    const boundary = () => {
+      generation.current += 1;
+      appliedRead.current = sentReads.current;
+    };
     const resume = () => {
       wasHidden = false;
+      boundary();
       setResuming(true);
       read("background");
     };
@@ -116,6 +124,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // Going back is a navigation, so the read is a user action.
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        boundary();
         setSession({ status: "loading" });
         read("user");
       }

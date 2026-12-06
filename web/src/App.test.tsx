@@ -716,3 +716,159 @@ test("a failed resume check keeps the content hidden until a later check confirm
   await waitFor(() => expect(shown("A secret")).toBe(true));
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
 });
+
+// Round 6: a resume or a restore starts a new "nothing confirmed" state. A /me read sent before
+// it can neither reveal the hidden content nor set the session.
+function twoPendingReads(extra: Record<string, Handler> = {}) {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const older = deferred();
+  const newer = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => older.promise, () => newer.promise),
+    [BOARD]: sequence(A_BOARD, A_BOARD, () => json(board([card(2, "todo")]))),
+    [TEAMS]: TEAM_PAGE,
+    ...extra,
+  });
+  return { older, newer, mock };
+}
+
+async function focusThenResume() {
+  await openDraftOnBoard();
+  focus();
+  setVisibility("hidden");
+  setVisibility("visible");
+  expect(shown("A secret")).toBe(false);
+}
+
+test("an older /me answer of A after a resume keeps the content hidden. The new answer B wins", async () => {
+  const { older, newer } = twoPendingReads();
+  render(<App />);
+  await focusThenResume();
+  await act(async () => {
+    older.resolve(json(ME));
+  });
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  expect(shown("Loading.")).toBe(true);
+  await act(async () => {
+    newer.resolve(json(ME_B));
+  });
+  await screen.findByText("T-2");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByDisplayValue("A draft")).toBeNull();
+  expect(shown("Bea Byte")).toBe(true);
+});
+
+test("an older /me answer after a resume, then the new answer A, gives the draft back", async () => {
+  const { older, newer, mock } = twoPendingReads();
+  render(<App />);
+  await focusThenResume();
+  await act(async () => {
+    older.resolve(json(ME));
+  });
+  expect(shown("A secret")).toBe(false);
+  await act(async () => {
+    newer.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+  // No mount again: the only team reads are the first one and the focus refresh.
+  expect(markers(mock, TEAMS)).toEqual(["user", undefined]);
+});
+
+test("an older /me answer of A after a restore does not show A. The new answer B wins", async () => {
+  const { older, newer } = twoPendingReads();
+  render(<App />);
+  await openDraftOnBoard();
+  focus();
+  pageshow(true);
+  await act(async () => {
+    older.resolve(json(ME));
+  });
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(shown("Loading.")).toBe(true);
+  await act(async () => {
+    newer.resolve(json(ME_B));
+  });
+  await screen.findByText("T-2");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(shown("Bea Byte")).toBe(true);
+});
+
+test("an older /me that fails after a boundary changes nothing", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const restoreRead = deferred();
+  const resumeRead = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => restoreRead.promise, () => resumeRead.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  // The restore read is a user action, so its failure would show the sign-in link if it applied.
+  pageshow(true);
+  setVisibility("hidden");
+  setVisibility("visible");
+  await act(async () => {
+    restoreRead.reject(new TypeError("Failed to fetch"));
+  });
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(shown("Loading.")).toBe(true);
+  await act(async () => {
+    resumeRead.resolve(json(ME));
+  });
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  expect(shown("Ada Lovelace")).toBe(true);
+});
+
+// Generalising check: a resume during a switch that waits on the clearing stops that switch.
+test("a resume during a pending switch stops it. The new answer decides the user", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  let releaseKeys: (keys: string[]) => void = () => undefined;
+  const keys = new Promise<string[]>((resolve) => {
+    releaseKeys = resolve;
+  });
+  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  const resumeRead = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B), () => resumeRead.promise),
+    [BOARD]: A_BOARD,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  focus();
+  await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+  setVisibility("hidden");
+  setVisibility("visible");
+  await act(async () => {
+    resumeRead.resolve(json(ME));
+  });
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  await act(async () => {
+    releaseKeys([]);
+  });
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(shown("Ada Lovelace")).toBe(true);
+});
+
+// Generalising check: a stale older answer that names another user starts no switch. Nothing is
+// cleared, and the draft comes back when the new read confirms the same user.
+test("an older /me answer of B after a resume starts no switch", async () => {
+  const { older, newer, mock } = twoPendingReads();
+  render(<App />);
+  await focusThenResume();
+  window.sessionStorage.setItem("probe", "kept");
+  await act(async () => {
+    older.resolve(json(ME_B));
+  });
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(window.sessionStorage.getItem("probe")).toBe("kept");
+  await act(async () => {
+    newer.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+  expect(markers(mock, TEAMS)).toEqual(["user", undefined]);
+});
