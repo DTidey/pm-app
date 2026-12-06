@@ -78,7 +78,7 @@ test("the Done column shows the UTC cutoff and both counts. Show older Done read
   const fetchMock = stubApi({ [BOARD]: boards(recent), [BOARD_ALL]: boards(all) });
   renderBoard();
   expect(
-    await screen.findByText("Entered Done since 2026-11-06 09:30 UTC: 1 of 2 Done tasks."),
+    await screen.findByText("Entered Done since 2026-11-06 09:30:00.123456 UTC: 1 of 2 Done tasks."),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
   expect(await screen.findByText("All 2 Done tasks.")).toBeTruthy();
