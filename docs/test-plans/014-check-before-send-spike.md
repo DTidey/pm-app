@@ -81,6 +81,9 @@ The approver records any status change. This packet changes none.
   Round 4 regressions in the same module:
   - `test_regression_every_violation_reaches_the_json`: 13 synthetic violations over the four criteria, one of them only after the row lock. `v11.json` holds every one, and each count equals its list length.
   - `test_regression_failed_revocation_stops_the_producer`: a revocation fails with `QueryCanceled`. The repetition ends with that error, the producer is cancelled, and no race task is left.
+  Round 5 regressions in the same module:
+  - `test_regression_paced_result_keeps_every_violation`: the paced result of case f holds every violation, and each count equals its list length.
+  - `test_regression_aborted_repetition_keeps_its_violations`: revocation 1 commits and a frame leaks after it. The entitlement is broken on purpose. Then revocation 2 fails. The leak reaches the summary and the JSON, and the verdict is Fail.
 - AC6 (case e): `test_case_e_observed_revision_race_loop`. The same loop with the `observed` writer. The test passes when the loop finds at least one frame that was checked after the revocation commit and delivered, and the coverage checks hold.
 - AC7 (case f): `test_case_f_check_cost`. One connection, 30 connections with one frame for each transaction, and 30 connections with batches of 10 frames. It also measures the revocation lock wait under a paced load of 5 events per second.
 - AC8 (case g): `test_case_g_closure_after_access_changed`. 5 revocations through the relay and `LISTEN/NOTIFY`. Each closure is compared with 5 seconds. For each revocation, the writer pauses at `before_lock` while two frames are queued. After the closure, it resumes. Neither frame reaches the socket. A frame submitted after the closure is dropped as `closed`. Later events reach only the open subscriptions.
@@ -128,6 +131,8 @@ The approver records any status change. This packet changes none.
 | M9 | No statement bound on the access change | `test_regression_access_change_wait_is_bounded` (`TimeoutError` after 14 seconds) | Not applicable |
 | M10 | The summary keeps only 2 violations of each criterion | `test_regression_every_violation_reaches_the_json` | Not applicable |
 | M11 | `race_repetition` does not cancel its tasks on exit | `test_regression_failed_revocation_stops_the_producer` (the producer task still ran) | Not applicable |
+| M12 | The paced result keeps only its counts | `test_regression_paced_result_keeps_every_violation`, `test_regression_aborted_repetition_keeps_its_violations` | Not applicable |
+| M13 | An aborted repetition returns before the evaluation | `test_regression_aborted_repetition_keeps_its_violations` | Not applicable |
 
 ## Notes
 - Flaky risks:

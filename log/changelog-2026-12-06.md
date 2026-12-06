@@ -53,3 +53,20 @@ Packet: `docs/specs/014-check-before-send-spike.md`
   - the observed-revision poller
   - the revocation tasks of case b and the batch case.
 - The regression uses a scripted random source. The revocation then fails at once, while the producer still has most of its frames to send.
+
+# Packet 014, review round 5: no lost violation evidence
+
+## Why the paced run writes the full summary
+
+- Round 4 wrote only one aggregate count for the paced run of case f. A late frame there had no entry in `v11.json`.
+- The paced result now uses `stats.summary()`, as case d does. The aggregate is `violations_total`, so nobody can mistake it for a list.
+- Checked result sites built from `RaceStats`: case d, case d2, case e and the paced run of case f. All four now carry the full lists.
+- Cases a, b, c, g and h, the batch case and the adversarial cases use no `RaceStats`. They assert each frame directly and record its outcome.
+
+## Why an aborted repetition is still evaluated
+
+- Round 4 returned before `evaluate()` on a timeout or a failed access change. A leak before the failure was lost.
+- After the bounded task cleanup, the writers get at most 5 seconds to decide the queued frames. Then the repetition is evaluated against the revocations that committed.
+- The coverage checks do not apply to an aborted repetition. `partial_repetitions_evaluated` counts it, and `undecided_frames_at_abort` counts the frames still queued.
+- The verdict stays Fail, the original error stays in `aborted`, and the loop still stops after the aborted repetition.
+- Other early exits: cases d, d2 and e and the paced run now record their results in a `finally` block. An unexpected error goes to `aborted` and is raised again.
