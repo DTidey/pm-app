@@ -354,6 +354,14 @@ The screens hide the controls that a role cannot use. The server still checks ev
 | `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
 | `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile, one port from 1 to 65535 without a leading zero. Compose or the proxy refuse other values. The development proxy listens on it and publishes it on `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
 
+A port change of the `dev` profile needs a fresh database:
+
+- The port is part of the Dex issuer. A new port gives the synthetic users new identities, because the service finds users by the issuer and subject pair.
+- On a database that already holds the sample data, `dev-seed` then makes new profiles. The access fixture and the demo data keep the old profiles.
+- The new `owner` and `viewer` therefore lose their grants, for example on Private budget and Finance review.
+
+`make e2e-dev` is not affected. It always uses a fresh throwaway database.
+
 ## Browser smoke test
 
 `make e2e-dev` runs the browser smoke test (packet 015). Playwright drives Chromium through these checks:
