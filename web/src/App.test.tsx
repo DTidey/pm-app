@@ -921,13 +921,37 @@ test("a failed sign-out of user A after the switch to user B shows no error to B
 
 test("a 401 of user B after the switch from user A ends the session of B", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  // Board reads after the /me answer of B wait, so the 401 comes from the mounted screen of B.
+  let switched = false;
+  const pendingB: ReturnType<typeof deferred>[] = [];
   signedIn({
-    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
-    [BOARD]: sequence(A_BOARD, () => json({ type: "unauthenticated" }, 401)),
+    "GET /api/v1/me": sequence(
+      () => json(ME),
+      () => {
+        switched = true;
+        return json(ME_B);
+      },
+    ),
+    [BOARD]: () => {
+      if (!switched) {
+        return A_BOARD();
+      }
+      const pending = deferred();
+      pendingB.push(pending);
+      return pending.promise;
+    },
   });
   render(<App />);
   await screen.findByText("A secret");
   focus();
+  expect(await screen.findByText("Bea Byte")).toBeTruthy();
+  await waitFor(() => expect(pendingB.length).toBeGreaterThan(0));
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  await act(async () => {
+    for (const pending of pendingB) {
+      pending.resolve(json({ type: "unauthenticated" }, 401));
+    }
+  });
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
 });
