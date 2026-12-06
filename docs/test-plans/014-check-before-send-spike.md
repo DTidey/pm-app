@@ -33,6 +33,7 @@ Each case asserts that the behaviour under test really ran. A test cannot pass w
 | b | `Hooks.paused == ["after_confirm"]`. The revocation is in a lock wait, blocked by the writer's backend. It takes the row only after the release. The next frame read the revocation's revision |
 | c | `Hooks.paused == ["locked"]`. The reason of variant 1 is `AdminShutdown`, and the reason of variant 2 is the lock timeout. After each variant, a frame arrives |
 | d | Per repetition: the expected frame and revocation counts, zero errors and deliveries to every user that it did not revoke. Each revocation has at least one post-commit frame that was checked and dropped. One extra frame follows each revocation. Missing coverage gives Partial |
+| d2 | The minimal mixed run: 21 deliveries to the control user, and 1 post-commit frame of the revoked user checked and dropped |
 | e | The coverage checks of d, except the drop of the post-commit frame |
 | f | Each run has its expected frame count, its frames per transaction and one check time per frame. The paced run uses the coverage checks of d |
 | g | `access.changed` reached the hub through the relay once for each revocation. The re-check closed each subscription. The writer paused at `before_lock`, and the queue held the second frame |
@@ -71,6 +72,12 @@ The approver records any status change. This packet changes none.
   - handed over after the revocation took the row (the design criterion)
   - the check read the revocation's revision and still delivered.
   The coverage checks of "Positive controls" also hold. Otherwise the case is Partial.
+  `test_case_d_minimal_mixed_configuration` runs the smallest supported race: 2 connections, 1 repetition of 20 frames, 1 revocation.
+  Round 3 regressions in the same module:
+  - `test_regression_race_config_rejects_vacuous_counts` (zero repetitions, zero frames, zero revocations, all users revoked, more than all) and `test_regression_race_config_accepts_supported_counts`
+  - `test_regression_evaluator_passes_a_mixed_run` (the positive control of the synthetic outcomes)
+  - `test_regression_evaluator_refuses_a_vacuous_pass` (zero revocations, all users revoked, always deny), `test_regression_evaluator_refuses_zero_frames`, `test_regression_no_repetition_is_not_a_pass`
+  - `test_regression_aborted_repetition_is_a_fail`, `test_regression_access_change_wait_is_bounded` and `test_regression_race_repetition_timeout_is_a_fail`.
 - AC6 (case e): `test_case_e_observed_revision_race_loop`. The same loop with the `observed` writer. The test passes when the loop finds at least one frame that was checked after the revocation commit and delivered, and the coverage checks hold.
 - AC7 (case f): `test_case_f_check_cost`. One connection, 30 connections with one frame for each transaction, and 30 connections with batches of 10 frames. It also measures the revocation lock wait under a paced load of 5 events per second.
 - AC8 (case g): `test_case_g_closure_after_access_changed`. 5 revocations through the relay and `LISTEN/NOTIFY`. Each closure is compared with 5 seconds. For each revocation, the writer pauses at `before_lock` while two frames are queued. After the closure, it resumes. Neither frame reaches the socket. A frame submitted after the closure is dropped as `closed`. Later events reach only the open subscriptions.
@@ -103,7 +110,7 @@ The approver records any status change. This packet changes none.
   - `test_adversarial_batch_boundary`: the batch mode keeps the boundary for the whole batch.
   - `test_adversarial_fan_out_stopped`: the check holds without the fan-out.
   - `test_case_e_observed_revision_race_loop`: the race loop sees the v0.5 design break.
-- Adversarial design breaks. Each one is a temporary change to `sendcheck.py`. In round 2, we ran cases a, b, c, d (2 repetitions of 200 frames), h and the batch case against M1-M3. We ran case h against M4 and M5, and cases d and f against M6. Then we restored the code. `git status` was clean after each one.
+- Adversarial design breaks. Each one is a temporary change to `sendcheck.py`. In round 2, we ran cases a, b, c, d (2 repetitions of 200 frames), h and the batch case against M1-M3. We ran case h against M4 and M5, and cases d and f against M6. Then we restored the code. `git status` was clean after each one. In round 3, M7-M9 were temporary changes to the test support. We restored each file from a saved copy.
 
 | Break | Change | Failing tests | Not detected by |
 |---|---|---|---|
@@ -113,6 +120,9 @@ The approver records any status change. This packet changes none.
 | M4 | No confirmation round trip | `test_case_h_backend_dies_before_handoff` (variant 1 delivers: `delivered_then_commit_failed` instead of `error`) | Not applicable |
 | M5 | `_fail()` keeps `delivered` after a failed COMMIT | `test_case_h_backend_dies_before_handoff` (`delivered` instead of `delivered_then_commit_failed`) | Not applicable |
 | M6 | The entitlement always denies | `test_case_d_race_loop` (Partial: control users got no frame), `test_case_f_check_cost` | Round 1 case d: it found zero violations and passed |
+| M7 | The evaluator does not check for a missing revocation or control user | `test_regression_evaluator_refuses_a_vacuous_pass` (zero revocations, all users revoked) | Not applicable |
+| M8 | No bound on the whole race repetition | `test_regression_race_repetition_timeout_is_a_fail` (the access change bound aborted it after 69 seconds instead) | Not applicable |
+| M9 | No statement bound on the access change | `test_regression_access_change_wait_is_bounded` (`TimeoutError` after 14 seconds) | Not applicable |
 
 ## Notes
 - Flaky risks:

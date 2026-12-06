@@ -2,7 +2,7 @@
 
 This folder holds the validation spike of `docs/adr/0008-job-queue.md`. The spike proves or disproves the job queue design. It is not the production job system. The results are in `docs/reviews/adr-0008-spike.md`. The spec is `docs/specs/010-job-queue-spike.md`.
 
-The folder also holds point 11 (packet 014). It is not an ADR-0008 validation point. It proves the "check before send" of `docs/ARCHITECTURE.md` 6.3 (C, DEC-29.3). Its results are in `docs/reviews/check-before-send-spike.md`. Its spec is `docs/specs/014-check-before-send-spike.md`.
+The folder also holds point 11 (packet 014). It is not an ADR-0008 validation point. It tests the "check before send" of `docs/ARCHITECTURE.md` 6.3 (C, DEC-29.3). Its results are in `docs/reviews/check-before-send-spike.md`. Its spec is `docs/specs/014-check-before-send-spike.md`.
 
 The `pm` package never imports this code. An import-linter contract in `pyproject.toml` enforces this rule. One spike module, `spike0008/entitlement.py`, imports the read-side `pm` policy code for point 11. `tests/test_spike_isolation.py` allows only this module.
 
@@ -64,7 +64,7 @@ The tests read these variables. The defaults give a run of under 15 minutes on p
 | `SPIKE_V11_CONNECTIONS` | `30` | Point 11: the number of connections in cases d, e and f |
 | `SPIKE_V11_REPS` | `5` | Point 11, case d: the repetitions of the race loop |
 | `SPIKE_V11_FRAMES` | `400` | Point 11, cases d and e: the frames in each repetition |
-| `SPIKE_V11_REVOKES` | `10` | Point 11, cases d and e: the revocations in each repetition |
+| `SPIKE_V11_REVOKES` | `10` | Point 11, cases d and e: the revocations in each repetition. It must be at least 1 and at most `SPIKE_V11_CONNECTIONS` - 1 |
 | `SPIKE_V11_GAP_MS` | `5` | Point 11, cases d and e: the mean gap between two frames, in milliseconds |
 | `SPIKE_V11_V05_REPS` | `5` | Point 11, case e: the maximum repetitions of the v0.5 race loop. The loop stops at the first violation |
 | `SPIKE_V11_COST_FRAMES` | `100` | Point 11, case f: the frames of each cost run |
@@ -75,6 +75,9 @@ The tests read these variables. The defaults give a run of under 15 minutes on p
 | `SPIKE_V11_POOL` | `30` | Point 11: the size of the writer connection pool |
 | `SPIKE_V11_CHECK_TIMEOUT_MS` | `1000` | Point 11: the lock timeout of the check, in milliseconds |
 | `SPIKE_V11_SEED` | the current time | Point 11, cases d, e and f: the seed of the random schedule |
+| `SPIKE_V11_ACCESS_CONNECT_TIMEOUT_S` | `10` | Point 11: the connect bound of an access change, in seconds |
+| `SPIKE_V11_ACCESS_TIMEOUT_MS` | `60000` | Point 11: the statement bound of an access change, in milliseconds |
+| `SPIKE_V11_REP_TIMEOUT_S` | `300` | Point 11, cases d, e and f: the bound of one whole race repetition, in seconds. A breach is a Fail |
 
 The tests set these variables for the relay and worker processes. Production uses minutes where the spike uses seconds.
 

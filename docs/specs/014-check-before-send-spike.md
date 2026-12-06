@@ -122,7 +122,13 @@ Out of scope / non-goals:
   - `SPIKE_V11_CLOSURES` (5): the revocations of case g
   - `SPIKE_V11_POOL` (30): the size of the writer connection pool
   - `SPIKE_V11_CHECK_TIMEOUT_MS` (1000): the lock timeout of the check
-  - `SPIKE_V11_SEED` (the current time): the seed of the race loop.
+  - `SPIKE_V11_SEED` (the current time): the seed of the race loop
+  - `SPIKE_V11_ACCESS_CONNECT_TIMEOUT_S` (10) and `SPIKE_V11_ACCESS_TIMEOUT_MS` (60000): the connect and statement bounds of an access change
+  - `SPIKE_V11_REP_TIMEOUT_S` (300): the bound of one whole race repetition.
+- Input rules for the race loop of cases d and e:
+  - at least 1 repetition and at least 1 frame
+  - at least 1 revocation
+  - at most `SPIKE_V11_CONNECTIONS` - 1 revocations. An invalid value stops the case with a `ValueError`. The paced run of case f revokes at most 5 users and keeps at least 1 control user.
 - Outputs: `v11.json` in `SPIKE_RESULTS_DIR`, with one entry for each case and its verdict, and a line that starts with `SPIKE RESULT v11`.
 - Error handling:
   - The writer catches every database error and every timeout of the check. It drops the frame, records the reason and continues. A broken pooled connection is discarded and replaced.
@@ -163,6 +169,7 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
   - deliveries to every user that it did not revoke
   - for each revocation, at least one frame of that user that was checked after the commit and dropped.
   After each revocation, the producer sends one extra frame, so that such a frame exists. Missing coverage makes the case Partial. The results give the counts and every violation.
+  The shared evaluator never gives Pass for a run with no repetition, no frame, no revocation or no control user. Each access change and each whole repetition is bounded. A breach is recorded as a Fail. A minimal mixed run (2 connections, 1 revocation) and the default 30-connection run both pass.
 - AC6: Case e. The race loop runs with the v0.5 mode of the writer (observed revision, no `FOR SHARE`). The results show that the race loop finds a violation, or they record that it did not within the repetitions. The coverage checks of case d apply, except the drop of each post-commit frame.
 - AC7: Case f. The results give p50 and p95 of the check for each frame with 30 connections. The writer can also check several queued frames of one connection in one transaction. For this batch mode, the results give p50 and p95 for each frame and for each transaction. They also give the access change lock wait under a paced load, for comparison with the race loop. Each run asserts its expected frame count and its frames per transaction. The paced run uses the coverage checks of case d.
 - AC8: Case g. After the `access.changed` event reaches the hub through the relay and `LISTEN/NOTIFY`, the hub closes the affected subscription. The results give the time from the revocation commit to the closure for each revocation, against the 5-second value (P). Two frames are queued while the subscription is still open, with the writer paused before it takes the row. After the closure, the writer resumes. Neither frame reaches the socket. A frame submitted after the closure is also dropped.
@@ -173,14 +180,14 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
   - No file under `api/src/pm` changes. No dependency is added.
   - The packet 010 points give the same results as `docs/reviews/adr-0008-spike.md`.
 - AC10: `docs/reviews/check-before-send-spike.md` records the environment and one row for each case a-h. Each row gives what ran, the numbers, exactly one result ("Pass", "Fail", "Partial" or "Not run"), the test and the limits of the evidence. The record lists the findings that the results serve (R-003, N-001 and AT-102), with no status change, and the follow-ups.
-- AC11: The test plan, the PR draft, `spikes/adr-0008/README.md`, `CHANGELOG.md` and `log/changelog-2026-12-05.md` record the packet.
+- AC11: The test plan, the PR draft, `spikes/adr-0008/README.md`, `CHANGELOG.md`, `log/changelog-2026-12-05.md` and `log/changelog-2026-12-06.md` record the packet.
 - AC12: Case h. The writer's backend dies after the check, so PostgreSQL releases the row, and a revocation commits without waiting. Two variants:
   - The backend dies before the confirmation. The confirmation fails, and the frame is dropped.
   - The backend dies after the confirmation, immediately before the hand-off. The frame is handed over and cannot be recalled. The failed COMMIT marks it `delivered_then_commit_failed`, and the writer closes the connection's subscriptions.
   The results record gives the second variant as the window that the design does not close.
 
 ## Security considerations
-- Auth/authz impact: none in `pm`. The spike calls the real `pm` policy code read-only. It changes no policy rule. The spike proves an access control (AC-27 rule 5) before the production code exists.
+- Auth/authz impact: none in `pm`. The spike calls the real `pm` policy code read-only. It changes no policy rule. The spike tests an access control (AC-27 rule 5) before the production code exists.
 - Input handling or injection risk: the spike code uses bound SQL parameters and SQLAlchemy expressions. The test data is synthetic.
 - Secrets or credential handling: the spike uses only throwaway testcontainers credentials. The runtime role password is a fixed test value inside the container. The spike never connects to the shared development database.
 - Data exposure or privacy impact: none. The frames carry identifiers only, as DEC-29.1 states.
@@ -226,5 +233,6 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
 - 2026-12-05: the point 11 database drops the packet 010 stand-in `disclosure_revision`, `spike_user` and `access_grant` tables and the export tables, then applies the `pm` migrations. The `pm` tables then hold the only access state, and the writer locks the real `disclosure_revision` row.
 - 2026-12-05 (review round 2): the writer confirms its session in the same transaction before the hand-off. A hand-off cannot be undone, so no design closes the window between the reply of the last statement and the hand-off. The confirmation makes this window as small as one reply. A failed COMMIT after a hand-off closes the connection (fail closed), as AC-27 rule 18 states for a server that cannot confirm current access.
 - 2026-12-05 (review round 2): every case asserts that the path under test ran (positive controls). The race loop is Partial when its coverage is missing.
+- 2026-12-06 (review round 3): invalid race counts stop the case instead of being clamped. A clamped count can revoke every user and remove the delivery controls. Timeouts are Fail evidence, never Pass.
 - 2026-12-05: the race loop uses two criteria. The brief criterion is "check started after the commit". The AT-102 criterion is "handed over after the commit". The second criterion also catches a writer that checks before the commit and hands the frame over after it.
 - 2026-12-05: the adversarial design breaks (no `FOR SHARE`, hand-off after the transaction, delivery on a failed check) are manual mutations. The test plan records each failing test. The spike code holds only the correct mode and the v0.5 comparison mode.
