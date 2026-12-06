@@ -226,8 +226,14 @@ services:
       # containers reach the issuer at the same URL as the browser.
       PM_DEV_HTTPS_PORT: ${PM_DEV_HTTPS_PORT:-8443}
     ports:
-      # Compose refuses a value that is not a port, so no other text reaches the Nginx template.
-      - "127.0.0.1:${PM_DEV_HTTPS_PORT:-8443}:${PM_DEV_HTTPS_PORT:-8443}"
+      # Long syntax: `target` must be one integer port, so Compose refuses a range (18443-18444),
+      # a colon, a space or any other text. Then no other text reaches the Nginx template, the
+      # Dex configuration or the issuer. The short syntax accepted a range (packet 015 review).
+      - target: ${PM_DEV_HTTPS_PORT:-8443}
+        published: "${PM_DEV_HTTPS_PORT:-8443}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+        mode: ingress
     volumes:
       # From `make dev-certs`. Compose stops if the files are missing.
       - type: bind

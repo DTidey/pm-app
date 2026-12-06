@@ -83,6 +83,17 @@ def test_dev_proxy_listens_on_custom_port(
     assert "$host" in result.stdout
 
 
+# Packet 015 AC1 adversarial (review round 2): the development proxy refuses a port that Compose
+# accepts but that is not one plain port: 0, 65536 and a leading zero. Also an empty value.
+@pytest.mark.parametrize("port", ["0", "65536", "08443", "", "8443 1"])
+def test_adversarial_dev_proxy_refuses_bad_port(
+    images: dict[str, str], tls_dir: Path, port: str
+) -> None:
+    result = _nginx_dump(images["proxy-dev"], tls_dir, {"PM_DEV_HTTPS_PORT": port})
+    assert result.returncode != 0
+    assert "PM_DEV_HTTPS_PORT must be a port from 1 to 65535" in result.stderr
+
+
 # AC9 adversarial: the production proxy refuses a missing or unsafe service host name
 @pytest.mark.parametrize(
     "host",

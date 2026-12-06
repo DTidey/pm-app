@@ -87,6 +87,8 @@ def test_proxy_dev_template() -> None:
     assert "ENV NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$ \\\n    PM_DEV_HTTPS_PORT=8443" in stage
     copy = "COPY deploy/nginx/dev.conf.template /etc/nginx/templates/pm-dev.conf.template"
     assert copy in stage
+    # Review round 2: the port check runs before the template step (05 sorts before 20).
+    assert "COPY --chmod=0755 deploy/nginx/05-pm-check-dev-port.sh /docker-entrypoint.d/" in stage
     assert "conf.d" not in stage
 
 

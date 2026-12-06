@@ -40,6 +40,8 @@ FROM proxy-base AS proxy-dev
 ENV NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$ \
     PM_DEV_HTTPS_PORT=8443
 COPY deploy/nginx/dev.conf.template /etc/nginx/templates/pm-dev.conf.template
+# The entry point runs this check before the template step. A bad port stops the proxy.
+COPY --chmod=0755 deploy/nginx/05-pm-check-dev-port.sh /docker-entrypoint.d/
 
 # ---- Production proxy: configuration and the built web bundle ----
 FROM proxy-base AS proxy

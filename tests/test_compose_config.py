@@ -653,11 +653,38 @@ def test_dev_https_port_only_in_dev(models: dict[str, dict], profile: str) -> No
     assert found == ({name: "8443" for name in PORT_SERVICES} if profile == "dev" else {})
 
 
-# Packet 015 AC1 adversarial: a value that is not a port stops Compose, so no other text reaches
-# the Nginx template or the Dex configuration
+# Packet 015 AC1: the long port syntax resolves to exactly the entry of the former short syntax
+# "127.0.0.1:8443:8443", so the default model does not change
+def test_dev_https_port_long_syntax(models: dict[str, dict]) -> None:
+    (port,) = models["dev"]["services"]["proxy-dev"]["ports"]
+    assert port == {
+        "mode": "ingress",
+        "host_ip": "127.0.0.1",
+        "target": 8443,
+        "published": "8443",
+        "protocol": "tcp",
+    }
+    text = COMPOSE_FILE.read_text(encoding="utf-8")
+    assert "- target: ${PM_DEV_HTTPS_PORT:-8443}" in text
+    assert '"127.0.0.1:${PM_DEV_HTTPS_PORT' not in text
+
+
+# Packet 015 AC1 adversarial: a value that is not one port stops Compose, so no other text reaches
+# the Nginx template or the Dex configuration. Review round 2: the short syntax accepted a range
+# and published two ports, with the issuer https://pm.localhost:18443-18444/dex.
 @pytest.mark.parametrize(
     "value",
-    ["abc", "8443; include /etc/passwd", "8443 ssl", "84 43", "8443/udp"],
+    [
+        "abc",
+        "8443; include /etc/passwd",
+        "8443 ssl",
+        "84 43",
+        "8443/udp",
+        "18443-18444",
+        "18443:18443",
+        "127.0.0.1:18443",
+        "-1",
+    ],
 )
 def test_adversarial_dev_https_port_not_a_port(tmp_path: Path, value: str) -> None:
     require_compose_cli(os.environ)
