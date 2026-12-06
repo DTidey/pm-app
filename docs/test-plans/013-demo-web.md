@@ -62,7 +62,12 @@ Beyond the spec edge cases:
 15. A `/me` answers OK after a sign-out, or after a newer `/me` answer 401. The user stays signed out (`App.test.tsx`, round 3 generalising check).
 16. A cutoff with the offset `+25:00`, `-24:00` or `+05:60` shows unchanged and does not throw (`DoneWindowNote.test.ts`, Codex round 3).
 17. A 422 item without `loc` or `msg` ends as a normal failure. A task ID with an unpaired surrogate does the same (`fieldErrors.test.ts`, `Board.test.tsx`, round 3 generalising check).
-18. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+18. Round 4 (DEC-29.5, AC-29), in `App.test.tsx`:
+    - A focus check returns user B while user A has a draft and a board. Nothing of A remains, and B writes with the CSRF token of B. A late board answer of A changes nothing.
+    - A focus check returns user A again. The draft and the board stay.
+    - A focus check returns signed out. Nothing of A remains, and browser storage is empty.
+    - A page restored from the back-forward cache hides all content until `/me` answers.
+19. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.
