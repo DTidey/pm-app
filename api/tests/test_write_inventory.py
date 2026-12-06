@@ -79,8 +79,10 @@ def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:
     found = set()
     for context in iter_route_contexts(app.routes):
         route = context.original_route
+        if not isinstance(route, APIRoute):
+            continue
         path = context.path or route.path
-        if isinstance(route, APIRoute) and path.startswith("/api/v1/"):
+        if path.startswith("/api/v1/"):
             found |= {(method, path) for method in (route.methods or ()) if method in UNSAFE}
     return found
 
