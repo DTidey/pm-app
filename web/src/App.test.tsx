@@ -233,3 +233,92 @@ test("a move that answers after navigation changes nothing and reads no board", 
   expect(screen.queryByRole("alert")).toBeNull();
   expect(callsTo(mock, BOARD)).toHaveLength(1);
 });
+
+// Round 3: once a 401 shows the sign-in link, no older /me answer may sign the user in again.
+test("a focus /me that answers after a screen 401 does not undo the sign-out", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const lateMe = deferred();
+  const meAnswers = [() => json(ME), () => lateMe.promise];
+  const boardAnswers = [() => json(board([card(1, "todo")])), () => json({}, 401)];
+  let me = 0;
+  let boards = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => meAnswers[Math.min(me++, 1)](),
+    [BOARD]: () => boardAnswers[Math.min(boards++, 1)](),
+  });
+  render(<App />);
+  await screen.findByText("T-1");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByRole("link", { name: "Sign in" });
+  await act(async () => {
+    lateMe.resolve(json(ME));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(callsTo(mock, BOARD)).toHaveLength(2);
+});
+
+test("the initial /me that answers after a screen 401 does not undo the sign-out", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const initialMe = deferred();
+  const meAnswers = [() => initialMe.promise, () => json(ME)];
+  let me = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => meAnswers[Math.min(me++, 1)](),
+    [BOARD]: () => json({}, 401),
+  });
+  render(<App />);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(callsTo(mock, BOARD)).toHaveLength(1);
+  await act(async () => {
+    initialMe.resolve(json(ME));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(callsTo(mock, BOARD)).toHaveLength(1);
+});
+
+// Generalising check: a /me that answers after a successful sign-out shows no user again.
+test("a focus /me that answers after sign-out does not show the user again", async () => {
+  const lateMe = deferred();
+  const meAnswers = [() => json(ME), () => lateMe.promise];
+  let me = 0;
+  signedIn({
+    "GET /api/v1/me": () => meAnswers[Math.min(me++, 1)](),
+    "POST /auth/logout": () => new Response(null, { status: 204 }),
+  });
+  const navigate = vi.fn<(url: string) => void>();
+  render(<App navigate={navigate} />);
+  await screen.findByText("Website relaunch");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/signed-out"));
+  await act(async () => {
+    lateMe.resolve(json(ME));
+  });
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+});
+
+// Generalising check: an older OK /me never replaces a newer 401 /me answer.
+test("an older /me OK after a newer /me 401 keeps the user signed out", async () => {
+  const initialMe = deferred();
+  const meAnswers = [() => initialMe.promise, () => json({ type: "unauthenticated" }, 401)];
+  let me = 0;
+  signedIn({ "GET /api/v1/me": () => meAnswers[Math.min(me++, 1)]() });
+  render(<App />);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByRole("link", { name: "Sign in" });
+  await act(async () => {
+    initialMe.resolve(json(ME));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+});

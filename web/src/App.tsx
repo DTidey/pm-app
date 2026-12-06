@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Me, ROLE_LABELS, SIGN_IN_PATH, fetchMe, signOut } from "./api";
+import { type Interaction, type Me, ROLE_LABELS, SIGN_IN_PATH, fetchMe, signOut } from "./api";
 import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
@@ -23,22 +23,36 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [route, navigateRoute] = useRoute();
+  // Round 3: each /me read gets a number. An answer applies only when it is newer than the last
+  // applied answer, so an older answer never replaces a newer one. A sign-out marks every read
+  // that was sent before it as applied, so only a read sent after it can sign the user in.
+  const sentReads = useRef(0);
+  const appliedRead = useRef(0);
+
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
-  const onSignedOut = useCallback(() => setSession({ status: "signed-out" }), []);
+  const onSignedOut = useCallback(() => {
+    appliedRead.current = sentReads.current;
+    setSession({ status: "signed-out" });
+  }, []);
 
   useEffect(() => {
     let active = true;
-    const apply = (me: Me | null) => {
-      if (active) {
+    const read = (interaction: Interaction) => {
+      const id = ++sentReads.current;
+      const apply = (me: Me | null) => {
+        if (!active || id <= appliedRead.current) {
+          return;
+        }
+        appliedRead.current = id;
         setSession(me === null ? { status: "signed-out" } : { status: "signed-in", me });
-      }
+      };
+      // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
+      fetchMe(interaction).then(apply, () => (interaction === "user" ? apply(null) : undefined));
     };
     // Opening the page is a navigation, so it is a user action (SES-01 item 3).
-    fetchMe("user").then(apply, () => apply(null));
+    read("user");
     // A refresh when the window gets focus is background traffic. It never sends the marker.
-    const refresh = () => {
-      fetchMe("background").then(apply, () => undefined);
-    };
+    const refresh = () => read("background");
     window.addEventListener("focus", refresh);
     return () => {
       active = false;
@@ -49,7 +63,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const handleSignOut = async (me: Me) => {
     setSignOutFailed(false);
     const result = await signOut(me.csrf_token, {
-      clearMemory: () => setSession({ status: "signed-out" }),
+      clearMemory: onSignedOut,
       navigate,
     });
     // The session can still be active, so the user stays signed in on screen.
