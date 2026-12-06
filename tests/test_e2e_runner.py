@@ -199,7 +199,9 @@ def test_runner_command(tmp_path: Path) -> None:
     assert "--env PM_E2E_BASE_URL=https://pm.localhost:18443" in text
     assert "--env PM_E2E_PORT=18443" in text and "--env PM_E2E_PROXY_HOST=proxy-dev" in text
     assert f"--volume {tmp_path / 'tls/ca.pem'}:/run/pm-e2e/ca.pem:ro" in text
-    assert f"--volume {E2E / 'test-results'}:/e2e/test-results" in text
+    # Review round 3: only the result folder of this run, never the shared parent
+    assert f"--volume {E2E / 'test-results' / RUN_ID}:/e2e/test-results" in text
+    assert f"--volume {E2E / 'test-results'}:" not in text
     assert command[-1] == f"pm-app-e2e-playwright:e2e-{RUN_ID}"
     assert certificate_bypass_problems(text) == []
 
@@ -287,10 +289,10 @@ def test_cleanup_runs_after_failure(
 
 # AC5: a leftover object fails a passing run, and the output says how to remove it
 def test_leftover_check(capsys: pytest.CaptureFixture[str]) -> None:
-    assert runner.report(0, ["network abc123"]) == 1
+    assert runner.report(0, ["network abc123"], Path("/results/run")) == 1
     output = capsys.readouterr().out
     assert "make e2e-clean" in output and "network abc123" in output
-    assert runner.report(0, []) == 0
+    assert runner.report(0, [], Path("/results/run")) == 0
     assert (
         "no container, network, volume, image tag or folder of the run remains"
         in capsys.readouterr().out
@@ -375,8 +377,10 @@ def test_report_and_failure_files(capsys: pytest.CaptureFixture[str]) -> None:
     assert 'trace: "retain-on-failure",' in config
     assert 'screenshot: "only-on-failure",' in config
     assert runner.RESULTS == E2E / "test-results"
-    assert runner.report(1, []) == 1
-    assert f"Traces, screenshots and stack.log are in {E2E / 'test-results'}" in (
+    results = E2E / "test-results" / RUN_ID
+    assert runner.report(1, [], results) == 1
+    # Review round 3: the message names the folder of this run, not the shared parent
+    assert f"Traces, screenshots and stack.log of this run are in {results}" in (
         capsys.readouterr().out
     )
 
@@ -597,7 +601,7 @@ def test_cleanup_reports_a_folder_that_remains(
     assert host.project_objects() == [] and host.tags == {"pm-app:local"}
     assert f"temporary folder {current.folder}" in remaining  # type: ignore[attr-defined]
     assert any(item.startswith("temporary folder removal failed") for item in remaining)
-    assert runner.report(0, remaining) == 1
+    assert runner.report(0, remaining, current.results) == 1  # type: ignore[attr-defined]
 
 
 # Review round 2, finding 4: an object that cannot be checked counts as remaining
@@ -741,3 +745,28 @@ def test_clean_all_removes_folders_without_docker(
         for kind in ("containers", "networks", "volumes", "images"):
             assert f"{stage} listing of {kind} failed: E2EError: no daemon" in output
     assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+
+
+# Review round 3, finding 2: two runs get different result folders under e2e/test-results
+def test_each_run_has_its_own_results_folder(tmp_path: Path) -> None:
+    first = runner.Run("0123456789ab", 18443, tmp_path / "a")
+    second = runner.Run("fedcba987654", 18444, tmp_path / "b")
+    assert first.results == E2E / "test-results" / "0123456789ab"
+    assert second.results == E2E / "test-results" / "fedcba987654"
+    assert first.results != second.results
+    assert first.results.parent == second.results.parent == runner.RESULTS
+    command = runner.runner_command(second, 1001, 1001)
+    assert f"{second.results}:/e2e/test-results" in command
+    assert not any(str(first.results) in argument for argument in command)
+
+
+# Review round 3, finding 2: stack.log goes into the result folder of the run, not the parent
+def test_stack_log_goes_into_the_run_folder(host: FakeHost, tmp_path: Path) -> None:
+    current = _run_with_folder(tmp_path)
+    other = runner.Run("fedcba987654", 18444, tmp_path / "other")
+    other.results.mkdir(parents=True)
+    (other.results / "stack.log").write_text("the log of another run\n", "utf-8")
+    runner.save_stack_log(current)
+    assert (current.results / "stack.log").is_file()  # type: ignore[attr-defined]
+    assert not (runner.RESULTS / "stack.log").exists()
+    assert (other.results / "stack.log").read_text("utf-8") == "the log of another run\n"

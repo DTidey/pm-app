@@ -37,6 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 E2E = ROOT / "e2e"
 COMPOSE_FILE = ROOT / "deploy/compose/compose.yaml"
 OVERRIDE_FILE = E2E / "compose.e2e.yaml"
+# The parent of the result folders. Each run writes only into its own folder RESULTS/<run id>,
+# so two runs at the same time keep their own traces, screenshots and stack.log. Git ignores
+# the parent. The folders stay after the run for debugging, and `make e2e-clean` keeps them.
 RESULTS = E2E / "test-results"
 CONFTEST = ROOT / "api/tests/conftest.py"
 
@@ -112,6 +115,11 @@ class Run:
     @property
     def env_file(self) -> Path:
         return self.folder / "e2e.env"
+
+    @property
+    def results(self) -> Path:
+        """The result folder of this run only: traces, screenshots and stack.log."""
+        return RESULTS / self.run_id
 
     @property
     def network(self) -> str:
@@ -250,7 +258,7 @@ def runner_command(run: Run, uid: int, gid: int) -> list[str]:
         *("--env", f"PM_E2E_BASE_URL={run.base_url}", "--env", f"PM_E2E_PORT={run.port}"),
         *("--env", f"PM_E2E_PROXY_HOST={PROXY_SERVICE}"),
         *("--volume", f"{run.ca_file}:/run/pm-e2e/ca.pem:ro"),
-        *("--volume", f"{RESULTS}:/e2e/test-results"),
+        *("--volume", f"{run.results}:/e2e/test-results"),
         run.runner_image,
     ]
 
@@ -429,7 +437,7 @@ def start_stack(run: Run) -> None:
 
 def run_playwright(run: Run) -> int:
     log("run Playwright (Chromium, one worker)")
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    run.results.mkdir(parents=True, exist_ok=True)
     command = runner_command(run, os.getuid(), os.getgid())
     completed = subprocess.run(  # nosec B603 - fixed argument list, no shell
         command,
@@ -541,11 +549,11 @@ def leftovers(project: str, tags: Sequence[str], folders: Sequence[Path] = ()) -
 
 
 def save_stack_log(run: Run) -> None:
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    run.results.mkdir(parents=True, exist_ok=True)
     result = execute(
         compose_command(run, *PROFILES, "logs", "--no-color", "--timestamps"), "stack logs"
     )
-    (RESULTS / "stack.log").write_text(result.stdout + result.stderr, "utf-8")
+    (run.results / "stack.log").write_text(result.stdout + result.stderr, "utf-8")
 
 
 def teardown(run: Run, failed: bool, problems: list[str]) -> None:
@@ -702,6 +710,7 @@ def new_run(environ: Mapping[str, str]) -> Run:
 def run_steps(run: Run) -> int:
     passwords = {"owner": secrets.token_hex(24), "runtime": secrets.token_hex(24)}
     log(f"project {run.project}, port {run.port}, tag {run.tag}")
+    log(f"result folder of this run: {run.results}")
     make_certificates(run.folder)
     write_env_file(run.env_file, env_values(run, passwords, network_prefix(0, 0)))
     build_images(run)
@@ -712,7 +721,7 @@ def run_steps(run: Run) -> int:
     return run_playwright(run)
 
 
-def report(status: int, remaining: Sequence[str]) -> int:
+def report(status: int, remaining: Sequence[str], results: Path) -> int:
     if remaining:
         log("cleanup left these objects or failed these steps. Run `make e2e-clean`:")
         for item in remaining:
@@ -721,7 +730,7 @@ def report(status: int, remaining: Sequence[str]) -> int:
     else:
         log("cleanup: no container, network, volume, image tag or folder of the run remains")
     if status != 0:
-        log(f"FAILED. Traces, screenshots and stack.log are in {RESULTS}")
+        log(f"FAILED. Traces, screenshots and stack.log of this run are in {results}")
     else:
         log("PASSED")
     return status
@@ -744,7 +753,7 @@ def smoke_test(environ: Mapping[str, str]) -> int:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         remaining = cleanup(run, failed=status != 0)
-    return report(status, remaining)
+    return report(status, remaining, run.results)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

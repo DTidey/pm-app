@@ -12,8 +12,9 @@ if (!baseURL) {
 
 export default defineConfig({
   testDir: "./tests",
-  // Git ignores e2e/test-results. The run script mounts it at /e2e/test-results. Playwright
-  // empties this subfolder at the start, so it cannot be the mount point itself.
+  // The run script mounts the result folder of this run only, e2e/test-results/<run id>, at
+  // /e2e/test-results. Git ignores it. Playwright empties this subfolder at the start, so it
+  // cannot be the mount point itself, and it never empties the folder of another run.
   outputDir: "./test-results/playwright",
   // One stack, one worker. `walk-through` adds a project, so it runs after `sign-in`.
   workers: 1,
