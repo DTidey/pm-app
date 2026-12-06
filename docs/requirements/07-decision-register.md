@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-37, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-38, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-37 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "the decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "the decisions DEC-01–DEC-36"
+- the decisions DEC-01–DEC-38 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "the decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "the decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "the decisions DEC-01–DEC-37"
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,7 +26,7 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34–DEC-36 on 2026-12-05. The requester decided DEC-37 on 2026-12-05 and 2026-12-06. By DEC-37.1, the approver of DEC-01–DEC-35 is David Tidey, on 2026-12-05. The approver of DEC-36 is David Tidey, on 2026-12-06. The approver of DEC-37 is David Tidey. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37)
+No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34–DEC-36 on 2026-12-05. The requester decided DEC-37 on 2026-12-05 and 2026-12-06. By DEC-37.1, the approver of DEC-01–DEC-35 is David Tidey, on 2026-12-05. The approver of DEC-36 is David Tidey, on 2026-12-06. The approver of DEC-37 is David Tidey. David Tidey decided DEC-38 on 2026-12-06. The approver of DEC-38 is David Tidey, on 2026-12-06. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38)
 
 > Superseded by DEC-31: "DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record."
 >
@@ -114,9 +114,11 @@ C (DEC-37.6): The "Rationale" column holds the rationale of each entry. The appr
 | **DEC-13** · Administrator-selected initial owner — optional<br>Service product owner | Optionally adopt OPT-02. Otherwise retain create-then-transfer. Due: Before implementing optional creation shortcut. | 01-work-management, OPT-02. 03-access-control, AC-05 | Selected (C) by DEC-31.1 (2026-12-02). OPT-02 is not adopted. Create-then-transfer stays | Create-then-transfer already covers the case, with no extra permission path. |
 | **DEC-14** · Delivery and handover baseline<br>Service product owner and development lead | Adopt the seven-increment plan, atomic acceptance catalogue, small/scale fixture profiles and generated repository handoff. Record actual approver, decision date, chosen option and evidence per decision. Due: Before Increment 2 planning baseline. | 06-delivery-and-acceptance, implementation sequence, TEST-01, FIX-01–FIX-03, DOC-01 | Selected (C) by DEC-31.1 (2026-12-02). The recommended choice is selected | Small increments with atomic tests let each slice be accepted on evidence. Reviewers check the AI-built code in small pieces. |
 
-## 5 Decisions DEC-15–DEC-37 (2026-12-02, 2026-12-04, 2026-12-05 and 2026-12-06)
+Note (C, DEC-38): DEC-38 (section 5.17) names Playwright as the browser test tool under DEC-11. Its version is pinned exactly, on the 1.65 line. The DEC-11 row does not change. (added 2026-12-06, DEC-38)
 
-These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34–DEC-36 on 2026-12-05 (sections 5.13–5.15). The requester decided DEC-37 on 2026-12-05 and 2026-12-06 (section 5.16). The approver is David Tidey (DEC-37.1). DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. By DEC-37.3, the approver confirmed that scope note on 2026-12-05. Its P parts that waited for the confirmation are C (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14)" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The approver name is to record." and "The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10)."
+## 5 Decisions DEC-15–DEC-38 (2026-12-02, 2026-12-04, 2026-12-05 and 2026-12-06)
+
+These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34–DEC-36 on 2026-12-05 (sections 5.13–5.15). The requester decided DEC-37 on 2026-12-05 and 2026-12-06 (section 5.16). The requester, David Tidey, decided DEC-38 on 2026-12-06 (section 5.17). (added 2026-12-06, DEC-38) The approver is David Tidey (DEC-37.1). DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. By DEC-37.3, the approver confirmed that scope note on 2026-12-05. Its P parts that waited for the confirmation are C (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14)" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The approver name is to record." and "The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10)."
 
 | ID | Decision (C) |
 |---|---|
@@ -940,6 +942,50 @@ DEC-37 supersedes these texts. The owning documents keep the old text in "Supers
 
 DEC-37.5 changes C text. In four ARCHITECTURE.md bullets, the literal implementation detail changes from C to P. The behaviour of each bullet stays C. DEC-28.1, DEC-29.2, DEC-29.4, DEC-26 and DEC-27 do not change.
 
+### 5.17 Decision DEC-38 (2026-12-06, browser test tool)
+
+DEC-38 is C. On 2026-12-06 David Tidey decided to add a Playwright browser smoke test. (added 2026-12-06, DEC-38)
+
+- David Tidey is the service product owner, that is the requester (DEC-37.1).
+- The decision is the choice of the tool and its scope.
+- Packet 015 (browser smoke test) proposes this wording: "DEC-38 · Browser test tool. Selected (C) by David on 2026-12-06. Playwright (`@playwright/test`) is the browser test tool under DEC-11. The version is pinned exactly, 1.65.x line from packet 015. Scope: local smoke tests of the sign-in, the demo slice and the browser state after sign-out, with Chromium only. CI and other browsers need a later packet."
+- Packet 015 is not merged on the date of this record.
+- Decided by and approved by: David Tidey.
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-38 Browser test tool** | Question: which tool runs the browser tests, and what is its scope now? Answer: Playwright, for local smoke tests.<br>- Playwright (`@playwright/test`) is the agreed browser test tool under DEC-11.<br>- It is a test tool only. It is not a runtime dependency. It is not in the application images.<br>- Version rule (DEC-11): the version is pinned exactly, on the 1.65 line. Packet 015 pins 1.65.2.<br>- A move to another minor or major line needs a spec packet, as for the other DEC-11 version lines.<br>- Scope now: local smoke tests (`make e2e-dev` in packet 015) of the sign-in, the demo slice and the browser state after sign-out (N-017).<br>- Browser: Chromium only.<br>- The manual clean-checkout run stays the GATE-I2 evidence for section 6 of the evidence record (DEC-35). The smoke test does not replace it. | No finding and no open item. Open item OI-16 holds the questions that DEC-38 does not decide |
+
+Not decided by DEC-38. Open item OI-16 holds these questions: (added 2026-12-06, DEC-38)
+
+- A CI job for the smoke test.
+- Firefox and WebKit.
+- Dependabot coverage of the npm package of the smoke test (packet 015 proposes `e2e/`). This includes the matching file list in the Dependabot exception of `.github/scripts/validate_pr.py` and AGENTS.md.
+- Playwright tests for two tabs, Forward and an account switch (AT-108).
+- Whether the smoke test result can count as evidence for any gate row, for example the N-017 row of the evidence record.
+- No High finding changes its status. The N-017 deferral of DEC-37.13 does not change. No open item closes. DEC-38 changes no production code.
+
+Marker changes for DEC-38: (added 2026-12-06, DEC-38)
+
+- There are no separate marker parts.
+- ARCHITECTURE.md, section 3.3, the frontend "Tests" row: Playwright changes from P to C (DEC-38). Vitest, Testing Library and axe stay P.
+- ARCHITECTURE.md, section 3.5: a new C bullet for the Playwright version line.
+- ARCHITECTURE.md, sections 9.4 and 15.2: the Playwright lines on CI, CSP and axe stay P. DEC-38 does not decide a CI job.
+- 06-delivery-and-acceptance, section 3: a new C note after DEV-02. AT-108 and the other acceptance tests do not change.
+- 00-overview: the range of DEC numbers, the 07 row and a DEC-38 paragraph.
+- This register: sections 1, 4, 5 and 6 (OI-16).
+- The questions in OI-16 stay O.
+
+#### 5.17.1 Record fields for DEC-38
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-38 | Selected (C) | David Tidey, 2026-12-06 | David Tidey, 2026-12-06 | DEC-11. Sections 1, 4, 5 and 6 (OI-16) of this document. 00-overview, purpose, document map and status legend. 06-delivery-and-acceptance, sections 1 and 3 (DEV-02 note). ARCHITECTURE.md, sections 3.3 and 3.5 |
+
+#### 5.17.2 Superseded rule text for DEC-38
+
+DEC-38 supersedes no confirmed rule text. It changes one P marker: Playwright in the ARCHITECTURE.md section 3.3 "Tests" row is C. ARCHITECTURE.md keeps the old state in a "Superseded by DEC-38" note. The DEC-11 row in section 4 does not change.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -961,6 +1007,7 @@ Open items are O. Owner and due gate are to record unless stated. Closed items k
 | OI-13 | Open | Connections and notifications:<br>- Enough connections for the API, the worker and the live `LISTEN` connection.<br>- The central service allows `LISTEN/NOTIFY` on a session-level connection.<br>A transaction-pooling connection pooler cannot carry `LISTEN`. Thus the live listener needs a direct or session-pooled connection (DEC-30.2). Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5. DEC-30.2. ARCHITECTURE.md sections 6.2 and 12. ADR-0008. |
 | OI-14 | Open | Operations:<br>- Maintenance windows.<br>- The version upgrade policy, from 17 to later versions.<br>- Monitoring access.<br>- The network and TLS rules between the application VM and the instance.<br>- Personal, development-only credentials for each developer on the development instance (ARCHITECTURE.md, LOCAL-02).<br>Owner: the database service owner. (added 2026-12-02, DEC-31) | DEC-31.5. DEC-11. ARCHITECTURE.md sections 3.5 and 12, LOCAL-02. |
 | OI-15 | Open | Team reactivation. The documents do not state whether a service administrator can reactivate a retired team. The `team` table has a `retired` flag (ARCHITECTURE.md, section 5.1). Questions for the approver:<br>- Can a service administrator reactivate a retired team (AC-16)?<br>- If yes, is a reactivation an access change, like a retirement (DEC-33)? After a reactivation, the grants and memberships of the team possibly give access again (DEC-32.1).<br>Owner: the service product owner. Source: the DEC-33 record (section 5.12). (added 2026-12-04, DEC-33) | DEC-32.1, DEC-33. 03-access-control, AC-04, AC-16, AC-25 rule 20, AC-27 rule 17. 01-work-management, section 5.1. ARCHITECTURE.md, sections 5.1 and 6.4, JOB-04 |
+| OI-16 | Open | Browser test scope after DEC-38. DEC-38 selects Playwright for local smoke tests with Chromium only. Questions for the approver:<br>- Does a CI job run the smoke test?<br>- Do the browser tests also run in Firefox and WebKit?<br>- Does Dependabot cover the npm package of the smoke test? If yes, the Dependabot exception in `.github/scripts/validate_pr.py` and AGENTS.md needs the matching file list.<br>- Do Playwright tests cover two tabs, Forward and an account switch (AT-108)?<br>- Can the smoke test result count as evidence for a gate row, for example the N-017 row of the evidence record?<br>Owner: the service product owner. Source: the DEC-38 record (section 5.17). (added 2026-12-06, DEC-38) | DEC-38, DEC-11, DEC-35, DEC-37.13. 03-access-control, AT-108. 06-delivery-and-acceptance, DEV-02. ARCHITECTURE.md, sections 3.3, 9.4 and 15.2. `docs/reviews/gate-i2-evidence.md`, the N-017 row and section 6 |
 
 ## 7 Deployment responsibilities (v1.11 section 37)
 
@@ -1131,6 +1178,7 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.6, DEC-35 · 5 Dec 2026 | Recorded DEC-35 as decided by the requester on 2026-12-05. Approver name: to record. The 2026-12-05 clean-checkout sign-in of the requester counts as the second developer's run of GATE-I2.P item 3 and DR-02. The rule "must not be the author of packets 007-009" of the evidence record does not apply to this run. The closure of GATE-I2.P item 3 stays with the approver. 06-delivery-and-acceptance, section 1, gives the range DEC-01–DEC-35. No marker changes. Version unchanged. Existing IDs preserved. No other approvals recorded. |
 | Split set 0.6, DEC-36 · 5 Dec 2026 | Recorded DEC-36 as decided by the requester on 2026-12-05. Approver name: to record. The demo slice can be built and merged to main before GATE-I2 passes. The demo slice is the first usable slice of 06-delivery-and-acceptance, section 2.4, without its live part. The demo slice records task activity for task creation and each status change (ACT-01, KX-08). The activity display and the activity read API stay behind GATE-I2. GATE-I2 and GATE-I2.P do not change, and they apply to every other part of Increment 2. 06-delivery-and-acceptance, sections 2.1 and 2.4, get C notes. Its section 1 gives the range DEC-01–DEC-36. No marker changes. Version unchanged. Existing IDs preserved. No other approvals recorded. |
 | Split set 0.6, DEC-37 · 6 Dec 2026 | Recorded DEC-37 (16 parts) as decided by the requester, David Tidey, on 2026-12-05 and 2026-12-06. Approver: David Tidey. DEC-37.1 records David Tidey as the approver of DEC-01–DEC-36. DEC-37.2 makes the GATE-I2.P deferral sentence C. DEC-37.3 confirms the DEC-31.4 scope note. DEC-37.4 adopts AT-16, AT-21, AT-22, AT-24 and AT-70–AT-90. DEC-37.5 makes the literal detail of four ARCHITECTURE.md bullets P. DEC-37.6 adds the rationale of DEC-01–DEC-14. DEC-37.7–DEC-37.15 record an approved option and, where necessary, an approved deferral for each GATE-I2 High finding. DEC-37.16 decides the DEC-36 items. The owning documents apply the markers in this version. Version unchanged. Existing IDs preserved. |
+| Split set 0.6, DEC-38 · 6 Dec 2026 | Recorded DEC-38 as decided by the requester, David Tidey, on 2026-12-06. Approver: David Tidey, on 2026-12-06. Playwright (`@playwright/test`) is the browser test tool under DEC-11. It is a test tool only, and it is not in the application images. Its version is pinned exactly, on the 1.65 line. The scope now is local smoke tests with Chromium only. The manual clean-checkout run stays the GATE-I2 evidence (DEC-35). Added open item OI-16 for the questions that DEC-38 does not decide. 06-delivery-and-acceptance and ARCHITECTURE.md get C notes. Version unchanged. Existing IDs preserved. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -1194,6 +1242,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Version line, sections 1, 5 and 5.14, revision ledger | — | DEC-35 (2026-12-05): section 5.14 records DEC-35, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-35. Section 1 gives the range DEC-01–DEC-35 and the selection date of DEC-35. The section 5 introduction gives the selection date of DEC-35. Added the "Split set 0.6, DEC-35" ledger row. Version unchanged. Old text kept in "Superseded by DEC-35" notes |
 | Version line, sections 1, 5 and 5.15, revision ledger | — | DEC-36 (2026-12-05): section 5.15 records DEC-36, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-36. Section 1 gives the range DEC-01–DEC-36 and the selection date of DEC-36. The section 5 introduction gives the selection date of DEC-36. Added the "Split set 0.6, DEC-36" ledger row. Version unchanged. Old text kept in "Superseded by DEC-36" notes |
 | Version line, sections 1, 3, 4, 5, 5.7, 5.10, 5.14, 5.15, 5.16 and 8.4, revision ledger | — | DEC-37 (2026-12-06): section 5.16 records DEC-37 (16 parts), with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-37. Sections 1, 3, 4 and 5, AR-01 and the record fields name David Tidey as the approver (DEC-37.1). Section 3 gets a DEC-37 note. Section 4 adds the Rationale column (DEC-37.6). Section 5.10 records the scope-note outcome (DEC-37.3, DEC-37.4), and each list entry shows its DEC-37 marker. The DEC-33 marker list gets an outcome note. Sections 5.14 and 5.15 get DEC-37 notes. Section 8.4 gives the DR-01 and DR-02 outcomes. Added the "Split set 0.6, DEC-37" ledger row. Version unchanged. Old text kept in "Superseded by DEC-37" notes |
+| Version line, sections 1, 4, 5, 5.17 and 6, revision ledger | — | DEC-38 (2026-12-06): section 5.17 records DEC-38, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-38. Section 1 gives the range DEC-01–DEC-38, the decision date and the approver of DEC-38. The section 5 introduction gives the decision date of DEC-38. Section 4 gets a DEC-38 note after the table. Section 6 adds OI-16. Added the "Split set 0.6, DEC-38" ledger row. Version unchanged. Old text kept in a "Superseded by DEC-38" note |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
