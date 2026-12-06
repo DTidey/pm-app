@@ -1,4 +1,5 @@
-"""Compose stack configuration -- packet 003-local-stack (AC4-AC8), packet 011 (AC1-AC3).
+"""Compose stack configuration -- packet 003-local-stack (AC4-AC8), packet 011 (AC1-AC3),
+packet 015 (AC1).
 
 The tests read the output of `docker compose config` for each profile. Each check is a function
 that returns a list of problems, so the adversarial tests can run it on a changed model.
@@ -617,6 +618,52 @@ def _render(tmp_path: Path, profile: str, **extra: str) -> dict:
     output = _compose(env_file, profile, "--format", "json")
     assert output.returncode == 0, output.stderr
     return json.loads(output.stdout)["services"]
+
+
+# Packet 015: the services that get the port of the local origin as a variable
+PORT_SERVICES = {"dex", "proxy-dev"}
+
+
+# Packet 015 AC1: a custom PM_DEV_HTTPS_PORT changes the published port, the container port, the
+# issuer and the redirect URI, and nothing else. The default model holds 8443 only there.
+def test_dev_https_port_custom(models: dict[str, dict], tmp_path: Path) -> None:
+    custom = _render(tmp_path, "dev", PM_DEV_HTTPS_PORT="18443")
+    default = models["dev"]["services"]
+    assert json.dumps(default).replace("8443", "18443") == json.dumps(custom)
+    assert [(p["host_ip"], p["published"], p["target"]) for p in custom["proxy-dev"]["ports"]] == [
+        ("127.0.0.1", "18443", 18443)
+    ]
+    api = custom["api-dev"]["environment"]
+    assert api["PM_OIDC_ISSUER"] == "https://pm.localhost:18443/dex"
+    assert api["PM_OIDC_REDIRECT_URI"] == "https://pm.localhost:18443/auth/callback"
+    for name in PORT_SERVICES:
+        assert custom[name]["environment"]["PM_DEV_HTTPS_PORT"] == "18443", name
+
+
+# Packet 015 AC1: only Dex and the development proxy get the variable, with the default 8443.
+# No other profile names it.
+@pytest.mark.parametrize("profile", list(PROFILES), ids=lambda p: p or "none")
+def test_dev_https_port_only_in_dev(models: dict[str, dict], profile: str) -> None:
+    services = _services(models[profile])
+    found = {
+        name: service["environment"]["PM_DEV_HTTPS_PORT"]
+        for name, service in services.items()
+        if "PM_DEV_HTTPS_PORT" in (service.get("environment") or {})
+    }
+    assert found == ({name: "8443" for name in PORT_SERVICES} if profile == "dev" else {})
+
+
+# Packet 015 AC1 adversarial: a value that is not a port stops Compose, so no other text reaches
+# the Nginx template or the Dex configuration
+@pytest.mark.parametrize(
+    "value",
+    ["abc", "8443; include /etc/passwd", "8443 ssl", "84 43", "8443/udp"],
+)
+def test_adversarial_dev_https_port_not_a_port(tmp_path: Path, value: str) -> None:
+    require_compose_cli(os.environ)
+    env_file = _env_file(tmp_path, **URLS, PM_DEV_HTTPS_PORT=f"'{value}'")
+    output = _compose(env_file, "dev", "--format", "json")
+    assert output.returncode != 0, value
 
 
 # Round 2, AC27 (finding 8): api and api-dev get the session limits, with the DEC-09 defaults

@@ -1,4 +1,6 @@
-# DEVELOPMENT ONLY. One local HTTPS origin, https://pm.localhost:8443 (ARCHITECTURE.md 12.8).
+# DEVELOPMENT ONLY. One local HTTPS origin, https://pm.localhost:<PM_DEV_HTTPS_PORT>, by default
+# https://pm.localhost:8443 (ARCHITECTURE.md 12.8). The image entry point fills in
+# PM_DEV_HTTPS_PORT, and no other variable, at start-up (packet 015).
 # The routes match production. /dex/ serves the development identity provider.
 # No CSP header here: the Vite development server injects an inline script.
 upstream pm_web_dev {
@@ -17,7 +19,7 @@ upstream pm_dex {
 }
 
 server {
-    listen 8443 ssl;
+    listen ${PM_DEV_HTTPS_PORT} ssl;
     http2 on;
     server_name pm.localhost;
 
@@ -62,7 +64,7 @@ server {
         proxy_pass http://pm_api_dev;
     }
 
-    # Dex issuer: https://pm.localhost:8443/dex
+    # Dex issuer: https://pm.localhost:<PM_DEV_HTTPS_PORT>/dex
     location /dex/ {
         include /etc/nginx/snippets/proxy.conf;
         proxy_pass http://pm_dex;

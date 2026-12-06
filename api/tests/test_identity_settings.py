@@ -24,6 +24,9 @@ from pm.config import (
 from pm.main import create_app
 
 DEX_CONFIG = Path(__file__).parents[2] / "deploy/dex/config.dev.yaml"
+# Packet 015: the Dex image renders the file with gomplate. Without PM_DEV_HTTPS_PORT, the port
+# expression gives its default 8443, the port of the known development issuer.
+DEX_PORT_TEMPLATE = '{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}'
 DEX_ISSUER = "https://pm.localhost:8443/dex"
 DEX_SECRET = "dev-only-client-secret"
 SECRET = "prod-secret-6b1e-do-not-print"
@@ -137,9 +140,12 @@ def test_create_app_refuses_missing_identity(monkeypatch: pytest.MonkeyPatch) ->
         create_app()
 
 
-# AC2: the known development values are exactly the values in the Dex configuration
+# AC2: the known development values are exactly the values in the Dex configuration, with the
+# default port (packet 015)
 def test_known_development_values_match_dex_config() -> None:
-    config = yaml.safe_load(DEX_CONFIG.read_text(encoding="utf-8"))
+    text = DEX_CONFIG.read_text(encoding="utf-8")
+    assert text.count("{{") == text.count(DEX_PORT_TEMPLATE) == 2
+    config = yaml.safe_load(text.replace(DEX_PORT_TEMPLATE, "8443"))
     assert DEVELOPMENT_ISSUERS == {config["issuer"]}
     assert DEVELOPMENT_CLIENT_SECRETS == {client["secret"] for client in config["staticClients"]}
 

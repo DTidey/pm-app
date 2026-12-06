@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import uuid
+from urllib.parse import urlsplit
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -20,8 +21,10 @@ from pm.auth.models import Role, user
 from pm.operator.access_fixture import seed_access_fixture
 from pm.operator.demo_fixture import seed_demo_fixture
 
-DEX_ISSUER = "https://pm.localhost:8443/dex"
+DEX_HOST = "pm.localhost"
+DEFAULT_DEV_HTTPS_PORT = 8443
 DEX_CONNECTOR = "local"
+MAX_PORT = 65535
 SEED_ACTION = "dev_seed_role"
 
 # Username: (Dex userID in deploy/dex/config.dev.yaml, role)
@@ -31,6 +34,23 @@ DEV_USERS: dict[str, tuple[str, Role]] = {
     "contributor": ("00000000-0000-4000-8000-000000000003", Role.CONTRIBUTOR),
     "viewer": ("00000000-0000-4000-8000-000000000004", Role.PORTFOLIO_VIEWER),
 }
+
+
+def dex_issuer(port: int = DEFAULT_DEV_HTTPS_PORT) -> str:
+    """The Dex issuer of the dev profile on this port (PM_DEV_HTTPS_PORT, packet 015)."""
+    return f"https://{DEX_HOST}:{port}/dex"
+
+
+DEX_ISSUER = dex_issuer()
+
+
+def is_dex_issuer(issuer: str) -> bool:
+    """True only for the exact form https://pm.localhost:<port>/dex with a port 1-65535."""
+    try:
+        port = urlsplit(issuer).port
+    except ValueError:
+        return False
+    return port is not None and 0 < port <= MAX_PORT and issuer == dex_issuer(port)
 
 
 def _field(number: int, value: str) -> bytes:
@@ -44,31 +64,31 @@ def dex_subject(user_id: str, connector: str = DEX_CONNECTOR) -> str:
     return base64.urlsafe_b64encode(message).decode("ascii").rstrip("=")
 
 
-async def seed_roles(connection: AsyncConnection, operator_account: str) -> dict[str, str]:
-    """Give each synthetic user its role. Return the result for each username."""
+async def seed_roles(
+    connection: AsyncConnection, issuer: str, operator_account: str
+) -> dict[str, str]:
+    """Give each synthetic user of this Dex issuer its role. Return the result for each user."""
     results = {}
     for username, (user_id, role) in DEV_USERS.items():
         subject = dex_subject(user_id)
         if role is Role.SERVICE_ADMINISTRATOR:
-            outcome = await bootstrap_administrator(
-                connection, DEX_ISSUER, subject, operator_account
-            )
+            outcome = await bootstrap_administrator(connection, issuer, subject, operator_account)
             results[username] = outcome.value
             continue
-        profile, _created = await ensure_profile(connection, DEX_ISSUER, subject)
+        profile, _created = await ensure_profile(connection, issuer, subject)
         if profile.role is role:
             results[username] = "unchanged"
             continue
         await set_role(connection, profile.id, role)
-        details = {"role": role.value, "issuer": DEX_ISSUER, "subject": subject}
+        details = {"role": role.value, "issuer": issuer, "subject": subject}
         await write_audit(connection, SEED_ACTION, operator_account, profile.id, details)
         results[username] = f"role {role.value}"
     return results
 
 
-async def _dev_user_ids(connection: AsyncConnection) -> dict[str, uuid.UUID]:
+async def _dev_user_ids(connection: AsyncConnection, issuer: str) -> dict[str, uuid.UUID]:
     """The profile IDs of the synthetic users, found by (issuer, subject) only."""
-    keys = {(DEX_ISSUER, dex_subject(user_id)): name for name, (user_id, _) in DEV_USERS.items()}
+    keys = {(issuer, dex_subject(user_id)): name for name, (user_id, _) in DEV_USERS.items()}
     rows = await connection.execute(
         select(user.c.id, user.c.okta_issuer, user.c.okta_subject).where(
             tuple_(user.c.okta_issuer, user.c.okta_subject).in_(list(keys))
@@ -77,18 +97,18 @@ async def _dev_user_ids(connection: AsyncConnection) -> dict[str, uuid.UUID]:
     return {keys[(row.okta_issuer, row.okta_subject)]: row.id for row in rows}
 
 
-async def seed_fixture(connection: AsyncConnection) -> str:
+async def seed_fixture(connection: AsyncConnection, issuer: str) -> str:
     """Write the access fixture after seed_roles(). The admin profile is `created_by`."""
-    users = await _dev_user_ids(connection)
+    users = await _dev_user_ids(connection, issuer)
     teams, projects = await seed_access_fixture(connection, users, users["admin"])
     if teams == projects == 0:
         return "unchanged"
     return f"created {teams} teams and {projects} projects"
 
 
-async def seed_demo(connection: AsyncConnection) -> str:
+async def seed_demo(connection: AsyncConnection, issuer: str) -> str:
     """Write the demo fixture after seed_fixture(). The admin profile is `created_by`."""
-    users = await _dev_user_ids(connection)
+    users = await _dev_user_ids(connection, issuer)
     projects, tasks = await seed_demo_fixture(connection, users, users["admin"])
     if projects == tasks == 0:
         return "unchanged"

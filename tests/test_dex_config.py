@@ -1,7 +1,9 @@
-"""Development identity provider (Dex) -- packet 003-local-stack (AC11, LOCAL-01).
+"""Development identity provider (Dex) -- packet 003-local-stack (AC11, LOCAL-01), packet 015 (AC2).
 
 The static tests read `deploy/dex/config.dev.yaml` and the README. The container tests start
 the pinned Dex image with that file, read the discovery document and sign in each user.
+Packet 015: the Dex image entry point renders the file with gomplate. The port of the issuer and
+of the redirect URI comes from PM_DEV_HTTPS_PORT, default 8443.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ ISSUER = f"{ORIGIN}/dex"
 CLIENT_ID = "pm-app-dev"
 CLIENT_SECRET = "dev-only-client-secret"
 REDIRECT_URI = f"{ORIGIN}/auth/callback"
+PORT_TEMPLATE = '{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}'
+CUSTOM_PORT = "18443"
 USERS = {
     "admin": "admin@example.invalid",
     "owner": "owner@example.invalid",
@@ -43,8 +47,14 @@ USERS = {
 }
 
 
-def _config() -> dict:
-    return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+def render(text: str, port: str = "8443") -> str:
+    """The gomplate result for this file: the port expression is its only template action."""
+    assert text.count("{{") == text.count(PORT_TEMPLATE), "another template action"
+    return text.replace(PORT_TEMPLATE, port)
+
+
+def _config(port: str = "8443") -> dict:
+    return yaml.safe_load(render(CONFIG.read_text(encoding="utf-8"), port))
 
 
 def _password(username: str) -> str:
@@ -66,6 +76,33 @@ def test_config_issuer_and_client() -> None:
     assert client["id"] == CLIENT_ID
     assert client["secret"] == CLIENT_SECRET
     assert client["redirectURIs"] == [REDIRECT_URI]
+
+
+# Packet 015 AC2: the port expression is in the issuer and in the redirect URI only. A custom
+# port changes these two values and nothing else.
+def test_config_port_template() -> None:
+    text = CONFIG.read_text(encoding="utf-8")
+    lines = [line.strip() for line in text.splitlines() if "{{" in line]
+    assert lines == [
+        f"issuer: https://pm.localhost:{PORT_TEMPLATE}/dex",
+        f"- https://pm.localhost:{PORT_TEMPLATE}/auth/callback",
+    ]
+    custom = _config(CUSTOM_PORT)
+    assert custom["issuer"] == f"https://pm.localhost:{CUSTOM_PORT}/dex"
+    assert custom["staticClients"][0]["redirectURIs"] == [
+        f"https://pm.localhost:{CUSTOM_PORT}/auth/callback"
+    ]
+    default = _config()
+    default["issuer"] = custom["issuer"]
+    default["staticClients"][0]["redirectURIs"] = custom["staticClients"][0]["redirectURIs"]
+    assert default == custom
+
+
+# Packet 015 AC2 adversarial: a second template action is detected
+def test_adversarial_second_template_action_detected() -> None:
+    changed = CONFIG.read_text(encoding="utf-8") + '\n# {{ getenv "HOME" }}\n'
+    with pytest.raises(AssertionError, match="another template action"):
+        render(changed)
 
 
 # AC11: synthetic users with reserved `.invalid` emails and fixed, unique user IDs
@@ -96,23 +133,28 @@ def test_readme_documents_dex() -> None:
     assert "development-only" in readme
 
 
+def _start_dex(name: str, environment: tuple[str, ...] = ()) -> int:
+    run(
+        [
+            *("docker", "run", "--detach", "--name", name, "--publish", "127.0.0.1::5556"),
+            *environment,
+            *("--volume", f"{CONFIG}:/etc/dex/config.yaml:ro", _dex_image()),
+            *("dex", "serve", "/etc/dex/config.yaml"),
+        ],
+        timeout=600,
+    )
+    port = published_port(name, 5556)
+    discovery = "/dex/.well-known/openid-configuration"
+    wait_until(lambda: answers(lambda: http_get(port, discovery)), what="Dex")
+    return port
+
+
 @pytest.fixture(scope="module")
 def dex() -> Iterator[int]:
     require_docker_daemon(os.environ)
     name = unique_name("dex")
     try:
-        run(
-            [
-                *("docker", "run", "--detach", "--name", name, "--publish", "127.0.0.1::5556"),
-                *("--volume", f"{CONFIG}:/etc/dex/config.yaml:ro", _dex_image()),
-                *("dex", "serve", "/etc/dex/config.yaml"),
-            ],
-            timeout=600,
-        )
-        port = published_port(name, 5556)
-        discovery = "/dex/.well-known/openid-configuration"
-        wait_until(lambda: answers(lambda: http_get(port, discovery)), what="Dex")
-        yield port
+        yield _start_dex(name)
     finally:
         remove_container(name)
 
@@ -124,6 +166,19 @@ def test_discovery_issuer(dex: int) -> None:
     document = json.loads(response.body)
     assert document["issuer"] == ISSUER
     assert document["authorization_endpoint"] == f"{ISSUER}/auth"
+
+
+# Packet 015 AC2: the real gomplate step of the Dex image uses PM_DEV_HTTPS_PORT
+def test_discovery_issuer_custom_port() -> None:
+    require_docker_daemon(os.environ)
+    name = unique_name("dex-port")
+    try:
+        port = _start_dex(name, ("--env", f"PM_DEV_HTTPS_PORT={CUSTOM_PORT}"))
+        document = json.loads(http_get(port, "/dex/.well-known/openid-configuration").body)
+    finally:
+        remove_container(name)
+    assert document["issuer"] == f"https://pm.localhost:{CUSTOM_PORT}/dex"
+    assert document["authorization_endpoint"] == f"https://pm.localhost:{CUSTOM_PORT}/dex/auth"
 
 
 def _local_path(location: str) -> str:

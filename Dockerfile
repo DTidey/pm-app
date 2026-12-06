@@ -35,7 +35,11 @@ EXPOSE 8443
 
 # ---- Development proxy (Compose `dev` profile) ----
 FROM proxy-base AS proxy-dev
-COPY deploy/nginx/dev.conf /etc/nginx/conf.d/pm-dev.conf
+# Packet 015: the image entry point fills in PM_DEV_HTTPS_PORT, and no other variable, at
+# start-up. Compose sets the same port for the listen line and the published port.
+ENV NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$ \
+    PM_DEV_HTTPS_PORT=8443
+COPY deploy/nginx/dev.conf.template /etc/nginx/templates/pm-dev.conf.template
 
 # ---- Production proxy: configuration and the built web bundle ----
 FROM proxy-base AS proxy
