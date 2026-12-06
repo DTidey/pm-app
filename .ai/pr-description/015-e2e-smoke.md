@@ -80,7 +80,11 @@
   - The run never used port 8443 (ports 44501 and 35673) and never read `dev.env`, so it did not connect to `pm_app_dev`.
 - Earlier runs during the work:
   - A run with a wrong Playwright output folder failed. Its cleanup still left nothing.
-  - A negative control with two deliberate faults in the tests failed as expected: four list mismatches, 108 recorded page texts with session data, and the walk-through skipped. The failure files were in `e2e/test-results/`, and the cleanup left nothing.
+  - A negative control with two deliberate faults in the tests failed as expected:
+    - four list mismatches
+    - 108 recorded page texts with session data
+    - the walk-through did not run.
+  - The failure files of that run were in `e2e/test-results/`, and the cleanup left nothing.
 - `make test`: pytest 1653 passed, 0 skipped. Every Docker test ran:
   - the PostgreSQL 17 testcontainers tests, including `dev-seed` with a custom port issuer
   - the Compose model tests, including the custom port, the e2e override model and the e2e database service
@@ -106,7 +110,7 @@
 
 ## Open Risks
 - CI does not run the smoke test yet. A local run before the demo is the check. The spec names the CI job under "Follow-ups".
-- The runner container uses the host network. It could reach other loopback services of the host. The tests reach only the run's URL.
+- The runner container uses the host network. It can reach other loopback services of the host. The tests reach only the run's URL.
 - The Debian packages of the runner image are not pinned. A Debian update can change them between builds.
 - The first run downloads about 700 MB: Debian packages, npm packages and the Chromium headless shell.
 - Section 6.2 of the gate record does not list the demo projects of packet 012. The test expects section 6.2 plus Website relaunch (every user) and Data warehouse (`admin`, `owner`, `contributor`). The docs packet can add them.

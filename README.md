@@ -55,7 +55,7 @@ The make targets are:
 | `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
 | `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`), `tsc --noEmit` and ESLint (`web/`) |
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
-| `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies of every dependency group, and `npm audit` on the web runtime dependencies and on the lock file of `e2e/` |
+| `make security` | Runs Bandit on `.github/scripts` and `api/src`, and pip-audit on the locked dependencies of every dependency group. Runs `npm audit` on the web runtime dependencies and the `e2e/` lock file |
 | `make precommit` | Runs the pre-commit hooks on every file |
 | `make dev-certs` | Writes the local HTTPS certificate into `.dev-certs/` with mkcert. Refer to "Local stack" |
 | `make spike-0008` | Runs the ADR-0008 validation spike. Refer to "ADR-0008 validation spike" |

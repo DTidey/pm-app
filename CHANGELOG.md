@@ -79,7 +79,7 @@ Release policy:
   - the README section "Demo walk-through".
 - The browser smoke test (packet `015-e2e-smoke`, David's decision 2026-12-06, to be recorded as DEC-38):
   - `make e2e-dev` runs Playwright (`@playwright/test` 1.65.2, Chromium only) in a runner image against a throwaway stack. The stack has its own Compose project `pm-app-e2e-<id>`, image tag, free port and PostgreSQL 17 test container with TLS
-  - the tests sign in as each synthetic user through Dex and compare the project and team lists, do the demo walk-through as `contributor` and `viewer`, and check Back after sign-out (N-017)
+  - the tests sign in as each synthetic user through Dex and compare the project and team lists. They do the demo walk-through as `contributor` and `viewer`, and check Back after sign-out (N-017)
   - the run removes every container, network, volume and image tag that it made, and fails when something remains. `make e2e-clean` removes what an interrupted run left
   - the run never reads `dev.env`, never uses port 8443 and never touches a running dev stack. `make test` and CI do not run it
   - the README section "Browser smoke test".

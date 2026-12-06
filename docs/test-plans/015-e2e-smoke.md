@@ -45,14 +45,16 @@ Spec: `docs/specs/015-e2e-smoke.md`
 
 ## Adversarial cases
 Beyond the spec edge cases:
-1. Every name that could be the developer's Compose project is refused: `pm-app`, `pm-app-e2e-`, `pm-app-dev`, upper-case IDs (`test_refuses_main_project`).
+1. Every name of a possible developer project is refused: `pm-app`, `pm-app-e2e-`, `pm-app-dev`, upper-case IDs (`test_refuses_main_project`).
 2. A shell with `PM_DATABASE_URL`, `PM_DEV_HTTPS_PORT=8443`, `PM_IMAGE_TAG=local` and `COMPOSE_PROJECT_NAME=pm-app` gives none of them to Compose (`test_child_environment`).
 3. `PM_E2E_HTTPS_PORT` with 8443, a used port, a port below 1024, a port above 65535, a leading zero or shell text is refused (`test_adversarial_port_refused`).
 4. `make e2e-clean` ignores `pm-app`, other projects, `pm-app:local` and an `e2e-` tag on another repository (`test_clean_selects_only_e2e_projects`).
 5. A Playwright configuration with `ignoreHTTPSErrors`, `--ignore-certificate-errors` or `NODE_TLS_REJECT_UNAUTHORIZED` is detected (`test_adversarial_certificate_bypass_detected`).
 6. `PM_DEV_HTTPS_PORT` with `8443; include /etc/passwd`, `8443 ssl`, `84 43`, `8443/udp` or `abc` stops Compose (`test_adversarial_dev_https_port_not_a_port`).
 7. A second variable in the Nginx template or a second gomplate action in the Dex configuration is detected (`test_adversarial_dev_template_variable_detected`, `test_adversarial_second_template_action_detected`).
-8. `dev-seed` refuses 12 near misses of the Dex issuer form: another host, `http`, another path, a trailing slash, a query, user information, no port, port 0, port 65536, a leading zero, an upper-case host and a sub-domain (`test_dev_seed_refused`).
+8. `dev-seed` refuses 12 near misses of the Dex issuer form (`test_dev_seed_refused`):
+   - another host, `http`, another path, a trailing slash, a query, user information
+   - no port, port 0, port 65536, a leading zero, an upper-case host and a sub-domain.
 
 ## Negative control
 - Two temporary faults in the Playwright tests, then one `make e2e-dev` run:

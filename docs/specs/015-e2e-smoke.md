@@ -135,7 +135,7 @@ All tests use roles, labels and visible text (`getByRole`, `getByLabel`, `getByT
   4. In the same browser, open `/api/v1/projects` and `/api/v1/teams`. The names agree with section 6.2 of the gate record, plus the demo projects of README "Demo slice". For `viewer`, each team has only `id`, `name` and `retired`.
   5. Select "Sign out". The browser shows `/auth/signed-out` with "Signed out" and "You are signed out of the service."
 - `walk-through.spec.ts`:
-  - As `contributor`: create a project, open its board, create a task with the responsible team Platform, move it to Blocked, reload, and see the same state.
+  - As `contributor`: create a project and open its board. Create a task with the responsible team Platform. Move it to Blocked, reload and see the same state.
   - As `viewer`: no "Create project" button and no project link. A board address shows "You do not have access to this board.", with no "Create task" and no "Move to".
 - `back-after-sign-out.spec.ts`: as `contributor`, open the list and a board, then the list again. Sign out. Then select Back until the browser leaves the application. On each page:
   - no "Signed in as" and no "Sign out"
@@ -144,7 +144,7 @@ All tests use roles, labels and visible text (`getByRole`, `getByLabel`, `getByT
   - `GET /api/v1/me` gives 401.
   - A recorder in the page reports the page text after every change. No report after the first Back holds a project name or a card title.
 
-Playwright runs one worker. `walk-through` depends on `sign-in`, because the new project of the walk-through would change the lists of the sign-in test.
+Playwright runs one worker. `walk-through` depends on `sign-in`, because the new project of the walk-through changes the lists of the sign-in test.
 
 ### Examples
 ```bash
@@ -157,16 +157,22 @@ make e2e-clean                         # after an interrupted run
 - AC1: `PM_DEV_HTTPS_PORT` unset gives the same `dev` model as before: the published port `127.0.0.1:8443:8443`, the issuer `https://pm.localhost:8443/dex` and the redirect URI `https://pm.localhost:8443/auth/callback`. A custom port changes the published port, the container port, the issuer and the redirect URI, and nothing else. A value that is not a port stops `docker compose config`. No other profile gets the variable.
 - AC2: The Dex configuration gives the issuer and the redirect URI of `PM_DEV_HTTPS_PORT`, with the default `8443`. A Dex container with a custom port shows that issuer in its discovery document. The `proxy-dev` image passes `nginx -t`, and listens on the default and on a custom port. The template has no other variable.
 - AC3: `dev-seed` maps the synthetic users under the Dex issuer of any valid port. It refuses an issuer with another host, scheme, path, a trailing slash, a query, user information, no port or port 0, as before.
-- AC4: The run script uses a project name that starts with `pm-app-e2e-`, a unique image tag that is not `local`, a port that is not `8443` and a child environment without `PM_*` values of the shell. It never reads the developer's env file, `.dev-certs/` or the mkcert root. The database is a PostgreSQL 17 test container with TLS. The URLs use `sslmode=verify-full`.
-- AC5: After a pass, a failure or an interrupt, the run removes every container, network, volume and image tag of the run, and its temporary folder. It checks this and fails when something remains. `make e2e-clean` removes the leftovers of earlier runs and touches no other Compose project.
+- AC4: The run script uses these values:
+  - a project name that starts with `pm-app-e2e-`
+  - a unique image tag that is not `local`
+  - a port that is not `8443`
+  - a child environment without `PM_*` values of the shell.
+
+  It never reads the developer's env file, `.dev-certs/` or the mkcert root. The database is a PostgreSQL 17 test container with TLS. The URLs use `sslmode=verify-full`.
+- AC5: After a pass, a failure or an interrupt, the run removes its temporary folder. It also removes every container, network, volume and image tag of the run. It checks this and fails when something remains. `make e2e-clean` removes the leftovers of earlier runs and touches no other Compose project.
 - AC6: The browser trusts the throwaway CA through a temporary NSS database in the runner container. No file of the smoke test turns off a certificate check: no `ignoreHTTPSErrors`, no `--ignore-certificate-errors` and no `NODE_TLS_REJECT_UNAUTHORIZED`.
-- AC7: The sign-in test passes for the four synthetic users: Dex login form, name and role on the page, the project and team lists of section 6.2 plus the demo projects, and sign-out to `/auth/signed-out`.
+- AC7: The sign-in test passes for the four synthetic users. It checks the Dex login form and the name and role on the page. It checks the project and team lists of section 6.2, plus the demo projects. It ends with sign-out to `/auth/signed-out`.
 - AC8: The walk-through test passes. As `contributor`: create project, open board, create task with a team, move it, reload, same state. As `viewer`: no Create project, no board link, no Move to, and the access message on a board address.
 - AC9: The Back test passes. After sign-out, Back shows no signed-in content and no user data. No page text after the first Back holds a project name or a card title.
 - AC10: `make test` and CI do not run the Playwright tests. pytest does not collect `e2e/`, and the CI workflow does not name `e2e`. A test in `make test` checks this.
 - AC11: `make e2e-dev` writes one result line for each test with its time. On a failure, it prints where the trace, the screenshot and `stack.log` are. `e2e/test-results/` and `e2e/playwright-report/` are git-ignored.
 - AC14: Playwright is pinned exactly (`@playwright/test` 1.65.2, with `playwright` and `playwright-core` 1.65.2 in the lock file). The runner image installs Chromium only, and uses only base images that the root `Dockerfile` pins.
-- AC12: README "Browser smoke test" gives the prerequisites, the command, what it checks, that it never touches the development database or a running development stack, and where the failure files are. README "Profiles and optional variables" names `PM_DEV_HTTPS_PORT`.
+- AC12: README "Browser smoke test" gives the prerequisites, the command, what it checks and where the failure files are. It says that the run never touches the development database or a running development stack. README "Profiles and optional variables" names `PM_DEV_HTTPS_PORT`.
 - AC13: The test plan, the PR draft, `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. "Follow-ups" gives the DEC-38 wording, the ARCHITECTURE.md lines, the gate record notes and the CI job.
 
 ## Security considerations
@@ -234,7 +240,7 @@ make e2e-clean                         # after an interrupted run
 - Gate record notes for the docs packet (`docs/reviews/gate-i2-evidence.md`):
   - section 6.2 does not list the demo projects of packet 012. Every user also sees Website relaunch. `admin`, `owner` and `contributor` also see Data warehouse
   - the N-017 row can cite the result of `back-after-sign-out.spec.ts` as browser evidence for Back after sign-out. Two tabs, Forward and an account switch stay without browser evidence.
-- A CI job for `make e2e-dev`: it needs Docker for the PostgreSQL 17 test container and the runner image, about 300 MB of browser in the runner image, and several minutes. A Docker layer cache keyed on `e2e/package-lock.json` is recommended.
+- A CI job for `make e2e-dev`. It needs Docker for the PostgreSQL 17 test container and the runner image. The browser adds about 300 MB to the runner image. A run takes several minutes without a cache. A Docker layer cache keyed on `e2e/package-lock.json` is recommended.
 - Dependabot for `npm` in `/e2e`, and the matching file list in the Dependabot exception of `.github/scripts/validate_pr.py` and `AGENTS.md`.
 - Possibly, Playwright tests for two tabs, Forward and an account switch (AT-108).
 
@@ -242,13 +248,13 @@ make e2e-clean                         # after an interrupted run
 - 2026-12-06: David's decision 2026-12-06 (to be recorded as DEC-38: Playwright as a test tool under DEC-11) selects Playwright.
 - 2026-12-06: `e2e/` is a separate npm package, not a part of `web/`. Reasons:
   - `web/package.json` holds the agreed library list of DEC-11, and `tests/test_web_config.py` checks it. A browser tool is not a part of the web bundle.
-  - The web image build runs `npm ci` on `web/package-lock.json`. A Playwright entry there would grow the image build.
+  - The web image build runs `npm ci` on `web/package-lock.json`. A Playwright entry there grows the image build.
   - `make sync` and CI install `web/` only. They need no Playwright.
-- 2026-12-06: the issuer follows the port. The browser and the containers must use one exact issuer (LOCAL-01). A different host port with the issuer of port 8443 would send the browser to David's Dex.
+- 2026-12-06: the issuer follows the port. The browser and the containers must use one exact issuer (LOCAL-01). A different host port with the issuer of port 8443 sends the browser to David's Dex.
 - 2026-12-06: `dev-seed` accepts the Dex issuer of any port, by its exact form. Rejected: a new operator setting for the port. The form check is simpler, and the issuer is already a setting.
-- 2026-12-06: `pm.config.DEVELOPMENT_ISSUERS` does not change. In production, the `localhost` rule already refuses every port. A change there would change an API start-up check, which is out of scope.
+- 2026-12-06: `pm.config.DEVELOPMENT_ISSUERS` does not change. In production, the `localhost` rule already refuses every port. A change there changes an API start-up check, which is out of scope.
 - 2026-12-06: the throwaway database is a service of the e2e Compose project in `e2e/compose.e2e.yaml`, not a testcontainers container. One `docker compose down --volumes` then removes it with the stack. It is a test container, as in the packet 011 Docker test, so DEC-31.5 holds for the `dev` profile.
 - 2026-12-06: a throwaway CA for each run, not the mkcert root. The run then needs no `make dev-certs`, does not read `.dev-certs/` and does not change a trust store of the host.
 - 2026-12-06: the run script is Python with the standard library only, run through `uv run`. A `finally` block cleans up after every exit, and pytest can test its functions without Docker.
 - 2026-12-06: Playwright runs in a runner image, not on the host. The development host is a server without the GTK and audio libraries of Chromium (`libatk-1.0`, `libatk-bridge-2.0`, `libatspi`, `libXdamage`, `libasound`). `playwright install-deps` needs root. The runner image installs them at build time, so every Docker host can run the smoke test. It also removes Node and `certutil` from the host prerequisites, and it is the base for the later CI job.
-- 2026-12-06: the runner container uses the host network. Chromium resolves `*.localhost` to its own loopback address. On a Compose network, it therefore cannot reach `pm.localhost`. A resolver rule would be a second, browser-only change of name resolution.
+- 2026-12-06: the runner container uses the host network. Chromium resolves `*.localhost` to its own loopback address. On a Compose network, it therefore cannot reach `pm.localhost`. A resolver rule is a second, browser-only change of name resolution.

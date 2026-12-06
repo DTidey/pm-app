@@ -193,7 +193,7 @@ Packet: `docs/specs/015-e2e-smoke.md`
 ## Why the issuer follows the port
 
 - David's demo stack uses port 8443, so the smoke test needs another port.
-- LOCAL-01 asks for one exact issuer that the browser and the containers both reach. A smoke test stack on another port with the issuer of port 8443 would send the browser to David's Dex.
+- LOCAL-01 asks for one exact issuer that the browser and the containers both reach. A smoke test stack on another port with the issuer of port 8443 sends the browser to David's Dex.
 - `PM_DEV_HTTPS_PORT` therefore changes the published port, the container port of the proxy, the Dex issuer, the redirect URI and the API settings together. The container port follows too: the containers reach `pm.localhost:<port>` through the network alias of the proxy.
 - With the default, the resolved `dev` model is the same as before. `test_dev_https_port_custom` compares the two models: only the port changes.
 
@@ -226,11 +226,11 @@ Packet: `docs/specs/015-e2e-smoke.md`
 
 - One throwaway CA signs the certificate of `pm.localhost` and the certificate of the database host `db`. The run script deletes the CA key after the two signatures.
 - The browser trusts the CA through a new NSS database in the tmpfs `HOME` of the runner container. The host trust stores do not change, and no file turns off a certificate check.
-- The certificates are made with `openssl x509 -req` and an explicit extension file. `openssl req -x509` would add the default `CA:TRUE` extension to a server certificate.
+- The certificates are made with `openssl x509 -req` and an explicit extension file. `openssl req -x509` adds the default `CA:TRUE` extension to a server certificate.
 
 ## Why the walk-through depends on the sign-in test
 
-- The walk-through creates a project with organisation visibility. Every user then sees it, so the lists of the sign-in test would change.
+- The walk-through creates a project with organisation visibility. Every user then sees it, so the lists of the sign-in test change.
 - Playwright project dependencies give a fixed order with one worker. The Back test creates nothing, so it has no dependency.
 
 ## Findings for the docs packet
