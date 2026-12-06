@@ -41,6 +41,24 @@ OBSERVED = "observed"
 
 Entitlement = Callable[[AsyncConnection, uuid.UUID, uuid.UUID], Awaitable[bool]]
 
+STOP_GRACE_SECONDS = 5.0  # the bound for a cancelled background task to finish
+
+
+async def stop_tasks(tasks: list[asyncio.Task[Any]], grace: float = STOP_GRACE_SECONDS) -> None:
+    """Cancel every task that still runs and wait for all of them, at most `grace` seconds.
+    Raise when a task does not stop in time, so a leaked task is never silent."""
+    pending = [task for task in tasks if not task.done()]
+    for task in pending:
+        task.cancel()
+    if pending:
+        _done, still = await asyncio.wait(pending, timeout=grace)
+        if still:
+            names = ", ".join(task.get_name() for task in still)
+            raise RuntimeError(f"background tasks did not stop within {grace} s: {names}")
+    for task in tasks:  # mark every exception as retrieved: the caller reports the first error
+        if task.done() and not task.cancelled():
+            task.exception()
+
 
 @dataclass
 class Subscription:
@@ -128,12 +146,11 @@ class ObservedRevision:
 
     async def start(self) -> None:
         await self._read()
-        self._task = asyncio.create_task(self._run())
+        self._task = asyncio.create_task(self._run(), name="v11-observed-revision")
 
     async def stop(self) -> None:
         if self._task:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+            await stop_tasks([self._task])
 
     async def _read(self) -> None:
         async with self.engine.connect() as db:
@@ -340,7 +357,8 @@ class CheckedHub(Hub):
         writer = Writer(conn, self.engine, mode=self.mode, batch=self.batch, observed=self.observed)
         self.connections.append(conn)
         self.writers[id(conn)] = writer
-        self._writer_tasks.append(asyncio.create_task(writer.run()))
+        name = f"v11-writer-{len(self._writer_tasks)}"
+        self._writer_tasks.append(asyncio.create_task(writer.run(), name=name))
         return conn
 
     def writer(self, conn: Connection) -> Writer:
@@ -364,9 +382,10 @@ class CheckedHub(Hub):
         await asyncio.gather(*(conn.queue.join() for conn in self.connections))
 
     async def stop(self) -> None:
-        for task in self._writer_tasks:
-            task.cancel()
-        await asyncio.gather(*self._writer_tasks, return_exceptions=True)
+        """Stop the writers and the packet 010 LISTEN task within a bound, then close."""
+        await stop_tasks(self._writer_tasks)
+        if self._task is not None:
+            await stop_tasks([self._task])
         await super().stop()
 
     async def _deliver(self, message: dict[str, Any], *, via_gap_read: bool) -> None:
