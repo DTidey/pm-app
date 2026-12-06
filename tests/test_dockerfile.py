@@ -74,6 +74,24 @@ def _final_stage(text: str) -> str:
     return text[text.rindex("\nFROM ") :]
 
 
+def _stage_text(text: str, stage: str) -> str:
+    start = text.index(f" AS {stage}\n")
+    end = text.find("\nFROM ", start)
+    return text[start : None if end == -1 else end]
+
+
+# Packet 015 AC2: the development proxy renders its configuration from the template, and the
+# entry point fills in only PM_DEV_HTTPS_PORT, with the default 8443
+def test_proxy_dev_template() -> None:
+    stage = _stage_text(_text(), "proxy-dev")
+    assert "ENV NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$ \\\n    PM_DEV_HTTPS_PORT=8443" in stage
+    copy = "COPY deploy/nginx/dev.conf.template /etc/nginx/templates/pm-dev.conf.template"
+    assert copy in stage
+    # Review round 2: the port check runs before the template step (05 sorts before 20).
+    assert "COPY --chmod=0755 deploy/nginx/05-pm-check-dev-port.sh /docker-entrypoint.d/" in stage
+    assert "conf.d" not in stage
+
+
 # AC1, AC6: the stages, in order. `app` is last, so `docker build .` builds it.
 def test_stage_order() -> None:
     assert [stage for _, stage in _stages(_text())] == STAGES

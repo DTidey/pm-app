@@ -4,7 +4,9 @@
 # The users are synthetic. Their emails use the reserved `.invalid` domain.
 
 # One exact issuer that the browser and the containers both reach through the development proxy.
-issuer: https://pm.localhost:8443/dex
+# Packet 015: the Dex image entry point renders this file with gomplate. The port comes from
+# PM_DEV_HTTPS_PORT (Compose), default 8443.
+issuer: https://pm.localhost:{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}/dex
 
 storage:
   type: memory
@@ -23,7 +25,7 @@ staticClients:
     # Development-only client secret.
     secret: dev-only-client-secret
     redirectURIs:
-      - https://pm.localhost:8443/auth/callback
+      - https://pm.localhost:{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}/auth/callback
 
 # Development-only passwords: dev-only-<username>-password (bcrypt, cost 10).
 # The userID values are fixed, so the issuer and subject pairs stay stable (ID-01).

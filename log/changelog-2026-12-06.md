@@ -185,3 +185,166 @@ Packet: `docs/specs/013-demo-web.md`
   - a move reload with the marker
   - a fixed revision in the move body
   - a `canWrite()` that always allows.
+
+# Packet 015: browser smoke test with Playwright
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why the issuer follows the port
+
+- David's demo stack uses port 8443, so the smoke test needs another port.
+- LOCAL-01 asks for one exact issuer that the browser and the containers both reach. A smoke test stack on another port with the issuer of port 8443 sends the browser to David's Dex.
+- `PM_DEV_HTTPS_PORT` therefore changes the published port, the container port of the proxy, the Dex issuer, the redirect URI and the API settings together. The container port follows too: the containers reach `pm.localhost:<port>` through the network alias of the proxy.
+- With the default, the resolved `dev` model is the same as before. `test_dev_https_port_custom` compares the two models: only the port changes.
+
+## How the port reaches Nginx and Dex
+
+- Nginx: the `proxy-dev` stage copies the configuration as a template. The image entry point runs `envsubst` with `NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$`, so `$host` and the other Nginx variables stay. The production proxy uses the same mechanism since packet 003.
+- Dex: the image entry point of Dex v2.46.1 already renders every `.yaml` argument of `dex serve` with gomplate (`cmd/docker-entrypoint/main.go`). `{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}` therefore needs no new file. Dex itself expands no environment variable in `issuer` (`cmd/dex/config.go`).
+- Compose validates the value: the same variable is in the `ports` entry, and Compose refuses a value that is not a port. Text such as `8443; include ...` never reaches Nginx.
+
+## Why `dev-seed` compares the issuer form
+
+- The users are keyed by the issuer and subject pair (ID-01). With another port, the Dex tokens carry another issuer, so the seed must write the same issuer.
+- `is_dex_issuer()` compares the value with `dex_issuer(port)` exactly. A trailing slash, another host, a leading zero or an upper-case host is refused.
+- `pm.config.DEVELOPMENT_ISSUERS` does not change. In production, the `localhost` rule already refuses every port. Changing an API start-up check was out of scope.
+
+## Why a runner image for Playwright
+
+- The development host is a server. Chromium needs `libatk-1.0`, `libatk-bridge-2.0`, `libatspi`, `libXdamage` and `libasound`, and they are not installed. `playwright install-deps` needs root, and this job has no root.
+- The runner image installs them at build time with `playwright install --with-deps --only-shell chromium`. The base is the pinned Node image of the root `Dockerfile`.
+- Benefits: the host needs no Node, no `certutil` and no browser libraries. The later CI job can use the same image.
+- A browser that was downloaded to `~/.cache/ms-playwright` during the investigation was not used. It was removed again.
+
+## Why the runner uses the host network
+
+- Chromium resolves every `*.localhost` name to its own loopback address. It does not ask DNS. On the Compose network, `pm.localhost` therefore never reaches the proxy.
+- With `--network host`, the loopback address is the host loopback, where the proxy publishes the run's port.
+- The tests use only the base URL of the run. Nothing in the smoke test names port 8443.
+
+## Why one CA and a temporary NSS database
+
+- One throwaway CA signs the certificate of `pm.localhost` and the certificate of the database host `db`. The run script deletes the CA key after the two signatures.
+- The browser trusts the CA through a new NSS database in the tmpfs `HOME` of the runner container. The host trust stores do not change, and no file turns off a certificate check.
+- The certificates are made with `openssl x509 -req` and an explicit extension file. `openssl req -x509` adds the default `CA:TRUE` extension to a server certificate.
+
+## Why the walk-through depends on the sign-in test
+
+- The walk-through creates a project with organisation visibility. Every user then sees it, so the lists of the sign-in test change.
+- Playwright project dependencies give a fixed order with one worker. The Back test creates nothing, so it has no dependency.
+
+## Findings for the docs packet
+
+- Section 6.2 of the gate record predates packet 012. Every user also sees Website relaunch, and `admin`, `owner` and `contributor` also see Data warehouse. The test compares the lists with section 6.2, plus these demo projects.
+- No application bug was found. The four users, the walk-through and Back after sign-out passed in a real browser.
+
+## Negative control
+
+- Two temporary faults in the tests: the lists without Website relaunch, and the Back recorder armed before sign-out.
+- Five tests failed, and the walk-through did not run. The run wrote a trace, a screenshot and `stack.log`, and the cleanup left nothing.
+
+# Packet 015, review round 2: bfcache, port range and cleanup
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why the Back test now runs with the back-forward cache
+
+- Playwright 1.65.2 starts Chromium with `--disable-back-forward-cache` (`chromiumSwitches.ts`). Round 1 therefore never saw a restore from the cache.
+- The round 1 history entries also came from client routing in one document. The sign-out cleared that document, so Back had no cached signed-in document to restore.
+- Round 2 drops the switch for the Back project only (`ignoreDefaultArgs`, an exact match in the Playwright source). It opens the list and the board as full page loads before sign-out.
+- With the switch gone, the headless shell still refused the cache. The DevTools event `Page.backForwardCacheNotUsed` gave `BackForwardCacheDisabledForDelegate`: the headless shell has no back-forward cache. `notRestoredReasons` of the web API only said `masked`.
+- The full Chromium in new headless mode (`channel: "chromium"`, `install --no-shell`) restored the list and the board from the cache. The third Back step was a `pushState` entry of the restored document.
+- A restored page fires no `load` event, so `page.goBack()` with the default `load` wait timed out. Back now waits for the commit, then for the signed-out page state.
+- The test fails when the first Back neither comes from the cache nor names page reasons. A set-up reason also fails it.
+
+## Why the runner left the host network
+
+- On the host network, the full Chromium stopped a page with `ERR_NETWORK_CHANGED`. Chromium watches the network interfaces, and container starts on the host change them. The headless shell did not react to this.
+- The runner now joins the network of the run's project. `e2e/forward.mjs` forwards `127.0.0.1:<port>` in the container to `proxy-dev:<port>`. It passes bytes only, so TLS and the certificate check stay between Chromium and Nginx.
+- The runner can no longer reach the host loopback, so the open risk of round 1 is gone.
+
+## Why the long port syntax and a start-up check
+
+- Codex showed that the short syntax accepts `18443-18444`. Compose published two ports, and the issuer became `https://pm.localhost:18443-18444/dex`.
+- In the long syntax, `target` must be one integer. A range, a colon, a space or `-1` stops Compose. The resolved default `dev` model is byte-identical to the model of the short syntax.
+- Compose accepts 0, 65536 and `08443` in the long syntax too. `05-pm-check-dev-port.sh` refuses them at the start of `proxy-dev`, the same pattern as the production host name check.
+
+## Why each cleanup step is independent
+
+- In round 1, one exception in the cleanup skipped every later step, the folder with the passwords included. A second signal raised `KeyboardInterrupt` inside the cleanup.
+- Each step now runs in `attempt()`, which records the failure and returns. The folder goes in its own `finally`. SIGINT and SIGTERM are recorded while the cleanup runs, and the run then fails.
+- `leftovers()` also lists the folder. An object that Docker cannot list or inspect counts as remaining, because the run cannot prove that it is gone.
+- `make e2e-clean` lists the host again after the removal. It exits 1 with the list when anything remains or a step failed.
+
+## Generalising check
+
+- `check=False` remains in three places. `database start` reads the exit status itself. `network reset` runs before a retry with another prefix, and the final cleanup removes the network. `image check` reads the exit status, and an unknown error raises, so the caller records it.
+- `ignore_errors=True` no longer appears in the run script.
+- `return 0` remains only in `report_clean()`, when the second listing found nothing.
+- Every `execute()` of the cleanup runs inside `attempt()` or inside the guarded leftover check.
+
+## Negative controls
+
+- Control A put the Playwright switch back: the Back test failed with `BackForwardCacheDisabledByCommandLine`.
+- Control B turned off the `pageshow` handler of the app. The test still passed, because the `visibilitychange` resume of the app also hides the content. With both turned off, the test failed: the restored page kept the signed-in content.
+- No application bug was found. The app hides the content of a page from the back-forward cache until `/me` answers.
+
+# Packet 015, review round 3: a guarded clean listing and one result folder per run
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why each listing of `make e2e-clean` has its own guard
+
+- In round 2, the first listing of `make e2e-clean` ran without a guard. One failed `docker ps`, network, volume or image listing stopped the command before it removed anything.
+- The temporary folders with the credentials need no Docker to find. The old code still lost them when Docker failed.
+- `e2e_objects()` now runs each listing in `attempt()`: the containers, the networks, the volumes, the images and the folders. A failed listing is recorded with its stage, for example "first listing of images failed".
+- The second listing after the removal uses the same guards. Any failed listing makes the command exit 1, because the host is then not proven clean.
+
+## Why each run has its own result folder
+
+- In round 2, every run mounted `e2e/test-results`. Playwright empties its output folder at the start, and `stack.log` had a fixed name.
+- Two runs at the same time therefore deleted the traces of the other run and overwrote its `stack.log`. The spec says that such runs share nothing.
+- Each run now writes into `e2e/test-results/<run id>/`. The runner mounts only that folder, and the FAILED message names it.
+- The folders stay after the run, for debugging. `make e2e-clean` keeps them: they are not Docker objects, and they hold synthetic data only.
+
+## Generalising checks
+
+- Calls in the cleanup paths: every `execute()` and every listing runs in `attempt()` or in the guarded leftover listing. Two calls ran outside a guard: the direct `remove_project()` call in `clean_all()` and `tempfile.gettempdir()` in `e2e_objects()`. Both now run in a guard.
+- Shared fixed paths: the only shared host path is the parent `e2e/test-results/`. A run only creates it. Every other path of a run is unique to the run:
+  - the temporary folder from `mkdtemp`, with the env file and the certificates
+  - the result folder `e2e/test-results/<run id>/`
+  - the Compose project, its network, the image tags and the runner container name
+  - `/tmp`, `/home/e2e` and `/run/pm-e2e` inside the containers of the run.
+
+# Packet 015, review round 4: the user bar in the N-017 leak check, and a port change
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+David chose option 1 of the review on 2026-12-06: fix both findings in this packet.
+
+## Why the leak check forbids the user bar
+
+- In round 3, the leak check of the recorded frames matched only project names and task titles. The end-state assertions wait until "Sign in" shows.
+- A cached page can therefore show the user bar for a moment, then clear it, and still pass. N-017 forbids any signed-in content after Back.
+- `e2e/tests/leaks.ts` now builds the forbidden texts from the constants of `support.ts`, which the sign-in steps use. The match is case-exact, because the page renders the texts exactly.
+- The list holds the user bar (prefix, name, e-mail address, role label), "Sign out", the sign-out error and three screen controls, next to the session data.
+- The Back test still passed with the wider list. The app clears the user bar before the first frame after a restore. No application bug was found.
+
+## Why the negative control runs on static pages
+
+- The control must not need David's stack. Playwright serves three static pages through a route, so no network, no stack and no certificate take part.
+- The pages use the real recorder in a real document, so the control proves the same code path as the Back test.
+- The user-bar-only page fails, the page that clears the user bar after one frame fails, and the signed-out shell passes.
+- The Back test depends on the `leak-check` project, so a broken leak check stops it.
+
+## Why some signed-in texts stay out of the list
+
+- Every signed-in screen renders the user bar, so "Signed in as" and "Sign out" catch any signed-in screen.
+- Common words such as "Name", "Status" or "Done" can appear on the Dex pages after Back, so they give false failures.
+- The test plan lists each text of `web/src` that the leak check covers or leaves out, with the reason.
+
+## Why a port change needs a fresh database
+
+- The port is part of the Dex issuer, and the service finds users by the issuer and subject pair.
+- On a database with the sample data, a new port gives the synthetic users new profiles. `dev-seed` does not write the access fixture again, so the new `owner` and `viewer` have no grants.
+- The README now says that a port change of the `dev` profile needs a fresh database. `make e2e-dev` always uses a fresh throwaway database.

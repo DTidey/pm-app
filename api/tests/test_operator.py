@@ -19,7 +19,7 @@ from fake_issuer import FakeIssuer
 from identity_support import Browser, execute, scalar, sign_in, start_login
 from pm.auth.sessions import suspend_user
 from pm.operator.__main__ import main
-from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER, dex_subject
+from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER, dex_issuer, dex_subject, is_dex_issuer
 
 ISSUER = fake_issuer.ISSUER
 
@@ -261,19 +261,78 @@ def test_dev_seed_fixture(dev_env: Engine, capsys: pytest.CaptureFixture[str]) -
     assert scalar(dev_env, _FIXTURE_STATE) == before
 
 
-# AC16: dev-seed refuses outside development, and with another issuer
+# Packet 015 AC3: the issuer forms that dev-seed refuses. Each differs from the Dex issuer form
+# https://pm.localhost:<port>/dex in one part only. The operator settings already refuse the
+# first group (exit status 2). dev-seed itself refuses the second group (exit status 1).
+INVALID_ISSUER_SETTINGS = {
+    "http": "http://pm.localhost:8443/dex",
+    "query": "https://pm.localhost:8443/dex?x=1",
+    "user-information": "https://user@pm.localhost:8443/dex",
+    "port-0": "https://pm.localhost:0/dex",
+    "port-too-high": "https://pm.localhost:65536/dex",
+}
+NOT_DEX_ISSUERS = {
+    "other-host": "https://pm.example.org:8443/dex",
+    "other-path": "https://pm.localhost:8443/dex2",
+    "trailing-slash": "https://pm.localhost:8443/dex/",
+    "no-port": "https://pm.localhost/dex",
+    "leading-zero": "https://pm.localhost:08443/dex",
+    "upper-case-host": "https://PM.localhost:8443/dex",
+    "sub-domain": "https://a.pm.localhost:8443/dex",
+}
+REFUSED_DEX_ISSUERS = {**INVALID_ISSUER_SETTINGS, **NOT_DEX_ISSUERS}
+
+
+# AC16: dev-seed refuses outside development, and with another issuer. Packet 015 AC3: also
+# with every near miss of the Dex issuer form.
 @pytest.mark.parametrize(
-    ("environment", "issuer_value"),
-    [("test", DEX_ISSUER), ("development", ISSUER)],
-    ids=["not-development", "other-issuer"],
+    ("environment", "issuer_value", "status"),
+    [
+        ("test", DEX_ISSUER, 1),
+        ("development", ISSUER, 1),
+        *(("development", issuer, 1) for issuer in NOT_DEX_ISSUERS.values()),
+        *(("development", issuer, 2) for issuer in INVALID_ISSUER_SETTINGS.values()),
+    ],
+    ids=["not-development", "other-issuer", *NOT_DEX_ISSUERS, *INVALID_ISSUER_SETTINGS],
 )
 def test_dev_seed_refused(
-    operator_env: Engine, monkeypatch: pytest.MonkeyPatch, environment: str, issuer_value: str
+    operator_env: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    issuer_value: str,
+    status: int,
 ) -> None:
     monkeypatch.setenv("PM_ENVIRONMENT", environment)
     monkeypatch.setenv("PM_OIDC_ISSUER", issuer_value)
-    assert main(["dev-seed"]) == 1
+    assert main(["dev-seed"]) == status
     assert _roles(operator_env) == ""
+
+
+# Packet 015 AC3: the Dex issuer of the default port and of a custom port (PM_DEV_HTTPS_PORT)
+def test_is_dex_issuer() -> None:
+    assert DEX_ISSUER == dex_issuer(8443) == "https://pm.localhost:8443/dex"
+    for port in (1, 18443, 65535):
+        assert is_dex_issuer(dex_issuer(port)), port
+    assert not any(is_dex_issuer(issuer) for issuer in REFUSED_DEX_ISSUERS.values())
+    assert not is_dex_issuer(ISSUER)
+    assert not is_dex_issuer("https://pm.localhost:port/dex")
+
+
+# Packet 015 AC3: with a custom port, dev-seed maps the synthetic users under that issuer, and
+# the fixtures find them by (issuer, subject)
+def test_dev_seed_custom_port_issuer(
+    operator_env: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    issuer = dex_issuer(18443)
+    monkeypatch.setenv("PM_ENVIRONMENT", "development")
+    monkeypatch.setenv("PM_OIDC_ISSUER", issuer)
+    assert main(["dev-seed"]) == 0
+    output = capsys.readouterr().out
+    assert "dev-seed: fixture: created 3 teams and 6 projects" in output
+    assert "dev-seed: demo: created 2 projects and 10 tasks" in output
+    issuers = scalar(operator_env, "SELECT string_agg(DISTINCT okta_issuer, ',') FROM \"user\"")
+    assert issuers == issuer
+    assert scalar(operator_env, 'SELECT count(*) FROM "user"') == len(DEV_USERS)
 
 
 # AC16: the Dex subject encoding (protobuf, base64url without padding)

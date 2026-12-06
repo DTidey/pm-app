@@ -1,4 +1,4 @@
-"""Nginx configuration text -- packet 003-local-stack (AC9, AC10).
+"""Nginx configuration text -- packet 003-local-stack (AC9, AC10), packet 015 (AC2).
 
 `test_proxy_image.py` runs the configuration in the pinned Nginx image.
 """
@@ -14,13 +14,17 @@ NGINX = Path("deploy/nginx")
 MAIN = NGINX / "nginx.conf"
 PROD = NGINX / "templates/pm.conf.template"
 HEADERS = NGINX / "templates/security-headers.inc.template"
-DEV = NGINX / "dev.conf"
+# Packet 015: a template. The image entry point fills in PM_DEV_HTTPS_PORT at start-up.
+DEV = NGINX / "dev.conf.template"
 PROXY_SNIPPET = NGINX / "snippets/proxy.conf"
 WEBSOCKET_SNIPPET = NGINX / "snippets/websocket.conf"
 LOCATION = re.compile(r"^\s*location\s+(?P<match>[^{]+?)\s*\{(?P<body>.*?)^\s*\}", re.M | re.S)
 QUERY_VARIABLES = re.compile(r"\$(request|request_uri|args|query_string|arg_\w+)\b")
 API_ROUTES = ["= /api/v1", "/api/v1/", "/api/v1/live", "= /auth", "/auth/"]
 INCLUDE_HEADERS = "include /etc/nginx/conf.d/security-headers.inc;"
+# envsubst variables are upper case. Nginx variables such as $host are lower case.
+TEMPLATE_VARIABLE = re.compile(r"\$\{?([A-Z_][A-Z0-9_]*)\}?")
+DEV_TEMPLATE_VARIABLES = {"PM_DEV_HTTPS_PORT"}
 
 
 def _read(path: Path) -> str:
@@ -111,9 +115,29 @@ def test_dev_routes() -> None:
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
     assert "proxy_pass http://pm_dex;" in found["/dex/"]
     text = _read(DEV)
-    assert "listen 8443 ssl;" in text and "server_name pm.localhost;" in text
+    assert "listen ${PM_DEV_HTTPS_PORT} ssl;" in text and "server_name pm.localhost;" in text
     assert "Content-Security-Policy" not in text
     assert 'add_header X-Content-Type-Options "nosniff" always;' in text
+
+
+def template_variable_problems(text: str) -> list[str]:
+    found = set(TEMPLATE_VARIABLE.findall(text))
+    return [f"template variable {name}" for name in sorted(found - DEV_TEMPLATE_VARIABLES)]
+
+
+# Packet 015 AC2: the development template has exactly one variable, the port, in the listen line
+def test_dev_template_has_one_variable() -> None:
+    text = _read(DEV)
+    assert template_variable_problems(text) == []
+    lines = [line.strip() for line in text.splitlines() if "${PM_DEV_HTTPS_PORT}" in line]
+    assert lines == ["listen ${PM_DEV_HTTPS_PORT} ssl;"]
+
+
+# Packet 015 AC2 adversarial: a second template variable is detected
+@pytest.mark.parametrize("variable", ["${PM_SERVICE_HOST}", "$PM_OTHER", "${HOSTNAME}"])
+def test_adversarial_dev_template_variable_detected(variable: str) -> None:
+    changed = _read(DEV).replace("server_name pm.localhost;", f"server_name {variable};")
+    assert template_variable_problems(changed) != []
 
 
 # AC9 (ARCHITECTURE.md 13): the access log has the path without the query string

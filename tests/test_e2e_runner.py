@@ -1,0 +1,847 @@
+"""Browser smoke test runner and configuration -- packet 015-e2e-smoke (AC4-AC6, AC10, AC11).
+
+These tests never start the smoke test. They check the functions of `e2e/run_e2e.py`, the
+Playwright configuration and the e2e Compose model. `make e2e-dev` runs the real test.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import signal
+import subprocess  # nosec B404 - the tests run git with fixed arguments
+import sys
+from pathlib import Path
+
+import pytest
+from container_support import (
+    ROOT,
+    compose_environment,
+    postgres_test_image,
+    require_compose_cli,
+    run,
+)
+from test_dockerfile import external_images, pin_problems
+
+
+def _load_runner():
+    spec = importlib.util.spec_from_file_location("p015_run_e2e", ROOT / "e2e/run_e2e.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses look the module up in sys.modules while the class is made.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+runner = _load_runner()
+E2E = ROOT / "e2e"
+RUN_ID = "0123456789ab"
+PROJECT = f"pm-app-e2e-{RUN_ID}"
+CONFIG = E2E / "playwright.config.ts"
+# Text that turns off or weakens a certificate check, in any file of the smoke test.
+CERTIFICATE_BYPASS = re.compile(
+    r"ignoreHTTPSErrors|ignore-certificate-errors|NODE_TLS_REJECT_UNAUTHORIZED|CERT_NONE"
+    r"|check_hostname\s*=\s*False|rejectUnauthorized|_create_unverified_context"
+)
+# The developer's files that the smoke test must never read.
+DEVELOPER_FILES = re.compile(r"\.config/pm-app|dev\.env|\.dev-certs|mkcert|pm_app_dev|CAROOT")
+
+
+def _run(tmp_path: Path, port: int = 18443) -> object:
+    return runner.Run(RUN_ID, port, tmp_path)
+
+
+def _smoke_test_files() -> list[Path]:
+    files = [CONFIG, E2E / "run_e2e.py", E2E / "run-tests.sh", E2E / "Dockerfile"]
+    files.append(E2E / "forward.mjs")
+    return files + sorted((E2E / "tests").glob("*.ts")) + [E2E / "compose.e2e.yaml"]
+
+
+def certificate_bypass_problems(text: str) -> list[str]:
+    return sorted(set(CERTIFICATE_BYPASS.findall(text)))
+
+
+# AC4: the Compose project, the image tag and the container names of a run
+def test_project_name(tmp_path: Path) -> None:
+    current = _run(tmp_path)
+    assert current.project == PROJECT
+    assert current.tag == f"e2e-{RUN_ID}"
+    assert current.image_tags() == [
+        f"pm-app:e2e-{RUN_ID}",
+        f"pm-app-web-dev:e2e-{RUN_ID}",
+        f"pm-app-proxy-dev:e2e-{RUN_ID}",
+        f"pm-app-e2e-playwright:e2e-{RUN_ID}",
+    ]
+    assert current.runner_container.startswith(PROJECT)
+    assert len(runner.new_run_id()) == 12 and runner.new_run_id() != runner.new_run_id()
+
+
+# AC4 adversarial: every name that could be the developer's project is refused
+@pytest.mark.parametrize(
+    "name",
+    ["pm-app", "pm-app-e2e-", "pm-app-e2e", "pm-app-dev", "pm-app-e2e-0123456789AB", "x"],
+)
+def test_refuses_main_project(name: str) -> None:
+    with pytest.raises(runner.E2EError, match="refused Compose project name"):
+        runner.check_project(name)
+    with pytest.raises(runner.E2EError):
+        _ = runner.Run(name.removeprefix("pm-app-e2e-"), 18443, Path("/nonexistent")).project
+
+
+# AC4: the image tag is never `local`, so the developer's images stay as they are
+def test_image_tag(tmp_path: Path) -> None:
+    values = runner.env_values(_run(tmp_path), {"owner": "o", "runtime": "r"}, "172.29.9")
+    assert values["PM_IMAGE_TAG"] == f"e2e-{RUN_ID}"
+    assert all(not tag.endswith(":local") for tag in _run(tmp_path).image_tags())
+
+
+# AC4: the port comes from PM_E2E_HTTPS_PORT or the system, and is never 8443
+def test_port_choice() -> None:
+    assert runner.choose_port({"PM_E2E_HTTPS_PORT": "18443"}, lambda _: True) == 18443
+    picks = iter([8443, 8443, 20001])
+    assert runner.choose_port({}, lambda _: True, lambda: next(picks)) == 20001
+    assert 1024 <= runner.free_port() <= 65535
+
+
+# AC4 adversarial: 8443, a used port and values that are not ports are refused
+@pytest.mark.parametrize(
+    ("value", "free", "message"),
+    [
+        ("8443", True, "must not be 8443"),
+        ("18443", False, "in use"),
+        ("443", True, "from 1024"),
+        ("65536", True, "from 1024"),
+        ("18443; rm", True, "from 1024"),
+        ("0018443", True, "from 1024"),
+    ],
+)
+def test_adversarial_port_refused(value: str, free: bool, message: str) -> None:
+    with pytest.raises(runner.E2EError, match=message):
+        runner.choose_port({"PM_E2E_HTTPS_PORT": value}, lambda _: free)
+
+
+# AC4 adversarial: no PM_* or COMPOSE_* value of the shell reaches Compose or the runner
+def test_child_environment() -> None:
+    polluted = {
+        "PATH": "/usr/bin",
+        "HOME": "/home/developer",
+        "DOCKER_HOST": "unix:///run/docker.sock",
+        "PM_DATABASE_URL": "postgresql+psycopg://shared@pm_app_dev",
+        "PM_DEV_HTTPS_PORT": "8443",
+        "PM_IMAGE_TAG": "local",
+        "COMPOSE_PROJECT_NAME": "pm-app",
+        "COMPOSE_FILE": "deploy/compose/compose.yaml",
+        "COMPOSE_PROFILES": "dev",
+    }
+    assert runner.child_environment(polluted) == {
+        "PATH": "/usr/bin",
+        "HOME": "/home/developer",
+        "DOCKER_HOST": "unix:///run/docker.sock",
+    }
+
+
+# AC4: the env file of a run: the throwaway database with verify-full, new passwords, mode 600
+def test_env_file(tmp_path: Path) -> None:
+    current = _run(tmp_path)
+    passwords = {"owner": "owner-secret", "runtime": "runtime-secret"}
+    values = runner.env_values(current, passwords, "172.29.40")
+    ca_file = str(tmp_path / "tls/ca.pem")
+    for name, role in (("PM_DATABASE_URL", "pm_e2e_runtime"), ("PM_MIGRATION_DATABASE_URL", "")):
+        url = values[name]
+        assert url.startswith(f"postgresql+psycopg://{role or 'postgres'}:")
+        assert "@db:5432/pm_e2e?" in url
+        assert url.endswith(f"?sslmode=verify-full&sslrootcert={ca_file}")
+    assert "runtime-secret" in values["PM_DATABASE_URL"]
+    assert "owner-secret" not in values["PM_DATABASE_URL"]
+    assert values["PM_DATABASE_CA_FILE"] == ca_file
+    assert values["PM_DEV_HTTPS_PORT"] == "18443"
+    assert values["PM_E2E_POSTGRES_IMAGE"] == postgres_test_image()
+    assert values["PM_RUNTIME_DATABASE_ROLE"] == "pm_e2e_runtime"
+    path = tmp_path / "e2e.env"
+    runner.write_env_file(path, values)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text("utf-8").count("\n") == len(values)
+
+
+# AC4: the smoke test never reads the developer's env file, `.dev-certs/` or the mkcert root
+def test_never_reads_developer_files() -> None:
+    for path in _smoke_test_files():
+        assert DEVELOPER_FILES.findall(path.read_text("utf-8")) == [], path
+    makefile = (ROOT / "Makefile").read_text("utf-8")
+    recipe = makefile.split("\ne2e-dev:", 1)[1].split("\n\n", 1)[0]
+    assert recipe.strip() == "uv run python e2e/run_e2e.py"
+
+
+# AC4: every Compose command names the project of the run, both files and the env file of the run
+def test_compose_command(tmp_path: Path) -> None:
+    command = runner.compose_command(_run(tmp_path), "ps")
+    assert command[:4] == ["docker", "compose", "--project-name", PROJECT]
+    assert command[4:8] == [
+        "--file",
+        str(ROOT / "deploy/compose/compose.yaml"),
+        "--file",
+        str(E2E / "compose.e2e.yaml"),
+    ]
+    assert command[8:] == ["--env-file", str(tmp_path / "e2e.env"), "ps"]
+
+
+# AC4, AC6: the runner gets the run's URL and CA, the host user, and no certificate bypass
+def test_runner_command(tmp_path: Path) -> None:
+    command = runner.runner_command(_run(tmp_path), 1001, 1002)
+    text = " ".join(command)
+    assert f"--label com.docker.compose.project={PROJECT}" in text
+    # Review round 2: the run's own network, not the host network
+    assert f"--network {PROJECT}_pm" in text and "host" not in command
+    assert "--user 1001:1002" in text
+    assert "--env PM_E2E_BASE_URL=https://pm.localhost:18443" in text
+    assert "--env PM_E2E_PORT=18443" in text and "--env PM_E2E_PROXY_HOST=proxy-dev" in text
+    assert f"--volume {tmp_path / 'tls/ca.pem'}:/run/pm-e2e/ca.pem:ro" in text
+    # Review round 3: only the result folder of this run, never the shared parent
+    assert f"--volume {E2E / 'test-results' / RUN_ID}:/e2e/test-results" in text
+    assert f"--volume {E2E / 'test-results'}:" not in text
+    assert command[-1] == f"pm-app-e2e-playwright:e2e-{RUN_ID}"
+    assert certificate_bypass_problems(text) == []
+
+
+@pytest.fixture
+def e2e_model(tmp_path: Path) -> dict:
+    require_compose_cli(os.environ)
+    current = _run(tmp_path)
+    passwords = {"owner": "o-placeholder", "runtime": "r-placeholder"}
+    runner.write_env_file(current.env_file, runner.env_values(current, passwords, "172.29.77"))
+    command = runner.compose_command(current, "--profile", "dev", "config", "--format", "json")
+    output = run(command, check=False, env=compose_environment())
+    assert output.returncode == 0, output.stderr
+    return json.loads(output.stdout)
+
+
+# AC4: the e2e model: its own project, the throwaway database and certificates, the run's port
+def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
+    services = e2e_model["services"]
+    assert e2e_model["name"] == PROJECT
+    assert set(services) == {"db", "dex", "api-dev", "web-dev", "proxy-dev"}
+    assert ".dev-certs" not in json.dumps(e2e_model)
+    (ca,) = [v for v in services["api-dev"]["volumes"] if v["target"] == "/etc/pm-app/dev-ca.pem"]
+    assert ca["source"] == str(tmp_path / "tls/ca.pem")
+    sources = {v["target"]: v["source"] for v in services["proxy-dev"]["volumes"]}
+    assert sources == {
+        "/etc/nginx/tls/cert.pem": str(tmp_path / "tls/cert.pem"),
+        "/etc/nginx/tls/key.pem": str(tmp_path / "tls/key.pem"),
+    }
+    ports = [(p["host_ip"], p["published"], p["target"]) for p in services["proxy-dev"]["ports"]]
+    assert ports == [("127.0.0.1", "18443", 18443)]
+    assert services["api-dev"]["environment"]["PM_OIDC_ISSUER"] == "https://pm.localhost:18443/dex"
+    assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
+
+
+# AC4: the database is a PostgreSQL 17 test container with TLS, data on tmpfs, no port
+def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
+    database = e2e_model["services"]["db"]
+    assert database["image"] == postgres_test_image()
+    assert database["image"].startswith("postgres:17.")
+    assert database["tmpfs"] == ["/var/lib/postgresql/data"]
+    assert "ports" not in database
+    assert "ssl=on" in database["command"][0]
+    (certs,) = database["volumes"]
+    assert certs["source"] == str(tmp_path / "db-tls") and certs["read_only"] is True
+
+
+def _built(services: dict) -> list[dict]:
+    return [service for service in services.values() if "build" in service]
+
+
+# AC5: the cleanup runs after a failed step, a stalled step and an interrupt
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (runner.E2EError("migrate failed"), 1),
+        (subprocess.TimeoutExpired(["docker"], 1), 1),
+        (KeyboardInterrupt(), 130),
+    ],
+    ids=["failed-step", "timeout", "interrupt"],
+)
+def test_cleanup_runs_after_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: BaseException, status: int
+) -> None:
+    calls: list[tuple[str, bool]] = []
+
+    def failing_steps(current: object) -> int:
+        raise error
+
+    def fake_cleanup(current: object, failed: bool) -> list[str]:
+        calls.append((current.project, failed))  # type: ignore[attr-defined]
+        return []
+
+    monkeypatch.setattr(runner, "check_tools", lambda: None)
+    monkeypatch.setattr(runner, "new_run", lambda environ: _run(tmp_path))
+    monkeypatch.setattr(runner, "run_steps", failing_steps)
+    monkeypatch.setattr(runner, "cleanup", fake_cleanup)
+    signals: dict[int, object] = {}
+    monkeypatch.setattr(
+        runner.signal, "signal", lambda number, handler: signals.update({number: handler})
+    )
+    assert runner.smoke_test({}) == status
+    assert calls == [(PROJECT, True)]
+
+
+# AC5: a leftover object fails a passing run, and the output says how to remove it
+def test_leftover_check(capsys: pytest.CaptureFixture[str]) -> None:
+    assert runner.report(0, ["network abc123"], Path("/results/run")) == 1
+    output = capsys.readouterr().out
+    assert "make e2e-clean" in output and "network abc123" in output
+    assert runner.report(0, [], Path("/results/run")) == 0
+    assert (
+        "no container, network, volume, image tag or folder of the run remains"
+        in capsys.readouterr().out
+    )
+
+
+# AC5 adversarial: `make e2e-clean` selects only smoke test projects and tags, never `pm-app`
+def test_clean_selects_only_e2e_projects() -> None:
+    labels = [
+        "pm-app",
+        "",
+        f"{PROJECT}",
+        f"{PROJECT} ",
+        "pm-app-e2e-xyz",
+        "pm-app-e2e-",
+        "fonrex",
+        "pm-app-e2e-fedcba987654",
+    ]
+    assert runner.e2e_projects(labels) == [PROJECT, "pm-app-e2e-fedcba987654"]
+    references = [
+        "pm-app:local",
+        "pm-app-proxy-dev:local",
+        f"pm-app:e2e-{RUN_ID}",
+        f"pm-app-e2e-playwright:e2e-{RUN_ID}",
+        f"postgres:e2e-{RUN_ID}",
+        "pm-app:e2e-latest",
+        f"pm-app-web-dev:e2e-{RUN_ID}",
+    ]
+    assert runner.e2e_tags(references) == [
+        f"pm-app-e2e-playwright:e2e-{RUN_ID}",
+        f"pm-app-web-dev:e2e-{RUN_ID}",
+        f"pm-app:e2e-{RUN_ID}",
+    ]
+
+
+# AC6: no file of the smoke test turns off the certificate check
+def test_no_certificate_bypass() -> None:
+    for path in _smoke_test_files():
+        assert certificate_bypass_problems(path.read_text("utf-8")) == [], path
+    script = (E2E / "run-tests.sh").read_text("utf-8")
+    assert 'certutil -A -d "sql:$database" -n pm-app-e2e-throwaway-ca -t "C,,"' in script
+    assert "ssl.create_default_context(cafile=" in (E2E / "run_e2e.py").read_text("utf-8")
+    assert "context.minimum_version = ssl.TLSVersion.TLSv1_2" in (E2E / "run_e2e.py").read_text(
+        "utf-8"
+    )
+
+
+# AC6 adversarial: a configuration that turns off the certificate check is detected
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    ignoreHTTPSErrors: true,",
+        '    launchOptions: { args: ["--ignore-certificate-errors"] },',
+        "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+    ],
+)
+def test_adversarial_certificate_bypass_detected(line: str) -> None:
+    changed = CONFIG.read_text("utf-8").replace("    baseURL,", f"    baseURL,\n{line}")
+    assert certificate_bypass_problems(changed) != []
+
+
+# AC10: `make test` and CI do not run the smoke test
+def test_e2e_not_in_make_test_or_ci() -> None:
+    pyproject = (ROOT / "pyproject.toml").read_text("utf-8")
+    assert 'testpaths = ["tests", "api/tests"]' in pyproject
+    assert not list(E2E.rglob("test_*.py")) and not list(E2E.rglob("*_test.py"))
+    makefile = (ROOT / "Makefile").read_text("utf-8")
+    for target in ("sync", "lint", "test", "security", "precommit"):
+        recipe = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
+        # `make security` audits the e2e lock file only. It installs and runs nothing.
+        recipe = recipe.replace("npm --prefix e2e audit --audit-level=high", "")
+        assert "e2e" not in recipe and "playwright" not in recipe.lower(), target
+    for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+        text = workflow.read_text("utf-8").lower()
+        assert "e2e" not in text and "playwright" not in text, workflow
+    web = json.loads((ROOT / "web/package.json").read_text("utf-8"))
+    assert not any("playwright" in name for name in web.get("devDependencies", {}))
+
+
+# AC11: one result line per test with its time, and the failure files in e2e/test-results
+def test_report_and_failure_files(capsys: pytest.CaptureFixture[str]) -> None:
+    config = CONFIG.read_text("utf-8")
+    assert 'reporter: [["list"]],' in config
+    assert 'outputDir: "./test-results/playwright",' in config
+    assert 'trace: "retain-on-failure",' in config
+    assert 'screenshot: "only-on-failure",' in config
+    assert runner.RESULTS == E2E / "test-results"
+    results = E2E / "test-results" / RUN_ID
+    assert runner.report(1, [], results) == 1
+    # Review round 3: the message names the folder of this run, not the shared parent
+    assert f"Traces, screenshots and stack.log of this run are in {results}" in (
+        capsys.readouterr().out
+    )
+
+
+# AC11: the failure files and the installed packages stay out of git
+def test_failure_paths_are_ignored() -> None:
+    paths = ["e2e/test-results/trace.zip", "e2e/playwright-report/index.html"]
+    paths.append("e2e/node_modules/@playwright/test/package.json")
+    result = subprocess.run(  # nosec B603 B607 - fixed arguments
+        ["git", "check-ignore", *paths], capture_output=True, text=True, cwd=ROOT, check=False
+    )
+    assert result.stdout.split() == paths
+
+
+# AC7-AC9: one worker, and the walk-through runs after the sign-in test
+def test_playwright_projects() -> None:
+    config = CONFIG.read_text("utf-8")
+    assert "workers: 1," in config and "forbidOnly: true," in config
+    assert '{ name: "sign-in", testMatch: "sign-in.spec.ts" },' in config
+    assert 'dependencies: ["sign-in"]' in config
+    for name in ("sign-in", "walk-through", "back-after-sign-out", "leak-check"):
+        assert (E2E / "tests" / f"{name}.spec.ts").is_file(), name
+    # Review round 4: the Back test runs only after its negative control passes
+    assert '{ name: "leak-check", testMatch: "leak-check.spec.ts" },' in config
+    assert 'dependencies: ["leak-check"],' in config
+
+
+# AC7-AC9: the tests use roles, labels and text, and no fixed wait
+def test_tests_use_roles_and_no_sleep() -> None:
+    for path in sorted((E2E / "tests").glob("*.ts")):
+        text = path.read_text("utf-8")
+        assert "waitForTimeout" not in text and "setTimeout" not in text, path
+        assert ".locator(" not in text.replace('.locator("body")', ""), path
+        assert "$(" not in text and "querySelector" not in text, path
+
+
+# DEC-11: Playwright is pinned exactly, with Chromium only, and the runner image is pinned
+def test_playwright_pinned_exactly() -> None:
+    package = json.loads((E2E / "package.json").read_text("utf-8"))
+    assert package["devDependencies"] == {"@playwright/test": "1.65.2"}
+    assert "dependencies" not in package
+    lock = json.loads((E2E / "package-lock.json").read_text("utf-8"))["packages"]
+    versions = {name: lock[name]["version"] for name in lock if name}
+    assert versions == {
+        "node_modules/@playwright/test": "1.65.2",
+        "node_modules/playwright": "1.65.2",
+        "node_modules/playwright-core": "1.65.2",
+    }
+    dockerfile = (E2E / "Dockerfile").read_text("utf-8")
+    # Review round 2: the full Chromium. The headless shell has no back-forward cache.
+    assert "npx playwright install --with-deps --no-shell chromium" in dockerfile
+    assert '    channel: "chromium",' in CONFIG.read_text("utf-8")
+    assert pin_problems(dockerfile) == []
+    root_images = set(external_images((ROOT / "Dockerfile").read_text("utf-8")))
+    assert set(external_images(dockerfile)) <= root_images
+
+
+# ---- review round 2: the cleanup never stops early and never reports a false success ----
+
+OTHER_PROJECT = "pm-app"  # the developer's stack: `make e2e-clean` must never touch it
+
+
+class FakeHost:
+    """A fake Docker host behind `run_e2e.execute`. It answers the cleanup commands, records the
+    step names, and fails a step once (`fail_once`) or always (`fail_always`)."""
+
+    def __init__(self, project: str = PROJECT, tag: str = f"e2e-{RUN_ID}") -> None:
+        self.objects = {
+            "container": {"c1": project, "c-dev": OTHER_PROJECT},
+            "network": {"n1": project, "n-dev": OTHER_PROJECT},
+            "volume": {"v1": project},
+        }
+        self.tags = {f"{repository}:{tag}" for repository in runner.REPOSITORIES}
+        self.tags.add("pm-app:local")
+        self.stuck_tags: set[str] = set()
+        self.steps: list[str] = []
+        self.fail_once: dict[str, BaseException] = {}
+        self.fail_always: dict[str, BaseException] = {}
+        self.hooks: dict[str, object] = {}
+
+    def __call__(self, command, step, *, timeout=0, stdin=None, check=True):
+        self.steps.append(step)
+        if step in self.hooks:
+            self.hooks[step]()  # type: ignore[operator]
+        if step in self.fail_always:
+            raise self.fail_always[step]
+        if step in self.fail_once:
+            raise self.fail_once.pop(step)
+        returncode, stdout, stderr = self._answer(list(command))
+        if check and returncode != 0:
+            raise runner.E2EError(f"{step} failed with exit status {returncode}")
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    def _answer(self, command: list[str]) -> tuple[int, str, str]:
+        kinds = {"ps": "container", "network": "network", "volume": "volume"}
+        verb = command[1]
+        if verb == "image":
+            return self._image(command)
+        if verb == "rm":
+            return self._remove("container", command[4:])
+        if verb in ("network", "volume") and command[2] == "rm":
+            items = [item for item in command[3:] if not item.startswith("--")]
+            return self._remove(kinds[verb], items)
+        if "--format" in command:  # the label listing of `make e2e-clean`
+            labels = self.objects[kinds[verb]].values()
+            return 0, "".join(f"{label}\n" for label in labels), ""
+        if "--quiet" in command:
+            project = command[-1].split("=", 2)[2]
+            items = [i for i, p in self.objects[kinds[verb]].items() if p == project]
+            return 0, "\n".join(items), ""
+        if verb == "compose" and "down" in command:  # removes the objects of its project
+            project = command[command.index("--project-name") + 1]
+            for kind in self.objects.values():
+                for item in [i for i, p in kind.items() if p == project]:
+                    kind.pop(item)
+        return 0, "", ""  # runner removal, compose down, compose logs
+
+    def _remove(self, kind: str, items: list[str]) -> tuple[int, str, str]:
+        for item in items:
+            self.objects[kind].pop(item, None)
+        return 0, "", ""
+
+    def _image(self, command: list[str]) -> tuple[int, str, str]:
+        if command[2] == "ls":
+            return 0, "".join(f"{tag}\n" for tag in sorted(self.tags)), ""
+        tag = command[3]
+        if command[2] == "inspect":
+            return (0, "[]", "") if tag in self.tags else (1, "", f"Error: No such image: {tag}")
+        if tag in self.stuck_tags:
+            return 1, "", "conflict: unable to remove repository reference"
+        self.tags.discard(tag)
+        return 0, "", ""
+
+    def project_objects(self, project: str = PROJECT) -> list[str]:
+        return [i for kind in self.objects.values() for i, p in kind.items() if p == project]
+
+
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeHost:
+    fake = FakeHost()
+    monkeypatch.setattr(runner, "execute", fake)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results")
+    return fake
+
+
+def _run_with_folder(tmp_path: Path) -> object:
+    folder = tmp_path / "run"
+    folder.mkdir()
+    (folder / "e2e.env").write_text("PM_E2E_POSTGRES_PASSWORD=secret\n", "utf-8")
+    (folder / "tls").mkdir()
+    (folder / "tls" / "ca.pem").write_text("certificate\n", "utf-8")
+    return runner.Run(RUN_ID, 18443, folder)
+
+
+def _assert_teardown_finished(host: FakeHost, current: object) -> None:
+    """Every Docker step ran after the failed one, and nothing of the run remains."""
+    for step in ("runner removal", "down", "container list", "network list", "volume list"):
+        assert step in host.steps, step
+    assert host.project_objects() == []
+    assert host.tags == {"pm-app:local"}
+    assert not current.folder.exists()  # type: ignore[attr-defined]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 2, finding 1: a failed or stalled step is recorded, and every later step runs
+@pytest.mark.parametrize(
+    ("step", "error", "message"),
+    [
+        ("container list", runner.E2EError("Cannot connect to the Docker daemon"), "container"),
+        ("down", subprocess.TimeoutExpired(["docker", "compose"], 10), "compose down failed"),
+        ("runner removal", OSError("docker: not found"), "runner removal failed"),
+    ],
+    ids=["listing-error", "timeout", "os-error"],
+)
+def test_cleanup_continues_after_a_failed_step(
+    host: FakeHost, tmp_path: Path, step: str, error: BaseException, message: str
+) -> None:
+    current = _run_with_folder(tmp_path)
+    host.fail_once[step] = error
+    remaining = runner.cleanup(current, failed=False)
+    _assert_teardown_finished(host, current)
+    assert len(remaining) == 1 and message in remaining[0], remaining
+
+
+# Review round 2, finding 1: a failed write of stack.log stops nothing
+def test_cleanup_continues_after_a_log_write_error(host: FakeHost, tmp_path: Path) -> None:
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("a file, so mkdir below it fails\n", "utf-8")
+    runner.RESULTS = blocked / "results"
+    current = _run_with_folder(tmp_path)
+    remaining = runner.cleanup(current, failed=True)
+    assert host.steps[0] == "runner removal"  # mkdir failed before `compose logs`
+    _assert_teardown_finished(host, current)
+    assert [item.split(":")[0] for item in remaining] == ["stack log failed"]
+
+
+# Review round 2, finding 1: SIGTERM and SIGINT during the cleanup wait. Every step still runs,
+# the run fails, and the handlers are back afterwards.
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT], ids=["sigterm", "sigint"])
+def test_cleanup_defers_a_signal(host: FakeHost, tmp_path: Path, number: int) -> None:
+    current = _run_with_folder(tmp_path)
+    before = signal.getsignal(number)
+    host.hooks["runner removal"] = lambda: os.kill(os.getpid(), number)
+    remaining = runner.cleanup(current, failed=False)
+    _assert_teardown_finished(host, current)
+    assert remaining == [f"signal {int(number)} came during the cleanup and waited"]
+    assert signal.getsignal(number) is before
+
+
+# Review round 2, findings 1 and 4: a folder that cannot be removed is reported, not hidden
+def test_cleanup_reports_a_folder_that_remains(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = _run_with_folder(tmp_path)
+
+    def refuse(path: Path) -> None:
+        raise PermissionError(f"Permission denied: {path}")
+
+    monkeypatch.setattr(runner.shutil, "rmtree", refuse)
+    remaining = runner.cleanup(current, failed=False)
+    assert host.project_objects() == [] and host.tags == {"pm-app:local"}
+    assert f"temporary folder {current.folder}" in remaining  # type: ignore[attr-defined]
+    assert any(item.startswith("temporary folder removal failed") for item in remaining)
+    assert runner.report(0, remaining, current.results) == 1  # type: ignore[attr-defined]
+
+
+# Review round 2, finding 4: an object that cannot be checked counts as remaining
+def test_cleanup_reports_an_unchecked_kind_and_tag(host: FakeHost, tmp_path: Path) -> None:
+    current = _run_with_folder(tmp_path)
+    host.fail_always["volume list"] = runner.E2EError("Cannot connect to the Docker daemon")
+    host.stuck_tags.add(f"pm-app:e2e-{RUN_ID}")
+    remaining = runner.cleanup(current, failed=False)
+    assert f"volumes of {PROJECT}: not checked (E2EError: Cannot connect to the Docker daemon)" in (
+        remaining
+    )
+    assert f"image pm-app:e2e-{RUN_ID}" in remaining
+    assert not current.folder.exists()  # type: ignore[attr-defined]
+
+
+def _temporary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    (temporary / f"pm-app-e2e-{RUN_ID}").mkdir()
+    (temporary / "other-folder").mkdir()
+    monkeypatch.setattr(runner.tempfile, "gettempdir", lambda: str(temporary))
+    return temporary
+
+
+# Review round 2, finding 4: `make e2e-clean` lists again after the removal and passes only on an
+# empty host. It never touches the developer's `pm-app` objects or the `local` tags.
+def test_clean_all_passes_on_an_empty_host(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    assert runner.clean_all() == 0
+    assert host.project_objects() == [] and host.tags == {"pm-app:local"}
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.steps.count("label list") == 6  # three listings before and three after
+
+
+# Review round 2, finding 4: a removal that fails makes `make e2e-clean` fail with the list
+@pytest.mark.parametrize("failure", ["stuck-tag", "folder", "second-listing"])
+def test_clean_all_fails_when_something_remains(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    expected = {
+        "stuck-tag": f"image pm-app-web-dev:e2e-{RUN_ID}",
+        "folder": f"temporary folder {temporary / f'pm-app-e2e-{RUN_ID}'}",
+        "second-listing": "second listing of containers failed: E2EError: daemon gone",
+    }[failure]
+    if failure == "stuck-tag":
+        host.stuck_tags.add(f"pm-app-web-dev:e2e-{RUN_ID}")
+    elif failure == "folder":
+        monkeypatch.setattr(runner.shutil, "rmtree", lambda path: (_ for _ in ()).throw(OSError()))
+    else:
+        host.hooks["images"] = lambda: host.fail_always.setdefault(
+            "label list", runner.E2EError("daemon gone")
+        )
+    assert runner.clean_all() == 1
+    assert expected in capsys.readouterr().out
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 2, finding 2: only the Back project drops Playwright's default switch
+# --disable-back-forward-cache, all tests use the full Chromium (the headless shell has no
+# back-forward cache), and the Back test waits for the commit, not for a load event
+def test_back_project_allows_the_back_forward_cache() -> None:
+    config = CONFIG.read_text("utf-8")
+    switch = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
+    assert config.count(switch) == 1
+    back = config.split('name: "back-after-sign-out"', 1)[1].split("},\n  ],", 1)[0]
+    assert switch in back
+    assert '    channel: "chromium",' in config
+    spec = (E2E / "tests/back-after-sign-out.spec.ts").read_text("utf-8")
+    assert 'page.goBack({ waitUntil: "commit" })' in spec
+    assert 'devtools.on("Page.backForwardCacheNotUsed"' in spec
+    assert '"BackForwardCacheDisabledByCommandLine",' in spec
+    assert '"BackForwardCacheDisabledForDelegate",' in spec
+    assert spec.count("await page.goto(") == 2  # the list and the board as full page loads
+
+
+# ---- review round 3 ----
+
+
+# Review round 3, finding 1: a failed Docker listing at the start of `make e2e-clean` stops
+# nothing. The other listings still run, the folders with the credentials still go, and the
+# command exits 1 with the failed listing named.
+def test_clean_all_continues_after_a_failed_container_listing(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_once["label list"] = runner.E2EError("Cannot connect to the Docker daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    assert "first listing of containers failed: E2EError: Cannot connect" in output
+    # The network and volume listings still found the project, so it is gone completely.
+    assert host.project_objects() == []
+    assert host.tags == {"pm-app:local"}
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 3, finding 1: a failed image listing at the start still removes the projects and
+# the folders. The tags stay, the second listing names them, and the command exits 1.
+def test_clean_all_continues_after_a_failed_image_listing(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_once["images"] = runner.E2EError("Cannot connect to the Docker daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    assert "first listing of images failed: E2EError: Cannot connect" in output
+    assert f"image pm-app:e2e-{RUN_ID}" in output
+    assert host.project_objects() == []
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+    assert host.project_objects(OTHER_PROJECT) == ["c-dev", "n-dev"]
+
+
+# Review round 3, finding 1: the folders need no Docker. With every Docker listing failing,
+# `make e2e-clean` still removes them, and it exits 1 with each failed listing named.
+def test_clean_all_removes_folders_without_docker(
+    host: FakeHost,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    temporary = _temporary(monkeypatch, tmp_path)
+    host.fail_always["label list"] = runner.E2EError("no daemon")
+    host.fail_always["images"] = runner.E2EError("no daemon")
+    assert runner.clean_all() == 1
+    output = capsys.readouterr().out
+    for stage in ("first", "second"):
+        for kind in ("containers", "networks", "volumes", "images"):
+            assert f"{stage} listing of {kind} failed: E2EError: no daemon" in output
+    assert sorted(path.name for path in temporary.iterdir()) == ["other-folder"]
+
+
+# Review round 3, finding 2: two runs get different result folders under e2e/test-results
+def test_each_run_has_its_own_results_folder(tmp_path: Path) -> None:
+    first = runner.Run("0123456789ab", 18443, tmp_path / "a")
+    second = runner.Run("fedcba987654", 18444, tmp_path / "b")
+    assert first.results == E2E / "test-results" / "0123456789ab"
+    assert second.results == E2E / "test-results" / "fedcba987654"
+    assert first.results != second.results
+    assert first.results.parent == second.results.parent == runner.RESULTS
+    command = runner.runner_command(second, 1001, 1001)
+    assert f"{second.results}:/e2e/test-results" in command
+    assert not any(str(first.results) in argument for argument in command)
+
+
+# Review round 3, finding 2: stack.log goes into the result folder of the run, not the parent
+def test_stack_log_goes_into_the_run_folder(host: FakeHost, tmp_path: Path) -> None:
+    current = _run_with_folder(tmp_path)
+    other = runner.Run("fedcba987654", 18444, tmp_path / "other")
+    other.results.mkdir(parents=True)
+    (other.results / "stack.log").write_text("the log of another run\n", "utf-8")
+    runner.save_stack_log(current)
+    assert (current.results / "stack.log").is_file()  # type: ignore[attr-defined]
+    assert not (runner.RESULTS / "stack.log").exists()
+    assert (other.results / "stack.log").read_text("utf-8") == "the log of another run\n"
+
+
+# ---- review round 4: the N-017 leak check covers the signed-in user bar ----
+
+SUPPORT = E2E / "tests/support.ts"
+LEAKS = E2E / "tests/leaks.ts"
+WEB_SOURCE = ROOT / "web/src"
+# The constants of support.ts with the signed-in-only texts, and the web source file of each.
+SIGNED_IN_ONLY = {
+    "SIGNED_IN_PREFIX": "App.tsx",
+    "SIGN_OUT": "App.tsx",
+    "SIGN_OUT_FAILED": "App.tsx",
+    "CREATE_PROJECT": "ProjectList.tsx",
+    "CREATE_TASK": "Board.tsx",
+    "ALL_PROJECTS": "Board.tsx",
+}
+
+
+def _support_constants() -> dict[str, str]:
+    text = SUPPORT.read_text("utf-8")
+    return dict(re.findall(r'^export const ([A-Z_]+) = "([^"]+)";$', text, re.M))
+
+
+def _leak_check_names(text: str) -> set[str]:
+    body = text.split("export function signedInOnlyTexts", 1)[1].split("\n}\n", 1)[0]
+    return set(re.findall(r"^\s+([A-Za-z_.()]+),$", body, re.M))
+
+
+# Review round 4 (N-017): each signed-in-only constant is the text that the app renders, so the
+# leak check and the steps match the real page. A renamed control in web/src fails this test.
+def test_signed_in_texts_match_the_app() -> None:
+    constants = _support_constants()
+    assert set(SIGNED_IN_ONLY) <= set(constants)
+    for name, source in SIGNED_IN_ONLY.items():
+        rendered = (WEB_SOURCE / source).read_text("utf-8")
+        assert constants[name] in rendered, (name, source)
+    roles = (WEB_SOURCE / "api.ts").read_text("utf-8")
+    support = SUPPORT.read_text("utf-8")
+    for label in re.findall(r'^  [a-z_]+: "([^"]+)",$', roles.split("ROLE_LABELS", 1)[1], re.M)[:3]:
+        assert f'"{label}")' in support, label  # each role label of the app is a USERS role
+
+
+# Review round 4 (N-017): the leak check forbids the user bar (prefix, name, e-mail address, role
+# label), the "Sign out" control and the screen controls, next to the session data
+def test_leak_check_covers_the_user_bar() -> None:
+    names = _leak_check_names(LEAKS.read_text("utf-8"))
+    assert names == {
+        "signedInText(person)",
+        "person.username",
+        "person.email",
+        "person.role",
+        *SIGNED_IN_ONLY,
+    }
+    back = (E2E / "tests/back-after-sign-out.spec.ts").read_text("utf-8")
+    assert "forbidden = forbiddenTexts(person, secrets);" in back
+    assert "const leaks = leakingReports(reports, forbidden);" in back
+    assert "secrets.some(" not in back
+    control = (E2E / "tests/leak-check.spec.ts").read_text("utf-8")
+    assert "const forbidden = forbiddenTexts(person, []);" in control
+    assert "expect(leakingReports(reports, forbidden)).not.toEqual([]);" in control
+    assert "expect(leakingReports(reports, forbidden)).toEqual([]);" in control
+
+
+# Review round 4 adversarial: a leak check without the user bar texts is detected
+@pytest.mark.parametrize("name", ["SIGNED_IN_PREFIX", "person.username", "person.role", "SIGN_OUT"])
+def test_adversarial_missing_user_bar_text_detected(name: str) -> None:
+    changed = LEAKS.read_text("utf-8").replace(f"    {name},\n", "", 1)
+    assert changed != LEAKS.read_text("utf-8")
+    assert name not in _leak_check_names(changed)

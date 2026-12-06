@@ -24,6 +24,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `web/` | The frontend skeleton: React 19, TypeScript and Vite |
 | `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
 | `spikes/adr-0008/` | The ADR-0008 job queue validation spike (packet 010). Not part of the application |
+| `e2e/` | The browser smoke test with Playwright (packet 015). Not part of the application |
 
 There is no `05` document. The architecture fills that place.
 
@@ -54,10 +55,12 @@ The make targets are:
 | `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
 | `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`), `tsc --noEmit` and ESLint (`web/`) |
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
-| `make security` | Runs Bandit on `.github/scripts` and `api/src`, pip-audit on the locked dependencies of every dependency group, and `npm audit` on the web runtime dependencies |
+| `make security` | Runs Bandit on `.github/scripts` and `api/src`, and pip-audit on the locked dependencies of every dependency group. Runs `npm audit` on the web runtime dependencies and the `e2e/` lock file |
 | `make precommit` | Runs the pre-commit hooks on every file |
 | `make dev-certs` | Writes the local HTTPS certificate into `.dev-certs/` with mkcert. Refer to "Local stack" |
 | `make spike-0008` | Runs the ADR-0008 validation spike. Refer to "ADR-0008 validation spike" |
+| `make e2e-dev` | Runs the browser smoke test against a throwaway stack. Refer to "Browser smoke test" |
+| `make e2e-clean` | Removes what an interrupted browser smoke test left. Refer to "Browser smoke test" |
 
 A new clone needs these commands:
 
@@ -232,7 +235,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 
 Then open `https://pm.localhost:8443` and select "Sign in". Dex shows its login form. Sign in with an email and a password from the table that follows. The page shows your name and your role. "Sign out" ends the session and shows the signed-out page.
 
-A user who signs in without the seed is a Portfolio viewer (AC-01). The seed command refuses to run outside development or with another issuer.
+A user who signs in without the seed is a Portfolio viewer (AC-01). The seed command refuses to run outside development or with another issuer. It accepts only the Dex issuer `https://pm.localhost:<port>/dex`, where `<port>` is the port of the local origin (`PM_DEV_HTTPS_PORT`).
 
 ### Synthetic users
 
@@ -349,6 +352,67 @@ The screens hide the controls that a role cannot use. The server still checks ev
 | `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
 | `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
 | `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
+| `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile, one port from 1 to 65535 without a leading zero. Compose or the proxy refuse other values. The development proxy listens on it and publishes it on `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
+
+A port change of the `dev` profile needs a fresh database:
+
+- The port is part of the Dex issuer. A new port gives the synthetic users new identities, because the service finds users by the issuer and subject pair.
+- On a database that already holds the sample data, `dev-seed` then makes new profiles. The access fixture and the demo data keep the old profiles.
+- The new `owner` and `viewer` therefore lose their grants, for example on Private budget and Finance review.
+
+`make e2e-dev` is not affected. It always uses a fresh throwaway database.
+
+## Browser smoke test
+
+`make e2e-dev` runs the browser smoke test (packet 015). Playwright drives Chromium through these checks:
+
+- The clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9. The test signs in as `admin`, `owner`, `contributor` and `viewer` through Dex. It reads the name and the role on the page and compares the lists with "Access fixture" and "Demo slice". Then it signs out.
+- The "Demo walk-through" as `contributor`, and the limits of `viewer`.
+- Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
+
+`make test` and CI do not run it.
+
+### Prerequisites of the smoke test
+
+- Docker Engine with Compose v2, `make`, uv and `openssl`.
+- Network access for the first run. The first run downloads the runner image layers, the npm packages and the full Chromium. The runner image is about 1.5 GB. Later runs use the Docker build cache.
+
+The smoke test does not need mkcert, `make dev-certs`, Node on the host or your `dev.env` file.
+
+### Run it
+
+```bash
+make e2e-dev
+PM_E2E_HTTPS_PORT=18443 make e2e-dev   # optional: a fixed port instead of a free port
+make e2e-clean                         # only after an interrupted run
+```
+
+The run does these steps:
+
+1. It makes a temporary folder with a throwaway CA, the certificates and random database passwords.
+2. It builds the images with the tag `e2e-<id>`, and the runner image `pm-app-e2e-playwright:e2e-<id>` from `e2e/Dockerfile`.
+3. It starts a throwaway PostgreSQL 17 test container with TLS in its own Compose project, `pm-app-e2e-<id>`.
+4. It runs `migrate` and `dev-seed` with `sslmode=verify-full`, then starts the `dev` profile on a free port of `127.0.0.1`.
+5. It runs the Playwright tests in the runner image, on the network of its own Compose project. The browser trusts only the throwaway CA. The certificate check stays on.
+6. It removes every container, network, volume and image tag of the run, and the temporary folder. A failed step does not stop the later steps. Ctrl-C during this step waits until the step ends. The run fails when something remains or a step failed.
+
+The smoke test never touches the development database or a running development stack:
+
+- It never reads `~/.config/pm-app/dev.env`, so it has no URL of the development database.
+- It uses its own Compose project, network, image tag and port. It never uses port 8443, the project `pm-app` or the image tag `local`.
+- It does not change a trust store of the host.
+
+Two runs at the same time do not share anything, also no result folder. `make e2e-clean` removes every smoke test project, also one that still runs. Then it lists them again, and it fails with the list when something remains. When Docker does not answer, it still removes the temporary folders with the credentials, and it fails with each failed listing.
+
+### Results
+
+The output has one line for each test with its result and its time. Each run has its own result folder, `e2e/test-results/<run id>/`. The run prints this path at the start, and the FAILED message names it again. Git ignores `e2e/test-results/`. After a failure, the folder of the run holds:
+
+- the Playwright trace of each failed test (`trace.zip`). Open it with `npx playwright show-trace <file>` in `e2e/`, after `npm ci` there.
+- a screenshot of each failed test
+- `stack.log`, the logs of the stack containers.
+
+The result folders stay after the run, so you can examine an old failure. `make e2e-clean` does not remove them, because they are not Docker objects and hold synthetic data only. To remove them, delete the folders in `e2e/test-results/`.
 
 ## Operator commands
 

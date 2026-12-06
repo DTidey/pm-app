@@ -17,6 +17,7 @@ import yaml
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
     "sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008", "spike-0008-v11",
+    "e2e-dev", "e2e-clean",
 ]  # fmt: skip
 GITATTRIBUTES = [
     "* text=auto eol=lf",
@@ -526,6 +527,8 @@ def _recipes(text: str) -> dict[str, list[str]]:
 # cover api/ and web/ in order, and `dev-certs` writes the development certificate into .dev-certs/
 # Packet 010 AC11: `spike-0008` runs the spike tests, and `security` audits every group
 # Packet 014 AC9: `spike-0008-v11` runs point 11 alone
+# Packet 015 AC10, AC14: `e2e-dev` and `e2e-clean` run the smoke test script, and `security`
+# also audits the e2e lock file
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
@@ -553,6 +556,7 @@ def test_makefile_targets() -> None:
             " --no-emit-project"
             " | uv run pip-audit --no-deps --disable-pip -r /dev/stdin",
             "npm --prefix web audit --omit=dev --audit-level=high",
+            "npm --prefix e2e audit --audit-level=high",
         ],
         "precommit": ["uv run pre-commit run --all-files"],
         "dev-certs": [
@@ -568,6 +572,8 @@ def test_makefile_targets() -> None:
             "uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py"
             " -p no:cacheprovider -s"
         ],
+        "e2e-dev": ["uv run python e2e/run_e2e.py"],
+        "e2e-clean": ["uv run python e2e/run_e2e.py --clean"],
     }
 
 

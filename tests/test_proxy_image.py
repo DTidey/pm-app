@@ -64,6 +64,36 @@ def test_dev_config_passes_nginx_t(images: dict[str, str], tls_dir: Path) -> Non
     assert "test is successful" in result.stderr
 
 
+def _nginx_dump(image: str, tls_dir: Path, env: dict[str, str]):
+    command = ["docker", "run", "--rm", "--name", unique_name("nginx-dump")]
+    command += [arg for name, value in env.items() for arg in ("--env", f"{name}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", image, "nginx", "-T"]
+    return run(command, check=False)
+
+
+# Packet 015 AC2: the development proxy listens on PM_DEV_HTTPS_PORT, by default 8443
+@pytest.mark.parametrize(("env", "port"), [({}, "8443"), ({"PM_DEV_HTTPS_PORT": "18443"}, "18443")])
+def test_dev_proxy_listens_on_custom_port(
+    images: dict[str, str], tls_dir: Path, env: dict[str, str], port: str
+) -> None:
+    result = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert result.returncode == 0, result.stderr
+    listens = re.findall(r"^\s*listen\s+([^;]+);", result.stdout, re.M)
+    assert listens == [f"{port} ssl"]
+    assert "$host" in result.stdout
+
+
+# Packet 015 AC1 adversarial (review round 2): the development proxy refuses a port that Compose
+# accepts but that is not one plain port: 0, 65536 and a leading zero. Also an empty value.
+@pytest.mark.parametrize("port", ["0", "65536", "08443", "", "8443 1"])
+def test_adversarial_dev_proxy_refuses_bad_port(
+    images: dict[str, str], tls_dir: Path, port: str
+) -> None:
+    result = _nginx_dump(images["proxy-dev"], tls_dir, {"PM_DEV_HTTPS_PORT": port})
+    assert result.returncode != 0
+    assert "PM_DEV_HTTPS_PORT must be a port from 1 to 65535" in result.stderr
+
+
 # AC9 adversarial: the production proxy refuses a missing or unsafe service host name
 @pytest.mark.parametrize(
     "host",

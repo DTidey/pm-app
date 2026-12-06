@@ -415,3 +415,35 @@ def test_readme_database_ca_and_remote_browser() -> None:
     assert "sslmode=require" not in readme.replace(
         "The API refuses a URL without `sslmode=require`", ""
     )
+
+
+# Packet 015 AC12: the README tells how to run the browser smoke test, what it checks, that it
+# never touches the development database or a running stack, and where the failure files are
+def test_readme_browser_smoke_test() -> None:
+    readme = _read("README.md")
+    section = _section(readme, "Browser smoke test")
+    for phrase in [
+        "### Prerequisites of the smoke test",
+        "Docker Engine with Compose v2",
+        "make e2e-dev",
+        "make e2e-clean",
+        "PM_E2E_HTTPS_PORT=18443 make e2e-dev",
+        "section 6.1, steps 5-9",
+        "`admin`, `owner`, `contributor` and `viewer`",
+        '"Demo walk-through"',
+        "Back after sign-out (N-017)",
+        "`make test` and CI do not run it.",
+        "never touches the development database or a running development stack",
+        "never reads `~/.config/pm-app/dev.env`",
+        "It never uses port 8443, the project `pm-app` or the image tag `local`.",
+        "The certificate check stays on.",
+        "`e2e/test-results/`",
+        "`stack.log`",
+        "one line for each test with its result and its time",
+    ]:
+        assert phrase in section, phrase
+    targets = _section(readme, "Development workflow")
+    assert "| `make e2e-dev` |" in targets and "| `make e2e-clean` |" in targets
+    variables = _section(readme, "Local stack")
+    assert "| `PM_DEV_HTTPS_PORT` | `8443` |" in variables
+    assert "`https://pm.localhost:<port>/dex`" in variables
