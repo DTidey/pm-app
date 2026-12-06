@@ -84,6 +84,11 @@ Release policy:
   - the run never reads `dev.env`, never uses port 8443 and never touches a running dev stack. `make test` and CI do not run it
   - each run writes its traces, screenshots and `stack.log` into its own folder, `e2e/test-results/<run id>/`. The folders stay after the run
   - the README section "Browser smoke test".
+- The browser smoke test in CI and Dependabot for `e2e/` (packet `016-e2e-ci`, David's decision of 2026-12-06. A later docs packet records it as DEC-39):
+  - the new workflow `E2E` runs `make e2e-dev` on push to `main` and on manual start, never on pull requests. It is not a required check. After a failure, it keeps `e2e/test-results/` as an artifact for 7 days
+  - Dependabot watches `npm` and `docker` in `/e2e`. `@playwright/test` gets patch updates only (DEC-38), and the runner image stays on Node 22
+  - the Dependabot file list of `validate_pr.py`, the auto-management workflow and AGENTS.md includes `e2e/package.json`, `e2e/package-lock.json` and `e2e/Dockerfile`
+  - the runtime role step of the smoke test never writes the role password into a log.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
