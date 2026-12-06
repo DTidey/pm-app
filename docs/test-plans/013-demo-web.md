@@ -27,9 +27,9 @@ Spec: `docs/specs/013-demo-web.md`
 | AC2 | `tests/test_proxy_image.py::test_spa_index` (`/projects` and `/projects/<uuid>`), `tests/test_nginx_config.py::test_prod_routes_and_cache`, `tests/test_web_config.py::test_vite_serves_spa_fallback` |
 | AC3 | `ProjectList.test.tsx`: the row cells and headers, "says how many are shown", "No projects.", the failed load |
 | AC4 | `ProjectForm.test.tsx`: the labels and defaults, "a name only sends name, priority and visibility", "filled optional fields go into the body" |
-| AC5 | `ProjectForm.test.tsx`: the 422 field and form messages, the pending submit. `TaskForm.test.tsx`: the 422 title and team messages. `fieldErrors.test.ts` |
+| AC5 | `ProjectForm.test.tsx`: the 422 field and form messages, the pending submit, Cancel during a pending create. `TaskForm.test.tsx`: the 422 title and team messages, Cancel during a pending create, the failed refresh during a pending create. `App.test.tsx`: the late answers after navigation. `fieldErrors.test.ts` |
 | AC6 | `Board.test.tsx`: "four labelled columns in the fixed order", "a column with more cards than shown says so" |
-| AC7 | `Board.test.tsx`: the Done window and Show older Done, "Refresh reads the board again as a user action" |
+| AC7 | `DoneWindowNote.test.ts`: the exact cutoff with seconds, a microsecond fraction, no fraction, `Z`, `+00:00`, other offsets and unparseable values. `Board.test.tsx`: the Done window and Show older Done, "Refresh reads the board again as a user action" |
 | AC8 | `TaskForm.test.tsx`: the team select, the single-team preselection, the create body and the reload, the description |
 | AC9 | `TaskForm.test.tsx`: "invalid_reference reloads the team list without the old team" |
 | AC10 | `Board.test.tsx`: "Move to sends the card's revisions with the CSRF token, then reloads without the marker" |
@@ -51,7 +51,11 @@ Beyond the spec edge cases:
 5. A board path that is not a UUID, including an encoded `../api/v1/me`, makes no API request (`route.test.ts`, `App.test.tsx`).
 6. "Show older Done" while a move is pending. The reload after the move keeps the all scope (`Board.test.tsx`, review round 1).
 7. A focus refresh during the reload after a move. The move buttons stay disabled until the newest board answer arrives (`Board.test.tsx`, review round 1).
-8. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+8. Cancel during a pending Create project or Create task does nothing. The text stays, and a second submit sends no second request (`ProjectForm.test.tsx`, `TaskForm.test.tsx`, Codex round 2).
+9. A failed focus refresh during a pending Create task keeps the form and its pending guard (`TaskForm.test.tsx`, Codex round 2).
+10. A create or a move that answers after navigation changes nothing on the newer screen and sends no reload (`App.test.tsx`, Codex round 2).
+11. A cutoff in another offset converts to UTC and keeps every fraction digit. A cutoff with month 13 shows unchanged (`DoneWindowNote.test.ts`, Codex round 2).
+12. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.

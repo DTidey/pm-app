@@ -64,8 +64,9 @@ Release policy:
   - client text with a NUL character or an unpaired surrogate gives 422, not 500. The 422 body no longer echoes the client value.
 - The demo slice screens (packet `013-demo-web`, DEC-36). A user can do the whole slice in a browser, without live updates:
   - the project list at `/projects` with the status and the four task counts, and Create project
-  - the project board at `/projects/<project_id>` with the four columns, the Done window, Create task and Move to buttons on each card
+  - the project board at `/projects/<project_id>` with the four columns, the Done window with the exact UTC cutoff, Create task and Move to buttons on each card
   - a reload keeps the open screen. Every write reloads the data from the server. A stale move shows "This task changed. The board is reloaded."
+  - a pending create keeps its form open, and a late answer never changes a newer screen
   - Portfolio viewers get the list without create, board or move controls. The server still checks every request
   - no new dependency. One packaged stylesheet keeps the CSP unchanged
   - the README section "Demo walk-through".

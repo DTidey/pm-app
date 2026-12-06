@@ -38,7 +38,7 @@
 | KX-01 | C | 01-work-management.md, section 9.1 | Part: page title and project context, Create task and Refresh, the scope label "Work you can access" and the four labelled columns in the fixed order. Counts come from the server before the limit. Filters and the connection indicator wait |
 | KX-02 | C | 01-work-management.md, section 9.1 | Part: the card shows the display ID, the title and the responsible team, and has a labelled Move to control. Assignees, the task link and the actions menu wait |
 | KX-04 | C | 01-work-management.md, section 9.1 | Part: the first 50 cards of each column, with the total ("50 of N shown"). The server decides every position. Load more waits |
-| KX-05 | C | 01-work-management.md, section 9.1 | The Done column shows the UTC cutoff, the recent count and the complete count. Show older Done shows every Done task |
+| KX-05 | C | 01-work-management.md, section 9.1 | The Done column shows the exact UTC cutoff with the seconds and the fraction from the server, the recent count and the complete count. Show older Done shows every Done task |
 | KX-06 | C | 01-work-management.md, section 9.2 | Part: a labelled form with title (required), description (optional) and responsible team (required). The project context is fixed. A team is preselected only when exactly one choice exists. The form keeps the entered text on errors and blocks a second submission while one is pending. Assignees wait |
 | KX-08 | C | 01-work-management.md, section 9.2 | Part: Move to sends the destination and the expected workflow and scope revisions. On success the board reloads. On failure the board reloads from the server and the page announces the reason |
 | KX-09 | C | 01-work-management.md, section 9.2 | Part: Move to works by keyboard and by click. The page announces successful and failed moves. An empty column, a failed load and denied access give different messages. The board refreshes after the actor's own save and on Refresh. The phone column selector waits |
@@ -142,7 +142,8 @@ Request bodies:
 | Other status or network error | "The projects could not be loaded. Try Refresh." or "The board could not be loaded. Try Refresh." | "The request failed. Try again." | Alert "The move failed. The board is reloaded." Reload |
 
 - Nothing changes on screen before the server answers. There is no optimistic local state.
-- While a create or a move waits for its answer, its submit or move buttons are disabled.
+- While a create waits for its answer, its Create and Cancel buttons are disabled. While a move waits, the move buttons are disabled.
+- A late answer of a screen that has unmounted changes no newer screen and sends no reload.
 
 ### Examples
 ```text
@@ -158,9 +159,9 @@ Viewer opens /projects/<id>        -> "You do not have access to this board."
 - AC2: The production proxy serves `index.html` with the CSP-01 header for `/projects` and `/projects/<uuid>`. `web/vite.config.ts` sets `appType: "spa"`, so the development server serves `index.html` for these paths too.
 - AC3: The project list reads `GET /api/v1/projects?limit=200` and shows the display ID, the name, the status and the four task counts of each project. It says "N of M shown." when the API total is larger than the page. It says "No projects." for an empty list. "Refresh" reads the list again with the marker.
 - AC4: A Contributor or administrator opens Create project. The form has labelled fields for name, description, start date, target date, priority (default Medium) and visibility (default Organisation). Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 closes the form, reloads the list without the marker and announces the new project.
-- AC5: A 422 answer of a create shows each message next to its field with `role="alert"`, linked with `aria-describedby`. A message without a known field shows at the top of the form. The entered values stay. A second submit is impossible while one is pending.
+- AC5: A 422 answer of a create shows each message next to its field with `role="alert"`, linked with `aria-describedby`. A message without a known field shows at the top of the form. The entered values stay. A second submit is impossible while one is pending. Cancel is disabled while a create is pending.
 - AC6: The board reads `GET /api/v1/projects/<id>/board`. It shows the project name and display ID and the scope label "Work you can access". It shows four labelled columns in the order To Do, In Progress, Blocked, Done. Each column shows its total. A card shows the display ID, the title and the team name. A column with more cards than shown says "50 of N shown". An empty column says "No tasks.".
-- AC7: The Done column shows the UTC cutoff, the recent count and the complete count. "Show older Done" reads the board with `done=all`, and "Show recent Done" goes back. "Refresh" reads the board again with the marker.
+- AC7: The Done column shows the exact UTC cutoff, the recent count and the complete count. The cutoff keeps the seconds and the fraction from the server, for example `2026-11-06 09:30:15.123456 UTC`. A value that does not parse shows unchanged. "Show older Done" reads the board with `done=all`, and "Show recent Done" goes back. "Refresh" reads the board again with the marker.
 - AC8: A Contributor or administrator gets a Create task form on the board. The team select lists the non-retired teams of `GET /api/v1/teams`. It preselects the team when exactly one exists. Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 clears the form and reloads the board without the marker. The new task shows where the server puts it.
 - AC9: A 422 `invalid_reference` answer of Create task shows its message and reloads the team list. A team that the API no longer returns is no longer in the select.
 - AC10: Each card of a Contributor or administrator has a "Move to" group with one button for each other state. A click sends the move body with the card's revisions, the CSRF token and the marker. Success announces the move and reloads the board without the marker.
@@ -257,4 +258,8 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-06: reloads after a write and after a failed move send no marker. They are refetches (SES-01 item 3). The user action that caused them already sent the marker.
 - 2026-12-06 (review round 1): `reload()` always uses the current loader and resolves only when the newest request has its answer. A pending move kept an old `reload`, so it reloaded the wrong Done scope. A focus refresh during the reload enabled the move buttons too early.
 - 2026-12-06 (review round 1): the board heading renders while it loads, and Refresh clears an old move message.
+- 2026-12-06 (Codex review, round 2): Cancel is disabled while a create is pending. A late answer of a cancelled form closed a reopened form, and a second create was possible.
+- 2026-12-06 (Codex review, round 2): the task form stays mounted when a board refresh fails. A failed focus refresh unmounted the form and lost its pending guard.
+- 2026-12-06 (Codex review, round 2): `reload()` sends nothing after its screen unmounts. A move or create that answered after navigation sent a needless request.
+- 2026-12-06 (Codex review, round 2): the Done cutoff shows the exact server value in UTC. The minute form showed an earlier boundary than the server filter uses. The fraction stays as text, because `Date` keeps milliseconds only.
 - 2026-12-06: `appType: "spa"` is the Vite default. The config sets it explicitly, so a test can see it and a later change cannot remove the fallback by accident.

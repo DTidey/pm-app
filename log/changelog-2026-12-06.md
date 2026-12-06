@@ -21,6 +21,16 @@ Packet: `docs/specs/013-demo-web.md`
 - The board region now has its heading while it loads. Refresh clears an old move message.
 - Two review suggestions stay as they are. After `invalid_reference`, one remaining team is preselected, as KX-06 says. The storage checks pass because the screens never write storage.
 
+## Codex review, round 2
+
+- Cancel stayed enabled while a create was pending. Submit A, Cancel, reopen and type B. The late answer of A then closed the new form and lost B. The new form also had a fresh pending guard, so a second create was possible. Cancel is now disabled while a create is pending. This is the simplest fix that closes both paths.
+- The same check over every control that can unmount a form or a screen found two more cases:
+  - The task form rendered only while the board answer was `ok`. A failed focus refresh unmounted it during a pending create. It now stays mounted.
+  - A late move or create after navigation called `reload()` of the unmounted screen. The answer was dropped, but the request still went out. `reload()` now does nothing after unmount.
+- Show older Done, Show recent Done and Refresh during a pending move were already safe after round 1. Their tests stay.
+- KX-05 asks for the exact UTC cutoff. The minute form showed an earlier boundary than the server filter. The cutoff now keeps the seconds and the fraction as text. `Date` keeps milliseconds only, so it converts only the whole seconds of an offset.
+- Four commit subjects had the packet number in the scope or the subject. They were reworded with `git filter-branch --msg-filter`. Every tree stayed the same.
+
 ## The interaction marker
 
 - SES-01 item 3: only a direct user action sends `X-PM-Interaction: user`.

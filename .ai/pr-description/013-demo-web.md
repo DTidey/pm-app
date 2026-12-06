@@ -10,7 +10,7 @@
   7. reload the page and see the change.
 - Screens, all on the packet 012 API without any API change:
   - `/projects` (also `/`): the project list with the display ID, the name, the status and the four task counts (PR-01, PR-03). Create project with the PR-02 C fields. The server's 422 messages show at their fields.
-  - `/projects/<project_id>`: the board with the four columns in the fixed order (KB-01, KX-01) and "50 of N shown". It has the Done window with the UTC cutoff and Show older Done (KX-05). It also has Refresh and Create task (KX-06).
+  - `/projects/<project_id>`: the board with the four columns in the fixed order (KB-01, KX-01) and "50 of N shown". It has the Done window with the exact UTC cutoff and Show older Done (KX-05). It also has Refresh and Create task (KX-06).
   - Move to: one button for each other state on every card. It sends the expected workflow and scope revisions (KX-08). A 409 shows "This task changed. The board is reloaded." and reloads the board (D-05). 403, 404 and other failures also show a reason and reload.
 - Every write reloads the affected data from the server. There is no optimistic local state.
 - Portfolio viewers see the list without Create project, board links or Move to. A board address shows the server's 403 message (AC-02).
@@ -39,9 +39,9 @@
 - [x] AC2: The production proxy serves `index.html` with the CSP-01 header for `/projects` and `/projects/<uuid>`. `vite.config.ts` sets `appType: "spa"`.
 - [x] AC3: The list shows the display ID, the name, the status and the four task counts, "N of M shown." and "No projects.". Refresh reads it again.
 - [x] AC4: Create project has labelled fields with the defaults Medium and Organisation. It sends the right body with the CSRF token and the marker, then reloads the list without the marker.
-- [x] AC5: 422 messages show at their fields with `role="alert"` and `aria-describedby`, or at the top of the form. The entered values stay. A second submit is impossible while one is pending.
+- [x] AC5: 422 messages show at their fields with `role="alert"` and `aria-describedby`, or at the top of the form. The entered values stay. A second submit is impossible while one is pending. Cancel is disabled while a create is pending.
 - [x] AC6: The board shows the project, "Work you can access" and the four labelled columns in the fixed order with totals. Cards show the display ID, the title and the team. "50 of N shown" and "No tasks." show where they apply.
-- [x] AC7: The Done column shows the UTC cutoff and both counts. Show older Done reads `done=all`. Refresh reads the board with the marker.
+- [x] AC7: The Done column shows the exact UTC cutoff, with seconds and fraction, and both counts. Show older Done reads `done=all`. Refresh reads the board with the marker.
 - [x] AC8: Create task lists the non-retired teams and preselects a single team. It sends the right body with the CSRF token and the marker. Then it reloads the board without the marker.
 - [x] AC9: A 422 `invalid_reference` shows its message and reloads the team list. A team that is gone is no longer in the select.
 - [x] AC10: Move to has one button for each other state. A click sends the card's revisions with the CSRF token and the marker. Success announces the move and reloads without the marker.
@@ -61,12 +61,16 @@
 
 - Disposition: the server authorisation of packet 012 does not change. The screens hide controls by role for convenience only. The new client code renders user text as text, keeps the CSRF token in memory and puts only IDs in the page address. No new dependency.
 - Results:
-  - `make test`: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the new `/projects` paths of `test_spa_index`. Vitest and the build with `check:no-eval` passed in the same run.
-  - Vitest after review round 1: 10 files, 127 tests passed.
+  - `make test` after Codex round 2: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the `/projects` paths of `test_spa_index`. Vitest: 11 files, 147 tests passed. The build passed `check:no-eval`.
   - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities) and `make precommit` passed.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - A mutation check: three deliberate faults (a marked reload, a fixed revision, an open `canWrite()`) each made tests fail.
   - Review round 1 (fresh-context reviewer): no blockers. Two race findings fixed with failing tests first. Two small fixes taken.
+  - Codex review, round 2: two blockers fixed with failing tests first.
+    - Cancel stays disabled while a create is pending, in both forms. A late answer can no longer close a reopened form or allow a second create.
+    - The Done cutoff shows the exact server value in UTC, with seconds and fraction.
+    - Related cases from the same check: the task form survives a failed board refresh, and an unmounted screen sends no reload.
+    - Four commit subjects with the packet number were reworded. Their content did not change.
   - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
 - Not checked:
   - The slice in a real browser on the development stack, with Dex sign-in.
