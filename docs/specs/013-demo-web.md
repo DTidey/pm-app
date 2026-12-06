@@ -144,6 +144,9 @@ Request bodies:
 - Nothing changes on screen before the server answers. There is no optimistic local state.
 - While a create waits for its answer, its Create and Cancel buttons are disabled. While a move waits, the move buttons are disabled.
 - A late answer of a screen that has unmounted changes no newer screen and sends no reload.
+- A move waits for the newest board answer, not for its own reload. A stalled older reload never keeps the move buttons disabled.
+- After a 401 or a sign-out, no `/me` answer of a read that was sent earlier can sign the user in again.
+- A server value that the screen cannot format shows unchanged. A malformed 422 item shows a form-level message.
 
 ### Examples
 ```text
@@ -261,5 +264,10 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-06 (Codex review, round 2): Cancel is disabled while a create is pending. A late answer of a cancelled form closed a reopened form, and a second create was possible.
 - 2026-12-06 (Codex review, round 2): the task form stays mounted when a board refresh fails. A failed focus refresh unmounted the form and lost its pending guard.
 - 2026-12-06 (Codex review, round 2): `reload()` sends nothing after its screen unmounts. A move or create that answered after navigation sent a needless request.
+- 2026-12-06 (Codex review, round 3): every caller of `reload()` joins one waiting list. The newest answer releases the list, also when it fails. A stalled older reload kept the move buttons disabled.
+- 2026-12-06 (Codex review, round 3): `/me` reads are numbered. An answer applies only when it is newer than the last applied answer. A 401 or a sign-out marks every earlier read as stale.
+- 2026-12-06 (Codex review, round 3): a cutoff with an invalid offset, for example `+25:00`, shows unchanged. The converted date was invalid, and `toISOString()` threw during render.
+- 2026-12-06 (Codex review, round 3): the test stub records every request without a handler. A shared `afterEach` fails the test when the list is not empty.
+- 2026-12-06 (round 3 generalising check): a malformed 422 item and a task ID that `encodeURIComponent` cannot encode now end as a normal failure. Both threw before.
 - 2026-12-06 (Codex review, round 2): the Done cutoff shows the exact server value in UTC. The minute form showed an earlier boundary than the server filter uses. The fraction stays as text, because `Date` keeps milliseconds only.
 - 2026-12-06: `appType: "spa"` is the Vite default. The config sets it explicitly, so a test can see it and a later change cannot remove the fallback by accident.

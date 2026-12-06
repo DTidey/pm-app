@@ -14,7 +14,8 @@ Spec: `docs/specs/013-demo-web.md`
 
 ## How the tests run
 - Vitest with jsdom and Testing Library (`npm --prefix web test`). No new dependency.
-- `testSupport.stubApi()` replaces `fetch`. It answers each request by "METHOD path" and fails the test for any other request. The tests therefore see every API call, its headers and its body.
+- `testSupport.stubApi()` replaces `fetch`. It answers each request by "METHOD path". The tests therefore see every API call, its headers and its body.
+- The stub records every request without a handler. The shared setup file `web/src/testSetup.ts` fails the test in `afterEach` when that list is not empty. The production code catches a rejected `fetch`, so a throw alone does not fail a test.
 - `deferred()` holds a response open, so a test can act while a request waits.
 - The pytest files read the configuration and the source as text. `tests/test_proxy_image.py` runs the production proxy image in Docker.
 - No test connects to a database. The screens use only the packet 012 API, which its own tests cover.
@@ -27,7 +28,7 @@ Spec: `docs/specs/013-demo-web.md`
 | AC2 | `tests/test_proxy_image.py::test_spa_index` (`/projects` and `/projects/<uuid>`), `tests/test_nginx_config.py::test_prod_routes_and_cache`, `tests/test_web_config.py::test_vite_serves_spa_fallback` |
 | AC3 | `ProjectList.test.tsx`: the row cells and headers, "says how many are shown", "No projects.", the failed load |
 | AC4 | `ProjectForm.test.tsx`: the labels and defaults, "a name only sends name, priority and visibility", "filled optional fields go into the body" |
-| AC5 | `ProjectForm.test.tsx`: the 422 field and form messages, the pending submit, Cancel during a pending create. `TaskForm.test.tsx`: the 422 title and team messages, Cancel during a pending create, the failed refresh during a pending create. `App.test.tsx`: the late answers after navigation. `fieldErrors.test.ts` |
+| AC5 | `useApiData.test.tsx`: the waiting callers, the stalled reload, the unmount. `ProjectForm.test.tsx`: the 422 field and form messages, the pending submit, Cancel during a pending create. `TaskForm.test.tsx`: the 422 title and team messages, Cancel during a pending create, the failed refresh during a pending create. `App.test.tsx`: the late answers after navigation. `fieldErrors.test.ts` |
 | AC6 | `Board.test.tsx`: "four labelled columns in the fixed order", "a column with more cards than shown says so" |
 | AC7 | `DoneWindowNote.test.ts`: the exact cutoff with seconds, a microsecond fraction, no fraction, `Z`, `+00:00`, other offsets and unparseable values. `Board.test.tsx`: the Done window and Show older Done, "Refresh reads the board again as a user action" |
 | AC8 | `TaskForm.test.tsx`: the team select, the single-team preselection, the create body and the reload, the description |
@@ -35,7 +36,7 @@ Spec: `docs/specs/013-demo-web.md`
 | AC10 | `Board.test.tsx`: "Move to sends the card's revisions with the CSRF token, then reloads without the marker" |
 | AC11 | `Board.test.tsx`: the 409 test, the 403, 404 and 503 cases, "nothing moves on screen before the server answers", the network error |
 | AC12 | `ProjectList.test.tsx`: "a Portfolio viewer gets no Create project and no board link". `Board.test.tsx`: "a Portfolio viewer sees no Create task and no Move to", the 403 board message |
-| AC13 | `App.test.tsx`: "401 from a screen shows the sign-in link", the focus refresh. `ProjectList.test.tsx` and `Board.test.tsx`: the 401 and focus refresh tests |
+| AC13 | `App.test.tsx`: "401 from a screen shows the sign-in link", the focus refresh, and the four late `/me` tests of round 3. `ProjectList.test.tsx` and `Board.test.tsx`: the 401 and focus refresh tests |
 | AC14 | `Board.test.tsx`: "a title and a team name with HTML show as text". `tests/test_web_config.py`: `test_web_source_renders_text_only` and its adversarial cases. `tests/test_nginx_config.py::test_csp_matches_architecture`. `make test` runs `check:no-eval` on the build |
 | AC15 | The label, `role="alert"`, `role="status"` and button queries in every screen test |
 | AC16 | `tests/test_workflow_docs.py::test_readme_demo_walk_through` |
@@ -55,7 +56,13 @@ Beyond the spec edge cases:
 9. A failed focus refresh during a pending Create task keeps the form and its pending guard (`TaskForm.test.tsx`, Codex round 2).
 10. A create or a move that answers after navigation changes nothing on the newer screen and sends no reload (`App.test.tsx`, Codex round 2).
 11. A cutoff in another offset converts to UTC and keeps every fraction digit. A cutoff with month 13 shows unchanged (`DoneWindowNote.test.ts`, Codex round 2).
-12. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+12. The reload after a move stalls, and a focus refresh answers OK. The board shows the refresh, and the move buttons work again (`Board.test.tsx`, Codex round 3).
+13. A newer reload fails while the older one stays pending. The waiting caller still resolves, and the failure shows (`useApiData.test.tsx`, Codex round 3).
+14. A focus `/me` or the initial `/me` answers OK after a screen 401. The sign-in link stays, and the screen does not mount again (`App.test.tsx`, Codex round 3).
+15. A `/me` answers OK after a sign-out, or after a newer `/me` answer 401. The user stays signed out (`App.test.tsx`, round 3 generalising check).
+16. A cutoff with the offset `+25:00`, `-24:00` or `+05:60` shows unchanged and does not throw (`DoneWindowNote.test.ts`, Codex round 3).
+17. A 422 item without `loc` or `msg` ends as a normal failure. A task ID with an unpaired surrogate does the same (`fieldErrors.test.ts`, `Board.test.tsx`, round 3 generalising check).
+18. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.

@@ -61,7 +61,7 @@
 
 - Disposition: the server authorisation of packet 012 does not change. The screens hide controls by role for convenience only. The new client code renders user text as text, keeps the CSRF token in memory and puts only IDs in the page address. No new dependency.
 - Results:
-  - `make test` after Codex round 2: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the `/projects` paths of `test_spa_index`. Vitest: 11 files, 147 tests passed. The build passed `check:no-eval`.
+  - `make test` after Codex round 3: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the `/projects` paths of `test_spa_index`. Vitest: 12 files, 161 tests passed. The build passed `check:no-eval`.
   - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities) and `make precommit` passed.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - A mutation check: three deliberate faults (a marked reload, a fixed revision, an open `canWrite()`) each made tests fail.
@@ -71,6 +71,12 @@
     - The Done cutoff shows the exact server value in UTC, with seconds and fraction.
     - Related cases from the same check: the task form survives a failed board refresh, and an unmounted screen sends no reload.
     - Four commit subjects with the packet number were reworded. Their content did not change.
+  - Codex review, round 3: two blockers and two smaller findings fixed with failing tests first.
+    - A move waits for the newest board answer. A stalled older reload no longer keeps the move buttons disabled.
+    - After a 401 or a sign-out, an older `/me` answer can no longer sign the user in again.
+    - A cutoff with an invalid offset shows unchanged instead of a render error.
+    - The test stub fails a test on any request without a handler. No existing test sent one.
+    - Generalising check: an older `/me` OK after a newer 401, a `/me` after sign-out, a malformed 422 item and an unencodable task ID. Each has a fix and a test.
   - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
 - Not checked:
   - The slice in a real browser on the development stack, with Dex sign-in.

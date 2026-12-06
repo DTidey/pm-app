@@ -31,6 +31,18 @@ Packet: `docs/specs/013-demo-web.md`
 - KX-05 asks for the exact UTC cutoff. The minute form showed an earlier boundary than the server filter. The cutoff now keeps the seconds and the fraction as text. `Date` keeps milliseconds only, so it converts only the whole seconds of an offset.
 - Four commit subjects had the packet number in the scope or the subject. They were reworded with `git filter-branch --msg-filter`. Every tree stayed the same.
 
+## Codex review, round 3
+
+- A move awaited its own reload. When that reload stalled and a focus refresh answered, the move buttons stayed disabled. Every caller of `reload()` now joins one waiting list. The newest answer releases the whole list, also when it fails. A superseded answer is still dropped.
+- A `/me` read that was pending when a screen got 401 answered later and signed the user in again. Each read now gets a number. An answer applies only when it is newer than the last applied answer. A 401 or a sign-out marks every earlier read as stale.
+- The number rule also covers two related orders. A `/me` answer after a successful sign-out stays ignored. An older OK `/me` answer after a newer 401 answer stays ignored.
+- `+25:00` matched the cutoff pattern, but the converted date was invalid. `toISOString()` then threw during render. The note now shows the server value unchanged.
+- The stub threw on an unknown request, but `requestJson()` catches a rejected `fetch`. The stub now records each unknown request, and a shared `afterEach` checks the list. No existing test sent an unknown request. A throwaway probe test proved that the check fails.
+- The generalising check looked for other calls that can throw on a server value:
+  - `fieldErrors()` read `item.loc.length`. A 422 item without `loc` threw in the submit handler and left the form pending.
+  - `encodeURIComponent()` throws a URIError for an unpaired surrogate. A task ID with one left the move buttons disabled.
+  - Both now end as a normal failure that the screen shows.
+
 ## The interaction marker
 
 - SES-01 item 3: only a direct user action sends `X-PM-Interaction: user`.
