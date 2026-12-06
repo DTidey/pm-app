@@ -6,6 +6,8 @@ The folder also holds point 11 (packet 014). It is not an ADR-0008 validation po
 
 The `pm` package never imports this code. An import-linter contract in `pyproject.toml` enforces this rule. One spike module, `spike0008/entitlement.py`, imports the read-side `pm` policy code for point 11. `tests/test_spike_isolation.py` allows only this module.
 
+Point 11 database grant: beyond the `pm` migrations, the test role has `SELECT` on the spike `outbox` table. Only the packet 010 hub gap read uses it, in case g. The check before send does not read the outbox.
+
 ## Run
 
 ```bash

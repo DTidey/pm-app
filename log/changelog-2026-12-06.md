@@ -70,3 +70,26 @@ Packet: `docs/specs/014-check-before-send-spike.md`
 - The coverage checks do not apply to an aborted repetition. `partial_repetitions_evaluated` counts it, and `undecided_frames_at_abort` counts the frames still queued.
 - The verdict stays Fail, the original error stays in `aborted`, and the loop still stops after the aborted repetition.
 - Other early exits: cases d, d2 and e and the paced run now record their results in a `finally` block. An unexpected error goes to `aborted` and is raised again.
+
+# Packet 014, review round 6: every exit path, a final snapshot
+
+## Exit paths of the race loop
+
+Each path evaluates on a final snapshot and records the result:
+
+- Success: the drain completes, then the full evaluation runs with the coverage checks.
+- Timeout and database error: the error goes to `aborted`. The bounded drain runs, the writers stop, then the partial evaluation runs.
+- Any other exception and cancellation: the same steps as an abort. Then the error is raised again. `record_unexpected()` records it once, so `run_checked_race()` and case e do not record it twice.
+- A task that does not stop in time: it is recorded as an unexpected error, and the partial evaluation still runs.
+- Cases d, d2 and e and the paced run write their results in a `finally` block, also when the error is raised again.
+
+## Why the writers stop before the aborted snapshot
+
+- After the drain bound, a writer can still run. It can hand over a queued frame after the snapshot, and that frame never reaches `v11.json`.
+- The writers now stop within the bound before the evaluation. A frame cancelled in flight is never handed over and counts in `undecided_frames_at_abort`.
+- The loop stops after an aborted repetition, so no later repetition needs these writers.
+
+## The outbox grant
+
+- The test role gets `SELECT` on the spike `outbox` table. Only the packet 010 hub gap read uses it, in case g.
+- The writer and the entitlement never read the outbox. We chose the smaller change: the spec, the results record and the README now state the grant.

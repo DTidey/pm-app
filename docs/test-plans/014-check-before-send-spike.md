@@ -84,6 +84,9 @@ The approver records any status change. This packet changes none.
   Round 5 regressions in the same module:
   - `test_regression_paced_result_keeps_every_violation`: the paced result of case f holds every violation, and each count equals its list length.
   - `test_regression_aborted_repetition_keeps_its_violations`: revocation 1 commits and a frame leaks after it. The entitlement is broken on purpose. Then revocation 2 fails. The leak reaches the summary and the JSON, and the verdict is Fail.
+  Round 6 regressions in the same module:
+  - `test_regression_unexpected_error_keeps_the_violations`: the same leak, then the revoker raises `RuntimeError`. The repetition is evaluated, and the error surfaces and is recorded once.
+  - `test_regression_writers_stop_before_the_aborted_snapshot`: a writer pauses at the hand-off point in an aborted repetition. The writers stop before the evaluation, and the paused frame counts as undecided.
 - AC6 (case e): `test_case_e_observed_revision_race_loop`. The same loop with the `observed` writer. The test passes when the loop finds at least one frame that was checked after the revocation commit and delivered, and the coverage checks hold.
 - AC7 (case f): `test_case_f_check_cost`. One connection, 30 connections with one frame for each transaction, and 30 connections with batches of 10 frames. It also measures the revocation lock wait under a paced load of 5 events per second.
 - AC8 (case g): `test_case_g_closure_after_access_changed`. 5 revocations through the relay and `LISTEN/NOTIFY`. Each closure is compared with 5 seconds. For each revocation, the writer pauses at `before_lock` while two frames are queued. After the closure, it resumes. Neither frame reaches the socket. A frame submitted after the closure is dropped as `closed`. Later events reach only the open subscriptions.
@@ -133,6 +136,8 @@ The approver records any status change. This packet changes none.
 | M11 | `race_repetition` does not cancel its tasks on exit | `test_regression_failed_revocation_stops_the_producer` (the producer task still ran) | Not applicable |
 | M12 | The paced result keeps only its counts | `test_regression_paced_result_keeps_every_violation`, `test_regression_aborted_repetition_keeps_its_violations` | Not applicable |
 | M13 | An aborted repetition returns before the evaluation | `test_regression_aborted_repetition_keeps_its_violations` | Not applicable |
+| M14 | An unexpected exception skips the evaluation | `test_regression_unexpected_error_keeps_the_violations` | Not applicable |
+| M15 | The writers keep running during the aborted snapshot | `test_regression_writers_stop_before_the_aborted_snapshot` | Not applicable |
 
 ## Notes
 - Flaky risks:

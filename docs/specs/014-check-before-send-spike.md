@@ -156,7 +156,7 @@ A recorded "Fail" or "Partial" with its evidence also meets the criterion.
   - a confirmation round trip in the same transaction
   - the hand-off while the row is held
   - the end of the transaction.
-  The results record states which window the confirmation closes and which window remains (case h). A failed check or a check that cannot run drops the frame. The entitlement calls the real `pm` selector and `authorize()` read-only, with no change to `api/src/pm`. The writer connects as a runtime role with only the privileges that the `pm` migrations grant.
+  The results record states which window the confirmation closes and which window remains (case h). A failed check or a check that cannot run drops the frame. The entitlement calls the real `pm` selector and `authorize()` read-only, with no change to `api/src/pm`. The writer connects as a runtime role. Its check uses only the privileges that the `pm` migrations grant. The test role has one grant beyond the `pm` migrations: `SELECT` on the spike `outbox` table. Only the packet 010 hub gap read uses it, in case g. The check before send does not read the outbox.
 - AC2: Case a. The revocation commits first. Then the writer checks a frame for the revoked record. The frame is dropped. Later frames for that record are also dropped. A recipient that keeps its grant receives every frame.
 - AC3: Case b. The writer holds the row `FOR SHARE` first and pauses after the confirmation, immediately before the hand-off. The revocation waits on the row lock while the writer pauses. The test records the wait. The frame is handed over before the revocation commits, and it arrives (the accepted boundary). The next frame for the same record is dropped.
 - AC4: Case c. The check cannot run. Two variants:
