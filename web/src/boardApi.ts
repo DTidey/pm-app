@@ -64,7 +64,14 @@ export function moveTask(
   status: WorkflowState,
   csrfToken: string,
 ): Promise<ApiResult<TaskCard>> {
-  return requestJson<TaskCard>(`/api/v1/tasks/${encodeURIComponent(card.id)}/move`, {
+  let path: string;
+  try {
+    path = `/api/v1/tasks/${encodeURIComponent(card.id)}/move`;
+  } catch {
+    // encodeURIComponent throws a URIError for an unpaired surrogate. The move fails cleanly.
+    return Promise.resolve({ kind: "failed" });
+  }
+  return requestJson<TaskCard>(path, {
     interaction: "user",
     method: "POST",
     csrfToken,

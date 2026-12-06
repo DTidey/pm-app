@@ -27,3 +27,12 @@ test("a body field item goes to its field, other items to the form", () => {
 test("no items give no errors", () => {
   expect(fieldErrors([], ["name"])).toEqual({});
 });
+
+// Generalising check (round 3): a malformed 422 item must not throw in the submit handler.
+test("an item without loc or msg is a form-level message", () => {
+  const items = [{ msg: "Odd" }, { loc: ["body", "name"] }] as never;
+  expect(fieldErrors(items, ["name"])).toEqual({
+    [FORM_LEVEL]: ["Odd"],
+    name: ["The value is not valid."],
+  });
+});

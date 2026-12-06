@@ -11,12 +11,15 @@ function cleanMessage(msg: string): string {
 }
 
 // `loc` ["body", "<field>"] belongs to a known field. Every other item is a form-level message.
+// A malformed item (no `loc` or no `msg`) must not throw in a submit handler.
 export function fieldErrors(items: ValidationItem[], fields: readonly string[]): FieldErrors {
   const errors: FieldErrors = {};
   for (const item of items) {
-    const field = item.loc.length === 2 && item.loc[0] === "body" ? String(item.loc[1]) : "";
+    const loc = Array.isArray(item?.loc) ? item.loc : [];
+    const field = loc.length === 2 && loc[0] === "body" ? String(loc[1]) : "";
     const key = fields.includes(field) ? field : FORM_LEVEL;
-    (errors[key] ??= []).push(cleanMessage(String(item.msg)));
+    const msg = typeof item?.msg === "string" ? cleanMessage(item.msg) : "The value is not valid.";
+    (errors[key] ??= []).push(msg);
   }
   return errors;
 }

@@ -364,3 +364,15 @@ test("a stalled reload after a move does not keep the move buttons disabled", as
   expect(screen.getByRole("heading", { name: "Blocked (1)" })).toBeTruthy();
 });
 
+// Generalising check: a card ID that encodeURIComponent cannot encode fails the move cleanly.
+test("a card ID that cannot be encoded gives a failed move, not a stuck board", async () => {
+  const bad = { ...card(1, "todo"), id: "\ud800" };
+  stubApi({ [BOARD]: boards(board([bad])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Done"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The move failed. The board is reloaded.",
+  );
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+});
