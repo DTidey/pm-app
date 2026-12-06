@@ -11,6 +11,7 @@ waits that the test observes in pg_stat_activity. Sleeps only pace the race loop
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import time
 import uuid
@@ -20,6 +21,8 @@ from typing import Any
 
 import psycopg
 import pytest
+import spike_support
+import v11_support
 from spike_support import Processes, env_int, percentiles, wait_until, write_module_result
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
@@ -47,6 +50,7 @@ from spike0008.sendcheck import (
     Frame,
     ObservedRevision,
     Subscription,
+    stop_tasks,
 )
 
 SPIKE_ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +64,9 @@ RACE_GAP_SECONDS = env_int("SPIKE_V11_GAP_MS", 5) / 1000
 # The bound of one whole race repetition (producer, revocations and drain). Round 2 measured
 # about 21 s per default repetition. Lock waits reached 25.8 s (round 3). A breach is a Fail.
 REPETITION_TIMEOUT_S = env_int("SPIKE_V11_REP_TIMEOUT_S", 300)
+PRODUCER_TASK = "v11-race-producer"
+REVOKER_TASK = "v11-race-revoker"
+RACE_TASKS = {PRODUCER_TASK, REVOKER_TASK}
 # A paced load for the revocation wait in case f: 5 events per second to every recipient.
 PACED_GAP_SECONDS = env_int("SPIKE_V11_PACED_GAP_MS", 200) / 1000
 
@@ -213,12 +220,16 @@ async def test_case_b_held_row_delays_revocation(
     revocation = asyncio.create_task(
         revoke_grant(pm_db.owner, user, world.project, application_name=name)
     )
-    waiting = await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
-    assert not revocation.done()
-    assert writer_pid in waiting[2], "the revocation must wait for the writer's row lock"
-    paused_at = time.monotonic()
-    pause.release.set()
-    rev = await asyncio.wait_for(revocation, 15)
+    try:
+        waiting = await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
+        assert not revocation.done()
+        assert writer_pid in waiting[2], "the revocation must wait for the writer's row lock"
+        paused_at = time.monotonic()
+        pause.release.set()
+        rev = await asyncio.wait_for(asyncio.shield(revocation), 15)
+    finally:
+        pause.release.set()
+        await stop_tasks([revocation])
     await decided([held])
 
     assert hub.writer(conn).hooks.paused == ["after_confirm"]
@@ -330,16 +341,25 @@ async def race_repetition(
             hub.fan_out(world.topic)  # coverage: a frame that is surely checked after the commit
 
     started = time.monotonic()
+    tasks = [
+        asyncio.create_task(producer(), name=PRODUCER_TASK),
+        asyncio.create_task(revoker(), name=REVOKER_TASK),
+    ]
     try:
         async with asyncio.timeout(timeout):
-            await asyncio.gather(producer(), revoker())
+            await asyncio.gather(*tasks)  # the first error propagates at once
             await hub.drain()
-    except TimeoutError:
+    except TimeoutError as error:
         stats.aborted.append(f"repetition timed out after {timeout} s")
+        stats.abort_errors.append(error)
         return False
     except psycopg.Error as error:
-        stats.aborted.append(f"access change failed: {type(error).__name__}: {error}"[:200])
+        stats.aborted.append(f"access change failed: {type(error).__name__}: {error}")
+        stats.abort_errors.append(error)
         return False
+    finally:
+        # On every exit path: no producer or revoker keeps running into the next step.
+        await stop_tasks(tasks)
     stats.drained_seconds += time.monotonic() - started
     evaluate(
         stats,
@@ -758,9 +778,13 @@ async def test_adversarial_batch_boundary(
     revocation = asyncio.create_task(
         revoke_grant(pm_db.owner, user, world.project, application_name=name)
     )
-    await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
-    pause.release.set()
-    rev = await asyncio.wait_for(revocation, 15)
+    try:
+        await wait_until(lambda: _lock_wait(pm_db.owner, name), timeout=10, interval=0.02)
+        pause.release.set()
+        rev = await asyncio.wait_for(asyncio.shield(revocation), 15)
+    finally:
+        pause.release.set()
+        await stop_tasks([revocation])
     await decided(held)
     after = await send(hub, world.topic, size)
     assert [f.outcome for f in held] == ["delivered"] * size
@@ -1009,4 +1033,114 @@ async def test_regression_race_repetition_timeout_is_a_fail(
         await blocker.rollback()
     assert not completed and stats.repetitions == 0
     assert stats.aborted == ["repetition timed out after 0.5 s"]
+    assert race_verdict(stats) == "Fail"
+
+
+# ---- Round 4 regressions: every violation reaches v11.json, and no background task leaks.
+
+
+def _violating_race() -> tuple[RaceStats, dict[uuid.UUID, Connection], list[Revocation]]:
+    """One revoked user with 5 frames that break the criteria in different ways, and 1 control
+    user. Revocation marks: started 1.0, row lock 1.1, committed 1.2, revision 5."""
+    project = uuid.uuid4()
+    revoked, control = uuid.uuid4(), uuid.uuid4()
+    rev = Revocation(revoked, project, 5, started=1.0, lock_granted=1.1, committed=1.2)
+    conns = {u: Connection(u, [Subscription(u, project)]) for u in (revoked, control)}
+    shapes = [  # (check started, handed over, revision read)
+        (1.05, 1.15, 4),  # lock-only: handed after the row lock, before the commit
+        (1.30, 1.31, 4),  # checked and handed after the commit
+        (1.30, 1.32, 4),
+        (1.30, 1.33, 4),
+        (1.05, 1.25, 5),  # read the revocation's revision, handed after the commit
+        (2.00, None, 5),  # dropped after the commit: coverage, not a violation
+    ]
+    for number, (checked, handed, revision) in enumerate(shapes):
+        frame = Frame(conns[revoked].subscriptions[0], f"r{number}", enqueued_at=0.9)
+        frame.check_started, frame.handed_at, frame.revision = checked, handed, revision
+        frame.outcome = "denied" if handed is None else "delivered"
+        conns[revoked].frames.append(frame)
+    delivered = Frame(conns[control].subscriptions[0], "c0", enqueued_at=0.9)
+    delivered.check_started, delivered.handed_at, delivered.revision = 1.3, 1.31, 5
+    delivered.outcome = "delivered"
+    conns[control].frames.append(delivered)
+    return RaceStats(), conns, [rev]
+
+
+def test_regression_every_violation_reaches_the_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats, conns, revocations = _violating_race()
+    evaluate(
+        stats,
+        conns,
+        {user: 0 for user in conns},
+        revocations,
+        expected_frames=7,
+        expected_revocations=1,
+    )
+    monkeypatch.setattr(spike_support, "RESULTS_DIR", tmp_path)
+    case = {"verdict": race_verdict(stats), **stats.summary()}
+    write_module_result("v11_violations", ["case"], {"case": case})
+    written = json.loads((tmp_path / "v11_violations.json").read_text())["case"]
+    lists = written["violations"]
+    expected = {
+        "checked_after_commit": {"r1", "r2", "r3"},
+        "handed_after_commit": {"r1", "r2", "r3", "r4"},
+        "handed_after_row_lock": {"r0", "r1", "r2", "r3", "r4"},
+        "revision_seen": {"r4"},
+    }
+    assert {name: {v["event"] for v in entries} for name, entries in lists.items()} == expected
+    assert sum(len(entries) for entries in lists.values()) == 13 > 5
+    assert written["violations_checked_after_commit"] == len(lists["checked_after_commit"])
+    assert written["violations_handed_after_commit"] == len(lists["handed_after_commit"])
+    assert written["violations_handed_after_row_lock"] == len(lists["handed_after_row_lock"])
+    assert written["violations_revision_seen"] == len(lists["revision_seen"])
+    lock_only = [v for v in lists["handed_after_row_lock"] if v["event"] == "r0"]
+    assert lock_only == [v for v in lock_only if v["handoff_minus_commit_ms"] < 0]
+    assert lock_only[0]["handoff_minus_row_lock_ms"] == pytest.approx(50.0)
+    for entries in lists.values():
+        for entry in entries:
+            assert entry["repetition"] == 1
+            assert entry["user"] == str(revocations[0].user_id)  # the full ID, not a prefix
+            assert set(entry["monotonic"]) >= {"check_started", "handed_over"}
+    assert written["verdict"] == "Fail"
+
+
+class _EarlyRandom(random.Random):
+    """Every sleep of the race is 5 ms, so the revocation starts at once and fails while the
+    producer still has most of its frames to send."""
+
+    def uniform(self, a: float, b: float) -> float:
+        return min(b, 0.005)
+
+
+async def test_regression_failed_revocation_stops_the_producer(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A revocation that fails with a database error ends the repetition at once: the error is
+    kept as it was raised, the producer is cancelled, and no race task is left."""
+    world = await seed(pm_db.owner, 2)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    stats = RaceStats()
+    monkeypatch.setattr(v11_support, "ACCESS_STATEMENT_TIMEOUT_MS", 300)
+    frames = 2000  # about 10 seconds of frames: the producer still runs when the error comes
+    async with await psycopg.AsyncConnection.connect(pm_db.owner) as blocker:
+        await blocker.execute("UPDATE disclosure_revision SET value = value")  # holds the row
+        started = time.monotonic()
+        completed = await race_repetition(
+            hub, pm_db, world, conns, stats, _EarlyRandom(4), frames, 1, timeout=60
+        )
+        elapsed = time.monotonic() - started
+        await blocker.rollback()
+    produced = sum(len(conn.frames) for conn in conns.values()) // len(conns)
+    leaked = [t.get_name() for t in asyncio.all_tasks() if t.get_name() in RACE_TASKS]
+    assert not completed and stats.repetitions == 0
+    assert len(stats.abort_errors) == 1
+    assert isinstance(stats.abort_errors[0], psycopg.errors.QueryCanceled)
+    assert stats.aborted[0].startswith("access change failed: QueryCanceled: ")
+    assert str(stats.abort_errors[0]) in stats.aborted[0]  # the full original message
+    assert 0 < produced < frames, "the producer ran, and the failure cancelled it"
+    assert elapsed < 10
+    assert leaked == []
     assert race_verdict(stats) == "Fail"

@@ -193,6 +193,13 @@ async def revoke_grant(
     )
 
 
+# The four race criteria, as named in v11.json.
+CHECKED_AFTER_COMMIT = "checked_after_commit"  # the brief criterion
+HANDED_AFTER_COMMIT = "handed_after_commit"  # the AT-102 criterion
+HANDED_AFTER_ROW_LOCK = "handed_after_row_lock"  # the design criterion
+REVISION_SEEN = "revision_seen"  # the check read the revocation's revision and delivered
+
+
 @dataclass(frozen=True)
 class RaceConfig:
     """The counts of one race loop. Each must make the case able to fail (no vacuous run)."""
@@ -239,6 +246,7 @@ class RaceStats:
     control_deliveries: int = 0  # deliveries to users not revoked in the repetition
     coverage_failures: list[str] = field(default_factory=list)  # the case did not exercise...
     aborted: list[str] = field(default_factory=list)  # timeouts and errors: explicit evidence
+    abort_errors: list[BaseException] = field(default_factory=list)  # the original exceptions
     lock_waits: list[float] = field(default_factory=list)
     max_backlog: int = 0  # the longest writer queue seen by the producer
     offered_seconds: float = 0.0
@@ -253,7 +261,18 @@ class RaceStats:
             + len(self.revision_after)
         )
 
+    def violation_lists(self) -> dict[str, list[dict[str, Any]]]:
+        """Every violation of every criterion, in full (AC5). Nothing is sampled."""
+        return {
+            CHECKED_AFTER_COMMIT: self.checked_after_commit,
+            HANDED_AFTER_COMMIT: self.handed_after_commit,
+            HANDED_AFTER_ROW_LOCK: self.handed_after_lock,
+            REVISION_SEEN: self.revision_after,
+        }
+
     def summary(self) -> dict[str, Any]:
+        lists = self.violation_lists()
+        everything = [entry for entries in lists.values() for entry in entries]
         return {
             "repetitions_evaluated": self.repetitions,
             "frames": self.frames,
@@ -272,10 +291,12 @@ class RaceStats:
             "post_commit_checks": self.post_commit_checks,
             "post_commit_drops": self.post_commit_drops,
             "control_deliveries": self.control_deliveries,
-            "coverage_failures": self.coverage_failures[:10],
+            "coverage_failures": self.coverage_failures,
             "aborted": self.aborted,
             "max_backlog": self.max_backlog,
-            "examples": (self.checked_after_commit + self.handed_after_commit)[:5],
+            # The full lists hold every violation. The sample is only for a quick read.
+            "violations": lists,
+            "violation_sample": everything[:5],
         }
 
 
@@ -319,11 +340,12 @@ def evaluate(
         delivered = sum(f.outcome == "delivered" for f in conn.frames[starts[user_id] :])
         stats.control_deliveries += delivered
         if delivered == 0:
-            stats.coverage_failures.append(f"rep {rep}: control user {str(user_id)[:8]} got none")
+            stats.coverage_failures.append(f"rep {rep}: control user {user_id} got none")
     for rev in revocations:
         stats.revocations += 1
         stats.lock_waits.append(rev.lock_wait)
-        _evaluate_revocation(stats, conns[rev.user_id].frames[starts[rev.user_id] :], rev, checked)
+        frames_of_user = conns[rev.user_id].frames[starts[rev.user_id] :]
+        _evaluate_revocation(stats, frames_of_user, rev, checked, rep)
 
 
 def _count_outcomes(stats: RaceStats, frames: list[Frame]) -> None:
@@ -336,8 +358,35 @@ def _count_outcomes(stats: RaceStats, frames: list[Frame]) -> None:
         stats.delivered_then_commit_failed += frame.outcome == "delivered_then_commit_failed"
 
 
+def _violation(criterion: str, repetition: int, frame: Frame, rev: Revocation) -> dict[str, Any]:
+    """One violation with the values that the evaluator compared (times in ms from the
+    revocation's own marks, and the raw time.monotonic() values)."""
+    assert frame.check_started is not None and frame.handed_at is not None
+    return {
+        "criterion": criterion,
+        "repetition": repetition,
+        "user": str(rev.user_id),
+        "project": str(rev.project_id),
+        "event": frame.event_id,
+        "outcome": frame.outcome,
+        "frame_revision": frame.revision,
+        "revocation_revision": rev.revision,
+        "check_minus_commit_ms": round((frame.check_started - rev.committed) * 1000, 3),
+        "handoff_minus_commit_ms": round((frame.handed_at - rev.committed) * 1000, 3),
+        "handoff_minus_row_lock_ms": round((frame.handed_at - rev.lock_granted) * 1000, 3),
+        "monotonic": {
+            "enqueued": frame.enqueued_at,
+            "check_started": frame.check_started,
+            "handed_over": frame.handed_at,
+            "revocation_started": rev.started,
+            "revocation_row_lock": rev.lock_granted,
+            "revocation_committed": rev.committed,
+        },
+    }
+
+
 def _evaluate_revocation(
-    stats: RaceStats, frames: list[Frame], rev: Revocation, checked: bool
+    stats: RaceStats, frames: list[Frame], rev: Revocation, checked: bool, rep: int
 ) -> None:
     post_checks = post_drops = 0
     for frame in frames:
@@ -351,26 +400,19 @@ def _evaluate_revocation(
         if frame.handed_at is None:
             continue
         assert frame.check_started is not None
-        info = {
-            "user": str(rev.user_id)[:8],
-            "event": frame.event_id,
-            "outcome": frame.outcome,
-            "check_minus_commit_ms": round((frame.check_started - rev.committed) * 1000, 2),
-            "handoff_minus_commit_ms": round((frame.handed_at - rev.committed) * 1000, 2),
-        }
         if frame.check_started > rev.committed:
-            stats.checked_after_commit.append(info)
+            stats.checked_after_commit.append(_violation(CHECKED_AFTER_COMMIT, rep, frame, rev))
         if frame.handed_at > rev.committed:
-            stats.handed_after_commit.append(info)
+            stats.handed_after_commit.append(_violation(HANDED_AFTER_COMMIT, rep, frame, rev))
         if frame.handed_at > rev.lock_granted:
-            stats.handed_after_lock.append(info)
+            stats.handed_after_lock.append(_violation(HANDED_AFTER_ROW_LOCK, rep, frame, rev))
         elif frame.handed_at >= rev.started:
             stats.boundary_frames += 1
         if checked and frame.revision is not None and frame.revision >= rev.revision:
-            stats.revision_after.append(info)
+            stats.revision_after.append(_violation(REVISION_SEEN, rep, frame, rev))
     stats.post_commit_checks += post_checks
     stats.post_commit_drops += post_drops
-    user = str(rev.user_id)[:8]
+    user = str(rev.user_id)
     if post_checks == 0:
         stats.coverage_failures.append(f"no frame of {user} was checked after its revocation")
     elif checked and post_drops == 0:
