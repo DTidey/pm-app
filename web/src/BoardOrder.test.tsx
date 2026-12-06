@@ -1,0 +1,431 @@
+// Packet 017 AC12 to AC16: drag reorder, the non-drag reorder actions, their failures, Sort by
+// in the page address and Load more.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { Me } from "./api";
+import { Board } from "./Board";
+import type { ColumnPage, ProjectBoard, TaskCard } from "./boardApi";
+import {
+  CONTRIBUTOR,
+  PROJECT_ID,
+  VIEWER,
+  board,
+  bodyOf,
+  callsTo,
+  card,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
+
+const BOARD_PATH = `/api/v1/projects/${PROJECT_ID}/board`;
+const BOARD = `GET ${BOARD_PATH}?done=recent`;
+const COLUMN = `GET ${BOARD_PATH}/columns/todo?done=recent`;
+const RELOAD_TODO = `${COLUMN}&limit=50`;
+const reorderKey = (c: TaskCard) => `POST /api/v1/tasks/${c.id}/reorder`;
+const [T1, T2, T3] = [card(1, "todo"), card(2, "todo"), card(3, "todo")];
+const BLOCKED = card(9, "blocked");
+
+beforeEach(() => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderBoard(me: Me = CONTRIBUTOR) {
+  const onSignedOut = vi.fn<() => void>();
+  render(<Board projectId={PROJECT_ID} me={me} navigate={vi.fn()} onSignedOut={onSignedOut} />);
+  return { onSignedOut };
+}
+
+function page(items: TaskCard[], total = items.length, next: string | null = null): ColumnPage {
+  return { status: "todo", items, total, next_cursor: next, done_window: null };
+}
+
+function answers<T>(...bodies: T[]) {
+  let index = 0;
+  return () => json(bodies[Math.min(index++, bodies.length - 1)]);
+}
+
+function cardItem(displayId: string): HTMLElement {
+  const item = screen.getByText(displayId).closest("li");
+  if (item === null) {
+    throw new Error(`no card ${displayId}`);
+  }
+  return item;
+}
+
+function reorderButton(name: string): HTMLButtonElement {
+  return screen.getByRole("button", { name }) as HTMLButtonElement;
+}
+
+function todoTitles(): string[] {
+  const todo = screen.getByRole("region", { name: /^To Do/ });
+  return within(todo)
+    .queryAllByText(/^T-\d+$/)
+    .map((element) => element.textContent ?? "");
+}
+
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "" });
+
+async function drag(source: string, target: string) {
+  fireEvent.dragStart(cardItem(source), { dataTransfer: dataTransfer() });
+  fireEvent.dragOver(cardItem(target), { dataTransfer: dataTransfer() });
+  fireEvent.drop(cardItem(target), { dataTransfer: dataTransfer() });
+}
+
+// AC12 (KX-10): a drag onto another card of the same column sends the neighbours that the column
+// showed, with the CSRF token and the marker. The column then reloads without the marker.
+test.each([
+  ["T-3", "T-1", { after_id: T1.id }],
+  ["T-1", "T-2", { before_id: T2.id, after_id: T3.id }],
+  ["T-1", "T-3", { before_id: T3.id }],
+])("a drag of %s onto %s sends the right body", async (source, target, placement) => {
+  const moved = [T1, T2, T3].find((c) => c.display_id === source) as TaskCard;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2, T3])),
+    [reorderKey(moved)]: () => json(moved),
+    [RELOAD_TODO]: answers(page([T3, T1, T2])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(cardItem("T-1").getAttribute("draggable")).toBe("true");
+  await drag(source, target);
+  expect((await screen.findByRole("status")).textContent).toBe(`${source} moved to a new place.`);
+  const [call] = callsTo(fetchMock, reorderKey(moved));
+  expect(bodyOf(call)).toEqual({ board: "project", column: "todo", ...placement });
+  expect(headersOf(call)).toEqual({
+    "X-PM-Interaction": "user",
+    "X-PM-CSRF-Token": "csrf-abc",
+    "Content-Type": "application/json",
+  });
+  await waitFor(() => expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(1));
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+  await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
+});
+
+// AC12 adversarial: a drop in another column, and a drop on the card itself, send nothing
+test("a drop in another column or on the same card sends no reorder", async () => {
+  const fetchMock = stubApi({ [BOARD]: answers(board([T1, T2, BLOCKED])) });
+  renderBoard();
+  await screen.findByText("T-9");
+  await drag("T-1", "T-9");
+  await drag("T-2", "T-2");
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// AC12, AC13 (AC-02): a viewer gets no draggable card and no reorder controls
+test("a Portfolio viewer sees no drag and no reorder controls", async () => {
+  stubApi({ [BOARD]: answers(board([T1, T2])) });
+  renderBoard(VIEWER);
+  await screen.findByText("T-1");
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
+  expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Move T-1 / })).toBeNull();
+});
+
+// AC13 (KX-10, WCAG 2.5.7): each action is a focusable, labelled button that sends its body. The
+// keyboard path: focus the button, then activate it. Browsers fire click for Enter and Space on a
+// button. jsdom does not, so the test fires the click on the focused button.
+test.each([
+  ["Move T-2 up", T2, { after_id: T1.id }, "T-2 moved up."],
+  ["Move T-3 up", T3, { before_id: T1.id, after_id: T2.id }, "T-3 moved up."],
+  ["Move T-1 down", T1, { before_id: T2.id, after_id: T3.id }, "T-1 moved down."],
+  ["Move T-2 down", T2, { before_id: T3.id }, "T-2 moved down."],
+  ["Move T-3 to top", T3, { to: "top" }, "T-3 moved to the top."],
+  ["Move T-1 to bottom", T1, { to: "bottom" }, "T-1 moved to the bottom."],
+])("%s by keyboard sends the right body", async (name, moved, placement, announced) => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2, T3])),
+    [reorderKey(moved)]: () => json(moved),
+    [RELOAD_TODO]: answers(page([T1, T2, T3])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  const button = reorderButton(name);
+  expect(button.type).toBe("button");
+  expect(button.disabled).toBe(false);
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  fireEvent.keyDown(button, { key: "Enter" });
+  fireEvent.click(button);
+  expect((await screen.findByRole("status")).textContent).toBe(announced);
+  expect(bodyOf(callsTo(fetchMock, reorderKey(moved))[0])).toEqual({
+    board: "project",
+    column: "todo",
+    ...placement,
+  });
+});
+
+// AC13: the reorder group is labelled, and the buttons that cannot act are disabled. The last
+// loaded card of a column with more cards can still go to the bottom of the whole column.
+test("the first and last cards disable the actions that cannot act", async () => {
+  stubApi({ [BOARD]: answers(board([T1, T2, T3])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  const group = screen.getByRole("group", { name: "Reorder T-1" });
+  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Up",
+    "Down",
+    "Top",
+    "Bottom",
+  ]);
+  expect(reorderButton("Move T-1 up").disabled).toBe(true);
+  expect(reorderButton("Move T-1 to top").disabled).toBe(true);
+  expect(reorderButton("Move T-3 down").disabled).toBe(true);
+  expect(reorderButton("Move T-3 to bottom").disabled).toBe(true);
+  expect(reorderButton("Move T-2 up").disabled).toBe(false);
+});
+
+test("the last loaded card of an incomplete column can move to the bottom", async () => {
+  stubApi({ [BOARD]: answers(board([T1, T2], { todo: 5 }, { todo: "c1" })) });
+  renderBoard();
+  await screen.findByText("T-2");
+  expect(reorderButton("Move T-2 down").disabled).toBe(true);
+  expect(reorderButton("Move T-2 to bottom").disabled).toBe(false);
+});
+
+// AC14 (KX-10, AT-96): a 409 shows the reload notice and reloads the column from the server
+test("a 409 shows the reload notice and reloads the column", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2, T3])),
+    [reorderKey(T3)]: () => json({ type: "reorder_conflict", status: 409, current: T3 }, 409),
+    [RELOAD_TODO]: answers(page([T1, T2])),
+  });
+  renderBoard();
+  await screen.findByText("T-3");
+  fireEvent.click(reorderButton("Move T-3 to top"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This card moved. The column is reloaded.",
+  );
+  await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2"]));
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+});
+
+test.each([
+  [403, "You cannot reorder this task. The column is reloaded."],
+  [404, "This task is no longer available. The column is reloaded."],
+  [503, "The reorder failed. The column is reloaded."],
+])("a reorder answered with %i shows its reason and reloads the column", async (status, message) => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [reorderKey(T2)]: () => json({ status }, status),
+    [RELOAD_TODO]: answers(page([T1, T2])),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  await waitFor(() => expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(1));
+});
+
+// AC14: one write at a time. Nothing moves before the answer, and every reorder and Move to
+// button waits.
+test("a pending reorder disables the other reorder and Move to buttons", async () => {
+  const pending = deferred();
+  stubApi({
+    [BOARD]: answers(board([T1, T2, T3])),
+    [reorderKey(T3)]: () => pending.promise,
+    [RELOAD_TODO]: answers(page([T3, T1, T2])),
+  });
+  renderBoard();
+  await screen.findByText("T-3");
+  fireEvent.click(reorderButton("Move T-3 to top"));
+  expect(todoTitles()).toEqual(["T-1", "T-2", "T-3"]);
+  expect(reorderButton("Move T-2 up").disabled).toBe(true);
+  const moveTo = within(screen.getByRole("group", { name: "Move T-1 to" }));
+  expect((moveTo.getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
+  await act(async () => {
+    pending.resolve(json(T3));
+  });
+  await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
+  await waitFor(() => expect(reorderButton("Move T-2 up").disabled).toBe(false));
+});
+
+// AC15 (KX-11): Sort by changes the page address and reloads the board with sort and dir. While
+// sorted, drag and the four reorder actions are off and the notice shows. Move to stays.
+test("Sort by updates the address, reloads, and turns reordering off", async () => {
+  const sorted = `${BOARD}&sort=title&dir=asc`;
+  const sortedDesc = `${BOARD}&sort=title&dir=desc`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [sorted]: answers(board([T1, T2])),
+    [sortedDesc]: answers(board([T2, T1])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(screen.queryByText(/drag to reorder is off/)).toBeNull();
+  expect((screen.getByRole("combobox", { name: "Direction" }) as HTMLSelectElement).disabled).toBe(
+    true,
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "title" },
+  });
+  await waitFor(() => expect(callsTo(fetchMock, sorted)).toHaveLength(1));
+  expect(headersOf(callsTo(fetchMock, sorted)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(window.location.pathname + window.location.search).toBe(
+    `/projects/${PROJECT_ID}?sort=title&dir=asc`,
+  );
+  expect(screen.getByText("Sorted by Title — drag to reorder is off.")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
+  expect(screen.getByRole("group", { name: "Move T-1 to" })).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Direction" }), {
+    target: { value: "desc" },
+  });
+  await waitFor(() => expect(callsTo(fetchMock, sortedDesc)).toHaveLength(1));
+  expect(window.location.search).toBe("?sort=title&dir=desc");
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  expect(window.location.search).toBe("");
+  expect(screen.queryByText(/drag to reorder is off/)).toBeNull();
+  expect(screen.getByRole("group", { name: "Reorder T-1" })).toBeTruthy();
+});
+
+// AC15 (KX-11): a page reload keeps the sort, because it is in the address
+test("a board address with a sort loads the sorted board", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=updated_at&dir=desc`);
+  const key = `${BOARD}&sort=updated_at&dir=desc`;
+  const fetchMock = stubApi({ [key]: answers(board([T2, T1])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(callsTo(fetchMock, key)).toHaveLength(1);
+  expect((screen.getByRole("combobox", { name: "Sort by" }) as HTMLSelectElement).value).toBe(
+    "updated_at",
+  );
+  expect(screen.getByText("Sorted by Last updated — drag to reorder is off.")).toBeTruthy();
+});
+
+// AC15 adversarial: an unknown sort in the address gives manual order, not a server error
+test.each(["?sort=evil", "?sort=manual&dir=desc", "?sort=__proto__", "?dir=desc"])(
+  "the address %s gives manual order",
+  async (search) => {
+    window.history.replaceState(null, "", `/projects/${PROJECT_ID}${search}`);
+    const fetchMock = stubApi({ [BOARD]: answers(board([T1])) });
+    renderBoard();
+    await screen.findByText("T-1");
+    expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+    expect(screen.queryByText(/drag to reorder is off/)).toBeNull();
+  },
+);
+
+// AC16 (KX-04): Load more appends the next page and updates "N of M shown". The button goes away
+// on the last page.
+test("Load more appends pages and updates the count", async () => {
+  const [T4, T5] = [card(4, "todo"), card(5, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2], { todo: 5 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: answers(page([T3, T4], 5, "c2")),
+    [`${COLUMN}&cursor=c2`]: answers(page([T5], 5, null)),
+  });
+  renderBoard();
+  expect(await screen.findByText("2 of 5 shown")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  expect(await screen.findByText("4 of 5 shown")).toBeTruthy();
+  expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4"]);
+  expect(headersOf(callsTo(fetchMock, `${COLUMN}&cursor=c1`)[0])).toEqual({
+    "X-PM-Interaction": "user",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4", "T-5"]));
+  expect(screen.queryByText(/of 5 shown/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Load more in To Do" })).toBeNull();
+});
+
+// AC16 (KX-04 paging guarantees): a changed column (409) reloads the loaded range of the column
+test("Load more answered with 409 reloads the column with a message", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2], { todo: 4 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: () => json({ type: "column_changed", status: 409 }, 409),
+    [RELOAD_TODO]: answers(page([T2, T1, T3], 4, "c9")),
+  });
+  renderBoard();
+  await screen.findByText("2 of 4 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This column changed. It is reloaded.",
+  );
+  await waitFor(() => expect(todoTitles()).toEqual(["T-2", "T-1", "T-3"]));
+  expect(screen.getByText("3 of 4 shown")).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+});
+
+test("Load more answered with 400 reloads the column with a message", async () => {
+  stubApi({
+    [BOARD]: answers(board([T1], { todo: 2 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: () => json({ type: "invalid_cursor", status: 400 }, 400),
+    [RELOAD_TODO]: answers(page([T1, T2], 2, null)),
+  });
+  renderBoard();
+  await screen.findByText("1 of 2 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "More cards could not be loaded. The column is reloaded.",
+  );
+  await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2"]));
+});
+
+// AC16 (KX-11): Load more under a sort sends the sort, and a new sort drops the loaded pages
+test("Load more keeps the sort, and a new board answer drops the loaded pages", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=task_id&dir=desc`);
+  const sortedBoard = `${BOARD}&sort=task_id&dir=desc`;
+  const more = `GET ${BOARD_PATH}/columns/todo?done=recent&sort=task_id&dir=desc&cursor=c1`;
+  stubApi({
+    [sortedBoard]: answers(board([T3], { todo: 3 }, { todo: "c1" })),
+    [more]: answers(page([T2, T1], 3, null)),
+    [BOARD]: answers(board([T1], { todo: 3 }, { todo: "m1" })),
+  });
+  renderBoard();
+  await screen.findByText("1 of 3 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-2", "T-1"]));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  await waitFor(() => expect(todoTitles()).toEqual(["T-1"]));
+  expect(screen.getByText("1 of 3 shown")).toBeTruthy();
+});
+
+// AC14 adversarial: the column reload after a reorder keeps the loaded range (up to 200 cards)
+test("the reload after a reorder asks for every loaded card", async () => {
+  const cards = Array.from({ length: 60 }, (_, i) => card(i + 1, "todo"));
+  const reload = `${COLUMN}&limit=60`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards.slice(0, 50), { todo: 70 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: answers(page(cards.slice(50), 70, "c2")),
+    [reorderKey(cards[59])]: () => json(cards[59]),
+    [reload]: answers(page(cards, 70, "c3")),
+  });
+  renderBoard();
+  await screen.findByText("50 of 70 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await screen.findByText("60 of 70 shown");
+  fireEvent.click(reorderButton("Move T-60 to top"));
+  await waitFor(() => expect(callsTo(fetchMock, reload)).toHaveLength(1));
+});
+
+// Generalising check: the reorder needs no rank, so the board answer and the request bodies
+// hold none
+test("no request body holds a rank", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2]) as ProjectBoard),
+    [reorderKey(T2)]: () => json(T2),
+    [RELOAD_TODO]: answers(page([T2, T1])),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  await screen.findByText("T-2 moved up.");
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(String(init?.body ?? "")).not.toMatch(/rank/);
+  }
+});

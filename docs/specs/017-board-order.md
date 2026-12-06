@@ -128,9 +128,10 @@ Body (`TaskReorder`, extra fields refused), one of two forms:
 The body gives `422` when:
 - it has no neighbour and no `to`
 - it has `to` together with a neighbour
-- a neighbour is the task itself
 - `before_id` equals `after_id`
 - a field is unknown or a value is not valid.
+
+A neighbour that is the task itself gives `422 invalid_reference`.
 
 The service runs in `run_protected_write()`. In order, it:
 1. reads the task with the fresh actor, without a lock. A missing or unreadable task gives `404` (also every task for a Portfolio viewer)
@@ -163,7 +164,7 @@ Answers:
 - `403 forbidden` when `task.reorder` or `team.board.read` denies.
 - `404 not_found` for a missing or unreadable task. The status, body and headers are the same.
 - `409 reorder_conflict`: `{"type": "reorder_conflict", "title": "The card moved. Reload the column and try again.", "status": 409, "current": <TaskCard>}`. `current` is the card as the actor sees it now. Its `status` is the current column.
-- `422` for a body that is not valid.
+- `422` for a body that is not valid, and `422 invalid_reference` for a card that names itself.
 - `503 write_conflict_retry` after 3 retries of a deadlock or a lock timeout.
 
 ### Board Sort by and paging
@@ -224,7 +225,8 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 - Every reorder sends `{board: "project", column, before_id?, after_id?}` or `{board: "project", column, to}` with the CSRF token. One write at a time. The Move to buttons and the reorder buttons wait.
 - After the answer, the client reloads the loaded range of that column (`limit` = the number of loaded cards, from 50 to 200). Nothing moves on screen before the answer (packet 013 rule).
 - Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). `409`: "This card moved. The column is reloaded." `403`: "You cannot reorder this task. The column is reloaded." `404`: "This task is no longer available. The column is reloaded." Others: "The reorder failed. The column is reloaded."
-- Load more: a button "Load more" with the name "Load more in <column>" under each column with `next_cursor`. It appends the next page and updates "N of M shown". A `400` or `409` reloads the loaded range of that column and shows "This column changed. It is reloaded."
+- Load more: a button "Load more" with the name "Load more in <column>" under each column with `next_cursor`. It appends the next page and updates "N of M shown".
+- A `409` on Load more shows "This column changed. It is reloaded." Every other failure, also a `400`, shows "More cards could not be loaded. The column is reloaded." Both reload the loaded range of that column.
 - A Portfolio viewer gets no board (packet 013). In tests, a viewer sees no drag and no reorder controls.
 
 ### Examples

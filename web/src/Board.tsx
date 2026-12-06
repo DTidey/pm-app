@@ -1,19 +1,33 @@
 // Packet 013: the project board (KB-01, KX-01, KX-05) with Create task and Move to (KX-08).
+// Packet 017: manual reorder (KX-10), Sort by in the page address (KX-11) and Load more (KX-04).
 //
 // Nothing on the board changes before the server answers. After every write, and after every
-// failed move, the board reloads from the server (KX-08 failure rule, D-05).
+// failed move, the board reloads from the server (KX-08 failure rule, D-05). A reorder reloads
+// its column.
 import { useCallback, useState } from "react";
 
 import { type ApiResult, type Interaction, type Me, canWrite } from "./api";
-import { type DoneScope, type ProjectBoard, type TaskCard, getBoard } from "./boardApi";
+import {
+  type BoardColumn as Column,
+  type DoneScope,
+  type Placement,
+  type ProjectBoard,
+  type TaskCard,
+  getBoard,
+  getColumn,
+} from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
+import { type BoardOrder, isSorted, orderQuery, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
 import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
-import { type Navigate, PROJECTS_PATH } from "./route";
+import { type Navigate, PROJECTS_PATH, replaceQuery } from "./route";
+import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { useApiData } from "./useApiData";
+import { type FetchColumn, useColumnPages } from "./useColumnPages";
 import { useMoveTask } from "./useMoveTask";
+import { useReorderTask } from "./useReorderTask";
 
 interface BoardProps {
   projectId: string;
@@ -24,9 +38,11 @@ interface BoardProps {
 
 export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
   const [done, setDone] = useState<DoneScope>("recent");
+  // KX-11: the sort comes from the page address, so a reload keeps it.
+  const [order, setOrder] = useState<BoardOrder>(() => parseOrder(window.location.search));
   const load = useCallback(
-    (interaction: Interaction) => getBoard(projectId, done, interaction),
-    [projectId, done],
+    (interaction: Interaction) => getBoard(projectId, done, order, interaction),
+    [projectId, done, order],
   );
   const { result, reload } = useApiData(load, onSignedOut);
   const [notice, setNotice] = useState("");
@@ -37,7 +53,26 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
     setAlert(nextAlert);
   };
   const { moving, move } = useMoveTask(me.csrf_token, reload, onSignedOut, report);
+  const fetchColumn: FetchColumn = (status, request, interaction) =>
+    getColumn(projectId, status, { done, order, ...request }, interaction);
+  const pages = useColumnPages(
+    result?.kind === "ok" ? result.data : null,
+    fetchColumn,
+    onSignedOut,
+    report,
+  );
+  const { reordering, reorder } = useReorderTask(
+    me.csrf_token,
+    pages.reloadColumn,
+    onSignedOut,
+    report,
+  );
   const writer = canWrite(me.role);
+  const changeOrder = (next: BoardOrder) => {
+    replaceQuery(orderQuery(next));
+    report("", "");
+    setOrder(next);
+  };
 
   const onCreated = (task: CreatedTask) => {
     setFormOpen(false);
@@ -75,6 +110,7 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           >
             Refresh
           </button>
+          {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} />}
         </div>
       )}
       <p role="status">{notice}</p>
@@ -92,8 +128,16 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
       {result?.kind === "ok" && (
         <BoardColumns
           board={result.data}
-          moving={moving}
+          columns={pages.columns}
+          moving={moving || reordering}
           onMove={writer ? (card, status) => void move(card, status) : undefined}
+          onReorder={
+            writer && !isSorted(order)
+              ? (card, placement, where) => void reorder(card, placement, where)
+              : undefined
+          }
+          loading={pages.loading}
+          onLoadMore={(status) => void pages.loadMore(status)}
           onDoneScope={setDone}
         />
       )}
@@ -103,21 +147,29 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
 
 interface BoardColumnsProps {
   board: ProjectBoard;
+  columns: Column[];
   moving: boolean;
   onMove?: (card: TaskCard, status: WorkflowState) => void;
+  onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
+  loading: WorkflowState | null;
+  onLoadMore: (status: WorkflowState) => void;
   onDoneScope: (scope: DoneScope) => void;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
-function BoardColumns({ board, moving, onMove, onDoneScope }: BoardColumnsProps) {
+function BoardColumns(props: BoardColumnsProps) {
+  const { board, columns, moving, onMove, onReorder, loading, onLoadMore, onDoneScope } = props;
   return (
     <div className="board">
-      {board.columns.map((column) => (
+      {columns.map((column) => (
         <BoardColumn
           key={column.status}
           column={column}
           moving={moving}
           onMove={onMove}
+          onReorder={onReorder}
+          loadingMore={loading !== null}
+          onLoadMore={() => onLoadMore(column.status)}
           footer={
             column.status === "done" && (
               <DoneWindowNote window={board.done_window} onChange={onDoneScope} />
