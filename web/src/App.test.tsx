@@ -872,3 +872,62 @@ test("an older /me answer of B after a resume starts no switch", async () => {
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
   expect(markers(mock, TEAMS)).toEqual(["user", undefined]);
 });
+
+// Round 7 (DEC-29.5): a late answer of user A after the switch to user B changes nothing for B.
+test("a 401 of a move by user A after the switch to user B keeps B signed in", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pending = deferred();
+  const task = { ...card(1, "todo"), title: "A secret" };
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
+    [`POST /api/v1/tasks/${task.id}/move`]: () => pending.promise,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
+  focus();
+  expect(await screen.findByText("Bea Byte")).toBeTruthy();
+  await screen.findByText("T-2");
+  await act(async () => {
+    pending.resolve(json({ type: "unauthenticated" }, 401));
+  });
+  expect(screen.getByText("Bea Byte")).toBeTruthy();
+  expect(screen.getByText("T-2")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  // A 401 of user B still ends the session of B.
+  focus();
+  await screen.findByText("T-2");
+});
+
+test("a failed sign-out of user A after the switch to user B shows no error to B", async () => {
+  const logout = deferred();
+  const navigate = vi.fn<(url: string) => void>();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    "POST /auth/logout": () => logout.promise,
+  });
+  render(<App navigate={navigate} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  focus();
+  expect(await screen.findByText("Bea Byte")).toBeTruthy();
+  await act(async () => {
+    logout.resolve(new Response(null, { status: 500 }));
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Bea Byte")).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test("a 401 of user B after the switch from user A ends the session of B", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: sequence(A_BOARD, () => json({ type: "unauthenticated" }, 401)),
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  focus();
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+});

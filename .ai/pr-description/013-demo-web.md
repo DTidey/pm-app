@@ -83,6 +83,7 @@
     - A screen that mounts after a background `/me` check loads without the user marker.
     - A resumed tab hides its mounted content until `/me` answers. The same user gets the open draft back.
   - Round 6 (Codex review): a resume or a restore now ignores every `/me` read sent before it. An older answer cannot show the old user again.
+  - Round 7 (Codex review, fix by Hermes): each screen and each sign-out keeps the epoch of its session. A late 401 or a late sign-out failure of an older session changes nothing on the screen of the new user.
   - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
 - Not checked:
   - The slice in a real browser on the development stack, with Dex sign-in.

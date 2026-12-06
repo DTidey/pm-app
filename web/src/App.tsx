@@ -18,7 +18,7 @@ import { MountInteraction } from "./useApiData";
 type SessionState =
   | { status: "loading" }
   | { status: "signed-out" }
-  | { status: "signed-in"; me: Me };
+  | { status: "signed-in"; me: Me; epoch: number };
 
 export interface AppProps {
   navigate?: (url: string) => void;
@@ -49,6 +49,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Round 5 (DEC-29.5, AC-29): a resumed tab hides the signed-in content until /me answers. The
   // tree stays mounted, so the same user gets the open draft back.
   const [resuming, setResuming] = useState(false);
+  // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
+  // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
+  // failure of an older session then changes nothing on the screen of the current session.
+  const sessionEpoch = useRef(0);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -56,6 +60,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    sessionEpoch.current += 1;
     generation.current += 1;
     appliedRead.current = sentReads.current;
     setResuming(false);
@@ -83,10 +88,17 @@ export function App({ navigate = replaceLocation }: AppProps) {
             return;
           }
         }
+        if (lastUser.current !== (me?.id ?? null)) {
+          sessionEpoch.current += 1;
+        }
         lastUser.current = me?.id ?? null;
         mountInteraction.current = interaction;
         setResuming(false);
-        setSession(me === null ? { status: "signed-out" } : { status: "signed-in", me });
+        setSession(
+          me === null
+            ? { status: "signed-out" }
+            : { status: "signed-in", me, epoch: sessionEpoch.current },
+        );
       };
       // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
       fetchMe(interaction).then(apply, () => (interaction === "user" ? apply(null) : undefined));
@@ -138,14 +150,29 @@ export function App({ navigate = replaceLocation }: AppProps) {
     };
   }, []);
 
-  const handleSignOut = async (me: Me) => {
+  // Round 7: a 401 ends the session only when it comes from the current session.
+  const signedOutFor = useCallback(
+    (epoch: number) => {
+      if (epoch === sessionEpoch.current) {
+        onSignedOut();
+      }
+    },
+    [onSignedOut],
+  );
+  const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
+  const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
+
+  const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
     const result = await signOut(me.csrf_token, {
-      clearMemory: onSignedOut,
+      clearMemory: () => signedOutFor(epoch),
       navigate,
     });
-    // The session can still be active, so the user stays signed in on screen.
-    setSignOutFailed(result === "failed");
+    // The session can still be active, so the user stays signed in on screen. A failure of an
+    // older session shows nothing on the screen of the current session.
+    if (epoch === sessionEpoch.current) {
+      setSignOutFailed(result === "failed");
+    }
   };
 
   return (
@@ -166,7 +193,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
               {" "}({ROLE_LABELS[session.me.role]})
             </p>
-            <button type="button" onClick={() => void handleSignOut(session.me)}>
+            <button type="button" onClick={() => void handleSignOut(session.me, session.epoch)}>
               Sign out
             </button>
           </div>
@@ -178,7 +205,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               route={route}
               me={session.me}
               navigate={navigateRoute}
-              onSignedOut={onSignedOut}
+              onSignedOut={screenSignedOut}
             />
           </MountInteraction.Provider>
         </div>

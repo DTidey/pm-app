@@ -83,6 +83,10 @@ Beyond the spec edge cases:
     - An older restore read that fails after a resume changes nothing.
     - An older answer B after a resume starts no switch and clears nothing.
     - A resume during a switch that waits on the clearing stops that switch.
+    - Round 7 (Codex review), the session epoch:
+      - A 401 of a move by user A that answers after the switch to user B keeps B signed in.
+      - A failed sign-out of user A that answers after the switch to user B shows no error to B.
+      - A 401 of user B after the switch from user A ends the session of B.
 21. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
