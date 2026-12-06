@@ -14,7 +14,9 @@ This document holds the business requirements for projects, tasks, boards, discu
 
 Requirement status markers use the legend in 00-overview: **C** Confirmed, **P** Proposed, **O** Open.
 
-DEC-31 marker part 2 applies the markers of DEC-31.2 and DEC-31.4 to this document (refer to 07-decision-register, section 5.10, marker progress). The P parts of LIF-03, D-06, CF-16 and CF-17 stay P until the approver confirms the DEC-31.4 scope. Parts that depend on another scope-note ID (AC-29 or RCF-07) also stay P. (added 2026-12-03, DEC-31)
+DEC-31 marker part 2 applies the markers of DEC-31.2 and DEC-31.4 to this document (refer to 07-decision-register, section 5.10, marker progress). The P parts of LIF-03, D-06, CF-16 and CF-17 stayed P until the approver confirmed the DEC-31.4 scope (DEC-37.3). Parts that depended on another scope-note ID (AC-29 or RCF-07) also stayed P. (added 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The P parts of LIF-03, D-06, CF-16 and CF-17 stay P until the approver confirms the DEC-31.4 scope. Parts that depend on another scope-note ID (AC-29 or RCF-07) also stay P."
+
+DEC-37.3 confirms the DEC-31.4 scope note (07-decision-register, section 5.16). The P parts of LIF-03, D-06, CF-16 and CF-17 are now C. The parts that waited for AC-29 or RCF-07 are also C. Parts with another P source stay P, for example PUB-04, the RAG default and the limits in section 12.1. (added 2026-12-06, DEC-37)
 
 Related documents:
 
@@ -110,7 +112,7 @@ Note: The narrow-screen grouped list (KX-09), My tasks (MY-01) and the inbox (NT
 
 **PR-01  C.** Provide a combined list of all projects the current user can view, and allow work from several teams within each project.
 
-**PR-02  C / P.** Support the project information below. Supporting a field does not make it mandatory at creation. The proposed validation rules are separate. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". The statement above stays C. The table cells marked P are the P parts. They are the RAG default, the reason limit and the custom field parts that wait for a scope-note ID.
+**PR-02  C / P.** Support the project information below. Supporting a field does not make it mandatory at creation. The proposed validation rules are separate. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". The statement above stays C. The table cells marked P are the P parts. They are the RAG default and the reason limit. (revised 2026-12-06, DEC-37) Superseded by DEC-37: "They are the RAG default, the reason limit and the custom field parts that wait for a scope-note ID."
 
 Note (DEC-31): DEC-04 decides some of these validation rules: the nonblank name, the optional dates, the default priority and the default status. The table marks each rule. (added 2026-12-03, DEC-31)
 
@@ -125,7 +127,7 @@ Note (DEC-31): DEC-04 decides some of these validation rules: the nonblank name,
 | Written progress update | C | C (DEC-02, DEC-10, AC-02): Store dated, authored updates and show the latest on the project detail page (PUB-02, 02-reporting `update_at` and `update_author` field mapping). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Store dated, authored updates and show the latest on the project detail page." |
 | Risks and issues | C | Individual tracked records belonging to the project. The proposed fields are below. DEC-10 adopts these fields (section 2.1). (revised 2026-12-03, DEC-31) |
 | Visibility and access | C | Organisation-visible by default. Restricted when selected, with person and/or team grants. |
-| Custom fields | C / P (DEC-16) | Organisation fields that target projects (CF-01, CF-02). C (DEC-31.4): rules in section 7. P: the parts of section 7 that wait for a scope-note ID (section 7, status). (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: rules in section 7." |
+| Custom fields | C (DEC-16, DEC-37.3) | Organisation fields that target projects (CF-01, CF-02). C (DEC-31.4): rules in section 7. C (DEC-37.3): the parts of section 7 that waited for a scope-note ID (section 7, status). (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: rules in section 7." (revised 2026-12-06, DEC-37) Superseded by DEC-37: basis "C / P (DEC-16)" and "P: the parts of section 7 that wait for a scope-note ID (section 7, status)." |
 
 **PR-03  C.** Show the manually maintained project status and task counts for To Do, In Progress, Blocked and Done in the combined project list.
 
@@ -235,7 +237,7 @@ Visibility rules VS-01, VS-02, D-02 and D-03 are in 03-access-control.
 
 Archiving keeps custom field values unchanged. (added 2026-12-02, DEC-16)
 
-**D-06  C / P.** P: Parent/child archive truth table. A task is **effectively archived** when its own archive flag is set or its parent project is archived. C (DEC-10, 02-reporting `archived` field mapping): Lifecycle status (for example Completed) is separate from archive state. P: It never changes the results below. The archive scopes, the table and the rules after it are P, except the sentence marked C (FL-01). They stay P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-048) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P". Superseded by DEC-31: "The archive scopes, the table and the rules after it are P."
+**D-06  C.** C (DEC-37.3): Parent/child archive truth table. A task is **effectively archived** when its own archive flag is set or its parent project is archived. C (DEC-10, 02-reporting `archived` field mapping): Lifecycle status (for example Completed) is separate from archive state. C (DEC-37.3): It never changes the results below. The archive scopes, the table and the rules after it are C. (added 2026-12-02, R-048) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P". Superseded by DEC-31: "The archive scopes, the table and the rules after it are P." (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". "P: Parent/child archive truth table." and "P: It never changes the results below. The archive scopes, the table and the rules after it are P, except the sentence marked C (FL-01). They stay P until the approver confirms the DEC-31.4 scope."
 
 Archive scope has three values:
 
@@ -255,7 +257,7 @@ Archive scope has three values:
 * A project is included or excluded by its own archive flag in the same way.
 * Active boards (KX-01) always use Unarchived only.
 * Under Unarchived only, archived projects are not offered as filter choices. Under the other scopes, a project filter selects that project's tasks first. The table then decides which of them are included.
-* C (DEC-10, 02-reporting FL-01): Counts, rows and downloads of one view or output use the same set of records. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker of this sentence was "P" (D-06). P: 02-reporting applies this table to dashboards, reports, attention flags and exports.
+* C (DEC-10, 02-reporting FL-01): Counts, rows and downloads of one view or output use the same set of records. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker of this sentence was "P" (D-06). C (D-06, DEC-37.3): 02-reporting applies this table to dashboards, reports, attention flags and exports. (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker of this sentence was "P".
 * Restore effects are in D-04 and LIF-02.
 
 (added 2026-12-02, R-048)
@@ -323,7 +325,7 @@ C (DEC-03, selected by DEC-31.1): Add global search, fixed My tasks and in-app i
 | Project details | Show standard project fields, progress updates and risks/issues. Portfolio viewers can read these. Owners/administrators manage records, access grants and archive. C (DEC-31.4): Also show permitted custom field values (CF-07). Owners/administrators manage the project's own project custom fields (CF-01). Open pages update live (RT-01). C (DEC-27, PR-05): Show the current RAG rating with its reason, who set it and when. Owners/administrators set it under PR-05. (revised 2026-12-02, DEC-16, DEC-17, DEC-22) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the custom field sentences and the RAG sentences had the marker "P" |
 | Project board | Contributors/administrators use KX-01–KX-09 for permitted project tasks across teams: create/open/filter/move. AC-02 gives the viewer exclusion. |
 | Team board | C (AC-17 and AC-18 by DEC-01, AC-04, DEC-03, DEC-07, DEC-09): Use AC-18 team entry. Use AC-17 and the C parts of AC-04 for row visibility. P: Use the AC-04 additive routes and project inheritance, then KX interaction rules. Identify the origin: project or Operational. Never reveal hidden project labels or counts. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Use AC-18 team entry and AC-04/AC-17 row visibility, then KX interaction rules." had no marker and was P under section 6.1. |
-| Task details | KX-07 provides a stable task URL, editor, status, assignments, discussion and activity. Apply AC-08/AC-15 and the lifecycle conditions: LIF-01 (C, DEC-04), LIF-02 (C / P, DEC-04) and LIF-03 (C / P). Viewers have no access. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Apply AC-08/AC-15 and proposed lifecycle conditions." |
+| Task details | KX-07 provides a stable task URL, editor, status, assignments, discussion and activity. Apply AC-08/AC-15 and the lifecycle conditions: LIF-01 (C, DEC-04), LIF-02 (C, DEC-04) and LIF-03 (C, DEC-37.3). Viewers have no access. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Apply AC-08/AC-15 and proposed lifecycle conditions." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "LIF-02 (C / P, DEC-04) and LIF-03 (C / P)." |
 | Administration | Administrators manage user roles/state, teams and memberships. Confirm the operator’s initial administrator setup separately. C (CF-01 by DEC-16, DEC-15): Administrators also manage organisation field definitions (CF-01). The application must provide these administration screens itself. No generic framework administration site is used (DEC-15). (revised 2026-12-02, DEC-15, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the field definition and administration screen sentences had the marker "P" |
 
 ### 6.2 Read-operation contract
@@ -355,11 +357,11 @@ P: These are logical operations. C (DEC-19): They are exposed through the docume
 | Manage project grants / owner | Owner or administrator changes person/team grants or owner. Validate targets. Apply the resulting access rules to subsequent requests. |
 | Create task | Contributor/administrator submits title, one team, optional project and eligible assignees. Use KX-06 contextual defaults. AC-06/AC-17 and LIF-01/02 determine eligibility. C (DEC-04): The initial task state is To Do. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Proposed initial task state is To Do." |
 | Update task / change status or team | Detail/team changes use appropriate revisions and current policy. Moves use the narrow workflow/scope revision operation CON-01. One canonical task updates board inclusion. There is no copying. |
-| Change task project link | An actor who owns every affected project, or an administrator, supplies destination/no project and expected revision. Enforce this within general updates too. Preserve ID/history. Recompute access and board inclusion. P: 03-access-control (AC-15, section 2.1) gives the source access rule: the actor must also be able to read the task. Before confirmation, show the destination audience. State that the task description, comments and activity become visible to that audience. State that the move removes the task's values in the source project's custom fields (CF-17). (revised 2026-12-02, R-007, R-008, DEC-28) C (DEC-01, selected by DEC-31.1): A detachment (project to operational) also needs operational eligibility. The actor must be a member of the task's responsible team, or an administrator (AC-17). This team-membership condition adds to the confirmed AC-15 rule and does not replace it. P: The task keeps its responsible team. At save, the server computes the destination audience and the content that becomes visible again. If either differs from the preview that the user confirmed, the server rejects the save. The user then sees a new preview. (revised 2026-12-02, R-008, DEC-29) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: A detachment (project to operational) also needs operational eligibility." and "The team-membership condition applies only if DEC-01 adopts AC-17. It adds to the confirmed AC-15 rule and does not replace it." |
+| Change task project link | An actor who owns every affected project, or an administrator, supplies destination/no project and expected revision. Enforce this within general updates too. Preserve ID/history. Recompute access and board inclusion. P: 03-access-control (AC-15, section 2.1) gives the source access rule: the actor must also be able to read the task. Before confirmation, show the destination audience. State that the task description, comments and activity become visible to that audience. C (CF-17, DEC-37.3): State that the move removes the task's values in the source project's custom fields (CF-17). (revised 2026-12-02, R-007, R-008, DEC-28) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the CF-17 sentence had the marker "P". C (DEC-01, selected by DEC-31.1): A detachment (project to operational) also needs operational eligibility. The actor must be a member of the task's responsible team, or an administrator (AC-17). This team-membership condition adds to the confirmed AC-15 rule and does not replace it. P: The task keeps its responsible team. At save, the server computes the destination audience and the content that becomes visible again. If either differs from the preview that the user confirmed, the server rejects the save. The user then sees a new preview. (revised 2026-12-02, R-008, DEC-29) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: A detachment (project to operational) also needs operational eligibility." and "The team-membership condition applies only if DEC-01 adopts AC-17. It adds to the confirmed AC-15 rule and does not replace it." |
 | Add / edit comment | Contributor/administrator with task access appends a comment. Its author can edit it with expected revision while the author keeps that role/access. Return saved text and metadata. Mark edits. |
 | Hide comment | Administrator identifies the comment. Hide its body from ordinary responses while retaining content and moderation metadata for administrators. |
 | Create / update risk or issue | Owner/administrator manages a risk/issue under AC-11, immutable project association and detail revision. C (DEC-02, DEC-31.1): PUB-01 adds correction/withdrawal. OPT-01 (optional delegated editing) is not adopted. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "PUB-01 adds proposed correction/withdrawal. OPT-01 is optional delegated editing and remains unapproved." |
-| Archive / restore | Owner/administrator acts on projects. Contributors/administrators with task access act on tasks. Set archive flags and recompute views using the independent parent/child rules. P: Views use the rules in D-06. (revised 2026-12-02, R-048) |
+| Archive / restore | Owner/administrator acts on projects. Contributors/administrators with task access act on tasks. Set archive flags and recompute views using the independent parent/child rules. C (D-06, DEC-37.3): Views use the rules in D-06. (revised 2026-12-02, R-048) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P". |
 | Manage users, teams, memberships | Administrator submits changes. Prevent duplicate memberships, preserve references and apply local access changes on subsequent requests. Retire teams using the proposed integrity rule. |
 | Set RAG rating (C, DEC-31.4) | Owner or administrator submits Red, Amber, Green or Not rated, with a reason, under PR-05 and AC-10. Append a project history entry. Lifecycle status, priority and dates do not change. (added 2026-12-02, DEC-22) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Set RAG rating (P)" |
 | Reorder card (C, DEC-31.4) | Contributor/administrator with move authority (AC-08) submits the board (project or team) and the new neighbours, or Move to top/bottom. Change only that board's order under KX-10. No workflow or detail revision check. (added 2026-12-02, DEC-23) C (KX-10, DEC-31.4): The request also names the intended column. KX-10 defines the result when the card or its neighbours moved. (revised 2026-12-02, R-021) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Reorder card (P)" and the marker "P" of the intended-column sentences |
@@ -378,13 +380,15 @@ P: Section 12.1 proposes field and pagination limits, except the limits that DEC
 
 C (DEC-16): Provide Monday-style custom fields so that new data needs no code change.
 
-Status: CF-01–CF-03 are C. CF-04–CF-06, CF-08, CF-09, CF-11–CF-13 and CF-15 are C (DEC-31.4). CF-07, CF-10 and CF-14 are C / P (DEC-31.4). DEC-31.4 closed open item OI-05. Three parts wait for a scope-note ID. They stay P until the approver confirms the DEC-31.4 scope:
+Status: CF-01–CF-03 are C. CF-04–CF-06, CF-08, CF-09, CF-11–CF-13 and CF-15 are C (DEC-31.4). CF-07, CF-10 and CF-14 are C (DEC-31.4, DEC-37.3). DEC-31.4 closed open item OI-05. Three parts waited for a scope-note ID. DEC-37.3 confirms the scope, so these parts are C:
 
 * the application of the lifecycle locks to custom field values through AC-19 in CF-07 (LIF-03)
 * the project lifecycle check inside the conversion transaction in CF-10 (LIF-03)
 * the report filter use of a promoted field in CF-14, in the filter-matrix cells that only RCF-07 decides.
 
-The CF-15 person sort rule is C (DEC-27). CF-16 and CF-17 are C / P. Their core rules are C (DEC-28). Section 7.5 marks each of their detail rules. A detail rule that a selected DEC or a C rule decides is C. Their other detail rules stay P until the approver confirms the DEC-31.4 scope. (revised 2026-12-02, R-045, DEC-28) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "CF-04–CF-15 are P and need approval under open item OI-05 (refer to 07-decision-register)." and "Their detail rules are P."
+(revised 2026-12-06, DEC-37) Superseded by DEC-37: "CF-07, CF-10 and CF-14 are C / P (DEC-31.4)." and "Three parts wait for a scope-note ID. They stay P until the approver confirms the DEC-31.4 scope:"
+
+The CF-15 person sort rule is C (DEC-27). CF-16 is C / P. CF-17 is C. Their core rules are C (DEC-28). DEC-37.3 confirms the scope of their detail rules (DEC-31.4). The picker page limits of CF-16 stay P (section 7.5). (revised 2026-12-02, R-045, DEC-28) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "CF-04–CF-15 are P and need approval under open item OI-05 (refer to 07-decision-register)." and "Their detail rules are P." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "CF-16 and CF-17 are C / P." and "Their other detail rules stay P until the approver confirms the DEC-31.4 scope."
 
 Permissions that implement CF-07 are AC-23–AC-26 in 03-access-control. Reporting use is RCF-01–RCF-06 in 02-reporting.
 
@@ -427,14 +431,14 @@ C: The "next edit" rule applies to ordinary edits of the record's own data. It m
 
 ### 7.3 Permissions, people and lifecycle
 
-**CF-07  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Permissions are the same as for the record. The detail is in 03-access-control (AC-23–AC-26).
+**CF-07  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". Permissions are the same as for the record. The detail is in 03-access-control (AC-23–AC-26).
 
 * Editing a value needs the same authority as editing the record: fields on tasks AC-08, fields on projects AC-10, fields on risks/issues AC-11.
 * Defining organisation fields: administrators only.
 * Defining project custom fields: that project's owner or an administrator.
 * Portfolio viewers can read custom field values on projects and risks/issues they can read, except fields marked "Contributors only".
 * Viewers never see task fields.
-* C (LIF-01, LIF-02, DEC-04): Lifecycle and archive write locks (LIF-01, LIF-02) apply to custom field values in the same way as to the record. P (AC-19): AC-19 in 03-access-control applies these locks, with LIF-03 as the canonical rule. This part stays P until the approver confirms the DEC-31.4 scope (LIF-03). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Lifecycle and archive write locks (LIF-01, LIF-02, AC-19) apply to custom field values in the same way as to the record."
+* C (LIF-01, LIF-02, DEC-04): Lifecycle and archive write locks (LIF-01, LIF-02) apply to custom field values in the same way as to the record. C (AC-19, LIF-03, DEC-37.3): AC-19 in 03-access-control applies these locks, with LIF-03 as the canonical rule. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Lifecycle and archive write locks (LIF-01, LIF-02, AC-19) apply to custom field values in the same way as to the record." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P (AC-19): AC-19 in 03-access-control applies these locks, with LIF-03 as the canonical rule. This part stays P until the approver confirms the DEC-31.4 scope (LIF-03)."
 
 (added 2026-12-02, DEC-16)
 
@@ -444,7 +448,7 @@ C: A person field is not an assignment. It does not add the task to My tasks (MY
 
 **CF-09  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Definitions are never hard-deleted. Retiring a field hides it from forms, cards, filters and new reports and keeps all stored values. An administrator (organisation field) or the owner (project custom field) can restore it. Labels can change at any time because the key is stable. (added 2026-12-02, DEC-16)
 
-**CF-10  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Type changes are limited to these safe conversions:
+**CF-10  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". Type changes are limited to these safe conversions:
 
 * text → long text
 * single-select → multi-select
@@ -454,7 +458,7 @@ C: A person field is not an assignment. It does not add the task to My tasks (MY
 
 Any other change needs a new field. Renaming a select option is allowed. Removing an option requires mapping its values to another option or to empty. (added 2026-12-02, DEC-16)
 
-C: The server applies a type conversion or an option mapping to all stored values in one transaction. There is no partly converted state. Thus reads, filters, sorting and exports never receive mixed values. Batching is used only if measurement shows a need. The server checks the actor's authority (CF-07) inside that transaction. P: For a project custom field, the server also checks the project's state (LIF-03) there. This part stays P until the approver confirms the DEC-31.4 scope. C: The change writes one history entry per changed record, as CF-12 defines for each record type. Mapping a value of a "required when created" field to empty does not make the record invalid. CF-05 applies at the next edit. (revised 2026-12-02, R-027) (revised 2026-12-02, N-015, DEC-29) (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker of the whole paragraph was "P".
+C: The server applies a type conversion or an option mapping to all stored values in one transaction. There is no partly converted state. Thus reads, filters, sorting and exports never receive mixed values. Batching is used only if measurement shows a need. The server checks the actor's authority (CF-07) inside that transaction. C (LIF-03, DEC-37.3): For a project custom field, the server also checks the project's state (LIF-03) there. C: The change writes one history entry per changed record, as CF-12 defines for each record type. Mapping a value of a "required when created" field to empty does not make the record invalid. CF-05 applies at the next edit. (revised 2026-12-02, R-027) (revised 2026-12-02, N-015, DEC-29) (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker of the whole paragraph was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: For a project custom field, the server also checks the project's state (LIF-03) there. This part stays P until the approver confirms the DEC-31.4 scope."
 
 C: Who can start each job (CF-07): (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P".
 
@@ -497,9 +501,9 @@ C: Per-record audit of value changes, by record type: (revised 2026-12-03, DEC-3
 
 **CF-13  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Board filters (KX-03) also offer organisation fields of these types: single-select, multi-select, person, checkbox, date (range) and number (range). Project boards also offer that project's custom fields. Search (FND-01) does not search custom field text in the first release. (added 2026-12-02, DEC-16)
 
-**CF-14  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". An administrator can promote a project custom field to an organisation field. Stored values are kept. This lets a field that several projects need become reportable without data loss. (added 2026-12-02, DEC-16)
+**CF-14  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". An administrator can promote a project custom field to an organisation field. Stored values are kept. This lets a field that several projects need become reportable without data loss. (added 2026-12-02, DEC-16)
 
-C (DEC-28.1): Promotion never makes visible the values that CF-17 removed after a project move. C (RCF-01, DEC-31.4): A promoted field is an organisation field. The C parts of RCF-01 apply to it by its record type and field type. P: 02-reporting, RCF-07, gives the rules for report filter use of a promoted field in the filter-matrix cells that only RCF-07 decides. This part stays P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-007, R-028, DEC-28) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Promotion never makes visible the values that CF-17 removed after a project move. 02-reporting, RCF-07, gives the rules for report filter use of a promoted field."
+C (DEC-28.1): Promotion never makes visible the values that CF-17 removed after a project move. C (RCF-01, DEC-31.4): A promoted field is an organisation field. The C parts of RCF-01 apply to it by its record type and field type. C (RCF-07, DEC-37.3): 02-reporting, RCF-07, gives the rules for report filter use of a promoted field in the filter-matrix cells that only RCF-07 decides. (added 2026-12-02, R-007, R-028, DEC-28) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Promotion never makes visible the values that CF-17 removed after a project move. 02-reporting, RCF-07, gives the rules for report filter use of a promoted field." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: 02-reporting, RCF-07, gives the rules for report filter use of a promoted field in the filter-matrix cells that only RCF-07 decides. This part stays P until the approver confirms the DEC-31.4 scope."
 
 **CF-15  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Sortable field types and sort semantics for board Sort by (KX-11):
 
@@ -526,19 +530,19 @@ Note: Custom fields never create attention flags, and a custom date field is not
 
 (added 2026-12-02, R-030, DEC-28)
 
-Detail rules for person fields. Each rule has its own marker. A P rule stays P until the approver confirms the DEC-31.4 scope. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Detail rules for person fields:" and "The picker searches enabled users by name and pages its results (section 12.1)." and "A picker response holds only the user ID, the name and the names of the person's teams. It holds no email, role, account state or project membership."
+Detail rules for person fields. Each rule has its own marker. DEC-37.3 confirms the DEC-31.4 scope, so the rules that waited for it are C. (revised 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: "A P rule stays P until the approver confirms the DEC-31.4 scope." Superseded by DEC-31: "P: Detail rules for person fields:" and "The picker searches enabled users by name and pages its results (section 12.1)." and "A picker response holds only the user ID, the name and the names of the person's teams. It holds no email, role, account state or project membership."
 
 * C (DEC-28.3, CF-04, CF-07, CF-10, DEC-31.4): The definition authority (CF-07) chooses single or multiple when it creates the field.
 * C (CF-10, DEC-31.4): A change from single to multiple is a safe conversion under CF-10. A change from multiple to single needs a new field.
-* P: A value cannot hold the same person twice.
-* P: The value stores the user ID. Cards, task detail, filters and sorting show the person's current name. C (CF-08, DEC-31.4): An inactive person shows as inactive (CF-08).
-* C (CF-08, AC-26, DEC-31.4): The picker searches enabled users only. P: It searches by name and pages its results (section 12.1).
-* C (DEC-28.3): A picker response holds the name and the names of the person's teams. It holds no email. P: It also holds the user ID, and nothing else. It holds no role, account state or project membership.
+* C (CF-16, DEC-37.3): A value cannot hold the same person twice. (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P".
+* C (CF-16, DEC-37.3): The value stores the user ID. Cards, task detail, filters and sorting show the person's current name. C (CF-08, DEC-31.4): An inactive person shows as inactive (CF-08). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker of the first two sentences was "P".
+* C (CF-08, AC-26, DEC-31.4): The picker searches enabled users only. C (CF-16, DEC-37.3): It searches by name and pages its results. P: The page limits are in section 12.1. (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: It searches by name and pages its results (section 12.1)."
+* C (DEC-28.3): A picker response holds the name and the names of the person's teams. It holds no email. C (CF-16, DEC-37.3): It also holds the user ID, and nothing else. It holds no role, account state or project membership. (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker of the last two sentences was "P".
 * C (AC-26, RCF-03, DEC-31.4): Who can use the picker is in 03-access-control (AC-26). 02-reporting (RCF-03) gives the rules for person values in exports.
 
 (added 2026-12-02, R-030)
 
-**CF-17  C / P.** (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". Custom values on a project move (DEC-28). The core rules below are C. The detail rules after them have their own markers:
+**CF-17  C.** (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". Custom values on a project move (DEC-28). The core rules below are C. The detail rules after them have their own markers:
 
 * When a task moves to another project, its values in the old project's custom fields are removed from the task.
 * The removed values stay only in the administrator audit.
@@ -546,14 +550,14 @@ Detail rules for person fields. Each rule has its own marker. A P rule stays P u
 
 (added 2026-12-02, R-007, DEC-28)
 
-Detail rules for project moves. Each rule has its own marker. A P rule stays P until the approver confirms the DEC-31.4 scope. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Detail rules for project moves:"
+Detail rules for project moves. Each rule has its own marker. DEC-37.3 confirms the DEC-31.4 scope, so the rules that waited for it are C. (revised 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: "A P rule stays P until the approver confirms the DEC-31.4 scope." Superseded by DEC-31: "P: Detail rules for project moves:"
 
 * C (DEC-28.1, AC-15, ARCHITECTURE, section 5.2, Project move): The removal happens in the same transaction as the project-link change (AC-15). C (DEC-28.1, AC-25 rule 23, DEC-31.4): A move to no project (operational work) also removes these values. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: The removal happens in the same transaction as the project-link change (AC-15)."
 * C (DEC-28, section 5.1): Organisation field values stay on the task unchanged.
-* P: Task activity records that project custom field values were removed. C (AC-25 rule 23, DEC-31.4): It does not show the removed values.
+* C (CF-17, DEC-37.3): Task activity records that project custom field values were removed. C (AC-25 rule 23, DEC-31.4): It does not show the removed values. (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker of the first sentence was "P".
 * C (AC-25, DEC-31.4): 03-access-control (AC-25 rule 23) gives the rules for earlier activity entries for those fields.
 * C (DEC-28.1, AC-25 rule 23, DEC-31.4): If the task later returns to the old project, the removed values are not restored.
-* P: The move preview states that the move removes these values (section 6.4, "Change task project link").
+* C (CF-17, DEC-37.3): The move preview states that the move removes these values (section 6.4, "Change task project link"). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P".
 
 (added 2026-12-02, R-007)
 
@@ -561,19 +565,19 @@ Detail rules for project moves. Each rule has its own marker. A P rule stays P u
 
 C (DEC-17): Changes made by one user appear for other users who view the same board, task or project within about 1 second, without a manual refresh.
 
-Status: RT-01 is C. RT-04–RT-06 are C (DEC-31.4). RT-02, RT-03 and RT-07 are C / P (DEC-31.4). DEC-31.4 closed open item OI-05. The DEC-28 sentence in RT-06 is C. (revised 2026-12-02, R-016, DEC-28) Three parts wait for AC-29, a scope-note ID. They stay P until the approver confirms the DEC-31.4 scope:
+Status: RT-01 is C. RT-04–RT-06 are C (DEC-31.4). RT-02, RT-03 and RT-07 are C (DEC-31.4, DEC-37.3). DEC-31.4 closed open item OI-05. The DEC-28 sentence in RT-06 is C. (revised 2026-12-02, R-016, DEC-28) Three parts waited for AC-29, a scope-note ID. DEC-37.3 confirms the scope, so these parts are C:
 
 * the RT-02 client removal of data after a partial access loss
 * the RT-03 exceptions on access loss
 * the RT-07 clearing of queued updates.
 
-(revised 2026-12-03, DEC-31) Superseded by DEC-31: "RT-02–RT-07 are P and need approval under open item OI-05."
+(revised 2026-12-03, DEC-31) Superseded by DEC-31: "RT-02–RT-07 are P and need approval under open item OI-05." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "RT-02, RT-03 and RT-07 are C / P (DEC-31.4)." and "Three parts wait for AC-29, a scope-note ID. They stay P until the approver confirms the DEC-31.4 scope:"
 
 The access rule for live events is AC-27 in 03-access-control. The transport and event design are in ARCHITECTURE (real-time section). Under DEC-29, live events are invalidation-only: the client reads changed data again through the normal API. (revised 2026-12-02, DEC-29.1)
 
 **RT-01  C.** Changes appear for other users viewing the same board, task detail or project page within about 1 second. (added 2026-12-02, DEC-17)
 
-**RT-02  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". C: Board behaviour:
+**RT-02  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". C: Board behaviour:
 
 * A live event names only the changed task or board column and a coarse change type. It never holds field values. (revised 2026-12-02, DEC-29.1)
 * On an event, the client reads the affected cards and column counts again through the normal API. It then updates them in place. (revised 2026-12-02, DEC-29.1)
@@ -585,11 +589,11 @@ The access rule for live events is AC-27 in 03-access-control. The transport and
 
 > Superseded by DEC-29: "Incoming changes update cards and column counts in place."
 
-P: The board can stay readable while the user loses access to one card, one field or one protected value. Then the client removes that data from the board, from its cached pages and from its queued updates at once. The client does not show it again. The access rule is AC-29 in 03-access-control. This part stays P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31)
+C (AC-29, DEC-37.3): The board can stay readable while the user loses access to one card, one field or one protected value. Then the client removes that data from the board, from its cached pages and from its queued updates at once. The client does not show it again. The access rule is AC-29 in 03-access-control. (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P", and the paragraph ended "This part stays P until the approver confirms the DEC-31.4 scope."
 
-**RT-03  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". C: Open editors: when another user changes a task that is open in an editor, the client reads the task again through the normal API. It then shows "Changed by <name>" and the new values. Never discard unsaved text. The CON-01 conflict rules still apply on save (refer to D-05). (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
+**RT-03  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". C: Open editors: when another user changes a task that is open in an editor, the client reads the task again through the normal API. It then shows "Changed by <name>" and the new values. Never discard unsaved text. The CON-01 conflict rules still apply on save (refer to D-05). (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
 
-P: These are the exceptions to "never discard unsaved text". If the user can no longer read the task, the editor closes with a non-disclosing notice. Then the client discards its unsaved text. If the user can no longer read one field, that field leaves the editor with its unsaved text. Unsaved text in fields that the user can still read is kept. These exceptions stay P until the approver confirms the DEC-31.4 scope (AC-29). (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31)
+C (AC-29, DEC-37.3): These are the exceptions to "never discard unsaved text". If the user can no longer read the task, the editor closes with a non-disclosing notice. Then the client discards its unsaved text. If the user can no longer read one field, that field leaves the editor with its unsaved text. Unsaved text in fields that the user can still read is kept. (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P", and the paragraph ended "These exceptions stay P until the approver confirms the DEC-31.4 scope (AC-29)."
 
 **RT-04  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Notifications (NT-01–NT-03) arrive live, and the unread count updates live. When the live connection is down, the client polls at most every 60 seconds. The old NT-03 polling rule becomes this fallback. (added 2026-12-02, DEC-17)
 
@@ -599,11 +603,11 @@ P: These are the exceptions to "never discard unsaved text". If the user can no 
 
 > Superseded by DEC-28: "They can show 'New changes available — Refresh'."
 
-**RT-07  C / P.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". C: After a reconnect, the client reads all its open views again through the normal API. There is no event replay. Presence ("who is viewing") is not in the first release. (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
+**RT-07  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P". C: After a reconnect, the client reads all its open views again through the normal API. There is no event replay. Presence ("who is viewing") is not in the first release. (added 2026-12-02, DEC-17) (revised 2026-12-02, DEC-29.1)
 
 > Superseded by DEC-29: "After a reconnect, the client receives the missed events. If too many events were missed, the client reloads the board (see ARCHITECTURE, real-time section)."
 
-C (DEC-29.5, ARCHITECTURE, section 6.6, Browser state): On sign-out or an account switch, the client clears all cached data in every open tab before it shows anything else. P: It also clears queued updates (03-access-control, AC-29). This part stays P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: On sign-out or an account switch, the client clears all cached data and queued updates in every open tab before it shows anything else (03-access-control, AC-29)."
+C (DEC-29.5, ARCHITECTURE, section 6.6, Browser state): On sign-out or an account switch, the client clears all cached data in every open tab before it shows anything else. C (AC-29, DEC-37.3): It also clears queued updates (03-access-control, AC-29). (added 2026-12-02, R-014) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: On sign-out or an account switch, the client clears all cached data and queued updates in every open tab before it shows anything else (03-access-control, AC-29)." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: It also clears queued updates (03-access-control, AC-29). This part stays P until the approver confirms the DEC-31.4 scope."
 
 ## 9. Daily Kanban interaction contract
 
@@ -756,7 +760,7 @@ C (DEC-03): Display-ID lookup (DEC-26, DEC-27): (revised 2026-12-03, DEC-31) Sup
 
 ## 11. Publication, lifecycle and ownership decisions
 
-C (DEC-31.1): DEC-02 adopts PUB-01–PUB-03. DEC-04 adopts LIF-01 and LIF-02. DEC-12 and DEC-13 do not adopt OPT-01 and OPT-02. P: PUB-04 and the LIF-03 parts that only LIF-03 decides stay proposed. The policies do not silently amend confirmed ownership or role permissions. 03-access-control is the canonical permission source. This section defines the content and state behaviour. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: The policies below require explicit product decisions." and "This section defines the proposed content and state behaviour."
+C (DEC-31.1): DEC-02 adopts PUB-01–PUB-03. DEC-04 adopts LIF-01 and LIF-02. DEC-12 and DEC-13 do not adopt OPT-01 and OPT-02. P: PUB-04 stays proposed. C (DEC-37.3): The LIF-03 parts that only LIF-03 decides are C. The policies do not silently amend confirmed ownership or role permissions. 03-access-control is the canonical permission source. This section defines the content and state behaviour. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: The policies below require explicit product decisions." and "This section defines the proposed content and state behaviour." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: PUB-04 and the LIF-03 parts that only LIF-03 decides stay proposed."
 
 **PUB-01  C.** (revised 2026-12-03, DEC-02, DEC-31.1) Superseded by DEC-31: the marker was "P". The project owner or administrator can correct or withdraw a published progress update or risk/issue, with a required correction/withdrawal reason. Keep immutable original and revised bodies, actor/time and reason in an administrator-only audit. Ordinary readers see the current corrected text with an edited marker, or no withdrawn item. Direct record reads, search, counts, dashboards, report datasets and future export downloads must exclude withdrawn content. An administrator can restore a withdrawn item after review. The restoration is audited and does not manufacture a new progress date.
 
@@ -777,7 +781,7 @@ C (DEC-31.1): DEC-02 adopts PUB-01–PUB-03. DEC-04 adopts LIF-01 and LIF-02. DE
 
 Project fields and corrections remain owner/administrator actions. Reopening never changes task status automatically.
 
-**LIF-02  C / P.** (revised 2026-12-03, DEC-04, DEC-31.1) Superseded by DEC-31: the marker was "P". The rule and its exceptions are C (DEC-04). The paragraph after them, on the precedence of LIF-03, stays P until the approver confirms the DEC-31.4 scope. Archived projects/tasks are read-only for ordinary business edits. Explicit exceptions:
+**LIF-02  C.** (revised 2026-12-03, DEC-04, DEC-31.1) Superseded by DEC-31: the marker was "P". The rule and its exceptions are C (DEC-04). The paragraph after them, on the precedence of LIF-03, is C (DEC-37.3). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P", and "The paragraph after them, on the precedence of LIF-03, stays P until the approver confirms the DEC-31.4 scope." Archived projects/tasks are read-only for ordinary business edits. Explicit exceptions:
 
 * existing authorised archive/restore operations
 * owner/administrator access/ownership management
@@ -785,9 +789,9 @@ Project fields and corrections remain owner/administrator actions. Reopening nev
 
 Restoring a task within an archived parent clears only its task archive flag and leaves it absent from ordinary boards. Restoring a project leaves lifecycle and individually archived tasks unchanged. Archive/restore is housekeeping, not completion.
 
-P: LIF-03 is the canonical rule for lifecycle actions. Where LIF-01 or LIF-02 differ from LIF-03, LIF-03 applies. LIF-03 has one archived exception that LIF-02 does not list. An administrator can hide a comment on an archived task or on a task in an archived project (CO-01). Hiding a comment is moderation. It is not an ordinary business edit. This paragraph stays P until the approver confirms the DEC-31.4 scope. (added 2026-12-02, N-014, DEC-29) (revised 2026-12-03, DEC-31)
+C (DEC-37.3): LIF-03 is the canonical rule for lifecycle actions. Where LIF-01 or LIF-02 differ from LIF-03, LIF-03 applies. LIF-03 has one archived exception that LIF-02 does not list. An administrator can hide a comment on an archived task or on a task in an archived project (CO-01). Hiding a comment is moderation. It is not an ordinary business edit. (added 2026-12-02, N-014, DEC-29) (revised 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P", and the paragraph ended "This paragraph stays P until the approver confirms the DEC-31.4 scope."
 
-**LIF-03  C / P.** (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P". P: Action-by-state matrix. It applies LIF-01 and LIF-02 to every action. It applies to direct API requests, bulk actions and background jobs, not only to interface controls. AC-19 (03-access-control) enforces it. Who can perform each action is in 03-access-control. (added 2026-12-02, R-026) LIF-03 is the canonical rule for lifecycle actions. LIF-01, LIF-02 and AC-19 refer to it. (revised 2026-12-02, N-014, DEC-29)
+**LIF-03  C.** (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P". (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "C / P", and the next sentence had the marker "P". C (DEC-37.3): Action-by-state matrix. It applies LIF-01 and LIF-02 to every action. It applies to direct API requests, bulk actions and background jobs, not only to interface controls. AC-19 (03-access-control) enforces it. Who can perform each action is in 03-access-control. (added 2026-12-02, R-026) LIF-03 is the canonical rule for lifecycle actions. LIF-01, LIF-02 and AC-19 refer to it. (revised 2026-12-02, N-014, DEC-29)
 
 States:
 
@@ -823,7 +827,7 @@ Status of the cells (revised 2026-12-03, DEC-31):
 
 * C (LIF-01, LIF-02, DEC-04): every cell that is not in the P list below. LIF-01 or LIF-02 decides each of these cells. For some of them, PR-05, CF-07 and the C part of AC-24 rule 9 also apply (DEC-31.4). Superseded by DEC-31: these cells had the marker "P".
 * C (LIF-01, LIF-02, DEC-04): the four states. LIF-01 enables task work only for an unarchived task in an unarchived Planned, Active or On Hold project. LIF-02 makes archived projects and tasks read-only. D-06 gives only the term "effectively archived". Superseded by DEC-31: the states had the marker "P".
-* P: these cells. Only LIF-03 decides them. They stay P until the approver confirms the DEC-31.4 scope:
+* C (LIF-03, DEC-37.3): these cells. Only LIF-03 decides them. (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: these cells. Only LIF-03 decides them. They stay P until the approver confirms the DEC-31.4 scope:". The cells are:
   * Manual reorder (KX-10): Closed, Archived project and Archived task
   * Edit own comment: Closed
   * Hide a comment (administrator): Closed, Archived project and Archived task
@@ -833,7 +837,7 @@ Status of the cells (revised 2026-12-03, DEC-31):
 
 * C (BK-02, DEC-05): A bulk action (BK-01) checks each selected task against its row. One denied task stops the whole batch (BK-02). (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
 * C (CF-10, DEC-31.4): A definition change on an organisation field (CF-10) updates stored values on records in every state. It is a definition change, not an ordinary edit of those records. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
-* P: LIF-01 and LIF-02 do not state the Closed rows for comment editing, comment hiding, progress updates, risks/issues and project custom field definitions. This matrix proposes them. The Closed row for definitions answers the open point on AC-24 rule 9 in 03-access-control.
+* C (LIF-03, DEC-37.3): LIF-01 and LIF-02 do not state the Closed rows for comment editing, comment hiding, progress updates, risks/issues and project custom field definitions. This matrix decides them. The Closed row for definitions answers the open point on AC-24 rule 9 in 03-access-control. (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P", and "This matrix proposes them."
 
 (added 2026-12-02, R-026)
 
@@ -1139,3 +1143,4 @@ Modals and meanings that the requester must examine:
 | KB-02.P, D-06, section 6.1, section 12 | DEC-31 consistency pass, after parts 1–7. KB-02.P and the section 6.1 Team board row: AC-17, AC-18 and the C parts of AC-04 are C. The D-06 sentence on the same set of records is C (FL-01, DEC-10). The section 12 pointer to the acknowledgement target is C (04 write response row, DEC-11). Old markers and words kept in "Superseded by DEC-31" notes | DEC-31.2, DEC-31.4 |
 | Header, related documents, section 5.1 | DEC-32 (2026-12-04). Decision range DEC-15–DEC-32, version unchanged. The related-documents row lists DEC-01–DEC-32. The team retirement integrity rule gets a C sentence: a retired team gives no access through grants or memberships (DEC-32.1). The P parts of the rule stay P. Old words kept in a "Superseded by DEC-32" note | DEC-32.1 |
 | Header, related documents, section 5.1 | DEC-33 (2026-12-04). Decision range DEC-15–DEC-33, version unchanged. The related-documents row lists DEC-01–DEC-33 and OI-01–OI-15. The team retirement integrity rule gets a C sentence: retiring a team is an access change (DEC-33). The P parts of the rule stay P. Old words kept in a "Superseded by DEC-33" note | DEC-33 |
+| How to read this document, sections 2, 4.1, 6.1, 6.4, 7, 8 and 11 | DEC-37 (2026-12-06). DEC-37.3 confirms the DEC-31.4 scope note. P to C: LIF-03, D-06, CF-16 and CF-17, and LIF-02 (the LIF-03 precedence paragraph). Also P to C:<br>- the parts of CF-07, CF-10, CF-14, RT-02, RT-03 and RT-07 that waited for LIF-03, AC-29 or RCF-07<br>- the PR-02 custom fields row and the section 6.1 task details row<br>- the section 6.4 CF-17 preview sentence and D-06 sentence.<br>PUB-04, the RAG default, the reason limit and the section 12.1 limits stay P. CF-16 stays C / P because of these limits. The section 6.4 R-008 sentences do not change. New note in "How to read this document", and the DEC-31 status note there records the outcome. Old text kept in "Superseded by DEC-37" notes | DEC-37.3 |

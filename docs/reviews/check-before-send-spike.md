@@ -197,18 +197,22 @@ This record changes no finding status. The approver records each status in `docs
 
 These items need a decision or a later packet. This packet does not change the documents.
 
-1. R-003 and N-001: the approver decides whether point 11 is the foundation evidence of DEC-30.1 for these findings. The approver records the status in `docs/reviews/gate-i2-evidence.md` (rows R-003 and N-001). The DEC-37 docs packet can record this.
+DEC-37 (07-decision-register, section 5.16) decides follow-ups 1, 2, 3, 4 and 8. The results in sections 1-5 do not change.
+
+1. R-003 and N-001: the approver decides whether point 11 is the foundation evidence of DEC-30.1 for these findings. The approver records the status in `docs/reviews/gate-i2-evidence.md` (rows R-003 and N-001). The DEC-37 docs packet can record this. Decided (2026-12-06, DEC-37.14): point 11 is the foundation evidence. R-003 and N-001 are Settled.
 2. The window of case h, variant 2: the approver decides whether it is acceptable as part of the accepted boundary. ARCHITECTURE.md 6.3 can state three rules:
    - The writer confirms its session immediately before the hand-off.
    - A failed COMMIT after a hand-off closes the connection.
    - A backend death in the last reply window can let one identifier-only frame out after the commit.
+   - Decided (2026-12-06, DEC-37.14): the window is part of the accepted boundary. ARCHITECTURE.md 6.3 states the three rules.
 3. Access change under load (section 3.1, item 1). The approver decides whether ARCHITECTURE.md 4.5 needs a statement about this wait. Options:
    - Keep the design. The live workload test (R-038) measures the wait at the real load.
    - Use the batch mode, so that one transaction serves several queued frames.
    - Cap the check rate of the hub, or close a slow connection earlier (ARCHITECTURE.md 6.8, outbound queue).
    - Give the access change a longer lock timeout than the protected writes.
-4. Isolation level (section 3.1, item 3). ARCHITECTURE.md 6.3 can state that the check runs in READ COMMITTED. The other option is a snapshot after the row lock.
+   - Decided (2026-12-06, DEC-37.15): keep the design. R-038 measures the wait at the real workload before the Increment 2 live-update acceptance. A long wait starts a review.
+4. Isolation level (section 3.1, item 3). ARCHITECTURE.md 6.3 can state that the check runs in READ COMMITTED. The other option is a snapshot after the row lock. Decided (2026-12-06, DEC-37.14): ARCHITECTURE.md 6.3 states that the check runs in READ COMMITTED.
 5. The independent `disclosure_changed` signal of ARCHITECTURE.md 6.4 is P and not built. Increment 2 builds it with the live hub. AT-102 point 3 tests it.
 6. The batch mode of ARCHITECTURE.md 6.3 works and keeps the boundary for the whole batch. Increment 2 can use it from the start.
 7. AT-102 and AT-88 run in Increment 2 with a real WebSocket. They add the socket write after the hand-off, the network, and the closure message `subscription.closed`.
-8. `docs/reviews/gate-i2-evidence.md`: the approver updates the rows R-003 and N-001 with this record.
+8. `docs/reviews/gate-i2-evidence.md`: the approver updates the rows R-003 and N-001 with this record. Done (2026-12-06, DEC-37.14): the rows R-003 and N-001 cite this record.
