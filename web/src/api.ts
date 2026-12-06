@@ -141,15 +141,16 @@ export async function fetchMe(interaction: Interaction): Promise<Me | null> {
   return (await response.json()) as Me;
 }
 
-// DEC-29.5: remove every piece of application data that the browser holds.
-export async function clearBrowserState(): Promise<void> {
+// DEC-29.5: remove every piece of application data that the browser holds. Sign-out goes to
+// "/". An account switch keeps the current path, which holds IDs only.
+export async function clearBrowserState(path = "/"): Promise<void> {
   window.localStorage.clear();
   window.sessionStorage.clear();
   if ("caches" in window) {
     const names = await window.caches.keys();
     await Promise.all(names.map((name) => window.caches.delete(name)));
   }
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", path);
 }
 
 export interface SignOutSteps {

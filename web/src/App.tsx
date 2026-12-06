@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Interaction, type Me, ROLE_LABELS, SIGN_IN_PATH, fetchMe, signOut } from "./api";
+import {
+  type Interaction,
+  type Me,
+  ROLE_LABELS,
+  SIGN_IN_PATH,
+  clearBrowserState,
+  fetchMe,
+  signOut,
+} from "./api";
 import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
@@ -28,6 +36,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // that was sent before it as applied, so only a read sent after it can sign the user in.
   const sentReads = useRef(0);
   const appliedRead = useRef(0);
+  // Round 4 (DEC-29.5): the ID of the last confirmed user, to detect an account switch.
+  const lastUser = useRef<string | null>(null);
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
@@ -39,11 +49,23 @@ export function App({ navigate = replaceLocation }: AppProps) {
     let active = true;
     const read = (interaction: Interaction) => {
       const id = ++sentReads.current;
-      const apply = (me: Me | null) => {
+      const apply = async (me: Me | null) => {
         if (!active || id <= appliedRead.current) {
           return;
         }
         appliedRead.current = id;
+        // DEC-29.5, AC-29: on an account switch (another user, or no user), hide everything,
+        // clear the browser state, and only then render. The same user changes nothing.
+        const previous = lastUser.current;
+        if (previous !== null && me?.id !== previous) {
+          setSession({ status: "loading" });
+          setSignOutFailed(false);
+          await clearBrowserState(window.location.pathname);
+          if (!active || appliedRead.current !== id) {
+            return;
+          }
+        }
+        lastUser.current = me?.id ?? null;
         setSession(me === null ? { status: "signed-out" } : { status: "signed-in", me });
       };
       // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
@@ -54,9 +76,19 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // A refresh when the window gets focus is background traffic. It never sends the marker.
     const refresh = () => read("background");
     window.addEventListener("focus", refresh);
+    // A page restored from the back-forward cache shows nothing until /me confirms the session.
+    // Going back is a navigation, so the read is a user action.
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setSession({ status: "loading" });
+        read("user");
+      }
+    };
+    window.addEventListener("pageshow", restored);
     return () => {
       active = false;
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", restored);
     };
   }, []);
 
@@ -91,7 +123,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
             </button>
           </div>
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
-          <Screen route={route} me={session.me} navigate={navigateRoute} onSignedOut={onSignedOut} />
+          {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
+          <Screen
+            key={session.me.id}
+            route={route}
+            me={session.me}
+            navigate={navigateRoute}
+            onSignedOut={onSignedOut}
+          />
         </>
       )}
     </main>
