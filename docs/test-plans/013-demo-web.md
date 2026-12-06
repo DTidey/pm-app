@@ -76,7 +76,14 @@ Beyond the spec edge cases:
     - A focus after a hidden period also hides the content. A plain focus hides nothing.
     - A 401 during a resume wins over the later `/me` answer of that resume.
     - A failed page-load `/me` shows the sign-in link. A failed resume check keeps the content hidden until a later check.
-20. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+20. Round 6 (Codex review), in `App.test.tsx`, with two pending `/me` reads:
+    - An older answer A after a resume keeps the content hidden. The new answer B shows only the fresh screen of B.
+    - An older answer after a resume, then the new answer A, gives the draft back without a mount.
+    - An older answer A after a restore shows nothing of A. The new answer B wins.
+    - An older restore read that fails after a resume changes nothing.
+    - An older answer B after a resume starts no switch and clears nothing.
+    - A resume during a switch that waits on the clearing stops that switch.
+21. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.

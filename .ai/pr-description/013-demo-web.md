@@ -61,7 +61,7 @@
 
 - Disposition: the server authorisation of packet 012 does not change. The screens hide controls by role for convenience only. The new client code renders user text as text, keeps the CSRF token in memory and puts only IDs in the page address. No new dependency.
 - Results:
-  - `make test` after round 5: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the `/projects` paths of `test_spa_index`. Vitest: 12 files, 177 tests passed. The build passed `check:no-eval`.
+  - `make test` after round 6: pytest 1578 passed, 0 skipped. The PostgreSQL 17, Dex, image and proxy Docker tests ran, including the `/projects` paths of `test_spa_index`. Vitest: 12 files, 183 tests passed. The build passed `check:no-eval`.
   - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities) and `make precommit` passed.
   - `.github/scripts/validate_pr.py` passed on this draft.
   - A mutation check: three deliberate faults (a marked reload, a fixed revision, an open `canWrite()`) each made tests fail.
@@ -82,6 +82,7 @@
     - A 401 during the browser-state clearing now stops the account switch.
     - A screen that mounts after a background `/me` check loads without the user marker.
     - A resumed tab hides its mounted content until `/me` answers. The same user gets the open draft back.
+  - Round 6 (Codex review): a resume or a restore now ignores every `/me` read sent before it. An older answer cannot show the old user again.
   - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
 - Not checked:
   - The slice in a real browser on the development stack, with Dex sign-in.

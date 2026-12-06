@@ -50,6 +50,7 @@ Packet: `docs/specs/013-demo-web.md`
 - Round 5: a 401 during the clearing overtook the switch. `appliedRead` did not detect it, because the sign-out set it to the pending read ID. A session generation counter now detects every change.
 - Round 5: the remounted screen of a background switch loaded with the marker. The read that set the session now passes its interaction to the next mount through a context. An effect resets it to "user" after each commit.
 - Round 5: a tab that returns from hidden now hides its content with the `hidden` attribute until `/me` answers. The tree stays mounted, so the same user keeps the draft. A failed resume check keeps the content hidden until a later check confirms the user.
+- Round 6: a `/me` read sent before a resume or a restore arrived first and showed the old user again. Both events now mark every earlier read as applied and raise the generation counter.
 
 ## The interaction marker
 
