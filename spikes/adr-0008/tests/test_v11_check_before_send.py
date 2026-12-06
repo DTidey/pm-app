@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from v11_support import (
     PmDb,
+    RaceConfig,
     RaceStats,
     Revocation,
     World,
@@ -32,6 +33,7 @@ from v11_support import (
     create_pm_database,
     evaluate,
     grant_all,
+    race_verdict,
     revoke_grant,
     seed,
 )
@@ -44,6 +46,7 @@ from spike0008.sendcheck import (
     Connection,
     Frame,
     ObservedRevision,
+    Subscription,
 )
 
 SPIKE_ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +57,9 @@ CLOSURE_SECONDS = 5.0  # AC-27 rule 18, the P value
 OBSERVED_POLL_SECONDS = 1.0  # ARCHITECTURE.md 6.4: the revision row is read every second
 # The race loop offers more frames than the writers can check, so frames queue (AT-102 point 2).
 RACE_GAP_SECONDS = env_int("SPIKE_V11_GAP_MS", 5) / 1000
+# The bound of one whole race repetition (producer, revocations and drain). Round 2 measured
+# about 21 s per default repetition, with lock waits up to 19.4 s. A breach is a Fail.
+REPETITION_TIMEOUT_S = env_int("SPIKE_V11_REP_TIMEOUT_S", 300)
 # A paced load for the revocation wait in case f: 5 events per second to every recipient.
 PACED_GAP_SECONDS = env_int("SPIKE_V11_PACED_GAP_MS", 200) / 1000
 
@@ -62,6 +68,7 @@ EXPECTED = [
     "b_row_held_first",
     "c_check_cannot_run",
     "d_race_loop",
+    "d_minimal_mixed",
     "e_observed_revision",
     "f_cost",
     "g_closure",
@@ -298,9 +305,12 @@ async def race_repetition(
     frames: int,
     revokes: int,
     gap: float = RACE_GAP_SECONDS,
-) -> None:
+    timeout: float = REPETITION_TIMEOUT_S,
+) -> bool:
     """One repetition: a frame stream (mean `gap` seconds apart) and revocations at random
-    points, concurrently."""
+    points, concurrently. The whole repetition is bounded. A timeout or a failed access change
+    is recorded in `stats.aborted` (a Fail), and the repetition is not evaluated. Return
+    whether it completed."""
     starts = {user_id: len(conn.frames) for user_id, conn in conns.items()}
     duration = frames * gap
     revocations = []
@@ -320,8 +330,16 @@ async def race_repetition(
             hub.fan_out(world.topic)  # coverage: a frame that is surely checked after the commit
 
     started = time.monotonic()
-    await asyncio.gather(producer(), revoker())
-    await asyncio.wait_for(hub.drain(), 300)
+    try:
+        async with asyncio.timeout(timeout):
+            await asyncio.gather(producer(), revoker())
+            await hub.drain()
+    except TimeoutError:
+        stats.aborted.append(f"repetition timed out after {timeout} s")
+        return False
+    except psycopg.Error as error:
+        stats.aborted.append(f"access change failed: {type(error).__name__}: {error}"[:200])
+        return False
     stats.drained_seconds += time.monotonic() - started
     evaluate(
         stats,
@@ -332,13 +350,17 @@ async def race_repetition(
         expected_revocations=revokes,
         checked=hub.mode == CHECKED,
     )
+    return True
 
 
-def race_verdict(stats: RaceStats) -> str:
-    """Fail on a violation. Partial when the loop did not exercise what it claims."""
-    if stats.violations or stats.delivered_then_commit_failed:
-        return "Fail"
-    return "Partial" if stats.coverage_failures else "Pass"
+def race_config(repetitions_var: str, repetitions_default: int) -> RaceConfig:
+    """The validated race counts. An invalid value fails the case before it runs."""
+    return RaceConfig(
+        connections=CONNECTIONS,
+        repetitions=env_int(repetitions_var, repetitions_default),
+        frames=env_int("SPIKE_V11_FRAMES", 400),
+        revokes=env_int("SPIKE_V11_REVOKES", 10),
+    )
 
 
 async def regrant(pm_db: PmDb, world: World) -> None:
@@ -346,20 +368,28 @@ async def regrant(pm_db: PmDb, world: World) -> None:
         await grant_all(conn, world.project, world.admin, world.users)
 
 
-async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]) -> None:
-    reps = env_int("SPIKE_V11_REPS", 5)
-    frames = env_int("SPIKE_V11_FRAMES", 400)
-    revokes = min(env_int("SPIKE_V11_REVOKES", 10), CONNECTIONS)
-    seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
+async def run_checked_race(
+    hubs: list[CheckedHub], pm_db: PmDb, engine: AsyncEngine, config: RaceConfig, seed_value: int
+) -> tuple[RaceStats, float]:
     rng = random.Random(seed_value)
-    world = await seed(pm_db.owner, CONNECTIONS)
+    world = await seed(pm_db.owner, config.connections)
     hub = new_hub(hubs, pm_db, engine)
     conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
     stats = RaceStats()
     started = time.monotonic()
-    for _ in range(reps):
+    for _ in range(config.repetitions):
         await regrant(pm_db, world)
-        await race_repetition(hub, pm_db, world, conns, stats, rng, frames, revokes)
+        args = (hub, pm_db, world, conns, stats, rng, config.frames, config.revokes)
+        if not await race_repetition(*args):
+            break
+    return stats, time.monotonic() - started
+
+
+async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]) -> None:
+    config = race_config("SPIKE_V11_REPS", 5)
+    reps, frames, revokes = config.repetitions, config.frames, config.revokes
+    seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
+    stats, seconds = await run_checked_race(hubs, pm_db, engine, config, seed_value)
     summary = stats.summary()
     verdict = race_verdict(stats)
     RESULTS["d_race_loop"] = {
@@ -368,23 +398,43 @@ async def test_case_d_race_loop(pm_db: PmDb, engine: AsyncEngine, hubs: list[Che
         "repetitions": reps,
         "frames_per_repetition": frames,
         "revocations_per_repetition": revokes,
-        "seconds": round(time.monotonic() - started, 1),
+        "connections": config.connections,
+        "seconds": round(seconds, 1),
+        "repetition_timeout_s": REPETITION_TIMEOUT_S,
         "gap_ms_mean": RACE_GAP_SECONDS * 1000,
-        "offered_checks_per_second": round(stats.frames / stats.offered_seconds, 1),
-        "served_checks_per_second": round(stats.frames / stats.drained_seconds, 1),
+        "offered_checks_per_second": round(stats.frames / max(stats.offered_seconds, 1e-9), 1),
+        "served_checks_per_second": round(stats.frames / max(stats.drained_seconds, 1e-9), 1),
         "revocation_lock_wait": percentiles(stats.lock_waits),
         **summary,
     }
     assert verdict == "Pass", summary
     assert stats.post_commit_drops >= stats.revocations == reps * revokes
+    assert stats.control_deliveries > 0
+
+
+async def test_case_d_minimal_mixed_configuration(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    """The smallest supported race: 2 connections, 1 revocation, 1 control user."""
+    config = RaceConfig(connections=2, repetitions=1, frames=20, revokes=1)
+    stats, seconds = await run_checked_race(hubs, pm_db, engine, config, seed_value=11)
+    verdict = race_verdict(stats)
+    RESULTS["d_minimal_mixed"] = {
+        "verdict": verdict,
+        "configuration": {"connections": 2, "repetitions": 1, "frames": 20, "revokes": 1},
+        "seconds": round(seconds, 1),
+        **stats.summary(),
+    }
+    assert verdict == "Pass", stats.summary()
+    assert stats.revocations == 1 and stats.post_commit_drops >= 1
+    assert stats.control_deliveries == 21  # 20 frames and 1 coverage frame to the control user
 
 
 async def test_case_e_observed_revision_race_loop(
     pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
 ) -> None:
-    reps = env_int("SPIKE_V11_V05_REPS", 5)
-    frames = env_int("SPIKE_V11_FRAMES", 400)
-    revokes = min(env_int("SPIKE_V11_REVOKES", 10), CONNECTIONS)
+    config = race_config("SPIKE_V11_V05_REPS", 5)
+    reps, frames, revokes = config.repetitions, config.frames, config.revokes
     seed_value = env_int("SPIKE_V11_SEED", int(time.time()))
     rng = random.Random(seed_value)
     world = await seed(pm_db.owner, CONNECTIONS)
@@ -395,7 +445,7 @@ async def test_case_e_observed_revision_race_loop(
     stats = RaceStats()
     ran = 0
     try:
-        while ran < reps and not stats.checked_after_commit:
+        while ran < reps and not stats.checked_after_commit and not stats.aborted:
             await regrant(pm_db, world)
             current = await _revision(pm_db.owner)
             await wait_until(lambda c=current: asyncio.sleep(0, observed.value == c), 10)
@@ -404,9 +454,10 @@ async def test_case_e_observed_revision_race_loop(
     finally:
         await observed.stop()
     found = bool(stats.checked_after_commit)
-    covered = not stats.coverage_failures
+    covered = stats.repetitions > 0 and not stats.coverage_failures
+    verdict = "Fail" if stats.aborted else "Pass" if found and covered else "Partial"
     RESULTS["e_observed_revision"] = {
-        "verdict": "Pass" if found and covered else "Partial",
+        "verdict": verdict,
         "meaning": "Pass: the race loop finds the v0.5 violation, so it can see the difference",
         "seed": seed_value,
         "repetitions_run": ran,
@@ -414,6 +465,7 @@ async def test_case_e_observed_revision_race_loop(
         "poll_seconds": OBSERVED_POLL_SECONDS,
         **stats.summary(),
     }
+    assert not stats.aborted, stats.aborted
     assert found, f"no v0.5 violation within {ran} repetitions: {stats.summary()}"
     assert covered, stats.coverage_failures
 
@@ -481,8 +533,7 @@ async def test_case_f_check_cost(pm_db: PmDb, engine: AsyncEngine, hubs: list[Ch
         all(run["delivered"] == run["frames"] == run["expected_frames"] for run in runs)
         and all(run["mean_frames_per_transaction"] == run["batch"] for run in runs)
         and all(run["check_per_frame"]["count"] == run["frames"] for run in runs)
-        and not paced["violations"]
-        and not paced["coverage_failures"]
+        and paced["verdict"] == "Pass"
     )
     RESULTS["f_cost"] = {
         "verdict": "Pass" if ok else "Fail",
@@ -499,8 +550,13 @@ async def paced_revocation_wait(
     hubs: list[CheckedHub], pm_db: PmDb, engine: AsyncEngine, world: World
 ) -> dict[str, Any]:
     """The access change lock wait while the writers keep up with a paced frame stream."""
-    frames = env_int("SPIKE_V11_PACED_FRAMES", 50)
-    revokes = min(5, len(world.users))
+    config = RaceConfig(
+        connections=len(world.users),
+        repetitions=1,
+        frames=env_int("SPIKE_V11_PACED_FRAMES", 50),
+        revokes=min(5, len(world.users) - 1),  # 1 control user stays
+    )
+    frames, revokes = config.frames, config.revokes
     hub = new_hub(hubs, pm_db, engine)
     conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
     stats = RaceStats()
@@ -520,6 +576,8 @@ async def paced_revocation_wait(
         "control_deliveries": stats.control_deliveries,
         "errors": stats.errors,
         "coverage_failures": summary["coverage_failures"],
+        "aborted": stats.aborted,
+        "verdict": race_verdict(stats),
     }
 
 
@@ -814,3 +872,141 @@ async def _kill_then_revoke(
     pause.release.set()
     await decided([frame])
     return {"frame": frame, "rev": rev}
+
+
+# ---- Round 3 regressions: the shared evaluator gives no Pass without its controls (no Docker).
+
+
+def _fake_race(
+    users: int, revoked: int, *, deny_all: bool = False, frames: int = 2
+) -> tuple[RaceStats, dict[uuid.UUID, Connection], dict[uuid.UUID, int], list[Revocation]]:
+    """Synthetic outcomes: each revoked user's post-commit frames are denied, controls get
+    deliveries unless `deny_all`."""
+    project = uuid.uuid4()
+    conns = {}
+    revocations = []
+    for index in range(users):
+        user = uuid.uuid4()
+        conn = Connection(user, [Subscription(user, project)])
+        is_revoked = index < revoked
+        rev = Revocation(user, project, 2, started=1.0, lock_granted=1.1, committed=1.2)
+        for number in range(frames):
+            frame = Frame(conn.subscriptions[0], f"e{number}", enqueued_at=2.0)
+            frame.check_started, frame.revision = 2.0, 2
+            frame.outcome = "denied" if is_revoked or deny_all else "delivered"
+            frame.handed_at = None if frame.outcome == "denied" else 2.1
+            conn.frames.append(frame)
+        conns[user] = conn
+        if is_revoked:
+            revocations.append(rev)
+    return RaceStats(), conns, {user: 0 for user in conns}, revocations
+
+
+def _evaluate_fake(users: int, revoked: int, **kwargs: Any) -> RaceStats:
+    stats, conns, starts, revocations = _fake_race(users, revoked, **kwargs)
+    evaluate(
+        stats,
+        conns,
+        starts,
+        revocations,
+        expected_frames=sum(len(c.frames) for c in conns.values()),
+        expected_revocations=revoked,
+    )
+    return stats
+
+
+def test_regression_evaluator_passes_a_mixed_run() -> None:
+    assert race_verdict(_evaluate_fake(3, 1)) == "Pass"  # the positive control of the fakes
+
+
+@pytest.mark.parametrize(
+    ("users", "revoked", "deny_all", "reason"),
+    [
+        (3, 0, False, "no revocation"),
+        (3, 3, False, "every user revoked"),
+        (3, 1, True, "got none"),
+    ],
+    ids=["zero-revocations", "all-users-revoked", "always-deny"],
+)
+def test_regression_evaluator_refuses_a_vacuous_pass(
+    users: int, revoked: int, deny_all: bool, reason: str
+) -> None:
+    stats = _evaluate_fake(users, revoked, deny_all=deny_all)
+    assert race_verdict(stats) == "Partial"
+    assert any(reason in failure for failure in stats.coverage_failures), stats.coverage_failures
+
+
+def test_regression_evaluator_refuses_zero_frames() -> None:
+    stats = _evaluate_fake(3, 1, frames=0)
+    assert race_verdict(stats) == "Partial"
+    assert any("no frame" in failure for failure in stats.coverage_failures)
+
+
+def test_regression_no_repetition_is_not_a_pass() -> None:
+    assert race_verdict(RaceStats()) == "Partial"
+
+
+def test_regression_aborted_repetition_is_a_fail() -> None:
+    stats = _evaluate_fake(3, 1)
+    stats.aborted.append("repetition timed out after 1 s")
+    assert race_verdict(stats) == "Fail"
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {"repetitions": 0},
+        {"frames": 0},
+        {"revokes": 0},
+        {"revokes": 30},
+        {"revokes": 31},
+    ],
+    ids=["zero-repetitions", "zero-frames", "zero-revokes", "all-revoked", "more-than-all"],
+)
+def test_regression_race_config_rejects_vacuous_counts(counts: dict[str, int]) -> None:
+    values = {"connections": 30, "repetitions": 5, "frames": 400, "revokes": 10, **counts}
+    with pytest.raises(ValueError, match="invalid race configuration"):
+        RaceConfig(**values)
+
+
+def test_regression_race_config_accepts_supported_counts() -> None:
+    RaceConfig(connections=2, repetitions=1, frames=1, revokes=1)  # minimal mixed
+    RaceConfig(connections=30, repetitions=5, frames=400, revokes=10)  # the defaults
+    RaceConfig(connections=30, repetitions=1, frames=1, revokes=29)  # 1 control user
+
+
+# ---- Round 3 regressions: bounded waits. A timeout is explicit evidence, never a Pass.
+
+
+async def test_regression_access_change_wait_is_bounded(pm_db: PmDb) -> None:
+    world = await seed(pm_db.owner, 1)
+    async with await psycopg.AsyncConnection.connect(pm_db.owner) as blocker:
+        await blocker.execute("UPDATE disclosure_revision SET value = value")  # holds the row
+        started = time.monotonic()
+        # The outer bound turns a missing statement bound into a fast failure, not a hang.
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            async with asyncio.timeout(5):
+                await revoke_grant(
+                    pm_db.owner, world.users[0], world.project, statement_timeout_ms=300
+                )
+        waited = time.monotonic() - started
+        await blocker.rollback()
+    assert 0.25 < waited < 5
+
+
+async def test_regression_race_repetition_timeout_is_a_fail(
+    pm_db: PmDb, engine: AsyncEngine, hubs: list[CheckedHub]
+) -> None:
+    world = await seed(pm_db.owner, 2)
+    hub = new_hub(hubs, pm_db, engine)
+    conns = {user_id: hub.connect(user_id, [world.project]) for user_id in world.users}
+    stats = RaceStats()
+    async with await psycopg.AsyncConnection.connect(pm_db.owner) as blocker:
+        await blocker.execute("UPDATE disclosure_revision SET value = value")  # stalls both sides
+        completed = await race_repetition(
+            hub, pm_db, world, conns, stats, random.Random(1), 5, 1, timeout=0.5
+        )
+        await blocker.rollback()
+    assert not completed and stats.repetitions == 0
+    assert stats.aborted == ["repetition timed out after 0.5 s"]
+    assert race_verdict(stats) == "Fail"

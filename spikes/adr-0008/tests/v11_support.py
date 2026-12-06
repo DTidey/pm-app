@@ -29,6 +29,10 @@ ALEMBIC_INI = Path(__file__).resolve().parents[3] / "api" / "alembic.ini"
 # A test-only login role inside the throwaway container. The pm migrations grant its privileges.
 RUNTIME_ROLE = "spike_runtime"
 RUNTIME_PASSWORD = "spike-runtime-test-only"  # nosec B105: testcontainers role, never reused
+# Bounds of the access change stand-in. The measured lock wait under an overloaded hub reached
+# 19.4 s in round 2, so the statement bound leaves about 3x margin. A breach raises: never a Pass.
+ACCESS_CONNECT_TIMEOUT_S = int(os.environ.get("SPIKE_V11_ACCESS_CONNECT_TIMEOUT_S", "10"))
+ACCESS_STATEMENT_TIMEOUT_MS = int(os.environ.get("SPIKE_V11_ACCESS_TIMEOUT_MS", "60000"))
 STAND_INS = "export_file, attempt_log, export_job, access_grant, spike_user, disclosure_revision"
 
 
@@ -150,11 +154,19 @@ async def access_change(
     params: tuple[Any, ...],
     *,
     application_name: str = "v11-access-change",
+    statement_timeout_ms: int | None = None,
 ) -> Revocation:
     """ARCHITECTURE.md 4.5: UPDATE disclosure_revision first, then the change, then the
-    `access.changed` event under the outbox lock (last step), in one transaction."""
+    `access.changed` event under the outbox lock (last step), in one transaction. The connect
+    and every statement are bounded."""
+    timeout_ms = (
+        ACCESS_STATEMENT_TIMEOUT_MS if statement_timeout_ms is None else statement_timeout_ms
+    )
     async with await psycopg.AsyncConnection.connect(
-        dsn, application_name=application_name
+        dsn,
+        application_name=application_name,
+        connect_timeout=ACCESS_CONNECT_TIMEOUT_S,
+        options=f"-c statement_timeout={timeout_ms}",
     ) as conn:
         started = time.monotonic()
         cur = await conn.execute("UPDATE disclosure_revision SET value = value + 1 RETURNING value")
@@ -180,6 +192,31 @@ async def revoke_grant(
     )
 
 
+@dataclass(frozen=True)
+class RaceConfig:
+    """The counts of one race loop. Each must make the case able to fail (no vacuous run)."""
+
+    connections: int
+    repetitions: int
+    frames: int
+    revokes: int
+
+    def __post_init__(self) -> None:
+        problems = []
+        if self.repetitions < 1:
+            problems.append("at least 1 repetition")
+        if self.frames < 1:
+            problems.append("at least 1 frame per repetition")
+        if self.revokes < 1:
+            problems.append("at least 1 revocation per repetition (the drop controls)")
+        if self.revokes > self.connections - 1:
+            problems.append(
+                "at most connections - 1 revocations, so that 1 control user keeps its grant"
+            )
+        if problems:
+            raise ValueError(f"invalid race configuration {self}: needs " + ", ".join(problems))
+
+
 @dataclass
 class RaceStats:
     frames: int = 0
@@ -200,6 +237,7 @@ class RaceStats:
     post_commit_drops: int = 0  # ... and dropped (denied)
     control_deliveries: int = 0  # deliveries to users not revoked in the repetition
     coverage_failures: list[str] = field(default_factory=list)  # the case did not exercise...
+    aborted: list[str] = field(default_factory=list)  # timeouts and errors: explicit evidence
     lock_waits: list[float] = field(default_factory=list)
     max_backlog: int = 0  # the longest writer queue seen by the producer
     offered_seconds: float = 0.0
@@ -234,6 +272,7 @@ class RaceStats:
             "post_commit_drops": self.post_commit_drops,
             "control_deliveries": self.control_deliveries,
             "coverage_failures": self.coverage_failures[:10],
+            "aborted": self.aborted,
             "max_backlog": self.max_backlog,
             "examples": (self.checked_after_commit + self.handed_after_commit)[:5],
         }
@@ -256,6 +295,10 @@ def evaluate(
     rep = stats.repetitions
     frames = [f for user_id, conn in conns.items() for f in conn.frames[starts[user_id] :]]
     _count_outcomes(stats, frames)
+    if not frames:
+        stats.coverage_failures.append(f"rep {rep}: no frame")
+    if not revocations:
+        stats.coverage_failures.append(f"rep {rep}: no revocation, so no drop control")
     if len(frames) != expected_frames:
         stats.coverage_failures.append(
             f"rep {rep}: {len(frames)} frames, {expected_frames} expected"
@@ -267,6 +310,8 @@ def evaluate(
     if any(f.outcome == "error" for f in frames):
         stats.coverage_failures.append(f"rep {rep}: frames with outcome error")
     revoked = {rev.user_id for rev in revocations}
+    if not set(conns) - revoked:
+        stats.coverage_failures.append(f"rep {rep}: every user revoked, so no delivery control")
     for user_id, conn in conns.items():
         if user_id in revoked:
             continue
@@ -329,3 +374,13 @@ def _evaluate_revocation(
         stats.coverage_failures.append(f"no frame of {user} was checked after its revocation")
     elif checked and post_drops == 0:
         stats.coverage_failures.append(f"no post-commit frame of {user} was dropped")
+
+
+def race_verdict(stats: RaceStats) -> str:
+    """Fail on a violation or an aborted repetition. Partial when the loop did not exercise
+    what it claims, also when no repetition was evaluated. Pass only with full coverage."""
+    if stats.violations or stats.delivered_then_commit_failed or stats.aborted:
+        return "Fail"
+    if stats.repetitions == 0 or stats.coverage_failures:
+        return "Partial"
+    return "Pass"
