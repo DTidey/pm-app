@@ -95,9 +95,12 @@ New and changed files in `web/src`:
 | `boardApi.ts` | `getBoard()`, `createTask()` and `moveTask()` with their types |
 | `teamsApi.ts` | `listUsableTeams()` |
 | `route.ts` | `parseRoute()`, `projectPath()` and `useRoute()` |
+| `Link.tsx` | An in-app link that uses `pushState` for a plain click |
 | `useApiData.ts` | Loads data for a screen, ignores stale answers and refreshes on window focus without the marker |
+| `useMoveTask.ts` | Move to: one move at a time, the result message and the reload |
 | `ProjectList.tsx`, `ProjectForm.tsx` | The project list and the Create project form |
 | `Board.tsx`, `BoardColumn.tsx`, `TaskForm.tsx` | The board, one column with its cards, and the Create task form |
+| `DoneWindowNote.tsx` | The KX-05 note of the Done column and Show older Done |
 | `FieldError.tsx` | One field error with `role="alert"` |
 | `App.tsx` | The session, the header and the screen for the current address |
 | `styles.css` | The layout. `main.tsx` imports it |
@@ -105,7 +108,7 @@ New and changed files in `web/src`:
 ### URL scheme
 - `/` and `/projects`: the project list.
 - `/projects/<project_id>`: the board of that project. `<project_id>` must be a UUID.
-- Any other path, or a board path with an ID that is not a UUID, shows "Page not found." with a link to the projects. It sends no API request for the board.
+- Any other path shows "Page not found." with a link to the projects. A board path with an ID that is not a UUID does the same. It sends no API request for the board.
 - A link click uses `history.pushState()`. Back and Forward use `popstate`. A modified click (Ctrl, Meta, Shift or a middle click) keeps the browser default, so a new tab opens.
 - On a reload, the screen comes from `window.location.pathname`.
 
@@ -114,7 +117,7 @@ New and changed files in `web/src`:
 | Screen | Call | Marker |
 |---|---|---|
 | Every screen | `GET /api/v1/me` (packet 007) | `user` on page load, none on focus |
-| Project list | `GET /api/v1/projects?limit=200` | `user` on open, none on a reload after a create and on focus |
+| Project list | `GET /api/v1/projects?limit=200` | `user` on open and Refresh, none on a reload after a create and on focus |
 | Create project | `POST /api/v1/projects` with `X-PM-CSRF-Token` | `user` |
 | Board | `GET /api/v1/projects/<id>/board?done=recent` or `?done=all` | `user` on open, Refresh and Show older Done. None on a reload after a write and on focus |
 | Create task | `GET /api/v1/teams?limit=200`, then `POST /api/v1/tasks` with `X-PM-CSRF-Token` | `user` for the form open and the create. None for the team reload after a 422 and on focus |
@@ -131,12 +134,12 @@ Request bodies:
 |---|---|---|---|
 | 200 or 201 | Shows the data | Closes or clears the form, reloads without the marker, shows a status message | Reloads the board without the marker. Status message "T-n moved to <state>." |
 | 401 | The page shows the sign-in link | Same | Same |
-| 403 | Board: "You do not have access to this board." | "You cannot create this." in the form | Alert "You cannot move this task. The board is reloaded." Reload |
+| 403 | Board: "You do not have access to this board." | "You cannot create a project." or "You cannot create a task in this project." in the form | Alert "You cannot move this task. The board is reloaded." Reload |
 | 404 | Board: "This project was not found." | Not used | Alert "This task is no longer available. The board is reloaded." Reload |
 | 409 | Not used | Not used | Alert "This task changed. The board is reloaded." Reload |
 | 422 `detail` | Not used | The messages at their fields. The entered text stays | Alert "The move failed. The board is reloaded." Reload |
 | 422 `invalid_reference` | Not used | Task: "The team or the project is not available. The team list is reloaded." The team list reloads | Not used |
-| Other status or network error | "The data could not be loaded. Try Refresh." | "The request failed. Try again." | Alert "The move failed. The board is reloaded." Reload |
+| Other status or network error | "The projects could not be loaded. Try Refresh." or "The board could not be loaded. Try Refresh." | "The request failed. Try again." | Alert "The move failed. The board is reloaded." Reload |
 
 - Nothing changes on screen before the server answers. There is no optimistic local state.
 - While a create or a move waits for its answer, its submit or move buttons are disabled.
@@ -153,10 +156,10 @@ Viewer opens /projects/<id>        -> "You do not have access to this board."
 ## Acceptance criteria
 - AC1: The URL scheme works. `/` and `/projects` show the project list, and `/projects/<uuid>` shows its board, also on a fresh page load. A link click uses `pushState`, and Back returns to the previous screen. An unknown path or a non-UUID board ID shows "Page not found." and sends no board request. The page address holds IDs only.
 - AC2: The production proxy serves `index.html` with the CSP-01 header for `/projects` and `/projects/<uuid>`. `web/vite.config.ts` sets `appType: "spa"`, so the development server serves `index.html` for these paths too.
-- AC3: The project list reads `GET /api/v1/projects?limit=200` and shows the display ID, the name, the status and the four task counts of each project. It says "N of M shown" when the API total is larger than the page. It says "No projects." for an empty list.
+- AC3: The project list reads `GET /api/v1/projects?limit=200` and shows the display ID, the name, the status and the four task counts of each project. It says "N of M shown." when the API total is larger than the page. It says "No projects." for an empty list. "Refresh" reads the list again with the marker.
 - AC4: A Contributor or administrator opens Create project. The form has labelled fields for name, description, start date, target date, priority (default Medium) and visibility (default Organisation). Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 closes the form, reloads the list without the marker and announces the new project.
 - AC5: A 422 answer of a create shows each message next to its field with `role="alert"`, linked with `aria-describedby`. A message without a known field shows at the top of the form. The entered values stay. A second submit is impossible while one is pending.
-- AC6: The board reads `GET /api/v1/projects/<id>/board` and shows the project name and display ID, the scope label "Work you can access" and four labelled columns in the order To Do, In Progress, Blocked, Done. Each column shows its total. A card shows the display ID, the title and the team name. A column with more cards than shown says "50 of N shown". An empty column says "No tasks.".
+- AC6: The board reads `GET /api/v1/projects/<id>/board`. It shows the project name and display ID and the scope label "Work you can access". It shows four labelled columns in the order To Do, In Progress, Blocked, Done. Each column shows its total. A card shows the display ID, the title and the team name. A column with more cards than shown says "50 of N shown". An empty column says "No tasks.".
 - AC7: The Done column shows the UTC cutoff, the recent count and the complete count. "Show older Done" reads the board with `done=all`, and "Show recent Done" goes back. "Refresh" reads the board again with the marker.
 - AC8: A Contributor or administrator gets a Create task form on the board. The team select lists the non-retired teams of `GET /api/v1/teams`. It preselects the team when exactly one exists. Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 clears the form and reloads the board without the marker. The new task shows where the server puts it.
 - AC9: A 422 `invalid_reference` answer of Create task shows its message and reloads the team list. A team that the API no longer returns is no longer in the select.
@@ -205,7 +208,7 @@ Viewer opens /projects/<id>        -> "You do not have access to this board."
 - A session that expires while the board is open: the next request gets 401 and the sign-in link shows.
 
 ## Test guidance
-- AC1 -> `web/src/route.test.ts`, `web/src/App.test.tsx` (`test_board_on_reload`, `test_link_and_back`, `test_unknown_path`)
+- AC1 -> `web/src/route.test.ts`, and the three routing tests in `web/src/App.test.tsx`
 - AC2 -> `tests/test_proxy_image.py::test_spa_index`, `tests/test_nginx_config.py::test_prod_routes_and_cache`, `tests/test_web_config.py::test_vite_serves_spa_fallback`
 - AC3 -> `web/src/ProjectList.test.tsx`
 - AC4 -> `web/src/ProjectForm.test.tsx`

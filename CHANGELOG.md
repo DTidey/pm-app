@@ -62,6 +62,13 @@ Release policy:
   - `dev-seed` writes two demo projects with tasks in all four columns and their activity history
   - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3)
   - client text with a NUL character or an unpaired surrogate gives 422, not 500. The 422 body no longer echoes the client value.
+- The demo slice screens (packet `013-demo-web`, DEC-36). A user can do the whole slice in a browser, without live updates:
+  - the project list at `/projects` with the status and the four task counts, and Create project
+  - the project board at `/projects/<project_id>` with the four columns, the Done window, Create task and Move to buttons on each card
+  - a reload keeps the open screen. Every write reloads the data from the server. A stale move shows "This task changed. The board is reloaded."
+  - Portfolio viewers get the list without create, board or move controls. The server still checks every request
+  - no new dependency. One packaged stylesheet keeps the CSP unchanged
+  - the README section "Demo walk-through".
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
