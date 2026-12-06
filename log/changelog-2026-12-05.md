@@ -136,3 +136,54 @@ Packet: `docs/specs/012-demo-write-api.md`
 - The ID token claims `name` and `email` reach the `user` table. They come from the issuer, not from the client request, and the sign-in code is outside this packet. They are not checked here.
 - The concurrent move tests now wait at an `asyncio.Barrier` before the column locks. The barrier proves that both moves read the task first. Its timeout stops a hang.
 - Seeded tasks now match their seeded events: `created_at` at the creation event, `updated_at` and `state_entered_at` at the last event, `workflow_revision` 2 after one move.
+
+# Packet 014: the check-before-send spike
+
+Packet: `docs/specs/014-check-before-send-spike.md`
+
+## Why the real pm entitlement
+
+- The brief prefers the real `pm` access tables and selector, if they run with no change to `api/src/pm`. They do. `load_actor()`, `visible_projects()` and `authorize()` take a SQLAlchemy `AsyncConnection`, so the writer runs them inside its own transaction after the row lock.
+- Packet 010 AC11 said "No spike file imports `pm`". Packet 014 narrows this rule to one named module, `spike0008/entitlement.py`. The direction `pm` to spike stays forbidden by the import-linter contract. A default test allows only that module, and only the read-side names.
+- The point 11 database drops the packet 010 stand-ins (`disclosure_revision`, `spike_user`, `access_grant`) and the export tables, then runs the `pm` migrations. Two `disclosure_revision` tables cannot exist in one schema, and the writer must lock the real row.
+- The writers connect as a runtime role that the migrations grant (OI-12). `FOR SHARE` needs `UPDATE` on `disclosure_revision`, and revision 0003 grants it. The test shows that the grant is enough.
+
+## Why READ COMMITTED for the check
+
+- The check runs in the default isolation level, READ COMMITTED. When a revocation holds the row, `FOR SHARE` waits, then locks the new row version. The next statements take a new snapshot, so they see the revocation.
+- `pm.db.engine.read_snapshot()` uses REPEATABLE READ. A production check must not reuse it without thought: in REPEATABLE READ, the snapshot can come before the lock. We did not test that mode. The PostgreSQL documentation states that a locking read in REPEATABLE READ raises a serialisation error when a concurrent transaction updated the row. The check then fails closed, but frames drop needlessly.
+
+## Why four race criteria
+
+- The brief criterion is "check started after the revocation commit". It cannot catch a writer that checks before the commit and hands over after it.
+- The AT-102 criterion is "handed over after the commit". It catches that case only when the delay between check and hand-off is long enough.
+- The design criterion is "handed over after the revocation took the row". With `FOR SHARE`, this cannot happen: the `UPDATE` waits for the writer's commit, and the hand-off comes before that commit. It catches mutation M1 (no `FOR SHARE`) in the race loop.
+- The revision criterion compares the revision that the check read with the revision of the revocation. It needs no clock.
+- All times are `time.monotonic()` in the test process. The access change stand-in measures its own times around the `UPDATE` and after `COMMIT`. It does not use the wall-clock times of `append_and_commit()`.
+
+## Why the race loop overloads the writers
+
+- The default producer offers frames faster than 30 writers can check them in one Python process. Frames therefore queue, which is AT-102 point 2 ("while events are queued").
+- Under this overload, the access change waits seconds for the row: new `FOR SHARE` lockers join the share lock while the `UPDATE` waits. This is a liveness result, not a boundary violation. Case f measures the same wait under a paced load for comparison.
+
+## Adversarial runs
+
+- The three design breaks (M1-M3) were temporary edits to `sendcheck.py`. `git checkout` was not allowed in this run, so we restored each edit with the editor. `git status` was clean after each one.
+- M1 and M2 pass the brief and AT-102 criteria of the race loop. The in-process hand-off follows the check within microseconds, so the window is too small. The forced cases b and the batch case catch both breaks every time. The results record states this limit.
+
+## Review round 2 (packet 014)
+
+### Why a confirmation, and what it does not close
+
+- Codex found that a writer whose backend died after the entitlement check still handed the frame over. PostgreSQL releases the row when the backend dies, so a revocation can commit first. Nothing asked the database between the check and the hand-off.
+- The writer now runs one more statement in the same transaction immediately before the hand-off. A reply proves that the transaction was alive when PostgreSQL sent it, so the row was still held then.
+- A hand-off cannot be undone. A backend can die after it sends the reply and before the writer appends the frame. A revocation can then commit first. No ordering of statements closes this window: the hand-off is outside the database. The confirmation only makes the window as small as one reply and the client step after it.
+- The COMMIT after the hand-off is the proof that the row was held through the hand-off. When it fails, the frame is marked `delivered_then_commit_failed`. The writer closes every subscription of the connection, because it cannot confirm current access (AC-27 rule 18). The client reloads through REST, which applies current access. The frame carries identifiers only (DEC-29.1).
+- Cost: one more round trip for each transaction, 6 instead of 5.
+
+### Why positive controls
+
+- A case that only checks that no violation exists passes when nothing ran. The race loop now checks its frame and revocation counts, the control deliveries and zero errors. It also checks one dropped post-commit frame for each revocation, and it sends one extra frame after each revocation so that this frame exists.
+- Mutation M6 (deny every frame) shows the difference. Round 1 case d found zero violations and passed. Round 2 case d is Partial with "control user got none".
+- Case g in round 1 queued its frame after the closure. The frame now waits in the queue while the subscription is open, with the writer paused before it takes the row.
+- Case b now pauses at `after_confirm`, the last point before the hand-off. With mutation M2 (hand-off after the transaction), the revocation then does not wait, so case b fails. At `before_handoff`, the row is still held under M2, and case b missed M2.

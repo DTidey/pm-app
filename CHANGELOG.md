@@ -62,6 +62,12 @@ Release policy:
   - `dev-seed` writes two demo projects with tasks in all four columns and their activity history
   - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3)
   - client text with a NUL character or an unpaired surrogate gives 422, not 500. The 422 body no longer echoes the client value.
+- Point 11 of the spike: the "check before send" of ARCHITECTURE.md 6.3 (packet `014-check-before-send-spike`). It is evidence for R-003 and N-001 before GATE-I2, not the production live hub:
+  - `spikes/adr-0008/spike0008/sendcheck.py`: a per-connection writer and a hub that extends the packet 010 hub. The writer holds the `disclosure_revision` row `FOR SHARE` from the check to the hand-off. It confirms its session immediately before the hand-off
+  - `spikes/adr-0008/spike0008/entitlement.py`: the real `pm` board read check, called read-only. It is the only spike module that imports `pm`
+  - `spikes/adr-0008/tests/test_v11_check_before_send.py`: cases a-h and five adversarial cases on the `pm` schema at Alembic head. Case h is Partial: a writer backend that dies after the confirmation still lets one frame out, and the writer then closes the connection's subscriptions. The race loop rejects counts that leave no revocation or no control user, and its waits are bounded
+  - `make spike-0008-v11` runs point 11 alone. `make test` and CI do not run it
+  - the results record `docs/reviews/check-before-send-spike.md`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

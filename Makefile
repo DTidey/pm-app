@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11
 
 sync:
 	uv sync --locked
@@ -46,3 +46,8 @@ dev-certs:
 # spikes/adr-0008/README.md set the repetition counts.
 spike-0008:
 	uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s
+
+# Point 11 of the spike (packet 014): the check before send of ARCHITECTURE.md 6.3, alone. Not
+# part of `make test` or CI. Needs Docker. `make spike-0008` also runs it.
+spike-0008-v11:
+	uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s
