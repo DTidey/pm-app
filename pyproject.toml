@@ -8,6 +8,7 @@ dependencies = [
     "alembic==1.20.1",
     "authlib==1.9.11",
     "fastapi==0.165.1",
+    "fractional-indexing==0.1.3",
     "httpx2==2.18.0",
     "joserfc==1.8.0",
     "psycopg[binary]==3.3.9",
@@ -82,6 +83,11 @@ ignore_missing_imports = true
 module = ["authlib", "authlib.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# fractional-indexing ships no type information (packet 012). pm.modules.tasks.ranks wraps it.
+module = ["fractional_indexing"]
+ignore_missing_imports = true
+
 # Packet 008: the policy boundary (ARCHITECTURE.md 4.5, "Boundary enforcement"). Only `pm.policy`
 # and the module `service.py` files import the protected tables. The contracts check direct
 # imports: a route that calls a service, which uses a selector, is the intended path.
@@ -113,10 +119,11 @@ source_modules = [
 ]
 forbidden_modules = ["pm.modules.*.models", "pm.policy.models"]
 allow_indirect_imports = true
-# Reviewed exceptions (POL-01): the development fixture writes the tables directly, and the
+# Reviewed exceptions (POL-01): the development fixtures write the tables directly, and the
 # migration table registry imports every table module so that Alembic sees all tables.
 ignore_imports = [
     "pm.operator.access_fixture -> pm.modules.*.models",
+    "pm.operator.demo_fixture -> pm.modules.*.models",
     "pm.db.tables -> pm.modules.*.models",
     "pm.db.tables -> pm.policy.models",
 ]

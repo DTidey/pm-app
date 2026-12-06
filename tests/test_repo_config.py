@@ -344,6 +344,8 @@ RUNTIME_LIBRARIES = {
     # Packet 007: the OIDC client (ARCHITECTURE.md 3.2) and the libraries it uses.
     "authlib": ("", "1"),
     "fastapi": ("", "0"),
+    # Packet 012: the rank library of ARCHITECTURE.md 5.3 (C, DEC-31.4).
+    "fractional-indexing": ("", "0.1"),
     "httpx2": ("", "2"),
     "joserfc": ("", "1"),
     "psycopg": ("[binary]", "3"),

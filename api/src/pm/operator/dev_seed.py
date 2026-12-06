@@ -1,5 +1,5 @@
 """Development only: map the synthetic Dex users to roles by (issuer, subject) (LOCAL-01), then
-write the access fixture for them (packet 008).
+write the access fixture for them (packet 008) and the demo fixture (packet 012).
 
 Never by email. The subjects are the `sub` values that Dex puts in its ID tokens. Dex encodes the
 static user ID and the connector ID `local` as a protobuf message, then base64url without
@@ -18,6 +18,7 @@ from pm.auth.bootstrap import bootstrap_administrator, write_audit
 from pm.auth.identity import ensure_profile, set_role
 from pm.auth.models import Role, user
 from pm.operator.access_fixture import seed_access_fixture
+from pm.operator.demo_fixture import seed_demo_fixture
 
 DEX_ISSUER = "https://pm.localhost:8443/dex"
 DEX_CONNECTOR = "local"
@@ -83,3 +84,12 @@ async def seed_fixture(connection: AsyncConnection) -> str:
     if teams == projects == 0:
         return "unchanged"
     return f"created {teams} teams and {projects} projects"
+
+
+async def seed_demo(connection: AsyncConnection) -> str:
+    """Write the demo fixture after seed_fixture(). The admin profile is `created_by`."""
+    users = await _dev_user_ids(connection)
+    projects, tasks = await seed_demo_fixture(connection, users, users["admin"])
+    if projects == tasks == 0:
+        return "unchanged"
+    return f"created {projects} projects and {tasks} tasks"

@@ -1,0 +1,81 @@
+"""The task table (ARCHITECTURE.md 5.1 and 5.3). Protected: only `pm.policy` and
+`pm.modules.*.service` import this module (import-linter, ARCHITECTURE.md 4.5).
+
+Packet 012 builds the columns of the demo slice. Custom values come with later packets.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Sequence,
+    Table,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+
+from pm.auth.models import metadata
+from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, WorkflowState
+
+display_number_sequence = Sequence("task_display_number_seq", metadata=metadata)
+
+_STATES = ", ".join(f"'{state.value}'" for state in WorkflowState)
+
+
+def _revision(name: str) -> Column[int]:
+    return Column(name, BigInteger, nullable=False, server_default=text("1"))
+
+
+task = Table(
+    "task",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "display_number",
+        BigInteger,
+        nullable=False,
+        unique=True,
+        server_default=display_number_sequence.next_value(),
+    ),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=True),
+    # TK-02: exactly one responsible team. Zero or one project (AC-15).
+    Column("team_id", UUID(as_uuid=True), ForeignKey("team.id"), nullable=False),
+    Column("project_id", UUID(as_uuid=True), ForeignKey("project.id"), nullable=True),
+    Column("workflow_state", Text, nullable=False, server_default=WorkflowState.TODO.value),
+    Column("archived", Boolean, nullable=False, server_default=text("false")),
+    # CON-01: detail edits, narrow moves and project/team/archive changes have separate revisions.
+    _revision("detail_revision"),
+    _revision("workflow_revision"),
+    _revision("scope_revision"),
+    Column("state_entered_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    # ARCHITECTURE.md 5.3: server-only fractional-index keys, compared byte by byte.
+    Column("project_board_rank", Text(collation="C"), nullable=True),
+    Column("team_board_rank", Text(collation="C"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("created_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
+    CheckConstraint(
+        f"btrim(title) <> '' AND char_length(title) <= {TASK_TITLE_MAX}", name="ck_task_title"
+    ),
+    CheckConstraint(
+        f"description IS NULL OR char_length(description) <= {DESCRIPTION_MAX}",
+        name="ck_task_description",
+    ),
+    CheckConstraint(f"workflow_state IN ({_STATES})", name="ck_task_workflow_state"),
+    # Only project tasks are on a project board.
+    CheckConstraint(
+        "(project_id IS NULL) = (project_board_rank IS NULL)", name="ck_task_project_rank"
+    ),
+    Index("ix_task_project_board", "project_id", "workflow_state", "project_board_rank", "id"),
+    Index("ix_task_team_board", "team_id", "workflow_state", "team_board_rank", "id"),
+)

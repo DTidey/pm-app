@@ -5,7 +5,11 @@ AC20 (SES-01 item 4, ARCHITECTURE.md 10.2 "Activity class"). No Docker.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from identity_support import identity_settings
 from pm.auth.dependencies import (
@@ -26,18 +30,45 @@ def _app() -> FastAPI:
     return create_app(RuntimeSettings(database_url=URL), identity_settings())
 
 
+def _classes(dependant: Dependant) -> set[Any]:
+    found = {getattr(child.call, "pm_activity_class", None) for child in dependant.dependencies}
+    for child in dependant.dependencies:
+        found |= _classes(child)
+    return found - {None}
+
+
+def _method_classes(app: FastAPI, path: str) -> dict[str, set[Any]]:
+    """Packet 012: the activity classes of each method on a path, for paths with two routes."""
+    found: dict[str, set[Any]] = {}
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if isinstance(route, APIRoute) and (context.path or route.path) == path:
+            dependant = getattr(context, "dependant", None) or route.dependant
+            for method in route.methods or ():
+                found[method] = _classes(dependant)
+    return found
+
+
 # AC20: every /api/v1 route is protected. /api/v1/me is interactive.
 # Packet 008 AC14: the project and team routes are interactive through the actor dependency.
 async def test_every_api_route_is_protected() -> None:
     app = _app()
     try:
         assert unprotected_api_routes(app) == []
+        # Packet 012 AC14: GET (list) and POST (create) share the path.
+        assert _method_classes(app, "/api/v1/projects") == {
+            "GET": {ActivityClass.INTERACTIVE},
+            "POST": {ActivityClass.INTERACTIVE},
+        }
         for path in (
             "/api/v1/me",
-            "/api/v1/projects",
             "/api/v1/projects/{project_id}",
             "/api/v1/teams",
             "/api/v1/teams/{team_id}",
+            # Packet 012 AC14: the demo slice routes.
+            "/api/v1/projects/{project_id}/board",
+            "/api/v1/tasks",
+            "/api/v1/tasks/{task_id}/move",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:

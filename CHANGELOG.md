@@ -52,6 +52,16 @@ Release policy:
   - `make spike-0008` and the dependency group `spike` with `procrastinate==3.12.0`. `make test`, CI and the production image do not use them
   - an import-linter contract: `pm` imports no spike code
   - the results record `docs/reviews/adr-0008-spike.md`.
+- The demo slice API (packet `012-demo-write-api`, David's decision of 2026-12-05, to be recorded as DEC-36). It comes before GATE-I2 and has no live updates:
+  - Alembic revision `0004`: the `task` table with the CON-01 revisions, server-only ranks and the display numbers `T-`
+  - the project fields description, start date, target date and priority
+  - `POST /api/v1/projects`, `POST /api/v1/tasks`, `GET /api/v1/projects/{project_id}/board` and `POST /api/v1/tasks/{task_id}/move`
+  - the project list and detail show the four task counts, also to Portfolio viewers
+  - a stale move gives `409` with the current card. Viewers get no board and no write
+  - each create and each move writes one task activity event in the same transaction (ACT-01, revised DEC-36). The append-only `activity` table has no read route yet
+  - `dev-seed` writes two demo projects with tasks in all four columns and their activity history
+  - the runtime dependency `fractional-indexing==0.1.3` for the ranks (ARCHITECTURE.md 5.3)
+  - client text with a NUL character or an unpaired surrogate gives 422, not 500. The 422 body no longer echoes the client value.
 - Point 11 of the spike: the "check before send" of ARCHITECTURE.md 6.3 (packet `014-check-before-send-spike`). It is evidence for R-003 and N-001 before GATE-I2, not the production live hub:
   - `spikes/adr-0008/spike0008/sendcheck.py`: a per-connection writer and a hub that extends the packet 010 hub. The writer holds the `disclosure_revision` row `FOR SHARE` from the check to the hand-off. It confirms its session immediately before the hand-off
   - `spikes/adr-0008/spike0008/entitlement.py`: the real `pm` board read check, called read-only. It is the only spike module that imports `pm`

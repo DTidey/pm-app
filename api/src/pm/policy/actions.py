@@ -15,7 +15,13 @@ from enum import StrEnum
 from typing import Any
 
 from pm.auth.models import Role
+from pm.modules.projects.enums import LifecycleStatus
 from pm.policy.actor import Actor
+
+# LIF-01 (C, DEC-04): ordinary task work only in a Planned, Active or On Hold project.
+OPEN_LIFECYCLE = frozenset(
+    {LifecycleStatus.PLANNED, LifecycleStatus.ACTIVE, LifecycleStatus.ON_HOLD}
+)
 
 
 class Action(StrEnum):
@@ -32,6 +38,8 @@ class Action(StrEnum):
     TEAM_MEMBERSHIP_MANAGE = "team.membership.manage"
     TEAM_BOARD_READ = "team.board.read"
     USER_MANAGE = "user.manage"
+    TASK_CREATE = "task.create"
+    TASK_MOVE = "task.move"
 
 
 @dataclass(frozen=True)
@@ -41,10 +49,21 @@ class ProjectRecord:
     id: uuid.UUID
     owner_id: uuid.UUID
     archived: bool
+    lifecycle_status: LifecycleStatus
 
     @classmethod
     def from_row(cls, row: Any) -> ProjectRecord:
-        return cls(id=row.id, owner_id=row.owner_id, archived=row.archived)
+        return cls(
+            id=row.id,
+            owner_id=row.owner_id,
+            archived=row.archived,
+            lifecycle_status=LifecycleStatus(row.lifecycle_status),
+        )
+
+    @property
+    def open_for_task_work(self) -> bool:
+        """LIF-01 and LIF-02: not archived, and Planned, Active or On Hold."""
+        return not self.archived and self.lifecycle_status in OPEN_LIFECYCLE
 
 
 @dataclass(frozen=True)
@@ -55,6 +74,24 @@ class TeamRecord:
     @classmethod
     def from_row(cls, row: Any) -> TeamRecord:
         return cls(id=row.id, retired=row.retired)
+
+
+@dataclass(frozen=True)
+class TaskCreateRecord:
+    """The policy inputs of a new task: the locked project (or none) and the team."""
+
+    project: ProjectRecord | None
+    team: TeamRecord
+
+
+@dataclass(frozen=True)
+class TaskRecord:
+    """The policy inputs of a task row that `visible_tasks()` returned, with its locked project."""
+
+    id: uuid.UUID
+    team_id: uuid.UUID
+    archived: bool
+    project: ProjectRecord | None
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -92,6 +129,30 @@ def _team_board(actor: Actor, team: TeamRecord) -> bool:
     return actor.is_administrator or member
 
 
+def _operational(actor: Actor, team_id: uuid.UUID) -> bool:
+    """AC-17: operational work needs membership of the team, or the administrator role."""
+    return actor.is_administrator or team_id in actor.team_ids
+
+
+def _task_create(actor: Actor, record: TaskCreateRecord) -> bool:
+    """AC-06 (project task) or AC-07 and AC-17 (operational task). LIF-01, LIF-02. A retired
+    team blocks new assignments (01-work-management, section 5.1)."""
+    if not actor.is_contributor or record.team.retired:
+        return False
+    if record.project is not None:
+        return record.project.open_for_task_work
+    return _operational(actor, record.team.id)
+
+
+def _task_move(actor: Actor, record: TaskRecord) -> bool:
+    """AC-08: any Contributor or administrator who can view the task. LIF-01, LIF-02, AC-17."""
+    if not actor.is_contributor or record.archived:
+        return False
+    if record.project is not None:
+        return record.project.open_for_task_work
+    return _operational(actor, record.team_id)
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -112,6 +173,8 @@ _RULES: dict[str, Rule] = {
     Action.TEAM_MEMBERSHIP_MANAGE: _team(lambda actor, team: actor.is_administrator),
     Action.TEAM_BOARD_READ: _team(_team_board),
     Action.USER_MANAGE: _no_record(lambda actor: actor.is_administrator),
+    Action.TASK_CREATE: ((TaskCreateRecord,), _task_create),
+    Action.TASK_MOVE: ((TaskRecord,), _task_move),
 }
 
 

@@ -1,7 +1,8 @@
-"""Project reads through the policy selectors (POL-01, PR-01).
+"""Project reads through the policy selectors (POL-01, PR-01) and project creation (AC-05).
 
 The list total comes from the same selector and archive scope as the page, before the cursor
-and the limit, in one snapshot (POL-03, FL-01).
+and the limit, in one snapshot (POL-03, FL-01). The task counts (PR-03) come from
+`counted_project_tasks()` in the same snapshot.
 """
 
 from __future__ import annotations
@@ -15,19 +16,22 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from pm.auth.models import user
 from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
 from pm.db.engine import read_snapshot
-from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope
+from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope, LifecycleStatus
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.projects.schemas import (
     GrantView,
     NamedRef,
+    ProjectCreate,
     ProjectManagerView,
     ProjectPage,
     ProjectView,
+    TaskCounts,
 )
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
-from pm.policy.selectors import project_grants, visible_projects
+from pm.policy.selectors import counted_project_tasks, project_grants, visible_projects
+from pm.policy.write import WriteAuthority, run_protected_write
 
 
 def _scoped(actor: Actor, scope: ArchiveScope) -> Select[tuple[object, ...]]:
@@ -46,7 +50,7 @@ def _with_owner(statement: Select[tuple[object, ...]]) -> Select[tuple[object, .
     )
 
 
-def _view_fields(row: Any) -> dict[str, Any]:
+def _view_fields(row: Any, counts: TaskCounts) -> dict[str, Any]:
     return {
         "id": row.id,
         "display_id": f"{DISPLAY_PREFIX}{row.display_number}",
@@ -55,7 +59,28 @@ def _view_fields(row: Any) -> dict[str, Any]:
         "visibility": row.visibility,
         "lifecycle_status": row.lifecycle_status,
         "archived": row.archived,
+        "description": row.description,
+        "start_date": row.start_date,
+        "target_date": row.target_date,
+        "priority": row.priority,
+        "task_counts": counts,
     }
+
+
+async def _task_counts(
+    connection: AsyncConnection, actor: Actor, project_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, TaskCounts]:
+    """PR-03: the task count of each column for each project, from the policy selector."""
+    if not project_ids:
+        return {}
+    counted = counted_project_tasks(actor).where(project.c.id.in_(project_ids)).subquery()
+    statement = select(counted.c.project_id, counted.c.workflow_state, func.count()).group_by(
+        counted.c.project_id, counted.c.workflow_state
+    )
+    found: dict[uuid.UUID, dict[str, int]] = {}
+    for project_id, state, count in (await connection.execute(statement)).all():
+        found.setdefault(project_id, {})[state] = int(count)
+    return {project_id: TaskCounts(**counts) for project_id, counts in found.items()}
 
 
 def cursor_context(scope: ArchiveScope) -> str:
@@ -80,7 +105,10 @@ async def list_projects(
     async with read_snapshot(engine) as connection:
         total = await connection.scalar(select(func.count()).select_from(scoped.subquery()))
         rows = (await connection.execute(page)).all()
-    items = [ProjectView(**_view_fields(row)) for row in rows[:limit]]
+        counts = await _task_counts(connection, actor, [row.id for row in rows[:limit]])
+    items = [
+        ProjectView(**_view_fields(row, counts.get(row.id, TaskCounts()))) for row in rows[:limit]
+    ]
     next_cursor = None
     if len(rows) > limit:
         next_cursor = encode_cursor(cursor_context(scope), [rows[limit - 1].display_number])
@@ -115,9 +143,45 @@ async def get_project(
         record = ProjectRecord.from_row(row)
         if not authorize(actor, Action.PROJECT_READ, record):
             raise ForbiddenError()
+        counts = (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
         if not authorize(actor, Action.PROJECT_MANAGE_ACCESS, record):
-            return ProjectView(**_view_fields(row))
+            return ProjectView(**_view_fields(row, counts))
         grants = await _grants(connection, actor, project_id)
     return ProjectManagerView(
-        **_view_fields(row), revision=row.revision, grants=[_grant_view(g) for g in grants]
+        **_view_fields(row, counts), revision=row.revision, grants=[_grant_view(g) for g in grants]
     )
+
+
+async def create_project(
+    engine: AsyncEngine, actor: Actor, body: ProjectCreate
+) -> ProjectManagerView:
+    """AC-05: any Contributor or administrator. The creator is the owner. PR-02 defaults: status
+    Planned, priority Medium, organisation visibility. A new project has no grants."""
+
+    async def work(connection: AsyncConnection, authority: WriteAuthority) -> ProjectManagerView:
+        fresh = authority.actor
+        if not authorize(fresh, Action.PROJECT_CREATE):
+            raise ForbiddenError()
+        project_id = uuid.uuid7()
+        await connection.execute(
+            project.insert().values(
+                id=project_id,
+                name=body.name,
+                description=body.description,
+                start_date=body.start_date,
+                target_date=body.target_date,
+                priority=body.priority.value,
+                visibility=body.visibility.value,
+                lifecycle_status=LifecycleStatus.PLANNED.value,
+                owner_id=fresh.user_id,
+                created_by=fresh.user_id,
+                updated_by=fresh.user_id,
+            )
+        )
+        statement = _with_owner(visible_projects(fresh)).where(project.c.id == project_id)
+        row = (await connection.execute(statement)).one()
+        return ProjectManagerView(
+            **_view_fields(row, TaskCounts()), revision=row.revision, grants=[]
+        )
+
+    return await run_protected_write(engine, actor.user_id, {}, work)

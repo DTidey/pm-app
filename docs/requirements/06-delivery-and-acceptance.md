@@ -19,7 +19,7 @@ This document defines how the first release is delivered and how it is accepted.
 - every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-139) (revised 2026-12-02, R-044)
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-35 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26"
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-36 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "Decisions DEC-01–DEC-35"
 
 Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28)
 
@@ -62,6 +62,8 @@ C (GATE-I2, DEC-08, DEC-14, DEC-18): 07-decision-register (High findings) define
 The v1.11 decision-register wording of the same gate is also retained: "All ten High findings must be settled before Increment 2. The new proposals below have no recorded approval yet; application checks are planned and have not been run."
 
 DEC-31.1 selected these proposals (DEC-01–DEC-14) on 2026-12-02. The quotation is history only. (added 2026-12-04, DEC-31)
+
+Note (C, DEC-36): the demo slice can be built and merged to main before GATE-I2 passes. The demo slice is the first usable slice of section 2.4 without its live part. GATE-I2 and GATE-I2.P do not change. They apply to every other part of Increment 2. The demo slice code obeys every C rule that applies to it (07-decision-register, DEC-36). For example, it records task activity (ACT-01, KX-08) and places cards under KX-04. (added 2026-12-05, DEC-36)
 
 **GATE-I2.P  C / P.** To pass the gate, these items are necessary: (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
 
@@ -164,6 +166,8 @@ No migration from Monday.com or any other tool is required (DEC-25).
 Create a project → create a task with a responsible team → display the project board → change task status → reload and verify persistence. Include server-side authorisation from the start. Add mixed team views, discussion and project reporting in subsequent increments.
 
 Added (C, DEC-14, DEC-17): A second signed-in contributor who views the same board must see the status change within about 1 second, without a manual refresh. The slice is still complete only after the reload check passes. (revised 2026-12-02, DEC-17) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the marker was "P".
+
+Note (C, DEC-36): the demo slice is this slice without its live part. The live part is the second signed-in contributor who sees the change within about 1 second. The demo slice can start before GATE-I2 passes (section 2.1). This slice is complete only after its live part and the reload check pass. The live part waits for GATE-I2. The demo slice records task activity for task creation and each status change (ACT-01, KX-08). The activity display waits for GATE-I2. (added 2026-12-05, DEC-36)
 
 ## 3. Development and handover requirements
 
@@ -1006,6 +1010,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | Header, sections 1–5 | DEC-31 marker part 6 of 7. P to C where a selected DEC or a C rule decides the item: DEC-02–DEC-11, DEC-14 (increment plan, TEST-01, FIX-01–FIX-03, DOC-01), DEC-16, DEC-17, DEC-28, DEC-29 and DEC-31.4 (AT-93–AT-99, AT-120–AT-139). Tests outside the named scope are C where their source is C. A sentence inside a P bullet of a scope-note ID gets its own C marker where a C rule decides it, for example FL-01. Mixed items split into C and P parts. Parts that wait for a scope-note ID, a P source rule or ARCHITECTURE.md stay P. Old text kept in "Superseded by DEC-31" notes | DEC-31.1, DEC-31.2, DEC-31.4 |
 | Section 5.5, AT-132 | DEC-31 consistency pass, after parts 1–7. Section 5.5: the pointer to 04-non-functional-and-operations names its C, P and O parts. AT-132: the reason of the P bullet names the Procrastinate library and the render subprocess design of ARCHITECTURE.md, section 7.6. JOB-05 is C / P. The marker does not change. Old text kept in a "Superseded by DEC-31" note | DEC-31.2 |
 | Section 1 | The range of decisions in 07-decision-register is DEC-01–DEC-35. GATE-I2.P item 3 does not change. DEC-35 names the run for its second-developer part. Old text kept in a "Superseded by DEC-35" note | DEC-35 |
+| Sections 1, 2.1 and 2.4 | Section 1: the range of decisions in 07-decision-register is DEC-01–DEC-36. Sections 2.1 and 2.4: new C notes. The demo slice (section 2.4 without its live part) can start before GATE-I2 passes. GATE-I2 and GATE-I2.P do not change, and they apply to every other part of Increment 2. No marker changes. Old text kept in a "Superseded by DEC-36" note | DEC-36 |
 
 ### 6.3 Added requirements
 
