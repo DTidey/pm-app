@@ -185,3 +185,60 @@ Packet: `docs/specs/013-demo-web.md`
   - a move reload with the marker
   - a fixed revision in the move body
   - a `canWrite()` that always allows.
+
+# Packet 015: browser smoke test with Playwright
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why the issuer follows the port
+
+- David's demo stack uses port 8443, so the smoke test needs another port.
+- LOCAL-01 asks for one exact issuer that the browser and the containers both reach. A smoke test stack on another port with the issuer of port 8443 would send the browser to David's Dex.
+- `PM_DEV_HTTPS_PORT` therefore changes the published port, the container port of the proxy, the Dex issuer, the redirect URI and the API settings together. The container port follows too: the containers reach `pm.localhost:<port>` through the network alias of the proxy.
+- With the default, the resolved `dev` model is the same as before. `test_dev_https_port_custom` compares the two models: only the port changes.
+
+## How the port reaches Nginx and Dex
+
+- Nginx: the `proxy-dev` stage copies the configuration as a template. The image entry point runs `envsubst` with `NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$`, so `$host` and the other Nginx variables stay. The production proxy uses the same mechanism since packet 003.
+- Dex: the image entry point of Dex v2.46.1 already renders every `.yaml` argument of `dex serve` with gomplate (`cmd/docker-entrypoint/main.go`). `{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}` therefore needs no new file. Dex itself expands no environment variable in `issuer` (`cmd/dex/config.go`).
+- Compose validates the value: the same variable is in the `ports` entry, and Compose refuses a value that is not a port. Text such as `8443; include ...` never reaches Nginx.
+
+## Why `dev-seed` checks the issuer form
+
+- The users are keyed by the issuer and subject pair (ID-01). With another port, the Dex tokens carry another issuer, so the seed must write the same issuer.
+- `is_dex_issuer()` compares the value with `dex_issuer(port)` exactly. A trailing slash, another host, a leading zero or an upper-case host is refused.
+- `pm.config.DEVELOPMENT_ISSUERS` does not change. In production, the `localhost` rule already refuses every port. Changing an API start-up check was out of scope.
+
+## Why a runner image for Playwright
+
+- The development host is a server. Chromium needs `libatk-1.0`, `libatk-bridge-2.0`, `libatspi`, `libXdamage` and `libasound`, and they are not installed. `playwright install-deps` needs root, and this job has no root.
+- The runner image installs them at build time with `playwright install --with-deps --only-shell chromium`. The base is the pinned Node image of the root `Dockerfile`.
+- Benefits: the host needs no Node, no `certutil` and no browser libraries. The later CI job can use the same image.
+- A browser that was downloaded to `~/.cache/ms-playwright` during the investigation was not used. It was removed again.
+
+## Why the runner uses the host network
+
+- Chromium resolves every `*.localhost` name to its own loopback address. It does not ask DNS. On the Compose network, `pm.localhost` therefore never reaches the proxy.
+- With `--network host`, the loopback address is the host loopback, where the proxy publishes the run's port.
+- The tests use only the base URL of the run. Nothing in the smoke test names port 8443.
+
+## Why one CA and a temporary NSS database
+
+- One throwaway CA signs the certificate of `pm.localhost` and the certificate of the database host `db`. The run script deletes the CA key after the two signatures.
+- The browser trusts the CA through a new NSS database in the tmpfs `HOME` of the runner container. The host trust stores do not change, and no file turns off a certificate check.
+- The certificates are made with `openssl x509 -req` and an explicit extension file. `openssl req -x509` would add the default `CA:TRUE` extension to a server certificate.
+
+## Why the walk-through depends on the sign-in test
+
+- The walk-through creates a project with organisation visibility. Every user then sees it, so the lists of the sign-in test would change.
+- Playwright project dependencies give a fixed order with one worker. The Back test creates nothing, so it has no dependency.
+
+## Findings for the docs packet
+
+- Section 6.2 of the gate record predates packet 012. Every user also sees Website relaunch, and `admin`, `owner` and `contributor` also see Data warehouse. The test checks the section 6.2 lists plus these demo projects.
+- No application bug was found. The four users, the walk-through and Back after sign-out passed in a real browser.
+
+## Negative control
+
+- Two temporary faults in the tests: the lists without Website relaunch, and the Back recorder armed before sign-out.
+- Five tests failed, and the walk-through did not run. The run wrote a trace, a screenshot and `stack.log`, and the cleanup left nothing.
