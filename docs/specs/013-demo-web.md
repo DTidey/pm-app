@@ -143,7 +143,7 @@ Request bodies:
 
 - Nothing changes on screen before the server answers. There is no optimistic local state.
 - While a create waits for its answer, its Create and Cancel buttons are disabled. While a move waits, the move buttons are disabled.
-- A late answer of a screen that has unmounted changes no newer screen and sends no reload.
+- A late answer of an unmounted screen changes no newer screen and sends no reload.
 - A move waits for the newest board answer, not for its own reload. A stalled older reload never keeps the move buttons disabled.
 - After a 401 or a sign-out, no `/me` answer of a read that was sent earlier can sign the user in again.
 - A server value that the screen cannot format shows unchanged. A malformed 422 item shows a form-level message.
@@ -161,7 +161,7 @@ Viewer opens /projects/<id>        -> "You do not have access to this board."
 - AC1: The URL scheme works. `/` and `/projects` show the project list, and `/projects/<uuid>` shows its board, also on a fresh page load. A link click uses `pushState`, and Back returns to the previous screen. An unknown path or a non-UUID board ID shows "Page not found." and sends no board request. The page address holds IDs only.
 - AC2: The production proxy serves `index.html` with the CSP-01 header for `/projects` and `/projects/<uuid>`. `web/vite.config.ts` sets `appType: "spa"`, so the development server serves `index.html` for these paths too.
 - AC3: The project list reads `GET /api/v1/projects?limit=200` and shows the display ID, the name, the status and the four task counts of each project. It says "N of M shown." when the API total is larger than the page. It says "No projects." for an empty list. "Refresh" reads the list again with the marker.
-- AC4: A Contributor or administrator opens Create project. The form has labelled fields for name, description, start date, target date, priority (default Medium) and visibility (default Organisation). Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 closes the form, reloads the list without the marker and announces the new project.
+- AC4: A Contributor or administrator opens Create project. The form shows labelled fields for name, description, start date, target date, priority (default Medium) and visibility (default Organisation). Submit sends the body of "Request bodies" with the CSRF token and the marker. A 201 closes the form, reloads the list without the marker and announces the new project.
 - AC5: A 422 answer of a create shows each message next to its field with `role="alert"`, linked with `aria-describedby`. A message without a known field shows at the top of the form. The entered values stay. A second submit is impossible while one is pending. Cancel is disabled while a create is pending.
 - AC6: The board reads `GET /api/v1/projects/<id>/board`. It shows the project name and display ID and the scope label "Work you can access". It shows four labelled columns in the order To Do, In Progress, Blocked, Done. Each column shows its total. A card shows the display ID, the title and the team name. A column with more cards than shown says "50 of N shown". An empty column says "No tasks.".
 - AC7: The Done column shows the exact UTC cutoff, the recent count and the complete count. The cutoff keeps the seconds and the fraction from the server, for example `2026-11-06 09:30:15.123456 UTC`. A value that does not parse shows unchanged. "Show older Done" reads the board with `done=all`, and "Show recent Done" goes back. "Refresh" reads the board again with the marker.

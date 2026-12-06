@@ -38,7 +38,7 @@
 - [x] AC1: `/` and `/projects` show the list, and `/projects/<uuid>` shows its board, also on a fresh page load. Links use `pushState`, and Back works. An unknown path or a non-UUID ID shows "Page not found." without a board request.
 - [x] AC2: The production proxy serves `index.html` with the CSP-01 header for `/projects` and `/projects/<uuid>`. `vite.config.ts` sets `appType: "spa"`.
 - [x] AC3: The list shows the display ID, the name, the status and the four task counts, "N of M shown." and "No projects.". Refresh reads it again.
-- [x] AC4: Create project has labelled fields with the defaults Medium and Organisation. It sends the right body with the CSRF token and the marker, then reloads the list without the marker.
+- [x] AC4: Create project shows labelled fields with the defaults Medium and Organisation. It sends the right body with the CSRF token and the marker, then reloads the list without the marker.
 - [x] AC5: 422 messages show at their fields with `role="alert"` and `aria-describedby`, or at the top of the form. The entered values stay. A second submit is impossible while one is pending. Cancel is disabled while a create is pending.
 - [x] AC6: The board shows the project, "Work you can access" and the four labelled columns in the fixed order with totals. Cards show the display ID, the title and the team. "50 of N shown" and "No tasks." show where they apply.
 - [x] AC7: The Done column shows the exact UTC cutoff, with seconds and fraction, and both counts. Show older Done reads `done=all`. Refresh reads the board with the marker.
