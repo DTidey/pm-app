@@ -40,14 +40,18 @@ jobs:
           mkdir -p e2e/test-results
           make e2e-dev 2>&1 | tee e2e/test-results/run.log
 
-      # Traces, screenshots, stack.log and run.log. The CA, the certificates and the env file
-      # with the database passwords live in a temporary folder outside e2e/test-results/.
+      # An allowlist, not the whole folder: the artifact is public. Playwright traces hold
+      # cookies and form posts, and error-context.md holds a page snapshot, so they stay out,
+      # as does any file type that Playwright adds later. Screenshots show the password masked.
       - name: Upload failure files
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: e2e/test-results/
+          path: |
+            e2e/test-results/run.log
+            e2e/test-results/*/stack.log
+            e2e/test-results/*/playwright/**/*.png
           retention-days: 7
 
       # Finds nothing after a clean run. Fails the job when a run left something behind.

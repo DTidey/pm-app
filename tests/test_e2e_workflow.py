@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -17,11 +17,39 @@ WORKFLOWS = Path(".github/workflows")
 E2E_WORKFLOW = WORKFLOWS / "e2e.yml"
 TIMEOUT_MINUTES = 45
 RUN_STEP = "mkdir -p e2e/test-results\nmake e2e-dev 2>&1 | tee e2e/test-results/run.log"
+UPLOAD_PATHS = [
+    "e2e/test-results/run.log",
+    "e2e/test-results/*/stack.log",
+    "e2e/test-results/*/playwright/**/*.png",
+]
 UPLOAD = {
     "name": "e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}",
-    "path": "e2e/test-results/",
+    "path": "\n".join(UPLOAD_PATHS) + "\n",
     "retention-days": 7,
 }
+RUN = "e2e/test-results/0123456789ab"
+FAILED_TEST = f"{RUN}/playwright/sign-in-admin-signs-in-sign-in"
+# Packet 016 round 2: every file that can be in e2e/test-results/ after a failed run. Playwright
+# 1.65.2 names (lib/index.js): trace.zip, test-failed-<n>.png, error-context.md, video.webm,
+# attachments/, .last-run.json. The run script writes stack.log, the job writes run.log.
+SAFE_FILES = [
+    "e2e/test-results/run.log",
+    f"{RUN}/stack.log",
+    f"{FAILED_TEST}/test-failed-1.png",
+    f"{RUN}/playwright/walk-through-viewer/test-failed-2.png",
+]
+UNSAFE_FILES = [
+    f"{FAILED_TEST}/trace.zip",
+    f"{FAILED_TEST}/trace-1.zip",
+    f"{FAILED_TEST}/error-context.md",
+    f"{FAILED_TEST}/video.webm",
+    f"{FAILED_TEST}/attachments/cookies-0123.json",
+    f"{RUN}/playwright/.last-run.json",
+    f"{RUN}/playwright/.playwright-artifacts-0/traces/page.png",
+    f"{RUN}/trace.zip",
+    "e2e/test-results/trace.zip",
+    "e2e/test-results/stack.log.zip",
+]
 
 
 def _load(path: Path = E2E_WORKFLOW) -> dict:
@@ -202,6 +230,65 @@ def test_e2e_workflow_failure_artifact() -> None:
     assert upload["uses"] == "actions/upload-artifact@v7"
     # No `include-hidden-files`: the action leaves hidden files out by default.
     assert upload["with"] == UPLOAD
+
+
+def uploaded(patterns: list[str], path: str) -> bool:
+    """Whether an include-only path list selects a file, with the globstar of @actions/glob.
+
+    Upload-artifact also leaves out hidden files by default, as the action does."""
+    if any(part.startswith(".") for part in PurePosixPath(path).parts):
+        return False
+    return any(PurePosixPath(path).full_match(pattern) for pattern in patterns)
+
+
+def artifact_problems(upload: dict) -> list[str]:
+    """Empty when the upload is an include-only allowlist that selects every safe file and no
+    trace, page snapshot, video, attachment or other file of the result folder."""
+    patterns = [line.strip() for line in upload["with"]["path"].splitlines() if line.strip()]
+    problems = [f"exclude pattern {p}" for p in patterns if p.startswith("!")]
+    if upload["with"].get("include-hidden-files") not in (None, False):
+        problems.append("include-hidden-files")
+    problems += [f"missing {path}" for path in SAFE_FILES if not uploaded(patterns, path)]
+    problems += [f"uploads {path}" for path in UNSAFE_FILES if uploaded(patterns, path)]
+    return problems
+
+
+# Packet 016 round 2, AC4: no trace, page snapshot or video can go into the public artifact
+def test_e2e_artifact_holds_no_trace() -> None:
+    upload = _step(_load(), "Upload failure files")
+    assert artifact_problems(upload) == []
+    # The config writes only the failure files that the allowlist knows: no video.
+    config = Path("e2e/playwright.config.ts").read_text(encoding="utf-8")
+    assert 'trace: "retain-on-failure",' in config
+    assert 'screenshot: "only-on-failure",' in config
+    assert "video" not in config
+
+
+# Packet 016 round 2, AC4 adversarial: the whole folder, a wildcard, a trace pattern, an
+# exclude list or hidden files each put a trace or a snapshot into the artifact
+@pytest.mark.parametrize(
+    "path",
+    [
+        "e2e/test-results/",
+        "e2e/test-results/**",
+        "e2e/test-results/**/*",
+        "e2e/test-results/*/playwright/**",
+        "e2e/test-results/*/playwright/**/*.zip",
+        "e2e/test-results/*/playwright/**/*.md",
+        "e2e/test-results/\n!e2e/test-results/**/trace.zip",
+    ],
+    ids=["folder", "globstar", "everything", "playwright", "zip", "md", "exclude-list"],
+)
+def test_adversarial_e2e_artifact_drift_detected(path: str) -> None:
+    upload = copy.deepcopy(_step(_load(), "Upload failure files"))
+    upload["with"]["path"] = path
+    assert artifact_problems(upload) != []
+
+
+def test_adversarial_e2e_artifact_hidden_files_detected() -> None:
+    upload = copy.deepcopy(_step(_load(), "Upload failure files"))
+    upload["with"]["include-hidden-files"] = True
+    assert artifact_problems(upload) != []
 
 
 # AC4: `make e2e-clean` always runs, after the upload
