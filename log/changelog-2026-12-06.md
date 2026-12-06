@@ -32,3 +32,24 @@ Packet: `docs/specs/014-check-before-send-spike.md`
 
 - Only `make spike-0008-v11` ran again, at commit `97fe069`. The full `make spike-0008` result for the packet 010 points comes from round 2 (commit `b241a7c`).
 - Case f gave higher check times than in round 2, for example p50 9.04 ms against 7.47 ms for 1 connection. Other jobs ran on the host.
+
+# Packet 014, review round 4: full violation evidence and no leaked tasks
+
+## Why every violation goes to the JSON
+
+- AC5 asks for the counts and every violation. Round 3 kept 5 examples from 2 of the 4 criteria.
+- `v11.json` now holds the four lists in full. Each entry gives the criterion, the repetition, the full user, project and event IDs, and the compared times.
+- The file grows with the violations. Case e wrote 1,598 entries in round 4, and the file is 1.3 MB.
+- Other truncations found and removed: the coverage failures (10), the user IDs (8 characters) and the aborted error text (200 characters).
+- Kept: the frame reason keeps the first line of the error, up to 120 characters. AC4 and AC12 need only the error class, which is in it.
+- Kept: timings as percentiles. AC7 asks only for p50 and p95, and case g lists every closure time.
+
+## Why the race tasks stop on every exit path
+
+- `asyncio.gather()` does not cancel the other awaitables when one raises. After a failed revocation, the producer kept running into the cleanup.
+- The producer and the revoker are now named tasks. A `finally` block cancels them and waits at most 5 seconds. A task that does not stop raises an error, so a leak is never silent.
+- The same bounded stop now applies to these tasks:
+  - the writers and the LISTEN task of the hub
+  - the observed-revision poller
+  - the revocation tasks of case b and the batch case.
+- The regression uses a scripted random source. The revocation then fails at once, while the producer still has most of its frames to send.
