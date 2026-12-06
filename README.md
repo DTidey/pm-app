@@ -352,7 +352,7 @@ The screens hide the controls that a role cannot use. The server still checks ev
 | `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
 | `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
 | `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
-| `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile. The development proxy listens on it and publishes it on `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
+| `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile, one port from 1 to 65535 without a leading zero. Compose or the proxy refuse other values. The development proxy listens on it and publishes it on `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
 
 ## Browser smoke test
 
@@ -360,14 +360,14 @@ The screens hide the controls that a role cannot use. The server still checks ev
 
 - The clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9. The test signs in as `admin`, `owner`, `contributor` and `viewer` through Dex. It checks the name and the role on the page and the lists of "Access fixture" and "Demo slice". Then it signs out.
 - The "Demo walk-through" as `contributor`, and the limits of `viewer`.
-- Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data.
+- Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
 
 `make test` and CI do not run it.
 
 ### Prerequisites of the smoke test
 
 - Docker Engine with Compose v2, `make`, uv and `openssl`.
-- Network access for the first run. The first run downloads the runner image layers, the npm packages and the Chromium headless shell, about 700 MB in total. Later runs use the Docker build cache.
+- Network access for the first run. The first run downloads the runner image layers, the npm packages and the full Chromium. The runner image is about 1.5 GB. Later runs use the Docker build cache.
 
 The smoke test does not need mkcert, `make dev-certs`, Node on the host or your `dev.env` file.
 
@@ -385,8 +385,8 @@ The run does these steps:
 2. It builds the images with the tag `e2e-<id>`, and the runner image `pm-app-e2e-playwright:e2e-<id>` from `e2e/Dockerfile`.
 3. It starts a throwaway PostgreSQL 17 test container with TLS in its own Compose project, `pm-app-e2e-<id>`.
 4. It runs `migrate` and `dev-seed` with `sslmode=verify-full`, then starts the `dev` profile on a free port of `127.0.0.1`.
-5. It runs the Playwright tests in the runner image. The browser trusts only the throwaway CA. The certificate check stays on.
-6. It removes every container, network, volume and image tag of the run, and the temporary folder. It fails when something remains.
+5. It runs the Playwright tests in the runner image, on the network of its own Compose project. The browser trusts only the throwaway CA. The certificate check stays on.
+6. It removes every container, network, volume and image tag of the run, and the temporary folder. A failed step does not stop the later steps. Ctrl-C during this step waits until the step ends. The run fails when something remains or a step failed.
 
 The smoke test never touches the development database or a running development stack:
 
@@ -394,7 +394,7 @@ The smoke test never touches the development database or a running development s
 - It uses its own Compose project, network, image tag and port. It never uses port 8443, the project `pm-app` or the image tag `local`.
 - It does not change a trust store of the host.
 
-Two runs at the same time do not share anything. `make e2e-clean` removes every smoke test project, also one that still runs.
+Two runs at the same time do not share anything. `make e2e-clean` removes every smoke test project, also one that still runs. Then it lists them again, and it fails with the list when something remains.
 
 ### Results
 

@@ -242,3 +242,49 @@ Packet: `docs/specs/015-e2e-smoke.md`
 
 - Two temporary faults in the tests: the lists without Website relaunch, and the Back recorder armed before sign-out.
 - Five tests failed, and the walk-through did not run. The run wrote a trace, a screenshot and `stack.log`, and the cleanup left nothing.
+
+# Packet 015, review round 2: bfcache, port range and cleanup
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why the Back test now runs with the back-forward cache
+
+- Playwright 1.65.2 starts Chromium with `--disable-back-forward-cache` (`chromiumSwitches.ts`). Round 1 therefore never saw a restore from the cache.
+- The round 1 history entries also came from client routing in one document. The sign-out cleared that document, so Back had no cached signed-in document to restore.
+- Round 2 drops the switch for the Back project only (`ignoreDefaultArgs`, an exact match in the Playwright source). It opens the list and the board as full page loads before sign-out.
+- With the switch gone, the headless shell still refused the cache. The DevTools event `Page.backForwardCacheNotUsed` gave `BackForwardCacheDisabledForDelegate`: the headless shell has no back-forward cache. `notRestoredReasons` of the web API only said `masked`.
+- The full Chromium in new headless mode (`channel: "chromium"`, `install --no-shell`) restored the list and the board from the cache. The third Back step was a `pushState` entry of the restored document.
+- A restored page fires no `load` event, so `page.goBack()` with the default `load` wait timed out. Back now waits for the commit, then for the signed-out page state.
+- The test fails when the first Back neither comes from the cache nor names page reasons. A set-up reason also fails it.
+
+## Why the runner left the host network
+
+- On the host network, the full Chromium stopped a page with `ERR_NETWORK_CHANGED`. Chromium watches the network interfaces, and container starts on the host change them. The headless shell did not react to this.
+- The runner now joins the network of the run's project. `e2e/forward.mjs` forwards `127.0.0.1:<port>` in the container to `proxy-dev:<port>`. It passes bytes only, so TLS and the certificate check stay between Chromium and Nginx.
+- The runner can no longer reach the host loopback, so the open risk of round 1 is gone.
+
+## Why the long port syntax and a start-up check
+
+- Codex showed that the short syntax accepts `18443-18444`. Compose published two ports, and the issuer became `https://pm.localhost:18443-18444/dex`.
+- In the long syntax, `target` must be one integer. A range, a colon, a space or `-1` stops Compose. The resolved default `dev` model is byte-identical to the model of the short syntax.
+- Compose accepts 0, 65536 and `08443` in the long syntax too. `05-pm-check-dev-port.sh` refuses them at the start of `proxy-dev`, the same pattern as the production host name check.
+
+## Why each cleanup step is independent
+
+- In round 1, one exception in the cleanup skipped every later step, the folder with the passwords included. A second signal raised `KeyboardInterrupt` inside the cleanup.
+- Each step now runs in `attempt()`, which records the failure and returns. The folder goes in its own `finally`. SIGINT and SIGTERM are recorded while the cleanup runs, and the run then fails.
+- `leftovers()` also checks the folder. An object that Docker cannot list or inspect counts as remaining, because the run cannot prove that it is gone.
+- `make e2e-clean` lists the host again after the removal. It exits 1 with the list when anything remains or a step failed.
+
+## Generalising check
+
+- `check=False` remains in three places. `database start` reads the exit status itself. `network reset` runs before a retry with another prefix, and the final cleanup removes the network. `image check` reads the exit status, and an unknown error raises, so the caller records it.
+- `ignore_errors=True` no longer appears in the run script.
+- `return 0` remains only in `report_clean()`, when the second listing found nothing.
+- Every `execute()` of the cleanup runs inside `attempt()` or inside the guarded leftover check.
+
+## Negative controls
+
+- Control A put the Playwright switch back: the Back test failed with `BackForwardCacheDisabledByCommandLine`.
+- Control B turned off the `pageshow` handler of the app. The test still passed, because the `visibilitychange` resume of the app also hides the content. With both turned off, the test failed: the restored page kept the signed-in content.
+- No application bug was found. The app hides the content of a page from the back-forward cache until `/me` answers.

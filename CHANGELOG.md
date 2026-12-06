@@ -77,10 +77,10 @@ Release policy:
   - Portfolio viewers get the list without create, board or move controls. The server still checks every request
   - no new dependency. One packaged stylesheet keeps the CSP unchanged
   - the README section "Demo walk-through".
-- The browser smoke test (packet `015-e2e-smoke`, David's decision 2026-12-06, to be recorded as DEC-38):
-  - `make e2e-dev` runs Playwright (`@playwright/test` 1.65.2, Chromium only) in a runner image against a throwaway stack. The stack has its own Compose project `pm-app-e2e-<id>`, image tag, free port and PostgreSQL 17 test container with TLS
-  - the tests sign in as each synthetic user through Dex and compare the project and team lists. They do the demo walk-through as `contributor` and `viewer`, and check Back after sign-out (N-017)
-  - the run removes every container, network, volume and image tag that it made, and fails when something remains. `make e2e-clean` removes what an interrupted run left
+- The browser smoke test (packet `015-e2e-smoke`, David's decision of 2026-12-06. A later docs packet records it as DEC-38):
+  - `make e2e-dev` runs Playwright (`@playwright/test` 1.65.2, the full Chromium only) in a runner image against a throwaway stack. The stack has its own Compose project `pm-app-e2e-<id>`, image tag, free port and PostgreSQL 17 test container with TLS
+  - the tests sign in as each synthetic user through Dex and compare the project and team lists. They do the demo walk-through as `contributor` and `viewer`, and check Back after sign-out (N-017) with the back-forward cache on
+  - the run removes every container, network, volume, image tag and folder that it made. Each cleanup step is independent, and signals wait until the cleanup ends. The run fails when something remains or a step failed. `make e2e-clean` removes what an interrupted run left, lists again and fails when something remains
   - the run never reads `dev.env`, never uses port 8443 and never touches a running dev stack. `make test` and CI do not run it
   - the README section "Browser smoke test".
 
@@ -97,5 +97,5 @@ Release policy:
 - Dependabot ignores major updates of the `node` base image, so it offers no Node 23 or later images. Node 22 minor and patch updates still arrive (packet `006-dependabot-node-line`, David's decision).
 - `make security` audits the locked dependencies of every dependency group, so pip-audit also checks the `spike` group (packet `010-job-queue-spike`).
 - Breaking for the local stack: Compose requires `PM_DATABASE_CA_FILE`, the absolute host path of the database root certificate. `api`, `api-dev`, `migrate` and `operator` get the file read-only at the same path, so one `dev.env` with `sslmode=verify-full&sslrootcert=<path>` works on the host and in Compose. The README names `make` and `libnss3-tools` as prerequisites, and tells how to use a browser on another computer (packet `011-compose-db-ca`).
-- The port of the local origin is the Compose variable `PM_DEV_HTTPS_PORT`, default `8443`. The development proxy, the Dex issuer, the redirect URI and the API settings follow it. With the default, the `dev` profile does not change. `deploy/nginx/dev.conf` is now `deploy/nginx/dev.conf.template`. `dev-seed` accepts the Dex issuer of any port, `https://pm.localhost:<port>/dex` (packet `015-e2e-smoke`).
+- The port of the local origin is the Compose variable `PM_DEV_HTTPS_PORT`, default `8443`. The development proxy, the Dex issuer, the redirect URI and the API settings follow it. With the default, the `dev` profile does not change. The port uses the long Compose syntax, so a range or other text stops Compose. A start-up check of `proxy-dev` refuses 0, 65536 and a leading zero. `deploy/nginx/dev.conf` is now `deploy/nginx/dev.conf.template`. `dev-seed` accepts the Dex issuer of any port, `https://pm.localhost:<port>/dex` (packet `015-e2e-smoke`).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).

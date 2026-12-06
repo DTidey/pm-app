@@ -21,15 +21,15 @@ Spec: `docs/specs/015-e2e-smoke.md`
 
 | AC | Tests |
 |---|---|
-| AC1 | `tests/test_compose_config.py`: `test_published_ports`, `test_api_dev_identity` (default values), `test_dev_https_port_custom`, `test_dev_https_port_only_in_dev`, `test_adversarial_dev_https_port_not_a_port` |
+| AC1 | `tests/test_compose_config.py`: `test_published_ports`, `test_api_dev_identity` (default values), `test_dev_https_port_custom`, `test_dev_https_port_only_in_dev`, `test_dev_https_port_long_syntax`, `test_adversarial_dev_https_port_not_a_port`. `tests/test_proxy_image.py::test_adversarial_dev_proxy_refuses_bad_port`. A manual check: the resolved default `dev` model is byte-identical before and after the long syntax |
 | AC2 | `tests/test_dex_config.py`: `test_config_issuer_and_client`, `test_config_port_template`, `test_adversarial_second_template_action_detected`, `test_discovery_issuer`, `test_discovery_issuer_custom_port`. `tests/test_nginx_config.py`: `test_dev_routes`, `test_dev_template_has_one_variable`, `test_adversarial_dev_template_variable_detected`. `tests/test_dockerfile.py::test_proxy_dev_template`. `tests/test_proxy_image.py`: `test_dev_config_passes_nginx_t`, `test_dev_proxy_listens_on_custom_port` |
 | AC3 | `api/tests/test_operator.py`: `test_is_dex_issuer`, `test_dev_seed_custom_port_issuer`, `test_dev_seed_refused` (14 cases), `test_dev_seed_roles`, `test_dev_seed_fixture` |
 | AC4 | `tests/test_e2e_runner.py`: `test_project_name`, `test_refuses_main_project`, `test_image_tag`, `test_port_choice`, `test_adversarial_port_refused`, `test_child_environment`, `test_env_file`, `test_never_reads_developer_files`, `test_compose_command`, `test_runner_command`, `test_e2e_compose_model`, `test_e2e_database_service` |
-| AC5 | `tests/test_e2e_runner.py`: `test_cleanup_runs_after_failure` (failed step, timeout, interrupt), `test_leftover_check`, `test_clean_selects_only_e2e_projects`. The `make e2e-dev` runs: after a pass and after a failure, no container, network, volume or image tag remains |
+| AC5 | `tests/test_e2e_runner.py`: `test_cleanup_runs_after_failure` (failed step, timeout, interrupt), `test_leftover_check`, `test_clean_selects_only_e2e_projects`. Review round 2, with a fake Docker host behind the real `cleanup()` and `clean_all()`: `test_cleanup_continues_after_a_failed_step` (listing error, timeout, `OSError`), `test_cleanup_continues_after_a_log_write_error`, `test_cleanup_defers_a_signal` (SIGTERM, SIGINT), `test_cleanup_reports_a_folder_that_remains`, `test_cleanup_reports_an_unchecked_kind_and_tag`, `test_clean_all_passes_on_an_empty_host`, `test_clean_all_fails_when_something_remains` (stuck tag, folder, second listing). The `make e2e-dev` runs: after a pass and after a failure, nothing of the run remains |
 | AC6 | `tests/test_e2e_runner.py`: `test_no_certificate_bypass`, `test_adversarial_certificate_bypass_detected`, `test_runner_command`. The `make e2e-dev` runs: the browser reaches the stack only through the throwaway CA |
 | AC7 | `e2e/tests/sign-in.spec.ts`: one test for each of `admin`, `owner`, `contributor` and `viewer`. `tests/test_e2e_runner.py`: `test_playwright_projects`, `test_tests_use_roles_and_no_sleep` |
 | AC8 | `e2e/tests/walk-through.spec.ts`: the `contributor` test and the `viewer` test |
-| AC9 | `e2e/tests/back-after-sign-out.spec.ts` |
+| AC9 | `e2e/tests/back-after-sign-out.spec.ts`, with the back-forward cache on. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. Negative controls A and B of round 2 |
 | AC10 | `tests/test_e2e_runner.py::test_e2e_not_in_make_test_or_ci` |
 | AC11 | `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`. The negative control: the failure files were in `e2e/test-results/` |
 | AC12 | `tests/test_workflow_docs.py::test_readme_browser_smoke_test` |
@@ -55,6 +55,9 @@ Beyond the spec edge cases:
 8. `dev-seed` refuses 12 near misses of the Dex issuer form (`test_dev_seed_refused`):
    - another host, `http`, another path, a trailing slash, a query, user information
    - no port, port 0, port 65536, a leading zero, an upper-case host and a sub-domain.
+9. Review round 2: `PM_DEV_HTTPS_PORT` with a range `18443-18444`, `18443:18443`, `127.0.0.1:18443` or `-1` stops Compose. `0`, `65536`, `08443`, an empty value or `8443 1` stops the `proxy-dev` start-up check.
+10. Review round 2: a cleanup step fails with a second signal, a listing error, a timeout or a log write error. Every later step still runs, and the folder goes.
+11. Review round 2: `make e2e-clean` never touches the containers and networks of the project `pm-app` or the `local` image tags in the fake host.
 
 ## Negative control
 - Two temporary faults in the Playwright tests, then one `make e2e-dev` run:
@@ -64,8 +67,16 @@ Beyond the spec edge cases:
 - The run printed the failure folder. It held a trace, a screenshot and `error-context.md` for each failed test, and `stack.log`. `stack.log` held no database URL and no password.
 - The cleanup left nothing. The faults were then removed.
 
+## Negative controls of review round 2
+- Control A: the Back project with the Playwright switch `--disable-back-forward-cache` again. The Back test failed: the first Back gave the set-up reasons `BackForwardCacheDisabled` and `BackForwardCacheDisabledByCommandLine`.
+- Control B, step 1: the `pageshow` handler of `web/src/App.tsx` turned off. The Back test passed, because the `visibilitychange` resume of the app also hides the content until `/me` answers.
+- Control B, step 2: the `pageshow` handler and the resume turned off together. The Back test failed: the page from the back-forward cache kept the signed-in content.
+- The faults were local edits, removed with the editor. `web/src` has no change.
+- Earlier finding of the same work: with the headless shell, the reason was `BackForwardCacheDisabledForDelegate` even without the switch. The headless shell has no back-forward cache.
+
 ## Not covered
 - Firefox and WebKit.
-- Two tabs, Forward, a restored tab and an account switch (AT-108).
+- Two tabs, Forward and an account switch (AT-108). Back with a restore from the back-forward cache is covered.
+- A frame that the browser keeps from before the cache. The page cannot see it, so the test checks the first frame after `pageshow`.
 - The `prod` profile and Okta.
 - The CI job. The spec lists it under "Follow-ups".
