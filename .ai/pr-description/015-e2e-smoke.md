@@ -1,6 +1,6 @@
 ## Summary
 - Implements David's decision of 2026-12-06. A later docs packet records this decision as DEC-38: Playwright as a test tool under DEC-11. A docs packet records DEC-37 in parallel.
-- `make e2e-dev` runs a browser smoke test with Playwright 1.65.2 and the full Chromium in new headless mode. It checks these items in a real browser:
+- `make e2e-dev` runs a browser smoke test with Playwright 1.65.2 and the full Chromium in new headless mode. It tests these items in a real browser:
   - the clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9, for `admin`, `owner`, `contributor` and `viewer`
   - the README "Demo walk-through" (DEC-36 slice) as `contributor`, and the limits of `viewer`
   - Back after sign-out (N-017, DEC-29.5, AC-29 C part), with the back-forward cache on.
@@ -34,12 +34,12 @@
 - [x] AC2: The Dex configuration and the `proxy-dev` image follow `PM_DEV_HTTPS_PORT`, default `8443`. A Dex container with a custom port shows that issuer. The Nginx template has no other variable.
 - [x] AC3: `dev-seed` maps the synthetic users under the Dex issuer of any valid port, and refuses every near miss of the issuer form.
 - [x] AC4: Project `pm-app-e2e-<id>`, a unique image tag, a port that is not 8443 and a child environment without shell `PM_*` values. No developer file is read. The database is a PostgreSQL 17 test container with TLS and `verify-full`.
-- [x] AC5: After a pass, a failure or an interrupt, the run removes everything of the run, the folder included, and checks it. A failed step, a second signal or a Docker error does not stop the later steps. `make e2e-clean` lists again after the removal, fails when something remains and touches no other Compose project.
+- [x] AC5: After a pass, a failure or an interrupt, the run removes everything of the run, the folder included. Then it lists what remains. A failed step, a second signal or a Docker error does not stop the later steps. `make e2e-clean` lists again after the removal, fails when something remains and touches no other Compose project.
 - [x] AC6: The browser trusts the throwaway CA through a temporary NSS database. No file of the smoke test turns off a certificate check.
 - [x] AC7: The sign-in test passes for the four synthetic users.
 - [x] AC8: The walk-through test passes as `contributor` and as `viewer`.
 - [x] AC9: The Back test passes with the back-forward cache on. No page text after the first Back holds a project name or a card title. The test records the restore path of each Back step. It fails when the first Back neither restores from the cache nor names a page reason.
-- [x] AC10: `make test` and CI do not run the Playwright tests. A test in `make test` checks this.
+- [x] AC10: `make test` and CI do not run the Playwright tests. A test in `make test` proves this.
 - [x] AC11: One result line for each test with its time. On a failure, the run prints where the trace, the screenshot and `stack.log` are. The folders are git-ignored.
 - [x] AC12: README "Browser smoke test" and the variable `PM_DEV_HTTPS_PORT` in "Profiles and optional variables".
 - [x] AC13: The test plan, this PR draft, `CHANGELOG.md` and `log/changelog-2026-12-06.md`. The spec lists the follow-ups.
@@ -88,6 +88,19 @@
   - Control A, the Playwright switch `--disable-back-forward-cache` back on: the Back test failed with `BackForwardCacheDisabledByCommandLine`.
   - Control B, the `pageshow` handler of the app off: the test passed, because the `visibilitychange` resume of the app also hides the content. With both off, the test failed: the restored page kept the signed-in content.
   - The faults were local edits and are gone. `web/src` has no change.
+- Review round 3 (Codex review of `81c3440`), two blockers fixed:
+  - `make e2e-clean` ran its first listing without a guard. Each listing now runs in its own guard, and the folder listing needs no Docker. A failed listing makes the command exit 1 and names the listing.
+  - All runs shared `e2e/test-results`, and Playwright empties its output folder at the start. Each run now writes only into `e2e/test-results/<run id>/`, and the FAILED message names that folder.
+- `make e2e-dev` once after review round 3, while David's `pm-app` stack ran:
+  - 7 passed in 16.2 s. The whole run took 54 s, exit 0, on port 34713.
+  - The run printed its result folder at the start: `e2e/test-results/2ec3824e27ed/`.
+  - The Back restore paths were the same as in round 2: two pages from the back-forward cache and one `pushState` entry.
+  - `docker ps --filter label=com.docker.compose.project=pm-app` showed the same four container IDs before the run, after the run and after `make e2e-clean`. The network and the `local` images did not change.
+  - `make e2e-clean` after the run: exit 0. No container, network, volume, image tag or temporary folder of a run remained.
+- Checks after review round 3:
+  - `make test`: pytest 1681 passed, 0 skipped. Every Docker test ran. Vitest: 12 files, 186 tests passed. The web build passed `check:no-eval`.
+  - `make lint`, `make security` (no known vulnerabilities, 0 npm vulnerabilities in `web/` and `e2e/`) and `make precommit` passed.
+  - `.github/scripts/validate_pr.py` passed on this draft.
 - Round 1 evidence: two passing runs at the same isolation and a failed run that still cleaned up. It also had a negative control with two faults in the tests. The test plan lists them.
 - `make test` after review round 2: pytest 1676 passed, 0 skipped. Every Docker test ran:
   - the PostgreSQL 17 testcontainers tests, including `dev-seed` with a custom port issuer
@@ -124,6 +137,6 @@
 - The runner image with the full Chromium is about 1.5 GB. The first run downloads its layers.
 - Section 6.2 of the gate record does not list the demo projects of packet 012. The test expects section 6.2 plus Website relaunch (every user) and Data warehouse (`admin`, `owner`, `contributor`). The docs packet can add them.
 - The Back test covers one tab and Back only, with restores from the back-forward cache. Two tabs, Forward and an account switch (AT-108) stay without browser evidence.
-- The Back test checks the page text at the first frame after `pageshow`. A frame that the browser keeps from before the cache is not visible to the page.
+- The Back test reads the page text at the first frame after `pageshow`. A frame that the browser keeps from before the cache is not visible to the page.
 - `forward.mjs` is a small TCP pass-through of the test runner. It is not in an application image.
 - No application bug was found.

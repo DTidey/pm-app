@@ -358,7 +358,7 @@ The screens hide the controls that a role cannot use. The server still checks ev
 
 `make e2e-dev` runs the browser smoke test (packet 015). Playwright drives Chromium through these checks:
 
-- The clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9. The test signs in as `admin`, `owner`, `contributor` and `viewer` through Dex. It checks the name and the role on the page and the lists of "Access fixture" and "Demo slice". Then it signs out.
+- The clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9. The test signs in as `admin`, `owner`, `contributor` and `viewer` through Dex. It reads the name and the role on the page and compares the lists with "Access fixture" and "Demo slice". Then it signs out.
 - The "Demo walk-through" as `contributor`, and the limits of `viewer`.
 - Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
 
@@ -394,15 +394,17 @@ The smoke test never touches the development database or a running development s
 - It uses its own Compose project, network, image tag and port. It never uses port 8443, the project `pm-app` or the image tag `local`.
 - It does not change a trust store of the host.
 
-Two runs at the same time do not share anything. `make e2e-clean` removes every smoke test project, also one that still runs. Then it lists them again, and it fails with the list when something remains.
+Two runs at the same time do not share anything, also no result folder. `make e2e-clean` removes every smoke test project, also one that still runs. Then it lists them again, and it fails with the list when something remains. When Docker does not answer, it still removes the temporary folders with the credentials, and it fails with each failed listing.
 
 ### Results
 
-The output has one line for each test with its result and its time. When a test fails, the run prints the folder of the failure files, `e2e/test-results/`. Git ignores this folder. It holds:
+The output has one line for each test with its result and its time. Each run has its own result folder, `e2e/test-results/<run id>/`. The run prints this path at the start, and the FAILED message names it again. Git ignores `e2e/test-results/`. After a failure, the folder of the run holds:
 
 - the Playwright trace of each failed test (`trace.zip`). Open it with `npx playwright show-trace <file>` in `e2e/`, after `npm ci` there.
 - a screenshot of each failed test
 - `stack.log`, the logs of the stack containers.
+
+The result folders stay after the run, so you can examine an old failure. `make e2e-clean` does not remove them, because they are not Docker objects and hold synthetic data only. To remove them, delete the folders in `e2e/test-results/`.
 
 ## Operator commands
 

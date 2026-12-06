@@ -203,7 +203,7 @@ Packet: `docs/specs/015-e2e-smoke.md`
 - Dex: the image entry point of Dex v2.46.1 already renders every `.yaml` argument of `dex serve` with gomplate (`cmd/docker-entrypoint/main.go`). `{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}` therefore needs no new file. Dex itself expands no environment variable in `issuer` (`cmd/dex/config.go`).
 - Compose validates the value: the same variable is in the `ports` entry, and Compose refuses a value that is not a port. Text such as `8443; include ...` never reaches Nginx.
 
-## Why `dev-seed` checks the issuer form
+## Why `dev-seed` compares the issuer form
 
 - The users are keyed by the issuer and subject pair (ID-01). With another port, the Dex tokens carry another issuer, so the seed must write the same issuer.
 - `is_dex_issuer()` compares the value with `dex_issuer(port)` exactly. A trailing slash, another host, a leading zero or an upper-case host is refused.
@@ -235,7 +235,7 @@ Packet: `docs/specs/015-e2e-smoke.md`
 
 ## Findings for the docs packet
 
-- Section 6.2 of the gate record predates packet 012. Every user also sees Website relaunch, and `admin`, `owner` and `contributor` also see Data warehouse. The test checks the section 6.2 lists plus these demo projects.
+- Section 6.2 of the gate record predates packet 012. Every user also sees Website relaunch, and `admin`, `owner` and `contributor` also see Data warehouse. The test compares the lists with section 6.2, plus these demo projects.
 - No application bug was found. The four users, the walk-through and Back after sign-out passed in a real browser.
 
 ## Negative control
@@ -273,7 +273,7 @@ Packet: `docs/specs/015-e2e-smoke.md`
 
 - In round 1, one exception in the cleanup skipped every later step, the folder with the passwords included. A second signal raised `KeyboardInterrupt` inside the cleanup.
 - Each step now runs in `attempt()`, which records the failure and returns. The folder goes in its own `finally`. SIGINT and SIGTERM are recorded while the cleanup runs, and the run then fails.
-- `leftovers()` also checks the folder. An object that Docker cannot list or inspect counts as remaining, because the run cannot prove that it is gone.
+- `leftovers()` also lists the folder. An object that Docker cannot list or inspect counts as remaining, because the run cannot prove that it is gone.
 - `make e2e-clean` lists the host again after the removal. It exits 1 with the list when anything remains or a step failed.
 
 ## Generalising check
@@ -288,3 +288,30 @@ Packet: `docs/specs/015-e2e-smoke.md`
 - Control A put the Playwright switch back: the Back test failed with `BackForwardCacheDisabledByCommandLine`.
 - Control B turned off the `pageshow` handler of the app. The test still passed, because the `visibilitychange` resume of the app also hides the content. With both turned off, the test failed: the restored page kept the signed-in content.
 - No application bug was found. The app hides the content of a page from the back-forward cache until `/me` answers.
+
+# Packet 015, review round 3: a guarded clean listing and one result folder per run
+
+Packet: `docs/specs/015-e2e-smoke.md`
+
+## Why each listing of `make e2e-clean` has its own guard
+
+- In round 2, the first listing of `make e2e-clean` ran without a guard. One failed `docker ps`, network, volume or image listing stopped the command before it removed anything.
+- The temporary folders with the credentials need no Docker to find. The old code still lost them when Docker failed.
+- `e2e_objects()` now runs each listing in `attempt()`: the containers, the networks, the volumes, the images and the folders. A failed listing is recorded with its stage, for example "first listing of images failed".
+- The second listing after the removal uses the same guards. Any failed listing makes the command exit 1, because the host is then not proven clean.
+
+## Why each run has its own result folder
+
+- In round 2, every run mounted `e2e/test-results`. Playwright empties its output folder at the start, and `stack.log` had a fixed name.
+- Two runs at the same time therefore deleted the traces of the other run and overwrote its `stack.log`. The spec says that such runs share nothing.
+- Each run now writes into `e2e/test-results/<run id>/`. The runner mounts only that folder, and the FAILED message names it.
+- The folders stay after the run, for debugging. `make e2e-clean` keeps them: they are not Docker objects, and they hold synthetic data only.
+
+## Generalising checks
+
+- Calls in the cleanup paths: every `execute()` and every listing runs in `attempt()` or in the guarded leftover listing. Two calls ran outside a guard: the direct `remove_project()` call in `clean_all()` and `tempfile.gettempdir()` in `e2e_objects()`. Both now run in a guard.
+- Shared fixed paths: the only shared host path is the parent `e2e/test-results/`. A run only creates it. Every other path of a run is unique to the run:
+  - the temporary folder from `mkdtemp`, with the env file and the certificates
+  - the result folder `e2e/test-results/<run id>/`
+  - the Compose project, its network, the image tags and the runner container name
+  - `/tmp`, `/home/e2e` and `/run/pm-e2e` inside the containers of the run.

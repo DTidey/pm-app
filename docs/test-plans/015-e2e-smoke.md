@@ -15,7 +15,7 @@ Spec: `docs/specs/015-e2e-smoke.md`
 - `make test` runs the pytest files below. They need no browser. The Compose tests need the Docker CLI. The Dex and proxy image tests need the Docker daemon. They follow the packet 003 Docker rule: skip without Docker on a laptop, fail without Docker in CI.
 - `api/tests/test_operator.py` runs `dev-seed` in-process against PostgreSQL 17 in testcontainers.
 - `make e2e-dev` runs the Playwright tests in a real Chromium. It is not part of `make test` or CI. The PR draft records its runs.
-- A negative control checks that the Playwright tests are not vacuous. Two deliberate faults in the tests made them fail. Refer to "Negative control".
+- A negative control proves that the Playwright tests are not vacuous. Two deliberate faults in the tests made them fail. Refer to "Negative control".
 
 ## Acceptance criteria and tests
 
@@ -25,13 +25,13 @@ Spec: `docs/specs/015-e2e-smoke.md`
 | AC2 | `tests/test_dex_config.py`: `test_config_issuer_and_client`, `test_config_port_template`, `test_adversarial_second_template_action_detected`, `test_discovery_issuer`, `test_discovery_issuer_custom_port`. `tests/test_nginx_config.py`: `test_dev_routes`, `test_dev_template_has_one_variable`, `test_adversarial_dev_template_variable_detected`. `tests/test_dockerfile.py::test_proxy_dev_template`. `tests/test_proxy_image.py`: `test_dev_config_passes_nginx_t`, `test_dev_proxy_listens_on_custom_port` |
 | AC3 | `api/tests/test_operator.py`: `test_is_dex_issuer`, `test_dev_seed_custom_port_issuer`, `test_dev_seed_refused` (14 cases), `test_dev_seed_roles`, `test_dev_seed_fixture` |
 | AC4 | `tests/test_e2e_runner.py`: `test_project_name`, `test_refuses_main_project`, `test_image_tag`, `test_port_choice`, `test_adversarial_port_refused`, `test_child_environment`, `test_env_file`, `test_never_reads_developer_files`, `test_compose_command`, `test_runner_command`, `test_e2e_compose_model`, `test_e2e_database_service` |
-| AC5 | `tests/test_e2e_runner.py`: `test_cleanup_runs_after_failure` (failed step, timeout, interrupt), `test_leftover_check`, `test_clean_selects_only_e2e_projects`. Review round 2, with a fake Docker host behind the real `cleanup()` and `clean_all()`: `test_cleanup_continues_after_a_failed_step` (listing error, timeout, `OSError`), `test_cleanup_continues_after_a_log_write_error`, `test_cleanup_defers_a_signal` (SIGTERM, SIGINT), `test_cleanup_reports_a_folder_that_remains`, `test_cleanup_reports_an_unchecked_kind_and_tag`, `test_clean_all_passes_on_an_empty_host`, `test_clean_all_fails_when_something_remains` (stuck tag, folder, second listing). The `make e2e-dev` runs: after a pass and after a failure, nothing of the run remains |
+| AC5 | `tests/test_e2e_runner.py`: review round 3, with the fake Docker host behind the real `clean_all()`: `test_clean_all_continues_after_a_failed_container_listing`, `test_clean_all_continues_after_a_failed_image_listing`, `test_clean_all_removes_folders_without_docker`. Earlier rounds: `test_cleanup_runs_after_failure` (failed step, timeout, interrupt), `test_leftover_check`, `test_clean_selects_only_e2e_projects`. Review round 2, with a fake Docker host behind the real `cleanup()` and `clean_all()`: `test_cleanup_continues_after_a_failed_step` (listing error, timeout, `OSError`), `test_cleanup_continues_after_a_log_write_error`, `test_cleanup_defers_a_signal` (SIGTERM, SIGINT), `test_cleanup_reports_a_folder_that_remains`, `test_cleanup_reports_an_unchecked_kind_and_tag`, `test_clean_all_passes_on_an_empty_host`, `test_clean_all_fails_when_something_remains` (stuck tag, folder, second listing). The `make e2e-dev` runs: after a pass and after a failure, nothing of the run remains |
 | AC6 | `tests/test_e2e_runner.py`: `test_no_certificate_bypass`, `test_adversarial_certificate_bypass_detected`, `test_runner_command`. The `make e2e-dev` runs: the browser reaches the stack only through the throwaway CA |
 | AC7 | `e2e/tests/sign-in.spec.ts`: one test for each of `admin`, `owner`, `contributor` and `viewer`. `tests/test_e2e_runner.py`: `test_playwright_projects`, `test_tests_use_roles_and_no_sleep` |
 | AC8 | `e2e/tests/walk-through.spec.ts`: the `contributor` test and the `viewer` test |
 | AC9 | `e2e/tests/back-after-sign-out.spec.ts`, with the back-forward cache on. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. Negative controls A and B of round 2 |
 | AC10 | `tests/test_e2e_runner.py::test_e2e_not_in_make_test_or_ci` |
-| AC11 | `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`. The negative control: the failure files were in `e2e/test-results/` |
+| AC11 | `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`. Review round 3: `test_each_run_has_its_own_results_folder`, `test_stack_log_goes_into_the_run_folder`. The negative control: the failure files were in `e2e/test-results/` |
 | AC12 | `tests/test_workflow_docs.py::test_readme_browser_smoke_test` |
 | AC13 | Review of the documents. `.github/scripts/validate_pr.py` on the PR draft |
 | AC14 | `tests/test_e2e_runner.py::test_playwright_pinned_exactly` |
@@ -67,6 +67,9 @@ Beyond the spec edge cases:
 - The run printed the failure folder. It held a trace, a screenshot and `error-context.md` for each failed test, and `stack.log`. `stack.log` held no database URL and no password.
 - The cleanup left nothing. The faults were then removed.
 
+12. Review round 3: every Docker listing of `make e2e-clean` fails, before and after the removal. The command still removes the temporary folders and names all eight failed listings (`test_clean_all_removes_folders_without_docker`).
+13. Review round 3: another run left a `stack.log` in its own result folder. A new `stack.log` goes into the folder of the current run, and the other file stays unchanged (`test_stack_log_goes_into_the_run_folder`).
+
 ## Negative controls of review round 2
 - Control A: the Back project with the Playwright switch `--disable-back-forward-cache` again. The Back test failed: the first Back gave the set-up reasons `BackForwardCacheDisabled` and `BackForwardCacheDisabledByCommandLine`.
 - Control B, step 1: the `pageshow` handler of `web/src/App.tsx` turned off. The Back test passed, because the `visibilitychange` resume of the app also hides the content until `/me` answers.
@@ -77,6 +80,6 @@ Beyond the spec edge cases:
 ## Not covered
 - Firefox and WebKit.
 - Two tabs, Forward and an account switch (AT-108). Back with a restore from the back-forward cache is covered.
-- A frame that the browser keeps from before the cache. The page cannot see it, so the test checks the first frame after `pageshow`.
+- A frame that the browser keeps from before the cache. The page cannot see it, so the test reads the first frame after `pageshow`.
 - The `prod` profile and Okta.
 - The CI job. The spec lists it under "Follow-ups".

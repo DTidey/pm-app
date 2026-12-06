@@ -94,7 +94,7 @@ Out of scope / non-goals:
 | `make e2e-clean` | Removes the containers, networks, volumes and image tags of earlier smoke test runs, for example after a `kill -9` |
 
 ### The run of `make e2e-dev`
-1. Check the tools: `docker`, `docker compose` and `openssl`.
+1. Make sure that these tools are on the host: `docker`, `docker compose` and `openssl`.
 2. Make the run name `pm-app-e2e-<12 hex digits>`. The Compose project, the image tag `e2e-<12 hex digits>` and the temporary folder use it. The run script refuses a project name that does not start with `pm-app-e2e-`.
 3. Choose a free loopback port. The run script refuses `8443`. `PM_E2E_HTTPS_PORT` can set the port.
 4. Make a temporary folder (mode 700) with:
@@ -112,20 +112,26 @@ Out of scope / non-goals:
     - It starts `e2e/forward.mjs`. That script forwards `127.0.0.1:<port>` in the container to `proxy-dev:<port>`. It passes bytes only, so TLS stays between Chromium and Nginx.
     - It runs `playwright test`.
 13. Always, also after a failure or an interrupt, the cleanup does these steps. Each step is independent: a failed step is recorded, and the next step still runs. SIGINT and SIGTERM wait until the cleanup ends.
-    - On a failure, it writes the Compose logs to `e2e/test-results/stack.log`.
+    - On a failure, it writes the Compose logs to `e2e/test-results/<run id>/stack.log`.
     - It removes the runner container.
     - It runs `docker compose down --volumes --remove-orphans`.
     - It removes the labelled containers, networks and volumes, and the image tags of the run.
     - In its own `finally`, it removes the temporary folder with the passwords and the CA files.
-    - It checks that no container, network or volume with the project label remains, no image with the run tag and no temporary folder. An object that it cannot check counts as remaining.
+    - It makes sure that no container, network or volume with the project label remains, no image with the run tag and no temporary folder. An object that it cannot list counts as remaining.
     - A remaining object, a failed step or a waiting signal fails the run. The output lists each one.
-14. `make e2e-clean` lists every smoke test project, image tag and temporary folder, and removes them. Then it lists them again. It exits 1 with the list when anything remains or a step failed.
+14. `make e2e-clean` lists every smoke test project, image tag and temporary folder, and removes them. Then it lists them again.
+    - Each listing is independent: the container, network, volume and image listings, and the folder listing. A failed listing is recorded, and the other listings still run.
+    - The folder listing needs no Docker. When Docker fails, the command still removes the temporary folders with the credentials.
+    - It exits 1 with the list when anything remains, a listing failed or a removal failed.
+    - It keeps the result folders in `e2e/test-results/`. They are not Docker objects and hold no secret.
 
 ### Inputs / outputs
 - Inputs: none from the developer's credentials. The run script never reads `~/.config/pm-app/dev.env`, `.dev-certs/` or the mkcert root.
 - Outputs:
   - the Playwright `list` report: one line for each test with its result and time
-  - on a failure: the trace and the screenshot under `e2e/test-results/playwright/`, and `stack.log` under `e2e/test-results/` (git-ignored). The run script prints this path.
+  - the result folder of the run, `e2e/test-results/<run id>/`. Git ignores `e2e/test-results/`. The run script prints the path at the start.
+  - on a failure: the trace and the screenshot under `e2e/test-results/<run id>/playwright/`, and `stack.log` under `e2e/test-results/<run id>/`. The FAILED message names this folder.
+  - The result folders stay after the run, for debugging. Each run writes only into its own folder, so two runs at the same time keep their own files.
 - Error handling:
   - A missing tool stops the run before any Docker command, with the tool name.
   - An occupied port given in `PM_E2E_HTTPS_PORT`, or the port `8443`, stops the run before any Docker command.
@@ -178,15 +184,15 @@ make e2e-clean                         # after an interrupted run
   - a child environment without `PM_*` values of the shell.
 
   It never reads the developer's env file, `.dev-certs/` or the mkcert root. The database is a PostgreSQL 17 test container with TLS. The URLs use `sslmode=verify-full`.
-- AC5: After a pass, a failure or an interrupt, the run removes its temporary folder. A failed cleanup step, a second signal or a Docker error does not stop the later steps. It also removes every container, network, volume and image tag of the run. It checks this, the folder included, and fails when something remains or cannot be checked. `make e2e-clean` removes the leftovers of earlier runs, lists them again, fails when something remains and touches no other Compose project.
+- AC5: After a pass, a failure or an interrupt, the run removes its temporary folder. A failed cleanup step, a second signal or a Docker error does not stop the later steps. It also removes every container, network, volume and image tag of the run. Then it lists what remains, the folder included. It fails when something remains or when Docker cannot list it. `make e2e-clean` removes the leftovers of earlier runs and lists them again. It fails when something remains or a listing failed. It touches no other Compose project. A failed Docker listing does not stop the removal of the temporary folders.
 - AC6: The browser trusts the throwaway CA through a temporary NSS database in the runner container. No file of the smoke test turns off a certificate check: no `ignoreHTTPSErrors`, no `--ignore-certificate-errors` and no `NODE_TLS_REJECT_UNAUTHORIZED`.
-- AC7: The sign-in test passes for the four synthetic users. It checks the Dex login form and the name and role on the page. It checks the project and team lists of section 6.2, plus the demo projects. It ends with sign-out to `/auth/signed-out`.
+- AC7: The sign-in test passes for the four synthetic users. It tests the Dex login form and the name and role on the page. It compares the project and team lists with section 6.2, plus the demo projects. It ends with sign-out to `/auth/signed-out`.
 - AC8: The walk-through test passes. As `contributor`: create project, open board, create task with a team, move it, reload, same state. As `viewer`: no Create project, no board link, no Move to, and the access message on a board address.
 - AC9: The Back test passes with the back-forward cache on. After sign-out, Back shows no signed-in content and no user data. No page text after the first Back holds a project name or a card title. The test records the restore path of each Back step. It fails when the first Back neither comes from the back-forward cache nor names a page reason.
-- AC10: `make test` and CI do not run the Playwright tests. pytest does not collect `e2e/`, and the CI workflow does not name `e2e`. A test in `make test` checks this.
-- AC11: `make e2e-dev` writes one result line for each test with its time. On a failure, it prints where the trace, the screenshot and `stack.log` are. `e2e/test-results/` and `e2e/playwright-report/` are git-ignored.
+- AC10: `make test` and CI do not run the Playwright tests. pytest does not collect `e2e/`, and the CI workflow does not name `e2e`. A test in `make test` proves this.
+- AC11: `make e2e-dev` writes one result line for each test with its time. On a failure, it prints the result folder of the run, `e2e/test-results/<run id>/`, with the trace, the screenshot and `stack.log`. Two runs at the same time never write into the same folder. `e2e/test-results/` and `e2e/playwright-report/` are git-ignored.
 - AC14: Playwright is pinned exactly (`@playwright/test` 1.65.2, with `playwright` and `playwright-core` 1.65.2 in the lock file). The runner image installs Chromium only, and uses only base images that the root `Dockerfile` pins.
-- AC12: README "Browser smoke test" gives the prerequisites, the command, what it checks and where the failure files are. It says that the run never touches the development database or a running development stack. README "Profiles and optional variables" names `PM_DEV_HTTPS_PORT`.
+- AC12: README "Browser smoke test" gives the prerequisites, the command, what it tests and where the failure files are. It says that the run never touches the development database or a running development stack. README "Profiles and optional variables" names `PM_DEV_HTTPS_PORT`.
 - AC13: The test plan, the PR draft, `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. "Follow-ups" gives the DEC-38 wording, the ARCHITECTURE.md lines, the gate record notes and the CI job.
 
 ## Security considerations
@@ -204,7 +210,7 @@ make e2e-clean                         # after an interrupted run
   - The Dex passwords and the client secret are the public development values of the README.
   - The throwaway CA key stays in the temporary folder. The browser trusts the CA only in the temporary NSS database. The run does not change any trust store of the host.
 - Data exposure or privacy impact: none. The test data is synthetic. Traces and screenshots hold synthetic data only, in a git-ignored folder.
-- File system access impact: the run writes a temporary folder under the system temporary directory and `e2e/test-results/`. The runner container writes only `e2e/test-results/`, as the host user, and its tmpfs `HOME`.
+- File system access impact: the run writes a temporary folder under the system temporary directory and its result folder `e2e/test-results/<run id>/`. The runner container writes only that result folder, as the host user, and its tmpfs `HOME`.
 - Network or external service impact:
   - The stack publishes one port on `127.0.0.1` only.
   - The first image build downloads Debian packages, the npm packages and the full Chromium from the Playwright download server.
@@ -216,12 +222,12 @@ make e2e-clean                         # after an interrupted run
   - The runner image uses the pinned Node image and the pinned BuildKit frontend of the root `Dockerfile`. The Debian packages of `certutil` and of the Chromium libraries are not pinned. They come from the Debian release of the pinned base image.
 - Certificate checks: the browser keeps the full certificate check. The test never sets `ignoreHTTPSErrors` and never adds `--ignore-certificate-errors`.
 - Security notes for reviewers/testers:
-  - Check that no command of the run script names the project `pm-app` without the `-e2e-` part.
-  - Check that the cleanup removes only labelled objects of `pm-app-e2e-*` projects and image tags `e2e-*`.
+  - Make sure that no command of the run script names the project `pm-app` without the `-e2e-` part.
+  - Make sure that the cleanup removes only labelled objects of `pm-app-e2e-*` projects and image tags `e2e-*`.
 
 ## Edge cases
 - The run is interrupted with Ctrl-C or `SIGTERM`: the cleanup runs. A `kill -9` leaves objects. `make e2e-clean` removes them.
-- Two runs at the same time: each has its own project, tag, port, network and folder. `make e2e-clean` also removes a running run. The README says so.
+- Two runs at the same time: each has its own project, tag, port, network, temporary folder and result folder. `make e2e-clean` also removes a running run. The README says so.
 - The random network prefix overlaps a network: the run tries another prefix, at most 20 times.
 - The free port is taken between the choice and the start: Compose fails, the cleanup runs, and a second run picks another port.
 - The developer's shell sets `PM_DEV_HTTPS_PORT=8443` or `PM_DATABASE_URL`: the child environment of Compose does not hold them.
@@ -230,7 +236,8 @@ make e2e-clean                         # after an interrupted run
 - A second Ctrl-C or `SIGTERM` during the cleanup: the cleanup records it and goes on. The run then fails.
 - A Docker error during the cleanup: the cleanup records it and goes on. The temporary folder still goes.
 - A restored page from the back-forward cache fires no `load` event. Back therefore waits for the commit, then for the signed-out page state.
-- Playwright empties its output folder at the start. The output folder is `e2e/test-results/playwright`, not the mount point itself.
+- Playwright empties its output folder at the start. The output folder is `e2e/test-results/<run id>/playwright`, not the mount point itself. It never empties the folder of another run.
+- Docker answers no listing during `make e2e-clean`: the command still removes the temporary folders and exits 1 with each failed listing.
 - A Dex login form without a `label` element for the email field: the test finds the field by its accessible name.
 
 ## Test guidance
@@ -238,13 +245,13 @@ make e2e-clean                         # after an interrupted run
 - AC2 -> `tests/test_dex_config.py`: `test_config_issuer_and_client`, `test_config_port_template`, `test_discovery_issuer_custom_port`. `tests/test_nginx_config.py::test_dev_routes`, `test_dev_template_has_one_variable`. `tests/test_proxy_image.py`: `test_dev_config_passes_nginx_t`, `test_dev_proxy_listens_on_custom_port`. `tests/test_dockerfile.py::test_proxy_dev_template`
 - AC3 -> `api/tests/test_operator.py`: `test_dev_seed_custom_port_issuer`, `test_dev_seed_refused`, `test_is_dex_issuer`
 - AC4 -> `tests/test_e2e_runner.py`: `test_project_name`, `test_refuses_main_project`, `test_image_tag`, `test_port_choice`, `test_adversarial_port_refused`, `test_child_environment`, `test_env_file`, `test_never_reads_developer_files`, `test_compose_command`, `test_runner_command`, `test_e2e_compose_model`, `test_e2e_database_service`
-- AC5 -> `tests/test_e2e_runner.py`: `test_cleanup_runs_after_failure`, `test_leftover_check`, `test_clean_selects_only_e2e_projects`, `test_cleanup_continues_after_a_failed_step`, `test_cleanup_continues_after_a_log_write_error`, `test_cleanup_defers_a_signal`, `test_cleanup_reports_a_folder_that_remains`, `test_cleanup_reports_an_unchecked_kind_and_tag`, `test_clean_all_passes_on_an_empty_host`, `test_clean_all_fails_when_something_remains`. The runs of `make e2e-dev` in the PR draft
+- AC5 -> `tests/test_e2e_runner.py`: `test_clean_all_continues_after_a_failed_container_listing`, `test_clean_all_continues_after_a_failed_image_listing`, `test_clean_all_removes_folders_without_docker`, `test_cleanup_runs_after_failure`, `test_leftover_check`, `test_clean_selects_only_e2e_projects`, `test_cleanup_continues_after_a_failed_step`, `test_cleanup_continues_after_a_log_write_error`, `test_cleanup_defers_a_signal`, `test_cleanup_reports_a_folder_that_remains`, `test_cleanup_reports_an_unchecked_kind_and_tag`, `test_clean_all_passes_on_an_empty_host`, `test_clean_all_fails_when_something_remains`. The runs of `make e2e-dev` in the PR draft
 - AC6 -> `tests/test_e2e_runner.py`: `test_no_certificate_bypass`, `test_adversarial_certificate_bypass_detected`. The runs of `make e2e-dev`
 - AC7 -> `e2e/tests/sign-in.spec.ts`. `tests/test_e2e_runner.py`: `test_playwright_projects`, `test_tests_use_roles_and_no_sleep`
 - AC8 -> `e2e/tests/walk-through.spec.ts`
 - AC9 -> `e2e/tests/back-after-sign-out.spec.ts`. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`. The negative controls of round 2 in the test plan
 - AC10 -> `tests/test_e2e_runner.py::test_e2e_not_in_make_test_or_ci`
-- AC11 -> `tests/test_e2e_runner.py::test_report_and_failure_files`, `test_failure_paths_are_ignored`
+- AC11 -> `tests/test_e2e_runner.py`: `test_report_and_failure_files`, `test_failure_paths_are_ignored`, `test_each_run_has_its_own_results_folder`, `test_stack_log_goes_into_the_run_folder`
 - AC12 -> `tests/test_workflow_docs.py::test_readme_browser_smoke_test`
 - AC13 -> review of the documents, and `.github/scripts/validate_pr.py` on the PR draft
 - AC14 -> `tests/test_e2e_runner.py::test_playwright_pinned_exactly`
@@ -258,7 +265,7 @@ make e2e-clean                         # after an interrupted run
 - Gate record notes for the docs packet (`docs/reviews/gate-i2-evidence.md`):
   - section 6.2 does not list the demo projects of packet 012. Every user also sees Website relaunch. `admin`, `owner` and `contributor` also see Data warehouse
   - the N-017 row can cite the result of `back-after-sign-out.spec.ts` as browser evidence for Back after sign-out. It covers restores from the back-forward cache and a `pushState` entry. Two tabs, Forward and an account switch stay without browser evidence.
-  - the test checks the page text at the first frame after `pageshow`. A frame that the browser keeps from before the cache is not visible to the page, so the test cannot see it.
+  - the test reads the page text at the first frame after `pageshow`. A frame that the browser keeps from before the cache is not visible to the page, so the test cannot see it.
 - A CI job for `make e2e-dev`. It needs Docker for the PostgreSQL 17 test container and the runner image. The runner image with the full Chromium is about 1.5 GB. A run takes several minutes without a cache. A Docker layer cache keyed on `e2e/package-lock.json` is recommended.
 - Dependabot for `npm` in `/e2e`, and the matching file list in the Dependabot exception of `.github/scripts/validate_pr.py` and `AGENTS.md`.
 - Possibly, Playwright tests for two tabs, Forward and an account switch (AT-108).
@@ -266,7 +273,7 @@ make e2e-clean                         # after an interrupted run
 ## Decision log
 - 2026-12-06: David's decision of 2026-12-06 selects Playwright. A later docs packet records this decision as DEC-38: Playwright as a test tool under DEC-11.
 - 2026-12-06: `e2e/` is a separate npm package, not a part of `web/`. Reasons:
-  - `web/package.json` holds the agreed library list of DEC-11, and `tests/test_web_config.py` checks it. A browser tool is not a part of the web bundle.
+  - `web/package.json` holds the agreed library list of DEC-11, and `tests/test_web_config.py` tests it. A browser tool is not a part of the web bundle.
   - The web image build runs `npm ci` on `web/package-lock.json`. A Playwright entry there grows the image build.
   - `make sync` and CI install `web/` only. They need no Playwright.
 - 2026-12-06: the issuer follows the port. The browser and the containers must use one exact issuer (LOCAL-01). A different host port with the issuer of port 8443 sends the browser to David's Dex.
@@ -276,8 +283,10 @@ make e2e-clean                         # after an interrupted run
 - 2026-12-06: a throwaway CA for each run, not the mkcert root. The run then needs no `make dev-certs`, does not read `.dev-certs/` and does not change a trust store of the host.
 - 2026-12-06: the run script is Python with the standard library only, run through `uv run`. A `finally` block cleans up after every exit, and pytest can test its functions without Docker.
 - 2026-12-06: Playwright runs in a runner image, not on the host. The development host is a server without the GTK and audio libraries of Chromium (`libatk-1.0`, `libatk-bridge-2.0`, `libatspi`, `libXdamage`, `libasound`). `playwright install-deps` needs root. The runner image installs them at build time, so every Docker host can run the smoke test. It also removes Node and `certutil` from the host prerequisites, and it is the base for the later CI job.
-- 2026-12-06: the runner container used the host network in round 1. Chromium resolves `*.localhost` to its own loopback address, so on a Compose network it cannot reach `pm.localhost` directly. Round 2 replaces the host network, see the next entries.
+- 2026-12-06: the runner container used the host network in round 1. Chromium resolves `*.localhost` to its own loopback address, so on a Compose network it cannot reach `pm.localhost` directly. Round 2 replaces the host network. Refer to the next entries.
 - 2026-12-06 (review round 2): the full Chromium replaces the headless shell. Playwright 1.65.2 adds `--disable-back-forward-cache` to Chromium (`chromiumSwitches.ts`). Without that switch, the headless shell still gave the reason `BackForwardCacheDisabledForDelegate`: it has no back-forward cache. The full Chromium restored the list and the board from the cache.
 - 2026-12-06 (review round 2): the runner joins the network of the run's project, with the TCP pass-through `e2e/forward.mjs`. On the host network, the full Chromium stopped a page with `ERR_NETWORK_CHANGED` when a container started on the host. The pass-through also keeps the runner away from the host loopback.
 - 2026-12-06 (review round 2): the long Compose port syntax replaces the short one. The short syntax accepted `18443-18444` and published two ports. Compose accepts 0, 65536 and a leading zero in the long syntax too, so a start-up check in `proxy-dev` refuses them. The resolved default `dev` model is byte-identical to the model before the change.
+- 2026-12-06 (review round 3): each listing of `make e2e-clean` runs in its own guard, before and after the removal. In round 2, the first listing was unguarded, so a Docker error stopped the command before it removed the folders with the credentials.
+- 2026-12-06 (review round 3): each run writes into its own result folder, `e2e/test-results/<run id>/`. In round 2, all runs shared one folder, and Playwright empties its output folder at the start. Two runs at the same time therefore deleted the traces of the other run. The folders stay after the run for debugging. `make e2e-clean` keeps them, because they hold synthetic data only and are not Docker objects.
 - 2026-12-06 (review round 2): every cleanup step runs in its own guard and records its failure. Rejected: one `try` around the whole cleanup, because one failure then skips the removal of the folder with the passwords.
