@@ -67,6 +67,7 @@ Release policy:
   - the project board at `/projects/<project_id>` with the four columns, the Done window with the exact UTC cutoff, Create task and Move to buttons on each card
   - a reload keeps the open screen. Every write reloads the data from the server. A stale move shows "This task changed. The board is reloaded."
   - a pending create keeps its form open, and a late answer never changes a newer screen or undoes a sign-out
+  - an account switch in another tab clears all data of the old user. A resumed tab shows nothing until `/me` confirms the session
   - Portfolio viewers get the list without create, board or move controls. The server still checks every request
   - no new dependency. One packaged stylesheet keeps the CSP unchanged
   - the README section "Demo walk-through".

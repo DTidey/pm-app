@@ -43,6 +43,14 @@ Packet: `docs/specs/013-demo-web.md`
   - `encodeURIComponent()` throws a URIError for an unpaired surrogate. A task ID with one left the move buttons disabled.
   - Both now end as a normal failure that the screen shows.
 
+## Rounds 4 and 5: account switch and resume
+
+- DEC-29.5 and AC-29: an account switch clears all data before the new user renders. A restored or resumed tab shows no content of another user.
+- A `/me` check that returns another user, or no user, hides the screen and clears storage, caches and history state. The screen tree has the user ID as its key.
+- Round 5: a 401 during the clearing overtook the switch. `appliedRead` did not detect it, because the sign-out set it to the pending read ID. A session generation counter now detects every change.
+- Round 5: the remounted screen of a background switch loaded with the marker. The read that set the session now passes its interaction to the next mount through a context. An effect resets it to "user" after each commit.
+- Round 5: a tab that returns from hidden now hides its content with the `hidden` attribute until `/me` answers. The tree stays mounted, so the same user keeps the draft. A failed resume check keeps the content hidden until a later check confirms the user.
+
 ## The interaction marker
 
 - SES-01 item 3: only a direct user action sends `X-PM-Interaction: user`.

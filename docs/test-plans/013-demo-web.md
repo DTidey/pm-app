@@ -67,7 +67,16 @@ Beyond the spec edge cases:
     - A focus check returns user A again. The draft and the board stay.
     - A focus check returns signed out. Nothing of A remains, and browser storage is empty.
     - A page restored from the back-forward cache hides all content until `/me` answers.
-19. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+19. Round 5 (Codex review), in `App.test.tsx`:
+    - A 401 arrives while the switch clears the browser state. The sign-in link shows, and nothing of A or B shows.
+    - After a background switch, the first board or project read of B has no marker. A later navigation sends it again.
+    - A page restored from the back-forward cache mounts the screen of B as a user action.
+    - A resumed tab hides the content until `/me` answers. The same user gets the same draft back without a new read.
+    - A resumed tab that finds B or no session shows only the fresh screen of B or the sign-in link.
+    - A focus after a hidden period also hides the content. A plain focus hides nothing.
+    - A 401 during a resume wins over the later `/me` answer of that resume.
+    - A failed page-load `/me` shows the sign-in link. A failed resume check keeps the content hidden until a later check.
+20. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.

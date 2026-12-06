@@ -270,5 +270,6 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-06 (Codex review, round 3): the test stub records every request without a handler. A shared `afterEach` fails the test when the list is not empty.
 - 2026-12-06 (round 3 generalising check): a malformed 422 item and a task ID that `encodeURIComponent` cannot encode now end as a normal failure. Both threw before.
 - 2026-12-06 (round 4, DEC-29.5): a `/me` check that returns another user or no user hides the screen and clears the browser state before it renders. A page restored from the back-forward cache shows nothing until `/me` confirms the session.
+- 2026-12-06 (Codex review, round 5): a session generation counter stops a switch that a 401 overtakes. A screen that mounts after a background check loads without the marker. A resumed tab hides its mounted content until `/me` answers.
 - 2026-12-06 (Codex review, round 2): the Done cutoff shows the exact server value in UTC. The minute form showed an earlier boundary than the server filter uses. The fraction stays as text, because `Date` keeps milliseconds only.
 - 2026-12-06: `appType: "spa"` is the Vite default. The config sets it explicitly, so a test can see it and a later change cannot remove the fallback by accident.
