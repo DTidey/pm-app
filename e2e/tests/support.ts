@@ -1,0 +1,120 @@
+// Shared steps and expected data of the browser smoke test (packet 015).
+import { type Locator, type Page, expect } from "@playwright/test";
+
+export type Username = "admin" | "owner" | "contributor" | "viewer";
+
+export interface SyntheticUser {
+  username: Username;
+  email: string;
+  password: string;
+  role: string;
+}
+
+function user(username: Username, role: string): SyntheticUser {
+  // README "Synthetic users": public, development-only Dex values.
+  return {
+    username,
+    email: `${username}@example.invalid`,
+    password: `dev-only-${username}-password`,
+    role,
+  };
+}
+
+export const USERS: Record<Username, SyntheticUser> = {
+  admin: user("admin", "Service administrator"),
+  owner: user("owner", "Contributor"),
+  contributor: user("contributor", "Contributor"),
+  viewer: user("viewer", "Portfolio viewer"),
+};
+
+// docs/reviews/gate-i2-evidence.md, section 6.2, plus the demo projects of README "Demo slice"
+// (packet 012). Section 6.2 predates packet 012: every user also sees Website relaunch, and
+// only admin, owner and contributor see Data warehouse.
+const DEMO_FOR_ALL = ["Website relaunch"];
+const DEMO_FOR_PLATFORM = ["Data warehouse"];
+
+export const EXPECTED: Record<Username, { projects: string[]; teams: string[] }> = {
+  admin: {
+    projects: [
+      "Intranet refresh",
+      "Research pipeline",
+      "Finance review",
+      "Board pack",
+      "Private budget",
+      ...DEMO_FOR_ALL,
+      ...DEMO_FOR_PLATFORM,
+    ],
+    teams: ["Data", "Legacy", "Platform"],
+  },
+  owner: {
+    projects: [
+      "Intranet refresh",
+      "Research pipeline",
+      "Private budget",
+      ...DEMO_FOR_ALL,
+      ...DEMO_FOR_PLATFORM,
+    ],
+    teams: ["Data", "Platform"],
+  },
+  contributor: {
+    projects: ["Intranet refresh", "Research pipeline", ...DEMO_FOR_ALL, ...DEMO_FOR_PLATFORM],
+    teams: ["Data", "Platform"],
+  },
+  viewer: {
+    projects: ["Intranet refresh", "Finance review", "Board pack", ...DEMO_FOR_ALL],
+    teams: ["Data", "Platform"],
+  },
+};
+
+export interface Named {
+  id: string;
+  name: string;
+}
+
+export function sortedNames(items: Named[]): string[] {
+  return items.map((item) => item.name).sort();
+}
+
+export function signedInText(person: SyntheticUser): string {
+  return `Signed in as ${person.username} (${person.role})`;
+}
+
+// Open the service, select "Sign in" and sign in on the Dex login form.
+export async function signIn(page: Page, person: SyntheticUser): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  // Dex: the email field has a placeholder and a label, so its accessible name names "email".
+  await page.getByRole("textbox", { name: /email/i }).fill(person.email);
+  await page.getByLabel("Password").fill(person.password);
+  await page.getByRole("button", { name: "Login" }).click();
+  await expect(page.getByText(signedInText(person))).toBeVisible();
+}
+
+// Select "Sign out" and land on the signed-out page of the API.
+export async function signOut(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/auth\/signed-out$/);
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+  await expect(page.getByText("You are signed out of the service.")).toBeVisible();
+}
+
+// Open an API address in the browser, as a person would, and read the JSON answer.
+export async function openJson<T>(page: Page, path: string): Promise<T> {
+  const response = await page.goto(path);
+  expect(response, path).not.toBeNull();
+  expect(response?.status(), path).toBe(200);
+  return (await response?.json()) as T;
+}
+
+// A board column: a region named by its heading, for example "To Do (3)".
+export function column(page: Page, label: string): Locator {
+  return page.getByRole("region", { name: new RegExp(`^${label} \\(\\d+\\)$`) });
+}
+
+export function card(region: Locator, title: string): Locator {
+  return region.getByRole("listitem").filter({ hasText: title });
+}
+
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

@@ -43,3 +43,7 @@ web/dist/
 
 # Development TLS certificate and key from `make dev-certs`. Never commit them.
 .dev-certs/
+
+# Browser smoke test output (packet 015): traces, screenshots and stack.log of a failed run.
+e2e/test-results/
+e2e/playwright-report/

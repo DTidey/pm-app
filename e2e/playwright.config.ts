@@ -1,0 +1,39 @@
+// Browser smoke test (packet 015). `make e2e-dev` runs it in the runner image against a
+// throwaway stack. It never runs in `make test` or in CI.
+import { defineConfig, devices } from "@playwright/test";
+
+// The one Node global that this file reads. The package has no @types/node.
+declare const process: { env: Record<string, string | undefined> };
+
+const baseURL = process.env.PM_E2E_BASE_URL;
+if (!baseURL) {
+  throw new Error("PM_E2E_BASE_URL is not set. Run `make e2e-dev`.");
+}
+
+export default defineConfig({
+  testDir: "./tests",
+  // Git ignores e2e/test-results. The run script mounts it at /e2e/test-results. Playwright
+  // empties this subfolder at the start, so it cannot be the mount point itself.
+  outputDir: "./test-results/playwright",
+  // One stack, one worker. `walk-through` adds a project, so it runs after `sign-in`.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: true,
+  retries: 0,
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
+  reporter: [["list"]],
+  use: {
+    ...devices["Desktop Chrome"],
+    baseURL,
+    // The browser trusts the throwaway CA through its NSS database. The certificate check
+    // stays on: no option and no browser flag turns it off.
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    { name: "sign-in", testMatch: "sign-in.spec.ts" },
+    { name: "walk-through", testMatch: "walk-through.spec.ts", dependencies: ["sign-in"] },
+    { name: "back-after-sign-out", testMatch: "back-after-sign-out.spec.ts" },
+  ],
+});

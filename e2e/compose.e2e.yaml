@@ -1,0 +1,69 @@
+# Browser smoke test only (packet 015). `make e2e-dev` adds this file to
+# deploy/compose/compose.yaml under its own Compose project `pm-app-e2e-<id>`. Never use it
+# with the project `pm-app`.
+#
+# Every path is absolute (PM_E2E_DIR): Compose resolves a relative path of an override file
+# against the folder of the first file. The run script writes every variable into a temporary
+# env file. It never reads the developer's env file.
+
+services:
+  # A throwaway PostgreSQL 17 test container with TLS, as in tests/test_database_ca.py. The
+  # `dev` profile itself has no database container (DEC-31.5). The data is on tmpfs.
+  db:
+    image: ${PM_E2E_POSTGRES_IMAGE:?PM_E2E_POSTGRES_IMAGE is not set. Run make e2e-dev.}
+    # PostgreSQL refuses a key that the server user does not own, so root copies the mounted
+    # files first. Then the image entry point starts the server with TLS.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        install -o postgres -g postgres -m 600 /certs/server.key /tmp/server.key
+        && install -o postgres -g postgres -m 644 /certs/server.crt /tmp/server.crt
+        && exec docker-entrypoint.sh postgres -c ssl=on
+        -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+    environment:
+      POSTGRES_DB: pm_e2e
+      POSTGRES_PASSWORD: ${PM_E2E_POSTGRES_PASSWORD:?PM_E2E_POSTGRES_PASSWORD is not set. Run make e2e-dev.}
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - type: bind
+        source: ${PM_E2E_DIR:?PM_E2E_DIR is not set. Run make e2e-dev.}/db-tls
+        target: /certs
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # 127.0.0.1 answers only after the init step, when the server runs with TLS.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pm_e2e"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+    networks:
+      - pm
+
+  # The throwaway CA replaces the local root CA: the same target path, so Compose replaces the
+  # mount of the base file.
+  api-dev:
+    volumes:
+      - type: bind
+        source: ${PM_E2E_DIR:?PM_E2E_DIR is not set. Run make e2e-dev.}/tls/ca.pem
+        target: /etc/pm-app/dev-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+
+  # The throwaway certificate for pm.localhost replaces the one of `make dev-certs`.
+  proxy-dev:
+    volumes:
+      - type: bind
+        source: ${PM_E2E_DIR:?PM_E2E_DIR is not set. Run make e2e-dev.}/tls/cert.pem
+        target: /etc/nginx/tls/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PM_E2E_DIR:?PM_E2E_DIR is not set. Run make e2e-dev.}/tls/key.pem
+        target: /etc/nginx/tls/key.pem
+        read_only: true
+        bind:
+          create_host_path: false

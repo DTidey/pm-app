@@ -1,0 +1,7 @@
+# Allowlist: the runner image (e2e/Dockerfile) needs only these files.
+*
+!package.json
+!package-lock.json
+!playwright.config.ts
+!run-tests.sh
+!tests/

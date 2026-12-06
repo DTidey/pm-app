@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean
 
 sync:
 	uv sync --locked
@@ -26,6 +26,7 @@ security:
 	uv export --locked --all-groups --format requirements-txt --no-hashes --no-emit-project \
 		| uv run pip-audit --no-deps --disable-pip -r /dev/stdin
 	npm --prefix web audit --omit=dev --audit-level=high
+	npm --prefix e2e audit --audit-level=high
 
 precommit:
 	uv run pre-commit run --all-files
@@ -51,3 +52,14 @@ spike-0008:
 # part of `make test` or CI. Needs Docker. `make spike-0008` also runs it.
 spike-0008-v11:
 	uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s
+
+# Browser smoke test (packet 015). Not part of `make test` or CI. Needs Docker and network access
+# for the first image build. It runs against a throwaway stack in its own Compose project
+# (pm-app-e2e-<id>) with a throwaway PostgreSQL 17 test container, on a free port that is not
+# 8443, and removes everything after the run. Refer to README.md, "Browser smoke test".
+e2e-dev:
+	uv run python e2e/run_e2e.py
+
+# Removes the containers, networks, volumes and image tags of interrupted smoke test runs.
+e2e-clean:
+	uv run python e2e/run_e2e.py --clean
