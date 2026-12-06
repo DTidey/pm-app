@@ -11,30 +11,49 @@ export type Loader<T> = (interaction: Interaction) => Promise<ApiResult<T>>;
 
 export interface ApiData<T> {
   result: ApiResult<T> | null;
+  // Resolves when the newest request has its answer, also when a later request replaced this one.
   reload: (interaction: Interaction) => Promise<void>;
 }
 
 export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData<T> {
   const [result, setResult] = useState<ApiResult<T> | null>(null);
+  // The current loader and callback. `reload` stays the same function, so a caller that kept an
+  // old `reload` (for example a pending move) still loads with the current scope.
+  const loadRef = useRef(load);
+  const onSignedOutRef = useRef(onSignedOut);
   const latest = useRef(0);
+  const newest = useRef<Promise<void>>(Promise.resolve());
 
-  const reload = useCallback(
-    async (interaction: Interaction) => {
-      const request = ++latest.current;
-      const next = await load(interaction);
+  const reload = useCallback(async (interaction: Interaction) => {
+    const request = ++latest.current;
+    const answered = loadRef.current(interaction).then((next) => {
       if (request !== latest.current) {
         return;
       }
       if (next.kind === "signed-out") {
-        onSignedOut();
+        onSignedOutRef.current();
       }
       setResult(next);
-    },
-    [load, onSignedOut],
-  );
+    });
+    newest.current = answered;
+    let waiting = answered;
+    await waiting;
+    while (newest.current !== waiting) {
+      waiting = newest.current;
+      await waiting;
+    }
+  }, []);
 
   useEffect(() => {
+    onSignedOutRef.current = onSignedOut;
+  }, [onSignedOut]);
+
+  useEffect(() => {
+    loadRef.current = load;
     void reload("user");
+  }, [load, reload]);
+
+  useEffect(() => {
     const refresh = () => void reload("background");
     window.addEventListener("focus", refresh);
     return () => {

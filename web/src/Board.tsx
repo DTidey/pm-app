@@ -52,7 +52,12 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           All projects
         </Link>
       </p>
-      {result === null && <p>Loading.</p>}
+      {result === null && (
+        <>
+          <h2 id="board-heading">Board</h2>
+          <p>Loading.</p>
+        </>
+      )}
       {result !== null && <BoardHeader result={result} />}
       {result !== null && result.kind !== "signed-out" && (
         <div className="actions">
@@ -61,7 +66,13 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
               Create task
             </button>
           )}
-          <button type="button" onClick={() => void reload("user")}>
+          <button
+            type="button"
+            onClick={() => {
+              report("", "");
+              void reload("user");
+            }}
+          >
             Refresh
           </button>
         </div>

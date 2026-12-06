@@ -49,9 +49,7 @@ function moveButton(displayId: string, state: string) {
 test("four labelled columns in the fixed order, cards with ID, title and team", async () => {
   const fetchMock = stubApi({ [BOARD]: boards(board([card(1, "todo"), card(2, "blocked")])) });
   renderBoard();
-  expect((await screen.findByRole("heading", { level: 2 })).textContent).toBe(
-    "Website relaunch (P-7)",
-  );
+  expect(await screen.findByRole("heading", { level: 2, name: "Website relaunch (P-7)" })).toBeTruthy();
   expect(screen.getByText("Work you can access")).toBeTruthy();
   const columns = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
   expect(columns).toEqual(["To Do (1)", "In Progress (0)", "Blocked (1)", "Done (0)"]);
@@ -260,4 +258,81 @@ test("a title and a team name with HTML show as text", async () => {
   expect(await screen.findByText(evil.title)).toBeTruthy();
   expect(screen.getByText("Team: <script>alert(2)</script>")).toBeTruthy();
   expect(container.querySelector("img, b, script")).toBeNull();
+});
+
+// Review round 1: a scope change during a pending move. The reload after the move uses the
+// current scope, so the board keeps showing all Done tasks.
+test("Show older Done during a pending move keeps the all scope after the move", async () => {
+  const task = card(1, "todo");
+  const pending = deferred();
+  const all: ProjectBoard = {
+    ...board([task, card(6, "done")]),
+    done_window: { ...board([]).done_window, scope: "all", all_total: 1 },
+  };
+  const fetchMock = stubApi({
+    [BOARD]: boards(board([task])),
+    [BOARD_ALL]: boards(all),
+    [moveKey(task)]: () => pending.promise,
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
+  await screen.findByText("All 1 Done tasks.");
+  await act(async () => {
+    pending.resolve(json({ ...task, status: "blocked", workflow_revision: 2 }));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD_ALL)).toHaveLength(2));
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+  expect(screen.getByText("All 1 Done tasks.")).toBeTruthy();
+});
+
+// Review round 1: the move buttons wait for the newest board answer, also when a focus refresh
+// starts during the reload after the move.
+test("the move buttons stay disabled until the newest board answer arrives", async () => {
+  const task = card(1, "todo");
+  const reloadAfterMove = deferred();
+  const focusRefresh = deferred();
+  const answers = [() => json(board([task])), () => reloadAfterMove.promise, () => focusRefresh.promise];
+  let index = 0;
+  stubApi({
+    [BOARD]: () => answers[Math.min(index++, answers.length - 1)](),
+    [moveKey(task)]: () => json({ ...task, status: "blocked", workflow_revision: 2 }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  await screen.findByText("T-1 moved to Blocked.");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => {
+    reloadAfterMove.resolve(json(board([{ ...task, status: "blocked", workflow_revision: 2 }])));
+  });
+  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => {
+    focusRefresh.resolve(json(board([{ ...task, status: "blocked", workflow_revision: 2 }])));
+  });
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+});
+
+test("Refresh clears an old move message", async () => {
+  const task = card(1, "todo");
+  stubApi({
+    [BOARD]: boards(board([task])),
+    [moveKey(task)]: () => json({ type: "revision_conflict" }, 409),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Done"));
+  await screen.findByRole("alert");
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("the board region has its heading while it loads", () => {
+  stubApi({ [BOARD]: () => deferred().promise });
+  renderBoard();
+  expect(screen.getByRole("region", { name: "Board" })).toBeTruthy();
 });

@@ -2,7 +2,7 @@
 // with Show older Done.
 import type { DoneScope, DoneWindow } from "./boardApi";
 
-export function utcMinute(value: string): string {
+function utcMinute(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
