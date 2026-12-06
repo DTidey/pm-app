@@ -222,6 +222,7 @@ P: TanStack Router and TanStack Query come with the first full screen packet of 
 - C (DEC-11, selected by DEC-31.1): Confirm the complete version set before use (DEC-11). Each component is pinned when that component is introduced. P: Python 3.14 until the backend component is built (07-decision-register, section 5.10). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the heading marker "(P)".
 - C (DEC-31.5): PostgreSQL is version 17. The central database service owns PostgreSQL upgrades. The upgrade policy from version 17 to later versions is open item OI-14. (added 2026-12-02, DEC-31)
 - C (DEC-38): Playwright (`@playwright/test`) is pinned exactly, on the 1.65 line. A move to another minor or major line needs a spec packet, as for the other DEC-11 version lines. (added 2026-12-06, DEC-38)
+- P: Packet 015 pins `@playwright/test` 1.65.2 in `e2e/package.json`, with its own `e2e/package-lock.json`. `e2e/` is a separate npm package, not a part of `web/` (section 15.1). Dependabot does not cover `e2e/` yet. Open item OI-16 holds this question. (added 2026-12-06, packet 015)
 - P: Dependabot proposes the dependency and image updates (`.github/dependabot.yml`). It ignores these updates, because a decision by David keeps the line: (added 2026-12-04, packets 003 and 005)
   - TypeScript major versions. TypeScript stays on 6 until typescript-eslint supports TypeScript 7 (packet 003).
   - Python minor and major versions of the base image. Python stays on 3.14. Patch updates still arrive (packet 005).
@@ -1060,6 +1061,7 @@ Notes (P):
 - `require-trusted-types-for 'script'` is a candidate hardening step after the libraries are checked.
 - Other headers: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Hashed asset files are cached as immutable. `index.html` is not cached.
 - CI runs the Playwright suite with the policy enforced and fails on any violation report.
+- P: The CI job of the bullet above is not built yet. Packet 015 runs Playwright locally only, and its tests check no CSP violation report (section 15.2). (added 2026-12-06, packet 015)
 
 ---
 
@@ -1279,6 +1281,7 @@ Deferred. No Helm chart or Kubernetes work is planned for the first release. The
   - `PM_IMAGE_TAG`: the tag of the images that Compose builds.
   - `PM_COMPOSE_NETWORK_PREFIX`: the first three octets of the Compose network.
   - `PM_DATABASE_CA_FILE`: the absolute host path of the root certificate that signed the database server certificate. It is required in every profile. Compose stops when it is not set. The database URLs name the same path in `sslrootcert` (section 12.1). (added 2026-12-06, packet 011)
+  - `PM_DEV_HTTPS_PORT`: the port of the local origin in the `dev` profile, default `8443` (section 12.8). It must be one port from 1 to 65535 without a leading zero. Compose refuses a range, a colon or a space. The `proxy-dev` start-up check refuses 0, 65536 and a leading zero. No other profile reads it. (added 2026-12-06, packet 015)
 - Compose sets `PM_FORWARDED_ALLOW_IPS` in each API container to the address of its proxy. Uvicorn trusts forwarded headers only from that address. (added 2026-12-04, packet 003)
 - The database URLs come from a credentials file that `docker compose --env-file` names. Compose stops when a URL is missing. (added 2026-12-04, packet 003)
 - Secrets (the Okta client secret and the database passwords) come from the organisation's secret store or Docker secrets. They are never in the image or the repository. Sessions and CSRF tokens need no key (section 4.1). (revised 2026-12-04, packet 007) Superseded by packet 007: "Secrets (Okta client secret, database password, session and CSRF keys)".
@@ -1356,13 +1359,16 @@ Operator commands of the application image entry point, through `docker compose 
 
 - `admin-bootstrap --issuer ... --subject ...`: creates or restores a service administrator (section 4.2, AC-16).
 - `sessions-purge`: deletes every session and login request. Use it after a database restore (section 12.5, SES-01 implementation item 9).
-- `dev-seed`: development only. Gives the synthetic Dex users their roles (LOCAL-01). It refuses to run without `PM_ENVIRONMENT=development` and the Dex issuer. P: It also writes the access fixture (packet 008) and the demo fixture (packet 012). The demo fixture holds two projects with tasks in all four board columns. (added 2026-12-06, packet 012)
+- `dev-seed`: development only. Gives the synthetic Dex users their roles (LOCAL-01). It refuses to run without `PM_ENVIRONMENT=development` and the Dex issuer. P: It also writes the access fixture (packet 008) and the demo fixture (packet 012). The demo fixture holds two projects with tasks in all four board columns. (added 2026-12-06, packet 012) P: The Dex issuer is the issuer of the configured port. `dev-seed` reads it from `PM_OIDC_ISSUER`. It accepts only the exact form `https://pm.localhost:<port>/dex`, with a port from 1 to 65535. (added 2026-12-06, packet 015)
 
 Local values: (added 2026-12-04, packet 003)
 
-- The local origin is `https://pm.localhost:8443`.
-- The Dex issuer is `https://pm.localhost:8443/dex`.
-- The Dex redirect URI is `https://pm.localhost:8443/auth/callback`.
+- The local origin is `https://pm.localhost:<port>`. The default is `https://pm.localhost:8443`. (revised 2026-12-06, packet 015) Superseded by packet 015: "The local origin is `https://pm.localhost:8443`."
+- The Dex issuer is `https://pm.localhost:<port>/dex`. The default is `https://pm.localhost:8443/dex`. (revised 2026-12-06, packet 015) Superseded by packet 015: "The Dex issuer is `https://pm.localhost:8443/dex`."
+- The Dex redirect URI is `https://pm.localhost:<port>/auth/callback`. The default is `https://pm.localhost:8443/auth/callback`. (revised 2026-12-06, packet 015) Superseded by packet 015: "The Dex redirect URI is `https://pm.localhost:8443/auth/callback`."
+- P: `<port>` is the value of the Compose variable `PM_DEV_HTTPS_PORT`, default `8443` (section 12.3). The development proxy listens on this port in its container. It publishes the same port on `127.0.0.1` of the host. (added 2026-12-06, packet 015)
+- P: The `proxy-dev` image fills in only `PM_DEV_HTTPS_PORT` in its Nginx template at start-up. The Dex configuration reads the same variable, with the default `8443`. (added 2026-12-06, packet 015)
+- P: The port is a part of the Dex issuer. A port change therefore gives the synthetic users new identities. `dev-seed` does not move the fixture grants to them, so a port change needs a fresh database. (added 2026-12-06, packet 015)
 - The development proxy also sends `/dex/` to Dex. The browser and the containers therefore use the same issuer.
 
 P: The local stack needs the root certificate of the development database. `PM_DATABASE_CA_FILE` names it in the credentials file (section 12.3). (added 2026-12-06, packet 011)
@@ -1444,6 +1450,8 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 
 P: The repository also has `spikes/adr-0008/`, the ADR-0008 validation spike of packets 010 and 014. `make spike-0008` runs it. It is not part of `make test` or CI. The application package `pm` imports no spike code (section 4.5, contract 4). (added 2026-12-06, packets 010 and 014)
 
+P: The repository also has `e2e/`, the browser smoke test of packet 015. It is a separate npm package with its own `package-lock.json`. It holds the Playwright tests, the runner image `e2e/Dockerfile`, the run script `e2e/run_e2e.py` and the Compose override file `e2e/compose.e2e.yaml`. The runner image is not an application image. `make e2e-dev` runs the smoke test. It is not a part of `make test` or CI. (added 2026-12-06, packet 015)
+
 ### 15.2 CI pipeline
 
 1. Lint and type-check (Ruff, mypy, import-linter, ESLint, `tsc`).
@@ -1452,6 +1460,14 @@ P: The repository also has `spikes/adr-0008/`, the ADR-0008 validation spike of 
 4. Build images, scan them (Trivy), push to the registry.
 5. Playwright end-to-end tests against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks.
 6. Deploy to test automatically. Deploy to production manually with approval.
+
+P: Packet 015 builds a local form of item 5 only. There is no CI job for it yet. (added 2026-12-06, packet 015)
+
+- `make e2e-dev` runs the Playwright tests in Chromium only. It runs them against a throwaway Compose project `pm-app-e2e-<id>`.
+- `e2e/compose.e2e.yaml` adds a throwaway PostgreSQL 17 test container with TLS to that project only. The `dev` profile keeps no database container (DEC-31.5).
+- The run removes its containers, networks, volumes, image tags and temporary folder. `make e2e-clean` removes what earlier runs left, for example after a `kill -9`.
+- The tests cover the sign-in of each synthetic user, the demo walk-through and Back after sign-out. They check no CSP violation report and run no axe checks.
+- A CI job and other browsers are open item OI-16.
 
 Human review of AI-generated changes, fixtures and the acceptance catalogue are in 06-delivery-and-acceptance (DEV-01–DEV-04, FIX-01–FIX-03, TEST-01).
 
@@ -1595,6 +1611,7 @@ Applies decision DEC-31.5 (07-decision-register): the service uses an existing, 
 | DEC-37 (2026-12-06) | The GATE-I2 approver answers. DEC-37.3: the DEC-31.4 scope note is confirmed. The parts that waited for AC-28, AC-29, LIF-03, D-06, CF-16, EX-02, RP-09, OPS-04 or the live-update metric are C. The EX-02 maximum values, the event and control message names and the rank repair values stay P. DEC-37.5: in four C bullets the behaviour stays C, and the literal detail is P. These details are `custom_values - :keys`, the compare-and-set statement, the lock modes with 3 retries and `503`, and the `bigint` column. DEC-37.9: every protected write in Increment 2 goes through the helper, with an inventory test (C). DEC-37.10: "Ordering without a global gate" is C, with a new check of the lock wait before the Increment 2 live-update acceptance. The 50 ms value stays P. DEC-37.14: the check before send runs in READ COMMITTED, and three rules state the backend-death window (C). DEC-37.15: the access-change wait stays, and R-038 measures it. The CF-10 lifecycle check, the RT-03 editor exceptions and the AC-28 and LIF-03 checks in the section 18 table are C (DEC-37.3). The Filtering row names its P reason, the packet 008 parameter names. Old text kept in "Superseded by DEC-37" notes | 4.5, 5.2, 5.3, 5.4, 6, 6.2, 6.3, 6.4, 6.6, 6.7, 7.3, 7.4, 7.5, 10.2, 12.5, 13, 14, 16.1, 17, 18 |
 | Packets 010–014 (2026-12-06) | The documents now describe what packets 010–014 built. Packet 010: the fourth import-linter contract and the `spikes/` folder. Packet 011: the database root certificate mount and `PM_DATABASE_CA_FILE`, and the browser on another computer. Packet 012: `task.create` and `task.move`, `visible_tasks()` and `counted_project_tasks()`, `lock_projects()`, the runtime grants of revision `0004`, the new `project` columns and the `task` and `activity` tables. Also the card placement, the rank library, the column lock key, the `boards` module and the demo slice routes. Also `invalid_reference`, `revision_conflict` and the FastAPI `422` body. Packet 013: the History API, plain `fetch`, one plain stylesheet, flat files in `web/src` and Vite `appType: "spa"`. The demo slice in section 16. Spike follow-ups that DEC-34 and DEC-37 did not record: the unique row as a guard, the logical backups of unlogged data and the batch mode. Also the `disclosure_changed` signal, and AT-102 and AT-88. All additions are P, except restated DEC-15, DEC-36 and DEC-37.16 rules, which are C. No C / P marker changes. Old text is in "Superseded by packet" notes | 3.3, 4.5, 5.1, 5.3, 6.2, 6.3, 6.4, 7.5, 9.1, 10.1, 10.2, 12.1, 12.3, 12.8, 14, 15.1, 16 |
 | DEC-38 (2026-12-06) | Playwright (`@playwright/test`) is the browser test tool under DEC-11 (C). It is a test tool only, and it is not in an application image. Its version is pinned exactly, on the 1.65 line. The scope now is local smoke tests with Chromium only. The Playwright lines on CI, CSP and axe in sections 9.4 and 15.2 stay P. Open item OI-16 holds the questions that DEC-38 does not decide. Old text is in a "Superseded by DEC-38" note | 3.3, 3.5 |
+| Packet 015 (2026-12-06) | The documents now describe what packet 015 built. The `e2e/` folder with `@playwright/test` 1.65.2. The Compose variable `PM_DEV_HTTPS_PORT`, default `8443`. The local origin, the Dex issuer and the redirect URI follow the port. `dev-seed` accepts the Dex issuer of the configured port. `make e2e-dev` and `make e2e-clean`: local only, Chromium only, with a PostgreSQL 17 test container. There is no CI job yet. All additions are P. No C / P marker changes. Old text is in "Superseded by packet 015" notes | 3.5, 9.4, 12.3, 12.8, 15.1, 15.2 |
 
 ### v0.7 (2026-12-02)
 
