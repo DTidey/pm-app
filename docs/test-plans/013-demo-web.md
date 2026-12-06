@@ -49,7 +49,9 @@ Beyond the spec edge cases:
 3. The chosen team retires before the create. The 422 `invalid_reference` answer reloads the team list. The old team is gone, and the next create cannot send it (`TaskForm.test.tsx`).
 4. A double submit of Create project sends one request (`ProjectForm.test.tsx`).
 5. A board path that is not a UUID, including an encoded `../api/v1/me`, makes no API request (`route.test.ts`, `App.test.tsx`).
-6. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
+6. "Show older Done" while a move is pending. The reload after the move keeps the all scope (`Board.test.tsx`, review round 1).
+7. A focus refresh during the reload after a move. The move buttons stay disabled until the newest board answer arrives (`Board.test.tsx`, review round 1).
+8. Each forbidden source form (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, a `style` attribute, a `<style>` element, a second stylesheet) is detected (`tests/test_web_config.py`).
 
 ## Acceptance tests (06 and 03-access-control)
 The packet 012 tests cover the server side of each test. This packet adds the browser part.

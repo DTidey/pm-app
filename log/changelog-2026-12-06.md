@@ -14,6 +14,13 @@ Packet: `docs/specs/013-demo-web.md`
 - After a move, the Move to buttons stay disabled until the reload is done. Otherwise a fast second click sends the old revision and gets a needless 409.
 - `useApiData()` numbers each request. An answer that arrives after a newer request started is dropped. A slow focus refresh therefore never replaces the reload after a move.
 
+## Review round 1
+
+- A pending move kept the `reload` of its own render. "Show older Done" during the move changed the loader, but the move then reloaded the recent scope. The newer request won, so the screen showed the recent scope while the state said "all". `reload()` now reads the loader from a ref and stays the same function.
+- `reload()` returned early when a newer request replaced its own. A focus refresh during the reload after a move therefore enabled the buttons before the newest answer arrived. `reload()` now waits for the newest request.
+- The board region now has its heading while it loads. Refresh clears an old move message.
+- Two review suggestions stay as they are. After `invalid_reference`, one remaining team is preselected, as KX-06 says. The storage checks pass because the screens never write storage.
+
 ## The interaction marker
 
 - SES-01 item 3: only a direct user action sends `X-PM-Interaction: user`.

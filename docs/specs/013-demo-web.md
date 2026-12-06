@@ -255,4 +255,6 @@ Document changes for a separate packet. This packet must not edit these document
 - 2026-12-06: the project list shows names of viewers as text. The API denies every board to a viewer (AC-02), so a link only leads to a denial.
 - 2026-12-06: the team select leaves out retired teams. The API refuses them with 422, and 01-work-management section 5.1 (P) blocks new assignments to a retired team.
 - 2026-12-06: reloads after a write and after a failed move send no marker. They are refetches (SES-01 item 3). The user action that caused them already sent the marker.
+- 2026-12-06 (review round 1): `reload()` always uses the current loader and resolves only when the newest request has its answer. A pending move kept an old `reload`, so it reloaded the wrong Done scope. A focus refresh during the reload enabled the move buttons too early.
+- 2026-12-06 (review round 1): the board heading renders while it loads, and Refresh clears an old move message.
 - 2026-12-06: `appType: "spa"` is the Vite default. The config sets it explicitly, so a test can see it and a later change cannot remove the fallback by accident.
