@@ -458,3 +458,261 @@ test("a restored page hides all content until /me answers, then shows the new us
   await screen.findByText("T-2");
   expect(screen.queryByText("A secret")).toBeNull();
 });
+
+// Round 5. The tests control document.visibilityState, which jsdom keeps at "visible".
+let visibility: DocumentVisibilityState = "visible";
+Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+afterEach(() => {
+  visibility = "visible";
+});
+
+function setVisibility(state: DocumentVisibilityState) {
+  visibility = state;
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+// Present in the page and not inside an element with the hidden attribute.
+function shown(text: string): boolean {
+  const element = screen.queryByText(text);
+  return element !== null && element.closest("[hidden]") === null;
+}
+
+function markers(mock: ReturnType<typeof stubApi>, key: string) {
+  return callsTo(mock, key).map((call) => headersOf(call)["X-PM-Interaction"]);
+}
+
+// Round 5, item 1: a 401 while the switch clears the browser state ends the switch.
+test("a 401 while the account switch clears the browser state stops the switch", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  let releaseKeys: (keys: string[]) => void = () => undefined;
+  const keys = new Promise<string[]>((resolve) => {
+    releaseKeys = resolve;
+  });
+  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  const create = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => create.promise,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  focus();
+  await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+  await act(async () => {
+    create.resolve(json({ type: "unauthenticated" }, 401));
+  });
+  await screen.findByRole("link", { name: "Sign in" });
+  await act(async () => {
+    releaseKeys([]);
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(screen.queryByText("A secret")).toBeNull();
+});
+
+// Round 5, item 2: a background switch mounts the new screen without the user marker.
+test("after a background switch the first board read of the new user has no marker", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: sequence(A_BOARD, A_BOARD, () => json(board([card(2, "todo")]))),
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  focus();
+  await screen.findByText("T-2");
+  expect(markers(mock, BOARD)).toEqual(["user", undefined, undefined]);
+  // A later navigation is a user action again.
+  fireEvent.click(screen.getByRole("link", { name: "All projects" }));
+  await screen.findByRole("heading", { name: "Projects" });
+  expect(markers(mock, LIST)).toEqual(["user"]);
+});
+
+test("after a background switch the first project read of the new user has no marker", async () => {
+  const mock = signedIn({ "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)) });
+  render(<App />);
+  await screen.findByText("Website relaunch");
+  focus();
+  await screen.findByText("Bea Byte");
+  await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(3));
+  expect(markers(mock, LIST)).toEqual(["user", undefined, undefined]);
+  fireEvent.click(await screen.findByRole("link", { name: "Website relaunch" }));
+  await screen.findByRole("heading", { name: "Website relaunch (P-7)" });
+  expect(markers(mock, BOARD)).toEqual(["user"]);
+});
+
+test("a restored page mounts the screen of the new user as a user action", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  pageshow(true);
+  await screen.findByText("T-2");
+  expect(markers(mock, BOARD)).toEqual(["user", "user"]);
+});
+
+// Round 5, item 3: a resumed tab shows nothing until /me confirms the session.
+async function resumeWith(meAnswer: Handler, extra: Record<string, Handler> = {}) {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const resumeMe = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
+    [TEAMS]: TEAM_PAGE,
+    ...extra,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  setVisibility("hidden");
+  expect(shown("A secret")).toBe(true);
+  setVisibility("visible");
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  expect(shown("Loading.")).toBe(true);
+  expect(markers(mock, "GET /api/v1/me")).toEqual(["user", undefined]);
+  await act(async () => {
+    resumeMe.resolve((await meAnswer(undefined)) as Response);
+  });
+  return mock;
+}
+
+test("a resumed tab hides the content until /me answers. The same user gets the draft back", async () => {
+  const mock = await resumeWith(() => json(ME));
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+  expect(shown("Ada Lovelace")).toBe(true);
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+  expect(shown("Loading.")).toBe(false);
+  // No mount again: no new board or team read.
+  expect(callsTo(mock, BOARD)).toHaveLength(1);
+  expect(callsTo(mock, TEAMS)).toHaveLength(1);
+});
+
+test("a resumed tab that finds another user shows only the fresh screen of that user", async () => {
+  const mock = await resumeWith(() => json(ME_B));
+  await screen.findByText("T-2");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByDisplayValue("A draft")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(shown("Bea Byte")).toBe(true);
+  expect(markers(mock, BOARD)).toEqual(["user", undefined]);
+});
+
+test("a resumed tab that finds no session shows the sign-in link and empty storage", async () => {
+  window.localStorage.setItem("cached", "A data");
+  await resumeWith(() => json({ type: "unauthenticated" }, 401));
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByDisplayValue("A draft")).toBeNull();
+  await waitFor(() => expect(window.localStorage.length).toBe(0));
+});
+
+test("a focus that follows a hidden period also hides the content until /me answers", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const resumeMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  setVisibility("hidden");
+  visibility = "visible";
+  focus();
+  expect(shown("A secret")).toBe(false);
+  await act(async () => {
+    resumeMe.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+});
+
+test("a plain focus with no hidden period hides nothing while /me runs", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const focusMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  focus();
+  expect(shown("A secret")).toBe(true);
+  expect(shown("Loading.")).toBe(false);
+  await act(async () => {
+    focusMe.resolve(json(ME));
+  });
+  expect(shown("A secret")).toBe(true);
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+});
+
+// Generalising check: a screen 401 during a resume ends the session. The later /me answer of the
+// resume cannot sign the old user in again.
+test("a 401 during a resume wins over the later /me answer of that resume", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const resumeMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json({ type: "unauthenticated" }, 401)),
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  setVisibility("hidden");
+  visibility = "visible";
+  focus();
+  await screen.findByRole("link", { name: "Sign in" });
+  await act(async () => {
+    resumeMe.resolve(json(ME));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+});
+
+// Generalising check: a page load whose /me fails with a network error shows only the sign-in link.
+test("a page load whose /me fails shows the sign-in link", async () => {
+  signedIn({
+    "GET /api/v1/me": () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+});
+
+// Generalising check: a resume whose /me fails confirms nothing, so the content stays hidden. The
+// next check that confirms the same user shows it again.
+test("a failed resume check keeps the content hidden until a later check confirms the user", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  signedIn({
+    "GET /api/v1/me": sequence(
+      () => json(ME),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      () => json(ME),
+    ),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  setVisibility("hidden");
+  setVisibility("visible");
+  await act(async () => undefined);
+  expect(shown("A secret")).toBe(false);
+  focus();
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
+});

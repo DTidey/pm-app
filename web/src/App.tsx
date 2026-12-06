@@ -13,6 +13,7 @@ import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
 import { type Navigate, PROJECTS_PATH, type Route, useRoute } from "./route";
+import { MountInteraction } from "./useApiData";
 
 type SessionState =
   | { status: "loading" }
@@ -38,10 +39,26 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const appliedRead = useRef(0);
   // Round 4 (DEC-29.5): the ID of the last confirmed user, to detect an account switch.
   const lastUser = useRef<string | null>(null);
+  // Round 5: every session change (an applied answer or a sign-out) adds 1. A switch that waits
+  // for the browser-state clearing renders only when no other change came in between.
+  const generation = useRef(0);
+  // Round 5 (SES-01 item 3): the interaction of the read that set the session. A screen that
+  // mounts in that commit loads with it. The effect below resets it after each commit.
+  const mountInteraction = useRef<Interaction>("user");
+  const readMountInteraction = useCallback(() => mountInteraction.current, []);
+  // Round 5 (DEC-29.5, AC-29): a resumed tab hides the signed-in content until /me answers. The
+  // tree stays mounted, so the same user gets the open draft back.
+  const [resuming, setResuming] = useState(false);
+
+  useEffect(() => {
+    mountInteraction.current = "user";
+  });
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    generation.current += 1;
     appliedRead.current = sentReads.current;
+    setResuming(false);
     setSession({ status: "signed-out" });
   }, []);
 
@@ -54,6 +71,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           return;
         }
         appliedRead.current = id;
+        const change = ++generation.current;
         // DEC-29.5, AC-29: on an account switch (another user, or no user), hide everything,
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
@@ -61,11 +79,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
           setSession({ status: "loading" });
           setSignOutFailed(false);
           await clearBrowserState(window.location.pathname);
-          if (!active || appliedRead.current !== id) {
+          if (!active || generation.current !== change) {
             return;
           }
         }
         lastUser.current = me?.id ?? null;
+        mountInteraction.current = interaction;
+        setResuming(false);
         setSession(me === null ? { status: "signed-out" } : { status: "signed-in", me });
       };
       // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
@@ -73,8 +93,24 @@ export function App({ navigate = replaceLocation }: AppProps) {
     };
     // Opening the page is a navigation, so it is a user action (SES-01 item 3).
     read("user");
+    // A resume: the document becomes visible after a hidden period, or a focus follows one. The
+    // content hides until /me answers. The read is background traffic, without the marker.
+    let wasHidden = document.visibilityState === "hidden";
+    const resume = () => {
+      wasHidden = false;
+      setResuming(true);
+      read("background");
+    };
+    const visibilityChanged = () => {
+      if (document.visibilityState === "hidden") {
+        wasHidden = true;
+      } else if (wasHidden) {
+        resume();
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     // A refresh when the window gets focus is background traffic. It never sends the marker.
-    const refresh = () => read("background");
+    const refresh = () => (wasHidden ? resume() : read("background"));
     window.addEventListener("focus", refresh);
     // A page restored from the back-forward cache shows nothing until /me confirms the session.
     // Going back is a navigation, so the read is a user action.
@@ -89,6 +125,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       active = false;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", visibilityChanged);
     };
   }, []);
 
@@ -105,14 +142,16 @@ export function App({ navigate = replaceLocation }: AppProps) {
   return (
     <main>
       <h1>pm-app</h1>
-      {session.status === "loading" && <p>Loading.</p>}
+      {(session.status === "loading" || (session.status === "signed-in" && resuming)) && (
+        <p>Loading.</p>
+      )}
       {session.status === "signed-out" && (
         <p>
           <a href={SIGN_IN_PATH}>Sign in</a>
         </p>
       )}
       {session.status === "signed-in" && (
-        <>
+        <div hidden={resuming}>
           <div className="user-bar">
             <p>
               Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
@@ -124,14 +163,16 @@ export function App({ navigate = replaceLocation }: AppProps) {
           </div>
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
-          <Screen
-            key={session.me.id}
-            route={route}
-            me={session.me}
-            navigate={navigateRoute}
-            onSignedOut={onSignedOut}
-          />
-        </>
+          <MountInteraction.Provider value={readMountInteraction}>
+            <Screen
+              key={session.me.id}
+              route={route}
+              me={session.me}
+              navigate={navigateRoute}
+              onSignedOut={onSignedOut}
+            />
+          </MountInteraction.Provider>
+        </div>
       )}
     </main>
   );
