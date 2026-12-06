@@ -25,6 +25,8 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     ...devices["Desktop Chrome"],
+    // The full Chromium in new headless mode. The headless shell has no back-forward cache.
+    channel: "chromium",
     baseURL,
     // The browser trusts the throwaway CA through its NSS database. The certificate check
     // stays on: no option and no browser flag turns it off.
@@ -34,6 +36,13 @@ export default defineConfig({
   projects: [
     { name: "sign-in", testMatch: "sign-in.spec.ts" },
     { name: "walk-through", testMatch: "walk-through.spec.ts", dependencies: ["sign-in"] },
-    { name: "back-after-sign-out", testMatch: "back-after-sign-out.spec.ts" },
+    {
+      name: "back-after-sign-out",
+      testMatch: "back-after-sign-out.spec.ts",
+      // Review round 2: Playwright starts Chromium with --disable-back-forward-cache
+      // (chromiumSwitches.ts, 1.65.2). Without it, Back can restore a page from the
+      // back-forward cache, as in a browser of a person. Only this project drops the switch.
+      use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
+    },
   ],
 });

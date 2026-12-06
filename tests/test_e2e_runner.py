@@ -55,6 +55,7 @@ def _run(tmp_path: Path, port: int = 18443) -> object:
 
 def _smoke_test_files() -> list[Path]:
     files = [CONFIG, E2E / "run_e2e.py", E2E / "run-tests.sh", E2E / "Dockerfile"]
+    files.append(E2E / "forward.mjs")
     return files + sorted((E2E / "tests").glob("*.ts")) + [E2E / "compose.e2e.yaml"]
 
 
@@ -191,8 +192,11 @@ def test_runner_command(tmp_path: Path) -> None:
     command = runner.runner_command(_run(tmp_path), 1001, 1002)
     text = " ".join(command)
     assert f"--label com.docker.compose.project={PROJECT}" in text
-    assert "--network host" in text and "--user 1001:1002" in text
+    # Review round 2: the run's own network, not the host network
+    assert f"--network {PROJECT}_pm" in text and "host" not in command
+    assert "--user 1001:1002" in text
     assert "--env PM_E2E_BASE_URL=https://pm.localhost:18443" in text
+    assert "--env PM_E2E_PORT=18443" in text and "--env PM_E2E_PROXY_HOST=proxy-dev" in text
     assert f"--volume {tmp_path / 'tls/ca.pem'}:/run/pm-e2e/ca.pem:ro" in text
     assert f"--volume {E2E / 'test-results'}:/e2e/test-results" in text
     assert command[-1] == f"pm-app-e2e-playwright:e2e-{RUN_ID}"
@@ -417,7 +421,27 @@ def test_playwright_pinned_exactly() -> None:
         "node_modules/playwright-core": "1.65.2",
     }
     dockerfile = (E2E / "Dockerfile").read_text("utf-8")
-    assert "npx playwright install --with-deps --only-shell chromium" in dockerfile
+    # Review round 2: the full Chromium. The headless shell has no back-forward cache.
+    assert "npx playwright install --with-deps --no-shell chromium" in dockerfile
+    assert '    channel: "chromium",' in CONFIG.read_text("utf-8")
     assert pin_problems(dockerfile) == []
     root_images = set(external_images((ROOT / "Dockerfile").read_text("utf-8")))
     assert set(external_images(dockerfile)) <= root_images
+
+
+# Review round 2, finding 2: only the Back project drops Playwright's default switch
+# --disable-back-forward-cache, all tests use the full Chromium (the headless shell has no
+# back-forward cache), and the Back test waits for the commit, not for a load event
+def test_back_project_allows_the_back_forward_cache() -> None:
+    config = CONFIG.read_text("utf-8")
+    switch = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
+    assert config.count(switch) == 1
+    back = config.split('name: "back-after-sign-out"', 1)[1].split("},\n  ],", 1)[0]
+    assert switch in back
+    assert '    channel: "chromium",' in config
+    spec = (E2E / "tests/back-after-sign-out.spec.ts").read_text("utf-8")
+    assert 'page.goBack({ waitUntil: "commit" })' in spec
+    assert 'devtools.on("Page.backForwardCacheNotUsed"' in spec
+    assert '"BackForwardCacheDisabledByCommandLine",' in spec
+    assert '"BackForwardCacheDisabledForDelegate",' in spec
+    assert spec.count("await page.goto(") == 2  # the list and the board as full page loads

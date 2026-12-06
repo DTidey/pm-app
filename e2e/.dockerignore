@@ -4,4 +4,5 @@
 !package-lock.json
 !playwright.config.ts
 !run-tests.sh
+!forward.mjs
 !tests/

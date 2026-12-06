@@ -47,6 +47,7 @@ REPOSITORIES = ("pm-app", "pm-app-web-dev", "pm-app-proxy-dev", RUNNER_REPOSITOR
 PROFILES = ("--profile", "dev", "--profile", "migrate", "--profile", "operator")
 DEVELOPER_PORT = 8443  # The developer's own dev stack. The smoke test never uses it.
 HOST = "pm.localhost"
+PROXY_SERVICE = "proxy-dev"
 DATABASE_HOST = "db"
 DATABASE_NAME = "pm_e2e"
 RUNTIME_ROLE = "pm_e2e_runtime"
@@ -110,6 +111,11 @@ class Run:
     @property
     def env_file(self) -> Path:
         return self.folder / "e2e.env"
+
+    @property
+    def network(self) -> str:
+        """The network of the base Compose file (`pm`) in the run's project."""
+        return f"{self.project}_pm"
 
     @property
     def runner_image(self) -> str:
@@ -229,14 +235,19 @@ def compose_command(run: Run, *args: str) -> list[str]:
 
 
 def runner_command(run: Run, uid: int, gid: int) -> list[str]:
-    """Playwright in the runner image. Host network: Chromium resolves pm.localhost to the
-    loopback address itself, so it must share the host loopback where the proxy publishes."""
+    """Playwright in the runner image, on the network of the run's own Compose project.
+
+    Chromium resolves pm.localhost to its own loopback address. A TCP pass-through in the
+    container (e2e/forward.mjs) forwards that port to the development proxy. The host network
+    is not used: Chromium stops a page with ERR_NETWORK_CHANGED when host interfaces change.
+    """
     return [
         *("docker", "run", "--rm", "--name", run.runner_container),
-        *("--label", f"{PROJECT_LABEL}={run.project}", "--network", "host"),
+        *("--label", f"{PROJECT_LABEL}={run.project}", "--network", run.network),
         *("--user", f"{uid}:{gid}", "--env", "HOME=/home/e2e"),
         *("--tmpfs", f"/home/e2e:rw,uid={uid},gid={gid},mode=700"),
-        *("--env", f"PM_E2E_BASE_URL={run.base_url}"),
+        *("--env", f"PM_E2E_BASE_URL={run.base_url}", "--env", f"PM_E2E_PORT={run.port}"),
+        *("--env", f"PM_E2E_PROXY_HOST={PROXY_SERVICE}"),
         *("--volume", f"{run.ca_file}:/run/pm-e2e/ca.pem:ro"),
         *("--volume", f"{RESULTS}:/e2e/test-results"),
         run.runner_image,
