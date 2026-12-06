@@ -112,17 +112,16 @@ async def _new_rank(
     after_id = body.after_id
     if await _neighbour_rank(connection, actor, column, after_id) is None:
         after_id = None
-    if before_id is None and after_id is None:
-        return None
     before = await _respaced(connection, column, before_id, moved)
     after = await _respaced(connection, column, after_id, moved)
     if before is not None and after is not None and before < after:
         key = generate_key_between(before, after)
     elif before is not None:  # before only, or a stale view with the neighbours out of order
         key = generate_key_between(before, await next_rank(connection, column, before, moved))
-    else:
-        assert after is not None
+    elif after is not None:
         key = generate_key_between(await previous_rank(connection, column, after, moved), after)
+    else:
+        return None  # every named neighbour left the column
     return key
 
 
