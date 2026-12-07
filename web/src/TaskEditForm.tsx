@@ -1,14 +1,13 @@
 // Packet 019: the detail edit of the task page (KX-07, D-05). Explicit Save and Cancel. Pending,
 // saved, denied and conflict states. The form never discards the user's unsaved text: after a
 // conflict it keeps every value and saves against the revision that the server returned.
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
 import { type TaskDetail, type TaskUpdateBody, updateTask } from "./taskApi";
-import { listUsableTeams } from "./teamsApi";
-import { useApiData } from "./useApiData";
+import { type Team, listUsableTeams } from "./teamsApi";
 import type { Guarded } from "./useTaskPage";
 
 const FIELDS = ["title", "description", "team_id"];
@@ -67,14 +66,15 @@ interface TaskEditFormProps {
   // True while another write of the page runs (one write at a time).
   busy: boolean;
   csrfToken: () => string;
+  // Review round 1: every request of the form goes through the page guard (`request`, `write`).
+  request: Guarded;
   write: Guarded;
-  onSignedOut: () => void;
   onDone: (notice: string) => void;
   onCancel: () => void;
 }
 
 export function TaskEditForm(props: TaskEditFormProps) {
-  const { task, busy, csrfToken, write, onSignedOut, onDone, onCancel } = props;
+  const { task, busy, csrfToken, request, write, onDone, onCancel } = props;
   // The values and the revision that the form edits. A conflict replaces them with the current
   // task, and the draft stays.
   const [base, setBase] = useState(task);
@@ -82,8 +82,24 @@ export function TaskEditForm(props: TaskEditFormProps) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [alert, setAlert] = useState("");
   const [pending, setPending] = useState(false);
-  const teamsData = useApiData(listUsableTeams, onSignedOut);
-  const teams = teamsData.result?.kind === "ok" ? teamsData.result.data : [];
+  const [teams, setTeams] = useState<Team[]>([]);
+  // False after the form unmounts, so a write answer that arrives later changes no state.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    // The page guard sends nothing after the page closed, and it hands a late 401 to the app
+    // shell. A null answer (closed page) changes nothing.
+    void request(() => listUsableTeams("user")).then((result) => {
+      if (result?.kind === "ok") {
+        setTeams(result.data);
+      }
+    });
+  }, [request]);
   // The current team stays selectable, also when it is retired (only a new team must be usable).
   const options = teams.some((team) => team.id === base.team.id) ? teams : [base.team, ...teams];
 
@@ -101,9 +117,12 @@ export function TaskEditForm(props: TaskEditFormProps) {
     setErrors({});
     setAlert("");
     const result = await write(() => updateTask(task.id, base.detail_revision, body, csrfToken()));
+    if (!mounted.current) {
+      return; // the form or the page closed: no state update
+    }
     setPending(false);
     if (result === null) {
-      return; // the page closed, or another write runs
+      return; // another write runs
     }
     if (result.kind === "ok") {
       onDone("Saved.");

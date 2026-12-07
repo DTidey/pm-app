@@ -143,12 +143,16 @@ export function getActivity(
   return path === null ? failed() : requestJson<Page<ActivityEntry>>(path, { interaction });
 }
 
+type Guard = <T>(call: () => Promise<ApiResult<T>>) => Promise<ApiResult<T> | null>;
+
 // Every eligible person, page after page (200 each). The list is short: the people of the
-// organisation who can read the task.
+// organisation who can read the task. Review round 1: every page request goes through `guard`
+// (the page rule). Null means that the page closed, and then no further page is requested.
 export async function getCandidates(
   taskId: string,
   interaction: Interaction,
-): Promise<ApiResult<Person[]>> {
+  guard: Guard,
+): Promise<ApiResult<Person[]> | null> {
   const people: Person[] = [];
   let cursor: string | undefined;
   for (;;) {
@@ -156,8 +160,8 @@ export async function getCandidates(
     if (path === null) {
       return { kind: "failed" };
     }
-    const page = await requestJson<Page<Person>>(path, { interaction });
-    if (page.kind !== "ok") {
+    const page = await guard(() => requestJson<Page<Person>>(path, { interaction }));
+    if (page === null || page.kind !== "ok") {
       return page;
     }
     people.push(...page.data.items);

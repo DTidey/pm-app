@@ -379,3 +379,87 @@ test("activity entries and Show more", async () => {
   expect(await screen.findByText(/Moved the task from To Do to Blocked\./)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more activity" })).toBeNull();
 });
+
+// ---- Review round 1 (Codex findings) ----
+
+// Finding 1 (KX-07 "do not discard unsaved text"): a 409 whose reload fails keeps the loaded
+// task, the open editor and every unsaved value, and shows the error next to the editor
+test("a failed reload after a conflict keeps the draft", async () => {
+  const theirs = task({ title: "Theirs", detail_revision: 2 });
+  stub({
+    [TASK]: answers(task()),
+    [PATCH]: () => json({ type: "revision_conflict", title: "x", status: 409, current: theirs }, 409),
+  });
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation();
+  let reads = 0;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (`${init?.method ?? "GET"} ${String(input)}` === TASK && ++reads > 1) {
+      return json({}, 500);
+    }
+    return original!(input, init);
+  });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Mine" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/The task did not reload\. Your unsaved text is kept\./)).toBeTruthy();
+  expect(screen.getByRole("form", { name: "Edit task" })).toBe(form);
+  expect(within(form).getByLabelText("Title")).toHaveProperty("value", "Mine");
+  expect(screen.getByRole("heading", { level: 2, name: "Write docs (T-12)" })).toBeTruthy();
+  expect(within(form).getByText(/This task changed while you edited it\./)).toBeTruthy();
+});
+
+// Finding 2: the page closes between two candidate pages. No further page is requested.
+test("no candidate page after the page closed", async () => {
+  const held = deferred();
+  const second = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200&cursor=c2`;
+  const fetchMock = stub({
+    [CANDIDATES]: () => held.promise,
+    [second]: answers({ items: [BEA], total: 2, next_cursor: null }),
+  });
+  const { view } = renderTask();
+  await screen.findByRole("heading", { name: "Write docs (T-12)" });
+  await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(1));
+  view.unmount();
+  await act(async () => held.resolve(json({ items: [ADA], total: 2, next_cursor: "c2" })));
+  expect(callsTo(fetchMock, second)).toHaveLength(0);
+});
+
+// Finding 3: a late 401 on the team list of the editor ends the session after the page closed,
+// and nothing else happens
+test("a late 401 on the team list still signs out", async () => {
+  const held = deferred();
+  stub({ [TEAMS]: () => held.promise });
+  const { view, onSignedOut } = renderTask();
+  await openEdit();
+  view.unmount();
+  await act(async () => held.resolve(json({ type: "unauthenticated" }, 401)));
+  expect(onSignedOut).toHaveBeenCalledTimes(1);
+});
+
+// Finding 4: after a responsible team change the candidate list reloads for the new team, and
+// the people of the old team are gone
+test("the candidate list follows the responsible team", async () => {
+  const CAROL = { id: "0190d000-0000-7000-8000-000000000003", name: "Carol Data" };
+  const fetchMock = stub({
+    [TASK]: answers(task(), task({ team: DATA, detail_revision: 2 })),
+    [CANDIDATES]: answers(
+      { items: [ADA, BEA], total: 2, next_cursor: null },
+      { items: [ADA, CAROL], total: 2, next_cursor: null },
+    ),
+    [PATCH]: answers(task({ team: DATA, detail_revision: 2 })),
+  });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  const form = await openEdit();
+  await within(form).findByRole("option", { name: "Data" });
+  fireEvent.change(within(form).getByLabelText("Responsible team"), { target: { value: DATA.id } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved.");
+  const reloaded = await screen.findByLabelText("Add assignee");
+  expect(await within(reloaded).findByRole("option", { name: "Carol Data" })).toBeTruthy();
+  expect(within(reloaded).queryByRole("option", { name: "Bea Builder" })).toBeNull();
+  expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2);
+});

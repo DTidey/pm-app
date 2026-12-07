@@ -119,8 +119,8 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
               task={task}
               busy={page.busy}
               csrfToken={csrfToken}
+              request={page.request}
               write={page.write}
-              onSignedOut={onSignedOut}
               onDone={(message) => {
                 setEditing(false);
                 report(message, "");
@@ -129,6 +129,9 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
             />
           )}
         </>
+      )}
+      {page.reloadFailed && (
+        <p role="alert">The task did not reload. Your unsaved text is kept. Try again later.</p>
       )}
       <p role="status">{notice}</p>
       {alert !== "" && <p role="alert">{alert}</p>}

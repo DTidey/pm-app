@@ -1,6 +1,6 @@
 // Packet 019: the assignees of the task page (TK-03, KX-07). A writer removes an assignee or adds
 // an eligible person. The server decides eligibility (TK-03.P, AC-17).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "./api";
 import type { Person } from "./boardApi";
@@ -33,16 +33,26 @@ export function TaskAssignees(props: TaskAssigneesProps) {
   const { task, writer, busy, csrfToken, request, write, report } = props;
   const [candidates, setCandidates] = useState<Person[] | null>(null);
   const [chosen, setChosen] = useState("");
+  const loads = useRef(0);
+  // Review round 1: eligibility depends on the responsible team and the project, so the list
+  // reloads when either changes. A stale list goes at once, and an older answer changes nothing.
+  const scope = `${task.team.id}:${task.project?.id ?? ""}`;
 
   useEffect(() => {
+    const load = ++loads.current;
+    setCandidates(null);
+    setChosen("");
     if (!writer) {
       return;
     }
-    void request(() => getCandidates(task.id, "background")).then((result) => {
+    void getCandidates(task.id, "background", request).then((result) => {
+      if (result === null || load !== loads.current) {
+        return; // the page closed, or a newer list is loading
+      }
       // A denied or failed list shows no add control. The server still checks every add.
-      setCandidates(result?.kind === "ok" ? result.data : null);
+      setCandidates(result.kind === "ok" ? result.data : null);
     });
-  }, [writer, request, task.id]);
+  }, [writer, request, task.id, scope]);
 
   const assigned = new Set(task.assignees.map((person) => person.id));
   const free = (candidates ?? []).filter((person) => !assigned.has(person.id));

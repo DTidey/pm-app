@@ -16,6 +16,9 @@ export type Guarded = <T>(call: () => Promise<ApiResult<T>>) => Promise<ApiResul
 export interface TaskPage {
   task: ApiResult<TaskDetail> | null;
   activity: ApiResult<Page<ActivityEntry>> | null;
+  // Review round 1: true when the newest reload failed while a task was shown. The page keeps
+  // the loaded task, so an open editor keeps its unsaved text.
+  reloadFailed: boolean;
   busy: boolean;
   // A request under the page rule. Null when the page is closed as it starts or as it answers.
   request: Guarded;
@@ -32,6 +35,7 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   const mountInteraction = useContext(MountInteraction);
   const [task, setTask] = useState<ApiResult<TaskDetail> | null>(null);
   const [activity, setActivity] = useState<ApiResult<Page<ActivityEntry>> | null>(null);
+  const [reloadFailed, setReloadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const open = useRef(false);
   const writing = useRef(false);
@@ -63,8 +67,12 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       if (load !== loads.current || nextTask === null || nextActivity === null) {
         return;
       }
-      setTask(nextTask);
-      setActivity(nextActivity);
+      // A failed reload keeps what the page shows. Only an answer that the task is gone (404)
+      // or a sign-out replaces it (RT-03 exception: the reader lost the task).
+      const keep = (kind: string) => kind !== "ok" && kind !== "not-found" && kind !== "signed-out";
+      setTask((shown) => (shown?.kind === "ok" && keep(nextTask.kind) ? shown : nextTask));
+      setActivity((shown) => (shown?.kind === "ok" && keep(nextActivity.kind) ? shown : nextActivity));
+      setReloadFailed(keep(nextTask.kind) || keep(nextActivity.kind));
     },
     [request, taskId],
   );
@@ -126,5 +134,5 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     void reload(mountInteraction());
   }, [reload, mountInteraction]);
 
-  return { task, activity, busy, request, write, reload, loadMoreActivity };
+  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity };
 }
