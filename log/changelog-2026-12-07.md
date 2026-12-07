@@ -76,3 +76,12 @@ Packet: `docs/specs/017-board-order.md`
 ## Known limit
 
 - A request that never answers keeps the queue busy. The browser ends it with a network error after its own timeout. A page reload also ends it.
+
+# Packet 017, review round 6: Create task through the guarded queue
+
+Packet: `docs/specs/017-board-order.md`
+
+- Create task used the raw board queue. A create queued behind a Refresh still sent its POST after the board closed, and its handlers ran on the closed form.
+- Create now goes through the same guard as every other board request. The guard gives the form `null` when the board closed, and the form stops.
+- The raw queue moved from `serialQueue.ts` into `useBoard.ts` and is private there. So no new call site can bypass the guard.
+- A late `401` is the one answer that still counts after the close. It ends the session for the whole app (packet 013). The packet 013 test for an account switch during a create found this.

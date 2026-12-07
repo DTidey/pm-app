@@ -161,6 +161,12 @@ These wait for later work:
 - Finding 3: no code change. The spec decision log records David's decision.
 - "a reload keeps every loaded card of a column with more than 200 cards" has a 20-second timeout. It took more than 5 seconds in a full run on the loaded test machine. Alone, it took about 2 seconds with and without this round's change.
 
+## Review round 6 (Codex)
+- Create task now uses the guarded board queue. The raw queue moved into `useBoard.ts` and is private there. No file outside `useBoard.ts` can call it.
+- `TaskForm.test.tsx`: "a create queued behind a Refresh sends nothing after the board closes". The test checks that no POST goes out, that no refresh follows and that no sign-out handler runs.
+- On dd3f1ae the test failed: the POST went out. With the fix, it passes.
+- `App.test.tsx`: "a 401 while the account switch clears the browser state stops the switch" failed with the first version of the fix. A late `401` was dropped. Now a late `401` still reaches the app shell, and the test passes.
+
 ## Mutation checks
 - Review round 3: with a queue that never waits, 11 tests failed, among them every in-flight test. With the controls enabled while the queue is busy, 6 tests failed.
 - Review round 2: with only the moved task locked, `test_lock_order` failed and the cross-board test timed out after a deadlock retry. Without the board check, the older-board reload test failed. Without the shown-order gate, the cleared-sort test failed. With the newest order and Done scope in `fetchColumn`, both parameter tests failed.

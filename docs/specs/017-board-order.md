@@ -120,7 +120,7 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 - `pm.common.problems`: `REORDER_CONFLICT` (409) and `COLUMN_CHANGED` (409).
 - `pm.policy.actions`: `Action.TASK_REORDER`.
 - `pm.main`: the exception handlers and `app.state.cursor_sealer`.
-- `web/src`: `Board.tsx`, `BoardColumn.tsx`, `boardApi.ts`, `route.ts`, and the new `ReorderControls.tsx`, `SortControl.tsx`, `boardSort.ts`, `placement.ts`, `serialQueue.ts`, `columnRange.ts` and `useBoard.ts`. `TaskForm.tsx` takes the board queue. Review round 3 removed `useMoveTask.ts`, which `useBoard.ts` replaces.
+- `web/src`: `Board.tsx`, `BoardColumn.tsx`, `boardApi.ts`, `route.ts`, and the new `ReorderControls.tsx`, `SortControl.tsx`, `boardSort.ts`, `placement.ts`, `columnRange.ts` and `useBoard.ts`. `TaskForm.tsx` takes the guarded board queue. Review round 6 moved the queue of `serialQueue.ts` into `useBoard.ts`, where it is private. Review round 3 removed `useMoveTask.ts`, which `useBoard.ts` replaces.
 
 ### Policy (POL-01, POL-02)
 - `task.reorder` has its own action name. Its rule is the `task.move` rule:
@@ -232,7 +232,7 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 ### Web (project board)
 - Page address: `/projects/<project_id>?sort=<option>&dir=<asc|desc>`. Manual order adds no parameter. A reload reads the parameters. An unknown sort or an unknown direction gives manual order. A sort without a direction is ascending. `history.replaceState()` writes the address, so Back still leaves the board.
 - Sort by: a labelled select with the five options and a labelled direction select (disabled for manual order). A change reloads the board with `sort` and `dir`.
-- One rule covers every board request (review round 3): the board runs at most one request at a time. `useSerialQueue()` runs the requests one after the other, in the order they start. A request starts at once when the queue is idle. These requests use the queue:
+- One rule covers every board request (review round 3): the board runs at most one request at a time. A queue in `useBoard.ts` runs the requests one after the other, in the order they start. The queue is private to that module (review round 6). A request starts at once when the queue is idle. These requests use the queue:
   - every board load: the first load, Refresh, a window focus, a sort change and a Done scope change
   - the board load after a move or a create
   - Load more, and every column reload
@@ -383,6 +383,8 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - ARCHITECTURE.md 10.2: record the problem types `reorder_conflict` (409) and `column_changed` (409), the column route, the reorder body and the `sort` and `dir` parameters.
 
 ## Decision log
+- 2026-12-07 (review round 6, David's decision 2026-12-07): Create task goes through the same guard as every other board request. A create that waits in the queue sends nothing when the board closed first. A create answer that arrives after the close changes nothing on the form. The raw queue is private to `useBoard.ts`.
+- 2026-12-07 (review round 6): a `401` that arrives after the board closed still reaches the app shell. It ends the session, as in packet 013. The app shell checks that the `401` belongs to the current session.
 - 2026-12-07 (review round 5): David's decision 2026-12-07: the column change check covers the loaded cards and the column total only. A later docs packet records this as a KX-04 clarification.
 - 2026-12-07 (review round 5): Create task reads the CSRF token when its request starts. It can wait in the board queue while a focus check rotates the token.
 - 2026-12-07 (review round 5): every board request goes through one check. A request does not start, and its answer changes nothing, when the board is closed. The unit then stops, so a closed board sends no follow-up reload (packet 013 rule).

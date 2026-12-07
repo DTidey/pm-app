@@ -21,7 +21,7 @@
   - API: the reorder locks the moved task and every task row of the named column in `id` order before any write (DEC-29.4 step 4). The respace and the repair then write only locked rows
   - web: each board answer keeps its order and Done scope. Reordering is on only for cards loaded in manual order, and Load more sends the parameters that its cursor is bound to.
 - Review round 3 (Codex, David's decision 2026-12-07):
-  - web: one rule replaces the per-case guards of rounds 1 and 2. The board runs at most one request at a time through one serial queue (`useSerialQueue()`, `useBoard()`)
+  - web: one rule replaces the per-case guards of rounds 1 and 2. The board runs at most one request at a time through one serial queue in `useBoard()`
   - the queue runs board loads, Refresh, focus, sort and Done scope changes, column reloads, Load more, Move to, reorders and Create task
   - while the queue is busy, Refresh, Move to, Load more, drag and the four reorder actions are disabled. A write and its reload are one unit, and the reload reads the current board answer
   - an unknown `dir` in the address gives manual order
@@ -31,6 +31,11 @@
   - fix: `useBoard()` reads the current token when each write starts
   - test: `App.test.tsx` rotates the token to `csrf-new`. A reorder and a Move to after the rotation send `csrf-new`. The test fails on the old code.
 
+- Review round 6 (Codex, David's decision 2026-12-07):
+  - finding: Create task used the raw board queue, so a create queued behind a Refresh still sent its POST after the board closed
+  - fix: Create goes through the guarded queue. When the board closed, the create sends nothing, and the form does nothing more. The raw queue is now private to `useBoard.ts`, so no call site can bypass the guard
+  - a late `401` still reaches the app shell, because it ends the session (packet 013)
+  - test: a create queued behind a Refresh sends nothing after the board closes. It fails on dd3f1ae and passes with the fix.
 - Review round 5 (Codex, David's decision 2026-12-07):
   - finding 1: Create task read the CSRF token at submit. A create that waits behind a Refresh now reads the current token when it starts
   - finding 2: a column reload or Load more of a closed board still ran. Every board request now goes through one check, and a closed board stops the unit
