@@ -1,5 +1,5 @@
 // Packet 013: Create task on a project board (KX-06, AC-06). The project context is fixed.
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "./api";
 import { createTask } from "./boardApi";
@@ -48,6 +48,12 @@ const direct = <T,>(work: () => Promise<T>): Promise<T> => work();
 
 export function TaskForm(props: TaskFormProps) {
   const { projectId, csrfToken, run, onCreated, onCancel, onSignedOut } = props;
+  // Packet 017 review round 5: the create can wait in the board queue, and a focus check can rotate
+  // the token meanwhile. The create reads the token when it starts.
+  const token = useRef(csrfToken);
+  useLayoutEffect(() => {
+    token.current = csrfToken;
+  });
   const teamsData = useApiData(listUsableTeams, onSignedOut);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -73,7 +79,7 @@ export function TaskForm(props: TaskFormProps) {
       ...(description !== "" && { description }),
       ...(teamId !== "" && { team_id: teamId }),
     };
-    const result = await (run ?? direct)(() => createTask(body, csrfToken));
+    const result = await (run ?? direct)(() => createTask(body, token.current));
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {

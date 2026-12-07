@@ -428,6 +428,32 @@ test("a focus check that returns the same user keeps the draft and the board", a
   expect(headersOf(moveCall)["X-PM-CSRF-Token"]).toBe("csrf-new");
 });
 
+// Packet 017 review round 5: a Create waits in the board queue behind a Refresh. A focus check
+// rotates the token meanwhile. The Create reads the token when it starts, so it sends csrf-new.
+test("a create queued behind a Refresh sends the token rotated meanwhile", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pendingRefresh = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
+    [BOARD]: sequence(A_BOARD, () => pendingRefresh.promise, A_BOARD),
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => json({ display_id: "T-3" }, 201),
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  focus();
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
+  expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(0);
+  await act(async () => {
+    pendingRefresh.resolve(A_BOARD() as Response);
+  });
+  await screen.findByText("Task T-3 created.");
+  const [create] = callsTo(mock, "POST /api/v1/tasks");
+  expect(headersOf(create)["X-PM-CSRF-Token"]).toBe("csrf-new");
+});
+
 test("a focus check that returns signed out leaves nothing of the old user", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
   signedIn({
