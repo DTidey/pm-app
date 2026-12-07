@@ -1031,7 +1031,7 @@ async function expectAdminScreensGone(fetchMock: ReturnType<typeof stubApi>) {
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
-  expect(adminRequests(fetchMock)).toHaveLength(before);
+  expect(adminRequests(fetchMock), JSON.stringify(adminRequests(fetchMock))).toHaveLength(before);
 }
 
 test("an administrator who makes themselves a Contributor loses the admin screens at once", async () => {
@@ -1082,7 +1082,7 @@ test("an administrator who suspends themselves is signed out on screen", async (
   expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
   const before = adminRequests(fetchMock).length;
   await act(async () => window.dispatchEvent(new Event("focus")));
-  expect(adminRequests(fetchMock)).toHaveLength(before);
+  expect(adminRequests(fetchMock), JSON.stringify(adminRequests(fetchMock))).toHaveLength(before);
 });
 
 // ---- Packet 018 round 3 (AC13): a 403 on a team create or edit ends the admin screens ----

@@ -3,7 +3,15 @@
 // Opening the screen is a navigation, so the first load is a user action (SES-01 item 3).
 // A refresh on window focus is background traffic without the marker. An answer that arrives
 // after a newer request started is dropped, so an old answer never replaces a newer one.
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { ApiResult, Interaction } from "./api";
 
@@ -66,8 +74,10 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
     [release],
   );
 
-  // Declared first, so it runs before the effect that loads.
-  useEffect(() => {
+  // Declared first, so it runs before the effect that loads. Packet 018, round 3: a layout effect,
+  // so its cleanup runs in the same commit as the unmount. A passive cleanup runs later, and a
+  // focus event in between sent one more request from a screen that was already gone.
+  useLayoutEffect(() => {
     mounted.current = true;
     const refresh = () => void reload("background");
     window.addEventListener("focus", refresh);
