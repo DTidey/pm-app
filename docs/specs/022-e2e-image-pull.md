@@ -41,8 +41,9 @@
 |---|---|---|---|
 | DEC-11 | C (by DEC-31.1) | docs/requirements/07-decision-register.md | Part: the version rule. The run pulls only images that are pinned by digest. No pin changes |
 | DEC-38 | C | docs/requirements/07-decision-register.md | Unchanged: the local smoke test and its isolation rules. The run gets one more step |
+| DEC-39 | C | docs/requirements/07-decision-register.md | Unchanged: the `E2E` workflow on push to `main` and on manual start. This packet makes the workflow pass on a new runner |
 
-David's decision 2026-12-06 (packet 016, to be recorded as DEC-39) added the `E2E` workflow. This packet makes that workflow pass on a new runner. It changes no product behaviour.
+DEC-39 (section 5.18 of the decision register, decided by David Tidey on 2026-12-06) added the `E2E` workflow. This packet makes that workflow pass on a new runner. It changes no product behaviour.
 
 ## Scope
 In scope:
@@ -104,7 +105,8 @@ Out of scope / non-goals:
 - Output that is not a JSON model raises `image list: Compose printed no JSON model`.
 - A model with a `services` value that is not a map raises `image list: the Compose model has no service map`. A service that is not a map raises `image list: service '<name>' is not a map`.
 - A failed pull raises `image pull failed with exit status <n>`, with the last lines of the pull output. The pull output holds image names and registry messages only.
-- A stalled pull raises `subprocess.TimeoutExpired`. The run then fails and the cleanup runs, as for every other step.
+- A stalled `config` command raises `image list timed out after 600 s`. A stalled pull raises `image pull timed out after 900 s`. The message holds no command line.
+- After each error of the step, the run stops before the database start. The run log shows `[e2e] error: <message>`, and the cleanup runs.
 
 ### The cleanup
 - The cleanup does not change.
@@ -174,8 +176,8 @@ Every image is pinned by digest. Only the Dex image had no path onto a new runne
 - AC1 -> `tests/test_e2e_runner.py::test_pull_runs_before_the_stack`
 - AC2 -> `tests/test_e2e_runner.py`: `test_pulled_images_of_the_e2e_model`, `test_pulled_images_selects_every_service_without_build`
 - AC3 -> `tests/test_e2e_runner.py`: `test_pull_command`, `test_adversarial_built_repository_refused`
-- AC4 -> `tests/test_e2e_runner.py`: `test_adversarial_reference_without_digest_refused`, `test_pull_refuses_before_any_pull`
-- AC5 -> `tests/test_e2e_runner.py`: `test_pull_command`, `test_adversarial_image_list_error_hides_the_model`, `test_adversarial_image_list_without_json`
+- AC4 -> `tests/test_e2e_runner.py`: `test_adversarial_reference_without_digest_refused`, `test_pull_refuses_before_any_pull`, `test_refused_reference_stops_the_run`
+- AC5 -> `tests/test_e2e_runner.py`: `test_pull_command`, `test_adversarial_image_list_error_hides_the_model`, `test_adversarial_image_list_without_json`, `test_failed_pull_step_stops_the_run`
 - AC6 -> `tests/test_e2e_runner.py::test_later_steps_keep_pull_never`
 - AC7 -> `tests/test_e2e_runner.py::test_pulled_images_are_not_run_tags`, and the existing cleanup tests
 - AC8 -> `git diff --stat main`
@@ -187,7 +189,7 @@ Test plan: `docs/test-plans/022-e2e-image-pull.md`
 ## Follow-ups
 - After the PR opens, Hermes starts the `E2E` workflow on the branch by manual start. The run is the proof on a new runner.
 - Possibly, `--pull never` for the database start too. Then only the pull step pulls an image that the run does not build. This packet keeps the database start as it is, because it already works on a new runner.
-- Possibly, a docs packet records David's decision 2026-12-07 in the decision register, with DEC-39.
+- Possibly, the requester records David's decision 2026-12-07 in the decision register. The requester assigns the decision number.
 
 ## Decision log
 - 2026-12-07: David's decision 2026-12-07: fix the E2E workflow failure (card t_386cf828).
@@ -196,6 +198,11 @@ Test plan: `docs/test-plans/022-e2e-image-pull.md`
 - 2026-12-07: the step runs after the build. The build already needs the network for the base images, so a network failure shows up there first. The env file exists before the build, so the Compose model is complete.
 - 2026-12-07: no change to the cleanup. A pulled image is a pinned third-party image. Other runs at the same time can use it, and a removal of a shared image can break them.
 - 2026-12-07: no change to `e2e.yml`. The failure is in the run script, and a developer host with no cached images fails the same way.
+- 2026-12-07 (Codex round 2): a stall of the pull step names the step.
+  - Round 1 let `subprocess.TimeoutExpired` reach the run log. Its text shows the command line and not the step, so AC5 was not met.
+  - `execute_pull_step` turns a timeout of `config` or `pull` into an `E2EError` that names the step. The other steps do not change.
+  - Tests run the real `smoke_test` with a fake Docker host for a failed and a stalled pull and `config`.
+- 2026-12-07 (Codex round 2): DEC-39 is in the decision register since PR #47 (merge `954b9c4`). The spec cites it as recorded. The spec proposes no number for the decision of 2026-12-07.
 - 2026-12-07 (Codex round 1): the tests hold no copy of a pinned version or digest.
   - `test_pulled_images_of_the_e2e_model` reads the Dex reference from `deploy/compose/compose.yaml`. It checks that the reference has a full `@sha256:` digest.
   - The unit tests use synthetic `v0.0.0` references with a zero digest.
