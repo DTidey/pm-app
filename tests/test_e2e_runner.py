@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from container_support import (
     ROOT,
     compose_environment,
@@ -977,3 +978,375 @@ def test_adversarial_missing_user_bar_text_detected(name: str) -> None:
     changed = LEAKS.read_text("utf-8").replace(f"    {name},\n", "", 1)
     assert changed != LEAKS.read_text("utf-8")
     assert name not in _leak_check_names(changed)
+
+
+# ---- packet 022: pull the pinned images before the stack starts ----
+
+# Synthetic references only. The real pins live in the Compose file and the Dockerfiles, so a
+# Dependabot update of a pin never breaks these tests (Codex round 1).
+DIGEST = "@sha256:" + "0" * 64
+DEX_IMAGE = f"ghcr.io/dexidp/dex:v0.0.0{DIGEST}"
+PULL_PROFILES = ["--profile", "dev", "--profile", "migrate", "--profile", "operator"]
+
+
+def compose_dex_image() -> str:
+    """The Dex reference exactly as deploy/compose/compose.yaml writes it."""
+    services = yaml.safe_load((ROOT / "deploy/compose/compose.yaml").read_text("utf-8"))["services"]
+    return str(services["dex"]["image"])
+
+
+def _model(**services: dict) -> dict:
+    return {"name": PROJECT, "services": services}
+
+
+def _built_service(image: str) -> dict:
+    return {"build": {"context": str(ROOT)}, "image": image}
+
+
+class FakeCompose:
+    """A fake `run_e2e.execute` for the pull step. It answers `config` with a model."""
+
+    def __init__(self, model: object, returncode: int = 0, stderr: str = "") -> None:
+        self.stdout = model if isinstance(model, str) else json.dumps(model)
+        self.returncode, self.stderr = returncode, stderr
+        self.calls: list[tuple[list[str], str, int]] = []
+
+    def __call__(self, command, step, *, timeout=runner.STEP_TIMEOUT, stdin=None, check=True):
+        self.calls.append((list(command), step, timeout))
+        if "config" in command:
+            return subprocess.CompletedProcess(command, self.returncode, self.stdout, self.stderr)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+# Packet 022 AC2: the real e2e model of the run, with the profiles of the build. The list is the
+# PostgreSQL 17 test image and the pinned Dex image, exactly as the Compose files write them.
+@pytest.fixture
+def e2e_full_model(tmp_path: Path) -> dict:
+    require_compose_cli(os.environ)
+    current = _run(tmp_path)
+    passwords = {"owner": "o-placeholder", "runtime": "r-placeholder"}
+    runner.write_env_file(current.env_file, runner.env_values(current, passwords, "172.29.77"))
+    command = runner.compose_command(current, *runner.PROFILES, "config", "--format", "json")
+    output = run(command, check=False, env=compose_environment())
+    assert output.returncode == 0, output.stderr
+    return json.loads(output.stdout)
+
+
+def test_pulled_images_of_the_e2e_model(e2e_full_model: dict) -> None:
+    dex = compose_dex_image()
+    assert runner.pulled_images(e2e_full_model) == {"db": postgres_test_image(), "dex": dex}
+    # The pins are by digest, whatever version Dependabot moves them to.
+    for image in (dex, postgres_test_image()):
+        assert runner.PINNED_REFERENCE.fullmatch(image), image
+    assert runner.repository(dex) == "ghcr.io/dexidp/dex"
+    # Every other service of the run is built under the run's tag.
+    built = {name for name, service in e2e_full_model["services"].items() if "build" in service}
+    assert built == {"api-dev", "web-dev", "proxy-dev", "migrate", "operator"}
+
+
+# Packet 022 AC2: a new pinned service without `build` is in the list with no code change
+def test_pulled_images_selects_every_service_without_build() -> None:
+    model = _model(
+        api=_built_service(f"pm-app:e2e-{RUN_ID}"),
+        mailpit={"image": f"axllent/mailpit:v0.0.0{DIGEST}"},
+        dex={"image": DEX_IMAGE},
+    )
+    assert runner.pulled_images(model) == {
+        "dex": DEX_IMAGE,
+        "mailpit": f"axllent/mailpit:v0.0.0{DIGEST}",
+    }
+    assert runner.pulled_images({"name": PROJECT}) == {}
+
+
+# Packet 022 AC4 adversarial: a reference without a full digest is refused, and the service named
+@pytest.mark.parametrize(
+    "image",
+    [
+        "ghcr.io/dexidp/dex:v0.0.0",
+        "ghcr.io/dexidp/dex:latest",
+        "ghcr.io/dexidp/dex",
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "0" * 63,
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "A" * 64,
+        "ghcr.io/dexidp/dex:v0.0.0@sha512:" + "0" * 64,
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "0" * 64 + "\n",
+        "@sha256:" + "0" * 64,
+        "",
+    ],
+    ids=[
+        "tag-only",
+        "latest",
+        "no-tag",
+        "short-digest",
+        "upper-case",
+        "sha512",
+        "trailing-newline",
+        "no-name",
+        "empty",
+    ],
+)
+def test_adversarial_reference_without_digest_refused(image: str) -> None:
+    model = _model(db={"image": postgres_test_image()}, dex={"image": image})
+    with pytest.raises(runner.E2EError, match="refused to pull the image of service 'dex'"):
+        runner.pulled_images(model)
+    with pytest.raises(runner.E2EError, match="service 'idp'"):
+        runner.pulled_images(_model(idp={"image": image}))
+
+
+# Packet 022 AC3 adversarial: an image of a repository that the run builds is never pulled, also
+# with a digest and without a `build` key
+@pytest.mark.parametrize("repository", list(runner.REPOSITORIES))
+def test_adversarial_built_repository_refused(repository: str) -> None:
+    model = _model(rogue={"image": f"{repository}:e2e-{RUN_ID}{DIGEST}"})
+    with pytest.raises(runner.E2EError, match="service 'rogue': the run builds it"):
+        runner.pulled_images(model)
+    # A built service with the same image is skipped, not pulled.
+    assert runner.pulled_images(_model(api=_built_service(f"{repository}:e2e-{RUN_ID}"))) == {}
+
+
+def test_repository_name() -> None:
+    assert runner.repository(DEX_IMAGE) == "ghcr.io/dexidp/dex"
+    assert runner.repository("ghcr.io/dexidp/dex:v0.0.0") == "ghcr.io/dexidp/dex"
+    assert runner.repository(f"registry.local:5000/pm-app{DIGEST}") == "registry.local:5000/pm-app"
+    assert runner.repository(f"pm-app:e2e-{RUN_ID}") == "pm-app"
+
+
+# Packet 022 AC3, AC5: one Compose pull of the selected services, with --ignore-buildable, the
+# profiles of the build, the pull time limit and a named step in the log
+def test_pull_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = _model(
+        db={"image": postgres_test_image()},
+        dex={"image": DEX_IMAGE},
+        **{"api-dev": _built_service(f"pm-app:e2e-{RUN_ID}")},
+    )
+    fake = FakeCompose(model)
+    monkeypatch.setattr(runner, "execute", fake)
+    current = _run(tmp_path)
+    runner.pull_images(current)
+    (config, config_step, _), (pull, pull_step, timeout) = fake.calls
+    assert config == runner.compose_command(current, *PULL_PROFILES, "config", "--format", "json")
+    assert config_step == "image list"
+    assert pull == runner.compose_command(
+        current, *PULL_PROFILES, "pull", "--ignore-buildable", "--quiet", "db", "dex"
+    )
+    assert (pull_step, timeout) == ("image pull", runner.PULL_TIMEOUT)
+    assert runner.STEP_TIMEOUT < runner.PULL_TIMEOUT <= runner.BUILD_TIMEOUT
+    output = capsys.readouterr().out
+    assert output.startswith("[e2e] pull the pinned images that the run does not build\n")
+    assert f"[e2e]   dex: {DEX_IMAGE}\n" in output and "api-dev" not in output
+
+
+# Packet 022 AC4: a refused reference stops the step before any pull
+def test_pull_refuses_before_any_pull(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeCompose(_model(db={"image": postgres_test_image()}, dex={"image": "dex:v2"}))
+    monkeypatch.setattr(runner, "execute", fake)
+    with pytest.raises(runner.E2EError, match="service 'dex': no @sha256: digest"):
+        runner.pull_images(_run(tmp_path))
+    assert [step for _, step, _ in fake.calls] == ["image list"]
+
+
+# Packet 022: with no image to pull, the step runs no `compose pull`, which would pull everything
+def test_pull_skips_an_empty_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeCompose(_model(api=_built_service(f"pm-app:e2e-{RUN_ID}")))
+    monkeypatch.setattr(runner, "execute", fake)
+    runner.pull_images(_run(tmp_path))
+    assert [step for _, step, _ in fake.calls] == ["image list"]
+
+
+# Packet 022 AC5 adversarial: a failed `config` names the step and never shows the model, which
+# holds the passwords of the run
+def test_adversarial_image_list_error_hides_the_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    secret = "5ec7e75ec7e75ec7e75ec7e75ec7e75e"
+    leaked = {"services": {"db": {"environment": {"POSTGRES_PASSWORD": secret}}}}
+    fake = FakeCompose(leaked, returncode=15, stderr='service "dex" refers to undefined network')
+    monkeypatch.setattr(runner, "execute", fake)
+    with pytest.raises(runner.E2EError) as caught:
+        runner.pull_images(_run(tmp_path))
+    message = str(caught.value)
+    assert message.startswith("image list failed with exit status 15\n")
+    assert "undefined network" in message and secret not in message
+    assert [step for _, step, _ in fake.calls] == ["image list"]
+
+
+# Packet 022 AC5 adversarial: output that is not a JSON model names the step and shows nothing
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "",
+        "PM_E2E_POSTGRES_PASSWORD=5ec7e7",
+        "[]",
+        '"text"',
+        "null",
+        '{"services": []}',
+        '{"services": {"db": "PM_E2E_POSTGRES_PASSWORD=5ec7e7"}}',
+    ],
+)
+def test_adversarial_image_list_without_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stdout: str
+) -> None:
+    monkeypatch.setattr(runner, "execute", FakeCompose(stdout))
+    with pytest.raises(runner.E2EError, match="^image list: ") as caught:
+        runner.pull_images(_run(tmp_path))
+    assert "5ec7e7" not in str(caught.value)
+
+
+# Packet 022 AC1: the pull step runs after the build and before every step that starts a container
+def test_pull_runs_before_the_stack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    steps: list[str] = []
+    for name in ("make_certificates", "write_env_file", "create_runtime_role"):
+        monkeypatch.setattr(runner, name, lambda *args, name=name: steps.append(name))
+    for name in ("build_images", "pull_images", "migrate_and_seed", "start_stack"):
+        monkeypatch.setattr(runner, name, lambda *args, name=name: steps.append(name))
+    monkeypatch.setattr(runner, "start_database", lambda *args: steps.append("start_database"))
+    monkeypatch.setattr(runner, "run_playwright", lambda *args: steps.append("playwright") or 0)
+    monkeypatch.setattr(runner, "env_values", lambda *args: {})
+    assert runner.run_steps(_run(tmp_path)) == 0
+    assert steps == [
+        "make_certificates",
+        "write_env_file",
+        "build_images",
+        "pull_images",
+        "start_database",
+        "create_runtime_role",
+        "migrate_and_seed",
+        "start_stack",
+        "playwright",
+    ]
+
+
+# Packet 022 AC6: the stack start, `migrate` and `dev-seed` keep `--pull never`
+def test_later_steps_keep_pull_never(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeCompose(_model())
+    monkeypatch.setattr(runner, "execute", fake)
+    monkeypatch.setattr(runner, "https_status", lambda *args: 200)
+    current = _run(tmp_path)
+    runner.migrate_and_seed(current)
+    runner.start_stack(current)
+    assert [step for _, step, _ in fake.calls] == ["migrate", "dev-seed", "stack start"]
+    for command, step, _ in fake.calls:
+        position = command.index("--pull")
+        assert command[position + 1] == "never", step
+        assert command.count("--pull") == 1, step
+
+
+# Packet 022 AC7: a pulled image is never an image tag of the run, so the cleanup and
+# `make e2e-clean` never remove it
+def test_pulled_images_are_not_run_tags(tmp_path: Path) -> None:
+    pulled = [compose_dex_image(), postgres_test_image()]
+    assert not set(pulled) & set(_run(tmp_path).image_tags())
+    references = [*pulled, *(image.split("@", 1)[0] for image in pulled)]
+    assert runner.e2e_tags(references) == []
+
+
+# ---- packet 022, Codex round 2: a failed or stalled pull step stops the run ----
+
+PULL_PASSWORD = "0bad5ec7e70bad5ec7e70bad5ec7e70bad5ec7e70bad5ec7"
+
+
+class FailingPull(FakeCompose):
+    """`config` answers with the model. One step (`image list` or `image pull`) fails: with an
+    exit status, or with `subprocess.TimeoutExpired` as `subprocess.run` raises it."""
+
+    def __init__(self, step: str, error: BaseException | None) -> None:
+        super().__init__(_model(db={"image": postgres_test_image()}, dex={"image": DEX_IMAGE}))
+        self.failing_step, self.error = step, error
+
+    def __call__(self, command, step, *, timeout=runner.STEP_TIMEOUT, stdin=None, check=True):
+        if step != self.failing_step:
+            return super().__call__(command, step, timeout=timeout, stdin=stdin, check=check)
+        self.calls.append((list(command), step, timeout))
+        if self.error is not None:
+            raise self.error
+        stderr = "Error response from daemon: manifest unknown"
+        if check:  # the error path of the real `execute`
+            raise runner.E2EError(f"{step} failed with exit status 1\n{stderr}")
+        return subprocess.CompletedProcess(command, 1, "", stderr)
+
+
+def _smoke_test_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: FailingPull
+) -> tuple[int, list[str], list[tuple[str, bool]]]:
+    """Run the real `smoke_test` and `run_steps` with a fake Docker host. Return the status, the
+    later steps that started, and the cleanup calls."""
+    started: list[str] = []
+    cleanups: list[tuple[str, bool]] = []
+    current = runner.Run(RUN_ID, 18443, tmp_path / "run")
+    current.folder.mkdir()
+    monkeypatch.setattr(runner, "execute", fake)
+    monkeypatch.setattr(runner, "check_tools", lambda: None)
+    monkeypatch.setattr(runner, "new_run", lambda environ: current)
+    monkeypatch.setattr(runner, "make_certificates", lambda folder: None)
+    monkeypatch.setattr(runner, "build_images", lambda run: None)
+    monkeypatch.setattr(runner.secrets, "token_hex", lambda size: PULL_PASSWORD)
+    for name in ("start_database", "create_runtime_role", "migrate_and_seed", "start_stack"):
+        monkeypatch.setattr(runner, name, lambda *args, name=name: started.append(name))
+    monkeypatch.setattr(runner, "run_playwright", lambda run: started.append("playwright") or 0)
+
+    def fake_cleanup(run: object, failed: bool) -> list[str]:
+        cleanups.append((run.project, failed))  # type: ignore[attr-defined]
+        return []
+
+    monkeypatch.setattr(runner, "cleanup", fake_cleanup)
+    monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
+    return runner.smoke_test({}), started, cleanups
+
+
+# Packet 022 AC5 (Codex round 2): a failed pull, a stalled pull and a stalled `config` each stop
+# the run before the database or the stack starts. The run log names the step, shows no password
+# and no command line, and the cleanup still runs with `failed=True`.
+@pytest.mark.parametrize(
+    ("step", "error", "message"),
+    [
+        ("image pull", None, "image pull failed with exit status 1\nError response from daemon"),
+        (
+            "image pull",
+            subprocess.TimeoutExpired(["docker", "compose", "pull"], runner.PULL_TIMEOUT),
+            f"image pull timed out after {runner.PULL_TIMEOUT} s",
+        ),
+        ("image list", None, "image list failed with exit status 1\nError response from daemon"),
+        (
+            "image list",
+            subprocess.TimeoutExpired(["docker", "compose", "config"], runner.STEP_TIMEOUT),
+            f"image list timed out after {runner.STEP_TIMEOUT} s",
+        ),
+    ],
+    ids=["pull-exit-status", "pull-timeout", "list-exit-status", "list-timeout"],
+)
+def test_failed_pull_step_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    step: str,
+    error: BaseException | None,
+    message: str,
+) -> None:
+    fake = FailingPull(step, error)
+    status, started, cleanups = _smoke_test_with(monkeypatch, tmp_path, fake)
+    output = capsys.readouterr().out
+    assert status == 1
+    assert started == []  # no database, runtime role, migrate, dev-seed, stack or Playwright
+    assert cleanups == [(PROJECT, True)]
+    assert f"[e2e] error: {message}" in output
+    assert "[e2e] FAILED." in output
+    assert [s for _, s, _ in fake.calls][-1] == step
+    assert PULL_PASSWORD not in output
+    assert "Command '" not in output and "--env-file" not in output
+    if step == "image pull":
+        assert fake.calls[-1][2] == runner.PULL_TIMEOUT
+
+
+# Packet 022 AC4 (Codex round 2): a refused reference also stops the run before the database
+# starts, and the cleanup runs
+def test_refused_reference_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FailingPull("none", None)
+    fake.stdout = json.dumps(_model(dex={"image": "ghcr.io/dexidp/dex:v0.0.0"}))
+    status, started, cleanups = _smoke_test_with(monkeypatch, tmp_path, fake)
+    output = capsys.readouterr().out
+    assert (status, started, cleanups) == (1, [], [(PROJECT, True)])
+    assert "[e2e] error: refused to pull the image of service 'dex': no @sha256: digest" in output
+    assert [s for _, s, _ in fake.calls] == ["image list"]
