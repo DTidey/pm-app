@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 00-overview.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-39, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-40, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ The Project and Portfolio Management Service is an internal web service for one 
 
 The service must be a polished, responsive web application with straightforward maintenance, updates and deployment (SC-08, C — refer to 01-work-management, SC-08).
 
-This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-31), on 2026-12-04 (DEC-32 and DEC-33) and on 2026-12-05 (DEC-34–DEC-36). It records the decision DEC-37 of 2026-12-05 and 2026-12-06. It records the decision DEC-38 of 2026-12-06. It records the decision DEC-39 of 2026-12-06. Refer to 07-decision-register. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "It also records the decisions made on 2026-12-02 (DEC-15–DEC-31, refer to 07-decision-register)." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "and on 2026-12-04 (DEC-32)" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "and on 2026-12-04 (DEC-32 and DEC-33)" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and on 2026-12-05 (DEC-34)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and on 2026-12-05 (DEC-34 and DEC-35)" (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39)
+This document set replaces the single Requirements and Functional Specification v1.11 (13 November 2026). It keeps every requirement ID and its C/P/O marker. It also records the decisions made on 2026-12-02 (DEC-15–DEC-31), on 2026-12-04 (DEC-32 and DEC-33) and on 2026-12-05 (DEC-34–DEC-36). It records the decision DEC-37 of 2026-12-05 and 2026-12-06. It records the decision DEC-38 of 2026-12-06. It records the decision DEC-39 of 2026-12-06. It records the decision DEC-40 of 2026-12-07. Refer to 07-decision-register. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "It also records the decisions made on 2026-12-02 (DEC-15–DEC-31, refer to 07-decision-register)." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "and on 2026-12-04 (DEC-32)" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "and on 2026-12-04 (DEC-32 and DEC-33)" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and on 2026-12-05 (DEC-34)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and on 2026-12-05 (DEC-34 and DEC-35)" (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39) (revised 2026-12-07, DEC-40)
 
 An independent review (GPT-6.2 Sol, 2026-12-02) raised 55 findings. They were triaged in `work/openai-review-triage.md`, and the requester accepted the triage. Version 0.3 of the document set applies them. The decisions from that review are DEC-28. One accepted risk is recorded (AR-01, refer to 07-decision-register, Independent review). (added 2026-12-02, DEC-28)
 
@@ -77,6 +77,12 @@ On 2026-12-06 the requester, David Tidey, decided the CI job and the Dependabot 
 - DEC-39: Dependabot covers `e2e/`, that is npm in `/e2e` and the base image of `e2e/Dockerfile`. `@playwright/test` gets patch updates only, on the 1.65 line (DEC-38).
 - DEC-39: the manual clean-checkout run stays the GATE-I2 evidence (DEC-35). DEC-39 closes two questions of open item OI-16. The other questions stay open.
 
+On 2026-12-07 the requester, David Tidey, decided what the column change check of KX-04 covers. The decision is DEC-40. The approver is David Tidey. (added 2026-12-07, DEC-40)
+
+- DEC-40: the server's column change check (`409 column_changed`) covers the loaded range of the column and the column total only.
+- DEC-40: a reorder only among cards that the client did not load yet gives no `409`. Every matching card still appears once.
+- DEC-40 clarifies KX-04 and the paging guarantees for Load more in 01-work-management. It changes no code. Packet 017 implements the behaviour.
+
 Review position (from v1.11): 10 High findings require approved dispositions before Increment 2. A recorded recommendation is not approval or evidence of a completed application test. Refer to 06-delivery-and-acceptance, GATE-I2, and 07-decision-register, the High-finding table. (revised 2026-12-02, R-053) By DEC-30.1, the High findings of the independent review and its re-check also join GATE-I2. Each closes with its document fix and the matching foundation evidence. (added 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Open item OI-09 asks whether the High findings of the independent review and its re-check also join GATE-I2."
 
 ## 2 Scope summary
@@ -132,7 +138,7 @@ Not in the first release:
 | `04-non-functional-and-operations.md` | Okta sign-in and user lifecycle (AU), session and offboarding policy, quality requirements, operating targets and recovery.<br>Responsive behaviour, accessibility, browsers and time display, OPS-01–OPS-04, SES-01 policy level (revised 2026-12-02, R-012, R-039) | Service owner |
 | `../ARCHITECTURE.md` (Draft v0.8) and `../adr/` | Application architecture and technology, Linux deployment, engineering contracts (ID-01, POL-01–POL-03, CON-01, JOB-01–JOB-05, SES-01 implementation, CSP-01, LOCAL-01, LOCAL-02). Engineering items for the foundation spike (DEC-29.7). Architecture decision records, including ADR-0000 (build vs buy, accepted as build by DEC-20) and ADR-0008 (job queue) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) | Technical lead |
 | `06-delivery-and-acceptance.md` | Implementation sequence and increments, first usable slice, functional acceptance tests (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-53, new AT-54–AT-69, AT-93–AT-99 and AT-120–AT-139), DEV-01–DEV-04, fixtures FIX-01–FIX-03, TEST-01, DOC-01 | Development lead |
-| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-39, accepted risks (AR-xx), open items OI-01–OI-16.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "DEC-01–DEC-32" and "OI-01–OI-14" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "DEC-01–DEC-37" and "OI-01–OI-15" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "DEC-01–DEC-38" | Service product owner |
+| `07-decision-register.md` | Decision table, High findings for the Increment 2 gate (the gate itself is in 06), DEC-01–DEC-40, accepted risks (AR-xx), open items OI-01–OI-16.<br>Deployment responsibilities, all 44 finding dispositions, the record of the independent review and its re-check, and the revision ledger (revised 2026-12-02, R-053, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "DEC-01–DEC-32" and "OI-01–OI-14" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "DEC-01–DEC-37" and "OI-01–OI-15" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "DEC-01–DEC-39" | Service product owner |
 
 There is no `05` file. Number 05 is the architecture (`ARCHITECTURE.md` and `docs/adr/`). The gap is intentional. It keeps the requirement documents in reading order and shows where the architecture fits.
 
@@ -148,7 +154,7 @@ Every requirement carries one of these markers. Some carry two (for example "C /
 | P · Proposed | A functional default or engineering interpretation for review. It is not an additional user-approved requirement. |
 | O · Open | A configuration or design input still needed. No value or technology choice is implied. |
 
-Decisions DEC-01–DEC-39 are C. DEC-31.4 closed OI-05 on 2026-12-02. Separate packets change the markers of the approved rules in 7 parts, one document at a time. Part 1 applies them to this document and to 07-decision-register (refer to 07-decision-register, section 5.10, marker progress). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39)
+Decisions DEC-01–DEC-40 are C. DEC-31.4 closed OI-05 on 2026-12-02. Separate packets change the markers of the approved rules in 7 parts, one document at a time. Part 1 applies them to this document and to 07-decision-register (refer to 07-decision-register, section 5.10, marker progress). (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39) (revised 2026-12-07, DEC-40)
 
 Until all 7 parts are applied: (added 2026-12-03, DEC-31)
 
@@ -176,6 +182,8 @@ Until all 7 parts are applied: (added 2026-12-03, DEC-31)
 > Superseded by DEC-38: "Decisions DEC-01–DEC-37 are C."
 
 > Superseded by DEC-39: "Decisions DEC-01–DEC-38 are C."
+
+> Superseded by DEC-40: "Decisions DEC-01–DEC-39 are C."
 
 A requirement changed on 2026-12-02 ends with "(revised 2026-12-02, DEC-nn)". A change for a finding of the independent review ends with "(revised 2026-12-02, R-nnn)" or "(added 2026-12-02, R-nnn)". A change from the re-check ends with "(revised 2026-12-02, N-nnn, DEC-29)", "(revised 2026-12-02, R-nnn, DEC-29)" or the "added" form. (revised 2026-12-02, DEC-29) Confirmed text that a decision supersedes stays visible in a "Superseded by DEC-nn" note.
 
@@ -373,6 +381,7 @@ A source supports technical facts only. A component or architecture selection re
 | Version line, purpose, document map, status legend | — | DEC-37 (2026-12-06): the version line gives the range DEC-15–DEC-37. The purpose, the 07 row and the status legend give the range DEC-01–DEC-37 or name DEC-37. Added the DEC-37 paragraph. The DEC-31.4 bullet and the status legend record the scope-note confirmation (DEC-37.3). The glossary rows "Live update" and "Invalidation event" show the AC-29 parts as C. Version unchanged. Old text kept in "Superseded by DEC-37" notes |
 | Version line, purpose, document map, status legend | — | DEC-38 (2026-12-06): the version line gives the range DEC-15–DEC-38. The purpose, the 07 row and the status legend give the range DEC-01–DEC-38 or name DEC-38. The 07 row lists OI-01–OI-16. Added the DEC-38 paragraph. Version unchanged. Old text kept in "Superseded by DEC-38" notes |
 | Version line, purpose, document map, status legend | — | DEC-39 (2026-12-06): the version line gives the range DEC-15–DEC-39. The purpose, the 07 row and the status legend give the range DEC-01–DEC-39 or name DEC-39. Added the DEC-39 paragraph. Version unchanged. Old text kept in "Superseded by DEC-39" notes |
+| Version line, purpose, document map, status legend | — | DEC-40 (2026-12-07): the version line gives the range DEC-15–DEC-40. The purpose, the 07 row and the status legend give the range DEC-01–DEC-40 or name DEC-40. Added the DEC-40 paragraph. Version unchanged. Old text kept in "Superseded by DEC-40" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
