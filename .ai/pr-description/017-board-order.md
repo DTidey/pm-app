@@ -18,6 +18,11 @@
   - generalising check: Move to also says "The board is reloaded." only after the board reload worked. `useApiData().reload()` resolves with the kind of the newest answer.
 - No new dependency. No migration. No change to `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/` or the `e2e/` configuration.
 
+- Review round 2 (Codex):
+  - API: the reorder locks the moved task and every task row of the named column in `id` order before any write (DEC-29.4 step 4). The respace and the repair then write only locked rows
+  - web: column requests belong to one board answer. A new board answer makes them stale
+  - web: each board answer keeps its order and Done scope. Reordering is on only for cards loaded in manual order, and Load more sends the parameters that its cursor is bound to.
+
 ## Spec
 - Spec: `docs/specs/017-board-order.md`
 - Test plan: `docs/test-plans/017-board-order.md`
@@ -33,7 +38,7 @@
 - [x] AC2: A reorder changes only the named board's rank. The other board keeps its order. `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` and `updated_by` stay. No activity event is written. The order stays after a reload.
 - [x] AC3: An administrator, the project owner and a Contributor who can view the task reorder it. A Contributor without move authority gets `403` (Closed project, archived project, archived task) or `404` (operational task of another team, invisible project). A Portfolio viewer gets the same `404` as a missing task. Without a session the answer is `401`, and without the CSRF token `403`. On the team board, a Contributor who is not a member of the team gets `403`.
 - [x] AC4: A reorder that names a column or a board without the task gives `409 reorder_conflict` with the current card. Nothing changes. One named neighbour that left the column places the card next to the other. A neighbour that the actor cannot read counts as left. All named neighbours left gives `409`. Neighbours out of order place the card after `before_id`.
-- [x] AC5: Two reorders in the same column at the same moment both succeed, and the last write sets the final position. A reorder that races a move out of the named column gives `409`, and the move stays. The reorder takes the named column lock after the project row and before the task row.
+- [x] AC5: Two reorders in the same column at the same moment both succeed, and the last write sets the final position. A reorder that races a move out of the named column gives `409`, and the move stays. The reorder takes the named column lock after the project row. Then it locks the moved task and the column's task rows in `id` order, before any write. Two reorders on different boards that respace the same tasks both succeed without a deadlock retry.
 - [x] AC6: Equal neighbour keys are respaced in the same transaction, and the card lands at the asked place. A column with a key longer than 64 characters is rewritten in the same order with every key at most 64 characters.
 - [x] AC7: The board and the column route sort each column by `manual`, `task_id`, `title` (case-insensitive), `state_entered_at` and `updated_at`. Each sort works ascending and descending, with ties on `id`. An unknown `sort` or `dir`, and `manual` with `desc`, give `422`.
 - [x] AC8: Each column has `next_cursor`. The column route returns the next page. With unchanged data, paging under every sort and both Done scopes returns each card exactly once, in order. The last page has `next_cursor` `null`.
@@ -46,7 +51,8 @@
 - [x] AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - [x] AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
 - [x] AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
-- [x] AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer.
+- [x] AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer. A column answer of an older board answer changes nothing.
+- [x] AC19: Web: drag and the four reorder actions are on only for cards that were loaded in manual order. Load more and column reloads send the sort and the Done scope of the shown answer.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -55,7 +61,7 @@
 - [ ] Secrets or credential handling changed
 - [x] Input validation, data exposure, file access, network access, or dependencies changed
 - Reviewer focus:
-  - The reorder runs in `run_protected_write()` and checks `task.reorder` with the fresh actor. The lock order is the project row, the named column lock, then the task row.
+  - The reorder runs in `run_protected_write()` and checks `task.reorder` with the fresh actor. The lock order is the project row, the named column lock, then the moved task and the column's task rows in `id` order.
   - Viewers get `404` on a reorder and `403` on the column route. A neighbour that the actor cannot read gets the same answer as a missing one.
   - No rank leaves the server. The cursor holds no rank and no sort value, and it is encrypted and authenticated.
   - The cursor construction (`pm/common/sealing.py`): HMAC-SHA256 in counter mode for the key stream, then an HMAC-SHA256 tag checked with `hmac.compare_digest()` before any decryption.
@@ -82,5 +88,5 @@
 - The cursor encryption is hand-written from standard library primitives (DEC-11: no new dependency). The construction is standard encrypt-then-MAC, and the tests flip every bit. A later packet can move to an AEAD library under its own DEC.
 - The cursor key is random for each process. That is correct for one API process (DEC-28.6). A second process or replica needs a shared key setting first.
 - The title sort uses the ICU collation `und-x-icu` (ARCHITECTURE.md 5.3, P). The central PostgreSQL 17 must have ICU support. The test image has it.
-- The respace and the repair update rows of other tasks in the column. They run in task ID order under the column lock, which every rank writer takes. A deadlock still gets the 3 retries and `503`.
+- The reorder locks every task row of the named column. A very long column makes this lock set large. The column lock already serialises the rank writers, so only writes without the column lock wait.
 - A drag to another column with a drop position is not built. Move to keeps the bottom rule.

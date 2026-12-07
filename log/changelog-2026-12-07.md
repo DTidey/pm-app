@@ -24,3 +24,27 @@ Packet: `docs/specs/017-board-order.md`
 
 - A column answer of the Done column has its own `done_window`. The note under the column showed the window of the first board answer, so its counts and cutoff disagreed with the cards (KX-05).
 - The newest Done column answer now sets the window of the note. A new board answer replaces it again.
+
+# Packet 017, review round 2: task row lock order, board answer identity and the shown order
+
+Packet: `docs/specs/017-board-order.md`
+
+## Why the reorder locks the whole column
+
+- DEC-29.4 step 4 locks task rows in ID order. The reorder locked the moved task first. The respace and the repair then wrote other rows, which took their locks later and in another order.
+- With equal keys on both boards, a project-board reorder held one task and waited for a second. A team-board reorder held the second and waited for the first. The deadlock retry hid it, but the rule was broken.
+- Which rows the respace and the repair write depends on the keys. A smaller lock set needs a plan of every write before the locks, and a check of the set after them.
+- The reorder therefore locks the moved task and every task of the named column in one statement, ordered by `id`, before any write. The column lock already serialises every rank writer of the column, so these row locks wait only for writes without that column lock.
+- The mode is `FOR NO KEY UPDATE`, the mode of every later `UPDATE`, so no lock is upgraded.
+
+## Why column requests belong to one board answer
+
+- The request generation of round 1 covered one column only. A Refresh gave a new board answer, but a To Do reload of the old answer was still current for its column. Its late answer then reset the column changes to the old board answer, and a Done page of the new answer disappeared.
+- A new board answer now makes every pending column request stale and ends a pending Load more. A column answer for an older board answer changes nothing.
+- A layout effect records the shown board answer in the same commit. So no answer callback runs between the new render and the record.
+
+## Why each board answer keeps its order
+
+- `useApiData` keeps the old answer on screen while a new one loads. The reorder gate read the newest Sort by choice. After the sort was cleared, the sorted cards were reorderable, and their neighbours rewrote the manual order.
+- Each board answer now carries the order and the Done scope of its request. Reordering needs a manual choice and a shown answer in manual order.
+- Load more and column reloads send the order and the Done scope of the shown answer. Its cursors are bound to them, so the server does not refuse them with `400`.

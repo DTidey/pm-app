@@ -30,7 +30,7 @@ Spec: `docs/specs/017-board-order.md`
 | AC2 | `test_task_reorder_api.py`: `test_other_board_keeps_order`, `test_narrow_operation`, `test_order_survives_reload`, `test_new_task_and_move_to_go_to_bottom` |
 | AC3 | `test_task_reorder_api.py`: `test_who_reorders`, `test_reorder_denied`, `test_operational_and_invisible`, `test_viewer_reorder_is_not_found`, `test_team_board_needs_membership`. `test_task_authorize.py`: `test_reorder_matches_move`, `test_adversarial_reorder_wrong_record`. `test_demo_slice.py`: `test_new_routes_need_a_session` (401), `test_posts_need_csrf` (403) |
 | AC4 | `test_task_reorder_api.py`: `test_intended_column`, `test_one_neighbour_left`, `test_both_neighbours_left`, `test_unreadable_neighbour_counts_as_left`, `test_archived_neighbour_counts_as_left`, `test_neighbours_out_of_order` |
-| AC5 | `test_task_reorder_api.py`: `test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order` |
+| AC5 | `test_task_reorder_api.py`: `test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order`, `test_lock_statement_orders_by_id`, `test_cross_board_respace_does_not_deadlock` |
 | AC6 | `test_task_reorder_api.py`: `test_equal_keys_respaced`, `test_long_keys_repaired`, `test_one_long_key_starts_repair` |
 | AC7 | `test_board_sort_api.py`: `test_sort_options` (9 cases), `test_title_is_case_insensitive`, `test_default_and_cleared_sort`, `test_sort_changes_nothing`, `test_adversarial_sort_values` |
 | AC8 | `test_board_paging_api.py`: `test_each_card_once` (9 sorts), `test_limit_one`, `test_done_scopes` |
@@ -44,6 +44,7 @@ Spec: `docs/specs/017-board-order.md`
 | AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count". The 409 and 400 cases. "Load more keeps the sort, and a new board answer drops the loaded pages" |
 | AC17 | `tests/test_workflow_docs.py::test_readme_demo_slice`. `make e2e-dev` (the walk-through and the leak checks of packet 015) |
 | AC18 | `BoardOrder.test.tsx`: "a late Load more answer does not overwrite a newer reload". "a reload keeps every loaded card of a column with more than 200 cards". "a column that changes during a long reload is reloaded again". "a reload answered with %i after a reorder shows an alert" (503, 403, 404). "a 409 reorder with a failed reload says that the column did not reload". "a Load more failure with a failed reload says that the column did not reload". "a Done column reload updates the Done window note". "a Done column Load more keeps the Done window of its answer". `Board.test.tsx`: "a failed move with a failed reload says only the reason". `useApiData.test.tsx`: the reload kind tests |
+| AC19 | `BoardOrder.test.tsx`: "reordering waits for the manual-order answer after the sort is cleared". "Load more sends the sort of the shown answer while another sort loads". "Load more sends the Done scope of the shown answer while another scope loads" |
 
 ## Acceptance tests (06-delivery-and-acceptance)
 - AT-95 (C), project-board parts:
@@ -97,7 +98,23 @@ These wait for later work:
   - a field of an answer that the client drops.
 - It found one more case: Move to said "The board is reloaded." before the board reload answered. `useApiData().reload()` now resolves with the kind of the newest answer, and the move message uses it. The new `Board.test.tsx` test covers it.
 
+## Review round 2 (Codex)
+- API: the reorder locked the moved task first, and the respace then wrote other task rows. Now `lock_task_rows()` locks the moved task and every task of the named column in `id` order before any write.
+  - `test_lock_order` checks the order of the lock steps and that the locked IDs are the sorted IDs of the column.
+  - `test_lock_statement_orders_by_id` checks the SQL: `ORDER BY task.id FOR NO KEY UPDATE`.
+  - `test_cross_board_respace_does_not_deadlock` runs a project-board reorder and a team-board reorder that respace the same two tasks. Both meet at a barrier after their column locks. Both succeed, and the deadlock retry never runs.
+- Web: a column answer of an older board answer changed the columns of the newer one. A new board answer now makes every pending column request stale. Two tests cover it:
+  - "a reload of an older board answer does not drop a newer Done page"
+  - "a late Load more answer of an older board answer changes nothing".
+- Web: clearing Sort by turned reordering on for the sorted cards that were still on screen. Each board answer now keeps its order and Done scope. The AC19 tests cover the gate and the parameters of Load more.
+- The generalising check looked at every pair of state from two answers. Each pair now uses the identity of the shown answer:
+  - the board answer and the column pages
+  - the order and the shown cards
+  - the Done scope and the shown Done column
+  - the cursors and the current sort.
+
 ## Mutation checks
+- Review round 2: with only the moved task locked, `test_lock_order` failed and the cross-board test timed out after a deadlock retry. Without the board check, the older-board reload test failed. Without the shown-order gate, the cleared-sort test failed. With the newest order and Done scope in `fetchColumn`, both parameter tests failed.
 - Review round 1: without the generation check in `loadMore`, the late Load more test failed. Without the cursor loop of the reload, both long reload tests failed. Without the kept `done_window`, both Done window tests failed.
 - The fingerprint check removed from `column_page()`: `test_column_changed` failed for `move-out` and `archive`.
 - The respace call removed from the reorder: `test_equal_keys_respaced` failed.

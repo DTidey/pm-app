@@ -149,7 +149,7 @@ The service runs in `run_protected_write()`. In order, it:
 1. reads the task with the fresh actor, without a lock. A missing or unreadable task gives `404` (also every task for a Portfolio viewer)
 2. locks the project row `FOR SHARE` with `lock_projects()`, for a project task
 3. takes the advisory lock of the named column with `lock_columns()`. The project board column scope is the task's project. The team board column scope is the task's team. A reorder touches one column of one board, so it takes one column lock
-4. locks the task row `FOR NO KEY UPDATE`. A changed project or team since step 1 gives `409`
+4. locks the task rows `FOR NO KEY UPDATE` with `lock_task_rows()`, in one statement ordered by `id`. The rows are the moved task and every task of the named column, also archived tasks and tasks that the actor cannot read. Then it reads the task again with the fresh actor. An unreadable task gives `404`. A changed project or team since step 1 gives `409`
 5. calls `authorize(fresh, "task.reorder", record)`. A denial gives `403`. For `board: team`, it also checks `team.board.read`
 6. checks the intended column: the task must be on the named board and in the named column. If not, the answer is `409 reorder_conflict` with the current card
 7. computes the new rank and writes it to the named board's rank column only.
@@ -163,7 +163,8 @@ New rank:
   - `before_id` only, or both but out of order: a key between `before_id` and the next key of the whole column.
   - `after_id` only: a key between the previous key of the whole column and `after_id`.
 - Rank repair: the new key or the longest key of the column can have more than `RANK_REPAIR_LENGTH` (64) characters. Then the server rewrites every key of the column in the current `(rank, id)` order, with the moved card at its new place. The keys come from `generate_n_keys_between(None, None, n)`. The visible order does not change.
-- The respace and the repair update the other rows in `id` order, under the column lock. Every rank writer of a column (create, move, reorder) takes that column lock, so they are serialised.
+- The respace and the repair update other rows of the column. Step 4 locked each of these rows first, in `id` order (DEC-29.4 step 4). No row is written before it is locked.
+- Review round 2: the reorder locks the whole column, not only the rows that it writes. Which rows the respace and the repair write depends on keys. Every rank writer of the column (create, move, reorder) takes the column lock. So the row locks wait only for writes without that column lock. Each row is locked once, in the mode of the later `UPDATE`, so no lock is upgraded.
 
 The reorder:
 - does not check or change `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` or `updated_by` (CON-01)
@@ -231,6 +232,9 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 ### Web (project board)
 - Page address: `/projects/<project_id>?sort=<option>&dir=<asc|desc>`. Manual order adds no parameter. A reload reads the parameters. An unknown value counts as manual order. `history.replaceState()` writes the address, so Back still leaves the board.
 - Sort by: a labelled select with the five options and a labelled direction select (disabled for manual order). A change reloads the board with `sort` and `dir`.
+- Each board answer keeps the sort, the direction and the Done scope of its request. The screen can still show an older answer while a new one loads.
+- Reordering is on only when the chosen order is manual and the shown answer was loaded in manual order. So, after Sort by is cleared, drag and the four actions stay off until the manual-order answer arrives.
+- Load more and every column reload send the sort, the direction and the Done scope of the shown answer. The cursor is bound to them.
 - While a sort is active: no drag, no Move up, Move down, Move to top or Move to bottom. The board shows "Sorted by <option> — drag to reorder is off." near the Sort by control. Move to stays.
 - Reorder controls on each card, for a writer and manual order only: a group "Reorder <display ID>" with four buttons. Their names are "Move T-12 up", "Move T-12 down", "Move T-12 to top" and "Move T-12 to bottom". Move up is disabled on the first card. Move down is disabled on the last loaded card. Move to top is disabled on the first card. Move to bottom is disabled on the last card of a fully loaded column.
 - Drag: each card of a writer in manual order is `draggable`. A drop on another card of the same column places the card at that card's place. A drop in another column does nothing.
@@ -239,6 +243,7 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 - A reload asks for the first page with `limit` = the number of loaded cards, at least 50 and at most 200. Then it follows `next_cursor` until all loaded cards are back or the column ends. The server limit stays 200 for each request.
 - A `409` between two pages of one reload starts the reload again from the first page, once.
 - Each column has a request generation. A reload or a Load more starts a new one. An answer of an older generation changes nothing. A reload ends a pending Load more of that column.
+- Every column request also belongs to one board answer. A new board answer makes every pending column request stale and ends a pending Load more. A column answer never writes into another board answer.
 - Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). The failure reasons are:
   - `409`: "This card moved."
   - `403`: "You cannot reorder this task."
@@ -270,7 +275,7 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC2: A reorder changes only the named board's rank. The other board keeps its order. `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` and `updated_by` stay. No activity event is written. The order stays after a reload.
 - AC3: An administrator, the project owner and a Contributor who can view the task reorder it. A Contributor without move authority gets `403` (Closed project, archived project, archived task) or `404` (operational task of another team, invisible project). A Portfolio viewer gets the same `404` as a missing task. Without a session the answer is `401`, and without the CSRF token `403`. On the team board, a Contributor who is not a member of the team gets `403`.
 - AC4: A reorder that names a column or a board without the task gives `409 reorder_conflict` with the current card. Nothing changes. One named neighbour that left the column places the card next to the other. A neighbour that the actor cannot read counts as left. All named neighbours left gives `409`. Neighbours out of order place the card after `before_id`.
-- AC5: Two reorders in the same column at the same moment both succeed, and the last write sets the final position. A reorder that races a move out of the named column gives `409`, and the move stays. The reorder takes the named column lock after the project row and before the task row.
+- AC5: Two reorders in the same column at the same moment both succeed, and the last write sets the final position. A reorder that races a move out of the named column gives `409`, and the move stays. The reorder takes the named column lock after the project row. Then it locks the moved task and the column's task rows in `id` order, before any write. Two reorders on different boards that respace the same tasks both succeed without a deadlock retry.
 - AC6: Equal neighbour keys are respaced in the same transaction, and the card lands at the asked place. A column with a key longer than 64 characters is rewritten in the same order with every key at most 64 characters.
 - AC7: The board and the column route sort each column by `manual`, `task_id`, `title` (case-insensitive), `state_entered_at` and `updated_at`. Each sort works ascending and descending, with ties on `id`. An unknown `sort` or `dir`, and `manual` with `desc`, give `422`.
 - AC8: Each column has `next_cursor`. The column route returns the next page. With unchanged data, paging under every sort and both Done scopes returns each card exactly once, in order. The last page has `next_cursor` `null`.
@@ -282,7 +287,8 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC14: Web: after a reorder, a `409` or another failure, the client reloads every loaded card of that column, also past 200 cards. It shows the message. One write runs at a time.
 - AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
-- AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer.
+- AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer. A column answer of an older board answer changes nothing.
+- AC19: Web: drag and the four reorder actions are on only for cards that were loaded in manual order. Load more and column reloads send the sort and the Done scope of the shown answer.
 - AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
 
 ## Security considerations
@@ -331,7 +337,7 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC2 -> `api/tests/test_task_reorder_api.py` (`test_other_board_keeps_order`, `test_narrow_operation`, `test_order_survives_reload`)
 - AC3 -> `api/tests/test_task_reorder_api.py` (`test_who_reorders`, `test_reorder_denied`, `test_operational_and_invisible`, `test_viewer_reorder_is_not_found`, `test_team_board_needs_membership`), `api/tests/test_task_authorize.py`, `api/tests/test_demo_slice.py`
 - AC4 -> `api/tests/test_task_reorder_api.py` (`test_intended_column`, `test_one_neighbour_left`, `test_both_neighbours_left`, `test_unreadable_neighbour_counts_as_left`, `test_neighbours_out_of_order`)
-- AC5 -> `api/tests/test_task_reorder_api.py` (`test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order`)
+- AC5 -> `api/tests/test_task_reorder_api.py` (`test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order`, `test_lock_statement_orders_by_id`, `test_cross_board_respace_does_not_deadlock`)
 - AC6 -> `api/tests/test_task_reorder_api.py` (`test_equal_keys_respaced`, `test_long_keys_repaired`)
 - AC7 -> `api/tests/test_board_sort_api.py`
 - AC8 -> `api/tests/test_board_paging_api.py`
@@ -344,7 +350,8 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC15 -> `web/src/BoardOrder.test.tsx` (Sort by tests), `web/src/boardSort.test.ts`
 - AC16 -> `web/src/BoardOrder.test.tsx` (Load more tests)
 - AC17 -> `tests/test_workflow_docs.py::test_readme_demo_slice`, `make e2e-dev`
-- AC18 -> `web/src/BoardOrder.test.tsx` (review round 1 tests), `web/src/Board.test.tsx` ("a failed move with a failed reload says only the reason"), `web/src/useApiData.test.tsx`
+- AC18 -> `web/src/BoardOrder.test.tsx` (review rounds 1 and 2), `web/src/Board.test.tsx` (the failed move with a failed reload), `web/src/useApiData.test.tsx`
+- AC19 -> `web/src/BoardOrder.test.tsx` (the round 2 tests on the cleared sort, the sort and the Done scope of Load more)
 
 ## Follow-ups
 C rules that this packet touches but does not complete:
@@ -378,6 +385,9 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-06: the client reloads the column after a reorder, with no optimistic move. Packet 013 moves nothing before the server answers. A reorder in the loaded range also makes the column cursor invalid, so a reload gets a fresh cursor.
 - 2026-12-07 (review round 1): each column has a request generation, because a late Load more answer wrote an old order over a newer reload.
 - 2026-12-07 (review round 1): a reload follows the cursors past 200 cards. The server limit stays 200, and a reload of 250 loaded cards gave only 200.
+- 2026-12-07 (review round 2): the reorder locks the moved task and every task row of the named column in `id` order before any write. The respace wrote rows after the moved task, so two reorders on different boards were able to deadlock.
+- 2026-12-07 (review round 2): each board answer keeps its order and Done scope. Clearing Sort by turned reordering on for sorted cards, and a cursor went out with another sort.
+- 2026-12-07 (review round 2): column requests belong to one board answer. A late answer of an older board answer replaced the column changes of the newer one.
 - 2026-12-07 (review round 1): `useApiData().reload()` resolves with the kind of the newest answer. Then the move and reorder messages claim a reload only after it worked.
 - 2026-12-06: the reorder answer is the card only. AC-08 note 13 allows readable neighbour IDs, but the client reloads the column anyway.
 - 2026-12-06: the reorder does not change `updated_at`. A reorder is not a task edit, and it is not in task activity (KX-10).
