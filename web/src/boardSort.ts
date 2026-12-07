@@ -29,15 +29,16 @@ export function isSorted(order: BoardOrder): boolean {
   return order.sort !== "manual";
 }
 
-// The order in a page address. An unknown value gives manual order. Manual order has one
-// direction, as on the server.
+// The order in a page address. An unknown sort or direction gives manual order (review round
+// 3). A sort without a direction is ascending. Manual order has one direction, as on the server.
 export function parseOrder(search: string): BoardOrder {
   const params = new URLSearchParams(search);
   const sort = params.get("sort");
-  if (!isSort(sort) || sort === "manual") {
+  const dir = params.get("dir") ?? "asc";
+  if (!isSort(sort) || sort === "manual" || (dir !== "asc" && dir !== "desc")) {
     return MANUAL_ORDER;
   }
-  return { sort, dir: params.get("dir") === "desc" ? "desc" : "asc" };
+  return { sort, dir };
 }
 
 // The query of an order, without "?". Manual order adds nothing.
