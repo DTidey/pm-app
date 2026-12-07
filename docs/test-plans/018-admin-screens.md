@@ -33,7 +33,7 @@ Spec: `docs/specs/018-admin-screens.md`
 | AC10 | `api/tests/test_memberships_api.py`: `test_add_member`, `test_member_viewer_stays_viewer`, `test_add_refused`, `test_add_validation`, `test_remove_member`, `test_remove_last_membership`, `test_remove_cases` |
 | AC11 | `api/tests/test_admin_denials.py` (every caller, the user ID check and CSRF). `api/tests/test_route_protection.py::test_every_api_route_is_protected`. `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk`). `api/tests/test_write_inventory.py` |
 | AC12 | `api/tests/test_admin_concurrency.py` |
-| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. Round 2: the own demotion, the `403` on the list load and the own suspension. `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`: the session refresh after an own change and after a `403`. `e2e/tests/sign-in.spec.ts`, the Administration step | Round 3: `adminRequests.test.tsx` checks a 401 and a 403 on every admin request site. `adminSession.test.ts` checks the shared rule. `App.test.tsx` checks a 403 on the team create and edit.
+| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. Round 2: the own demotion, the `403` on the list load and the own suspension. `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`: the session refresh after an own change and after a `403`. `e2e/tests/sign-in.spec.ts`, the Administration step | Round 3: `adminRequests.test.tsx` checks a 401 and a 403 on every admin request site. `adminSession.test.ts` checks the shared rule. `App.test.tsx` checks a 403 on the team create and edit. Round 4: `adminAccess.test.tsx` (slow, failed and 401 `/me` after a 403 and after an own demotion, a stale `/me`, a pending save). `adminRequests.test.tsx` now runs at App level over every admin request site, with the own role change and the own suspension.
 | AC14 | `web/src/AdminUsers.test.tsx` |
 | AC15 | `web/src/AdminTeams.test.tsx`. Round 2: the pending save and the pending retirement with deferred answers |
 | AC16 | `web/src/AdminTeamMembers.test.tsx` |
@@ -67,6 +67,11 @@ Beyond the edge cases of the spec:
 23. Round 3: a table over the 13 admin request sites, each with a 401 and a 403. A new site belongs in the table.
 24. Round 3 mutation checks (not committed): without the 403 rule in `TeamForm`, the create and edit rows and both App tests fail. With the old first-failure order in the member loader, the 404, 404, 403 and the 404, 403, 401 cases fail.
 25. Round 3: the screen focus listener goes away in the unmount commit. The App tests passed 30 repeated runs. Before the change, 1 of 6 runs sent a request after the screens ended.
+26. Round 4: after a 403, a slow `/me` keeps the link, the routes, the forms and the buttons closed, and no admin request goes out. Only an administrator answer reopens them.
+27. Round 4: after a 403 or an own demotion, a failed `/me` (500, 503 or a network error) keeps the screens closed. "Check again" reads `/me` again.
+28. Round 4: a `/me` read sent before the loss answers "administrator" after the loss. The screens stay closed until the re-check answers.
+29. Round 4: a team save that was pending at the loss does not come back. The reopened screen has no form, and the late answer changes nothing.
+30. Round 4: the new tests ran against `d56fa95`. 22 failed: every 403 row, both own-change rows and 7 of the 8 access tests. The 13 rows with a 401 and the `/me` 401 test passed, because the signed-out path already worked.
 
 ## Acceptance tests (06 and 03-access-control)
 - AT-24 (C part): a membership change, a role change and a suspension apply at the next request. A suspended user cannot use an open session (`test_add_member`, `test_remove_member`, `test_role_change`, `test_suspend`, `test_retire_team`).

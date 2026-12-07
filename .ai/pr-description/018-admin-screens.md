@@ -72,9 +72,15 @@
 - `useApiData` removes its focus listener in the unmount commit (a layout effect). Before the change, a focus event right after the admin screens ended sent one more admin request in 1 of 6 runs.
 - Round 3 changes only `web/src`. The user bar markup is unchanged, so `make e2e-dev` did not run again.
 
+## Review round 4
+- AC13 fails closed now. The triggers are a 401 or 403 on an admin request, an own role change and an own suspension. Then the admin link, routes, forms and buttons close at once.
+- They reopen only when a `/me` read sent after the loss says administrator. A failed `/me` shows "Check again". A `/me` 401 signs out.
+- One rule (`adminAvailable()` in `web/src/adminSession.ts`) decides this. The site table runs at App level for every admin request site.
+- No server change.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 3): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 288 Vitest tests pass. `vite build` and `check:no-eval` pass.
+- `make test` (round 4): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 298 Vitest tests pass. `vite build` and `check:no-eval` pass.
 - `make security` and `make precommit` pass.
 - `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418` (round 1): 10 passed. The run removed every container, network, volume and image tag. Round 2 did not change the user bar, so it did not run again.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.

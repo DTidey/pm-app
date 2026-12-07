@@ -444,3 +444,26 @@ Packet: `docs/specs/018-admin-screens.md`
 - `useApiData` added its focus listener in a passive effect. React runs a passive cleanup after the commit. In that gap the unmounted screen still listened and still counted as mounted.
 - A layout effect runs its cleanup in the same commit as the unmount. After the change, 30 repeated runs passed. The App test now prints the requests it saw when it fails.
 - `useApiData` also serves the packet 013 screens. Their tests pass unchanged.
+
+# Packet 018, review round 4 (2026-12-07): the admin screens fail closed
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why one rule instead of another case
+
+- Rounds 1 to 3 fixed five places where the screen did not catch up after a loss of admin access. Round 4 found a sixth: a failed `/me` after a 403 was ignored, so the screens stayed open.
+- Each fix added a trigger. None of them made the screens closed while the answer was unknown.
+- David decided on 2026-12-07 to run one more round and to close the whole class.
+
+## The rule
+
+- The App keeps `adminCheck`: "ok", "checking" or "failed". `adminAvailable(me, adminCheck)` in `adminSession.ts` is true only for "ok" and the administrator role. The link and the admin routes use only this function.
+- A 401 or 403 on any admin request, an own role change and an own suspension call the same function in the App. It sets "checking", marks every earlier `/me` read as stale and reads `/me` again.
+- A `/me` answer that applies sets "ok". A failed re-check sets "failed", and the page shows "Check again". A `/me` 401 takes the normal signed-out path.
+- Closed admin screens unmount. A pending write and its drafts are gone, and a late answer of that write changes nothing on screen.
+- The 403 of a list load closes the screens in a layout effect, so the browser never paints the failed list.
+
+## Notes
+
+- In a test, a team list that answered 403 every time while `/me` said administrator made the screen reopen and close in a loop. The server cannot give that combination, because both answers come from the same role. The test now gives one 403.
+- The new tests ran against `d56fa95` from a scratch copy of `web/`: 22 failed and 14 passed. The 14 are the paths that already worked (every 401).
