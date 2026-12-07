@@ -11,6 +11,10 @@
 - Codex round 1: the tests hold no copy of a pinned version or digest.
   - `test_pulled_images_of_the_e2e_model` reads the Dex reference from `deploy/compose/compose.yaml` and checks its full `@sha256:` digest. A Dependabot Dex update therefore passes the test.
   - The unit tests use synthetic `v0.0.0` references with a zero digest.
+- Codex round 2: the failure paths of the pull step.
+  - A stalled `config` or pull now raises `image list timed out after 600 s` or `image pull timed out after 900 s`. Before, the run log showed the raw `TimeoutExpired` text with the command line.
+  - Tests run the real `smoke_test` with a fake Docker host. A failed or stalled step stops the run before the database start. The log names the step and holds no password. The cleanup runs.
+  - The spec cites DEC-39 as recorded (PR #47). It proposes no number for the decision of 2026-12-07.
 
 ## Spec
 - Spec: `docs/specs/022-e2e-image-pull.md`
@@ -18,7 +22,8 @@
 - PR draft path: `.ai/pr-description/022-e2e-image-pull.md`
 - Requirements covered:
   - DEC-11 (C, part: the version rule. The run pulls only images pinned by digest)
-  - DEC-38 (C, unchanged: the local smoke test and its isolation rules).
+  - DEC-38 (C, unchanged: the local smoke test and its isolation rules)
+  - DEC-39 (C, unchanged: the `E2E` workflow. This packet makes it pass on a new runner).
 
 ## Acceptance Criteria
 - [x] AC1: The pull step runs after the image build and before the database start, `migrate`, `dev-seed` and the stack start.
@@ -47,7 +52,7 @@
   - No registry credentials. No change to the workflow, its permissions or its triggers.
 
 ## Validation
-- Local `make e2e-dev` (`PM_E2E_HTTPS_PORT=28422`): PASSED.
+- Local `make e2e-dev` (`PM_E2E_HTTPS_PORT=28422`): PASSED. Codex round 2 changed the run script, so the run ran again on the new code and PASSED.
   - The log shows `[e2e] pull the pinned images that the run does not build`, then `db: postgres:17.12@sha256:97fb...` and `dex: ghcr.io/dexidp/dex:v2.46.1@sha256:65b7...`.
   - Playwright: 10 passed.
   - Cleanup: no container, network, volume, image tag or folder of the run remains.
@@ -55,8 +60,9 @@
 - Cold runner proof: after the PR opens, Hermes starts the `E2E` workflow on the branch by manual start.
 - Compose versions: 5.8.0 on this host, and 5.1.3 on the runner image `ubuntu-26.04` (runner image readme). Both have `pull --ignore-buildable`.
 - Codex round 1 proof: a changed `compose.yaml` with another Dex tag and digest. The pull tests of `tests/test_e2e_runner.py` passed (8 tests). The script then restored the file.
+- Codex round 2 proof: with the round 1 run script, the two timeout cases of `test_failed_pull_step_stops_the_run` failed. With the new script, all cases pass.
 - `make lint` passed (Ruff, mypy, import-linter, `tsc`, ESLint).
-- `make test` passed after Codex round 1: pytest 1831 passed and 0 skipped, so every Docker test ran. The packet adds 29 cases, the same count as round 1. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
+- `make test` passed after Codex round 2: pytest 1837 passed and 0 skipped, so every Docker test ran. The packet adds 35 cases, 6 more than round 1. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
 - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `448dbed` as the base.
 - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.

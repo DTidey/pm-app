@@ -30,8 +30,8 @@ Spec: `docs/specs/022-e2e-image-pull.md`
 | AC1 | `tests/test_e2e_runner.py::test_pull_runs_before_the_stack` |
 | AC2 | `tests/test_e2e_runner.py`: `test_pulled_images_of_the_e2e_model`, `test_pulled_images_selects_every_service_without_build` |
 | AC3 | `tests/test_e2e_runner.py`: `test_pull_command`, `test_adversarial_built_repository_refused` (4 cases), `test_repository_name` |
-| AC4 | `tests/test_e2e_runner.py`: `test_adversarial_reference_without_digest_refused` (9 cases), `test_pull_refuses_before_any_pull` |
-| AC5 | `tests/test_e2e_runner.py`: `test_pull_command`, `test_pull_skips_an_empty_list`, `test_adversarial_image_list_error_hides_the_model`, `test_adversarial_image_list_without_json` (6 cases) |
+| AC4 | `tests/test_e2e_runner.py`: `test_adversarial_reference_without_digest_refused` (9 cases), `test_pull_refuses_before_any_pull`, `test_refused_reference_stops_the_run` |
+| AC5 | `tests/test_e2e_runner.py`: `test_pull_command`, `test_pull_skips_an_empty_list`, `test_adversarial_image_list_error_hides_the_model`, `test_adversarial_image_list_without_json` (7 cases), `test_failed_pull_step_stops_the_run` (4 cases) |
 | AC6 | `tests/test_e2e_runner.py::test_later_steps_keep_pull_never` |
 | AC7 | `tests/test_e2e_runner.py::test_pulled_images_are_not_run_tags`. The existing cleanup tests of the file pass with no change |
 | AC8 | `git diff --stat main`: no change under `.github/`, in `deploy/`, in the Dockerfiles, in `pyproject.toml`, `uv.lock` or a `package.json` |
@@ -53,6 +53,18 @@ Beyond the spec edge cases:
 4. `config` output that is not a JSON model stops the step with `image list: ...`. No message shows the output (`test_adversarial_image_list_without_json`). The cases:
    - empty text, and an env line with a password
    - a list, a string and `null`
-   - a model whose `services` value is a list.
+   - a model whose `services` value is a list
+   - a model with a service that is not a map (Codex round 2).
 5. A model with no service to pull runs no `compose pull`. A `compose pull` with no service names pulls every service, built ones included (`test_pull_skips_an_empty_list`).
 6. A refused reference stops the step before the pull command runs (`test_pull_refuses_before_any_pull`).
+7. Codex round 2. The real `smoke_test` runs with a fake Docker host (`test_failed_pull_step_stops_the_run`). The cases:
+   - the pull exits with status 1
+   - the pull raises `subprocess.TimeoutExpired`
+   - `config` exits with status 1
+   - `config` raises `subprocess.TimeoutExpired`.
+   For each case, the test checks these results:
+   - the status is 1, and no later step starts: database, runtime role, `migrate`, `dev-seed`, stack or Playwright
+   - the run log shows `[e2e] error:` with the step name, and `FAILED`
+   - the run log holds no password, no `Command '` text and no `--env-file` argument
+   - the cleanup runs once, with `failed=True`.
+8. Codex round 2. A refused reference stops the real `smoke_test` before the database start, and the cleanup runs (`test_refused_reference_stops_the_run`).

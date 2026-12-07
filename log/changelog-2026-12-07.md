@@ -74,3 +74,11 @@
 - A search of the new test code found no other copy of a pin. The PostgreSQL reference already came from `api/tests/conftest.py`.
 - Pins on `main` that stay on purpose: `api/tests/conftest.py` (the one source of the PostgreSQL test image), and three adversarial cases in `tests/test_dockerfile.py`.
 - Proof: with another Dex tag and digest in a changed `compose.yaml`, the pull tests passed. The file was then restored.
+
+## Codex round 2: the failure paths of the pull step
+- Round 1 tested the pull command with a fake that always succeeded. No test reached a failed or a stalled pull.
+- A stalled command raised `subprocess.TimeoutExpired` up to the run log. Its text shows the command line, not the step. AC5 requires the step name.
+- Fix: `execute_pull_step` wraps `execute` for `config` and `pull`. A timeout becomes `<step> timed out after <n> s`. The other steps keep their behaviour.
+- Tests run the real `smoke_test` and `run_steps` with a fake Docker host. A failed or stalled step stops the run before the database start, and the cleanup runs.
+- A walk through the failure modes of the spec found one more gap: a service that is not a map. A new case covers it.
+- DEC-39 is in the decision register since PR #47 (merge `954b9c4`). The spec now cites it as recorded. The follow-up for the decision of 2026-12-07 names no number. The requester assigns it.
