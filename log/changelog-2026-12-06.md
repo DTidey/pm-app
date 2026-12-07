@@ -411,3 +411,36 @@ Packet: `docs/specs/018-admin-screens.md`
 - `TeamForm.tsx`: `setErrors` and `setPending` after the answer act on the form itself. The form cannot close while its save is pending. No change beyond the pending report.
 - `AdminTeamMembers.tsx`: add and remove change no own access. The add select resets through its key after each reload. 403 on the load (fixed).
 - `useAdminWrite.ts`: one write at a time, messages only at screen level, reload guarded by `useApiData`. 403 on a write now refreshes the session.
+
+# Packet 018, review round 3 (2026-12-07): every admin 403 refreshes the session
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why one shared module
+
+- Round 1 and round 2 each found a place where a 403 did not refresh the App session. Round 3 found two more: the team form and the member screen loader.
+- `web/src/adminSession.ts` now holds the rule. `reportSession()` sends a 401 to `onSignedOut` and a 403 to `onSessionChanged`. `firstFailure()` combines answers.
+- Loads through `useApiData` keep their split: `useApiData` already calls `onSignedOut` on a 401, and `useRefreshOnForbidden` handles the 403.
+- `adminRequests.test.tsx` lists every admin request site. A new site without a row is a review point, the same as the API route inventories.
+
+## Why a 401 wins, then a 403
+
+- After a demotion, the team of the member screen can answer 404, because the policy hides an invisible record. The user list answers 403 at the same time.
+- The old loader returned the first failure in request order, so the 404 hid the 403 and the admin screens stayed.
+- A 401 ends the session, so it wins over a 403. A 403 changes the role, so it wins over a 404 or another failure.
+
+## Sites checked
+
+- `useApiData` loads of the user screen, the team screen and the member screen: the 401 goes through `useApiData`, the 403 through `useRefreshOnForbidden`. No change.
+- `useAdminWrite.run()`, which serves the role change, suspend, reactivate, retire, member add and member remove: now through `reportSession()`.
+- `TeamForm` submit, for team create and edit: fixed.
+- `RetireConfirmation`: through `useAdminWrite.run()`. No change.
+- `loadTeamData()` with `Promise.all`: fixed with `firstFailure()`.
+- `listAll()` in `adminApi.ts`: it reads pages one after another and returns the first failed page at once. It drops no answer. No change.
+
+## Why the focus listener moved to a layout effect
+
+- The full `make test` run failed one App test once: after "Page not found." showed, a focus event still sent `GET /api/v1/teams`. Six repeated runs failed once.
+- `useApiData` added its focus listener in a passive effect. React runs a passive cleanup after the commit. In that gap the unmounted screen still listened and still counted as mounted.
+- A layout effect runs its cleanup in the same commit as the unmount. After the change, 30 repeated runs passed. The App test now prints the requests it saw when it fails.
+- `useApiData` also serves the packet 013 screens. Their tests pass unchanged.

@@ -358,6 +358,7 @@ GET  /api/v1/users                                 (Portfolio viewer)           
 - 2026-12-07 (review round 2): an own role change, an own suspension and every `403` on an admin request make the App read `/api/v1/me` again. The App keeps one `/me` client. A `403` covers a demotion in another tab or by another administrator.
 - 2026-12-07 (review round 2): the team screen allows one team write at a time and binds each completion to its own panel. Disabled switches keep a draft from being lost. The panel number is a second guard.
 - 2026-12-07 (review round 2): no refresh after a membership change of the own user. Administrator access does not depend on team membership, and the App session holds no teams.
+- 2026-12-07 (review round 3): one module, `adminSession.ts`, holds the rule for every admin answer. A 401 calls `onSignedOut`, and a 403 calls `onSessionChanged`. A combined load reports a 401 first, then a 403, then the first other failure. So a 404 never hides a 403.
 - 2026-12-06: David's decision of 2026-12-06 chooses packet 018 and its four areas.
 - 2026-12-06: an access change takes `disclosure_revision` `FOR UPDATE` first. The helper cannot take it `FOR SHARE` and update it later, because that is a lock upgrade (DEC-29.4). The value changes only when the state changes, so a request that changes nothing does not invalidate reports (JOB-04).
 - 2026-12-06: the service checks the request actor before the transaction. A non-administrator then never holds the exclusive row, and the transaction checks the fresh actor again.

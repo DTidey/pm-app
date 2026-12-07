@@ -66,9 +66,15 @@
 - Generalising check: the role selects are disabled while a user write is pending. A membership change of the own user needs no refresh, because administrator access does not depend on teams.
 - Round 2 changes only `web/src`. The user bar markup is unchanged, so `make e2e-dev` did not run again.
 
+## Review round 3
+- AC13: a 403 on the team create or edit now refreshes the session. The member screen loader reports a 401 first, then a 403, then the first other failure. So a 404 on the team never hides a 403.
+- One module, `web/src/adminSession.ts`, holds the rule for every admin answer. A table-driven test covers each of the 13 admin request sites with a 401 and a 403.
+- `useApiData` removes its focus listener in the unmount commit (a layout effect). Before the change, a focus event right after the admin screens ended sent one more admin request in 1 of 6 runs.
+- Round 3 changes only `web/src`. The user bar markup is unchanged, so `make e2e-dev` did not run again.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 2): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 247 Vitest tests pass. `vite build` and `check:no-eval` pass.
+- `make test` (round 3): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 288 Vitest tests pass. `vite build` and `check:no-eval` pass.
 - `make security` and `make precommit` pass.
 - `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418` (round 1): 10 passed. The run removed every container, network, volume and image tag. Round 2 did not change the user bar, so it did not run again.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.

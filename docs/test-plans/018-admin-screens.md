@@ -33,7 +33,7 @@ Spec: `docs/specs/018-admin-screens.md`
 | AC10 | `api/tests/test_memberships_api.py`: `test_add_member`, `test_member_viewer_stays_viewer`, `test_add_refused`, `test_add_validation`, `test_remove_member`, `test_remove_last_membership`, `test_remove_cases` |
 | AC11 | `api/tests/test_admin_denials.py` (every caller, the user ID check and CSRF). `api/tests/test_route_protection.py::test_every_api_route_is_protected`. `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk`). `api/tests/test_write_inventory.py` |
 | AC12 | `api/tests/test_admin_concurrency.py` |
-| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. Round 2: the own demotion, the `403` on the list load and the own suspension. `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`: the session refresh after an own change and after a `403`. `e2e/tests/sign-in.spec.ts`, the Administration step |
+| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. Round 2: the own demotion, the `403` on the list load and the own suspension. `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`: the session refresh after an own change and after a `403`. `e2e/tests/sign-in.spec.ts`, the Administration step | Round 3: `adminRequests.test.tsx` checks a 401 and a 403 on every admin request site. `adminSession.test.ts` checks the shared rule. `App.test.tsx` checks a 403 on the team create and edit.
 | AC14 | `web/src/AdminUsers.test.tsx` |
 | AC15 | `web/src/AdminTeams.test.tsx`. Round 2: the pending save and the pending retirement with deferred answers |
 | AC16 | `web/src/AdminTeamMembers.test.tsx` |
@@ -62,6 +62,11 @@ Beyond the edge cases of the spec:
 18. Round 2: a team save and a retirement held open with deferred answers. No other panel opens, and the answer closes only its own panel.
 19. Round 2: the role selects are disabled while a user write is pending, so a late refusal cannot overwrite a newer choice.
 20. Round 2 mutation checks (not committed): without the own-role refresh, the `AdminUsers.test.tsx` session test fails. Without the disabled switches, both team race tests fail.
+21. Round 3: a 403 on the team create and on the team edit ends the admin screens at App level. The team list stays readable in these tests.
+22. Round 3: the member screen loads answer 404, 404 and 403. The 403 wins and refreshes the session. With a 401 among them, the 401 wins.
+23. Round 3: a table over the 13 admin request sites, each with a 401 and a 403. A new site belongs in the table.
+24. Round 3 mutation checks (not committed): without the 403 rule in `TeamForm`, the create and edit rows and both App tests fail. With the old first-failure order in the member loader, the 404, 404, 403 and the 404, 403, 401 cases fail.
+25. Round 3: the screen focus listener goes away in the unmount commit. The App tests passed 30 repeated runs. Before the change, 1 of 6 runs sent a request after the screens ended.
 
 ## Acceptance tests (06 and 03-access-control)
 - AT-24 (C part): a membership change, a role change and a suspension apply at the next request. A suspended user cannot use an open session (`test_add_member`, `test_remove_member`, `test_role_change`, `test_suspend`, `test_retire_team`).
