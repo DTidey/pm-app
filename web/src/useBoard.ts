@@ -21,7 +21,6 @@ import {
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
-import { useSerialQueue } from "./serialQueue";
 import { MountInteraction } from "./useApiData";
 
 // A board answer with the order and the Done scope of its request. Column pages replace its
@@ -56,11 +55,45 @@ interface Context {
   chosen: () => { order: BoardOrder; done: DoneScope };
   // Review round 5: every board request goes through `request`. It throws BoardClosed when the
   // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
-  // unit then stops, so a closed board sends nothing more and applies nothing.
+  // unit then stops, so a closed board sends nothing more and applies nothing. Only a late 401
+  // still reaches the app shell, because it ends the session.
   request: <T>(call: () => Promise<T>) => Promise<T>;
   setMounted: (on: boolean) => void;
   signedOut: () => void;
   report: Report;
+}
+
+type Run = <T>(work: () => Promise<T>) => Promise<T>;
+
+// The one rule of the board: every board request runs in this queue, one at a time, in the order
+// it was started. A unit starts at once when the queue is idle, and after the unit before it
+// otherwise. `busy` is true while a unit runs or waits. Review round 6: the queue is private to
+// this module. Every caller goes through the guarded units of `useBoard`.
+function useSerialQueue(): { busy: boolean; run: Run } {
+  const tail = useRef<Promise<unknown>>(Promise.resolve());
+  const count = useRef(0);
+  const [pending, setPending] = useState(0);
+
+  const run = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const idle = count.current === 0;
+    count.current += 1;
+    setPending(count.current);
+    // The Promise constructor calls `work` at once and turns a throw into a rejection.
+    const result = idle ? new Promise<T>((resolve) => resolve(work())) : tail.current.then(work);
+    // A failed unit does not stop the queue.
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    tail.current = settled;
+    void settled.then(() => {
+      count.current -= 1;
+      setPending(count.current);
+    });
+    return result;
+  }, []);
+
+  return { busy: pending > 0, run };
 }
 
 class BoardClosed extends Error {}
@@ -222,6 +255,11 @@ export function useBoard(
         }
         const answer = await call();
         if (!mounted) {
+          // Review round 6: a 401 ends the session for the whole app, not only for this board
+          // (packet 013). The app shell checks that the 401 belongs to the current session.
+          if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
+            latest.current.onSignedOut();
+          }
           throw new BoardClosed();
         }
         return answer;
@@ -239,10 +277,18 @@ export function useBoard(
     [run],
   );
   useBoardLoads(unit, ctx, chosen);
+  // Review round 6: a write that a child component sends (Create task) also runs in the queue and
+  // through `request`. It resolves to null when the board closed, so the caller does nothing more.
+  // The raw queue stays inside this hook, so no call site can bypass the guard.
+  const guarded = useCallback(
+    <T,>(call: () => Promise<T>): Promise<T | null> =>
+      run(() => ctx.request(call).catch((error: unknown) => ignoreClosed(error) ?? null)),
+    [run, ctx],
+  );
   return {
     result,
     busy,
-    run,
+    guarded,
     refresh: (interaction: Interaction) => unit(() => load(ctx, interaction)),
     loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
     move: (card: TaskCard, status: WorkflowState) => unit(() => move(ctx, card, status)),

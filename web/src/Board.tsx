@@ -94,7 +94,7 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
         <TaskForm
           projectId={projectId}
           csrfToken={me.csrf_token}
-          run={board.run}
+          run={board.guarded}
           onCreated={onCreated}
           onCancel={() => setFormOpen(false)}
           onSignedOut={onSignedOut}

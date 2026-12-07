@@ -17,8 +17,9 @@ export interface CreatedTask {
 interface TaskFormProps {
   projectId: string;
   csrfToken: string;
-  // Packet 017: the board queue. The create waits for other board requests and they wait for it.
-  run?: <T>(work: () => Promise<T>) => Promise<T>;
+  // Packet 017: the guarded board queue. The create waits for other board requests and they wait
+  // for it. Review round 6: it resolves to null when the board closed before or during the create.
+  run?: <T>(work: () => Promise<T>) => Promise<T | null>;
   onCreated: (task: CreatedTask) => void;
   onCancel: () => void;
   onSignedOut: () => void;
@@ -44,7 +45,7 @@ function messageOf(result: ApiResult<unknown>): string {
   }
 }
 
-const direct = <T,>(work: () => Promise<T>): Promise<T> => work();
+const direct = <T,>(work: () => Promise<T>): Promise<T | null> => work();
 
 export function TaskForm(props: TaskFormProps) {
   const { projectId, csrfToken, run, onCreated, onCancel, onSignedOut } = props;
@@ -80,6 +81,9 @@ export function TaskForm(props: TaskFormProps) {
       ...(teamId !== "" && { team_id: teamId }),
     };
     const result = await (run ?? direct)(() => createTask(body, token.current));
+    if (result === null) {
+      return; // the board closed: no request went out, or its answer arrived after the close
+    }
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {
