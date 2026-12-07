@@ -4,7 +4,7 @@
 // through one serial queue. A write and the reload after it are one unit, and the reload reads
 // the board answer that is current when it runs. Nothing moves on screen before the server
 // answers (packet 013).
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
 import {
@@ -21,7 +21,7 @@ import {
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
-import { type Run, useSerialQueue } from "./serialQueue";
+import { useSerialQueue } from "./serialQueue";
 import { MountInteraction } from "./useApiData";
 
 // A board answer with the order and the Done scope of its request. Column pages replace its
@@ -54,10 +54,22 @@ interface Context {
   view: () => BoardView | null;
   apply: (next: ApiResult<BoardView>) => void;
   chosen: () => { order: BoardOrder; done: DoneScope };
-  mounted: () => boolean;
+  // Review round 5: every board request goes through `request`. It throws BoardClosed when the
+  // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
+  // unit then stops, so a closed board sends nothing more and applies nothing.
+  request: <T>(call: () => Promise<T>) => Promise<T>;
   setMounted: (on: boolean) => void;
   signedOut: () => void;
   report: Report;
+}
+
+class BoardClosed extends Error {}
+
+function ignoreClosed(error: unknown): undefined {
+  if (error instanceof BoardClosed) {
+    return undefined;
+  }
+  throw error;
 }
 
 function columnOf(view: BoardView, status: WorkflowState) {
@@ -65,18 +77,13 @@ function columnOf(view: BoardView, status: WorkflowState) {
 }
 
 // A board load. It uses the order and the Done scope chosen when it runs.
-async function load(ctx: Context, interaction: Interaction): Promise<Kind | null> {
-  if (!ctx.mounted()) {
-    return null;
-  }
+async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const { order, done } = ctx.chosen();
-  const answer = await getBoard(ctx.projectId, done, order, interaction);
+  const answer = await ctx.request(() => getBoard(ctx.projectId, done, order, interaction));
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
-  if (ctx.mounted()) {
-    ctx.apply(answer.kind === "ok" ? { kind: "ok", data: { board: answer.data, order, done } } : answer);
-  }
+  ctx.apply(answer.kind === "ok" ? { kind: "ok", data: { board: answer.data, order, done } } : answer);
   return answer.kind;
 }
 
@@ -103,7 +110,7 @@ function fetchColumn(
   interaction: Interaction,
 ) {
   const query = { done: owner.done, order: owner.order, ...request };
-  return getColumn(ctx.projectId, status, query, interaction);
+  return ctx.request(() => getColumn(ctx.projectId, status, query, interaction));
 }
 
 // KX-04: reload the loaded range of one column of the current board answer.
@@ -147,7 +154,7 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
 
 async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promise<void> {
   ctx.report("", "");
-  const outcome = await moveTask(card, status, ctx.csrfToken());
+  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken()));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -165,7 +172,7 @@ async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promis
 
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
-  const outcome = await reorderTask(card, placement, ctx.csrfToken());
+  const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -209,7 +216,16 @@ export function useBoard(
         setResult(next);
       },
       chosen: () => latest.current.chosen,
-      mounted: () => mounted,
+      request: async (call) => {
+        if (!mounted) {
+          throw new BoardClosed();
+        }
+        const answer = await call();
+        if (!mounted) {
+          throw new BoardClosed();
+        }
+        return answer;
+      },
       setMounted: (on) => {
         mounted = on;
       },
@@ -217,42 +233,47 @@ export function useBoard(
       report: (notice, alert) => latest.current.report(notice, alert),
     };
   });
-  useBoardLoads(run, ctx, chosen);
+  // Every board unit runs in the queue and stops quietly when the board closed.
+  const unit = useCallback(
+    (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
+    [run],
+  );
+  useBoardLoads(unit, ctx, chosen);
   return {
     result,
     busy,
     run,
-    refresh: (interaction: Interaction) => run(() => load(ctx, interaction)),
-    loadMore: (status: WorkflowState) => run(() => loadMore(ctx, status)),
-    move: (card: TaskCard, status: WorkflowState) => run(() => move(ctx, card, status)),
+    refresh: (interaction: Interaction) => unit(() => load(ctx, interaction)),
+    loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
+    move: (card: TaskCard, status: WorkflowState) => unit(() => move(ctx, card, status)),
     reorder: (card: TaskCard, placement: Placement, where: string) =>
-      run(() => reorder(ctx, card, placement, where)),
+      unit(() => reorder(ctx, card, placement, where)),
   };
 }
 
 // The automatic loads: the first load (with the mount interaction), each sort or Done scope
 // change (a user action) and each window focus (background).
 function useBoardLoads(
-  run: Run,
+  unit: (work: () => Promise<unknown>) => Promise<undefined>,
   ctx: Context,
   chosen: { order: BoardOrder; done: DoneScope },
 ) {
   const mountInteraction = useContext(MountInteraction);
   useEffect(() => {
     ctx.setMounted(true);
-    const onFocus = () => void run(() => load(ctx, "background"));
+    const onFocus = () => void unit(() => load(ctx, "background"));
     window.addEventListener("focus", onFocus);
     return () => {
       ctx.setMounted(false);
       window.removeEventListener("focus", onFocus);
     };
-  }, [run, ctx]);
+  }, [unit, ctx]);
 
   const first = useRef(true);
   const { order, done } = chosen;
   useEffect(() => {
     const interaction = first.current ? mountInteraction() : "user";
     first.current = false;
-    void run(() => load(ctx, interaction));
-  }, [order, done, run, ctx, mountInteraction]);
+    void unit(() => load(ctx, interaction));
+  }, [order, done, unit, ctx, mountInteraction]);
 }

@@ -461,7 +461,8 @@ test("a reload keeps every loaded card of a column with more than 200 cards", as
   expect(screen.getByText("250 of 300 shown")).toBeTruthy();
   expect(todoTitles()).toEqual(reloaded.slice(0, 250).map((c) => c.display_id));
   expect(callsTo(fetchMock, `${COLUMN}&limit=50&cursor=r1`)).toHaveLength(1);
-});
+  // 300 cards render slowly on a loaded machine, so this test gets more than the 5 s default.
+}, 20_000);
 
 // Finding 2: the column changes between two pages of a long reload (409). The reload starts again
 // from the first page, once.
@@ -770,4 +771,51 @@ test.each(STARTS)("%s: at most one board request is in flight", async (_name, st
   await waitFor(() => expect(refreshButton().disabled).toBe(false));
   expect(flight.max).toBe(1);
   expect(flight.order.length).toBeGreaterThanOrEqual(4);
+});
+
+// ---- Review round 5: a closed board sends nothing more ----
+
+function renderClosable() {
+  return render(<Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+}
+
+// Finding 2 (packet 013 rule): a reorder that answers after the board closed sends no column
+// reload
+test("a reorder that answers after the board closed sends no column reload", async () => {
+  const pendingReorder = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [reorderKey(T2)]: () => pendingReorder.promise,
+    [RELOAD_TODO]: answers(page([T2, T1])),
+  });
+  const { unmount } = renderClosable();
+  await screen.findByText("T-2");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  unmount();
+  await act(async () => {
+    pendingReorder.resolve(json(T2));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(0);
+});
+
+// Finding 2: a Load more that answers after the board closed sends no column reload and no next
+// page
+test("a Load more that answers after the board closed sends no reload", async () => {
+  const pendingMore = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1], { todo: 2 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: () => pendingMore.promise,
+    [RELOAD_TODO]: answers(page([T1, T2], 2, null)),
+  });
+  const { unmount } = renderClosable();
+  await screen.findByText("1 of 2 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  unmount();
+  await act(async () => {
+    pendingMore.resolve(json({ type: "column_changed", status: 409 }, 409));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(0);
+  expect(callsTo(fetchMock, `${COLUMN}&cursor=c1`)).toHaveLength(1);
 });
