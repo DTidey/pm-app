@@ -1,9 +1,19 @@
 // Packet 018, round 3 (AC13): the one rule for every answer of an administration request.
 // A 401 ends the session on screen. A 403 means the user is no longer an administrator, so the
 // App re-reads /me, which ends the admin screens. Every admin request site goes through here.
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
-import type { ApiResult } from "./api";
+import type { ApiResult, Me } from "./api";
+
+// Packet 018, round 4 (AC13): the one source of truth for "the admin screens are available".
+// "checking": an admin request answered 401 or 403, or the user changed their own role or
+// suspension, and no /me read has answered since. "failed": that /me read failed. Only a /me
+// answer that arrives after the loss sets "ok" again. Until then the screens stay closed.
+export type AdminCheck = "ok" | "checking" | "failed";
+
+export function adminAvailable(me: Me, check: AdminCheck): boolean {
+  return check === "ok" && me.role === "service_administrator";
+}
 
 export interface SessionHandlers {
   onSignedOut: () => void;
@@ -38,12 +48,13 @@ export function firstFailure(results: ApiResult<unknown>[]): Failure | null {
 }
 
 // For a load through useApiData: useApiData already calls onSignedOut on a 401, so this hook
-// handles the 403 half of reportSession().
+// handles the 403 half of reportSession(). Round 4: a layout effect, so the screens close before
+// the browser paints the failed load.
 export function useRefreshOnForbidden<T>(
   result: ApiResult<T> | null,
   onSessionChanged: () => void,
 ): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (result?.kind === "forbidden") {
       onSessionChanged();
     }
