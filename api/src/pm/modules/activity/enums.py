@@ -6,10 +6,15 @@ from enum import StrEnum
 
 
 class ActivityAction(StrEnum):
-    """ACT-01: the task actions that the demo slice records (packet 012)."""
+    """ACT-01: the task actions that the demo slice records (packet 012), and the edit, team and
+    assignee events of packet 019."""
 
     TASK_CREATED = "task.created"
     TASK_WORKFLOW_CHANGED = "task.workflow_changed"
+    TASK_EDITED = "task.edited"
+    TASK_TEAM_CHANGED = "task.team_changed"
+    TASK_ASSIGNEE_ADDED = "task.assignee_added"
+    TASK_ASSIGNEE_REMOVED = "task.assignee_removed"
 
 
 class Audience(StrEnum):

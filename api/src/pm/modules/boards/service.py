@@ -41,7 +41,7 @@ from pm.modules.projects.models import project
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import TaskCard
-from pm.modules.tasks.service import card_from_row, card_statement
+from pm.modules.tasks.service import card_statement, cards_from_rows
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
@@ -123,7 +123,7 @@ def _next_cursor(
 async def _cards(
     connection: AsyncConnection, statement: Select[tuple[object, ...]]
 ) -> list[TaskCard]:
-    return [card_from_row(row) for row in (await connection.execute(statement)).all()]
+    return await cards_from_rows(connection, list((await connection.execute(statement)).all()))
 
 
 def _done_window(

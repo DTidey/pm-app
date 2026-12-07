@@ -193,7 +193,7 @@ All routes are `interactive` and need a valid session. The CSRF middleware check
 | `GET /api/v1/tasks/{task_id}/activity?limit=&cursor=` | read through `visible_tasks()` | `200` with `ActivityPage`: `items`, `total` and `next_cursor`, newest first |
 
 Schemas (requests refuse extra fields):
-- `UserRef`: `id` and `name`. `name` is null for a profile without a name.
+- `UserRef`: `id` and `name`. `name` is empty for a profile without a name. There is no email.
 - `TaskDetail`: `id`, `display_id`, `title`, `description`, `status`, `archived`, `project` (`id`, `display_id`, `name`, or null), `team` (`id`, `name`), `assignees` (`UserRef` items, ordered by name and ID), `detail_revision`, `workflow_revision` and `scope_revision`.
 - `TaskCard` (packet 012) gains `assignees` (`UserRef` items, ordered by name and ID).
 - `TaskUpdate`: `title` (the packet 012 title rules), `description` (at most 20,000 characters, or null to clear it) and `team_id`. At least one field. A `project_id` field is refused (`422`), as every unknown field is.

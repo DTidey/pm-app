@@ -1,4 +1,5 @@
-"""`authorize()` for `task.create` and `task.move` -- packet 012 AC3. No Docker.
+"""`authorize()` for `task.create` and `task.move` -- packet 012 AC3. Packet 019 adds `task.update`,
+`task.assign` and `task.unassign` (AC11). No Docker.
 
 AC-06, AC-07, AC-08, AC-17 (C), LIF-01, LIF-02 and AC-19 (C parts), AC-02 and AC-04 (C parts).
 """
@@ -16,6 +17,7 @@ from pm.policy.actions import (
     ProjectRecord,
     TaskCreateRecord,
     TaskRecord,
+    TaskUpdateRecord,
     TeamRecord,
     authorize,
 )
@@ -145,3 +147,48 @@ def test_reorder_matches_move(role: Role, member: bool, enabled: bool, record: T
 @pytest.mark.parametrize("record", [None, _project(), TEAM, TaskCreateRecord(_project(), TEAM)])
 def test_adversarial_reorder_wrong_record(record: object) -> None:
     assert not authorize(_actor(ADMIN, member=True), Action.TASK_REORDER, record)
+
+
+# ---- Packet 019 AC11: task.update, task.assign and task.unassign ----
+
+
+# Packet 019 AC11 (AC-08, LIF-03 "Edit task details, assignees, responsible team"): the three new
+# actions follow the move rule for every role, membership, enabled state and task state
+@pytest.mark.parametrize(("role", "member", "enabled", "record"), REORDER_CASES)
+def test_edit_actions_match_move(
+    role: Role, member: bool, enabled: bool, record: TaskRecord
+) -> None:
+    actor = _actor(role, enabled=enabled, member=member)
+    allowed = authorize(actor, Action.TASK_MOVE, record)
+    assert authorize(actor, Action.TASK_ASSIGN, record) is allowed
+    assert authorize(actor, Action.TASK_UNASSIGN, record) is allowed
+    assert authorize(actor, Action.TASK_UPDATE, TaskUpdateRecord(record, None)) is allowed
+
+
+# Packet 019 AC4 (AC-17): re-teaming an operational task needs membership of the destination
+# team, or the administrator role. A project task needs no membership of the new team.
+@pytest.mark.parametrize(
+    ("role", "project", "allowed"),
+    [(CONTRIBUTOR, None, False), (ADMIN, None, True), (CONTRIBUTOR, _project(), True)],
+)
+def test_team_change(role: Role, project: ProjectRecord | None, allowed: bool) -> None:
+    actor = _actor(role, member=True)
+    record = TaskUpdateRecord(_task(project), uuid.uuid7())  # a team without the actor
+    assert authorize(actor, Action.TASK_UPDATE, record) is allowed
+    own_team = TaskUpdateRecord(_task(project), TEAM.id)
+    assert authorize(actor, Action.TASK_UPDATE, own_team) is True
+
+
+# Packet 019 AC11 adversarial: the new actions never run on a record of another type
+@pytest.mark.parametrize(
+    ("action", "record"),
+    [
+        (Action.TASK_UPDATE, _task(_project())),
+        (Action.TASK_UPDATE, None),
+        (Action.TASK_ASSIGN, TaskUpdateRecord(_task(_project()), None)),
+        (Action.TASK_UNASSIGN, _project()),
+        (Action.TASK_ASSIGN, None),
+    ],
+)
+def test_adversarial_edit_wrong_record(action: Action, record: object) -> None:
+    assert not authorize(_actor(ADMIN, member=True), action, record)

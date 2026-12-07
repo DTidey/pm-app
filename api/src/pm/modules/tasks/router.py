@@ -1,28 +1,63 @@
-"""`POST /api/v1/tasks`, `POST /api/v1/tasks/{task_id}/move` (interactive, packet 012) and
-`POST /api/v1/tasks/{task_id}/reorder` (packet 017).
+"""`POST /api/v1/tasks`, `POST /api/v1/tasks/{task_id}/move` (interactive, packet 012),
+`POST /api/v1/tasks/{task_id}/reorder` (packet 017), and the task detail, the general update and
+the assignee routes (packet 019).
 
-Thin routes: the service applies the policy (POL-01, POL-02). The CSRF middleware checks every
-POST. No table import here (import-linter, ARCHITECTURE.md 4.5).
+Thin routes: the services apply the policy (POL-01, POL-02). The CSRF middleware checks every
+unsafe method. No table import here (import-linter, ARCHITECTURE.md 4.5).
 """
 
 from __future__ import annotations
 
+import re
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
 
+from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
+    FORBIDDEN_RESPONSE,
+    IF_MATCH_REQUIRED_RESPONSE,
+    INVALID_CURSOR_RESPONSE,
     INVALID_REFERENCE_RESPONSE,
     NOT_FOUND_RESPONSE,
     REORDER_CONFLICT_RESPONSE,
     REVISION_CONFLICT_RESPONSE,
+    UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
 )
-from pm.modules.tasks import reorder, service
-from pm.modules.tasks.schemas import TaskCard, TaskCreate, TaskMove, TaskReorder, TaskView
+from pm.modules.tasks import assignees, detail, edit, reorder, service
+from pm.modules.tasks.errors import PreconditionRequiredError
+from pm.modules.tasks.schemas import (
+    AssigneeAdd,
+    CandidatePage,
+    TaskCard,
+    TaskCreate,
+    TaskDetail,
+    TaskMove,
+    TaskReorder,
+    TaskUpdate,
+    TaskView,
+)
 from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
+
+# CON-01 (packet 019): one strong entity tag of at most 18 digits, the detail revision.
+ENTITY_TAG = re.compile(r'"([0-9]{1,18})"')
+Limit = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
+
+
+def _set_etag(response: Response, task: TaskDetail) -> TaskDetail:
+    response.headers["ETag"] = f'"{task.detail_revision}"'
+    return task
+
+
+def _expected_revision(if_match: str | None) -> int:
+    match = ENTITY_TAG.fullmatch(if_match.strip()) if if_match is not None else None
+    if match is None:
+        raise PreconditionRequiredError()
+    return int(match.group(1))
 
 
 @router.post(
@@ -58,3 +93,97 @@ async def reorder_task(
 ) -> TaskCard:
     """Packet 017 (KX-10): the narrow manual reorder within the column that the user saw."""
     return await reorder.reorder_task(request.app.state.engine, actor, task_id, body)
+
+
+@router.get("/tasks/{task_id}", responses={**UNAUTHENTICATED_RESPONSE, **NOT_FOUND_RESPONSE})
+async def get_task(
+    request: Request, response: Response, actor: InteractiveActor, task_id: uuid.UUID
+) -> TaskDetail:
+    """Packet 019 (KX-07): the task detail. The `ETag` header holds the detail revision."""
+    found = await detail.task_detail(request.app.state.engine, actor, task_id)
+    return _set_etag(response, found)
+
+
+@router.patch(
+    "/tasks/{task_id}",
+    responses={
+        **WRITE_RESPONSES,
+        **NOT_FOUND_RESPONSE,
+        **REVISION_CONFLICT_RESPONSE,
+        **INVALID_REFERENCE_RESPONSE,
+        **IF_MATCH_REQUIRED_RESPONSE,
+    },
+)
+async def update_task(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    body: TaskUpdate,
+    if_match: Annotated[str | None, Header()] = None,
+) -> TaskDetail:
+    """Packet 019: the general update of title, description and responsible team (D-05)."""
+    expected = _expected_revision(if_match)
+    updated = await edit.update_task(request.app.state.engine, actor, task_id, expected, body)
+    return _set_etag(response, updated)
+
+
+@router.get(
+    "/tasks/{task_id}/assignee-candidates",
+    responses={
+        **UNAUTHENTICATED_RESPONSE,
+        **FORBIDDEN_RESPONSE,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_CURSOR_RESPONSE,
+    },
+)
+async def assignee_candidates(
+    request: Request,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> CandidatePage:
+    """Packet 019 (TK-03.P): the people who can become a new assignee, names only."""
+    engine = request.app.state.engine
+    return await assignees.assignee_candidates(engine, actor, task_id, limit, cursor)
+
+
+@router.post(
+    "/tasks/{task_id}/assignees",
+    responses={
+        201: {"description": "The person is a new assignee.", "model": TaskDetail},
+        **WRITE_RESPONSES,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_REFERENCE_RESPONSE,
+    },
+)
+async def add_assignee(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    body: AssigneeAdd,
+) -> TaskDetail:
+    """Packet 019: `201` for a new assignee, `200` when the person is an assignee already."""
+    engine = request.app.state.engine
+    found, added = await assignees.add_assignee(engine, actor, task_id, body.user_id)
+    response.status_code = status.HTTP_201_CREATED if added else status.HTTP_200_OK
+    return _set_etag(response, found)
+
+
+@router.delete(
+    "/tasks/{task_id}/assignees/{user_id}",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE},
+)
+async def remove_assignee(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> TaskDetail:
+    """Packet 019: `200` also when the person is not an assignee (nothing changes)."""
+    engine = request.app.state.engine
+    found = await assignees.remove_assignee(engine, actor, task_id, user_id)
+    return _set_etag(response, found)

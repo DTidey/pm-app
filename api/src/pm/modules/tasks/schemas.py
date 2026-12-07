@@ -94,8 +94,19 @@ class ProjectRef(_Strict):
     name: str
 
 
+class UserRef(_Strict):
+    """Packet 019: a person on a task. `name` is empty for a profile without a name. No email."""
+
+    id: uuid.UUID
+    name: str
+
+
 class TaskCard(_Strict):
-    """KX-02 (part): one card on a board. The revisions serve the narrow move (KX-08)."""
+    """KX-02 (part): one card on a board. The revisions serve the narrow move (KX-08).
+
+    Packet 019: `assignees` lists every assignee in name order. Multiple assignees never
+    duplicate a card (KX-02).
+    """
 
     id: uuid.UUID
     display_id: str
@@ -104,6 +115,60 @@ class TaskCard(_Strict):
     status: WorkflowState
     workflow_revision: int
     scope_revision: int
+    assignees: list[UserRef]
+
+
+class TaskDetail(_Strict):
+    """Packet 019 (KX-07): the task detail. `detail_revision` is also the `ETag` (CON-01)."""
+
+    id: uuid.UUID
+    display_id: str
+    title: str
+    description: str | None
+    status: WorkflowState
+    archived: bool
+    project: ProjectRef | None
+    team: TeamRef
+    assignees: list[UserRef]
+    detail_revision: int
+    workflow_revision: int
+    scope_revision: int
+
+
+class TaskUpdate(_Strict):
+    """Packet 019: the general task update (`PATCH`). Only the fields to change, at least one.
+
+    No project field: a project-link change needs its own authority (AC-15), so an unknown field
+    such as `project_id` is refused.
+    """
+
+    title: Title | None = None
+    description: Description | None = None
+    team_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _some_field(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("name at least one field to change")
+        if "title" in self.model_fields_set and self.title is None:
+            raise ValueError("the title cannot be cleared")
+        if "team_id" in self.model_fields_set and self.team_id is None:
+            raise ValueError("every task needs a responsible team")
+        return self
+
+
+class AssigneeAdd(_Strict):
+    """Packet 019 (TK-03): the person to add."""
+
+    user_id: uuid.UUID
+
+
+class CandidatePage(_Strict):
+    """Packet 019: the eligible people for a new assignment, in name order (section 6.2)."""
+
+    items: list[UserRef]
+    total: int
+    next_cursor: str | None
 
 
 class TaskView(_Strict):

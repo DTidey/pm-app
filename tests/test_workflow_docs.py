@@ -680,6 +680,30 @@ def test_readme_browser_smoke_test() -> None:
 
 # Packet 018 AC18: the README lists every administration route and every new problem type, and
 # the walk-through names the three screens
+def test_readme_task_detail() -> None:
+    """Packet 019 AC20: the README lists the task detail routes and the task page steps."""
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### Task detail\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no Task detail section"
+    detail = match.group(1)
+    for route in (
+        "`GET /api/v1/tasks/{task_id}`",
+        "`PATCH /api/v1/tasks/{task_id}`",
+        "`GET /api/v1/tasks/{task_id}/assignee-candidates`",
+        "`POST /api/v1/tasks/{task_id}/assignees`",
+        "`DELETE /api/v1/tasks/{task_id}/assignees/{user_id}`",
+        "`GET /api/v1/tasks/{task_id}/activity`",
+    ):
+        assert f"| {route} |" in detail, route
+    for phrase in (
+        "`If-Match`",
+        "`if_match_required`",
+        "`revision_conflict`",
+        "`/tasks/<task_id>`",
+    ):
+        assert phrase in detail, phrase
+
+
 def test_readme_admin_routes() -> None:
     section = _section(_read("README.md"), "Local stack")
     match = re.search(r"^### Administration\n(.*?)(?=^### |\Z)", section, re.M | re.S)

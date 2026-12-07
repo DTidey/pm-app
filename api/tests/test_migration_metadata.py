@@ -37,6 +37,9 @@ EXPECTED_TABLES = {
     # Packet 012: the demo slice (revision 0004).
     "task",
     "activity",
+    # Packet 019: assignees and notification records (revision 0006).
+    "task_assignment",
+    "notification",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the

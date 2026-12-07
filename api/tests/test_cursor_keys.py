@@ -29,9 +29,11 @@ from pm.common.pagination import (
     text_key,
 )
 from pm.common.problems import INVALID_CURSOR
+from pm.modules.activity import reading as activity_reading
 from pm.modules.memberships import service as memberships_service
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
+from pm.modules.tasks import assignees as assignees_service
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
 from pm.modules.users import service as users_service
@@ -155,6 +157,9 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     largest = str(uuid.UUID(int=2**128 - 1))
     cases.append((users_service.CURSOR_CONTEXT, [largest]))
     cases.append((memberships_service.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 019: the candidate list and the activity list hold only a row ID.
+    cases.append((assignees_service.candidates_context(uuid.UUID(largest)), [largest]))
+    cases.append((activity_reading.cursor_context(uuid.UUID(largest)), [largest]))
     return cases
 
 
@@ -176,7 +181,9 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         if "encode_cursor(" in path.read_text(encoding="utf-8") and path.name != "pagination.py"
     )
     assert callers == [
+        "modules/activity/reading.py",  # packet 019
         "modules/projects/service.py",
+        "modules/tasks/assignees.py",  # packet 019
         "modules/teams/service.py",
         # Packet 018: the user list and the member list (through `read_user_page()`).
         "modules/users/service.py",
@@ -187,6 +194,8 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "teams",
         "users",
         memberships_service.cursor_context(largest),
+        assignees_service.candidates_context(largest),
+        activity_reading.cursor_context(largest),
     }
 
 

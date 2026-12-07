@@ -41,6 +41,9 @@ class Action(StrEnum):
     TASK_CREATE = "task.create"
     TASK_MOVE = "task.move"
     TASK_REORDER = "task.reorder"
+    TASK_UPDATE = "task.update"
+    TASK_ASSIGN = "task.assign"
+    TASK_UNASSIGN = "task.unassign"
 
 
 @dataclass(frozen=True)
@@ -93,6 +96,15 @@ class TaskRecord:
     team_id: uuid.UUID
     archived: bool
     project: ProjectRecord | None
+
+
+@dataclass(frozen=True)
+class TaskUpdateRecord:
+    """Packet 019: the policy inputs of a general task update. `new_team_id` is the destination
+    of a responsible team change, or None when the team stays."""
+
+    task: TaskRecord
+    new_team_id: uuid.UUID | None
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -154,6 +166,16 @@ def _task_move(actor: Actor, record: TaskRecord) -> bool:
     return _operational(actor, record.team_id)
 
 
+def _task_update(actor: Actor, record: TaskUpdateRecord) -> bool:
+    """Packet 019, AC-08: the move rule. AC-17: re-teaming operational work also needs membership
+    of the destination team, or the administrator role."""
+    if not _task_move(actor, record.task):
+        return False
+    if record.new_team_id is not None and record.task.project is None:
+        return _operational(actor, record.new_team_id)
+    return True
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -178,6 +200,10 @@ _RULES: dict[str, Rule] = {
     Action.TASK_MOVE: ((TaskRecord,), _task_move),
     # Packet 017, AC-08 note 9: a manual reorder is a card move for authority purposes.
     Action.TASK_REORDER: ((TaskRecord,), _task_move),
+    # Packet 019: AC-08 and LIF-03 ("Edit task details, assignees, responsible team").
+    Action.TASK_UPDATE: ((TaskUpdateRecord,), _task_update),
+    Action.TASK_ASSIGN: ((TaskRecord,), _task_move),
+    Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
 }
 
 

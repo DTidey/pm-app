@@ -13,18 +13,27 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import Select, func
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.auth.models import user
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
 from pm.modules.tasks.errors import RevisionConflictError
-from pm.modules.tasks.models import task
+from pm.modules.tasks.models import task, task_assignment
 from pm.modules.tasks.ranks import Board, bottom_rank, lock_columns, task_columns
-from pm.modules.tasks.schemas import ProjectRef, TaskCard, TaskCreate, TaskMove, TaskView, TeamRef
+from pm.modules.tasks.schemas import (
+    ProjectRef,
+    TaskCard,
+    TaskCreate,
+    TaskMove,
+    TaskView,
+    TeamRef,
+    UserRef,
+)
 from pm.modules.teams.models import team
 from pm.policy.actions import (
     Action,
@@ -53,7 +62,7 @@ def card_statement(actor: Actor) -> Select[tuple[object, ...]]:
     )
 
 
-def card_from_row(row: Any) -> TaskCard:
+def card_from_row(row: Any, assignees: list[UserRef]) -> TaskCard:
     return TaskCard(
         id=row.id,
         display_id=f"{DISPLAY_PREFIX}{row.display_number}",
@@ -62,7 +71,39 @@ def card_from_row(row: Any) -> TaskCard:
         status=row.workflow_state,
         workflow_revision=row.workflow_revision,
         scope_revision=row.scope_revision,
+        assignees=assignees,
     )
+
+
+async def assignees_of(
+    connection: AsyncConnection, task_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[UserRef]]:
+    """Packet 019 (KX-02, TK-03): the assignees of each task, in name order. The caller read the
+    tasks through `visible_tasks()`, so only readable tasks are named here."""
+    found: dict[uuid.UUID, list[UserRef]] = {task_id: [] for task_id in task_ids}
+    if not task_ids:
+        return found
+    statement = (
+        select(task_assignment.c.task_id, user.c.id, user.c.name)
+        .join(user, user.c.id == task_assignment.c.user_id)
+        .where(task_assignment.c.task_id.in_(task_ids))
+        .order_by(user.c.name, user.c.id)
+    )
+    for row in (await connection.execute(statement)).all():
+        found[row.task_id].append(UserRef(id=row.id, name=row.name))
+    return found
+
+
+async def cards_from_rows(connection: AsyncConnection, rows: list[Any]) -> list[TaskCard]:
+    """The cards of `card_statement()` rows, with their assignees (one more query)."""
+    assignees = await assignees_of(connection, [row.id for row in rows])
+    return [card_from_row(row, assignees[row.id]) for row in rows]
+
+
+async def read_card(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> TaskCard:
+    """The card of one task that the actor can read. 404 otherwise."""
+    (card,) = await cards_from_rows(connection, [await _read_row(connection, actor, task_id)])
+    return card
 
 
 def _view_from_row(row: Any) -> TaskView:
@@ -231,7 +272,7 @@ async def move_task(
         # A change after the first read also gives 409, so the locked columns are the right ones.
         stale = (locked.workflow_revision, locked.scope_revision) != expected
         if stale or _scope(locked) != _scope(seen):
-            raise RevisionConflictError(card_from_row(await _read_row(connection, fresh, task_id)))
+            raise RevisionConflictError(await read_card(connection, fresh, task_id))
         record = TaskRecord(
             locked.id, locked.team_id, locked.archived, projects.get(seen.project_id)
         )
@@ -239,6 +280,6 @@ async def move_task(
             raise ForbiddenError()
         if body.status.value != locked.workflow_state:
             await _apply_move(connection, fresh, locked, body.status)
-        return card_from_row(await _read_row(connection, fresh, task_id))
+        return await read_card(connection, fresh, task_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)
