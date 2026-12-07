@@ -25,7 +25,7 @@ from identity_support import Browser
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
-from task_support import create_task, move, post
+from task_support import create_task, move, post, reorder
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
@@ -41,6 +41,11 @@ async def _move(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await move(browser, made["card"], "blocked")
 
 
+async def _reorder(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 017: the moved card goes to the top of its column."""
+    return await reorder(browser, made["card"]["id"], column="blocked", to="top")
+
+
 async def _create_team(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await send(browser, "POST", "/api/v1/teams", {"name": "Inventory"})
 
@@ -50,6 +55,7 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/projects"): lambda b, w, m: post(b, "/api/v1/projects", {"name": "Inv"}),
     ("POST", "/api/v1/tasks"): _create_task,
     ("POST", "/api/v1/tasks/{task_id}/move"): _move,
+    ("POST", "/api/v1/tasks/{task_id}/reorder"): _reorder,
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
         b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
     ),
@@ -88,7 +94,8 @@ def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _spy_on_helper(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Replace `run_protected_write` in every module service with a counting wrapper."""
+    """Replace `run_protected_write` in every `pm.modules` module that imports it with a counting
+    wrapper. Packet 017 writes from `pm.modules.tasks.reorder`, not only from `service.py`."""
     calls: list[int] = []
     original = write.run_protected_write
 
@@ -97,10 +104,9 @@ def _spy_on_helper(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         return await original(*args, **kwargs)
 
     for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules."):
-        if module.name.endswith(".service"):
-            loaded = importlib.import_module(module.name)
-            if hasattr(loaded, "run_protected_write"):
-                monkeypatch.setattr(loaded, "run_protected_write", counting)
+        loaded = importlib.import_module(module.name)
+        if hasattr(loaded, "run_protected_write"):
+            monkeypatch.setattr(loaded, "run_protected_write", counting)
     return calls
 
 
