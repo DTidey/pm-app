@@ -43,9 +43,13 @@ def my_task_filter(
     origin: Annotated[list[WorkOrigin] | None, Query(max_length=2)] = None,
 ) -> MyTaskFilter:
     """MY-01: without `state`, To Do, In Progress and Blocked. Done comes only when named. Each
-    list is sorted and unique, so one filter has one cursor context."""
+    list is sorted and unique, so one filter has one cursor context.
+
+    Final round: the states use the board order of `WorkflowState`, the order of DEFAULT_STATES.
+    An explicit selection of the default states is then the same filter as no `state`."""
+    chosen = set(state or DEFAULT_STATES)
     return MyTaskFilter(
-        states=tuple(sorted(set(state))) if state else DEFAULT_STATES,
+        states=tuple(value for value in WorkflowState if value in chosen),
         teams=tuple(sorted(set(team or []))),
         projects=tuple(sorted(set(project or []))),
         origins=tuple(sorted(set(origin or []))),

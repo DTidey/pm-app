@@ -333,3 +333,23 @@ async def test_options_leave_out_a_retired_team(app: FastAPI, world: World) -> N
     admin_teams = [team["name"] for team in (await my_options(admin)).json()["teams"]]
     assert admin_teams == ["Data"]
     assert (await my_tasks(admin, f"team={DATA}&state=done")).status == 200
+
+
+# Final round (AC8): no `state` and an explicit selection of the default states are one filter, in
+# any order, so a cursor continues across the two forms. Another effective filter still gives 400.
+async def test_cursor_across_default_state_forms(app: FastAPI, world: World) -> None:
+    await _setup(app, world)
+    contributor = await world.browser(app, "contributor")
+    whole = [item["id"] for item in (await my_tasks(contributor)).json()["items"]]
+    explicit = "state=todo&state=in_progress&state=blocked"
+    reversed_order = "state=blocked&state=in_progress&state=todo&state=todo"
+    for first, then in (("", explicit), (explicit, ""), (reversed_order, explicit)):
+        page = (await my_tasks(contributor, f"{first}&limit=2")).json()
+        rest = await my_tasks(contributor, f"{then}&limit=10&cursor={page['next_cursor']}")
+        assert rest.status == 200, (first, then, rest.body)
+        seen = [item["id"] for item in page["items"]] + [i["id"] for i in rest.json()["items"]]
+        assert seen == whole
+    page = (await my_tasks(contributor, "limit=2")).json()
+    for other in (f"{explicit}&state=done", "state=todo&state=in_progress"):
+        result = await my_tasks(contributor, f"{other}&cursor={page['next_cursor']}")
+        assert (result.status, result.json()) == (400, INVALID_CURSOR), other
