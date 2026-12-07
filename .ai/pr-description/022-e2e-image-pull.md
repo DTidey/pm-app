@@ -56,7 +56,7 @@
 - Compose versions: 5.8.0 on this host, and 5.1.3 on the runner image `ubuntu-26.04` (runner image readme). Both have `pull --ignore-buildable`.
 - Codex round 1 proof: a changed `compose.yaml` with another Dex tag and digest. The pull tests of `tests/test_e2e_runner.py` passed (8 tests). The script then restored the file.
 - `make lint` passed (Ruff, mypy, import-linter, `tsc`, ESLint).
-- `make test` passed after Codex round 1: pytest 1831 passed and 0 skipped (29 new cases, the same count as round 1), so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
+- `make test` passed after Codex round 1: pytest 1831 passed and 0 skipped, so every Docker test ran. The packet adds 29 cases, the same count as round 1. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
 - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `448dbed` as the base.
 - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
