@@ -57,7 +57,11 @@ Out of scope / non-goals:
 ### Public interface
 - `CLAUDE.md`:
   - "Commands" names every target in `.PHONY` of the `Makefile`. The comments describe what each of the four main targets runs now.
-  - "Commands" names the web scripts that a developer runs alone, the local stack stop command, the browser smoke test, the spikes and a pointer to the operator commands in `README.md`.
+  - "Commands" also names:
+    - the web scripts that a developer runs alone
+    - the local stack stop command
+    - the browser smoke test and the spikes
+    - a pointer to the operator commands in `README.md`.
   - "What the repository holds now" has one line for each top-level folder in git. It adds `e2e/`, `spikes/adr-0008/` and `log/`.
   - "Stack" names SQLAlchemy 2.1 and where the current pins are.
   - "CI enforcement" names the e2e Dependabot files, every workflow, and the `E2E` sentence of `AGENTS.md`. It states that `CLAUDE.md` and `AGENTS.md` count as code.
