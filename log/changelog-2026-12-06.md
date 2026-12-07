@@ -412,3 +412,48 @@ Packet: `docs/specs/016-e2e-ci.md`
 
 - `validate_pr.py` requires the PR draft in the diff of the PR, as for packets 011-015. The round 1 brief said not to commit it. That was wrong.
 
+# Packet 017: manual card order, board Sort by and Load more
+
+Packet: `docs/specs/017-board-order.md`
+
+## Why the cursor holds no sort key
+
+- ARCHITECTURE.md 5.3 keys the page on `(sort key, id)` and asks for an encrypted cursor. The cursor here holds only the ID of the last loaded card, the number of loaded cards and a fingerprint.
+- The server reads the sort key of that card in the same snapshot as the page. A cursor with the old key misses a card in one case:
+  - the last loaded card gets a new key in the same place
+  - another card enters between the old and the new key
+  - a card after the range leaves, so the total stays the same.
+- The fingerprint is SHA-256 over the column total and the loaded IDs. The same fingerprint means that the loaded range and the total did not change. Then the page after the current key of the last card is exact.
+- A change after the loaded range that keeps the total gives no `409`. The next page then shows the new order there, which is still each card once.
+
+## Why the cursor uses the standard library
+
+- `cryptography` is in `uv.lock` only as a dependency of Authlib and `joserfc`. A direct import needs a direct dependency, and DEC-11 asks to avoid new dependencies.
+- The construction is encrypt-then-MAC from HMAC-SHA256. A pseudorandom key stream in counter mode runs over a random 16-byte nonce. A tag then covers the version, the nonce and the cipher text. The tag is checked with `hmac.compare_digest()` before any decryption.
+- The key is random for each process. DEC-28.6 (C) runs one API process. A key setting needs changes to the Compose and e2e files, which this packet must not touch. A restart gives `400` on old cursors, and the client reloads the column.
+
+## Why the repair runs inline
+
+- Only a reorder makes keys longer. Create and move put a key after the last key, which stays short.
+- The reorder already holds the column lock, so it can rewrite the column in the same transaction. No job, scheduler or worker is needed (ADR-0008 is still Proposed).
+- The repair uses `generate_n_keys_between(None, None, n)`, so the new keys have 2 or 3 characters for normal column sizes.
+
+## Why a reorder does not change updated_at
+
+- KX-10 keeps reorders out of task activity, and CON-01 keeps every revision. A reorder is a position change, not a task edit.
+- With a changed `updated_at`, a "Last updated" sort moves the card after a reorder. That is a surprising result of a manual order change.
+
+## Why neighbours out of order still succeed
+
+- KX-10 and AT-96 ask that two concurrent reorders in the same column both succeed. After the first one, the second request can name neighbours in the wrong order.
+- The server then places the card directly after `before_id`. A `409` breaks the "both succeed" rule.
+
+## Why the client reloads the column after a reorder
+
+- Packet 013 moves nothing on screen before the server answers. The reorder follows that rule.
+- A reorder in the loaded range changes the fingerprint, so the old Load more cursor gives `409`. The reload gets a fresh cursor. It asks for every loaded card, from 50 to 200.
+
+## Keyboard test in jsdom
+
+- jsdom does not turn Enter or Space on a button into a click, and `@testing-library/user-event` is not installed (DEC-11: no new dependency).
+- The tests therefore check that each action is a real `button` with a name and that it takes focus. Then they fire the click on the focused button. Browsers fire that click for Enter and Space.

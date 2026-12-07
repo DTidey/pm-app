@@ -1,10 +1,11 @@
-"""Response schemas of the project board (packet 012). No schema holds a rank (ARCHITECTURE.md
-5.3)."""
+"""Response schemas of the project board (packet 012), with Sort by and Load more (packet 017).
+No schema holds a rank (ARCHITECTURE.md 5.3)."""
 
 from __future__ import annotations
 
 import datetime
 import uuid
+from dataclasses import dataclass
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -24,6 +25,30 @@ class DoneScope(StrEnum):
     ALL = "all"
 
 
+class BoardSort(StrEnum):
+    """KX-11 (DEC-24), standard fields: manual order (default), task ID, title, time entered the
+    current column and last updated. Custom fields come with Increment 3."""
+
+    MANUAL = "manual"
+    TASK_ID = "task_id"
+    TITLE = "title"
+    STATE_ENTERED_AT = "state_entered_at"
+    UPDATED_AT = "updated_at"
+
+
+class SortDirection(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+@dataclass(frozen=True)
+class BoardOrder:
+    """The `sort` and `dir` request parameters. The server stores nothing (KX-11)."""
+
+    sort: BoardSort = BoardSort.MANUAL
+    direction: SortDirection = SortDirection.ASC
+
+
 class BoardProject(_Strict):
     id: uuid.UUID
     display_id: str
@@ -31,11 +56,16 @@ class BoardProject(_Strict):
 
 
 class BoardColumn(_Strict):
-    """One workflow column. `total` counts every matching card before the limit (KX-01)."""
+    """One workflow column. `total` counts every matching card before the limit (KX-01).
+
+    `next_cursor` (packet 017, KX-04) asks for the next page. It is null on the last page. It is
+    sealed: the client cannot read it, and it holds no rank.
+    """
 
     status: WorkflowState
     items: list[TaskCard]
     total: int
+    next_cursor: str | None
 
 
 class DoneWindow(_Strict):
@@ -51,3 +81,13 @@ class ProjectBoard(_Strict):
     project: BoardProject
     columns: list[BoardColumn]
     done_window: DoneWindow
+
+
+class ColumnPage(_Strict):
+    """Packet 017 (KX-04): one page of one column. `done_window` is set for the Done column."""
+
+    status: WorkflowState
+    items: list[TaskCard]
+    total: int
+    next_cursor: str | None
+    done_window: DoneWindow | None
