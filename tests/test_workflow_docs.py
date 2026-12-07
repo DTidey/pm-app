@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
+import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 from pm.operator.access_fixture import EXPECTED_TEAMS, EXPECTED_VISIBLE, PROJECTS, TEAMS
 from pm.operator.demo_fixture import DEMO_PROJECTS
@@ -255,7 +259,213 @@ def test_claude_md_local_stack() -> None:
     assert "the container stack from packet 003" in text
     assert "`Dockerfile` and `deploy/`" in text
     assert f"{LOCAL_STACK_COMMAND} --profile dev up --build" in text
-    assert "`Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files" in text
+    # Packet 021 AC6: the e2e files of packet 016 now follow compose.yaml in the same sentence.
+    assert "`Dockerfile`, `deploy/compose/compose.yaml`, `e2e/package.json`" in text
+    assert "`e2e/Dockerfile` or workflow YAML files" in text
+
+
+def _subsection(text: str, heading: str) -> str:
+    match = re.search(rf"^### {re.escape(heading)}\n(.*?)(?=^##+ |\Z)", text, re.M | re.S)
+    assert match, f"subsection not found: {heading}"
+    return match.group(1)
+
+
+DEPENDABOT_FILES = re.compile(r"Dependabot[^\n]*?changes? only ([^\n]*?) or workflow YAML files")
+
+
+def _dependabot_files(text: str) -> list[str]:
+    match = DEPENDABOT_FILES.search(text)
+    assert match, "no Dependabot file list"
+    return re.findall(r"`([^`]+)`", match.group(1))
+
+
+def _validator_dependabot_files() -> set[str]:
+    script = Path(".github/scripts/validate_pr.py")
+    spec = importlib.util.spec_from_file_location("validate_pr_for_docs", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return set(module.DEPENDABOT_ALLOWED_ROOT_FILES)
+
+
+def _claude_ci_section() -> str:
+    return _subsection(_read("CLAUDE.md"), "CI enforcement")
+
+
+# Packet 021 AC1: CLAUDE.md lists the Dependabot files of AGENTS.md in the same order, and the
+# set is the set that validate_pr.py accepts
+def test_claude_md_dependabot_files_match_agents_and_validator() -> None:
+    claude = _dependabot_files(_claude_ci_section())
+    agents = _dependabot_files(_section(_read("AGENTS.md"), "GitHub Enforcement"))
+    assert claude == agents
+    assert set(claude) == _validator_dependabot_files()
+    assert claude[-4:] == [
+        "deploy/compose/compose.yaml",
+        "e2e/package.json",
+        "e2e/package-lock.json",
+        "e2e/Dockerfile",
+    ]
+
+
+# Packet 021 AC1 adversarial: a swapped order or a missing file differs from the sources
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "`e2e/package.json`, `e2e/package-lock.json`",
+            "`e2e/package-lock.json`, `e2e/package.json`",
+        ),
+        (", `e2e/Dockerfile` or workflow", " or workflow"),
+        ("`uv.lock`, ", ""),
+    ],
+)
+def test_adversarial_dependabot_list_drift_detected(old: str, new: str) -> None:
+    section = _claude_ci_section()
+    drifted = section.replace(old, new)
+    assert drifted != section
+    agents = _dependabot_files(_section(_read("AGENTS.md"), "GitHub Enforcement"))
+    assert _dependabot_files(drifted) != agents
+
+
+def _workflow_names() -> list[str]:
+    paths = sorted(Path(".github/workflows").glob("*.yml"))
+    assert paths
+    return [yaml.safe_load(_read(path))["name"] for path in paths]
+
+
+def _missing(section: str, items: list[str]) -> list[str]:
+    return [item for item in items if item not in section]
+
+
+# Packet 021 AC2: CLAUDE.md names every workflow and the E2E sentence of AGENTS.md
+def test_claude_md_names_every_workflow() -> None:
+    section = _claude_ci_section()
+    names = _workflow_names()
+    assert "E2E" in names
+    assert _missing(section, [f"`{name}`" for name in names]) == []
+    agents = _section(_read("AGENTS.md"), "GitHub Enforcement")
+    (e2e,) = re.findall(r"^- (The workflow `E2E` .*)$", agents, re.M)
+    assert e2e in section
+
+
+# Packet 021 AC2 adversarial: a section without one workflow name is caught
+@pytest.mark.parametrize("name", ["E2E", "CodeQL", "CI"])
+def test_adversarial_missing_workflow_detected(name: str) -> None:
+    section = _claude_ci_section().replace(f"`{name}`", name)
+    assert _missing(section, [f"`{n}`" for n in _workflow_names()]) == [f"`{name}`"]
+
+
+def _top_level_folders() -> list[str]:
+    out = subprocess.check_output(["git", "ls-files", "-z"])
+    paths = [p for p in out.decode().split("\0") if "/" in p]
+    return sorted({p.split("/", 1)[0] for p in paths})
+
+
+def _holds_now() -> str:
+    return _subsection(_read("CLAUDE.md"), "What the repository holds now")
+
+
+# Packet 021 AC3: CLAUDE.md names every top-level folder in git, and the web line is current
+def test_claude_md_names_every_top_level_folder() -> None:
+    folders = _top_level_folders()
+    assert {"api", "web", "deploy", "e2e", "spikes", "log"} <= set(folders)
+    section = _holds_now()
+    assert _missing(section, [f"`{folder}/" for folder in folders]) == []
+    assert "`spikes/adr-0008/`" in section
+    assert "placeholder page" not in section
+
+
+# Packet 021 AC3 adversarial: a section without the e2e/ or spikes/ line is caught
+@pytest.mark.parametrize("folder", ["e2e", "spikes", "log"])
+def test_adversarial_missing_folder_detected(folder: str) -> None:
+    lines = _holds_now().splitlines(keepends=True)
+    drifted = "".join(line for line in lines if f"`{folder}/" not in line)
+    assert _missing(drifted, [f"`{f}/" for f in _top_level_folders()]) == [f"`{folder}/"]
+
+
+def _make_targets() -> list[str]:
+    (phony,) = re.findall(r"^\.PHONY:(.*)$", _read("Makefile"), re.M)
+    return phony.split()
+
+
+def _make_recipe(target: str) -> str:
+    match = re.search(rf"^{re.escape(target)}:\n((?:\t.*\n)+)", _read("Makefile"), re.M)
+    assert match, target
+    return match.group(1)
+
+
+# Packet 021 AC4: CLAUDE.md names every make target of the Makefile
+def test_claude_md_names_every_make_target() -> None:
+    targets = _make_targets()
+    assert {"e2e-dev", "e2e-clean", "spike-0008", "spike-0008-v11"} <= set(targets)
+    assert _missing_make_targets(_section(_read("CLAUDE.md"), "Commands"), targets) == []
+
+
+def _missing_make_targets(commands: str, targets: list[str]) -> list[str]:
+    return [t for t in targets if not re.search(rf"make {re.escape(t)}(?![\w-])", commands)]
+
+
+# Packet 021 AC4 adversarial: `make spike-0008-v11` alone does not count as `make spike-0008`
+def test_adversarial_make_target_prefix_detected() -> None:
+    commands = _section(_read("CLAUDE.md"), "Commands")
+    drifted = re.sub(r"^make spike-0008 .*\n", "", commands, flags=re.M)
+    assert drifted != commands and "make spike-0008-v11" in drifted
+    assert _missing_make_targets(drifted, _make_targets()) == ["spike-0008"]
+
+
+# Packet 021 AC4: CLAUDE.md names the web scripts, the stop command and the README pointers
+def test_claude_md_commands() -> None:
+    commands = _section(_read("CLAUDE.md"), "Commands")
+    scripts = json.loads(_read("web/package.json"))["scripts"]
+    for script in ("test", "typecheck", "lint", "build"):
+        assert script in scripts, script
+    for phrase in [
+        "npm --prefix web test",
+        "npm --prefix web run typecheck",
+        "npm --prefix web run lint",
+        "npm --prefix web run build",
+        f"{LOCAL_STACK_COMMAND} --profile dev down",
+        '"Operator commands"',
+        '"Browser smoke test"',
+        '"Sign in as each synthetic role"',
+    ]:
+        assert phrase in commands, phrase
+
+
+# Packet 021 AC5: the Stack section names the SQLAlchemy line that pyproject.toml pins
+def test_claude_md_sqlalchemy_line_matches_pyproject() -> None:
+    dependencies = tomllib.loads(_read("pyproject.toml"))["project"]["dependencies"]
+    (pin,) = [d for d in dependencies if d.startswith("sqlalchemy[asyncio]==")]
+    line = ".".join(pin.split("==", 1)[1].split(".")[:2])
+    text = _read("CLAUDE.md")
+    stack = _subsection(text, "Stack (ARCHITECTURE.md sections 3 and 15)")
+    assert f"SQLAlchemy {line} async" in stack
+    assert set(re.findall(r"SQLAlchemy (\d+\.\d+)", text)) == {line}
+
+
+# Packet 021 AC5: each make comment in CLAUDE.md names the steps that the Makefile runs
+@pytest.mark.parametrize(
+    ("target", "recipe_token", "comment_word"),
+    [
+        ("sync", "npm --prefix web ci", "npm ci"),
+        ("lint", "mypy", "mypy"),
+        ("lint", "lint-imports", "import-linter"),
+        ("lint", "run typecheck", "tsc"),
+        ("lint", "run lint", "ESLint"),
+        ("test", "web test", "Vitest"),
+        ("test", "run build", "web build"),
+        ("test", "check:no-eval", "no-eval"),
+        ("security", "bandit", "Bandit"),
+        ("security", "pip-audit", "pip-audit"),
+        ("security", "--prefix web audit", "npm audit"),
+        ("security", "--prefix e2e audit", "e2e/"),
+    ],
+)
+def test_claude_md_make_comments(target: str, recipe_token: str, comment_word: str) -> None:
+    assert recipe_token in _make_recipe(target)
+    commands = _section(_read("CLAUDE.md"), "Commands")
+    (comment,) = re.findall(rf"^make {re.escape(target)} +# (.*)$", commands, re.M)
+    assert comment_word in comment, (target, comment)
 
 
 # Packet 007 AC22 (LOCAL-02 part): the README tells how to sign in as each synthetic role and
