@@ -6,7 +6,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { ApiResult } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
-import { type TaskDetail, type TaskUpdateBody, updateTask } from "./taskApi";
+import { type TaskDetail, type TaskUpdateBody, isTaskDetail, updateTask } from "./taskApi";
 import { type Team, listUsableTeams } from "./teamsApi";
 import type { Guarded } from "./useTaskPage";
 
@@ -55,10 +55,6 @@ function failureOf(result: ApiResult<TaskDetail>): string {
     default:
       return "The save failed. Try again.";
   }
-}
-
-function isTask(value: unknown): value is TaskDetail {
-  return typeof value === "object" && value !== null && "detail_revision" in value;
 }
 
 interface TaskEditFormProps {
@@ -132,7 +128,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
       setErrors(fieldErrors(result.items, FIELDS));
       return;
     }
-    if (result.kind === "conflict" && isTask(result.current)) {
+    if (result.kind === "conflict" && isTaskDetail(result.current, task.id)) {
       setBase(result.current);
     }
     if (result.kind !== "signed-out") {
@@ -151,6 +147,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
         <input
           id="edit-title"
           value={draft.title}
+          disabled={pending}
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
           {...describedBy("edit-title-error", errors.title)}
         />
@@ -161,6 +158,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
         <textarea
           id="edit-description"
           value={draft.description}
+          disabled={pending}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           {...describedBy("edit-description-error", errors.description)}
         />
@@ -171,6 +169,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
         <select
           id="edit-team"
           value={draft.teamId}
+          disabled={pending}
           onChange={(event) => setDraft({ ...draft, teamId: event.target.value })}
           {...describedBy("edit-team-error", errors.team_id)}
         >

@@ -172,6 +172,15 @@ export async function getCandidates(
   }
 }
 
+// A task detail of the server, for example the `current` record of a 409 body.
+export function isTaskDetail(value: unknown, taskId: string): value is TaskDetail {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value as Partial<TaskDetail>;
+  return record.id === taskId && typeof record.detail_revision === "number";
+}
+
 export function personName(person: Person): string {
   return person.name === "" ? "Unnamed user" : person.name;
 }

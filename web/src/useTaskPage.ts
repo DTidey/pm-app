@@ -8,7 +8,14 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
-import { type ActivityEntry, type Page, type TaskDetail, getActivity, getTask } from "./taskApi";
+import {
+  type ActivityEntry,
+  type Page,
+  type TaskDetail,
+  getActivity,
+  getTask,
+  isTaskDetail,
+} from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
 export type Guarded = <T>(call: () => Promise<ApiResult<T>>) => Promise<ApiResult<T> | null>;
@@ -86,10 +93,23 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       setBusy(true);
       try {
         const result = await request(call);
-        if (result !== null && RELOAD_AFTER.has(result.kind)) {
+        if (result === null) {
+          return null;
+        }
+        // Review round 2 (CON-01, KX-07): a task in the answer (a saved task, or the `current`
+        // record of a 409) shows at once, also when the reload below fails. So the conflict
+        // message "The current values are shown" is true. Older reloads still in flight drop.
+        const shown = result.kind === "ok" ? result.data : result.kind === "conflict" ? result.current : null;
+        if (isTaskDetail(shown, taskId)) {
+          loads.current += 1;
+          setTask({ kind: "ok", data: shown });
+        }
+        if (RELOAD_AFTER.has(result.kind)) {
           await reload("background");
         }
-        return result;
+        // Review round 2: the page can close during the reload. Then the caller gets null and
+        // changes nothing.
+        return open.current ? result : null;
       } finally {
         writing.current = false;
         if (open.current) {
@@ -97,7 +117,7 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
         }
       }
     },
-    [reload, request],
+    [reload, request, taskId],
   );
 
   const loadMoreActivity = useCallback(async () => {

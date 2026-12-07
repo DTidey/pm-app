@@ -1,10 +1,11 @@
 // Packet 019 AC16 to AC19: the task page (KX-07), the detail edit, the assignees, the activity and
 // the request rule of the page.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
-import type { ActivityEntry, Page, TaskDetail as Task } from "./taskApi";
+import { type ActivityEntry, type Page, type TaskDetail as Task, addAssignee } from "./taskApi";
+import { useTaskPage } from "./useTaskPage";
 import { TaskDetail } from "./TaskDetail";
 import {
   CONTRIBUTOR,
@@ -406,7 +407,10 @@ test("a failed reload after a conflict keeps the draft", async () => {
   expect(await screen.findByText(/The task did not reload\. Your unsaved text is kept\./)).toBeTruthy();
   expect(screen.getByRole("form", { name: "Edit task" })).toBe(form);
   expect(within(form).getByLabelText("Title")).toHaveProperty("value", "Mine");
-  expect(screen.getByRole("heading", { level: 2, name: "Write docs (T-12)" })).toBeTruthy();
+  // Review round 2: the 409 `current` task shows at once, also when the reload fails, so the
+  // conflict message "The current values are shown" is true.
+  expect(screen.getByRole("heading", { level: 2, name: "Theirs (T-12)" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 2, name: "Write docs (T-12)" })).toBeNull();
   expect(within(form).getByText(/This task changed while you edited it\./)).toBeTruthy();
 });
 
@@ -462,4 +466,51 @@ test("the candidate list follows the responsible team", async () => {
   expect(await within(reloaded).findByRole("option", { name: "Carol Data" })).toBeTruthy();
   expect(within(reloaded).queryByRole("option", { name: "Bea Builder" })).toBeNull();
   expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2);
+});
+
+// ---- Review round 2 (Codex findings) ----
+
+// Finding 1 (KX-07 "do not discard unsaved text"): the fields are disabled while the save is
+// pending, so no text typed after Save can be lost when the form closes
+test("the fields are read-only until the save answers", async () => {
+  const held = deferred();
+  stub({ [TASK]: answers(task(), task({ title: "Sent", detail_revision: 2 })), [PATCH]: () => held.promise });
+  renderTask();
+  const form = await openEdit();
+  await within(form).findByRole("option", { name: "Data" });
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Sent" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  await screen.findByText("Saving.");
+  for (const label of ["Title", "Description", "Responsible team"]) {
+    expect(within(form).getByLabelText(label)).toHaveProperty("disabled", true);
+  }
+  await act(async () => held.resolve(json(task({ title: "Sent", detail_revision: 2 }))));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 2, name: "Sent (T-12)" })).toBeTruthy();
+});
+
+// Finding 3 (the page rule): the write succeeds, the reload is held, and the page closes. The
+// write then answers null, so its caller (for example Add assignee) shows no notice and changes
+// no state.
+test("a write answers null when the page closes during its reload", async () => {
+  const reloadHeld = deferred();
+  let reads = 0;
+  const fetchMock = stub({
+    [TASK]: () => (++reads === 1 ? json(task()) : reloadHeld.promise),
+    [ADD]: answers(task({ assignees: [ADA, BEA] })),
+  });
+  const onSignedOut = vi.fn<() => void>();
+  const { result, unmount } = renderHook(() => useTaskPage(TASK_ID, onSignedOut));
+  await waitFor(() => expect(result.current.task?.kind).toBe("ok"));
+  let answer: unknown = "pending";
+  const writing = result.current.write(() => addAssignee(TASK_ID, BEA.id, "csrf-abc")).then((value) => {
+    answer = value;
+  });
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(2));
+  expect(answer).toBe("pending");
+  unmount();
+  await act(async () => reloadHeld.resolve(json(task({ assignees: [ADA, BEA] }))));
+  await writing;
+  expect(answer).toBeNull();
+  expect(onSignedOut).not.toHaveBeenCalled();
 });

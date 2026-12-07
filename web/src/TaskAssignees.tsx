@@ -102,7 +102,7 @@ export function TaskAssignees(props: TaskAssigneesProps) {
       {writer && candidates !== null && (
         <div className="actions">
           <label htmlFor="add-assignee">Add assignee</label>
-          <select id="add-assignee" value={selected} onChange={(event) => setChosen(event.target.value)}>
+          <select id="add-assignee" value={selected} disabled={busy} onChange={(event) => setChosen(event.target.value)}>
             <option value="">Choose a person</option>
             {free.map((person) => (
               <option key={person.id} value={person.id}>
