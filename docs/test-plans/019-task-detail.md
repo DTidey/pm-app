@@ -43,9 +43,9 @@ Spec: `docs/specs/019-task-detail.md`
 | AC14 | `api/tests/test_task_edit_api.py::test_edit_is_atomic`, `api/tests/test_task_assignees_api.py::test_add_is_atomic`. The denial tests check that the server writes no event |
 | AC15 | `api/tests/test_route_protection.py::test_every_api_route_is_protected`, `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk`), `api/tests/test_write_inventory.py::test_every_write_uses_the_helper`, `api/tests/test_task_detail_api.py::test_openapi` |
 | AC16 | `web/src/route.test.ts` (the task path, the not-found paths, `boardReturn()`). `web/src/TaskDetail.test.tsx`: "shows the KX-07 items in order", "an operational task", "Back to board with state". `web/src/Board.test.tsx`: "cards show assignees and open the task through the title" |
-| AC17 | `web/src/TaskDetail.test.tsx`: "Save sends the changed fields with If-Match", "description clear, team change and no change", "pending save". Also "denied save keeps the text", "conflict keeps the unsaved text and shows the current state" and "field errors". Review round 1: "a failed reload after a conflict keeps the draft" |
+| AC17 | `web/src/TaskDetail.test.tsx`: "Save sends the changed fields with If-Match", "description clear, team change and no change", "pending save". Also "denied save keeps the text", "conflict keeps the unsaved text and shows the current state" and "field errors". Review round 1: "a failed reload after a conflict keeps the draft". Review round 2: "the fields are read-only until the save answers" |
 | AC18 | `web/src/TaskDetail.test.tsx`: "add and remove assignees", "ineligible assignee", "viewer", "viewer controls stay hidden even with a task answer". Review round 1: "the candidate list follows the responsible team". `web/src/Board.test.tsx` (the card test) |
-| AC19 | `web/src/TaskDetail.test.tsx`: "a closed page sends nothing more" and "a late 401 after the page closed still signs out". Also "focus reloads and keeps the draft" and "HTML in a title is text". Review round 1: "no candidate page after the page closed" and "a late 401 on the team list still signs out". `tests/test_web_config.py::test_web_source_renders_text_only` |
+| AC19 | `web/src/TaskDetail.test.tsx`: "a closed page sends nothing more" and "a late 401 after the page closed still signs out". Also "focus reloads and keeps the draft" and "HTML in a title is text". Review round 1: "no candidate page after the page closed" and "a late 401 on the team list still signs out". Review round 2: "a write answers null when the page closes during its reload". `tests/test_web_config.py::test_web_source_renders_text_only` |
 | AC20 | `tests/test_workflow_docs.py::test_readme_task_detail`, `make e2e-dev` (`e2e/tests/walk-through.spec.ts`) |
 
 ## Adversarial cases
@@ -64,10 +64,14 @@ Beyond the edge cases of the spec:
 12. Web: an HTML title renders as text and adds no element.
 13. Review round 1: a cursor that names a suspended user, a viewer or a Contributor without project access gives `400`, although the user exists.
 14. Review round 1: a conflict, then a failed reload. The editor stays open with the unsaved title, and the alert shows next to it.
-15. Review round 1: the page closes while the first candidate page is pending. The second page is never requested.
-16. Review round 1: the page closes while the team list of the editor is pending, and the answer is `401`. The session ends.
+15. Review round 1: the page closes before the first candidate page answers. The page never requests the second page.
+16. Review round 1: the page closes before the team list of the editor answers, and the answer is `401`. The session ends.
 17. Review round 1: a responsible team change reloads the candidate list. A person of the old team leaves the select.
 18. Review round 1 mutation checks (not committed): without the reload fix, the per-page guard or the team key, the matching new web test fails.
+19. Review round 2: Save holds the PATCH. Title, Description and Responsible team are disabled until the answer, so no text typed after Save gets lost.
+20. Review round 2: a 409, then a failed reload. The heading shows the title of the `current` task, and the editor keeps "Mine".
+21. Review round 2: a write succeeds, the test holds its reload and closes the page. The write then answers null, so its caller shows nothing.
+22. Review round 2 mutation checks (not committed): without each of the three fixes, the matching new web test fails.
 
 ## Acceptance tests (06 and 03-access-control)
 - AT-05 (C): one responsible team and multiple equal assignees without a lead (`test_cards_show_assignees`, `test_add_assignee`).

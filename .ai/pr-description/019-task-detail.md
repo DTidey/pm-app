@@ -63,15 +63,22 @@
 - `web/src/taskApi.ts`: every candidate page goes through the page guard. A closed page requests no further page.
 - `web/src/TaskEditForm.tsx`: the team list goes through the page guard, so a late 401 ends the session. A closed form changes no state.
 - `web/src/TaskAssignees.tsx`: the candidate list reloads when the responsible team or the project changes.
-- `api/src/pm/modules/tasks/assignees.py`: the cursor anchor is looked up in the eligible set of the page. Any other user gives `400 invalid_cursor`.
-- Generalising check: every request and state update of the task page goes through the guard. Of the API cursor decodes, activity filters its anchor by task and audience. Projects and teams hold their key in the cursor, and the board cursor is sealed. The packet 018 user and member lists are listed under "Open Risks".
+- `api/src/pm/modules/tasks/assignees.py`: the service looks up the cursor anchor in the eligible set of the page. Any other user gives `400 invalid_cursor`.
+- Generalising check: every request and state update of the task page goes through the guard. Of the API cursor decodes, activity filters its anchor by task and audience. Projects and teams hold their key in the cursor, and the server seals the board cursor. "Open Risks" names the packet 018 user and member lists.
+
+## Review round 2
+- `web/src/TaskEditForm.tsx`: Title, Description and Responsible team are disabled while a save waits for its answer, so no text typed after Save gets lost.
+- `web/src/useTaskPage.ts`: a task in a write answer shows at once, also the `current` task of a 409. The conflict message is then true when the reload fails.
+- `web/src/useTaskPage.ts`: a write answers null when the page closed during its reload. Its caller then shows no notice and changes no state.
+- `web/src/TaskAssignees.tsx`: the Add assignee select is disabled while a page write runs, so the answer cannot reset a newer choice.
+- Generalising check: every `await` in the task page code is followed by a check that the page is open. The only 409 with `current` goes through `write()`.
 
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 1): 2439 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. `vite build` and `check:no-eval` pass.
-- Vitest (round 1): 418 tests pass. In the `make test` run, 2 tests of `adminAccess.test.tsx` (packet 018) failed. That file passed 3 of 3 runs alone, and the next full Vitest run passed 418 of 418.
+- `make test` (round 2): 2439 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. `vite build` and `check:no-eval` pass.
+- Vitest (round 2): 420 tests pass, also `adminAccess.test.tsx` in this run.
 - `make security` and `make precommit` pass.
-- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28419`: 10 passed in round 1 and in round 0, including the new task page steps. The run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
+- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28419` (rounds 0 and 1) and 28420 (round 2): 10 passed each time, including the new task page steps. The run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## Security Review

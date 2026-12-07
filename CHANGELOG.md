@@ -114,6 +114,7 @@ Release policy:
   - the task page `/tasks/<task_id>` with Save and Cancel, the assignees and the activity. The card title opens it, and "Back to board" keeps the sort
   - the README section "Task detail" and the task page steps of the browser smoke test
   - review round 1: a failed reload keeps the unsaved text, and every task page request goes through one guard. The candidate list follows the responsible team, and a candidate cursor must name an eligible person.
+  - review round 2: the edit fields are disabled while a save waits, and a 409 shows the current task at once. A write answers null after the page closed.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

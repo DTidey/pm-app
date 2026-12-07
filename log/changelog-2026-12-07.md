@@ -250,3 +250,16 @@ Packet: `docs/specs/017-board-order.md`
 
 ## David's decisions (PM-6 A)
 - Project-link change: a separate packet. Retired-team move check: not decided here. Status-change notifications: Increment 3. Team change: the bottom of the current column.
+
+# Packet 019, review round 2: pending saves, conflict display and late writes
+
+## Why the fields are disabled while a save waits
+- The form closes on a saved answer. Text that the user typed after Save was then lost. KX-07 says "do not discard unsaved text".
+- Disabled fields are the simplest correct rule. The save answers fast, so the user waits only briefly.
+
+## Why the conflict task shows at once
+- After a 409, the form saves against the `current` task of the answer. Before the fix, a failed reload kept the old task on the page. The message "The current values are shown" was then false. The user then overwrote changes that the user never saw.
+- Now every task in a write answer shows at once. Older reloads still in flight change nothing.
+
+## Why a write checks the page again after its reload
+- The write awaited the reload and then returned its result. When the page closed during the reload, the caller still showed a notice and changed state. Now the write answers null, as the guard does for every other request.

@@ -257,9 +257,10 @@ Pagination: `limit` is 1 to 200, default 50. The total and the page come from on
 - Edit (Contributor and administrator only):
   - "Edit" opens a form with Title, Description and Responsible team. The team select lists the teams that are not retired. Save and Cancel are explicit.
   - Save sends only the changed fields, with `If-Match` and the CSRF token. A form without changes closes without a request.
-  - Pending: "Saving." and Save and Cancel are disabled. Saved: "Saved." and the form closes.
+  - Pending: "Saving." Save, Cancel and every field are disabled until the answer. Saved: "Saved." and the form closes.
   - Denied (`403`): "You cannot edit this task." The form stays open with its text.
-  - Conflict (`409`): "This task changed while you edited it. The current values are shown. Your changes are kept. Save again to replace the current values." The page shows the current state. The form keeps every unsaved value and uses the new revision.
+  - Conflict (`409`): the page shows the `current` task of the answer at once, also when the reload fails.
+  - Conflict message (`409`): "This task changed while you edited it. The current values are shown. Your changes are kept. Save again to replace the current values." The page shows the current state. The form keeps every unsaved value and uses the new revision.
   - `404`: "This task is no longer available." `422` field errors show at their fields. `422 invalid_reference`: "The team is not available."
 - Assignees (Contributor and administrator only):
   - "Remove <name>" for each assignee.
@@ -405,6 +406,9 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-07 (review round 1, David's decision PM-6 A): status-change notifications (NT-01) are Increment 3 work. This packet writes assignment notifications only.
 - 2026-12-07 (review round 1, David's decision PM-6 A): a team change puts the card at the bottom of its current column. KX-04 says "its column", not To Do.
 - 2026-12-07 (review round 1, Codex): a failed reload keeps the loaded task and the open editor with its unsaved text. The page shows the error next to the editor. A 404 or a 401 still replaces the page.
+- 2026-12-07 (review round 2, Codex): the edit fields are disabled while a save waits for its answer. The form then cannot drop text that the user typed after Save.
+- 2026-12-07 (review round 2, Codex): a task in a write answer shows at once. This covers a saved task and the `current` task of a 409. So the conflict message is true also when the reload fails.
+- 2026-12-07 (review round 2, Codex): a write answers null when the page closed during its reload, so its caller changes nothing.
 - 2026-12-07 (review round 1, Codex): every request of the task page goes through one guard. This covers the task, the activity, each candidate page, the editor team list and every write. A late 401 still ends the session.
 - 2026-12-07 (review round 1, Codex): the candidate list reloads when the responsible team or the project changes. The old list goes at once, and an older answer changes nothing.
 - 2026-12-07 (review round 1, Codex): the candidate cursor anchor must be in the eligible set of the page. A cursor that names any other user gives `400 invalid_cursor`.
