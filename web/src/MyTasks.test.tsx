@@ -1,9 +1,10 @@
 // Packet 024 AC14, AC15: the My tasks page (MY-01), its filters, paging and request rule.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { MyTask } from "./myTasksApi";
+import { DEFAULT_MY_FILTERS, type MyTask } from "./myTasksApi";
 import { MyTasks } from "./MyTasks";
+import { useMyTasks } from "./useMyTasks";
 import { DATA, PLATFORM, PROJECT_ID, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
 
 const LIST = "GET /api/v1/my-tasks?limit=50";
@@ -208,4 +209,88 @@ test("titles render as text", async () => {
   renderPage();
   expect(await screen.findByRole("link", { name: title })).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
+});
+
+// Review round 2 (AC14, AC15): a Load more during a filter reload never sends the old cursor with
+// the new filters. A late 400 of such a request cannot replace the new results.
+const EVERY_STATE = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+
+test("Load more waits while a filter reload is in flight", async () => {
+  const reload = deferred();
+  const mixed = `${EVERY_STATE}&cursor=c1`;
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(5)], 2, "c1")),
+    [EVERY_STATE]: () => reload.promise,
+    [mixed]: () => json({ type: "invalid_cursor", title: "x", status: 400 }, 400),
+    ["GET /api/v1/my-tasks?limit=50&cursor=c1"]: () => json(pageOf([task(4)], 2, null)),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-5"]));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await waitFor(() => expect(callsTo(fetchMock, EVERY_STATE)).toHaveLength(1));
+  const more = screen.getByRole("button", { name: "Load more" }) as HTMLButtonElement;
+  expect(more.disabled).toBe(true);
+  fireEvent.click(more);
+  await act(async () => {
+    reload.resolve(json(pageOf([task(9, { status: "done" })])));
+  });
+  await waitFor(() => expect(rows()).toEqual(["T-9"]));
+  expect(callsTo(fetchMock, mixed)).toHaveLength(0);
+  expect(callsTo(fetchMock, "GET /api/v1/my-tasks?limit=50&cursor=c1")).toHaveLength(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// Review round 2: a Load more that started before a filter change sends the old filters with its
+// cursor. Its late 400 after the new 200 changes nothing and shows no error.
+test("a late Load more 400 of an old filter changes nothing", async () => {
+  const more = deferred();
+  const oldMore = "GET /api/v1/my-tasks?limit=50&cursor=c1";
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(5)], 2, "c1")),
+    [oldMore]: () => more.promise,
+    [EVERY_STATE]: () => json(pageOf([task(9, { status: "done" })])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-5"]));
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(callsTo(fetchMock, oldMore)).toHaveLength(1));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await waitFor(() => expect(rows()).toEqual(["T-9"]));
+  await act(async () => {
+    more.resolve(json({ type: "invalid_cursor", title: "x", status: 400 }, 400));
+  });
+  expect(rows()).toEqual(["T-9"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// Review round 2: the hook itself refuses Load more while a replacement load is in flight, also
+// when a caller ignores the disabled button
+test("the hook sends no Load more while a reload is in flight", async () => {
+  const reload = deferred();
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(5)], 2, "c1")),
+    ["GET /api/v1/my-tasks?limit=50&cursor=c1"]: () => json(pageOf([task(4)], 2, null)),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  const { result } = renderHook(() => useMyTasks(DEFAULT_MY_FILTERS, vi.fn()));
+  await waitFor(() => expect(result.current.result?.kind).toBe("ok"));
+  fetchMock.mockImplementationOnce(() => reload.promise);
+  let pending: Promise<void> = Promise.resolve();
+  act(() => {
+    pending = result.current.reload("user");
+  });
+  await act(async () => {
+    await result.current.loadMore();
+  });
+  expect(callsTo(fetchMock, "GET /api/v1/my-tasks?limit=50&cursor=c1")).toHaveLength(0);
+  await act(async () => {
+    reload.resolve(json(pageOf([task(5)], 2, "c1")));
+    await pending;
+  });
+  await act(async () => {
+    await result.current.loadMore();
+  });
+  expect(callsTo(fetchMock, "GET /api/v1/my-tasks?limit=50&cursor=c1")).toHaveLength(1);
 });

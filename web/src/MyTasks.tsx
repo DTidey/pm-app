@@ -57,7 +57,7 @@ export function MyTasks({ navigate, onSignedOut }: MyTasksProps) {
       <MyTaskList
         result={data.result}
         filtered={filtered}
-        loadingMore={data.loadingMore}
+        loadingMore={data.loadingMore || data.reloading}
         onMore={() => void data.loadMore()}
         navigate={navigate}
       />
