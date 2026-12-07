@@ -14,7 +14,7 @@ import { AdminNav } from "./AdminNav";
 import type { ApiResult, Interaction, Me } from "./api";
 import { Link } from "./Link";
 import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
-import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
+import { type AdminWrite, useAdminWrite, useRefreshOnForbidden } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 
 interface TeamData {
@@ -45,12 +45,20 @@ interface AdminTeamMembersProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  onSessionChanged: () => void;
 }
 
-export function AdminTeamMembers({ teamId, me, navigate, onSignedOut }: AdminTeamMembersProps) {
+export function AdminTeamMembers({
+  teamId,
+  me,
+  navigate,
+  onSignedOut,
+  onSessionChanged,
+}: AdminTeamMembersProps) {
   const load = useCallback((interaction: Interaction) => loadTeamData(teamId, interaction), [teamId]);
   const { result, reload } = useApiData(load, onSignedOut);
-  const writes = useAdminWrite(reload, onSignedOut);
+  const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
+  useRefreshOnForbidden(result, onSessionChanged);
 
   return (
     <section aria-labelledby="admin-team-heading">

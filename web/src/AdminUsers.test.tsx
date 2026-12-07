@@ -24,9 +24,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderUsers(onSignedOut = vi.fn<() => void>()) {
-  render(<AdminUsers me={ADMIN} navigate={vi.fn()} onSignedOut={onSignedOut} />);
-  return { onSignedOut };
+function renderUsers(onSignedOut = vi.fn<() => void>(), me = ADMIN) {
+  const onSessionChanged = vi.fn<() => void>();
+  render(
+    <AdminUsers
+      me={me}
+      navigate={vi.fn()}
+      onSignedOut={onSignedOut}
+      onSessionChanged={onSessionChanged}
+    />,
+  );
+  return { onSignedOut, onSessionChanged };
 }
 
 function row(name: string): HTMLElement {
@@ -180,4 +188,71 @@ test("a user name with HTML shows as text", async () => {
   renderUsers();
   expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
+});
+
+// Round 2 (AC13): only a change of the user's own role or suspension refreshes the session
+test("an own role change and an own suspension ask the App to re-read /me", async () => {
+  const self = adminUser(7, "Ada Admin", { id: ADMIN.id, role: "service_administrator" });
+  stubApi({
+    [LIST]: () => json(page([self, GRACE])),
+    [`PATCH /api/v1/users/${GRACE.id}`]: () => json({ ...GRACE, role: "contributor" }),
+    [`PATCH /api/v1/users/${ADMIN.id}`]: () => json({ ...self, role: "contributor" }),
+    [`POST /api/v1/users/${ADMIN.id}/suspend`]: () => json({ ...self, suspended: true }),
+  });
+  const { onSessionChanged } = renderUsers();
+  fireEvent.change(await screen.findByRole("combobox", { name: "Role for Grace Hopper" }), {
+    target: { value: "contributor" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Grace Hopper" }));
+  await screen.findByText("Grace Hopper is now Contributor.");
+  expect(onSessionChanged).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect((screen.getByRole("combobox", { name: "Role for Ada Admin" }) as HTMLSelectElement).disabled).toBe(false),
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Role for Ada Admin" }), {
+    target: { value: "contributor" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Ada Admin" }));
+  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Suspend Ada Admin" }));
+  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(2));
+});
+
+// Round 2: a 403 on a write or on the list load asks the App to re-read /me
+test("a 403 on a write and on the list load ask the App to re-read /me", async () => {
+  let listStatus = 200;
+  stubApi({
+    [LIST]: () => (listStatus === 200 ? json(page([GRACE])) : json({ type: "forbidden" }, 403)),
+    [`POST /api/v1/users/${GRACE.id}/suspend`]: () => {
+      listStatus = 403;
+      return json({ type: "forbidden" }, 403);
+    },
+  });
+  const { onSessionChanged } = renderUsers();
+  fireEvent.click(await screen.findByRole("button", { name: "Suspend Grace Hopper" }));
+  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(2));
+});
+
+// Round 2: the role select of every row is disabled while a write is pending, so a late refusal
+// cannot overwrite a newer choice
+test("the role selects are disabled while a write is pending", async () => {
+  const pending = deferred();
+  stubApi({
+    [LIST]: () => json(page([GRACE, LINUS])),
+    [`PATCH /api/v1/users/${GRACE.id}`]: () => pending.promise,
+  });
+  renderUsers();
+  fireEvent.change(await screen.findByRole("combobox", { name: "Role for Grace Hopper" }), {
+    target: { value: "contributor" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Grace Hopper" }));
+  for (const name of ["Role for Grace Hopper", "Role for Linus"]) {
+    expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).disabled).toBe(true);
+  }
+  await act(async () => pending.resolve(json({ type: "last_administrator" }, 409)));
+  await waitFor(() =>
+    expect((screen.getByRole("combobox", { name: "Role for Grace Hopper" }) as HTMLSelectElement).value).toBe(
+      "service_administrator",
+    ),
+  );
 });

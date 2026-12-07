@@ -5,7 +5,7 @@ import { type AdminUser, changeRole, listUsers, reactivateUser, suspendUser } fr
 import { AdminNav } from "./AdminNav";
 import { type Me, ROLE_LABELS, type Role } from "./api";
 import type { Navigate } from "./route";
-import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
+import { type AdminWrite, useAdminWrite, useRefreshOnForbidden } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
@@ -14,11 +14,14 @@ interface AdminUsersProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  // Round 2: the App re-reads /me, for example after the user changed their own role.
+  onSessionChanged: () => void;
 }
 
-export function AdminUsers({ me, navigate, onSignedOut }: AdminUsersProps) {
+export function AdminUsers({ me, navigate, onSignedOut, onSessionChanged }: AdminUsersProps) {
   const { result, reload } = useApiData(listUsers, onSignedOut);
-  const writes = useAdminWrite(reload, onSignedOut);
+  const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
+  useRefreshOnForbidden(result, onSessionChanged);
 
   return (
     <section aria-labelledby="admin-users-heading">
@@ -44,7 +47,13 @@ export function AdminUsers({ me, navigate, onSignedOut }: AdminUsersProps) {
           <tbody>
             {result.data.map((user) => (
               // The key holds the role, so a reload with a new role resets the select.
-              <UserRow key={`${user.id}:${user.role}`} user={user} me={me} writes={writes} />
+              <UserRow
+                key={`${user.id}:${user.role}`}
+                user={user}
+                me={me}
+                writes={writes}
+                onSessionChanged={onSessionChanged}
+              />
             ))}
           </tbody>
         </table>
@@ -57,12 +66,15 @@ interface UserRowProps {
   user: AdminUser;
   me: Me;
   writes: AdminWrite;
+  onSessionChanged: () => void;
 }
 
-function UserRow({ user, me, writes }: UserRowProps) {
+function UserRow({ user, me, writes, onSessionChanged }: UserRowProps) {
   const [role, setRole] = useState<Role>(user.role);
   const name = user.name || user.email || "Unnamed user";
   const csrf = me.csrf_token;
+  // Round 2: a change to the signed-in user's own role or suspension changes the session.
+  const self = user.id === me.id;
 
   const saveRole = async () => {
     const saved = await writes.run(
@@ -72,13 +84,19 @@ function UserRow({ user, me, writes }: UserRowProps) {
     // A refused change shows the server's role again. An accepted one remounts the row.
     if (!saved) {
       setRole(user.role);
+    } else if (self) {
+      onSessionChanged();
     }
   };
-  const suspend = () =>
-    writes.run(
+  const suspend = async () => {
+    const suspended = await writes.run(
       () => suspendUser(user.id, csrf),
       () => `${name} is suspended. Their sessions have ended.`,
     );
+    if (suspended && self) {
+      onSessionChanged();
+    }
+  };
   const reactivate = () =>
     writes.run(
       () => reactivateUser(user.id, csrf),
@@ -94,6 +112,7 @@ function UserRow({ user, me, writes }: UserRowProps) {
           <select
             aria-label={`Role for ${name}`}
             value={role}
+            disabled={writes.pending}
             onChange={(event) => setRole(event.target.value as Role)}
           >
             {ROLES.map((value) => (

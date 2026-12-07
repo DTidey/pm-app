@@ -31,7 +31,17 @@ function stubTeam(members: () => unknown[], extra: Record<string, () => Response
 }
 
 function renderMembers() {
-  render(<AdminTeamMembers teamId={PLATFORM.id} me={ADMIN} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+  const onSessionChanged = vi.fn<() => void>();
+  render(
+    <AdminTeamMembers
+      teamId={PLATFORM.id}
+      me={ADMIN}
+      navigate={vi.fn()}
+      onSignedOut={vi.fn()}
+      onSessionChanged={onSessionChanged}
+    />,
+  );
+  return { onSessionChanged };
 }
 
 function optionNames(): string[] {
@@ -155,4 +165,15 @@ test("member and candidate names with HTML show as text", async () => {
   expect(screen.getByRole("cell", { name: "<img src=x onerror=alert(1)>" })).toBeTruthy();
   expect(optionNames()[1]).toBe("<b>Bob</b> (bob@example.invalid)");
   expect(document.querySelector("img, b, i")).toBeNull();
+});
+
+// Round 2 (AC13): a 403 on the member screen load asks the App to re-read /me
+test("a 403 on the member screen asks the App to re-read /me", async () => {
+  stubApi({
+    [TEAM]: () => json({ type: "forbidden" }, 403),
+    [MEMBERS]: () => json({ type: "forbidden" }, 403),
+    [USERS]: () => json({ type: "forbidden" }, 403),
+  });
+  const { onSessionChanged } = renderMembers();
+  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
 });

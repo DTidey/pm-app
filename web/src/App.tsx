@@ -63,6 +63,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
   // failure of an older session then changes nothing on the screen of the current session.
   const sessionEpoch = useRef(0);
+  // Packet 018, round 2: the /me read of the effect below, so a screen can ask for a fresh
+  // session after a write that changed the user's own access. One /me client only.
+  const readSession = useRef<((interaction: Interaction) => void) | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -113,6 +116,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
       fetchMe(interaction).then(apply, () => (interaction === "user" ? apply(null) : undefined));
     };
+    readSession.current = read;
     // Opening the page is a navigation, so it is a user action (SES-01 item 3).
     read("user");
     // A resume: the document becomes visible after a hidden period, or a focus follows one. The
@@ -154,6 +158,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     window.addEventListener("pageshow", restored);
     return () => {
       active = false;
+      readSession.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);
@@ -171,6 +176,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   );
   const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
   const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
+  // Packet 018, round 2: re-read /me after an own role change or suspension, or after an admin
+  // request answered 403. The refetch is background traffic (SES-01 item 3). A new role then
+  // hides the Administration link, and an admin path shows "Page not found.".
+  const refreshSession = useCallback(() => readSession.current?.("background"), []);
 
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
@@ -222,6 +231,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               me={session.me}
               navigate={navigateRoute}
               onSignedOut={screenSignedOut}
+              onSessionChanged={refreshSession}
             />
           </MountInteraction.Provider>
         </div>
@@ -235,20 +245,35 @@ interface ScreenProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  onSessionChanged: () => void;
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
-function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
+function Screen({ route, me, navigate, onSignedOut, onSessionChanged }: ScreenProps) {
   // Packet 018: a user who is not an administrator gets the "not found" screen on an admin path,
   // and the page sends no admin request. The server denies these requests anyway.
   if (isAdminRoute(route) && me.role !== "service_administrator") {
     return <NotFound navigate={navigate} />;
   }
   if (route.name === "admin-users") {
-    return <AdminUsers me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+    return (
+      <AdminUsers
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
   }
   if (route.name === "admin-teams") {
-    return <AdminTeams me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+    return (
+      <AdminTeams
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
   }
   if (route.name === "admin-team") {
     return (
@@ -258,6 +283,7 @@ function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
         me={me}
         navigate={navigate}
         onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
       />
     );
   }

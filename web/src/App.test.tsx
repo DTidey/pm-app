@@ -1007,3 +1007,80 @@ test.each([
   const paths = fetchMock.mock.calls.map(([input]) => String(input));
   expect(paths.every((requested) => requested === "/api/v1/me")).toBe(true);
 });
+
+// ---- Packet 018 round 2 (AC13): a change of the user's own access ends the admin screens ----
+
+const SELF = { id: ADMIN.id, name: "Ada Admin", email: null, role: "service_administrator", suspended: false };
+const OTHER_ADMIN = { ...SELF, id: "0190d000-0000-7000-8000-000000000002", name: "Grace" };
+
+function adminRequests(fetchMock: ReturnType<typeof stubApi>): string[] {
+  return fetchMock.mock.calls
+    .map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)
+    .filter((key) => /\/api\/v1\/(users|teams)/.test(key));
+}
+
+async function expectAdminScreensGone(fetchMock: ReturnType<typeof stubApi>) {
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  expect(screen.getByText(/\(Contributor\)/)).toBeTruthy();
+  const before = adminRequests(fetchMock).length;
+  // A focus refresh and an admin address send no admin request any more.
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    window.history.pushState(null, "", "/admin/teams");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(adminRequests(fetchMock)).toHaveLength(before);
+}
+
+test("an administrator who makes themselves a Contributor loses the admin screens at once", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let demoted = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(demoted ? { ...ADMIN, role: "contributor" } : ADMIN),
+    [USERS]: () => (demoted ? json({ type: "forbidden" }, 403) : json({ items: [SELF, OTHER_ADMIN], total: 2, next_cursor: null })),
+    [`PATCH /api/v1/users/${SELF.id}`]: () => {
+      demoted = true;
+      return json({ ...SELF, role: "contributor" });
+    },
+  });
+  render(<App />);
+  const select = await screen.findByRole("combobox", { name: "Role for Ada Admin" });
+  fireEvent.change(select, { target: { value: "contributor" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Ada Admin" }));
+  await expectAdminScreensGone(fetchMock);
+});
+
+test("a 403 on an admin list re-reads /me, so a demotion elsewhere ends the admin screens", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let meReads = 0;
+  const fetchMock = signedIn({
+    // The first read says administrator. Another administrator demotes the user before the list.
+    "GET /api/v1/me": () => json(++meReads === 1 ? ADMIN : { ...ADMIN, role: "contributor" }),
+    [USERS]: () => json({ type: "forbidden" }, 403),
+  });
+  render(<App />);
+  await expectAdminScreensGone(fetchMock);
+  expect(callsTo(fetchMock, USERS)).toHaveLength(1);
+});
+
+test("an administrator who suspends themselves is signed out on screen", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let suspended = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => (suspended ? json({}, 401) : json(ADMIN)),
+    [USERS]: () => (suspended ? json({}, 401) : json({ items: [SELF, OTHER_ADMIN], total: 2, next_cursor: null })),
+    [`POST /api/v1/users/${SELF.id}/suspend`]: () => {
+      suspended = true;
+      return json({ ...SELF, suspended: true });
+    },
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Suspend Ada Admin" }));
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+  const before = adminRequests(fetchMock).length;
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(adminRequests(fetchMock)).toHaveLength(before);
+});

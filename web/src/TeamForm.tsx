@@ -16,6 +16,8 @@ interface TeamFormProps {
   onSaved: (team: AdminTeam) => void;
   onCancel: () => void;
   onSignedOut: () => void;
+  // Round 2: the parent disables its panel controls while a save is pending.
+  onPendingChange: (pending: boolean) => void;
 }
 
 function errorsOf(result: Exclude<ApiResult<AdminTeam>, { kind: "ok" }>): FieldErrors {
@@ -28,7 +30,14 @@ function errorsOf(result: Exclude<ApiResult<AdminTeam>, { kind: "ok" }>): FieldE
   return { [FORM_LEVEL]: [failureMessage(result)] };
 }
 
-export function TeamForm({ csrfToken, team, onSaved, onCancel, onSignedOut }: TeamFormProps) {
+export function TeamForm({
+  csrfToken,
+  team,
+  onSaved,
+  onCancel,
+  onSignedOut,
+  onPendingChange,
+}: TeamFormProps) {
   const [name, setName] = useState(team?.name ?? "");
   const [description, setDescription] = useState(team?.description ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -52,10 +61,12 @@ export function TeamForm({ csrfToken, team, onSaved, onCancel, onSignedOut }: Te
     }
     pendingRef.current = true;
     setPending(true);
+    onPendingChange(true);
     setErrors({});
     const result = await send();
     pendingRef.current = false;
     setPending(false);
+    onPendingChange(false);
     if (result.kind === "ok") {
       onSaved(result.data);
     } else if (result.kind === "signed-out") {

@@ -1,6 +1,6 @@
 // Packet 018: the team screen (AC-16). Create, edit and retire teams. There is no control to
 // restore a retired team: no rule defines it.
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { type AdminTeam, listTeams, retireTeam } from "./adminApi";
 import { AdminNav } from "./AdminNav";
@@ -8,36 +8,49 @@ import type { Me } from "./api";
 import { Link } from "./Link";
 import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
-import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
+import { type AdminWrite, useAdminWrite, useRefreshOnForbidden } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 
-// The open form or confirmation: one at a time.
-type Panel =
+// The open form or confirmation: one at a time. Round 2: each panel has its own number, so a
+// completion closes only the panel that started the write.
+type Panel = { id: number } & (
   | { kind: "none" }
   | { kind: "create" }
   | { kind: "edit"; team: AdminTeam }
-  | { kind: "retire"; team: AdminTeam };
+  | { kind: "retire"; team: AdminTeam }
+);
+type PanelChoice = Panel extends infer P ? (P extends Panel ? Omit<P, "id"> : never) : never;
 
 interface AdminTeamsProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  onSessionChanged: () => void;
 }
 
-export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
+export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: AdminTeamsProps) {
   const { result, reload } = useApiData(listTeams, onSignedOut);
-  const writes = useAdminWrite(reload, onSignedOut);
-  const [panel, setPanel] = useState<Panel>({ kind: "none" });
+  const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
+  useRefreshOnForbidden(result, onSessionChanged);
+  const panels = useRef(0);
+  const [panel, setPanel] = useState<Panel>({ id: 0, kind: "none" });
   const [saved, setSaved] = useState("");
+  const [formPending, setFormPending] = useState(false);
+  // Round 2: no other panel opens while a team write is pending.
+  const busy = writes.pending || formPending;
 
-  const onSaved = (team: AdminTeam) => {
-    setPanel({ kind: "none" });
+  const open = (next: PanelChoice) => {
+    setSaved("");
+    setPanel({ ...next, id: ++panels.current } as Panel);
+  };
+  // Close the panel only when it is still the one that started the write.
+  const closePanel = useCallback((id: number) => {
+    setPanel((current) => (current.id === id ? { id: ++panels.current, kind: "none" } : current));
+  }, []);
+  const onSaved = (id: number, team: AdminTeam) => {
+    closePanel(id);
     setSaved(`Team ${team.name} saved.`);
     void reload("background");
-  };
-  const open = (next: Panel) => {
-    setSaved("");
-    setPanel(next);
   };
 
   return (
@@ -46,7 +59,7 @@ export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
       <AdminNav navigate={navigate} />
       <div className="actions">
         {panel.kind !== "create" && (
-          <button type="button" onClick={() => open({ kind: "create" })}>
+          <button type="button" disabled={busy} onClick={() => open({ kind: "create" })}>
             Create team
           </button>
         )}
@@ -55,12 +68,13 @@ export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
       {writes.alert !== "" && <p role="alert">{writes.alert}</p>}
       {(panel.kind === "create" || panel.kind === "edit") && (
         <TeamForm
-          key={panel.kind === "edit" ? panel.team.id : "create"}
+          key={panel.id}
           csrfToken={me.csrf_token}
           team={panel.kind === "edit" ? panel.team : undefined}
-          onSaved={onSaved}
-          onCancel={() => setPanel({ kind: "none" })}
+          onSaved={(team) => onSaved(panel.id, team)}
+          onCancel={() => closePanel(panel.id)}
           onSignedOut={onSignedOut}
+          onPendingChange={setFormPending}
         />
       )}
       {panel.kind === "retire" && (
@@ -68,7 +82,7 @@ export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
           team={panel.team}
           csrfToken={me.csrf_token}
           writes={writes}
-          onClose={() => setPanel({ kind: "none" })}
+          onClose={() => closePanel(panel.id)}
         />
       )}
       {result === null && <p>Loading.</p>}
@@ -101,6 +115,7 @@ export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
                       <button
                         type="button"
                         aria-label={`Edit ${team.name}`}
+                        disabled={busy}
                         onClick={() => open({ kind: "edit", team })}
                       >
                         Edit
@@ -108,6 +123,7 @@ export function AdminTeams({ me, navigate, onSignedOut }: AdminTeamsProps) {
                       <button
                         type="button"
                         aria-label={`Retire ${team.name}`}
+                        disabled={busy}
                         onClick={() => open({ kind: "retire", team })}
                       >
                         Retire
@@ -132,6 +148,7 @@ interface RetireConfirmationProps {
 }
 
 // DEC-32.1, DEC-33: retiring removes access through the team at once, so it needs a second step.
+// `onClose` closes only this confirmation, also when the answer comes late.
 function RetireConfirmation({ team, csrfToken, writes, onClose }: RetireConfirmationProps) {
   const confirm = async () => {
     await writes.run(

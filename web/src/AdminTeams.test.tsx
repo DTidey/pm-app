@@ -1,9 +1,21 @@
 // Packet 018 AC15, AC17: the team screen. Create, edit and retire with a confirmation step.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { AdminTeams } from "./AdminTeams";
-import { ADMIN, DATA, PLATFORM, bodyOf, callsTo, headersOf, json, page, stubApi } from "./testSupport";
+import {
+  ADMIN,
+  type Handler,
+  DATA,
+  PLATFORM,
+  bodyOf,
+  callsTo,
+  deferred,
+  headersOf,
+  json,
+  page,
+  stubApi,
+} from "./testSupport";
 
 const LIST = "GET /api/v1/teams?limit=200";
 const PLATFORM_TEAM = { ...PLATFORM, description: "Core services.", retired: false };
@@ -18,11 +30,19 @@ afterEach(() => {
 
 function renderTeams() {
   const navigate = vi.fn<(path: string) => void>();
-  render(<AdminTeams me={ADMIN} navigate={navigate} onSignedOut={vi.fn()} />);
-  return { navigate };
+  const onSessionChanged = vi.fn<() => void>();
+  render(
+    <AdminTeams
+      me={ADMIN}
+      navigate={navigate}
+      onSignedOut={vi.fn()}
+      onSessionChanged={onSessionChanged}
+    />,
+  );
+  return { navigate, onSessionChanged };
 }
 
-function stubTeams(extra: Record<string, () => Response> = {}) {
+function stubTeams(extra: Record<string, Handler> = {}) {
   return stubApi({ [LIST]: () => json(page([DATA_TEAM, LEGACY, PLATFORM_TEAM])), ...extra });
 }
 
@@ -149,4 +169,60 @@ test("a team name and description with HTML show as text", async () => {
   expect(await screen.findByRole("link", { name: "<script>alert(1)</script>" })).toBeTruthy();
   expect(screen.getByText("<b>bold</b>")).toBeTruthy();
   expect(document.querySelector("b, script")).toBeNull();
+});
+
+// ---- Round 2 (AC15): a write completion never closes another panel or drops its draft ----
+
+function panelButtonsDisabled(): boolean[] {
+  return ["Edit Data", "Retire Data", "Edit Platform", "Retire Platform"].map(
+    (name) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled,
+  );
+}
+
+test("while a team save is pending, no other panel opens, and the answer closes only its form", async () => {
+  const pending = deferred();
+  const fetchMock = stubTeams({ [`PATCH /api/v1/teams/${PLATFORM.id}`]: () => pending.promise });
+  renderTeams();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Platform" }));
+  const form = screen.getByRole("form", { name: "Edit team Platform" });
+  fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Platform ops" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  // The switch to team B is impossible while A's save is pending.
+  expect(panelButtonsDisabled()).toEqual([true, true, true, true]);
+  expect((screen.getByRole("button", { name: "Create team" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Edit Data" }));
+  expect(screen.queryByRole("form", { name: "Edit team Data" })).toBeNull();
+  await act(async () => pending.resolve(json({ ...PLATFORM_TEAM, name: "Platform ops" })));
+  expect(await screen.findByText("Team Platform ops saved.")).toBeTruthy();
+  expect(screen.queryByRole("form")).toBeNull();
+  expect(panelButtonsDisabled()).toEqual([false, false, false, false]);
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+  // Now team B's form opens, and its draft stays until its own save.
+  fireEvent.click(screen.getByRole("button", { name: "Edit Data" }));
+  const dataForm = screen.getByRole("form", { name: "Edit team Data" });
+  fireEvent.change(within(dataForm).getByLabelText("Name"), { target: { value: "Data draft" } });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect((within(dataForm).getByLabelText("Name") as HTMLInputElement).value).toBe("Data draft");
+});
+
+test("while a retirement is pending, no other panel opens, and the answer closes only its confirmation", async () => {
+  const pending = deferred();
+  stubTeams({ [RETIRE]: () => pending.promise });
+  renderTeams();
+  fireEvent.click(await screen.findByRole("button", { name: "Retire Data" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retire team" }));
+  expect(panelButtonsDisabled()).toEqual([true, true, true, true]);
+  expect((screen.getByRole("button", { name: "Create team" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Edit Platform" }));
+  expect(screen.queryByRole("form", { name: "Edit team Platform" })).toBeNull();
+  await act(async () => pending.resolve(json({ ...DATA_TEAM, retired: true })));
+  expect(await screen.findByText("Team Data is retired.")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Retire team Data?" })).toBeNull();
+});
+
+// Round 2 (AC13): a 403 on the team list asks the App to re-read /me
+test("a 403 on the team list asks the App to re-read /me", async () => {
+  stubApi({ [LIST]: () => json({ type: "forbidden" }, 403) });
+  const { onSessionChanged } = renderTeams();
+  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
 });
