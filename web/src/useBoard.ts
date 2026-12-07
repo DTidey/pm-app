@@ -122,6 +122,20 @@ class BoardClosed extends Error {}
 // Packet 024: the answer belongs to an older filter. The unit stops quietly, as for a closed board.
 class FilterChanged extends BoardClosed {}
 
+// Packet 024, final round: the follow-up read after a write. A filter change drops the read, and
+// its answer changes nothing, but the unit goes on, so the write still reports its outcome. A
+// closed board still stops the unit. The read of the new filter runs next in the queue.
+async function followUp<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof FilterChanged) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function ignoreClosed(error: unknown): undefined {
   if (error instanceof BoardClosed) {
     return undefined;
@@ -249,7 +263,7 @@ async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promis
     ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
-  const reloaded = await load(ctx, "background");
+  const reloaded = await followUp(() => load(ctx, "background"));
   if (outcome.kind !== "ok") {
     const retired = outcome.kind === "conflict" && outcome.problem === "team_retired";
     const reason = retired ? TEAM_RETIRED : (MOVE_FAILURES[outcome.kind] ?? "The move failed.");
@@ -268,7 +282,10 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   if (notice !== "") {
     ctx.report(notice, "");
   }
-  const reload = await reloadColumn(ctx, card.status);
+  // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
+  const reload: ReloadOutcome = (await followUp(() => reloadColumn(ctx, card.status))) ?? {
+    kind: "silent",
+  };
   if (outcome.kind !== "ok") {
     ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
   } else if (reload.kind === "failed") {

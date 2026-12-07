@@ -380,3 +380,65 @@ test("a 401 on a people page ends the session and stops the pages", async () => 
   expect(callsTo(fetchMock, `${PEOPLE}&cursor=p2`)).toHaveLength(1);
   expect(screen.queryByRole("checkbox", { name: "Ada Lovelace" })).toBeNull();
 });
+
+// Final round (AC12): a filter change drops the follow-up column read of a reorder, but the write
+// still reports its 403 or 409. The old-filter read never goes out, and the board shows the new
+// filter.
+test.each([
+  [403, { type: "forbidden", title: "x", status: 403 }, "You cannot reorder this task."],
+  [409, { type: "reorder_conflict", title: "x", status: 409, current: T2 }, "This card moved."],
+])("a reorder %s during a filter change still shows its reason", async (status, body, reason) => {
+  const written = deferred();
+  const REORDER = `POST /api/v1/tasks/${T2.id}/reorder`;
+  const oldReload = `GET ${BOARD_PATH}/columns/todo?done=recent&limit=50`;
+  const fetchMock = stubApi({
+    [BOARD]: () => json(board([T1, T2])),
+    [REORDER]: () => written.promise,
+    [MINE]: () => json(board([T1])),
+    ...OPTIONS,
+  });
+  renderBoard();
+  await openFilters();
+  await screen.findByRole("checkbox", { name: "Platform" }); // the options left the queue
+  fireEvent.click(screen.getByRole("button", { name: "Move T-2 to top" }));
+  await waitFor(() => expect(callsTo(fetchMock, REORDER)).toHaveLength(1));
+  fireEvent.change(screen.getByLabelText("Assigned to"), { target: { value: "me" } });
+  await act(async () => {
+    written.resolve(json(body, status));
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe(reason);
+  await waitFor(() => expect(todoIds()).toEqual(["T-1"]));
+  expect(callsTo(fetchMock, oldReload)).toHaveLength(0);
+  expect(screen.getByRole("alert").textContent).toBe(reason);
+});
+
+// Final round (AC12): the same rule on the move path. The filter changes while the follow-up board
+// read waits. The move still reports its reason, without a reload claim, and the late old-filter
+// answer changes nothing.
+test.each([
+  [403, { type: "forbidden", title: "x", status: 403 }, "You cannot move this task."],
+  [409, { type: "write_conflict", title: "x", status: 409 }, "This task changed."],
+])("a move %s with a dropped follow-up read still shows its reason", async (status, body, reason) => {
+  const followUp = deferred();
+  const MOVE = `POST /api/v1/tasks/${T1.id}/move`;
+  let boardReads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (boardReads++ === 0 ? json(board([T1, T2])) : followUp.promise),
+    [MOVE]: () => json(body, status),
+    [MINE]: () => json(board([T1])),
+    ...OPTIONS,
+  });
+  renderBoard();
+  await openFilters();
+  await screen.findByRole("checkbox", { name: "Platform" });
+  const group = screen.getByRole("group", { name: "Move T-1 to" });
+  fireEvent.click(within(group).getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  fireEvent.change(screen.getByLabelText("Assigned to"), { target: { value: "me" } });
+  await act(async () => {
+    followUp.resolve(json(board([T1, T2, T3])));
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe(reason);
+  await waitFor(() => expect(todoIds()).toEqual(["T-1"]));
+  expect(screen.queryByText("T-3")).toBeNull();
+});
