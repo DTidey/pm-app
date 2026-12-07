@@ -21,6 +21,7 @@ from pm.common.pagination import InvalidCursorError
 from pm.common.problems import (
     COLUMN_CHANGED,
     FORBIDDEN,
+    IF_MATCH_REQUIRED,
     INVALID_CURSOR,
     INVALID_REFERENCE,
     NOT_FOUND,
@@ -35,12 +36,17 @@ from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine
+from pm.modules.activity import router as activity_router
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.memberships import router as memberships_router
 from pm.modules.projects import router as projects_router
 from pm.modules.tasks import router as tasks_router
-from pm.modules.tasks.errors import ReorderConflictError, RevisionConflictError
+from pm.modules.tasks.errors import (
+    PreconditionRequiredError,
+    ReorderConflictError,
+    RevisionConflictError,
+)
 from pm.modules.teams import router as teams_router
 from pm.modules.users import router as users_router
 from pm.policy.errors import (
@@ -57,6 +63,7 @@ _POLICY_PROBLEMS = {
     InvalidCursorError: INVALID_CURSOR,
     InvalidReferenceError: INVALID_REFERENCE,
     ColumnChangedError: COLUMN_CHANGED,
+    PreconditionRequiredError: IF_MATCH_REQUIRED,
 }
 
 
@@ -151,4 +158,5 @@ def create_app(
     app.include_router(memberships_router.router)
     app.include_router(tasks_router.router)
     app.include_router(boards_router.router)
+    app.include_router(activity_router.router)
     return app

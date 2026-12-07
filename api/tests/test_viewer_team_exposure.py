@@ -49,6 +49,12 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/teams/{team_id}/memberships": [
         f"/api/v1/teams/{record}/memberships" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
     ],
+    # Packet 019: a viewer reads no task record (AC-02), so every task read gives 404.
+    "/api/v1/tasks/{task_id}": [f"/api/v1/tasks/{uuid.uuid7()}"],
+    "/api/v1/tasks/{task_id}/activity": [f"/api/v1/tasks/{uuid.uuid7()}/activity"],
+    "/api/v1/tasks/{task_id}/assignee-candidates": [
+        f"/api/v1/tasks/{uuid.uuid7()}/assignee-candidates"
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -64,6 +70,10 @@ API_WRITE_ROUTES = {
     "/api/v1/users/{user_id}/reactivate",
     "/api/v1/teams/{team_id}/retire",
     "/api/v1/teams/{team_id}/memberships/{user_id}",
+    # Packet 019: the assignee writes. `PATCH /api/v1/tasks/{task_id}` shares its path with the
+    # task read above. Viewers get 404 (test_task_edit_denials.py).
+    "/api/v1/tasks/{task_id}/assignees",
+    "/api/v1/tasks/{task_id}/assignees/{user_id}",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

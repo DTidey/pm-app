@@ -31,6 +31,8 @@ export interface RequestOptions {
   csrfToken?: string;
   // Packet 013: a JSON request body. Only the write routes send one.
   body?: unknown;
+  // Packet 019 (CON-01): the detail revision that a detail edit expects, sent in `If-Match`.
+  ifMatch?: number;
 }
 
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
@@ -40,6 +42,9 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
   }
   if (options.csrfToken !== undefined) {
     headers["X-PM-CSRF-Token"] = options.csrfToken;
+  }
+  if (options.ifMatch !== undefined) {
+    headers["If-Match"] = `"${options.ifMatch}"`;
   }
   const init: RequestInit = {
     method: options.method ?? "GET",
@@ -67,7 +72,8 @@ export type ApiResult<T> =
   | { kind: "forbidden" }
   | { kind: "not-found" }
   // Packet 018: `problem` is the `type` of the 409 body, so a screen can name the conflict.
-  | { kind: "conflict"; problem: string | null }
+  // Packet 019: `current` is the record of a `revision_conflict` body, as the server sent it.
+  | { kind: "conflict"; problem: string | null; current?: unknown }
   | { kind: "invalid"; items: ValidationItem[] }
   | { kind: "invalid-reference" }
   | { kind: "failed" };
@@ -97,8 +103,9 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
     case 404:
       return { kind: "not-found" };
     case 409: {
-      const type = ((await readBody(response)) as { type?: unknown } | null)?.type;
-      return { kind: "conflict", problem: typeof type === "string" ? type : null };
+      const body = (await readBody(response)) as { type?: unknown; current?: unknown } | null;
+      const problem = typeof body?.type === "string" ? body.type : null;
+      return { kind: "conflict", problem, current: body?.current };
     }
     case 422: {
       const body = await readBody(response);

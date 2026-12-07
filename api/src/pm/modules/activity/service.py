@@ -1,7 +1,7 @@
 """Write task activity (ACT-01, KX-08, CON-01) inside the caller's transaction.
 
 The caller writes the task change and the event in one transaction, so both commit or neither
-does. There is no read API yet (Increment 2).
+does. Packet 019 adds the read route (`reading.py`).
 """
 
 from __future__ import annotations
@@ -26,10 +26,12 @@ async def record_task_activity(
     project_id: uuid.UUID | None,
     details: dict[str, Any],
     occurred_at: datetime.datetime | ColumnElement[datetime.datetime] | None = None,
-) -> None:
-    """Append one task event for the task readers. `occurred_at` is for the demo fixture only."""
+) -> uuid.UUID:
+    """Append one task event for the task readers and return its ID (packet 019: the event of a
+    notification). `occurred_at` is for the demo fixture only."""
+    event_id = uuid.uuid7()
     values: dict[str, Any] = {
-        "id": uuid.uuid7(),
+        "id": event_id,
         "actor_id": actor_id,
         "action": action.value,
         "audience": Audience.TASK_READERS.value,
@@ -40,6 +42,7 @@ async def record_task_activity(
     if occurred_at is not None:
         values["occurred_at"] = occurred_at
     await connection.execute(activity.insert().values(**values))
+    return event_id
 
 
 def created_details(team_id: uuid.UUID, project_id: uuid.UUID | None) -> dict[str, Any]:
@@ -53,3 +56,19 @@ def created_details(team_id: uuid.UUID, project_id: uuid.UUID | None) -> dict[st
 
 def workflow_details(before: str, after: str) -> dict[str, Any]:
     return {"from_state": before, "to_state": after}
+
+
+# Packet 019 (ACT-01): the safe identifiers of the edit, team and assignee events. Never text.
+
+
+def edited_details(fields: list[str]) -> dict[str, Any]:
+    """The names of the changed fields (`title`, `description`), never the old or new text."""
+    return {"fields": fields}
+
+
+def team_details(before: uuid.UUID, after: uuid.UUID) -> dict[str, Any]:
+    return {"from_team_id": str(before), "to_team_id": str(after)}
+
+
+def assignee_details(user_id: uuid.UUID) -> dict[str, Any]:
+    return {"user_id": str(user_id)}

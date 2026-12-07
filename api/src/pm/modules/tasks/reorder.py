@@ -35,7 +35,7 @@ from pm.modules.tasks.ranks import (
     respace_run,
 )
 from pm.modules.tasks.schemas import ReorderEdge, TaskCard, TaskReorder
-from pm.modules.tasks.service import _read_row, card_from_row
+from pm.modules.tasks.service import _read_row, read_card
 from pm.modules.teams.models import team
 from pm.policy.actions import Action, ProjectRecord, TaskRecord, TeamRecord, authorize
 from pm.policy.actor import Actor
@@ -55,7 +55,7 @@ def _named_column(row: Any, body: TaskReorder) -> Column | None:
 
 async def _conflict(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> Exception:
     """409 with the card as the actor sees it now (its current column)."""
-    return ReorderConflictError(card_from_row(await _read_row(connection, actor, task_id)))
+    return ReorderConflictError(await read_card(connection, actor, task_id))
 
 
 def _authorize(actor: Actor, locked: Any, project: ProjectRecord | None) -> None:
@@ -168,6 +168,6 @@ async def reorder_task(
         if key is None:
             raise await _conflict(connection, fresh, task_id)
         await _write_rank(connection, column, task_id, key)
-        return card_from_row(await _read_row(connection, fresh, task_id))
+        return await read_card(connection, fresh, task_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)

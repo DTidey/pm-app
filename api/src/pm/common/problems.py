@@ -168,3 +168,15 @@ class ConflictError(Exception):
 
 def problem(body: dict[str, Any]) -> JSONResponse:
     return JSONResponse(body, status_code=int(body["status"]), media_type=MEDIA_TYPE)
+
+
+# Packet 019 (CON-01): a detail edit without `If-Match`, or with a value that is not one strong
+# entity tag of digits. The client did not read a revision, so a conflict body does not apply.
+IF_MATCH_REQUIRED: dict[str, Any] = {
+    "type": "if_match_required",
+    "title": "Send If-Match with the detail revision.",
+    "status": 428,
+}
+IF_MATCH_REQUIRED_RESPONSE: dict[int | str, dict[str, Any]] = {
+    428: _response("`If-Match` is missing or not valid.", IF_MATCH_REQUIRED)
+}

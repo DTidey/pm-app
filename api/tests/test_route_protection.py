@@ -65,6 +65,8 @@ async def test_every_api_route_is_protected() -> None:
             ("/api/v1/teams", {"GET", "POST"}),
             ("/api/v1/teams/{team_id}", {"GET", "PATCH"}),
             ("/api/v1/teams/{team_id}/memberships", {"GET", "POST"}),
+            # Packet 019 AC15: the task read and the general update share their path.
+            ("/api/v1/tasks/{task_id}", {"GET", "PATCH"}),
         ):
             assert _method_classes(app, path) == dict.fromkeys(methods, {ActivityClass.INTERACTIVE})
         for path in (
@@ -84,6 +86,11 @@ async def test_every_api_route_is_protected() -> None:
             # Packet 017 AC11: the reorder and the column page.
             "/api/v1/tasks/{task_id}/reorder",
             "/api/v1/projects/{project_id}/board/columns/{status}",
+            # Packet 019 AC15: assignees, candidates and activity.
+            "/api/v1/tasks/{task_id}/assignees",
+            "/api/v1/tasks/{task_id}/assignees/{user_id}",
+            "/api/v1/tasks/{task_id}/assignee-candidates",
+            "/api/v1/tasks/{task_id}/activity",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:

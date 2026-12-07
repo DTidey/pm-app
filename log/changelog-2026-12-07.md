@@ -197,3 +197,69 @@ Packet: `docs/specs/017-board-order.md`
 - Tests run the real `smoke_test` and `run_steps` with a fake Docker host. A failed or stalled step stops the run before the database start, and the cleanup runs.
 - A walk through the failure modes of the spec found one more gap: a service that is not a map. A new case covers it.
 - DEC-39 is in the decision register since PR #47 (merge `954b9c4`). The spec now cites it as recorded. The follow-up for the decision of 2026-12-07 names no number. The requester assigns it.
+
+# Packet 019: task detail, task edit, assignees and activity
+
+## Why project-link change is not built
+- The Increment 2 row of 06, section 2.3 names "task detail", "assignment notifications" and "activity". It does not name project-link changes. AT-17 and AT-18 have no increment.
+- DEC-37.8 (C) needs a confirmation that shows what becomes visible to the destination readers before the move saves. 01-work-management, section 6.4 adds a server check of that preview (P). No design for the preview exists.
+- The brief said: stop and ask when the scope is unclear. The spec asks David. The general update has no project field, so no path changes a project link today (AC-15).
+
+## Why assignee changes take no If-Match
+- D-05 asks for optimistic checks of replacement detail edits. Adding or removing one person is not a replacement.
+- With `If-Match` on assignee changes, an open editor gets a conflict after another user adds an assignee. D-05 says "unrelated detail edits do not cause conflicts".
+- The task row lock serialises assignee changes of one task. An add of an existing assignee changes nothing, so a double click and two concurrent adds give one row, one event and one notification.
+
+## Why a team change locks all four columns of the new team board
+- The update reads the task first, without a lock. A concurrent move can change the workflow column before the task row lock.
+- The card goes to the bottom of its current column on the new team board (KX-04). The write must hold the lock of that column. Locking all four columns in key order covers every column where the card can land. The lock order stays DEC-29.4.
+- The brief said "the bottom of its To Do column". KX-04 says "the bottom of its column on that board". The document wins.
+
+## Why 428 and not 409 for a missing If-Match
+- A client without `If-Match` did not read a revision. A conflict body with the current state does not answer that request. `428 Precondition Required` names the missing header.
+
+## Why the notification event is the activity row
+- NT-02 asks for a unique recipient and event pair. The activity row is the one record of the assignment event, and it is written in the same transaction. A separate event table repeats the same facts.
+
+## Why the downgrade keeps history
+- Revision `0006` adds four activity actions. A downgrade to `0005` restores the old check as `NOT VALID`. The rows of the new actions stay, and new rows of those actions are refused. No history is deleted.
+
+## Why the task page has its own request guard
+- Packet 017 requires that no board request or state update runs after the board closes. The task page is a separate screen and takes the same rule. A request starts only while the page is open, and its answer changes nothing after the page closed. A late `401` still reaches the app shell.
+- Writes run one at a time. After a write, the page reloads the task and the activity, so nothing changes on screen before the server answers.
+
+## Known limit
+- `web/src/adminAccess.test.tsx` (packet 018) failed twice in 18 runs on this host, once in the full suite and once alone. It waits on a `/me` answer with the default `findBy` timeout of 1 second. Packet 019 does not change admin code or that test.
+
+# Packet 019, review round 1: guarded requests, kept drafts and the candidate cursor
+
+## Why a failed reload keeps the page
+- After a conflict or a denial, the page reloads the task. Before the fix, a failed reload replaced the loaded task with the error, and the editor closed with the unsaved text.
+- KX-07 says "do not discard unsaved text". A network error or a server error says nothing about access. So the page keeps what it shows and adds an alert.
+- A 404 still replaces the page, because the reader can no longer read the task (RT-03 exception). A 401 still ends the session.
+
+## Why every request goes through the page guard
+- The candidate list checked once that the page was open, then requested more pages after the user left. The team list of the editor used `useApiData`, which drops a late 401.
+- One guard now covers every request of the page. It sends nothing after close and hands a late 401 to the app shell. One rule is simple to check, as in packet 017.
+
+## Why the candidate list follows the team
+- Eligibility depends on the responsible team for an operational task. After a team change, the old list offered people of the old team. The server refused them, but the select was wrong.
+
+## Why the anchor uses the eligible set
+- The cursor holds a user ID only. The page query filters the eligible people, but the anchor lookup read all users. A cursor that named another user then gave 200 instead of the 400 of the spec.
+
+## David's decisions (PM-6 A)
+- Project-link change: a separate packet. Retired-team move check: not decided here. Status-change notifications: Increment 3. Team change: the bottom of the current column.
+
+# Packet 019, review round 2: pending saves, conflict display and late writes
+
+## Why the fields are disabled while a save waits
+- The form closes on a saved answer. Text that the user typed after Save was then lost. KX-07 says "do not discard unsaved text".
+- Disabled fields are the simplest correct rule. The save answers fast, so the user waits only briefly.
+
+## Why the conflict task shows at once
+- After a 409, the form saves against the `current` task of the answer. Before the fix, a failed reload kept the old task on the page. The message "The current values are shown" was then false. The user then overwrote changes that the user never saw.
+- Now every task in a write answer shows at once. Older reloads still in flight change nothing.
+
+## Why a write checks the page again after its reload
+- The write awaited the reload and then returned its result. When the page closed during the reload, the caller still showed a notice and changed state. Now the write answers null, as the guard does for every other request.

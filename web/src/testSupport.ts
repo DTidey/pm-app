@@ -36,6 +36,7 @@ export function card(n: number, status: WorkflowState, revision = 1): TaskCard {
     status,
     workflow_revision: revision,
     scope_revision: 1,
+    assignees: [],
   };
 }
 

@@ -79,3 +79,15 @@ task = Table(
     Index("ix_task_project_board", "project_id", "workflow_state", "project_board_rank", "id"),
     Index("ix_task_team_board", "team_id", "workflow_state", "team_board_rank", "id"),
 )
+
+# Packet 019 (TK-03, ARCHITECTURE.md 5.1): the unique (task, user) pair of equal assignees, with no
+# lead flag. A removal deletes the row. The activity keeps the history (ACT-01).
+task_assignment = Table(
+    "task_assignment",
+    metadata,
+    Column("task_id", UUID(as_uuid=True), ForeignKey("task.id"), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("user.id"), primary_key=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("created_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
+    Index("ix_task_assignment_user", "user_id"),
+)

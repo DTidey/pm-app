@@ -1,0 +1,143 @@
+// Packet 019: the task detail page at /tasks/<task_id> (KX-07). The items come in the KX-07 order:
+// title and ID, status, project or Operational, responsible team, assignees, description and
+// activity. There are no custom fields and no comments yet, so those sections are absent.
+//
+// No project-link control: no project-link operation exists (KX-07: only for an actor who can
+// perform it). The server checks every request. The screens only hide what a role cannot use.
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { type ApiResult, type Me, canWrite } from "./api";
+import { orderQuery, parseOrder } from "./boardSort";
+import { WORKFLOW_LABELS } from "./labels";
+import { Link } from "./Link";
+import { type Navigate, PROJECTS_PATH, boardReturn, projectPath } from "./route";
+import { TaskActivity } from "./TaskActivity";
+import { TaskAssignees } from "./TaskAssignees";
+import type { TaskDetail as Task } from "./taskApi";
+import { TaskEditForm } from "./TaskEditForm";
+import { useTaskPage } from "./useTaskPage";
+
+interface TaskDetailProps {
+  taskId: string;
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: () => void;
+}
+
+// KX-07 and KX-11: "Back to board" restores the sort of the board that opened the task. The
+// history state holds the sort keys only, and they pass the board's own parser again.
+function backLink(task: Task | null): { to: string; label: string } {
+  if (task?.project == null) {
+    return { to: PROJECTS_PATH, label: "All projects" };
+  }
+  const state = boardReturn();
+  const query = state?.projectId === task.project.id ? orderQuery(parseOrder(state.query)) : "";
+  const board = projectPath(task.project.id);
+  return { to: query === "" ? board : `${board}?${query}`, label: "Back to board" };
+}
+
+function loadMessage(result: ApiResult<Task>): string {
+  return result.kind === "not-found"
+    ? "This task was not found."
+    : "The task could not be loaded. Try again later.";
+}
+
+export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProps) {
+  const page = useTaskPage(taskId, onSignedOut);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [alert, setAlert] = useState("");
+  // The token can rotate while the page is open, so each write reads it when it starts.
+  const token = useRef(me.csrf_token);
+  useLayoutEffect(() => {
+    token.current = me.csrf_token;
+  });
+  const csrfToken = () => token.current;
+  const report = (nextNotice: string, nextAlert: string) => {
+    setNotice(nextNotice);
+    setAlert(nextAlert);
+  };
+  const task = page.task?.kind === "ok" ? page.task.data : null;
+  const writer = canWrite(me.role);
+  const back = backLink(task);
+
+  return (
+    <section aria-labelledby="task-heading">
+      <p>
+        <Link to={back.to} navigate={navigate}>
+          {back.label}
+        </Link>
+      </p>
+      {task === null && <h2 id="task-heading">Task</h2>}
+      {page.task === null && <p>Loading.</p>}
+      {page.task !== null && page.task.kind !== "ok" && page.task.kind !== "signed-out" && (
+        <p role="alert">{loadMessage(page.task)}</p>
+      )}
+      {task !== null && (
+        <>
+          <h2 id="task-heading">
+            {task.title} ({task.display_id})
+          </h2>
+          <dl className="task-facts">
+            <dt>Status</dt>
+            <dd>
+              {WORKFLOW_LABELS[task.status]}
+              {task.archived && " (archived)"}
+            </dd>
+            <dt>Project</dt>
+            <dd>{task.project === null ? "Operational" : `${task.project.name} (${task.project.display_id})`}</dd>
+            <dt>Responsible team</dt>
+            <dd>{task.team.name}</dd>
+          </dl>
+          <TaskAssignees
+            task={task}
+            writer={writer}
+            busy={page.busy}
+            csrfToken={csrfToken}
+            request={page.request}
+            write={page.write}
+            report={report}
+          />
+          <section aria-labelledby="description-heading">
+            <h3 id="description-heading">Description</h3>
+            <p className="task-description">{task.description ?? "No description."}</p>
+          </section>
+          {writer && !editing && (
+            <button
+              type="button"
+              disabled={page.busy}
+              onClick={() => {
+                report("", "");
+                setEditing(true);
+              }}
+            >
+              Edit
+            </button>
+          )}
+          {writer && editing && (
+            <TaskEditForm
+              task={task}
+              busy={page.busy}
+              csrfToken={csrfToken}
+              request={page.request}
+              write={page.write}
+              onDone={(message) => {
+                setEditing(false);
+                report(message, "");
+              }}
+              onCancel={() => setEditing(false)}
+            />
+          )}
+        </>
+      )}
+      {page.reloadFailed && (
+        <p role="alert">The task did not reload. Your unsaved text is kept. Try again later.</p>
+      )}
+      <p role="status">{notice}</p>
+      {alert !== "" && <p role="alert">{alert}</p>}
+      {task !== null && (
+        <TaskActivity activity={page.activity} onMore={() => void page.loadMoreActivity()} />
+      )}
+    </section>
+  );
+}

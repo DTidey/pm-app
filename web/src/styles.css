@@ -154,3 +154,18 @@ td {
 .load-more {
   margin-top: 0.5rem;
 }
+
+/* Packet 019: the task page (KX-07). */
+.task-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.task-facts dt {
+  font-weight: 600;
+}
+
+.task-description {
+  white-space: pre-wrap;
+}

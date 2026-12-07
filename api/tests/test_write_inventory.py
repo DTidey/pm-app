@@ -21,6 +21,7 @@ import pm.modules
 from access_support import World
 from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
+from detail_support import assign, patch_task, unassign
 from identity_support import Browser
 from pm.operator.access_fixture import project_id
 from pm.policy import write
@@ -46,6 +47,19 @@ async def _reorder(browser: Browser, world: World, made: dict[str, Any]) -> Resu
     return await reorder(browser, made["card"]["id"], column="blocked", to="top")
 
 
+async def _patch_task(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 019: the general update of the created task."""
+    return await patch_task(browser, made["card"]["id"], {"title": "Inventory 2"}, if_match=1)
+
+
+async def _assign(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await assign(browser, made["card"]["id"], world.users["owner"])
+
+
+async def _unassign(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await unassign(browser, made["card"]["id"], world.users["owner"])
+
+
 async def _create_team(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await send(browser, "POST", "/api/v1/teams", {"name": "Inventory"})
 
@@ -56,6 +70,9 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/tasks"): _create_task,
     ("POST", "/api/v1/tasks/{task_id}/move"): _move,
     ("POST", "/api/v1/tasks/{task_id}/reorder"): _reorder,
+    ("PATCH", "/api/v1/tasks/{task_id}"): _patch_task,
+    ("POST", "/api/v1/tasks/{task_id}/assignees"): _assign,
+    ("DELETE", "/api/v1/tasks/{task_id}/assignees/{user_id}"): _unassign,
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
         b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
     ),

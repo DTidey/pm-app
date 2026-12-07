@@ -17,7 +17,7 @@ from pm.auth.models import Role, user
 from pm.modules.projects.enums import Visibility
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.models import task
-from pm.modules.teams.models import team
+from pm.modules.teams.models import team, team_membership
 from pm.policy.actor import Actor
 
 
@@ -113,6 +113,68 @@ def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
         .join(project, project.c.id == task.c.project_id)
         .where(project_visible(actor), task.c.archived.is_(False))
     )
+
+
+def _reads_project(project_id: uuid.UUID) -> ColumnElement[bool]:
+    """AC-03, AC-04: the condition that the outer `user` row can read the project now, through a
+    route other than the administrator role. A retired team opens nothing (DEC-32.1)."""
+    person_grant = (
+        exists()
+        .where(
+            project_access_grant.c.project_id == project.c.id,
+            project_access_grant.c.user_id == user.c.id,
+        )
+        .correlate(project, user)
+    )
+    team_grant = (
+        exists()
+        .where(
+            project_access_grant.c.project_id == project.c.id,
+            team_membership.c.team_id == project_access_grant.c.team_id,
+            team_membership.c.user_id == user.c.id,
+            team.c.id == project_access_grant.c.team_id,
+            team.c.retired.is_(False),
+        )
+        .correlate(project, user)
+    )
+    routes = or_(
+        project.c.visibility == Visibility.ORGANISATION.value,
+        project.c.owner_id == user.c.id,
+        person_grant,
+        team_grant,
+    )
+    return exists().where(project.c.id == project_id, routes).correlate(user)
+
+
+def eligible_assignees(
+    project_id: uuid.UUID | None, team_id: uuid.UUID
+) -> Select[tuple[object, ...]]:
+    """Packet 019 (TK-03.P, AC-17): the users who can become a new assignee of a task now.
+
+    An enabled Contributor or administrator. A project task: the user can read the project, with
+    no team membership needed. An operational task: the user is a member of the responsible team,
+    and the team is not retired. The users are not filtered by the actor: an actor who can assign
+    on the task can see who is eligible (01-work-management, section 6.2, selectable people).
+    """
+    writer = and_(
+        user.c.suspended.is_(False),
+        user.c.role.in_([Role.CONTRIBUTOR.value, Role.SERVICE_ADMINISTRATOR.value]),
+    )
+    statement = select(user.c.id, user.c.name)
+    if project_id is None:
+        member = (
+            exists()
+            .where(
+                team_membership.c.user_id == user.c.id,
+                team_membership.c.team_id == team_id,
+                team.c.id == team_membership.c.team_id,
+                team.c.retired.is_(False),
+            )
+            .correlate(user)
+        )
+        return statement.where(writer, member)
+    administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
+    return statement.where(writer, or_(administrator, _reads_project(project_id)))
 
 
 def project_grants(actor: Actor | None, project_id: uuid.UUID) -> Select[tuple[object, ...]]:

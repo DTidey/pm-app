@@ -133,9 +133,11 @@ GRANT USAGE ON project_display_number_seq TO <runtime-user>;
 GRANT USAGE ON task_display_number_seq TO <runtime-user>;
 GRANT SELECT, INSERT ON activity TO <runtime-user>;
 GRANT INSERT ON admin_audit TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON task_assignment TO <runtime-user>;
+GRANT SELECT, INSERT ON notification TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. No route reads or changes notification records yet, so the runtime role gets `SELECT` and `INSERT` only on `notification`.
 
 ## Local stack
 
@@ -298,7 +300,7 @@ Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, s
 - A stale revision gives `409` with the current card. Reload the board and try again.
 - A Portfolio viewer gets `403` on a board and `404` on a move. The project list shows the viewer the four task counts of each project.
 - The project list and the project detail show the task counts for To Do, In Progress, Blocked and Done.
-- Each create and each move writes one task activity event in the same transaction (ACT-01). There is no route that reads activity yet.
+- Each create and each move writes one task activity event in the same transaction (ACT-01). Packet 019 adds the route that reads activity ("Task detail").
 - Packet 017: the board and the column route take `sort` (`manual`, `task_id`, `title`, `state_entered_at` or `updated_at`) and `dir` (`asc` or `desc`). Each column has a `next_cursor` for Load more. The server stores no sort.
 - A reorder changes only the order of the named board. It changes no revision and writes no activity event. A task that is no longer in the named column gives `409` with the current card. A cursor of another column, sort or user gives `400`. A changed column gives `409`. Reload the column in both cases.
 
@@ -340,6 +342,34 @@ To see the conflict message, open one board in two tabs. Move a card in the firs
 | `viewer` | Sees the project list with the status and the task counts. Gets no Create project, no board and no Move to. A board address shows "You do not have access to this board." |
 
 The screens hide the controls that a role cannot use. The server still checks every request.
+
+### Task detail
+
+Packet 019 adds the task detail page, task edit, assignees and the task activity display. Every `PATCH`, `POST` and `DELETE` needs the CSRF token in `X-PM-CSRF-Token`.
+
+| Route | What it does | Who can use it |
+|---|---|---|
+| `GET /api/v1/tasks/{task_id}` | The task detail. The `ETag` header holds the detail revision | Contributors and administrators who can see the task |
+| `PATCH /api/v1/tasks/{task_id}` | Changes the title, the description or the responsible team. Send the detail revision in `If-Match`, for example `If-Match: "3"` | Contributors and administrators who can see the task. An operational team change needs membership of the new team |
+| `GET /api/v1/tasks/{task_id}/assignee-candidates` | The people who can become a new assignee, names only | Contributors and administrators who can change the assignees |
+| `POST /api/v1/tasks/{task_id}/assignees` | Adds a person with `{"user_id": "..."}`. `201` for a new assignee, `200` when the person is an assignee already | Contributors and administrators who can see the task |
+| `DELETE /api/v1/tasks/{task_id}/assignees/{user_id}` | Removes a person | Contributors and administrators who can see the task |
+| `GET /api/v1/tasks/{task_id}/activity` | The task activity, newest first, with `limit` and `cursor` | Contributors and administrators who can see the task |
+
+- A missing `If-Match` gives `428` with `if_match_required`. A stale `If-Match` gives `409` with `revision_conflict` and the current task.
+- The general update has no project field. A project-link change is not built yet.
+- A new assignee must be an enabled Contributor or administrator who can see the task. An operational task also needs membership of its team.
+- Each new assignee gets one notification record, except the person who made the change. No screen shows notifications yet.
+- A Portfolio viewer gets `404` on every task route.
+
+Do the task detail steps after the demo walk-through:
+
+1. On the board, select the title of a card. The task page opens at `/tasks/<task_id>`.
+2. Select "Edit", change the title and select "Save". The page shows "Saved." and the activity shows the edit.
+3. Under "Assignees", choose a person and select "Add". The card on the board then shows the person.
+4. Select "Back to board". The board opens with the sort that it had.
+
+To see the conflict message, open one task in two tabs. Save a change in the first tab, then save another change in the second tab. The second tab keeps your text and shows the current values.
 
 ### Administration
 
