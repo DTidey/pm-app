@@ -7,12 +7,13 @@ set the owner, display numbers, ranks or revisions.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from enum import StrEnum
+from typing import Annotated, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
-from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, WorkflowState
+from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, Board, WorkflowState
 
 
 class _Strict(BaseModel):
@@ -47,6 +48,39 @@ class TaskMove(_Strict):
     status: WorkflowState
     expected_workflow_revision: Annotated[int, Field(ge=1)]
     expected_scope_revision: Annotated[int, Field(ge=1)]
+
+
+class ReorderEdge(StrEnum):
+    """KX-10: Move to top and Move to bottom act on the whole column."""
+
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
+class TaskReorder(_Strict):
+    """KX-10 and ARCHITECTURE.md 5.3: the board and the column that the user saw (the intended
+    column), and either the new neighbours or a column edge. No rank and no revision.
+
+    `before_id` is the card directly before (above) the moved card after the reorder. `after_id`
+    is the card directly after (below) it.
+    """
+
+    board: Board
+    column: WorkflowState
+    before_id: uuid.UUID | None = None
+    after_id: uuid.UUID | None = None
+    to: ReorderEdge | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        neighbours = [n for n in (self.before_id, self.after_id) if n is not None]
+        if self.to is None and not neighbours:
+            raise ValueError("name a neighbour or a column edge")
+        if self.to is not None and neighbours:
+            raise ValueError("name either neighbours or a column edge, not both")
+        if len(neighbours) == 2 and self.before_id == self.after_id:
+            raise ValueError("the two neighbours must differ")
+        return self
 
 
 class TeamRef(_Strict):

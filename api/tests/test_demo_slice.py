@@ -23,6 +23,8 @@ from pm.auth.tokens import csrf_token
 from pm.operator.access_fixture import team_id
 from task_support import (
     CARD_KEYS,
+    COLUMN_KEYS,
+    COLUMN_PAGE_KEYS,
     TASK_KEYS,
     board,
     column,
@@ -79,13 +81,41 @@ async def test_no_rank_in_any_response(app: FastAPI, world: World) -> None:
     responses.append(await board(owner, project["id"], "done=all"))
     responses.append(await get(owner, "/api/v1/projects"))
     responses.append(await get(owner, f"/api/v1/projects/{project['id']}"))
-    assert [r.status for r in responses] == [201, 200, 409, 200, 200, 200, 200]
+    # Packet 017 AC10: the reorder, its 409, the board with a cursor and the column pages.
+    second = (await create_task(owner, PLATFORM, project["id"], "Second")).json()
+    third = (await create_task(owner, PLATFORM, project["id"], "Third")).json()
+    reorder_path = f"/api/v1/tasks/{second['id']}/reorder"
+    responses.append(await post(owner, reorder_path, {"board": "project", "column": "todo",
+                                                      "before_id": third["id"]}))  # fmt: skip
+    responses.append(await post(owner, reorder_path, {"board": "project", "column": "done",
+                                                      "to": "top"}))  # fmt: skip
+    paged = await board(owner, project["id"], "limit=1&sort=title&dir=desc")
+    cursor = column(paged.json(), "todo")["next_cursor"]
+    columns = f"/api/v1/projects/{project['id']}/board/columns"
+    responses.append(paged)
+    responses.append(
+        await get(owner, f"{columns}/todo", f"limit=1&sort=title&dir=desc&cursor={cursor}")
+    )
+    responses.append(await get(owner, f"{columns}/done", "done=all"))
+    responses.append(await get(owner, f"{columns}/todo", f"cursor={cursor}"))  # 400
+    assert [r.status for r in responses] == [
+        201, 200, 409, 200, 200, 200, 200, 200, 409, 200, 200, 200, 400
+    ]  # fmt: skip
     assert set(responses[1].json()) == CARD_KEYS
     assert set(responses[2].json()["current"]) == CARD_KEYS
+    assert set(responses[7].json()) == CARD_KEYS
+    assert set(responses[8].json()) == {"type", "title", "status", "current"}
+    assert set(responses[8].json()["current"]) == CARD_KEYS
+    for each in responses[9].json()["columns"]:
+        assert set(each) == COLUMN_KEYS
+    assert set(responses[10].json()) == COLUMN_PAGE_KEYS
+    assert set(responses[11].json()) == COLUMN_PAGE_KEYS
+    assert set(responses[12].json()) == {"type", "title", "status"}
     ranks = await value(
         world.engine,
-        "SELECT json_build_array(project_board_rank, team_board_rank) FROM task WHERE id = :id",
-        id=uuid.UUID(task["id"]),
+        "SELECT json_agg(r) FROM task, LATERAL (VALUES (project_board_rank), (team_board_rank))"
+        " AS v(r) WHERE project_id = :id",
+        id=uuid.UUID(project["id"]),
     )
     for result in responses:
         keys = _keys(result.json())
@@ -102,6 +132,8 @@ async def test_no_rank_in_any_response(app: FastAPI, world: World) -> None:
         ("POST", "/api/v1/projects"),
         ("POST", "/api/v1/tasks"),
         ("POST", f"/api/v1/tasks/{uuid.uuid7()}/move"),
+        ("POST", f"/api/v1/tasks/{uuid.uuid7()}/reorder"),  # packet 017
+        ("GET", f"/api/v1/projects/{uuid.uuid7()}/board/columns/todo"),  # packet 017
     ],
 )
 async def test_new_routes_need_a_session(
@@ -124,7 +156,13 @@ async def test_new_routes_need_a_session(
 # AC14 (packet 007 CSRF, ARCHITECTURE.md 4.1): every POST without the CSRF token or with a
 # foreign Origin is refused before it writes
 @pytest.mark.parametrize(
-    "path", ["/api/v1/projects", "/api/v1/tasks", f"/api/v1/tasks/{uuid.uuid7()}/move"]
+    "path",
+    [
+        "/api/v1/projects",
+        "/api/v1/tasks",
+        f"/api/v1/tasks/{uuid.uuid7()}/move",
+        f"/api/v1/tasks/{uuid.uuid7()}/reorder",  # packet 017
+    ],
 )
 @pytest.mark.parametrize("problem", ["no-token", "bad-token", "foreign-origin"])
 async def test_posts_need_csrf(app: FastAPI, world: World, path: str, problem: str) -> None:
@@ -157,9 +195,24 @@ async def test_openapi_lists_demo_routes(app: FastAPI) -> None:
     assert set(paths["/api/v1/projects/{project_id}/board"]["get"]["responses"]) == {
         "200", "401", "403", "404", "422"
     }  # fmt: skip
+    # Packet 017 AC11: the reorder and the column page of Load more
+    assert set(paths["/api/v1/tasks/{task_id}/reorder"]["post"]["responses"]) == {
+        "200", "401", "403", "404", "409", "422", "503"
+    }  # fmt: skip
+    column_page = paths["/api/v1/projects/{project_id}/board/columns/{status}"]["get"]
+    assert set(column_page["responses"]) == {"200", "400", "401", "403", "404", "409", "422"}
+    board_params = {
+        p["name"] for p in paths["/api/v1/projects/{project_id}/board"]["get"]["parameters"]
+    }
+    assert {"sort", "dir", "done", "limit"} <= board_params
     schemas = openapi["components"]["schemas"]
     assert set(schemas["TaskCard"]["properties"]) == CARD_KEYS
     assert set(schemas["TaskView"]["properties"]) == TASK_KEYS
     assert set(schemas["ProjectBoard"]["properties"]) == {"project", "columns", "done_window"}
+    assert set(schemas["BoardColumn"]["properties"]) == COLUMN_KEYS
+    assert set(schemas["ColumnPage"]["properties"]) == COLUMN_PAGE_KEYS
+    assert set(schemas["TaskReorder"]["properties"]) == {
+        "board", "column", "before_id", "after_id", "to"
+    }  # fmt: skip
     for name, schema in schemas.items():
         assert not [key for key in schema.get("properties", {}) if "rank" in key], name

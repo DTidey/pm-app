@@ -19,3 +19,10 @@ class WorkflowState(StrEnum):
 DISPLAY_PREFIX = "T-"  # DEC-26
 TASK_TITLE_MAX = 250  # 01-work-management, section 12.1 (P)
 DESCRIPTION_MAX = 20000  # 01-work-management, section 12.1 (P), projects and tasks
+
+
+class Board(StrEnum):
+    """ARCHITECTURE.md 5.3: each board has its own manual order (KX-04)."""
+
+    PROJECT = "project"
+    TEAM = "team"

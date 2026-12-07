@@ -81,6 +81,9 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/projects/{project_id}/board",
             "/api/v1/tasks",
             "/api/v1/tasks/{task_id}/move",
+            # Packet 017 AC11: the reorder and the column page.
+            "/api/v1/tasks/{task_id}/reorder",
+            "/api/v1/projects/{project_id}/board/columns/{status}",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:

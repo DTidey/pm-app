@@ -116,3 +116,32 @@ def test_suspended(role: Role) -> None:
 )
 def test_adversarial_wrong_record_type(action: Action, record: object) -> None:
     assert not authorize(_actor(ADMIN, member=True), action, record)
+
+
+# Packet 017 AC3 (AC-08 note 9, LIF-01, LIF-02, LIF-03, AC-17): `task.reorder` gives the same
+# answer as `task.move` for every role, lifecycle state, archive flag and team relation
+REORDER_CASES = [
+    (role, member, enabled, record)
+    for role in (VIEWER, CONTRIBUTOR, ADMIN)
+    for member in (False, True)
+    for enabled in (False, True)
+    for record in (
+        [_task(_project(status)) for status in OPEN + CLOSED]
+        + [_task(_project(archived=True)), _task(_project(), archived=True)]
+        + [_task(None), _task(None, archived=True)]
+    )
+]
+
+
+@pytest.mark.parametrize(("role", "member", "enabled", "record"), REORDER_CASES)
+def test_reorder_matches_move(role: Role, member: bool, enabled: bool, record: TaskRecord) -> None:
+    actor = _actor(role, enabled=enabled, member=member)
+    assert authorize(actor, Action.TASK_REORDER, record) is authorize(
+        actor, Action.TASK_MOVE, record
+    )
+
+
+# Packet 017 AC3 adversarial: a reorder never runs on a record of another type
+@pytest.mark.parametrize("record", [None, _project(), TEAM, TaskCreateRecord(_project(), TEAM)])
+def test_adversarial_reorder_wrong_record(record: object) -> None:
+    assert not authorize(_actor(ADMIN, member=True), Action.TASK_REORDER, record)

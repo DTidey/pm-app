@@ -1,8 +1,10 @@
 """The project board through the policy selectors (POL-01, KB-01, KX-01, KX-04, KX-05).
 
 Four columns in the fixed order. Each column holds the first cards in `(project_board_rank, id)`
-order and its total before the limit. The counts and the cards come from `visible_tasks()` in one
-snapshot (FL-01). No rank leaves the server (ARCHITECTURE.md 5.3).
+order, or in the Sort by order (KX-11, packet 017), and its total before the limit. The counts
+and the cards come from `visible_tasks()` in one snapshot (FL-01). No rank leaves the server
+(ARCHITECTURE.md 5.3). Packet 017 adds a sealed cursor to each column and the column page of
+Load more (KX-04).
 """
 
 from __future__ import annotations
@@ -14,18 +16,31 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, func, select, true
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.common.sealing import CursorSealer
 from pm.db.engine import read_snapshot
+from pm.modules.boards.errors import ColumnChangedError
+from pm.modules.boards.paging import (
+    ColumnContext,
+    Position,
+    fingerprint,
+    open_cursor,
+    seal_cursor,
+)
 from pm.modules.boards.schemas import (
     BoardColumn,
+    BoardOrder,
     BoardProject,
+    ColumnPage,
     DoneScope,
     DoneWindow,
     ProjectBoard,
 )
+from pm.modules.boards.sorting import after_anchor, column_order
 from pm.modules.projects.enums import DISPLAY_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task
+from pm.modules.tasks.schemas import TaskCard
 from pm.modules.tasks.service import card_from_row, card_statement
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
@@ -69,19 +84,67 @@ async def _column_totals(
     return totals, recent_done
 
 
-def _column_page(
-    actor: Actor, project_id: uuid.UUID, state: WorkflowState, since: datetime.datetime | None
+def _column_cards(
+    actor: Actor,
+    project_id: uuid.UUID,
+    state: WorkflowState,
+    since: datetime.datetime | None,
+    order: BoardOrder,
 ) -> Select[tuple[object, ...]]:
     window = task.c.state_entered_at >= since if since is not None else true()
     return (
         card_statement(actor)
         .where(_on_board(project_id), task.c.workflow_state == state.value, window)
-        .order_by(task.c.project_board_rank, task.c.id)
+        .order_by(*column_order(order))
+    )
+
+
+def _since(
+    state: WorkflowState, done: DoneScope, cutoff: datetime.datetime
+) -> datetime.datetime | None:
+    """KX-05: only the Done column with the recent scope has a window."""
+    return cutoff if state is WorkflowState.DONE and done is DoneScope.RECENT else None
+
+
+def _next_cursor(
+    sealer: CursorSealer,
+    context: ColumnContext,
+    ids: list[uuid.UUID],
+    total: int,
+    since: datetime.datetime | None,
+) -> str | None:
+    """A cursor after the last loaded card, or None when the column has no more cards."""
+    if not ids or len(ids) >= total:
+        return None
+    position = Position(ids[-1], len(ids), fingerprint(total, ids), since)
+    return seal_cursor(sealer, context, position)
+
+
+async def _cards(
+    connection: AsyncConnection, statement: Select[tuple[object, ...]]
+) -> list[TaskCard]:
+    return [card_from_row(row) for row in (await connection.execute(statement)).all()]
+
+
+def _done_window(
+    done: DoneScope, cutoff: datetime.datetime, totals: dict[str, int], recent_done: int
+) -> DoneWindow:
+    return DoneWindow(
+        scope=done,
+        cutoff=cutoff,
+        recent_total=recent_done,
+        all_total=totals.get(WorkflowState.DONE.value, 0),
     )
 
 
 async def project_board(
-    engine: AsyncEngine, actor: Actor, project_id: uuid.UUID, done: DoneScope, limit: int
+    engine: AsyncEngine,
+    actor: Actor,
+    project_id: uuid.UUID,
+    done: DoneScope,
+    limit: int,
+    order: BoardOrder,
+    sealer: CursorSealer,
 ) -> ProjectBoard:
     cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
     async with read_snapshot(engine) as connection:
@@ -89,18 +152,62 @@ async def project_board(
         totals, recent_done = await _column_totals(connection, actor, project_id, cutoff)
         columns = []
         for state in WorkflowState:
-            since = cutoff if state is WorkflowState.DONE and done is DoneScope.RECENT else None
-            page = _column_page(actor, project_id, state, since).limit(limit)
-            cards = [card_from_row(card) for card in (await connection.execute(page)).all()]
+            since = _since(state, done, cutoff)
+            statement = _column_cards(actor, project_id, state, since, order).limit(limit)
+            cards = await _cards(connection, statement)
             total = recent_done if since is not None else totals.get(state.value, 0)
-            columns.append(BoardColumn(status=state, items=cards, total=total))
-    window = DoneWindow(
-        scope=done,
-        cutoff=cutoff,
-        recent_total=recent_done,
-        all_total=totals.get(WorkflowState.DONE.value, 0),
-    )
+            context = ColumnContext(project_id, state, order, done, actor.user_id)
+            cursor = _next_cursor(sealer, context, [card.id for card in cards], total, since)
+            columns.append(BoardColumn(status=state, items=cards, total=total, next_cursor=cursor))
     board_project = BoardProject(
         id=row.id, display_id=f"{DISPLAY_PREFIX}{row.display_number}", name=row.name
     )
+    window = _done_window(done, cutoff, totals, recent_done)
     return ProjectBoard(project=board_project, columns=columns, done_window=window)
+
+
+async def _loaded_ids(
+    connection: AsyncConnection, statement: Select[tuple[object, ...]], count: int
+) -> list[uuid.UUID]:
+    """The IDs of the first `count` cards, in the column order."""
+    return [row.id for row in (await connection.execute(statement.limit(count))).all()]
+
+
+async def column_page(
+    engine: AsyncEngine,
+    actor: Actor,
+    project_id: uuid.UUID,
+    page: ColumnContext,
+    limit: int,
+    cursor: str | None,
+    sealer: CursorSealer,
+) -> ColumnPage:
+    """KX-04: the first page of one column (a reload of the loaded range), or the next page after
+    a cursor. A cursor of another context gives 400. A changed column gives 409."""
+    position = open_cursor(sealer, cursor, page) if cursor is not None else None
+    async with read_snapshot(engine) as connection:
+        await _board_project(connection, actor, project_id)
+        now_cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
+        cutoff = position.cutoff if position and position.cutoff else now_cutoff
+        totals, recent_done = await _column_totals(connection, actor, project_id, cutoff)
+        since = _since(page.status, page.done, cutoff)
+        total = recent_done if since is not None else totals.get(page.status.value, 0)
+        statement = _column_cards(actor, project_id, page.status, since, page.order)
+        loaded: list[uuid.UUID] = []
+        if position is not None:
+            loaded = await _loaded_ids(connection, statement, position.loaded)
+            if fingerprint(total, loaded) != position.fingerprint:
+                raise ColumnChangedError()
+            statement = statement.where(after_anchor(page.order, position.anchor))
+        cards = await _cards(connection, statement.limit(limit))
+    ids = loaded + [card.id for card in cards]
+    window = None
+    if page.status is WorkflowState.DONE:
+        window = _done_window(page.done, cutoff, totals, recent_done)
+    return ColumnPage(
+        status=page.status,
+        items=cards,
+        total=total,
+        next_cursor=_next_cursor(sealer, page, ids, total, since),
+        done_window=window,
+    )

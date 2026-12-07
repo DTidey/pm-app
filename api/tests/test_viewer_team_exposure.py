@@ -34,6 +34,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/projects/{project_id}/board": [
         f"/api/v1/projects/{record}/board" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
     ],
+    # Packet 017: the column page of Load more. A viewer gets 403 or 404, like the board.
+    "/api/v1/projects/{project_id}/board/columns/{status}": [
+        f"/api/v1/projects/{record}/board/columns/todo"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
     "/api/v1/teams": ["/api/v1/teams"],
     "/api/v1/teams/{team_id}": [
         f"/api/v1/teams/{record}" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
@@ -50,6 +55,7 @@ API_GET_ROUTES: dict[str, list[str]] = {
 API_WRITE_ROUTES = {
     "/api/v1/tasks",
     "/api/v1/tasks/{task_id}/move",
+    "/api/v1/tasks/{task_id}/reorder",  # packet 017
     # Packet 018: the administration writes. Viewers get 403 or 404 (test_admin_denials.py).
     # `POST /api/v1/teams`, `PATCH /api/v1/teams/{team_id}` and the membership add share their
     # paths with GET routes above.

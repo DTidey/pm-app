@@ -1,6 +1,6 @@
 // Packet 002 AC9: the page renders. Packet 007 AC19: sign-in link, signed-in user, sign-out.
 // Packet 013 AC1, AC13: the screen of the address, Back, and 401 from a screen.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -387,10 +387,16 @@ test("a focus check that returns another user drops every draft and all data of 
 
 test("a focus check that returns the same user keeps the draft and the board", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  // Packet 017 review round 4: two cards, so a reorder and a Move to can follow the rotation.
+  const [first, second] = [{ ...card(1, "todo"), title: "A secret" }, card(2, "todo")];
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
-    [BOARD]: A_BOARD,
+    [BOARD]: () => json(board([first, second])),
     [TEAMS]: TEAM_PAGE,
+    [`POST /api/v1/tasks/${second.id}/reorder`]: () => json(second),
+    [`GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`]: () =>
+      json({ status: "todo", items: [second, first], total: 2, next_cursor: null, done_window: null }),
+    [`POST /api/v1/tasks/${first.id}/move`]: () => json({ ...first, status: "done" }),
   });
   render(<App />);
   await openDraftOnBoard();
@@ -407,6 +413,47 @@ test("a focus check that returns the same user keeps the draft and the board", a
     "user",
     undefined,
   ]);
+  // Packet 017 review round 4: the board stays mounted. Its writes send the rotated token.
+  const up = screen.getByRole("button", { name: "Move T-2 up" }) as HTMLButtonElement;
+  await waitFor(() => expect(up.disabled).toBe(false));
+  fireEvent.click(up);
+  await screen.findByText("T-2 moved up.");
+  const reorderCall = callsTo(mock, `POST /api/v1/tasks/${second.id}/reorder`)[0];
+  expect(headersOf(reorderCall)["X-PM-CSRF-Token"]).toBe("csrf-new");
+  const done = within(screen.getByRole("group", { name: "Move T-1 to" })).getByRole("button", {
+    name: "Done",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(done.disabled).toBe(false));
+  fireEvent.click(done);
+  await screen.findByText("T-1 moved to Done.");
+  const moveCall = callsTo(mock, `POST /api/v1/tasks/${first.id}/move`)[0];
+  expect(headersOf(moveCall)["X-PM-CSRF-Token"]).toBe("csrf-new");
+});
+
+// Packet 017 review round 5: a Create waits in the board queue behind a Refresh. A focus check
+// rotates the token meanwhile. The Create reads the token when it starts, so it sends csrf-new.
+test("a create queued behind a Refresh sends the token rotated meanwhile", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pendingRefresh = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
+    [BOARD]: sequence(A_BOARD, () => pendingRefresh.promise, A_BOARD),
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => json({ display_id: "T-3" }, 201),
+  });
+  render(<App />);
+  await openDraftOnBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  focus();
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
+  expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(0);
+  await act(async () => {
+    pendingRefresh.resolve(A_BOARD() as Response);
+  });
+  await screen.findByText("Task T-3 created.");
+  const [create] = callsTo(mock, "POST /api/v1/tasks");
+  expect(headersOf(create)["X-PM-CSRF-Token"]).toBe("csrf-new");
 });
 
 test("a focus check that returns signed out leaves nothing of the old user", async () => {

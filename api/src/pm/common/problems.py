@@ -77,6 +77,19 @@ MEMBERSHIP_EXISTS: dict[str, Any] = {
     "title": "The user is already a member of the team.",
     "status": 409,
 }
+# Packet 017 (KX-10): the task left the intended column or board, or both neighbours left. The
+# answer adds `current`, the card as the actor sees it now.
+REORDER_CONFLICT: dict[str, Any] = {
+    "type": "reorder_conflict",
+    "title": "The card moved. Reload the column and try again.",
+    "status": 409,
+}
+# Packet 017 (KX-04 paging guarantees): the loaded range or the total of the column changed.
+COLUMN_CHANGED: dict[str, Any] = {
+    "type": "column_changed",
+    "title": "The column changed. Reload it.",
+    "status": 409,
+}
 WRITE_CONFLICT_RETRY: dict[str, Any] = {
     "type": "write_conflict_retry",
     "title": "Try the request again.",
@@ -119,6 +132,18 @@ REVISION_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
     409: _response(
         "The expected revisions are stale. `current` holds the record.", REVISION_CONFLICT
     )
+}
+
+# Packet 017: the extra error responses of the reorder and the column page.
+REORDER_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
+    409: _response(
+        "The task left the named column or board, or every named neighbour left. `current` holds"
+        " the card.",
+        REORDER_CONFLICT,
+    )
+}
+COLUMN_CHANGED_RESPONSE: dict[int | str, dict[str, Any]] = {
+    409: _response("The loaded range or the total of the column changed.", COLUMN_CHANGED)
 }
 
 

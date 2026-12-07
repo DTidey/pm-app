@@ -235,9 +235,9 @@ test("a Cancel click during a pending create keeps the form and its text", async
   expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
 });
 
-// Round 2 adversarial: a failed focus refresh during a pending create must not unmount the form.
-// A remounted form would lose the text and its pending guard.
-test("a failed board refresh during a pending create keeps the form", async () => {
+// Packet 017 review round 3: a failed board refresh keeps the form and its text. A board request
+// that starts during a pending create waits for it (one board request at a time).
+test("a failed board refresh keeps the form, and a refresh waits for a pending create", async () => {
   const pending = deferred();
   let boardAnswers = 0;
   const fetchMock = stubApi({
@@ -248,16 +248,50 @@ test("a failed board refresh during a pending create keeps the form", async () =
   await openForm();
   await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
-  submit();
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByText("The board could not be loaded. Try Refresh.");
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
   submit();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  submit();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
   await act(async () => {
     pending.resolve(json({ display_id: "T-5" }, 201));
   });
   expect(await screen.findByText("Task T-5 created.")).toBeTruthy();
   expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(4));
+});
+
+// Packet 017 review round 6: a Create submitted while a Refresh runs waits in the board queue. The
+// board then closes. The Create sends no POST, and no handler runs on the closed form.
+test("a create queued behind a Refresh sends nothing after the board closes", async () => {
+  const pendingRefresh = deferred();
+  let boardReads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++boardReads === 1 ? json(board([])) : pendingRefresh.promise),
+    [TEAMS]: () => teamPage(PLATFORM),
+    [CREATE]: () => json({ display_id: "T-5" }, 201),
+  });
+  const onSignedOut = vi.fn<() => void>();
+  const { unmount } = render(
+    <Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={onSignedOut} />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Create task" }));
+  await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  submit();
+  unmount();
+  await act(async () => {
+    pendingRefresh.resolve(json(board([])));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(0);
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2); // no refresh after a create
+  expect(onSignedOut).not.toHaveBeenCalled();
 });

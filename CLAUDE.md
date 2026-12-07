@@ -12,18 +12,26 @@ The rules for all agents in this repository are imported below, so they load in 
 
 ```bash
 # One-time setup (uv creates .venv/ from uv.lock)
-make sync       # uv sync --locked
+make sync       # uv sync --locked and npm ci in web/
 
 # Daily workflow
-make lint       # ruff check and ruff format --check
-make test       # pytest (tests/ directory)
-make security   # bandit on .github/scripts, pip-audit on the locked dependencies
+make lint       # ruff check, ruff format --check, mypy, import-linter, tsc and ESLint
+make test       # pytest, Vitest, the web build and the no-eval check of the bundle
+make security   # Bandit, pip-audit, and npm audit in web/ and e2e/
 make precommit  # run all pre-commit hooks against every file
 ```
 
 Run a single test:
 ```bash
 uv run pytest tests/test_validate_pr.py::test_spec_link_accepts_three_digit_prefix -q
+```
+
+Run the web checks alone (`make lint` and `make test` also run them):
+```bash
+npm --prefix web test            # Vitest
+npm --prefix web run typecheck   # tsc --noEmit
+npm --prefix web run lint        # ESLint
+npm --prefix web run build       # production bundle
 ```
 
 Run the application (refer to README.md for the environment variables):
@@ -38,31 +46,50 @@ Run the local stack in Docker Compose (refer to README.md, "Local stack"):
 make dev-certs   # once: mkcert certificate for https://pm.localhost:8443
 docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build
 docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm migrate
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down
+```
+
+The `operator` service runs the one-off commands `admin-bootstrap`, `sessions-purge` and `dev-seed`. Refer to README.md, "Sign in as each synthetic role" and "Operator commands".
+
+Run the browser smoke test (refer to README.md, "Browser smoke test"). It needs Docker. `make test` and the `CI` workflow do not run it.
+```bash
+make e2e-dev     # Playwright against a throwaway stack and database
+make e2e-clean   # only after an interrupted run
+```
+
+Run the ADR-0008 job queue spike (refer to README.md, "ADR-0008 validation spike"). It needs Docker. `make test` and CI do not run it.
+```bash
+make spike-0008       # all spike tests (packet 010)
+make spike-0008-v11   # point 11 only, the check before send (packet 014)
 ```
 
 ## Architecture
 
 ### What the repository holds now
 
-This repository holds the documents for an internal project and portfolio management service. It also holds the application skeleton from packet 002 and the container stack from packet 003.
+This repository holds the documents for an internal project and portfolio management service. It also holds the application skeleton from packet 002 and the container stack from packet 003. Later packets add features to them, two spikes and a browser smoke test.
 
 - `docs/requirements/` (00-07): the requirement set. Start with `00-overview.md`. There is no `05` document.
 - `docs/ARCHITECTURE.md` (document number 05) and `docs/adr/`: the architecture and the ADRs.
-- `docs/reviews/`, `docs/STE-CHECKLIST.md` and `history/`: review records, wording points and the original sources.
+- `docs/reviews/`, `docs/STE-CHECKLIST.md` and `history/`: review records, spike results, gate evidence, wording points and the original sources.
 - `.ai/`, `docs/specs/`, `docs/test-plans/`, `.github/` and `tests/`: the spec-first workflow and its checks (packet 001).
-- `api/`: the backend skeleton (packet 002). The `pm` package is in `api/src/pm/`, the Alembic files in `api/alembic.ini` and `api/src/pm/db/migrations/`, the tests in `api/tests/`.
-- `web/`: the frontend skeleton (packet 002). One placeholder page and a Vitest smoke test.
-- `Dockerfile` and `deploy/`: the container images, the Compose stack (`prod`, `dev` and `migrate` profiles), Nginx and Dex (packet 003).
+- `api/`: the backend (packet 002). The `pm` package is in `api/src/pm/`, the Alembic files in `api/alembic.ini` and `api/src/pm/db/migrations/`, the tests in `api/tests/`. Later packets add sign-in, sessions and the operator commands (007), the access model (008, 009) and the demo slice API (012).
+- `web/`: the frontend (packet 002). Packet 013 adds the demo slice screens: the project list, the project form and the board. Vitest tests them.
+- `Dockerfile` and `deploy/`: the container images, the Compose stack (`prod`, `dev`, `migrate` and `operator` profiles), Nginx and Dex (packets 003 and 007).
+- `e2e/`: the browser smoke test with Playwright (packet 015) and its runner image. The `E2E` workflow runs it (packet 016). Not part of the application.
+- `spikes/adr-0008/`: the ADR-0008 job queue validation spike (packets 010 and 014). Not part of the application.
+- `log/`: the reasoning for non-obvious decisions, in one `changelog-YYYY-MM-DD.md` file for each day.
 
 These documents are the product source of truth. A packet must not contradict them. Refer to "Product requirements and decisions" in AGENTS.md.
 
 ### Stack (ARCHITECTURE.md sections 3 and 15)
 
-- Backend: Python 3.14 (`.python-version` pins 3.14.10), uv, FastAPI, SQLAlchemy 2.0 async, psycopg 3, Alembic and pydantic-settings, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
+- Backend: Python 3.14 (`.python-version` pins 3.14.10), uv, FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic, pydantic-settings and Authlib, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
 - Frontend: React 19, TypeScript strict and Vite, with npm and `web/package-lock.json`, in `web/`. Node 22 (`web/.nvmrc`).
 - Database: the central PostgreSQL 17 instance, with TLS (DEC-31.5). There is no database container. Tests use PostgreSQL 17 in testcontainers.
 - Settings come from `PM_` environment variables only. The API reads `PM_DATABASE_URL` (runtime role). Only Alembic reads `PM_MIGRATION_DATABASE_URL` (migration role, OI-12).
-- Spec 002 lists the pinned versions (DEC-11).
+- Spec 002 lists the first pinned versions. Later packets change some of them, for example packet 004 (SQLAlchemy 2.1). `pyproject.toml`, `web/package.json` and `e2e/package.json` hold the current pins.
+- A move to a new version line needs a spec packet (DEC-11).
 
 ### Numbered packet system
 
@@ -88,20 +115,21 @@ The roles are in `.ai/roles/`. Run them in this order:
 
 ### CI enforcement
 
-`.github/scripts/validate_pr.py` runs on every PR. For a PR that changes code, it checks that:
+`.github/scripts/validate_pr.py` runs on every PR, in the `CI` workflow. For a PR that changes code, it checks that:
 - the PR body links a spec that matches `docs/specs/\d{3}-[a-z0-9][a-z0-9-]*.md`
 - the PR changes the linked spec, its test plan and its PR draft
 - the PR body and the PR draft check every AC of the linked spec.
 
-A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files needs no spec.
+A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml`, `e2e/package.json`, `e2e/package-lock.json`, `e2e/Dockerfile` or workflow YAML files needs no spec. `CLAUDE.md` and `AGENTS.md` count as code, so a change to them needs a spec.
 
-The other workflows are `PR Title Check`, `CodeQL`, `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs`. Refer to "GitHub Enforcement" in AGENTS.md for the required checks.
+The other workflows are `PR Title Check`, `CodeQL`, `E2E`, `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs`. The workflow `E2E` (job `e2e`) runs the browser smoke test on push to `main` and on manual start. It does not run on pull requests. It is not a required status check. Refer to "GitHub Enforcement" in AGENTS.md for the required checks.
 
 ### Tooling
 
 - uv manages Python and the dependencies. Edit `pyproject.toml`, then run `uv lock` and `make sync`. Commit `uv.lock`.
-- Ruff: line length 100, rule sets `E F I B UP`. mypy runs in strict mode on `api/`.
+- Ruff: line length 100, rule sets `E F I B UP`. mypy runs in strict mode on `api/`. import-linter checks the module boundaries in `api/src/pm/` (packet 008).
 - npm manages the frontend. Edit `web/package.json` with exact versions, then run `npm --prefix web install` and commit `web/package-lock.json`.
+- `e2e/` has its own `package.json` and `package-lock.json`. Playwright is pinned exactly, on the 1.65 line (DEC-38).
 - The pre-commit hooks run `ruff check --fix` and `ruff format` through `uv run`.
 - `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Keep changes under `## Unreleased` until a release is requested.
 - Record the reasoning for non-obvious decisions in `log/changelog-YYYY-MM-DD.md`.

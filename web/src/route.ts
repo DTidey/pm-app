@@ -65,6 +65,13 @@ export function projectPath(projectId: string): string {
 
 export type Navigate = (path: string) => void;
 
+// Packet 017 (KX-11): the board keeps its sort in the query of the current address. The entry
+// is replaced, not added, so Back still leaves the board. The path stays the same.
+export function replaceQuery(query: string): void {
+  const path = window.location.pathname;
+  window.history.replaceState(window.history.state, "", query === "" ? path : `${path}?${query}`);
+}
+
 // The current route, and a navigate function that adds a history entry. Back and Forward
 // fire `popstate`, which updates the route.
 export function useRoute(): [Route, Navigate] {

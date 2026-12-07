@@ -1,0 +1,325 @@
+// Packet 017, review round 3: the project board data and every board request, under one rule.
+// The board runs at most one request at a time: board loads (first load, Refresh, focus, sort
+// and Done scope changes), column reloads, Load more, moves, reorders and task creates all go
+// through one serial queue. A write and the reload after it are one unit, and the reload reads
+// the board answer that is current when it runs. Nothing moves on screen before the server
+// answers (packet 013).
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { ApiResult, Interaction } from "./api";
+import {
+  type ColumnPage,
+  type DoneScope,
+  type Placement,
+  type ProjectBoard,
+  type TaskCard,
+  getBoard,
+  getColumn,
+  moveTask,
+  reorderTask,
+} from "./boardApi";
+import type { BoardOrder } from "./boardSort";
+import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
+import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
+import { MountInteraction } from "./useApiData";
+
+// A board answer with the order and the Done scope of its request. Column pages replace its
+// columns and its Done window (KX-05).
+export interface BoardView {
+  board: ProjectBoard;
+  order: BoardOrder;
+  done: DoneScope;
+}
+
+export type Report = (notice: string, alert: string) => void;
+type Kind = ApiResult<unknown>["kind"];
+
+const MOVE_FAILURES: Partial<Record<Kind, string>> = {
+  conflict: "This task changed.",
+  forbidden: "You cannot move this task.",
+  "not-found": "This task is no longer available.",
+};
+const REORDER_FAILURES: Partial<Record<Kind, string>> = {
+  conflict: "This card moved.",
+  forbidden: "You cannot reorder this task.",
+  "not-found": "This task is no longer available.",
+};
+
+// What a unit of the queue needs. Each function reads the current state when it runs.
+interface Context {
+  projectId: string;
+  // Review round 4: read when each write starts. A focus check can rotate the token.
+  csrfToken: () => string;
+  view: () => BoardView | null;
+  apply: (next: ApiResult<BoardView>) => void;
+  chosen: () => { order: BoardOrder; done: DoneScope };
+  // Review round 5: every board request goes through `request`. It throws BoardClosed when the
+  // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
+  // unit then stops, so a closed board sends nothing more and applies nothing. Only a late 401
+  // still reaches the app shell, because it ends the session.
+  request: <T>(call: () => Promise<T>) => Promise<T>;
+  setMounted: (on: boolean) => void;
+  signedOut: () => void;
+  report: Report;
+}
+
+type Run = <T>(work: () => Promise<T>) => Promise<T>;
+
+// The one rule of the board: every board request runs in this queue, one at a time, in the order
+// it was started. A unit starts at once when the queue is idle, and after the unit before it
+// otherwise. `busy` is true while a unit runs or waits. Review round 6: the queue is private to
+// this module. Every caller goes through the guarded units of `useBoard`.
+function useSerialQueue(): { busy: boolean; run: Run } {
+  const tail = useRef<Promise<unknown>>(Promise.resolve());
+  const count = useRef(0);
+  const [pending, setPending] = useState(0);
+
+  const run = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const idle = count.current === 0;
+    count.current += 1;
+    setPending(count.current);
+    // The Promise constructor calls `work` at once and turns a throw into a rejection.
+    const result = idle ? new Promise<T>((resolve) => resolve(work())) : tail.current.then(work);
+    // A failed unit does not stop the queue.
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    tail.current = settled;
+    void settled.then(() => {
+      count.current -= 1;
+      setPending(count.current);
+    });
+    return result;
+  }, []);
+
+  return { busy: pending > 0, run };
+}
+
+class BoardClosed extends Error {}
+
+function ignoreClosed(error: unknown): undefined {
+  if (error instanceof BoardClosed) {
+    return undefined;
+  }
+  throw error;
+}
+
+function columnOf(view: BoardView, status: WorkflowState) {
+  return view.board.columns.find((column) => column.status === status);
+}
+
+// A board load. It uses the order and the Done scope chosen when it runs.
+async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
+  const { order, done } = ctx.chosen();
+  const answer = await ctx.request(() => getBoard(ctx.projectId, done, order, interaction));
+  if (answer.kind === "signed-out") {
+    ctx.signedOut();
+  }
+  ctx.apply(answer.kind === "ok" ? { kind: "ok", data: { board: answer.data, order, done } } : answer);
+  return answer.kind;
+}
+
+// A column answer replaces the column of the board answer it belongs to. The queue keeps the
+// answers in order. The identity check is the second line of defence.
+function setColumn(ctx: Context, owner: BoardView, page: ColumnPage, items: TaskCard[]) {
+  if (ctx.view() !== owner) {
+    return;
+  }
+  const columns = owner.board.columns.map((column) =>
+    column.status === page.status
+      ? { status: page.status, items, total: page.total, next_cursor: page.next_cursor }
+      : column,
+  );
+  const board = { ...owner.board, columns, done_window: page.done_window ?? owner.board.done_window };
+  ctx.apply({ kind: "ok", data: { ...owner, board } });
+}
+
+function fetchColumn(
+  ctx: Context,
+  owner: BoardView,
+  status: WorkflowState,
+  request: { cursor?: string; limit?: number },
+  interaction: Interaction,
+) {
+  const query = { done: owner.done, order: owner.order, ...request };
+  return ctx.request(() => getColumn(ctx.projectId, status, query, interaction));
+}
+
+// KX-04: reload the loaded range of one column of the current board answer.
+async function reloadColumn(ctx: Context, status: WorkflowState): Promise<ReloadOutcome> {
+  const owner = ctx.view();
+  if (owner === null) {
+    return { kind: "silent" };
+  }
+  const loaded = columnOf(owner, status)?.items.length ?? 0;
+  const fetch = (request: { cursor?: string; limit?: number }) =>
+    fetchColumn(ctx, owner, status, request, "background");
+  const range = await fetchRange(fetch, loaded);
+  if (range.kind === "signed-out") {
+    ctx.signedOut();
+    return { kind: "silent" };
+  }
+  if (range.kind === "failed") {
+    return range;
+  }
+  setColumn(ctx, owner, range.page, range.items);
+  return { kind: "ok" };
+}
+
+async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
+  const owner = ctx.view();
+  const column = owner === null ? undefined : columnOf(owner, status);
+  if (owner === null || column?.next_cursor == null) {
+    return;
+  }
+  ctx.report("", "");
+  const outcome = await fetchColumn(ctx, owner, status, { cursor: column.next_cursor }, "user");
+  if (outcome.kind === "signed-out") {
+    ctx.signedOut();
+  } else if (outcome.kind === "ok") {
+    setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
+  } else {
+    const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
+    ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
+  }
+}
+
+async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promise<void> {
+  ctx.report("", "");
+  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken()));
+  if (outcome.kind === "signed-out") {
+    ctx.signedOut();
+    return;
+  }
+  if (outcome.kind === "ok") {
+    ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
+  }
+  // A reload after a write is a refetch, without the marker (SES-01 item 3).
+  const reloaded = await load(ctx, "background");
+  if (outcome.kind !== "ok") {
+    const reason = MOVE_FAILURES[outcome.kind] ?? "The move failed.";
+    ctx.report("", reloaded === "ok" ? `${reason} The board is reloaded.` : reason);
+  }
+}
+
+async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
+  ctx.report("", "");
+  const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
+  if (outcome.kind === "signed-out") {
+    ctx.signedOut();
+    return;
+  }
+  const notice = outcome.kind === "ok" ? `${card.display_id} moved ${where}.` : "";
+  if (notice !== "") {
+    ctx.report(notice, "");
+  }
+  const reload = await reloadColumn(ctx, card.status);
+  if (outcome.kind !== "ok") {
+    ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
+  } else if (reload.kind === "failed") {
+    ctx.report(notice, reload.message);
+  }
+}
+
+export function useBoard(
+  projectId: string,
+  csrfToken: string,
+  chosen: { order: BoardOrder; done: DoneScope },
+  onSignedOut: () => void,
+  report: Report,
+) {
+  const { busy, run } = useSerialQueue();
+  const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
+  const latest = useRef({ chosen, csrfToken, onSignedOut, report });
+  useLayoutEffect(() => {
+    latest.current = { chosen, csrfToken, onSignedOut, report };
+  });
+  // Every member reads the current state when a unit runs, so one context serves every render.
+  // The Board remounts for another project or user, so the project stays the same.
+  const [ctx] = useState((): Context => {
+    let shown: ApiResult<BoardView> | null = null;
+    let mounted = false;
+    return {
+      projectId,
+      csrfToken: () => latest.current.csrfToken,
+      view: () => (shown?.kind === "ok" ? shown.data : null),
+      apply: (next) => {
+        shown = next;
+        setResult(next);
+      },
+      chosen: () => latest.current.chosen,
+      request: async (call) => {
+        if (!mounted) {
+          throw new BoardClosed();
+        }
+        const answer = await call();
+        if (!mounted) {
+          // Review round 6: a 401 ends the session for the whole app, not only for this board
+          // (packet 013). The app shell checks that the 401 belongs to the current session.
+          if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
+            latest.current.onSignedOut();
+          }
+          throw new BoardClosed();
+        }
+        return answer;
+      },
+      setMounted: (on) => {
+        mounted = on;
+      },
+      signedOut: () => latest.current.onSignedOut(),
+      report: (notice, alert) => latest.current.report(notice, alert),
+    };
+  });
+  // Every board unit runs in the queue and stops quietly when the board closed.
+  const unit = useCallback(
+    (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
+    [run],
+  );
+  useBoardLoads(unit, ctx, chosen);
+  // Review round 6: a write that a child component sends (Create task) also runs in the queue and
+  // through `request`. It resolves to null when the board closed, so the caller does nothing more.
+  // The raw queue stays inside this hook, so no call site can bypass the guard.
+  const guarded = useCallback(
+    <T,>(call: () => Promise<T>): Promise<T | null> =>
+      run(() => ctx.request(call).catch((error: unknown) => ignoreClosed(error) ?? null)),
+    [run, ctx],
+  );
+  return {
+    result,
+    busy,
+    guarded,
+    refresh: (interaction: Interaction) => unit(() => load(ctx, interaction)),
+    loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
+    move: (card: TaskCard, status: WorkflowState) => unit(() => move(ctx, card, status)),
+    reorder: (card: TaskCard, placement: Placement, where: string) =>
+      unit(() => reorder(ctx, card, placement, where)),
+  };
+}
+
+// The automatic loads: the first load (with the mount interaction), each sort or Done scope
+// change (a user action) and each window focus (background).
+function useBoardLoads(
+  unit: (work: () => Promise<unknown>) => Promise<undefined>,
+  ctx: Context,
+  chosen: { order: BoardOrder; done: DoneScope },
+) {
+  const mountInteraction = useContext(MountInteraction);
+  useEffect(() => {
+    ctx.setMounted(true);
+    const onFocus = () => void unit(() => load(ctx, "background"));
+    window.addEventListener("focus", onFocus);
+    return () => {
+      ctx.setMounted(false);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [unit, ctx]);
+
+  const first = useRef(true);
+  const { order, done } = chosen;
+  useEffect(() => {
+    const interaction = first.current ? mountInteraction() : "user";
+    first.current = false;
+    void unit(() => load(ctx, interaction));
+  }, [order, done, unit, ctx, mountInteraction]);
+}

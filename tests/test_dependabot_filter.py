@@ -19,6 +19,9 @@ import yaml
 DEPENDABOT = Path(".github/workflows/auto-manage-dependabot-prs.yml")
 ALLOWED_ROOT_FILES = {"pyproject.toml", "uv.lock", "web/package.json", "web/package-lock.json"}
 ALLOWED_ROOT_FILES |= {"Dockerfile", "deploy/compose/compose.yaml"}
+# Packet 016 AC7: the npm files and the runner image of the browser smoke test
+ALLOWED_ROOT_FILES |= {"e2e/package.json", "e2e/package-lock.json", "e2e/Dockerfile"}
+AGENTS = Path("AGENTS.md")
 SET_PATTERN = re.compile(r"const allowedRootFiles = new Set\(\[(.*?)\]\);", re.S)
 STRING_LIST_PATTERN = re.compile(r'\s*(?:"[^"\\]*"\s*,\s*)*(?:"[^"\\]*"\s*,?\s*)?')
 ELIGIBLE_PATTERN = re.compile(r"const eligible =(.*?);", re.S)
@@ -50,6 +53,8 @@ ELIGIBLE = [
     ["Dockerfile"],
     ["deploy/compose/compose.yaml"],
     ["Dockerfile", "deploy/compose/compose.yaml", "uv.lock"],
+    ["e2e/package.json", "e2e/package-lock.json"],
+    ["e2e/Dockerfile"],
     sorted(ALLOWED_ROOT_FILES),
 ]
 NOT_ELIGIBLE = [
@@ -82,6 +87,14 @@ NOT_ELIGIBLE = [
     ["web/Dockerfile"],
     ["Dockerfile.dev"],
     [".dockerignore"],
+    ["e2e/package.json", "e2e/run_e2e.py"],
+    ["e2e/tests/sign-in.spec.ts"],
+    ["e2e/compose.e2e.yaml"],
+    ["e2e/playwright.config.ts"],
+    ["e2e/run-tests.sh"],
+    ["e2e/e2e/package.json"],
+    ["e2e/node_modules/@playwright/test/package.json"],
+    ["e2e/Dockerfile.orig"],
 ]
 
 
@@ -143,9 +156,40 @@ def _validate_pr():
 
 # AC6 (packet 001), packet 002 AC14, packet 003 AC12: the allowlist is exactly the two root uv
 # files, the two web npm files, the Dockerfile and the compose file, the same set as validate_pr.py
+# Packet 016 AC7: also the two e2e npm files and e2e/Dockerfile
 def test_allowlist_is_exact() -> None:
     assert allowed_root_files(_script()) == ALLOWED_ROOT_FILES
     assert _validate_pr().DEPENDABOT_ALLOWED_ROOT_FILES == ALLOWED_ROOT_FILES
+
+
+def agents_dependabot_files(text: str) -> set[str]:
+    """The file names of the Dependabot `if:` guard line in AGENTS.md "GitHub Enforcement"."""
+    (line,) = [line for line in text.splitlines() if line.startswith("  - Dependabot: PRs by")]
+    assert line.endswith(" or workflow YAML files."), line
+    return set(re.findall(r"`([^`]+)`", line.split("change only", 1)[1]))
+
+
+# Packet 016 AC7: the three lists agree: validate_pr.py, the workflow and AGENTS.md
+def test_three_dependabot_lists_agree() -> None:
+    agents = agents_dependabot_files(AGENTS.read_text(encoding="utf-8"))
+    workflow = allowed_root_files(_script())
+    validator = _validate_pr().DEPENDABOT_ALLOWED_ROOT_FILES
+    assert agents == workflow == validator == ALLOWED_ROOT_FILES
+
+
+# Packet 016 AC7 adversarial: a file missing from or added to one list is detected
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (", `e2e/Dockerfile` or", " or"),
+        ("`e2e/package-lock.json`, ", "`e2e/package-lock.json`, `e2e/run_e2e.py`, "),
+    ],
+    ids=["dropped", "added"],
+)
+def test_adversarial_agents_list_drift_detected(old: str, new: str) -> None:
+    text = AGENTS.read_text(encoding="utf-8")
+    assert old in text
+    assert agents_dependabot_files(text.replace(old, new, 1)) != ALLOWED_ROOT_FILES
 
 
 # AC6: the script reads every PR file and writes the computed result, not a constant

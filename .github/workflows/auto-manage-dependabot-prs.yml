@@ -33,6 +33,9 @@ jobs:
               "web/package-lock.json",
               "Dockerfile",
               "deploy/compose/compose.yaml",
+              "e2e/package.json",
+              "e2e/package-lock.json",
+              "e2e/Dockerfile",
             ]);
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
