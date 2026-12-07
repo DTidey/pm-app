@@ -124,15 +124,16 @@ Every Markdown document, spec, test plan and PR draft uses STE-based English. Co
   - `analyze (actions)` (workflow `CodeQL`)
   - `Validate PR title` (workflow `PR Title Check`)
 - Packet 002 adds Python and TypeScript source. CodeQL therefore reports `analyze (python)` and `analyze (javascript-typescript)` as well as `analyze (actions)`. Add these two checks to the ruleset after packet 002 merges.
+- The workflow `E2E` (job `e2e`) runs the browser smoke test on push to `main` and on manual start. It does not run on pull requests. It is not a required status check.
 - Dismiss stale approvals when new commits are pushed.
 - The ruleset blocks force pushes and deletion of `main`.
 - David merges. Agents never merge.
 - Keep `.github/CODEOWNERS` current so review ownership is explicit.
 - The CodeQL job name is `analyze (${{ matrix.language }})`, so GitHub reports the CodeQL checks with exactly the names above.
-- Keep Dependabot enabled for `uv`, GitHub Actions, `npm` (`/web`), `docker` (`/`) and `docker-compose` (`/deploy/compose`) updates.
+- Keep Dependabot enabled for `uv`, GitHub Actions, `npm` (`/web`), `docker` (`/`), `docker-compose` (`/deploy/compose`), `npm` (`/e2e`) and `docker` (`/e2e`) updates.
 - The workflows `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs` use `pull_request`, not `pull_request_target`. They never check out PR code. Their `if:` guards limit them:
   - Auto-approve: PRs by the repository owner from branches that start with `hermes/` or `codex/`.
-  - Dependabot: PRs by `dependabot[bot]` from `dependabot/` branches that change only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml` or workflow YAML files.
+  - Dependabot: PRs by `dependabot[bot]` from `dependabot/` branches that change only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml`, `e2e/package.json`, `e2e/package-lock.json`, `e2e/Dockerfile` or workflow YAML files.
 
 ## Role Handoff Format
 When blocked or unclear, use:

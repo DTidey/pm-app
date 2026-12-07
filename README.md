@@ -374,7 +374,7 @@ A port change of the `dev` profile needs a fresh database:
 - The "Demo walk-through" as `contributor`, and the limits of `viewer`.
 - Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
 
-`make test` and CI do not run it.
+`make test` and the `CI` workflow do not run it. The `E2E` workflow runs `make e2e-dev` on every push to `main`, and on a manual start in the Actions tab. It does not run on pull requests, and it is not a required check. After a failure, the workflow run has the artifact `e2e-failure-<run id>-<attempt>` for 7 days. It holds `run.log`, `stack.log` and the screenshots. The Playwright traces stay out of the artifact, because they hold cookies. To read a trace, run `make e2e-dev` locally.
 
 ### Prerequisites of the smoke test
 

@@ -53,7 +53,8 @@ spike-0008:
 spike-0008-v11:
 	uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s
 
-# Browser smoke test (packet 015). Not part of `make test` or CI. Needs Docker and network access
+# Browser smoke test (packet 015). Not part of `make test` or the `CI` workflow. The `E2E` workflow
+# runs it on push to main and on manual start (packet 016). Needs Docker and network access
 # for the first image build. It runs against a throwaway stack in its own Compose project
 # (pm-app-e2e-<id>) with a throwaway PostgreSQL 17 test container, on a free port that is not
 # 8443, and removes everything after the run. Refer to README.md, "Browser smoke test".

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from workflow_support import SETUP_UV, mask_setup_uv
 
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
@@ -48,6 +49,9 @@ def _runs(steps: list[dict]) -> list[str]:
     return [step["run"].strip() for step in steps if "run" in step]
 
 
+CI_USES = ["actions/checkout@v7", SETUP_UV, "actions/setup-node@v7"]
+
+
 # AC5 (packet 001), packet 002 AC12, packet 003 AC13: job `test`, read-only permissions, Node 22
 # from web/.nvmrc, the image build and the required step order
 def test_ci_workflow_shape() -> None:
@@ -59,11 +63,8 @@ def test_ci_workflow_shape() -> None:
     assert list(workflow["jobs"]["test"]) == ["runs-on", "steps"], "the job must not set a name"
     assert list(workflow["jobs"]) == ["test"]
     steps = workflow["jobs"]["test"]["steps"]
-    assert _uses(steps) == [
-        "actions/checkout@v7",
-        "astral-sh/setup-uv@v10.4.1",
-        "actions/setup-node@v7",
-    ]
+    # Packet 020: any full setup-uv tag on the 10 line. e2e.yml must use the same tag.
+    assert mask_setup_uv(_uses(steps)) == CI_USES
     assert steps[0]["with"] == {"fetch-depth": 0}
     (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
     assert node["with"] == {
@@ -81,6 +82,16 @@ def test_ci_workflow_shape() -> None:
     ]
     (validate,) = [step for step in steps if "validate_pr.py" in step.get("run", "")]
     assert validate["if"] == "github.event_name == 'pull_request'"
+
+
+# Packet 020 review round 2: the old placeholder text, the repr of the placeholder and a v11 tag
+# in ci.yml fail the shape check
+@pytest.mark.parametrize("tag", ["<v10 line>", "<setup-uv v10 line>", "v11.0.0"])
+def test_adversarial_ci_setup_uv_literal_detected(tag: str) -> None:
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["test"]["steps"]
+    (setup,) = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    setup["uses"] = f"astral-sh/setup-uv@{tag}"
+    assert mask_setup_uv(_uses(steps)) != CI_USES
 
 
 def _pull_request_types(workflow: dict) -> list[str]:
@@ -140,6 +151,7 @@ def test_pr_title_workflow_job_name() -> None:
 
 # AC7 (packet 001), packet 002 AC14, packet 003 AC12: Dependabot watches uv, GitHub Actions,
 # npm in /web, the Dockerfile and the compose file, weekly, with the agreed label and limit
+# Packet 016 AC6: also npm and docker in /e2e
 def test_dependabot_config() -> None:
     updates = _load(Path(".github/dependabot.yml"))["updates"]
     assert [(u["package-ecosystem"], u["directory"]) for u in updates] == [
@@ -148,6 +160,8 @@ def test_dependabot_config() -> None:
         ("npm", "/web"),
         ("docker", "/"),
         ("docker-compose", "/deploy/compose"),
+        ("npm", "/e2e"),
+        ("docker", "/e2e"),
     ]
     _assert_dependabot_ignores(updates)
     for update in updates:
@@ -174,7 +188,72 @@ def _assert_dependabot_ignores(updates: list[dict]) -> None:
         # updates still arrive.
         {"dependency-name": "node", "update-types": ["version-update:semver-major"]},
     ]
-    assert [u for u in updates if "ignore" in u] == [npm, docker]
+    assert [u for u in updates if "ignore" in u] == [npm, docker, *updates[5:7]]
+    _assert_e2e_ignores(updates)
+
+
+# Packet 016 AC6: Playwright patch updates only (DEC-38: the 1.65 line), and Node 22 only in
+# the runner image, as in the root Dockerfile
+E2E_IGNORES = [
+    [
+        {
+            "dependency-name": "@playwright/test",
+            "update-types": ["version-update:semver-major", "version-update:semver-minor"],
+        }
+    ],
+    [{"dependency-name": "node", "update-types": ["version-update:semver-major"]}],
+]
+
+
+def _assert_e2e_ignores(updates: list[dict]) -> None:
+    e2e = [u for u in updates if u["directory"] == "/e2e"]
+    assert [(u["package-ecosystem"], u.get("ignore")) for u in e2e] == [
+        ("npm", E2E_IGNORES[0]),
+        ("docker", E2E_IGNORES[1]),
+    ]
+
+
+def test_e2e_dependabot_ignores() -> None:
+    _assert_e2e_ignores(_load(Path(".github/dependabot.yml"))["updates"])
+
+
+def _e2e_rule(ecosystem: int) -> Callable[[list[dict]], dict]:
+    return lambda updates: updates[5 + ecosystem]["ignore"][0]
+
+
+# Packet 016 AC6 adversarial: a lost, widened, narrowed or moved e2e rule is detected
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda u: u[5].pop("ignore"),
+        lambda u: _e2e_rule(0)(u)["update-types"].remove("version-update:semver-minor"),
+        lambda u: _e2e_rule(0)(u)["update-types"].append("version-update:semver-patch"),
+        lambda u: _e2e_rule(0)(u).pop("update-types"),
+        lambda u: _e2e_rule(0)(u).__setitem__("dependency-name", "playwright"),
+        lambda u: u[6].pop("ignore"),
+        lambda u: _e2e_rule(1)(u)["update-types"].append("version-update:semver-minor"),
+        lambda u: _e2e_rule(1)(u).__setitem__("versions", [">=23"]),
+        lambda u: u[6].__setitem__("directory", "/"),
+    ],
+    ids=[
+        "playwright-rule-removed",
+        "playwright-minor-allowed",
+        "playwright-patch-blocked",
+        "playwright-all-updates",
+        "playwright-renamed",
+        "node-rule-removed",
+        "node-minor-blocked",
+        "node-version-range",
+        "docker-moved-to-root",
+    ],
+)
+def test_adversarial_e2e_dependabot_rule_drift_detected(
+    mutate: Callable[[list[dict]], None],
+) -> None:
+    updates = _load(Path(".github/dependabot.yml"))["updates"]
+    mutate(updates)
+    with pytest.raises(AssertionError):
+        _assert_dependabot_ignores(updates)
 
 
 def _drop_python_rule(updates: list[dict]) -> None:

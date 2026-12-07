@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Browser smoke test runner (packet 015). `make e2e-dev` builds it with a unique tag and removes
 # the tag after the run. It holds Playwright, Chromium with its system libraries, and certutil.
-# The base image is the pinned Node 22 image of the root Dockerfile.
+# The base image is a pinned Node 22 image, as in the root Dockerfile. Dependabot updates the two
+# files in separate PRs (packet 016).
 FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6
 # certutil builds the NSS database that trusts the throwaway CA of the run.
 RUN apt-get update \

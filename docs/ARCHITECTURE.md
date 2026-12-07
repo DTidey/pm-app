@@ -187,7 +187,7 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Charts | **Recharts** or **ECharts** | Dashboards. The chosen library must operate under CSP-01 |
 | Dates | **date-fns** with time zone support | Display in Europe/London by default (04-non-functional-and-operations) |
 | API client | **Generated from OpenAPI** (`openapi-typescript` + `openapi-fetch`, or Orval) | Backend and frontend contracts cannot drift |
-| Tests | **Vitest**, **Testing Library**, **Playwright**, **axe** | C (DEC-38): Playwright (`@playwright/test`) is the browser test tool. It is a test tool only. It is not a runtime dependency, and it is not in an application image. Its version is pinned exactly, on the 1.65 line (section 3.5). The scope now is local smoke tests of the sign-in, the demo slice and the browser state after sign-out, with Chromium only. A CI job and other browsers are open item OI-16. Vitest, Testing Library and axe stay P. (revised 2026-12-06, DEC-38) Superseded by DEC-38: the row had no marker, and Playwright was P under the rule of this document. |
+| Tests | **Vitest**, **Testing Library**, **Playwright**, **axe** | C (DEC-38): Playwright (`@playwright/test`) is the browser test tool. It is a test tool only. It is not a runtime dependency, and it is not in an application image. Its version is pinned exactly, on the 1.65 line (section 3.5). The scope now is local smoke tests of the sign-in, the demo slice and the browser state after sign-out, with Chromium only. C (DEC-39): the `E2E` workflow runs the Playwright smoke test in CI on push to `main` and on manual start. It is not a required check. Dependabot watches `e2e/` (npm and docker). Playwright gets patch updates only. Other browsers are open item OI-16. Vitest, Testing Library and axe stay P. (revised 2026-12-06, DEC-38) Superseded by DEC-38: the row had no marker, and Playwright was P under the rule of this document. (revised 2026-12-06, DEC-39) Superseded by DEC-39: "A CI job and other browsers are open item OI-16." |
 | Test DOM | **jsdom** (test only) | The browser DOM for Vitest and Testing Library. It is not in the production build (added 2026-12-04, packet 002) |
 | Lint | **ESLint** with **typescript-eslint** | Lint rules for TypeScript and React code. The typed rule sets are a later step (added 2026-12-04, packets 002 and 003) |
 
@@ -222,7 +222,8 @@ P: TanStack Router and TanStack Query come with the first full screen packet of 
 - C (DEC-11, selected by DEC-31.1): Confirm the complete version set before use (DEC-11). Each component is pinned when that component is introduced. P: Python 3.14 until the backend component is built (07-decision-register, section 5.10). (revised 2026-12-04, DEC-31) Superseded by DEC-31: P under the heading marker "(P)".
 - C (DEC-31.5): PostgreSQL is version 17. The central database service owns PostgreSQL upgrades. The upgrade policy from version 17 to later versions is open item OI-14. (added 2026-12-02, DEC-31)
 - C (DEC-38): Playwright (`@playwright/test`) is pinned exactly, on the 1.65 line. A move to another minor or major line needs a spec packet, as for the other DEC-11 version lines. (added 2026-12-06, DEC-38)
-- P: Packet 015 pins `@playwright/test` 1.65.2 in `e2e/package.json`, with its own `e2e/package-lock.json`. `e2e/` is a separate npm package, not a part of `web/` (section 15.1). Dependabot does not cover `e2e/` yet. Open item OI-16 holds this question. (added 2026-12-06, packet 015)
+- P: Packet 015 pins `@playwright/test` 1.65.2 in `e2e/package.json`, with its own `e2e/package-lock.json`. `e2e/` is a separate npm package, not a part of `web/` (section 15.1). Dependabot covers `e2e/` (DEC-39, next bullet). (added 2026-12-06, packet 015) (revised 2026-12-06, DEC-39) Superseded by DEC-39: "Dependabot does not cover `e2e/` yet. Open item OI-16 holds this question."
+- C (DEC-39): Dependabot watches `e2e/`: npm in `/e2e` and the docker base image of `e2e/Dockerfile`. `@playwright/test` gets patch updates only, on the 1.65 line (DEC-38). Node stays on major 22. (added 2026-12-06, DEC-39)
 - P: Dependabot proposes the dependency and image updates (`.github/dependabot.yml`). It ignores these updates, because a decision by David keeps the line: (added 2026-12-04, packets 003 and 005)
   - TypeScript major versions. TypeScript stays on 6 until typescript-eslint supports TypeScript 7 (packet 003).
   - Python minor and major versions of the base image. Python stays on 3.14. Patch updates still arrive (packet 005).
@@ -1060,8 +1061,8 @@ Notes (P):
 - `form-action` must allow the sign-in and sign-out redirects to Okta if those start from form submissions. Verify this in staging.
 - `require-trusted-types-for 'script'` is a candidate hardening step after the libraries are checked.
 - Other headers: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. Hashed asset files are cached as immutable. `index.html` is not cached.
-- CI runs the Playwright suite with the policy enforced and fails on any violation report.
-- P: The CI job of the bullet above is not built yet. Packet 015 runs Playwright locally only, and its tests check no CSP violation report (section 15.2). (added 2026-12-06, packet 015)
+- C (DEC-39): CI runs the Playwright suite in the `E2E` workflow, on push to `main` and on manual start. It is not a required check. P: CI runs the suite with the policy enforced and fails on any violation report. (revised 2026-12-06, DEC-39) Superseded by DEC-39: the bullet had no marker and was P under the heading "Notes (P)". It said "CI runs the Playwright suite with the policy enforced and fails on any violation report."
+- P: Packet 016 builds the CI job of the bullet above, the `E2E` workflow (section 15.2). The smoke test checks no CSP violation report. The job therefore does not fail on a violation report yet. (added 2026-12-06, packet 015) (revised 2026-12-07, packet 016) Superseded by packet 016: "The CI job of the bullet above is not built yet. Packet 015 runs Playwright locally only, and its tests check no CSP violation report (section 15.2)."
 
 ---
 
@@ -1450,7 +1451,7 @@ Architecture v0.2's optional product analytics is removed. It is not in the spec
 
 P: The repository also has `spikes/adr-0008/`, the ADR-0008 validation spike of packets 010 and 014. `make spike-0008` runs it. It is not part of `make test` or CI. The application package `pm` imports no spike code (section 4.5, contract 4). (added 2026-12-06, packets 010 and 014)
 
-P: The repository also has `e2e/`, the browser smoke test of packet 015. It is a separate npm package with its own `package-lock.json`. It holds the Playwright tests, the runner image `e2e/Dockerfile`, the run script `e2e/run_e2e.py` and the Compose override file `e2e/compose.e2e.yaml`. The runner image is not an application image. `make e2e-dev` runs the smoke test. It is not a part of `make test` or CI. (added 2026-12-06, packet 015)
+P: The repository also has `e2e/`, the browser smoke test of packet 015. It is a separate npm package with its own `package-lock.json`. It holds the Playwright tests, the runner image `e2e/Dockerfile`, the run script `e2e/run_e2e.py` and the Compose override file `e2e/compose.e2e.yaml`. The runner image is not an application image. `make e2e-dev` runs the smoke test. It is not a part of `make test` or the `CI` workflow. C (DEC-39): the `E2E` workflow runs `make e2e-dev` on push to `main` and on manual start (section 15.2). (added 2026-12-06, packet 015) (revised 2026-12-07, packet 016) Superseded by packet 016: "It is not a part of `make test` or CI."
 
 ### 15.2 CI pipeline
 
@@ -1458,16 +1459,30 @@ P: The repository also has `e2e/`, the browser smoke test of packet 015. It is a
 2. Unit and integration tests (pytest with real PostgreSQL 17 through testcontainers, the production version (DEC-31.5), Vitest). C (POL-02, DEC-07): Include negative direct-request access tests for every endpoint and live topic (POL-02). (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
 3. Generate the OpenAPI schema. Fail if the TypeScript client is out of date. Report breaking changes.
 4. Build images, scan them (Trivy), push to the registry.
-5. Playwright end-to-end tests against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks.
+5. C (DEC-39): Playwright end-to-end tests run in a separate `E2E` workflow, on push to `main` and on manual start only. They do not run on pull requests. The `E2E` job is not a required check. P: the tests run against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks. (revised 2026-12-06, DEC-39) Superseded by DEC-39: the item had no marker and was P under the rule of this document. It said "Playwright end-to-end tests against the Compose stack and a PostgreSQL 17 test container (DEC-31.5), with CSP enforced and axe checks."
 6. Deploy to test automatically. Deploy to production manually with approval.
 
-P: Packet 015 builds a local form of item 5 only. There is no CI job for it yet. (added 2026-12-06, packet 015)
+P: Packet 015 builds a local form of item 5. Packet 016 builds the `E2E` workflow of item 5. (added 2026-12-06, packet 015) (revised 2026-12-07, packet 016) Superseded by packet 016: "Packet 015 builds a local form of item 5 only. There is no CI job for it yet."
 
 - `make e2e-dev` runs the Playwright tests in Chromium only. It runs them against a throwaway Compose project `pm-app-e2e-<id>`.
 - `e2e/compose.e2e.yaml` adds a throwaway PostgreSQL 17 test container with TLS to that project only. The `dev` profile keeps no database container (DEC-31.5).
 - The run removes its containers, networks, volumes, image tags and temporary folder. `make e2e-clean` removes what earlier runs left, for example after a `kill -9`.
 - The tests cover the sign-in of each synthetic user, the demo walk-through and Back after sign-out. They check no CSP violation report and run no axe checks.
-- A CI job and other browsers are open item OI-16.
+- Other browsers are open item OI-16. The CI job is C (DEC-39), refer to item 5. (revised 2026-12-06, DEC-39) Superseded by DEC-39: "A CI job and other browsers are open item OI-16."
+
+P: Packet 016 builds the `E2E` workflow in `.github/workflows/e2e.yml`, with one job, `e2e`. (added 2026-12-07, packet 016)
+
+- The job runs on `ubuntu-latest`, with `timeout-minutes: 45`.
+- The workflow has the permission `contents: read` only. No step reads a secret.
+- The concurrency group is `e2e-${{ github.ref }}`, with `cancel-in-progress: false`. A running smoke test is never cancelled.
+- The steps use `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.1` and `actions/upload-artifact@v7`. There is no `actions/setup-node`, because the runner image holds Node.
+- The job sets `UV_NO_PROJECT=1`. `uv run` then installs Python 3.14 and no project dependency. `e2e/run_e2e.py` uses the Python standard library only.
+- The step "Browser smoke test" runs `make e2e-dev` in Chromium only. It copies the output to `e2e/test-results/run.log`.
+- After a failure, the step "Upload failure files" uploads the artifact `e2e-failure-<run id>-<attempt>`. GitHub keeps it for 7 days.
+- The artifact holds an allowlist: `run.log`, `stack.log` and the PNG screenshots. The repository is public, so the artifact is public.
+- The Playwright traces stay out of the artifact, because they hold cookies and form posts.
+- The step "Remove leftovers" runs `make e2e-clean` after every run. It fails the job when a run left something behind.
+- The job has no Docker layer cache. Spec 016, "Decision log", gives the reasons.
 
 Human review of AI-generated changes, fixtures and the acceptance catalogue are in 06-delivery-and-acceptance (DEV-01–DEV-04, FIX-01–FIX-03, TEST-01).
 
@@ -1612,6 +1627,8 @@ Applies decision DEC-31.5 (07-decision-register): the service uses an existing, 
 | Packets 010–014 (2026-12-06) | The documents now describe what packets 010–014 built. Packet 010: the fourth import-linter contract and the `spikes/` folder. Packet 011: the database root certificate mount and `PM_DATABASE_CA_FILE`, and the browser on another computer. Packet 012: `task.create` and `task.move`, `visible_tasks()` and `counted_project_tasks()`, `lock_projects()`, the runtime grants of revision `0004`, the new `project` columns and the `task` and `activity` tables. Also the card placement, the rank library, the column lock key, the `boards` module and the demo slice routes. Also `invalid_reference`, `revision_conflict` and the FastAPI `422` body. Packet 013: the History API, plain `fetch`, one plain stylesheet, flat files in `web/src` and Vite `appType: "spa"`. The demo slice in section 16. Spike follow-ups that DEC-34 and DEC-37 did not record: the unique row as a guard, the logical backups of unlogged data and the batch mode. Also the `disclosure_changed` signal, and AT-102 and AT-88. All additions are P, except restated DEC-15, DEC-36 and DEC-37.16 rules, which are C. No C / P marker changes. Old text is in "Superseded by packet" notes | 3.3, 4.5, 5.1, 5.3, 6.2, 6.3, 6.4, 7.5, 9.1, 10.1, 10.2, 12.1, 12.3, 12.8, 14, 15.1, 16 |
 | DEC-38 (2026-12-06) | Playwright (`@playwright/test`) is the browser test tool under DEC-11 (C). It is a test tool only, and it is not in an application image. Its version is pinned exactly, on the 1.65 line. The scope now is local smoke tests with Chromium only. The Playwright lines on CI, CSP and axe in sections 9.4 and 15.2 stay P. Open item OI-16 holds the questions that DEC-38 does not decide. Old text is in a "Superseded by DEC-38" note | 3.3, 3.5 |
 | Packet 015 (2026-12-06) | The documents now describe what packet 015 built. The `e2e/` folder with `@playwright/test` 1.65.2. The Compose variable `PM_DEV_HTTPS_PORT`, default `8443`. The local origin, the Dex issuer and the redirect URI follow the port. `dev-seed` accepts the Dex issuer of the configured port. `make e2e-dev` and `make e2e-clean`: local only, Chromium only, with a PostgreSQL 17 test container. There is no CI job yet. All additions are P. No C / P marker changes. Old text is in "Superseded by packet 015" notes | 3.5, 9.4, 12.3, 12.8, 15.1, 15.2 |
+| DEC-39 (2026-12-06) | The browser smoke test in CI and Dependabot for `e2e/` (C). The `E2E` workflow runs the Playwright smoke test on push to `main` and on manual start only. It is not a required check. Dependabot watches `e2e/` (npm and docker), with patch updates only for Playwright. Section 3.3: the Tests row gets a C (DEC-39) sentence. Section 3.5: a new C bullet, and the packet 015 bullet no longer says that Dependabot does not cover `e2e/`. Sections 9.4 and 15.2: the CI part of the Playwright lines is C. The CSP and axe parts stay P. Other browsers stay in open item OI-16. The workflow details of packet 016 wait for a later architecture sync. Old text is in "Superseded by DEC-39" notes | 3.3, 3.5, 9.4, 15.2 |
+| Packet 016 (2026-12-07) | The documents now describe what packet 016 built. The `E2E` workflow runs `make e2e-dev` on push to `main` and on manual start (C, DEC-39). P: the runner, the timeout, the permissions, the concurrency, the action pins, the failure artifact and the cleanup with `make e2e-clean`. The artifact holds no Playwright traces. Section 9.4: the CI job is built, and it checks no CSP violation report yet. Section 15.1: `make e2e-dev` runs in the `E2E` workflow. Old text is in "Superseded by packet 016" notes | 9.4, 15.1, 15.2 |
 
 ### v0.7 (2026-12-02)
 

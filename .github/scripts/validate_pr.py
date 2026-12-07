@@ -23,6 +23,9 @@ DEPENDABOT_ALLOWED_ROOT_FILES = {
     "web/package-lock.json",
     "Dockerfile",
     "deploy/compose/compose.yaml",
+    "e2e/package.json",
+    "e2e/package-lock.json",
+    "e2e/Dockerfile",
 }
 # Packet names: three ASCII digits, a hyphen, a lowercase ASCII slug, `.md`. Explicit ASCII
 # classes and no IGNORECASE, so Unicode digits and case folding (for example "ſ" to "s") fail.

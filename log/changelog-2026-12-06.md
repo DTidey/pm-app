@@ -349,6 +349,69 @@ David chose option 1 of the review on 2026-12-06: fix both findings in this pack
 - On a database with the sample data, a new port gives the synthetic users new profiles. `dev-seed` does not write the access fixture again, so the new `owner` and `viewer` have no grants.
 - The README now says that a port change of the `dev` profile needs a fresh database. `make e2e-dev` always uses a fresh throwaway database.
 
+# Packet 016: browser smoke test in CI and Dependabot for e2e/
+
+Packet: `docs/specs/016-e2e-ci.md`
+
+## Why a new workflow and not a job in ci.yml
+
+- `ci.yml` runs on pull requests, and its job `test` is a required check. David's decision keeps the smoke test off pull requests.
+- A separate workflow keeps the trigger, the permissions and the time limit of the smoke test in one small file.
+
+## Why no Docker layer cache
+
+- The run script builds the images with `docker compose build` and `docker build`. `docker/build-push-action` cannot take over these builds without a change to the run script.
+- The `gha` cache backend needs the containerd image store or another build driver. Outside `docker/build-push-action`, it reads a runtime token from the environment.
+- The run script passes only an allowlist of variables to Docker (packet 015). A cache needs a new path for that token, and Compose files with `cache_from` and `cache_to`.
+- The job runs on `main` only, so a slower run blocks no PR. The spec lists the cache as a follow-up.
+
+## Why UV_NO_PROJECT and no setup-node
+
+- `e2e/run_e2e.py` uses the standard library only. With `UV_NO_PROJECT=1`, `uv run` uses Python 3.14.10 from `.python-version` and creates no project environment. A local probe in an empty folder with `.python-version` confirmed this with uv 0.13.9.
+- `make sync` installs the full project environment and runs `npm ci` in `web/`. The job uses neither.
+- The runner image holds Node, Playwright and Chromium. The host needs Docker, Compose v2 and `openssl`, which `ubuntu-latest` has.
+
+## Why the run log goes through tee
+
+- The artifact must hold the run log. The job log of a public repository is public too, so the run log has the same content.
+- `shell: bash` gives `bash -eo pipefail`. Without it, the default shell has no pipefail, and the `tee` hides a failed run.
+
+## Why the runtime role step changed
+
+- The artifact and the job log are public. A local run kept these files on the developer's host only.
+- PostgreSQL logs the statement of an error at the default `log_min_error_statement = error`. For `CREATE ROLE ... PASSWORD`, that is the password in `stack.log`. The step now sets `log_min_error_statement = panic` for its session first.
+- `psql` can echo the statement in a syntax error. The run script puts the last 40 lines of the output into its error message. The message now replaces the password with `<password>`.
+
+## Why the pin tests accept a patch update
+
+- `test_playwright_pinned_exactly` required 1.65.2, and the runner image check required the exact image of the root `Dockerfile`. A Dependabot PR for `/e2e` changes one folder only, so both tests failed every update.
+- The tests now accept any exact version on the 1.65 line and any pinned Node 22 `trixie-slim` image. Packet 004 uses the same rule for the Python libraries.
+- The runner image and the root `Dockerfile` can differ for a short time, until both Dependabot PRs merge. One grouped PR needs a change to the root `docker` entry, so the spec lists it as a follow-up.
+
+## Open order of the decision record
+
+- The DEC-38 note in 06 says that Playwright runs local smoke tests only "for now". David decided the CI job on 2026-12-06, before the decision register records it as DEC-39.
+- We recommend that the DEC-39 docs packet merges before or together with this packet.
+
+# Packet 016, review round 2: no traces in the artifact, and the PR draft in the diff
+
+## Why an allowlist for the artifact
+
+- Round 1 uploaded all of `e2e/test-results/`. A Playwright trace holds the request headers with the session cookies, the Dex login form post and DOM snapshots.
+- The stack is gone before the upload. That does not make the trace safe, because a cleanup can fail.
+- The upload `path` now names three patterns: `run.log`, `stack.log` and the PNG screenshots. A file type that a later Playwright version adds stays out.
+- Rejected: an exclude pattern for `trace.zip`. The READMEs of `upload-artifact` and `@actions/glob` do not state how include and exclude patterns interact. An exclude list also lets unknown files through.
+- Rejected: traces off in CI only. The run script passes no `CI` variable to the runner container. A local run keeps the trace for the developer.
+
+## The file names
+
+- The names come from the source of Playwright 1.65.2 (`lib/index.js`): `trace.zip`, `test-failed-<n>.png`, `error-context.md`, `video.webm`, `attachments/` and `.last-run.json`.
+- The Dex v2.46.1 template `password.html` renders the password input with `type="password"`. A screenshot therefore shows the password masked.
+
+## Why the PR draft is now committed
+
+- `validate_pr.py` requires the PR draft in the diff of the PR, as for packets 011-015. The round 1 brief said not to commit it. That was wrong.
+
 # Packet 017: manual card order, board Sort by and Load more
 
 Packet: `docs/specs/017-board-order.md`

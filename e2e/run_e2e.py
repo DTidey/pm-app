@@ -381,13 +381,24 @@ def start_database(run: Run, passwords: Mapping[str, str]) -> None:
     raise E2EError("no free /24 for the Compose network")
 
 
+def runtime_role_sql(password: str) -> str:
+    """The password goes to psql on standard input, not on a command line. Packet 016: the CI
+    log and stack.log are public, so the server never logs the failed statement."""
+    return (
+        "SET log_min_error_statement = panic;\n"
+        f"CREATE ROLE {RUNTIME_ROLE} LOGIN PASSWORD '{password}';\n"
+    )
+
+
 def create_runtime_role(run: Run, password: str) -> None:
-    # The password goes to psql on standard input, not on a command line.
-    sql = f"CREATE ROLE {RUNTIME_ROLE} LOGIN PASSWORD '{password}';\n"
     command = compose_command(
         run, "exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d"
     )
-    execute([*command, DATABASE_NAME], "runtime role", stdin=sql)
+    try:
+        execute([*command, DATABASE_NAME], "runtime role", stdin=runtime_role_sql(password))
+    except E2EError as error:
+        # psql can echo the statement in its error output. The message goes to the run log.
+        raise E2EError(str(error).replace(password, "<password>")) from None
 
 
 def migrate_and_seed(run: Run) -> None:
