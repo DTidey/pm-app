@@ -55,12 +55,22 @@
 - [x] AC15: Web: My tasks sends and applies nothing after it closes. A late `401` still ends the session, and a filter change drops old answers. User text renders as text.
 - [x] AC16: README, CHANGELOG and the log record the packet. The browser smoke test lands on My tasks, filters the board and passes with `make e2e-dev`.
 
+## Review round 2
+- The Codex review of `de93ff0` found five issues. Each fix is a new commit with its own test:
+  - `web/src/useMyTasks.ts`: each shown page keeps the filters and the load that produced it. Load more sends its cursor with those filters, waits while a filter reload is in flight, and applies only to the same page. A late `400` no longer replaces new results.
+  - `web/src/useFilterOptions.ts`: a `401` on the team answer or on any people page ends the session at once. The loader sends nothing more.
+  - `api/src/pm/modules/my_tasks/service.py`: the team and project options pass `visible_teams()` and `visible_projects()`, the selectors of the reference check. A retired team of a readable task is no longer offered to a Contributor.
+  - `web/src/route.ts`, `web/src/App.tsx`: `useRoute()` counts each visit, also when only the query changes. My tasks is keyed by it, so "My tasks" resets the filters and Back restores them.
+  - `api/src/pm/modules/boards/filters.py`: any `T-<digits>` term matches display IDs only. A too-long number matches nothing.
+- Generalising check: the board queue binds Load more and column reloads to the filters and the generation of the shown answer (round 1). No other request combines a cursor of one filter with another filter. No other `401` waits for another request. Every option list now uses the selector of its reference check: board teams (`visible_teams()`), board people (`eligible_project_people()`), My tasks teams and projects.
+- A mutation check put the round 1 `useMyTasks.ts` back. Two of the new My tasks tests then failed.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test`: 2514 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. Vitest: 464 tests in 24 files pass. `vite build` and `check:no-eval` pass.
-- `make security`: Bandit, pip-audit ("No known vulnerabilities found"), `npm audit` in `web/` and `e2e/` (0 vulnerabilities) pass. `e2e/node_modules` was installed with `npm --prefix e2e ci` in this worktree for the audit.
+- `make test` (round 2): 2516 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. Vitest: 470 tests in 24 files pass. `vite build` and `check:no-eval` pass.
+- `make security`: Bandit, pip-audit ("No known vulnerabilities found"), `npm audit` in `web/` and `e2e/` (0 vulnerabilities) pass.
 - `make precommit`: ruff and ruff-format pass on every file.
-- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28424`: 10 passed, including the new My tasks and filter steps. The run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
+- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28424` (round 1) and 28425 (round 2): 10 passed each time, including the My tasks and filter steps. Each run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## Security Review

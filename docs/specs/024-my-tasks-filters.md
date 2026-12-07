@@ -89,7 +89,7 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 - The title/ID text matches:
   - the title, case-insensitive, anywhere in the title
   - for a number such as `104`, also the display numbers that start with it (FND-01 display-ID rule)
-  - for a term such as `T-104` (any case), the display numbers that start with `104`, and no title.
+  - for a term such as `T-104` (any case), the display numbers that start with `104`, and no title. A `T-` term with more digits than a display ID matches nothing (review round 2).
 - My tasks keeps its own sort rule (KX-11): display ID descending, so the newest task comes first. A display ID never changes, so paging is stable.
 - "Parent is not archived" (MY-01) means: the task has no archive flag, and its project, if any, has no archive flag. An operational task has no project parent.
 - A Contributor gets no operational task of a retired team (DEC-32.1). An administrator reads every task, so an administrator can see such a task in My tasks.
@@ -172,6 +172,7 @@ Query parameters on the board and on the column page:
 `GET /api/v1/my-tasks/filter-options`:
 - `200` with `teams` (`id`, `name`) and `projects` (`id`, `display_id`, `name`), each in name and ID order.
 - The options are the teams and projects of the actor's own My tasks rows in every state. So every option is in the actor's scope and gives at least one row.
+- Review round 2: the options pass the same selectors as the reference check, `visible_teams()` and `visible_projects()`. A readable task of a retired team does not offer that team to a Contributor. An administrator still gets it.
 - `401`, and `403` for a Portfolio viewer.
 
 ### Indexes
@@ -341,3 +342,8 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-07: the old-filter rule uses a filter generation, not the filter value. A change from A to B and back to A must still drop the first A read.
 - 2026-12-07: the filter options load when the controls open, not when the board opens. Options at mount add queue requests before any user action.
 - 2026-12-07: the board marks its history entry only when a card link opens a task, not on mount. An account switch must leave the history state empty (DEC-29.5).
+- 2026-12-07 (review round 2, Codex): each shown My tasks page keeps the filters and the load that produced it. Load more waits while a replacement load is in flight. Its answer applies only to the same shown page. A late `400` of an old cursor then cannot replace new results.
+- 2026-12-07 (review round 2, Codex): the board filter options loader handles a `401` right after each answer. It does not wait for the people pages after a team `401`.
+- 2026-12-07 (review round 2, Codex): every option list uses the selector of its reference check. The My tasks team and project options now pass `visible_teams()` and `visible_projects()`. The board teams (`GET /api/v1/teams`) and people already did.
+- 2026-12-07 (review round 2, Codex): `useRoute()` counts each visit, also when only the query changes, and My tasks is keyed by it. "My tasks" from a filtered address resets the filters, and Back restores them.
+- 2026-12-07 (review round 2, Codex): any `T-<digits>` term is an ID-only term. A number with more digits than a display ID matches nothing.

@@ -43,6 +43,7 @@ Spec: `docs/specs/024-my-tasks-filters.md`
     - `test_text_escaping`
     - `test_text_display_id`
     - `test_text_limits`
+    - `test_long_display_id_term_matches_nothing` (review round 2)
 - AC3:
   - `api/tests/test_board_filters_api.py`:
     - `test_filtered_counts`
@@ -83,6 +84,7 @@ Spec: `docs/specs/024-my-tasks-filters.md`
     - `test_bad_values`
     - `test_paging`
     - `test_cursor_rules`
+    - `test_options_leave_out_a_retired_team` (review round 2)
 - AC9:
   - `api/tests/test_my_tasks_api.py`:
     - `test_scope`
@@ -111,6 +113,8 @@ Spec: `docs/specs/024-my-tasks-filters.md`
     - "a queued load of an old filter never starts"
     - "a move during a filter change is not aborted and reloads with the new filter"
     - "a late 401 of an old filter still ends the session"
+    - "a 401 on the team options ends the session at once" (review round 2)
+    - "a 401 on a people page ends the session and stops the pages" (review round 2)
 - AC13:
   - `web/src/BoardFilters.test.tsx`:
     - "opening a task marks the board entry with the sort and the filter keys"
@@ -128,7 +132,10 @@ Spec: `docs/specs/024-my-tasks-filters.md`
     - "team, project and origin filters, then Clear filters"
     - "no assigned task gives its own message"
     - "Load more appends the next page"
+    - "Load more waits while a filter reload is in flight" (review round 2)
+    - "the hook sends no Load more while a reload is in flight" (review round 2)
   - `web/src/App.test.tsx`:
+    - "My tasks follows the address on navigation and on Back" (review round 2)
     - "/ is My tasks for a ..."
     - "/ is the project list for a Portfolio viewer ..."
     - "/my-tasks shows Page not found for a Portfolio viewer ..."
@@ -136,6 +143,7 @@ Spec: `docs/specs/024-my-tasks-filters.md`
 - AC15:
   - `web/src/MyTasks.test.tsx`:
     - "an answer of an old filter changes nothing"
+    - "a late Load more 400 of an old filter changes nothing" (review round 2)
     - "a closed page applies nothing, but a late 401 ends the session"
     - "titles render as text"
   - `tests/test_web_config.py::test_web_source_renders_text_only`
@@ -165,6 +173,10 @@ Spec: `docs/specs/024-my-tasks-filters.md`
   - A late `401` of an old filter still ends the session (web).
   - A write is never aborted by a filter change (web).
   - Malformed address values never reach the API (`boardFilters.test.ts`, `TaskDetail.test.tsx`).
+
+## Review round 2
+- The Codex review of `de93ff0` found five issues. Each fix has a test that fails without it. One exception is "a late Load more 400 of an old filter changes nothing". The load counter already covered that case, so the test guards it.
+- A mutation check put the round 1 `useMyTasks.ts` back. "Load more waits while a filter reload is in flight" and "the hook sends no Load more while a reload is in flight" then failed.
 
 ## Notes
 - Flaky risks:

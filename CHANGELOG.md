@@ -123,7 +123,8 @@ Release policy:
   - a filter change drops the board requests of the old filter and aborts its reads
   - the My tasks page, the landing page of Contributors and administrators
   - "Back to board" and the browser Back button restore the filters
-  - the README section "My tasks and board filters" and the browser smoke test steps.
+  - the README section "My tasks and board filters" and the browser smoke test steps
+  - review round 2: My tasks Load more keeps the filters of its page and waits for a filter reload. The options loader ends the session at the first 401. My tasks options leave out teams and projects that the user cannot select. "My tasks" and Back reread the filters of the address. A too-long `T-` term matches nothing.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

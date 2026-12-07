@@ -319,3 +319,26 @@ Packet: `docs/specs/017-board-order.md`
 ## Why the landing page changes the e2e steps
 - `signIn()` opens `/`. A Contributor now lands on My tasks, so the walk-through and the Back test select "Projects" first.
 - "My tasks" joins the signed-in-only texts of the leak check, because the user bar shows it.
+
+## Packet 024 review round 2 (Codex)
+
+### Why a shown page keeps its filters and its load
+- Load more read the cursor of the old page and the filters of the new choice. A click during a filter reload sent a mixed request, and its `400` replaced the new results.
+- Now each shown page keeps the filters and the load that produced it. Load more sends the cursor with those filters only. It waits while a replacement load is in flight. Its answer applies only to the same shown page.
+- The button is disabled while a reload runs, and the hook refuses the call too. A test calls the hook directly, so the second guard has its own proof.
+
+### Why the options loader stops at the first 401
+- The loader waited for every people page before it looked at the team answer. A team `401` with a stalled people request kept the board on screen after the session ended. The packet 019 rule says that a `401` ends the session at once.
+
+### Why the option lists use the reference selectors
+- My tasks offered the teams of readable rows. A project task stays readable when its responsible team retires, but a Contributor cannot see a retired team. Selecting it gave `422`.
+- The options now pass `visible_teams()` and `visible_projects()`, the selectors of the reference check. The board team list (`GET /api/v1/teams`) and the people list already used the selectors of their checks.
+
+### Why a visit count and not the search string
+- `useRoute()` kept only the path. A navigation to `/my-tasks` from `/my-tasks?state=done` did not render again, and the page kept the old filters.
+- A key on the search string fails too, because the page writes its own filters with `replaceState()`. The route state then holds an old search, and the next navigation to the same address changes nothing.
+- A visit count adds 1 on each `pushState()` navigation and each `popstate`. `replaceState()` adds nothing, so the page stays mounted while the user filters.
+- The board keeps its project key. Two entries of the same board are never next to each other with another query. A return from the task page always passes another route.
+
+### Why any number of digits after `T-`
+- FND-01 says that a `T-` term matches display IDs only. A 20-digit term fell back to title matching. Now it matches nothing.
