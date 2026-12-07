@@ -263,3 +263,59 @@ Packet: `docs/specs/017-board-order.md`
 
 ## Why a write checks the page again after its reload
 - The write awaited the reload and then returned its result. When the page closed during the reload, the caller still showed a notice and changed state. Now the write answers null, as the guard does for every other request.
+
+# Packet 024: My tasks and the project board filters
+
+## Why the free-text term is not in the address
+- The brief said "Filters stay in the URL". KX-07 (C, DEC-29) says that free-text filter terms stay in page memory and never go to the page address or the history state. The requirement wins.
+- The address holds the assignment mode, the people and the teams. These are IDs and option keys.
+- The app shell holds the text of each board in a `Map` for the signed-in user. The `Screen` key holds the user ID, so sign-out and an account switch drop the map.
+
+## Why the text returns only on a return from the task page
+- A text term that came back on every visit would surprise a user who opens a board from the project list.
+- The board marks its own history entry with `{projectId, query}` just before a card link opens a task. "Back to board" also pushes this state. The board restores the text only when its entry has this state for the same project.
+- The board does not write its history state on mount. An App test checks that an account switch leaves `history.state` empty. A state written on mount fails that test.
+
+## Why 422 and not a silent drop
+- The brief asked to decide between `422` and ignoring the value. A silent drop shows a wider board than the user asked for, and the summary then lies.
+- A hidden team and a missing team get the same body, so the answer discloses nothing. The web drops malformed address values before it sends them. For a `422`, the board names the cause and offers Clear filters.
+
+## Why the cursor holds a filter digest
+- KX-04 binds a page request to the filters. The digest is SHA-256 over the canonical filter: the trimmed text, the mode, and the sorted people and teams.
+- The digest has a fixed length. A 200-character term with multi-byte characters cannot push the sealed cursor over 1,024 characters.
+- The canonical form ignores the order of repeated values and the outer spaces of the text. A test sends the same filter in another spelling, and the cursor still opens.
+
+## How DEC-40 works with filters
+- The fingerprint uses the filtered loaded IDs and the filtered total. A filtered column therefore has its own total and its own fingerprint.
+- An assignee change that makes a card match inside the loaded range changes the fingerprint, so the client gets `409 column_changed`.
+- A new card or a reorder outside the filter changes neither, so Load more continues. A test checks that every matching card still comes once.
+
+## Why no migration
+- The board filter reads one project. `ix_task_project_board` limits the rows to that project, at most about 5,000 (KX-04). `ILIKE` over these rows needs no other index.
+- My tasks starts from `ix_task_assignment_user`. One person holds a small part of the 50,000 tasks of FIX-02.
+- A trigram index (`pg_trgm`) needs an extension on the central PostgreSQL service. It belongs to global search (FND-01), which searches every task.
+
+## Why the old-filter cancel uses a generation, not the filter value
+- A filter change from A to B and back to A gives the same filter value as before. An aborted read of the first A would then count as current, and its "failed" answer would show an error.
+- Each filter change adds 1 to a generation. A read of an older generation does not start, and its answer changes nothing. The abort only frees the queue sooner.
+- Writes get no abort signal. An aborted write can still commit on the server, and the user then gets no answer. A move that runs during a filter change shows its message, and its reload uses the new filter.
+
+## Why the filter options load when the controls open
+- Every board request runs in the packet 017 queue. Options at mount add two requests before the first user action. Many board tests count the requests of the queue.
+- The controls open at once when the address holds people or teams, so the summary can name them.
+
+## Why My tasks sorts by display ID descending
+- KX-11 says that My tasks keeps its own sort rule. MY-01 names no order.
+- A display ID never changes, so the keyset paging cannot skip or repeat a row. The newest task comes first.
+
+## Why the My tasks options come from the user's own rows
+- Every option is then in scope and gives at least one row (AC-21).
+- The server still accepts any team or project that the actor can see. A hidden or missing one gives `422 invalid_reference`.
+
+## Why the state filter and the Done inclusion are one parameter
+- MY-01 asks for a state filter and an explicit Done inclusion. Without `state`, the default is To Do, In Progress and Blocked. A request that names `done` includes it explicitly.
+- The page shows four state checkboxes. Done starts unchecked. At least one state stays checked.
+
+## Why the landing page changes the e2e steps
+- `signIn()` opens `/`. A Contributor now lands on My tasks, so the walk-through and the Back test select "Projects" first.
+- "My tasks" joins the signed-in-only texts of the leak check, because the user bar shows it.

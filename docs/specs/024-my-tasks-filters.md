@@ -21,7 +21,8 @@
   - `pm.modules.boards`: the filter parameters, the filtered queries, the filter binding of the cursor and the people list of the filter
   - `pm.modules.my_tasks` (new): the My tasks list and its filter options
   - `pm.policy.selectors`: the eligible people of a project, shared with the assignee candidates
-  - `web/src`: the board filter bar, the board request queue, the My tasks page, the landing page and the task page return
+  - `web/src`: the board filter bar and the board request queue
+  - `web/src`: the My tasks page, the landing page and the task page return
   - `e2e/tests`: the walk-through and the sign-in test, because the landing page changes
   - the tests, `README.md`, `CHANGELOG.md` and `log/changelog-2026-12-07.md`.
 - Expected outcome: a Contributor signs in and sees "My tasks". The Contributor opens the board, filters it to "Me" and a team, opens a card and goes back. The board shows the same filters and the filtered counts.
@@ -60,7 +61,9 @@ In scope:
 - `GET /api/v1/projects/{project_id}/board/people`: the eligible people that the assignment filter offers.
 - `GET /api/v1/my-tasks` and `GET /api/v1/my-tasks/filter-options`.
 - The filter binding of the column cursor (KX-04).
-- Web: the board filter bar, the filters in the page address, the old-filter cancel in the board queue, the My tasks page, the landing page and the task page return.
+- Web:
+  - the board filter bar, the filters in the page address and the old-filter cancel in the board queue
+  - the My tasks page, the landing page and the task page return.
 - The browser smoke test: the landing page is My tasks, and the walk-through filters the board.
 - Tests for each role, scope, each filter field, paging and the column change check, with at least three adversarial cases.
 
@@ -77,7 +80,9 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 - Any new dependency.
 
 ## Assumptions
-- "Eligible people" of a project board are the people who can become a new assignee of a task of that project: enabled Contributors and administrators who can read the project (TK-03.P, packet 019 `eligible_assignees()`). The filter offers these people and accepts only these people.
+- "Eligible people" of a project board are the people who can become a new assignee of a task of that project.
+  - These are enabled Contributors and administrators who can read the project (TK-03.P, packet 019 `eligible_assignees()`).
+  - The filter offers these people and accepts only these people.
 - A stored assignee who is no longer eligible, for example a suspended user, is not offered. "Anyone" and "Unassigned" still count that assignment as stored. ON-02 and ON-03 flag such people later (P).
 - "Unassigned" means no stored assignment, the C definition of `unassigned_outstanding` (ON-03).
 - The team filter offers the teams of `GET /api/v1/teams`: the teams that are not retired, and every team for an administrator.
@@ -93,16 +98,16 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 
 ### Public interface
 - `pm.modules.boards`:
-  - `schemas.py`: `AssignmentMode`, `BoardFilter`, `PeoplePage`.
+  - `schemas.py`: `AssignmentMode` and `BoardFilter`.
   - `filters.py` (new): the filter conditions, the reference check and the filter digest.
   - `paging.py`: `ColumnContext` gains `filter`. The cursor binds the filter digest.
   - `service.py`: the board, the column page and `board_people()` apply the filter.
-  - `router.py`: the filter parameters and `GET /api/v1/projects/{project_id}/board/people`.
+  - `router.py`: the filter parameters and `GET /api/v1/projects/{project_id}/board/people`. The people route reuses `CandidatePage` and the candidate paging of packet 019.
 - `pm.modules.my_tasks` (new): `schemas.py`, `service.py` and `router.py`.
 - `pm.policy.selectors`: `eligible_project_people(project_id)`. `eligible_assignees()` uses it.
-- `pm.modules.tasks.assignees`: `_candidate_page()` takes the page class, so the people list reuses it.
+- `pm.policy.actions`: `Action.MY_TASKS_READ` (`my_tasks.read`), allowed for an enabled Contributor or administrator, with no record.
 - `pm.main`: the new router.
-- `web/src`: `boardFilters.ts`, `BoardFilterBar.tsx`, `myTasksApi.ts`, `useMyTasks.ts`, `MyTasks.tsx`, and changes to `api.ts`, `boardApi.ts`, `useBoard.ts`, `Board.tsx`, `BoardColumn.tsx`, `route.ts`, `TaskDetail.tsx`, `App.tsx` and `styles.css`.
+- `web/src`: `boardFilters.ts`, `BoardFilterBar.tsx`, `useFilterOptions.ts`, `myTasksApi.ts`, `useMyTasks.ts`, `MyTasks.tsx`, and changes to `api.ts`, `boardApi.ts`, `teamsApi.ts`, `useBoard.ts`, `Board.tsx`, `BoardColumn.tsx`, `route.ts`, `TaskDetail.tsx`, `App.tsx` and `styles.css`.
 
 ### Board filters
 Query parameters on the board and on the column page:
@@ -119,7 +124,11 @@ Query parameters on the board and on the column page:
 - The text match uses `ILIKE` with the escape character `/`. SQLAlchemy `icontains(..., autoescape=True)` escapes `%`, `_` and `/` in the term. The term is a bound parameter.
 - `q` holds no NUL character and no unpaired surrogate (`StorableText`).
 - Answers:
-  - `422` (validation) for a `q` longer than 200 characters, an unknown `assignment`, a value that is not a UUID, more than 50 values, `assignee` without `assignment=people`, and `assignment=people` without `assignee`.
+  - `422` (validation) for each of these:
+    - a `q` longer than 200 characters
+    - an unknown `assignment`
+    - a value that is not a UUID, or more than 50 values
+    - `assignee` without `assignment=people`, and `assignment=people` without `assignee`.
   - `422 invalid_reference` for a team that the actor cannot see, a missing team, and a person who is not an eligible person of the project. The answer is the same for a missing and a hidden record.
   - The other answers do not change (`401`, `403` for a viewer, `404` for an invisible project, `400 invalid_cursor`, `409 column_changed`).
 - The filter applies to every column. Each column `total` counts the filtered cards before the limit (KX-01, AT-61). The Done window `recent_total` and `all_total` count the filtered Done cards (KX-05).
@@ -136,7 +145,7 @@ Query parameters on the board and on the column page:
 
 ### Board people list
 `GET /api/v1/projects/{project_id}/board/people?limit=&cursor=`:
-- `200` with `PeoplePage`: `items` (`id`, `name`), `total` and `next_cursor`, in name and ID order. No email.
+- `200` with `CandidatePage` (packet 019): `items` (`id`, `name`), `total` and `next_cursor`, in name and ID order. No email.
 - The same people as the assignee candidates of a task of this project.
 - `limit` 1 to 200, default 50. The cursor holds the ID of the last person, bound to the project.
 - `401`, `403` for a viewer of a visible project, `404` for a missing or invisible project, `400 invalid_cursor`.
@@ -173,7 +182,7 @@ Query parameters on the board and on the column page:
 - A trigram index belongs to global search (FND-01), which searches all tasks. Refer to "Follow-ups".
 
 ### Web: board filters
-- The filter bar comes after Create task, Refresh and Sort by, before the columns (KX-01):
+- The filter bar comes after Create task, Refresh and Sort by, before the columns (KX-01). "Show filters" opens the controls:
   - "Title or ID": a text field with an Apply button. Enter also applies.
   - "Assigned to": a select with Anyone, Me, Unassigned and Selected people. Selected people shows a checkbox for each eligible person.
   - "Responsible team": a checkbox for each team.
@@ -181,11 +190,12 @@ Query parameters on the board and on the column page:
 - The applied-filter summary: "Filters: <list>." or "No filters.".
 - A change applies at once and loads the board again. "Selected people" applies when at least one person is checked.
 - The page address holds `assignment`, `assignee` and `team`, with the sort keys (DEC-29.5). `history.replaceState()` writes it. The text term is never in the address or in the history state (KX-07).
-- The text term stays in page memory for each project while the user is signed in. The board restores it only on a return: "Back to board" or the browser Back button. A board opened from the project list starts without a text term. Sign-out, an account switch and a page load drop the memory.
+- The text term stays in page memory for each project while the user is signed in. The board restores it only on a return from the task page: "Back to board" or the browser Back button. A board opened from the project list starts without a text term. Sign-out, an account switch and a page load drop the memory.
+- Before a card link opens a task, the board writes `{projectId, query}` (IDs and keys only) to its own history entry. "Back to board" pushes the same state. The board restores the text only when its entry holds this state for the same project.
 - An unknown or malformed filter value in the address is dropped. A `422 invalid_reference` answer shows "A filter is not available. Clear filters to see the board." with Clear filters.
 - A filtered column with no card shows "No tasks match the filters." An unfiltered empty column keeps "No tasks.".
 - The heading count of a column is the filtered total. "N of M shown" uses it too.
-- The filter options come through the board queue, like every board request.
+- The filter options come through the board queue, like every board request. They load once, when the controls open. The controls open at once when the address names people or teams.
 
 ### Web: old-filter cancel
 Every board request still runs in the packet 017 queue. A filter change adds these rules:
@@ -197,7 +207,10 @@ Every board request still runs in the packet 017 queue. A filter change adds the
 ### Web: My tasks
 - The address `/my-tasks` opens My tasks. The address `/` opens My tasks for a Contributor or an administrator, and the project list for a Portfolio viewer (MY-01).
 - The user bar has "My tasks" (Contributors and administrators) and "Projects".
-- Filters: "State" checkboxes (To Do, In Progress and Blocked checked, Done not checked), "Responsible team" and "Project" checkboxes from the filter options, and "Work origin" (Any, Project work, Operational work). At least one state stays checked.
+- Filters:
+  - "State" checkboxes. To Do, In Progress and Blocked start checked. Done starts unchecked. At least one state stays checked.
+  - "Responsible team" and "Project" checkboxes from the filter options.
+  - "Work origin": Any, Project work or Operational work.
 - The address holds `state`, `team`, `project` and `origin` (IDs and keys only). The default states add nothing.
 - Each row shows the display ID, the title as a link to the task page, the status, the project or "Operational", and the team.
 - "N of M shown" and "Load more" while more rows exist. "No tasks are assigned to you." without filters. "No tasks match the filters." with filters.
@@ -225,12 +238,17 @@ GET /api/v1/my-tasks/filter-options                                         -> 2
 - AC1: The board and the column page filter by title/ID text, by one assignment mode and by responsible team. Fields combine with AND and values within one field with OR. `me`, `people` and `unassigned` use the stored assignees. A task with several assignees is one card.
 - AC2: The text filter is case-insensitive. `%`, `_` and `/` in the term match literally. A number also matches display ID prefixes, and `T-<number>` matches display ID prefixes only. A term over 200 characters, or with a NUL character, gives `422`. A blank term is no filter.
 - AC3: Each filtered column `total` and the Done window counts count only filtered cards that the actor can read. No hidden task, team or person shows in a result, an option or a count.
-- AC4: A team that the actor cannot see, a missing team and a person who is not an eligible person of the project give the same `422 invalid_reference`. An `assignee` without `assignment=people`, and `people` without `assignee`, give `422`.
+- AC4: A hidden team, a missing team and a person who is not eligible on the project give the same `422 invalid_reference`. An `assignee` without `assignment=people`, and `people` without `assignee`, give `422`.
 - AC5: Load more with filters returns each matching card once under every sort. A cursor used with another filter gives `400 invalid_cursor`. A change in the filtered loaded range or the filtered total gives `409 column_changed`. A change only to cards that do not match gives no `409`.
 - AC6: `GET /api/v1/projects/{project_id}/board/people` lists exactly the eligible people of the project, names only, in name order, with a total and a working cursor. A viewer gets `403` and an invisible project `404`.
 - AC7: `GET /api/v1/my-tasks` lists the actor's assigned tasks that the actor can read, once each. The default is unarchived To Do, In Progress and Blocked tasks whose project is not archived. Done comes only when the request names it.
 - AC8: My tasks filters by state, team, project and work origin, with AND and OR. A project filter excludes operational tasks. A hidden or missing team or project gives `422 invalid_reference`. Paging returns each row once, and a cursor of another filter gives `400`.
-- AC9: An assigned task of a restricted project without a grant, an operational task of another team and a task assigned to another person do not show in My tasks, its total or its filter options. A Portfolio viewer gets `403` on both My tasks routes.
+- AC9: These tasks do not show in My tasks, its total or its filter options:
+  - an assigned task of a restricted project without a grant
+  - an operational task of another team
+  - a task assigned to another person.
+
+  A Portfolio viewer gets `403` on both My tasks routes.
 - AC10: Every new route is in OpenAPI under `/api/v1`, interactive and in the route inventories. Every answer has `Cache-Control: no-store`.
 - AC11: Web: the filter bar changes the board by keyboard and by click. The address holds the assignment mode, the people and the teams, never the text. Clear filters removes every filter and keeps the sort. The summary names the applied filters.
 - AC12: Web: Load more and column reloads send the filter of the shown answer. A filter change drops the queued and in-flight requests of the old filter, so no old answer changes the board.
@@ -320,3 +338,6 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-07: My tasks options come from the actor's own rows. Every option is then in scope and gives a result. The server still accepts any team or project that the actor can see.
 - 2026-12-07: the state filter and the Done inclusion are one parameter. The default leaves Done out. A request that names `done` includes it explicitly.
 - 2026-12-07: a filter change aborts only reads. An aborted write can still commit on the server, and the user then gets no answer.
+- 2026-12-07: the old-filter rule uses a filter generation, not the filter value. A change from A to B and back to A must still drop the first A read.
+- 2026-12-07: the filter options load when the controls open, not when the board opens. Options at mount add queue requests before any user action.
+- 2026-12-07: the board marks its history entry only when a card link opens a task, not on mount. An account switch must leave the history state empty (DEC-29.5).
