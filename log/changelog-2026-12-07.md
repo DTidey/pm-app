@@ -263,3 +263,33 @@ Packet: `docs/specs/017-board-order.md`
 
 ## Why a write checks the page again after its reload
 - The write awaited the reload and then returned its result. When the page closed during the reload, the caller still showed a notice and changed state. Now the write answers null, as the guard does for every other request.
+
+# Packet 023: refuse a move out of Done for a task of a retired team
+
+## Why the check is the last check of the move
+- The move already answers `404` for an invisible task, `409 revision_conflict` for stale revisions and `403` for a denied move.
+- The new `409 team_retired` comes after all of them. A user who cannot see or move the task learns nothing about the team.
+- The stale check stays before the new check. The user then reloads the card and gets `team_retired` on the next attempt.
+
+## Why a team row lock, when `disclosure_revision` already orders the writes
+- A retirement takes `disclosure_revision` FOR UPDATE (`access_change=True`). Every move holds it FOR SHARE. So a retirement and a move never overlap.
+- The check still reads the team row FOR SHARE, step 5 of DEC-29.4, after the task row. A future write that changes `team.retired` without the access-change lock is then still ordered with the move.
+- FOR SHARE conflicts with the FOR NO KEY UPDATE lock of the retirement. No lock upgrade, no new deadlock path.
+
+## Why only "out of Done"
+- DEC-41.1: a retired team has no unarchived task outside Done. Its archived tasks get `403` before the new check.
+- A move into Done finishes work. DEC-41.1 asks for that, so the rule does not refuse it.
+- A move from Done to Done changes nothing. It returns before any team read.
+
+## Why the reorder and the edit do not change
+- The reorder gives `409 reorder_conflict` when the named column is not the current column. It never changes the column.
+- The edit (packet 019) changes the title, the description and the team. It keeps `workflow_state`.
+- The board drag reorders inside one column only. "Move to" is the only board control that changes the column.
+
+## Why no disabled control on the board
+- The card has the team ID and the name only. The board does not know that a team is retired.
+- A `retired` field on the card is a schema change of every card answer. The server check is the control, so the packet keeps the card schema.
+
+## Test notes
+- The fixture team Data has one member (`viewer`). The operational test uses Platform, whose members are `owner` and `contributor`.
+- `test_retirement_after_concurrent_move` wraps `_apply_move` so the move holds its locks after its update. The retirement then waits on `disclosure_revision`.

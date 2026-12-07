@@ -158,6 +158,17 @@ def conflict_response(*bodies: dict[str, Any]) -> dict[int | str, dict[str, Any]
     }
 
 
+# Packet 023 (DEC-43): the move route answers 409 for a stale revision or a task of a retired team
+# that leaves Done.
+MOVE_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(REVISION_CONFLICT, TEAM_RETIRED)[409],
+        "description": "The expected revisions are stale (`current` holds the record), or the task"
+        " leaves Done and its responsible team is retired.",
+    }
+}
+
+
 class ConflictError(Exception):
     """Packet 018: the write conflicts with the current state. The answer is the fixed body."""
 
