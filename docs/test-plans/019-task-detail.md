@@ -36,16 +36,16 @@ Spec: `docs/specs/019-task-detail.md`
 | AC7 | `api/tests/test_task_assignees_api.py`: `test_add_assignee`, `test_self_assignment`, `test_repeat_add_and_readd`. `api/tests/test_task_edit_concurrency.py::test_concurrent_double_assign` |
 | AC8 | `api/tests/test_task_assignees_api.py`: `test_ineligible`, `test_project_task_needs_no_membership`, `test_operational_eligibility` |
 | AC9 | `api/tests/test_task_assignees_api.py`: `test_remove`, `test_remove_only_on_named_task` |
-| AC10 | `api/tests/test_task_assignees_api.py`: `test_candidates_project_task`, `test_candidates_restricted_and_operational`, `test_candidate_pages`. `api/tests/test_cursor_keys.py`: the worst cases of the `candidates:<task>` and `activity:<task>` contexts |
+| AC10 | `api/tests/test_task_assignees_api.py`: `test_candidates_project_task`, `test_candidates_restricted_and_operational`, `test_candidate_pages`, `test_candidate_cursor_of_ineligible_user` (review round 1). `api/tests/test_cursor_keys.py`: the worst cases of the `candidates:<task>` and `activity:<task>` contexts |
 | AC11 | `api/tests/test_task_edit_denials.py`: `test_who_can_write`, `test_not_readable`, `test_lifecycle_denies`, `test_session_and_csrf`. `api/tests/test_task_authorize.py`: `test_edit_actions_match_move`, `test_adversarial_edit_wrong_record` |
 | AC12 | `api/tests/test_task_activity_api.py`: `test_every_action_newest_first`, `test_hidden_team_is_redacted`, `test_operational_creation`, `test_activity_pages`, `test_activity_not_readable` |
 | AC13 | `api/tests/test_task_assignees_api.py::test_cards_show_assignees`. The packet 012 and 017 card tests check the new key set (`task_support.CARD_KEYS`). `api/tests/test_demo_slice.py::test_no_rank_in_any_response` |
 | AC14 | `api/tests/test_task_edit_api.py::test_edit_is_atomic`, `api/tests/test_task_assignees_api.py::test_add_is_atomic`. The denial tests check that the server writes no event |
 | AC15 | `api/tests/test_route_protection.py::test_every_api_route_is_protected`, `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk`), `api/tests/test_write_inventory.py::test_every_write_uses_the_helper`, `api/tests/test_task_detail_api.py::test_openapi` |
 | AC16 | `web/src/route.test.ts` (the task path, the not-found paths, `boardReturn()`). `web/src/TaskDetail.test.tsx`: "shows the KX-07 items in order", "an operational task", "Back to board with state". `web/src/Board.test.tsx`: "cards show assignees and open the task through the title" |
-| AC17 | `web/src/TaskDetail.test.tsx`: "Save sends the changed fields with If-Match", "description clear, team change and no change", "pending save". Also "denied save keeps the text", "conflict keeps the unsaved text and shows the current state" and "field errors" |
-| AC18 | `web/src/TaskDetail.test.tsx`: "add and remove assignees", "ineligible assignee", "viewer", "viewer controls stay hidden even with a task answer". `web/src/Board.test.tsx` (the card test) |
-| AC19 | `web/src/TaskDetail.test.tsx`: "a closed page sends nothing more" and "a late 401 after the page closed still signs out". Also "focus reloads and keeps the draft" and "HTML in a title is text". `tests/test_web_config.py::test_web_source_renders_text_only` |
+| AC17 | `web/src/TaskDetail.test.tsx`: "Save sends the changed fields with If-Match", "description clear, team change and no change", "pending save". Also "denied save keeps the text", "conflict keeps the unsaved text and shows the current state" and "field errors". Review round 1: "a failed reload after a conflict keeps the draft" |
+| AC18 | `web/src/TaskDetail.test.tsx`: "add and remove assignees", "ineligible assignee", "viewer", "viewer controls stay hidden even with a task answer". Review round 1: "the candidate list follows the responsible team". `web/src/Board.test.tsx` (the card test) |
+| AC19 | `web/src/TaskDetail.test.tsx`: "a closed page sends nothing more" and "a late 401 after the page closed still signs out". Also "focus reloads and keeps the draft" and "HTML in a title is text". Review round 1: "no candidate page after the page closed" and "a late 401 on the team list still signs out". `tests/test_web_config.py::test_web_source_renders_text_only` |
 | AC20 | `tests/test_workflow_docs.py::test_readme_task_detail`, `make e2e-dev` (`e2e/tests/walk-through.spec.ts`) |
 
 ## Adversarial cases
@@ -58,10 +58,16 @@ Beyond the edge cases of the spec:
 6. `test_hidden_team_is_redacted`: a Contributor reads the activity of a task whose old team is now retired. The old team has null fields. An administrator still reads the name.
 7. `test_ineligible` (`stranger` on Research pipeline): a Contributor who cannot read the restricted project cannot be assigned, so assignment never gives access (AC-04).
 8. `test_activity_pages`: a cursor of another task gives `400`.
-9. `test_remove`: a suspended stored assignee stays on the task and can be removed.
+9. `test_remove`: a suspended stored assignee stays on the task, and the owner removes that assignee.
 10. Web: a closed page with a pending save sends no reload, also on a window focus.
 11. Web: "Back to board" with `sort=evil` in the history state gives the plain board address.
 12. Web: an HTML title renders as text and adds no element.
+13. Review round 1: a cursor that names a suspended user, a viewer or a Contributor without project access gives `400`, although the user exists.
+14. Review round 1: a conflict, then a failed reload. The editor stays open with the unsaved title, and the alert shows next to it.
+15. Review round 1: the page closes while the first candidate page is pending. The second page is never requested.
+16. Review round 1: the page closes while the team list of the editor is pending, and the answer is `401`. The session ends.
+17. Review round 1: a responsible team change reloads the candidate list. A person of the old team leaves the select.
+18. Review round 1 mutation checks (not committed): without the reload fix, the per-page guard or the team key, the matching new web test fails.
 
 ## Acceptance tests (06 and 03-access-control)
 - AT-05 (C): one responsible team and multiple equal assignees without a lead (`test_cards_show_assignees`, `test_add_assignee`).
@@ -71,7 +77,7 @@ Beyond the edge cases of the spec:
 - AT-38 and AT-41 (C), parts: viewer task reads, edits and assignee changes are denied, also as direct requests (`test_not_readable`, `test_same_404`).
 
 These wait for later increments or a decision:
-- AT-17 and AT-18 (C): the project-link change. Refer to "Questions for David" in the spec.
+- AT-17 and AT-18 (C): the project-link change. A separate packet builds it (David's decision 2026-12-07).
 - AT-10 (C / P): a re-teamed task leaves the board of team A and appears on the board of team B. The rank is ready. Team boards come in Increment 3.
 - AT-63 (C): the open-editor change notice (RT-03). It needs the live hub.
 - AT-64 (C): live notifications and the polling fallback. It needs the live hub and the inbox.

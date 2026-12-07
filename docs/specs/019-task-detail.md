@@ -48,7 +48,7 @@
 | KX-08 | C | 01-work-management.md, section 9.2 | Unchanged. The move does not change. A detail edit does not change the workflow revision |
 | LIF-01, LIF-02, LIF-03 | C | 01-work-management.md, section 11.1 | "Edit task details, assignees, responsible team": allowed only for an open task. Denied for Closed, Archived project and Archived task |
 | AC-08 | C | 03-access-control.md, section 2 | Any Contributor or administrator who can view the task edits it, whatever the assignment or team |
-| AC-15 | C | 03-access-control.md, section 2 | Part: the general update has no project field and refuses one. No route of this packet changes a project link. Refer to "Questions for David" |
+| AC-15 | C | 03-access-control.md, section 2 | Part: the general update has no project field and refuses one. No route of this packet changes a project link. A separate packet builds it (David's decision 2026-12-07) |
 | AC-17 | C (DEC-01) | 03-access-control.md, section 2 | Re-teaming operational work needs membership of the destination team or the administrator role. New operational assignees are enabled members of the responsible team |
 | AC-02 | C | 03-access-control.md, section 2 | A Portfolio viewer gets `404` on every task route, the same as a missing task |
 | AC-04 | C | 03-access-control.md, section 2 | Assignment never gives access. Each request uses the current role, suspension, grant and membership state |
@@ -83,7 +83,7 @@ In scope:
 - Tests for each role and relation, concurrency and at least three adversarial cases.
 
 Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
-- Project-link change (AC-15). Refer to "Questions for David".
+- Project-link change (AC-15). David's decision 2026-12-07: a separate packet builds it.
 - Task archive and restore (AC-14, D-04, LIF-02). The task page needs no archive action for Save or Cancel. AT-25 to AT-27 are in Increment 4.
 - Live updates of every kind: RT-01 to RT-07, the live hub, SSE, WebSocket, AC-27 and the open-editor notice (RT-03). ADR-0008 is Proposed.
 - Live notification delivery and its polling fallback (RT-04), the inbox screen and the notification read API (NT-03).
@@ -101,7 +101,7 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
   - an enabled user with the Contributor or administrator role
   - project task: the user can read the project now. The routes are the administrator role, organisation visibility, ownership, a person grant or a team grant through a team that is not retired.
   - operational task: the user is a member of the responsible team, and the team is not retired. An administrator who is not a member is not eligible, because AC-17 says "members of that team".
-- A removal needs no eligibility. An ineligible stored assignee can be removed.
+- A removal needs no eligibility. A writer can remove an ineligible stored assignee.
 - An add of an existing assignee changes nothing. The answer is `200` with the task. The server writes no activity and no notification. A removal of a user who is not an assignee also changes nothing (`200`).
 - Assignee changes are not replacement detail edits (D-05). They do not use `If-Match` and do not change `detail_revision`. So an open editor does not conflict with an assignee change. They set `updated_at` and `updated_by`, so "Last updated" (KX-11) shows them.
 - A title or description edit adds 1 to `detail_revision`. A team change adds 1 to `detail_revision` and to `scope_revision` (CON-01: "a scope revision changed by project/team/archive changes"). A move that read the old scope then gets `409`.
@@ -215,7 +215,7 @@ Schemas (requests refuse extra fields):
 - `TeamLabel`: `id` and `name` of a team that the reader can read now (`visible_teams()`). Otherwise both are null (redacted, ACT-01).
 - `ProjectLabel`: `id`, `display_id` and `name` of a project that the reader can read now. Otherwise all three are null.
 
-Pagination: `limit` is 1 to 200, default 50. The total and the page come from one `REPEATABLE READ` snapshot. The cursor holds the ID of the last row only, bound to its list. The service reads the sort key of that row in the same snapshot. A cursor that does not decode, belongs to another list or names no row of the list gives `400 invalid_cursor`.
+Pagination: `limit` is 1 to 200, default 50. The total and the page come from one `REPEATABLE READ` snapshot. The cursor holds the ID of the last row only, bound to its list. The service reads the sort key of that row in the same snapshot, with the filter of the page query. A cursor that does not decode, belongs to another list or names no row of the list gives `400 invalid_cursor`. For the candidate list, a user outside the eligible set is not a row of the list.
 
 ### Answers and problem types
 - `401 unauthenticated` without a session. `403 csrf_rejected` without the CSRF token on an unsafe method.
@@ -268,7 +268,9 @@ Pagination: `limit` is 1 to 200, default 50. The total and the page come from on
 - After a successful write, the page reloads the task and the activity from the server. Nothing changes before the server answers.
 - One write at a time: while a write runs, Edit, Save, Add and Remove are disabled.
 - Window focus reloads the task and the activity without the marker. It does not change an open form.
-- Request rule (packet 017 note): the page sends no request and applies no answer after the user leaves it. A late `401` still ends the session.
+- A failed reload keeps the loaded task and the open editor with every unsaved value. The page shows "The task did not reload. Your unsaved text is kept. Try again later." next to the editor.
+- The candidate list reloads when the responsible team or the project of the task changes.
+- Request rule (packet 017 note): the page sends no request and applies no answer after the user leaves it. The rule covers the task, the activity, each candidate page, the team list of the editor and every write. A late `401` still ends the session.
 - A Portfolio viewer gets the server `404` on a task address: "This task was not found.". Viewers get no title link on the board, because they get no board.
 - The page shows no project-link control, because no project-link operation exists (KX-07: only to an actor who can perform it).
 
@@ -369,22 +371,14 @@ GET   /api/v1/tasks/<T-12>                     (Portfolio viewer) -> 404 {"type"
 - AC19 -> `web/src/TaskDetail.test.tsx` (the close and 401 tests), `tests/test_web_config.py::test_web_source_renders_text_only`
 - AC20 -> `tests/test_workflow_docs.py`, `make e2e-dev`
 
-## Questions for David
-- Project-link change (AC-15): not built.
-  - The Increment 2 row of 06, section 2.3 does not name it. AT-17 and AT-18 have no increment.
-  - DEC-37.8 (C) needs a confirmation that shows what becomes visible to the destination readers before the move saves. 01-work-management, section 6.4 adds a server check of that preview (P). Neither has a design yet.
-  - Packet 012 named it "Increment 2" in its Follow-ups.
-  - We recommend a separate packet with the preview design. Is project-link change Increment 2 work, and in which packet?
-- A task move does not check whether the team is retired (packet 018 Follow-up). Today `task.move` and `task.reorder` allow a move of a task whose team is retired, also from Done back to an outstanding state. The packet 018 retire check then no longer holds for that team. The new `task.update`, `task.assign` and `task.unassign` rules follow the same rule: they do not check the current team. We recommend that a move out of Done of a task of a retired team gives `403`, decided with BK-02 or here. Which rule is wanted?
-- NT-01 also notifies current assignees of another person's workflow-state change. The Increment 2 row names only "assignment notifications". The Increment 3 row has "comment/status notification completion". This packet writes assignment notifications only. Is the workflow-change notification Increment 3 work?
-
 ## Follow-ups
 C rules that this packet touches but does not complete:
-- AC-15 and AT-17, AT-18 (C): the project-link change with the DEC-37.8 preview and CF-17. Refer to "Questions for David".
+- AC-15 and AT-17, AT-18 (C): the project-link change with the DEC-37.8 preview and CF-17. A separate packet builds it (David's decision 2026-12-07).
+- Packet 018 Follow-up: a task move does not check whether the team is retired. Today `task.move` and `task.reorder` move a task of a retired team, also out of Done. The new actions of this packet behave the same. David's decision 2026-12-07 keeps this behaviour here. We recommend `403` for a move out of Done of a task of a retired team, decided with BK-02 or later.
 - RT-03 and KX-07 (C): "Show changes by other users under RT-03", the "Changed by <name>" notice. It needs the live hub (ADR-0008, Proposed). AT-63 waits.
 - RT-01 (C): the task detail page live within about 1 second. It needs the live hub.
 - RT-04 and NT-03 (C): live notification delivery, the polling fallback, the inbox, the unread count and Mark read. The notification rows exist. AT-64 waits.
-- NT-01 (C): the workflow-change notification to current assignees (Increment 3, "comment/status notification completion"), and the comment notification.
+- NT-01 (C): the workflow-change notification to current assignees and the comment notification. David's decision 2026-12-07: Increment 3 work.
 - CO-01, AC-09 (C): comments and the discussion section of the task page (Increment 3). AT-08 and AT-29 wait.
 - CF-01 to CF-17 (C): the custom field section of the task page (Increment 3).
 - KX-06 (C): optional multiple assignees in the Create task form.
@@ -405,7 +399,15 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 01-work-management, section 9.2: record that the task page shows activity newest first.
 
 ## Decision log
-- 2026-12-07: project-link change is not built. The Increment 2 row does not name it, and the C preview rule of DEC-37.8 has no design. Refer to "Questions for David".
+- 2026-12-07: project-link change is not built. The Increment 2 row does not name it, and the C preview rule of DEC-37.8 has no design.
+- 2026-12-07 (review round 1, David's decision PM-6 A): project-link change (AC-15) is not in this packet. A separate packet builds it.
+- 2026-12-07 (review round 1, David's decision PM-6 A): the retired-team check on a task move is not decided here. Today's behaviour stays, without a check. "Follow-ups" holds the recommendation.
+- 2026-12-07 (review round 1, David's decision PM-6 A): status-change notifications (NT-01) are Increment 3 work. This packet writes assignment notifications only.
+- 2026-12-07 (review round 1, David's decision PM-6 A): a team change puts the card at the bottom of its current column. KX-04 says "its column", not To Do.
+- 2026-12-07 (review round 1, Codex): a failed reload keeps the loaded task and the open editor with its unsaved text. The page shows the error next to the editor. A 404 or a 401 still replaces the page.
+- 2026-12-07 (review round 1, Codex): every request of the task page goes through one guard. This covers the task, the activity, each candidate page, the editor team list and every write. A late 401 still ends the session.
+- 2026-12-07 (review round 1, Codex): the candidate list reloads when the responsible team or the project changes. The old list goes at once, and an older answer changes nothing.
+- 2026-12-07 (review round 1, Codex): the candidate cursor anchor must be in the eligible set of the page. A cursor that names any other user gives `400 invalid_cursor`.
 - 2026-12-07: assignee changes do not use `If-Match` and do not change `detail_revision`. They are additions and removals, not replacement edits (D-05). An open editor therefore does not conflict with them.
 - 2026-12-07: add and remove are idempotent. A repeated add gives `200` and writes nothing. So a double click and two concurrent adds give one row, one event and one notification.
 - 2026-12-07: the task row lock serialises assignee changes of one task. The `INSERT ... ON CONFLICT DO NOTHING RETURNING` is a second guard.

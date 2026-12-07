@@ -230,3 +230,23 @@ Packet: `docs/specs/017-board-order.md`
 
 ## Known limit
 - `web/src/adminAccess.test.tsx` (packet 018) failed twice in 18 runs on this host, once in the full suite and once alone. It waits on a `/me` answer with the default `findBy` timeout of 1 second. Packet 019 does not change admin code or that test.
+
+# Packet 019, review round 1: guarded requests, kept drafts and the candidate cursor
+
+## Why a failed reload keeps the page
+- After a conflict or a denial, the page reloads the task. Before the fix, a failed reload replaced the loaded task with the error, and the editor closed with the unsaved text.
+- KX-07 says "do not discard unsaved text". A network error or a server error says nothing about access. So the page keeps what it shows and adds an alert.
+- A 404 still replaces the page, because the reader can no longer read the task (RT-03 exception). A 401 still ends the session.
+
+## Why every request goes through the page guard
+- The candidate list checked once that the page was open, then requested more pages after the user left. The team list of the editor used `useApiData`, which drops a late 401.
+- One guard now covers every request of the page. It sends nothing after close and hands a late 401 to the app shell. One rule is simple to check, as in packet 017.
+
+## Why the candidate list follows the team
+- Eligibility depends on the responsible team for an operational task. After a team change, the old list offered people of the old team. The server refused them, but the select was wrong.
+
+## Why the anchor uses the eligible set
+- The cursor holds a user ID only. The page query filters the eligible people, but the anchor lookup read all users. A cursor that named another user then gave 200 instead of the 400 of the spec.
+
+## David's decisions (PM-6 A)
+- Project-link change: a separate packet. Retired-team move check: not decided here. Status-change notifications: Increment 3. Team change: the bottom of the current column.

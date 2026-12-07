@@ -57,11 +57,21 @@
 - [x] AC19: A closed page sends nothing and applies nothing. A late 401 still ends the session. User text renders as text.
 - [x] AC20: README "Task detail", `CHANGELOG.md`, `log/changelog-2026-12-07.md` and the smoke test walk-through. `make e2e-dev` passes.
 
+## Review round 1
+- David's answers (PM-6 A): project-link change in a separate packet, and no retired-team check on moves here. Status-change notifications are Increment 3 work. A team change goes to the bottom of the current column. The spec Decision log records them.
+- `web/src/useTaskPage.ts`: a failed reload keeps the loaded task and the open editor with its unsaved text, and shows the error next to the editor. A 404 or a 401 still replaces the page.
+- `web/src/taskApi.ts`: every candidate page goes through the page guard. A closed page requests no further page.
+- `web/src/TaskEditForm.tsx`: the team list goes through the page guard, so a late 401 ends the session. A closed form changes no state.
+- `web/src/TaskAssignees.tsx`: the candidate list reloads when the responsible team or the project changes.
+- `api/src/pm/modules/tasks/assignees.py`: the cursor anchor is looked up in the eligible set of the page. Any other user gives `400 invalid_cursor`.
+- Generalising check: every request and state update of the task page goes through the guard. Of the API cursor decodes, activity filters its anchor by task and audience. Projects and teams hold their key in the cursor, and the board cursor is sealed. The packet 018 user and member lists are listed under "Open Risks".
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test`: 2436 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 414 Vitest tests pass. `vite build` and `check:no-eval` pass.
+- `make test` (round 1): 2439 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. `vite build` and `check:no-eval` pass.
+- Vitest (round 1): 418 tests pass. In the `make test` run, 2 tests of `adminAccess.test.tsx` (packet 018) failed. That file passed 3 of 3 runs alone, and the next full Vitest run passed 418 of 418.
 - `make security` and `make precommit` pass.
-- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28419`: 10 passed, including the new task page steps. The run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
+- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28419`: 10 passed in round 1 and in round 0, including the new task page steps. The run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## Security Review
@@ -88,11 +98,12 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
-- Project-link change (AC-15) is not built. The Increment 2 row does not name it, and the DEC-37.8 preview has no design. A question for David.
-- A task move does not check whether the team is retired (packet 018 Follow-up). The new actions follow the same rule. A question for David.
-- The workflow-change notification of NT-01 is not written. The Increment 3 row has "comment/status notification completion". A question for David.
+- Project-link change (AC-15) is not built. David's decision 2026-12-07: a separate packet builds it.
+- A task move does not check whether the team is retired (packet 018 Follow-up). The new actions follow the same rule. David's decision 2026-12-07 keeps this behaviour. The spec recommends `403` for a move out of Done, for BK-02 or later.
+- The workflow-change notification of NT-01 is not written. David's decision 2026-12-07: Increment 3 work.
+- The user list and the member list of packet 018 look up their cursor anchor among all users. A cursor that names another user moves the start of the page. These are admin routes, so this packet does not change them.
 - No live update: the open-editor notice (RT-03) and live notifications (RT-04) wait for the live hub (ADR-0008, Proposed). A conflict shows only at save.
 - Notification rows have no reader and no retention job yet (NT-03, 90 days).
-- `web/src/adminAccess.test.tsx` (packet 018) failed twice in 18 runs on this host. It waits on the default 1-second `findBy` timeout. This packet does not touch it.
+- `web/src/adminAccess.test.tsx` (packet 018) failed twice in 18 runs on this host, and twice more in the round 1 `make test` run. It waits on the default 1-second `findBy` timeout. This packet does not touch it.
 - ARCHITECTURE.md 4.5, 5.1 and 10.2 do not yet describe the new routes, actions, tables, grants and the `if_match_required` problem type. The spec lists each line under "Follow-ups".
 - Revision `0006`: a parallel packet that also adds `0006` renumbers at rebase. Hermes applies the migration to the development database after David's OK.
