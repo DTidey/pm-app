@@ -104,6 +104,15 @@ Release policy:
   - the screens `/admin/users`, `/admin/teams` and `/admin/teams/<team_id>`, and an Administration link for administrators only
   - an inventory test that fails when an unsafe API route does not use the protected-write helper (DEC-37.9)
   - the README section "Administration".
+- The task detail page, task edit, assignees and the task activity display (packet `019-task-detail`, David's decision of 2026-12-06, 06-delivery-and-acceptance section 2.3, Increment 2 row):
+  - the routes `GET` and `PATCH /api/v1/tasks/{task_id}`, with the detail revision in `ETag` and `If-Match` (CON-01). A missing `If-Match` gives `428`, and a stale one gives `409` with the current task
+  - the routes `GET /api/v1/tasks/{task_id}/assignee-candidates`, `POST /api/v1/tasks/{task_id}/assignees` and `DELETE /api/v1/tasks/{task_id}/assignees/{user_id}`
+  - the route `GET /api/v1/tasks/{task_id}/activity`, newest first, with hidden team and project labels redacted (ACT-01)
+  - one notification record for each newly added assignee who is not the actor, in the same transaction (NT-01, NT-02). No route or screen reads them yet
+  - Alembic revision `0006`: the tables `task_assignment` and `notification`, the new activity actions and their runtime grants
+  - every task card lists its assignees
+  - the task page `/tasks/<task_id>` with Save and Cancel, the assignees and the activity. The card title opens it, and "Back to board" keeps the sort
+  - the README section "Task detail" and the task page steps of the browser smoke test.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

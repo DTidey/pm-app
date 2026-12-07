@@ -42,7 +42,7 @@
 | Section 5.1 integrity rules | C / P | 01-work-management.md | C: new assignments satisfy current eligibility. C: multiple assignees do not multiply tasks or counts. C: a team change keeps the stored assignments |
 | ACT-01 | C | 01-work-management.md, section 10.1 | Events for edits, team changes and assignee changes. Title and description edits are edit events without old text. Current task readers read the activity. Old team labels are redacted when the reader cannot read the team |
 | NT-01 | C | 01-work-management.md, section 10 | Part: each newly added eligible assignee gets an assignment notification record. The actor gets none. The inbox and the workflow-change notification wait. Refer to "Follow-ups" |
-| NT-02 | C | 01-work-management.md, section 10 | Part: the record is written in the same transaction as the assignment. Unique recipient and event pair. Recipient, task and event identifiers, created time and read time. No label is copied |
+| NT-02 | C | 01-work-management.md, section 10 | Part: the server writes the record in the same transaction as the assignment. Unique recipient and event pair. Recipient, task and event identifiers, created time and read time. The record copies no label |
 | D-05 | C | 01-work-management.md, section 4.1 | Optimistic check of the detail revision on every detail edit. A stale edit gets `409` with the current state. Unrelated moves do not conflict |
 | KX-04 | C | 01-work-management.md, section 9.1 | Edits and assignee changes never change a position. A task that enters a team board after a team change goes to the bottom of its column there |
 | KX-08 | C | 01-work-management.md, section 9.2 | Unchanged. The move does not change. A detail edit does not change the workflow revision |
@@ -102,7 +102,7 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
   - project task: the user can read the project now. The routes are the administrator role, organisation visibility, ownership, a person grant or a team grant through a team that is not retired.
   - operational task: the user is a member of the responsible team, and the team is not retired. An administrator who is not a member is not eligible, because AC-17 says "members of that team".
 - A removal needs no eligibility. An ineligible stored assignee can be removed.
-- An add of an existing assignee changes nothing. The answer is `200` with the task. No activity and no notification are written. A removal of a user who is not an assignee also changes nothing (`200`).
+- An add of an existing assignee changes nothing. The answer is `200` with the task. The server writes no activity and no notification. A removal of a user who is not an assignee also changes nothing (`200`).
 - Assignee changes are not replacement detail edits (D-05). They do not use `If-Match` and do not change `detail_revision`. So an open editor does not conflict with an assignee change. They set `updated_at` and `updated_by`, so "Last updated" (KX-11) shows them.
 - A title or description edit adds 1 to `detail_revision`. A team change adds 1 to `detail_revision` and to `scope_revision` (CON-01: "a scope revision changed by project/team/archive changes"). A move that read the old scope then gets `409`.
 - A team change keeps `project_board_rank`, because the task stays on its project board. It sets `team_board_rank` to the bottom of the task's current workflow column on the new team board. KX-04 says "goes to the bottom of its column on that board". The brief said "its To Do column". The document wins.
@@ -194,7 +194,11 @@ All routes are `interactive` and need a valid session. The CSRF middleware check
 
 Schemas (requests refuse extra fields):
 - `UserRef`: `id` and `name`. `name` is empty for a profile without a name. There is no email.
-- `TaskDetail`: `id`, `display_id`, `title`, `description`, `status`, `archived`, `project` (`id`, `display_id`, `name`, or null), `team` (`id`, `name`), `assignees` (`UserRef` items, ordered by name and ID), `detail_revision`, `workflow_revision` and `scope_revision`.
+- `TaskDetail`:
+  - `id`, `display_id`, `title`, `description`, `status` and `archived`
+  - `project` (`id`, `display_id`, `name`, or null) and `team` (`id`, `name`)
+  - `assignees` (`UserRef` items, ordered by name and ID)
+  - `detail_revision`, `workflow_revision` and `scope_revision`.
 - `TaskCard` (packet 012) gains `assignees` (`UserRef` items, ordered by name and ID).
 - `TaskUpdate`: `title` (the packet 012 title rules), `description` (at most 20,000 characters, or null to clear it) and `team_id`. At least one field. A `project_id` field is refused (`422`), as every unknown field is.
 - `AssigneeAdd`: `user_id`.
@@ -223,7 +227,7 @@ Pagination: `limit` is 1 to 200, default 50. The total and the page come from on
 - `503 write_conflict_retry` after 3 retries.
 
 ### Notifications: what this packet writes
-- In scope (NT-01, NT-02, the C side effect of the assignment write): one `notification` row for each newly added assignee who is not the actor. It is written in the same transaction as the `task_assignment` row and the `task.assignee_added` event. The unique (recipient, event) pair stops a second row.
+- In scope (NT-01, NT-02, the C side effect of the assignment write): one `notification` row for each newly added assignee who is not the actor. The server writes it in the same transaction as the `task_assignment` row and the `task.assignee_added` event. The unique (recipient, event) pair stops a second row.
 - The row holds identifiers and times only. No label, title or text is copied (NT-02).
 - An add of an existing assignee writes no row. A removal writes no row.
 - Out of scope: no route reads notifications, and no screen shows them. Live delivery and the polling fallback (RT-04) need the live infrastructure of ADR-0008 (Proposed). The inbox (NT-03) comes with it.
@@ -266,7 +270,7 @@ Pagination: `limit` is 1 to 200, default 50. The total and the page come from on
 - Window focus reloads the task and the activity without the marker. It does not change an open form.
 - Request rule (packet 017 note): the page sends no request and applies no answer after the user leaves it. A late `401` still ends the session.
 - A Portfolio viewer gets the server `404` on a task address: "This task was not found.". Viewers get no title link on the board, because they get no board.
-- No project-link control is shown, because no project-link operation exists (KX-07: only to an actor who can perform it).
+- The page shows no project-link control, because no project-link operation exists (KX-07: only to an actor who can perform it).
 
 ### Examples
 ```text
@@ -285,14 +289,14 @@ GET   /api/v1/tasks/<T-12>                     (Portfolio viewer) -> 404 {"type"
 - AC1: Alembic revision `0006` (down revision `0005`) adds `task_assignment` and `notification` with their keys, unique constraints and indexes, and the new `ck_activity_action` values. It grants the runtime role exactly the listed privileges. `upgrade head` and `downgrade base` pass, also with rows of the new actions. `compare_metadata` finds no difference. `README.md` lists the grants.
 - AC2: `GET /api/v1/tasks/{task_id}` gives a reader the `TaskDetail` with exactly the listed keys and `ETag: "<detail_revision>"`. A Portfolio viewer, a missing task and an unreadable task get the same `404` status, body and headers.
 - AC3: `PATCH /api/v1/tasks/{task_id}` changes the title, the description or both. It adds 1 to `detail_revision`, keeps `workflow_revision`, `scope_revision` and both ranks, and writes one `task.edited` event with the changed field names and no text. Values equal to the current ones change nothing and write nothing.
-- AC4: A `PATCH` with `team_id` changes the responsible team. It adds 1 to `detail_revision` and `scope_revision`, keeps the project board rank and puts the card at the bottom of its current column on the new team board. It writes one `task.team_changed` event with both team IDs. A missing, invisible or retired team gives `422 invalid_reference`. An operational team change to a team without the actor gives `403` (administrators pass).
+- AC4: A `PATCH` with `team_id` changes the responsible team. It adds 1 to `detail_revision` and `scope_revision` and keeps the project board rank. The card goes to the bottom of its current column on the new team board. It writes one `task.team_changed` event with both team IDs. A missing, invisible or retired team gives `422 invalid_reference`. An operational team change to a team without the actor gives `403` (administrators pass).
 - AC5: A `PATCH` without `If-Match`, or with a malformed value, gives `428 if_match_required`. A stale `If-Match` gives `409 revision_conflict` with the current `TaskDetail`, and nothing changes. A body with `project_id`, an empty body or a blank title gives `422`, and nothing changes.
 - AC6: Of two edits with the same `If-Match`, exactly one succeeds and the other gets `409`. A concurrent edit and a move of the same task both succeed. The move changes only the workflow revision, and the edit changes only the detail revision. A move with a scope revision from before a team change gets `409`.
 - AC7: `POST /api/v1/tasks/{task_id}/assignees` adds an eligible user with `201`, writes one `task.assignee_added` event and one notification record for the assignee. A self-assignment writes no notification. A second add of the same user gives `200` and writes nothing. Two concurrent adds of the same user give one row, one event and one notification.
 - AC8: Eligibility: a suspended user, a Portfolio viewer, a missing user and a user who cannot read the project give `422 invalid_reference`. A project task accepts a Contributor who is not in the responsible team. An operational task accepts only an enabled member of the team.
 - AC9: `DELETE /api/v1/tasks/{task_id}/assignees/{user_id}` removes the assignee with `200` and writes one `task.assignee_removed` event and no notification. A user who is not an assignee gives `200` and writes nothing.
 - AC10: `GET /api/v1/tasks/{task_id}/assignee-candidates` lists exactly the eligible users with `id` and `name`, ordered by name and ID, with `total` and a working cursor. It holds no email.
-- AC11: Who can write: an administrator, the project owner, a Contributor with access to the project and a Contributor of another team edit, assign and unassign. A Contributor without access to a restricted project gets `404`. A Contributor who is not in the responsible team of an operational task gets `404`. A Portfolio viewer gets the same `404` as a missing task. A Closed project, an archived project and an archived task give `403`. No session gives `401`, and no CSRF token gives `403`.
+- AC11: Who can write: an administrator, the project owner and a Contributor with access to the project edit, assign and unassign. So does a Contributor of another team. A Contributor without access to a restricted project gets `404`. A Contributor who is not in the responsible team of an operational task gets `404`. A Portfolio viewer gets the same `404` as a missing task. A Closed project, an archived project and an archived task give `403`. No session gives `401`, and no CSRF token gives `403`.
 - AC12: `GET /api/v1/tasks/{task_id}/activity` lists the events of the task newest first with exactly the listed keys. It has `total` and a working cursor. Team labels that the reader cannot read now are null. No entry holds a title or a description. A viewer and an unreadable task get `404`.
 - AC13: Every task card (board, column page, move, reorder) has `assignees` in name order. A task with three assignees is one card and counts once. A card without an assignee has an empty list. No response holds a rank.
 - AC14: Each change and its events and notification commit together. A failure after the writes keeps none of them. A rejected write (`403`, `404`, `409`, `422`, `428`) writes no event and no notification.

@@ -1,4 +1,5 @@
 // Packet 015 AC8: the README "Demo walk-through" (DEC-36 slice) in a real browser.
+// Packet 019 AC20: the README "Task detail" steps: the task page, an edit and an assignee.
 import { expect, test } from "@playwright/test";
 
 import {
@@ -19,6 +20,7 @@ test("contributor creates a project and a task, moves the task, and a reload kee
   const stamp = Date.now();
   const projectName = `Smoke project ${stamp}`;
   const taskTitle = `Smoke task ${stamp}`;
+  const editedTitle = `Smoke task ${stamp} edited`;
 
   await test.step("sign in as contributor: the project list", async () => {
     await signIn(page, USERS.contributor);
@@ -62,10 +64,43 @@ test("contributor creates a project and a task, moves the task, and a reload kee
     await expect(column(page, "To Do")).toContainText("No tasks.");
   });
 
+  await test.step("packet 019: the card is unassigned, and its title opens the task page", async () => {
+    const blocked = card(column(page, "Blocked"), taskTitle);
+    await expect(blocked).toContainText("Unassigned");
+    await blocked.getByRole("link", { name: taskTitle }).click();
+    await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    const heading = new RegExp(`^${escapeRegExp(taskTitle)} \\(T-\\d+\\)$`);
+    await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+    await expect(page.getByText(/Moved the task from To Do to Blocked\./)).toBeVisible();
+  });
+
+  await test.step("packet 019: Edit and Save change the title, and the activity shows the edit", async () => {
+    await page.getByRole("button", { name: "Edit" }).click();
+    const form = page.getByRole("form", { name: "Edit task" });
+    await form.getByLabel("Title").fill(editedTitle);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${escapeRegExp(editedTitle)} `) })).toBeVisible();
+    await expect(page.getByText(/Changed the title\./)).toBeVisible();
+  });
+
+  await test.step("packet 019: Add assignee, then Back to board shows the assignee on the card", async () => {
+    await page.getByLabel("Add assignee").selectOption({ label: USERS.contributor.username });
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "added." })).toBeVisible();
+    await expect(page.getByText(/Added contributor as an assignee\./)).toBeVisible();
+    await page.getByRole("link", { name: "Back to board" }).click();
+    await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+    await expect(card(column(page, "Blocked"), editedTitle)).toContainText(
+      `Assignees: ${USERS.contributor.username}`,
+    );
+  });
+
   await test.step("reload: the board shows the same state", async () => {
     await page.reload();
     await expect(page.getByRole("region", { name: "Blocked (1)" })).toBeVisible();
-    await expect(card(column(page, "Blocked"), taskTitle)).toContainText("Team: Platform");
+    await expect(card(column(page, "Blocked"), editedTitle)).toContainText("Team: Platform");
     await expect(page.getByRole("region", { name: "To Do (0)" })).toContainText("No tasks.");
   });
 });
