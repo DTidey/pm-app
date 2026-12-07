@@ -4,8 +4,8 @@ Each successful change appends its ACT-01 event in the same transaction (KX-08, 
 rejected change and a move to the current state write no event.
 
 Every write runs in `run_protected_write()` and takes its locks in the DEC-29.4 order:
-`disclosure_revision`, the project row, the board columns, then the task row. The checks use the
-fresh actor of that transaction.
+`disclosure_revision`, the project row, the board columns, then the task row. A move out of Done
+then reads the team row FOR SHARE (packet 023). The checks use the fresh actor of that transaction.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
+from pm.common.problems import TEAM_RETIRED, ConflictError
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
@@ -254,10 +255,26 @@ async def _apply_move(
     )
 
 
+async def _refuse_retired_reopen(
+    connection: AsyncConnection, locked: Any, state: WorkflowState
+) -> None:
+    """Packet 023 (DEC-43): a task of a retired team does not leave Done. 409 `team_retired`.
+
+    The team row is read FOR SHARE (DEC-29.4 step 5, after the task row). A retirement also holds
+    `disclosure_revision` exclusively, so it commits before this write starts or waits for it.
+    """
+    if locked.workflow_state != WorkflowState.DONE.value or state is WorkflowState.DONE:
+        return
+    statement = select(team.c.retired).where(team.c.id == locked.team_id).with_for_update(read=True)
+    if await connection.scalar(statement):
+        raise ConflictError(TEAM_RETIRED)
+
+
 async def move_task(
     engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, body: TaskMove
 ) -> TaskCard:
-    """The narrow workflow move (CON-01, KX-08): any of the four states to any other."""
+    """The narrow workflow move (CON-01, KX-08): any of the four states to any other. Packet 023
+    (DEC-43): not out of Done when the responsible team is retired."""
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskCard:
         fresh = authority.actor
@@ -278,6 +295,7 @@ async def move_task(
         )
         if not authorize(fresh, Action.TASK_MOVE, record):
             raise ForbiddenError()
+        await _refuse_retired_reopen(connection, locked, body.status)
         if body.status.value != locked.workflow_state:
             await _apply_move(connection, fresh, locked, body.status)
         return await read_card(connection, fresh, task_id)

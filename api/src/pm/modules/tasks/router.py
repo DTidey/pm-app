@@ -20,6 +20,7 @@ from pm.common.problems import (
     IF_MATCH_REQUIRED_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     INVALID_REFERENCE_RESPONSE,
+    MOVE_CONFLICT_RESPONSE,
     NOT_FOUND_RESPONSE,
     REORDER_CONFLICT_RESPONSE,
     REVISION_CONFLICT_RESPONSE,
@@ -71,7 +72,7 @@ async def create_task(request: Request, actor: InteractiveActor, body: TaskCreat
 
 @router.post(
     "/tasks/{task_id}/move",
-    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **REVISION_CONFLICT_RESPONSE},
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **MOVE_CONFLICT_RESPONSE},
 )
 async def move_task(
     request: Request, actor: InteractiveActor, task_id: uuid.UUID, body: TaskMove
