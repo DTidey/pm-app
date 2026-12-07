@@ -109,3 +109,29 @@ export function deferred() {
   });
   return { promise, resolve, reject };
 }
+
+// Packet 018: an administrator, and the users and teams of the administration screens.
+export const ADMIN: Me = { ...CONTRIBUTOR, name: "Ada Admin", role: "service_administrator" };
+
+export function adminUser(n: number, name: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: `0190d000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    name,
+    email: `${name.toLowerCase().replace(/[^a-z]/g, "")}@example.invalid`,
+    role: "contributor",
+    suspended: false,
+    ...extra,
+  };
+}
+
+export function page<T>(items: T[], next_cursor: string | null = null, total = items.length) {
+  return { items, total, next_cursor };
+}
+
+// Packet 018 round 5: the request gate for tests that render a screen without the App. It is
+// open, and it records each reported loss and 401. The App registers its own gate over it.
+export const testGate = {
+  lost: vi.fn<() => void>(),
+  signedOut: vi.fn<() => void>(),
+  open: true,
+};

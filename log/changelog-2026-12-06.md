@@ -457,3 +457,168 @@ Packet: `docs/specs/017-board-order.md`
 
 - jsdom does not turn Enter or Space on a button into a click, and `@testing-library/user-event` is not installed (DEC-11: no new dependency).
 - The tests therefore check that each action is a real `button` with a name and that it takes focus. Then they fire the click on the focused button. Browsers fire that click for Enter and Space.
+
+# Packet 018: administration screens
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why an access change takes the revision row FOR UPDATE first
+
+- ARCHITECTURE.md 4.5 says that an access change takes `disclosure_revision` exclusively with `UPDATE`.
+- `protected_write()` took the row `FOR SHARE`. An `UPDATE` after that is a lock upgrade, which DEC-29.4 forbids. Two access changes that both hold the shared lock and then update the row deadlock.
+- The helper therefore takes the row `FOR UPDATE` at once in the new `access_change` mode. `bump_disclosure_revision()` updates the value only when the request changes access state. A request that changes nothing then does not invalidate reports (JOB-04).
+- A mutation check confirmed it: with `FOR SHARE` in the access-change mode, the lock-order test and the ordering test fail. The race test of two self-downgrades still passes, because the later `UPDATE` deadlocks and the retry checks again. That is also correct behaviour, but the helper tests are the guard.
+
+## Why retirement is refused while a team has outstanding work
+
+- 01-work-management, section 5.1 marks "Reassign its outstanding work before final retirement" as C (BK-02, DEC-05). The brief called it P.
+- A retire endpoint that ignores outstanding work contradicts a C sentence. No reassignment tool exists yet (BK-02 and task edit come later).
+- The conservative reading: refuse with `team_has_outstanding_work` while a task of the team is not Done and not archived. The spec asks David whether this is the intended reading.
+
+## Why the user list cursor holds the user ID only
+
+- User names come from Okta and have no length limit. A cursor with the name can pass `MAX_CURSOR_LENGTH`, and then the server cannot accept its own cursor.
+- The service reads the name of the cursor user in the same snapshot and continues after (name, ID). Users are never deleted, so the anchor always exists. A renamed anchor moves the start of the next page only.
+
+## Why membership removal deletes the row
+
+- A soft delete changes `load_actor()` and every membership condition of the selectors.
+- The `admin_audit` row keeps the history. The runtime role gets `DELETE` on `team_membership` only. ARCHITECTURE.md 4.5 says that no grant includes `DELETE`, so the spec lists this as a follow-up for the document.
+
+## Why the web form resets a refused role
+
+- The user row is keyed by the user ID and the server role, so an accepted change remounts the row.
+- A refused change (for example `last_administrator`) keeps the server role, so the key stays and the select kept the stale choice. A Vitest case found this. The row now resets its select to the server role after a refused change.
+
+## Why the smoke test runs
+
+- The Administration link is in the user bar, which the smoke test shares. One step in `e2e/tests/sign-in.spec.ts` checks that only `admin` sees the link and the user screen. Every other user gets "Page not found." on `/admin/users`.
+
+# Packet 018, review round 2 (2026-12-07): own access changes and panel races
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why the admin screens ask the App to read /me again
+
+- The App holds the role from `/api/v1/me`. An administrator who made themselves a Contributor kept the Administration link, and admin addresses still sent admin requests.
+- The screens now call `onSessionChanged` after an own role change or an own suspension. The App runs its existing `/me` read as background traffic. There is still one `/me` client.
+- A `403` on any admin request also calls it. This covers a demotion in another tab or by another administrator, which no screen can see directly.
+- An own suspension revokes the session, so `/me` answers 401 and the App shows the sign-in link.
+- A membership change of the own user needs no refresh. Administrator access does not depend on teams, and the session holds no team.
+
+## Why one team write at a time
+
+- A save of team A, then the Edit form of team B, then A's answer closed B's form and lost its draft. Retire had the same race through `onClose()`.
+- Create team, Edit and Retire are disabled while a team write is pending. `TeamForm` reports its pending state to the screen.
+- Each panel also has its own number. A completion closes the panel only when the same panel is still open. With the disabled switches the second guard is not reachable from the screen, so the tests assert the disabled switches.
+- The role selects of the user screen are disabled while a user write is pending, so a late refusal cannot reset a newer choice.
+
+## Cases checked
+
+- `AdminUsers.tsx`: own role change (fixed), own suspension (fixed), 403 on list or write (fixed), the select reset after a refusal (fixed with disabled selects).
+- `AdminTeams.tsx`: `onSaved` and `RetireConfirmation.confirm` (fixed with panel numbers and disabled switches), 403 on the list (fixed).
+- `TeamForm.tsx`: `setErrors` and `setPending` after the answer act on the form itself. The form cannot close while its save is pending. No change beyond the pending report.
+- `AdminTeamMembers.tsx`: add and remove change no own access. The add select resets through its key after each reload. 403 on the load (fixed).
+- `useAdminWrite.ts`: one write at a time, messages only at screen level, reload guarded by `useApiData`. 403 on a write now refreshes the session.
+
+# Packet 018, review round 3 (2026-12-07): every admin 403 refreshes the session
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why one shared module
+
+- Round 1 and round 2 each found a place where a 403 did not refresh the App session. Round 3 found two more: the team form and the member screen loader.
+- `web/src/adminSession.ts` now holds the rule. `reportSession()` sends a 401 to `onSignedOut` and a 403 to `onSessionChanged`. `firstFailure()` combines answers.
+- Loads through `useApiData` keep their split: `useApiData` already calls `onSignedOut` on a 401, and `useRefreshOnForbidden` handles the 403.
+- `adminRequests.test.tsx` lists every admin request site. A new site without a row is a review point, the same as the API route inventories.
+
+## Why a 401 wins, then a 403
+
+- After a demotion, the team of the member screen can answer 404, because the policy hides an invisible record. The user list answers 403 at the same time.
+- The old loader returned the first failure in request order, so the 404 hid the 403 and the admin screens stayed.
+- A 401 ends the session, so it wins over a 403. A 403 changes the role, so it wins over a 404 or another failure.
+
+## Sites checked
+
+- `useApiData` loads of the user screen, the team screen and the member screen: the 401 goes through `useApiData`, the 403 through `useRefreshOnForbidden`. No change.
+- `useAdminWrite.run()`, which serves the role change, suspend, reactivate, retire, member add and member remove: now through `reportSession()`.
+- `TeamForm` submit, for team create and edit: fixed.
+- `RetireConfirmation`: through `useAdminWrite.run()`. No change.
+- `loadTeamData()` with `Promise.all`: fixed with `firstFailure()`.
+- `listAll()` in `adminApi.ts`: it reads pages one after another and returns the first failed page at once. It drops no answer. No change.
+
+## Why the focus listener moved to a layout effect
+
+- The full `make test` run failed one App test once: after "Page not found." showed, a focus event still sent `GET /api/v1/teams`. Six repeated runs failed once.
+- `useApiData` added its focus listener in a passive effect. React runs a passive cleanup after the commit. In that gap the unmounted screen still listened and still counted as mounted.
+- A layout effect runs its cleanup in the same commit as the unmount. After the change, 30 repeated runs passed. The App test now prints the requests it saw when it fails.
+- `useApiData` also serves the packet 013 screens. Their tests pass unchanged.
+
+# Packet 018, review round 4 (2026-12-07): the admin screens fail closed
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why one rule instead of another case
+
+- Rounds 1 to 3 fixed five places where the screen did not catch up after a loss of admin access. Round 4 found a sixth: a failed `/me` after a 403 was ignored, so the screens stayed open.
+- Each fix added a trigger. None of them made the screens closed while the answer was unknown.
+- David decided on 2026-12-07 to run one more round and to close the whole class.
+
+## The rule
+
+- The App keeps `adminCheck`: "ok", "checking" or "failed". `adminAvailable(me, adminCheck)` in `adminSession.ts` is true only for "ok" and the administrator role. The link and the admin routes use only this function.
+- A 401 or 403 on any admin request, an own role change and an own suspension call the same function in the App. It sets "checking", marks every earlier `/me` read as stale and reads `/me` again.
+- A `/me` answer that applies sets "ok". A failed re-check sets "failed", and the page shows "Check again". A `/me` 401 takes the normal signed-out path.
+- Closed admin screens unmount. A pending write and its drafts are gone, and a late answer of that write changes nothing on screen.
+- The 403 of a list load closes the screens in a layout effect, so the browser never paints the failed list.
+
+## Notes
+
+- In a test, a team list that answered 403 every time while `/me` said administrator made the screen reopen and close in a loop. The server cannot give that combination, because both answers come from the same role. The test now gives one 403.
+- The new tests ran against `d56fa95` from a scratch copy of `web/`: 22 failed and 14 passed. The 14 are the paths that already worked (every 401).
+
+# Packet 018, review round 5 (2026-12-07): one request gate for every admin request
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why the request layer
+
+- Round 4 made the screens fail closed, but a 401 or 403 still reached the rule late or not at all. The member screen waited for all three requests. `useApiData` dropped an outdated answer with its 403.
+- A write also reloaded the list after a 403 and after an own demotion, so one more admin request went out after the loss.
+- David decided on 2026-12-07 (PM-2 A) to fix both in one more round.
+
+## The gate
+
+- `adminRequest()` in `adminSession.ts` is the only way to send an admin request. `adminApi.ts` uses it for every route.
+- The App registers the gate. `open()` reads a ref that the App closes in the same call that reports a loss. Without a registered App, the gate is closed.
+- The gate reports a 401 or 403 when the answer arrives, before the caller sees it. Combining, stale-answer checks and screens use the answer only for their data.
+- `useAdminWrite` decides a loss first: a 403, or an accepted answer that shows an own demotion or suspension. Then it reports the loss and sends no reload.
+- The App sends one re-check at a time. A second loss report while the re-check is pending sends no second `/me`.
+
+## Why the screen key holds an access generation
+
+- In a test, the 403 report and an instant `/me` answer came in one React render. The screen then never unmounted and kept its pending form.
+- Each loss now adds 1 to an access generation in the screen key. A loss therefore always unmounts the admin screen, whatever the timing of the re-check.
+
+## Notes
+
+- The per-screen 403 reporting of rounds 2 to 4 is gone. The component tests now check the reports of a test gate that `testSetup.ts` registers before each test.
+- The new tests ran against `e0c511d` from a scratch copy of `web/`: 11 failed and 28 passed.
+
+# Packet 018, review round 6 (2026-12-07): the merge with main, and only the newest /me reopens
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## The merge
+
+- The branch merges `origin/main` with packets 016, 017, 020 and 021 and DEC-39. The conflicts were additions in the same places, so each kept both sides.
+- `problems.py`: the 409 bodies of packet 018, then those of packet 017. `main.py`: both imports, both exception handlers and both registrations.
+- The viewer route inventory, `route.test.ts`, `CHANGELOG.md` and this log: both sides, main first in the logs.
+- The write inventory failed on the new reorder route of packet 017, as it is meant to. Its write runs in `pm.modules.tasks.reorder`, so the spy now covers every `pm.modules` module that imports the helper. Packet 017 added no migration, so revision `0005` stays.
+
+## Why every loss starts a fresh /me
+
+- Round 5 sent one re-check at a time. A second loss while that `/me` was pending returned early. Then the older `/me` answered "administrator" and reopened the screens after the second loss.
+- A loss also did not advance the generation. An account switch that waited on `clearBrowserState()` passed its generation check after the loss and opened the screens of the new user.
+- Now each loss advances the generation, marks every pending `/me` as stale and sends a fresh `/me`. A stale answer is ignored, which cancels it for the screen.
+- `apply()` is the only place that opens the admin screens. It checks the generation right before that step, on every path: page load, focus refresh, resume, back-forward restore, account switch and re-check.

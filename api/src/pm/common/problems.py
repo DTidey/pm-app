@@ -51,6 +51,32 @@ REVISION_CONFLICT: dict[str, Any] = {
     "title": "The record changed. Reload it and try again.",
     "status": 409,
 }
+# Packet 018: conflicts with the current state of an administration write.
+LAST_ADMINISTRATOR: dict[str, Any] = {
+    "type": "last_administrator",
+    "title": "At least one enabled service administrator must remain.",
+    "status": 409,
+}
+TEAM_NAME_TAKEN: dict[str, Any] = {
+    "type": "team_name_taken",
+    "title": "A team with this name exists.",
+    "status": 409,
+}
+TEAM_RETIRED: dict[str, Any] = {
+    "type": "team_retired",
+    "title": "The team is retired.",
+    "status": 409,
+}
+TEAM_HAS_OUTSTANDING_WORK: dict[str, Any] = {
+    "type": "team_has_outstanding_work",
+    "title": "The team has outstanding tasks.",
+    "status": 409,
+}
+MEMBERSHIP_EXISTS: dict[str, Any] = {
+    "type": "membership_exists",
+    "title": "The user is already a member of the team.",
+    "status": 409,
+}
 # Packet 017 (KX-10): the task left the intended column or board, or both neighbours left. The
 # answer adds `current`, the card as the actor sees it now.
 REORDER_CONFLICT: dict[str, Any] = {
@@ -119,6 +145,25 @@ REORDER_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
 COLUMN_CHANGED_RESPONSE: dict[int | str, dict[str, Any]] = {
     409: _response("The loaded range or the total of the column changed.", COLUMN_CHANGED)
 }
+
+
+def conflict_response(*bodies: dict[str, Any]) -> dict[int | str, dict[str, Any]]:
+    """Packet 018: the OpenAPI description of a 409 with the listed problem types."""
+    examples = {body["type"]: {"value": body} for body in bodies}
+    return {
+        409: {
+            "description": "The write conflicts with the current state.",
+            "content": {MEDIA_TYPE: {"examples": examples}},
+        }
+    }
+
+
+class ConflictError(Exception):
+    """Packet 018: the write conflicts with the current state. The answer is the fixed body."""
+
+    def __init__(self, body: dict[str, Any]) -> None:
+        super().__init__(body["type"])
+        self.body = body
 
 
 def problem(body: dict[str, Any]) -> JSONResponse:

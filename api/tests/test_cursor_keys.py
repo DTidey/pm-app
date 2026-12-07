@@ -29,10 +29,12 @@ from pm.common.pagination import (
     text_key,
 )
 from pm.common.problems import INVALID_CURSOR
+from pm.modules.memberships import service as memberships_service
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
+from pm.modules.users import service as users_service
 
 TEAM_ID = str(uuid.uuid7())
 PROJECTS = "projects:unarchived_only"
@@ -149,6 +151,10 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     for character in TEAM_NAME_CHARACTERS.values():
         name = character * TEAM_NAME_MAX
         cases.append((teams_service.CURSOR_CONTEXT, [name, str(uuid.UUID(int=2**128 - 1))]))
+    # Packet 018: the user list and the member list hold only a user ID.
+    largest = str(uuid.UUID(int=2**128 - 1))
+    cases.append((users_service.CURSOR_CONTEXT, [largest]))
+    cases.append((memberships_service.cursor_context(uuid.UUID(largest)), [largest]))
     return cases
 
 
@@ -169,9 +175,19 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         for path in source.rglob("*.py")
         if "encode_cursor(" in path.read_text(encoding="utf-8") and path.name != "pagination.py"
     )
-    assert callers == ["modules/projects/service.py", "modules/teams/service.py"]
+    assert callers == [
+        "modules/projects/service.py",
+        "modules/teams/service.py",
+        # Packet 018: the user list and the member list (through `read_user_page()`).
+        "modules/users/service.py",
+    ]
     contexts = {context for context, _ in _worst_cases()}
-    assert contexts == {cursor_context(s) for s in ArchiveScope} | {"teams"}
+    largest = uuid.UUID(int=2**128 - 1)
+    assert contexts == {cursor_context(s) for s in ArchiveScope} | {
+        "teams",
+        "users",
+        memberships_service.cursor_context(largest),
+    }
 
 
 # AC6 (review round 3): one character over the limit gives the exact 400 body before decoding

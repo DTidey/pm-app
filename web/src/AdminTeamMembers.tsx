@@ -1,0 +1,202 @@
+// Packet 018: the member screen of one team (AC-16). Add and remove members.
+import { type FormEvent, useCallback, useState } from "react";
+
+import {
+  type AdminTeam,
+  type AdminUser,
+  addMember,
+  getTeam,
+  listMembers,
+  listUsers,
+  removeMember,
+} from "./adminApi";
+import { AdminNav } from "./AdminNav";
+import { firstFailure } from "./adminSession";
+import type { ApiResult, Interaction, Me } from "./api";
+import { Link } from "./Link";
+import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
+import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
+import { useApiData } from "./useApiData";
+
+interface TeamData {
+  team: AdminTeam;
+  members: AdminUser[];
+  users: AdminUser[];
+}
+
+// The team, its members and every user, as one answer for the data. Round 5: each request
+// reports its own 401 or 403 the moment it answers (adminRequest), so a stalled request never
+// delays the rule. For the data, a 401 wins, then a 403, then the first other failure.
+async function loadTeamData(teamId: string, interaction: Interaction): Promise<ApiResult<TeamData>> {
+  const [team, members, users] = await Promise.all([
+    getTeam(teamId, interaction),
+    listMembers(teamId, interaction),
+    listUsers(interaction),
+  ]);
+  const failure = firstFailure([team, members, users]);
+  if (failure !== null || team.kind !== "ok" || members.kind !== "ok" || users.kind !== "ok") {
+    return failure ?? { kind: "failed" };
+  }
+  return { kind: "ok", data: { team: team.data, members: members.data, users: users.data } };
+}
+
+function displayName(user: AdminUser): string {
+  return user.name || user.email || "Unnamed user";
+}
+
+interface AdminTeamMembersProps {
+  teamId: string;
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: () => void;
+  onSessionChanged: () => void;
+}
+
+export function AdminTeamMembers({
+  teamId,
+  me,
+  navigate,
+  onSignedOut,
+  onSessionChanged,
+}: AdminTeamMembersProps) {
+  const load = useCallback((interaction: Interaction) => loadTeamData(teamId, interaction), [teamId]);
+  const { result, reload } = useApiData(load, onSignedOut);
+  const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
+
+  return (
+    <section aria-labelledby="admin-team-heading">
+      <AdminNav navigate={navigate} />
+      {result === null && (
+        <>
+          <h2 id="admin-team-heading">Team</h2>
+          <p>Loading.</p>
+        </>
+      )}
+      {result !== null && result.kind !== "ok" && (
+        <>
+          <h2 id="admin-team-heading">Team</h2>
+          {result.kind === "not-found" && <p role="alert">The team was not found.</p>}
+          {result.kind !== "not-found" && result.kind !== "signed-out" && (
+            <p role="alert">The team could not be loaded. Reload the page.</p>
+          )}
+          <p>
+            <Link to={ADMIN_TEAMS_PATH} navigate={navigate}>
+              All teams
+            </Link>
+          </p>
+        </>
+      )}
+      {result?.kind === "ok" && (
+        <TeamMembers data={result.data} csrfToken={me.csrf_token} writes={writes} />
+      )}
+    </section>
+  );
+}
+
+interface TeamMembersProps {
+  data: TeamData;
+  csrfToken: string;
+  writes: AdminWrite;
+}
+
+function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
+  const { team, members } = data;
+  const remove = (user: AdminUser) =>
+    writes.run(
+      () => removeMember(team.id, user.id, csrfToken),
+      () => `${displayName(user)} is no longer a member.`,
+    );
+
+  return (
+    <>
+      <h2 id="admin-team-heading">
+        Team {team.name}
+        {team.retired ? " (retired)" : ""}
+      </h2>
+      {team.description && <p>{team.description}</p>}
+      <p role="status">{writes.notice}</p>
+      {writes.alert !== "" && <p role="alert">{writes.alert}</p>}
+      {team.retired ? (
+        <p>This team is retired. It cannot get new members.</p>
+      ) : (
+        // The key resets the select after every reload of the member list.
+        <AddMember key={members.map((m) => m.id).join()} data={data} csrfToken={csrfToken} writes={writes} />
+      )}
+      {members.length === 0 ? (
+        <p>No members.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Status</th>
+              <th scope="col">Membership</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((user) => (
+              <tr key={user.id}>
+                <td>{displayName(user)}</td>
+                <td>{user.email ?? ""}</td>
+                <td>{user.suspended ? "Suspended" : "Active"}</td>
+                <td>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${displayName(user)}`}
+                    disabled={writes.pending}
+                    onClick={() => void remove(user)}
+                  >
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+// The picker lists enabled users who are not members yet (the server refuses the others).
+function AddMember({ data, csrfToken, writes }: TeamMembersProps) {
+  const [userId, setUserId] = useState("");
+  const memberIds = new Set(data.members.map((user) => user.id));
+  const candidates = data.users.filter((user) => !user.suspended && !memberIds.has(user.id));
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const user = candidates.find((candidate) => candidate.id === userId);
+    if (user === undefined) {
+      return;
+    }
+    void writes.run(
+      () => addMember(data.team.id, user.id, csrfToken),
+      () => `${displayName(user)} is now a member.`,
+    );
+  };
+
+  return (
+    <form className="panel" aria-labelledby="add-member-heading" onSubmit={submit}>
+      <h3 id="add-member-heading">Add member</h3>
+      <div className="field">
+        <label htmlFor="add-member-user">Person</label>
+        <select id="add-member-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <option value="">Choose a person</option>
+          {candidates.map((user) => (
+            <option key={user.id} value={user.id}>
+              {displayName(user)}
+              {user.email ? ` (${user.email})` : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="actions">
+        <button type="submit" disabled={writes.pending || userId === ""}>
+          Add member
+        </button>
+      </div>
+    </form>
+  );
+}

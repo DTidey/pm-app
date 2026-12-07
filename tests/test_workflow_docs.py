@@ -676,3 +676,35 @@ def test_readme_browser_smoke_test() -> None:
     variables = _section(readme, "Local stack")
     assert "| `PM_DEV_HTTPS_PORT` | `8443` |" in variables
     assert "`https://pm.localhost:<port>/dex`" in variables
+
+
+# Packet 018 AC18: the README lists every administration route and every new problem type, and
+# the walk-through names the three screens
+def test_readme_admin_routes() -> None:
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### Administration\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no Administration section"
+    admin = match.group(1)
+    for route in (
+        "`GET /api/v1/users`",
+        "`PATCH /api/v1/users/{user_id}`",
+        "`POST /api/v1/users/{user_id}/suspend`",
+        "`POST /api/v1/users/{user_id}/reactivate`",
+        "`POST /api/v1/teams`",
+        "`PATCH /api/v1/teams/{team_id}`",
+        "`POST /api/v1/teams/{team_id}/retire`",
+        "`GET /api/v1/teams/{team_id}/memberships`",
+        "`POST /api/v1/teams/{team_id}/memberships`",
+        "`DELETE /api/v1/teams/{team_id}/memberships/{user_id}`",
+    ):
+        assert f"| {route} |" in admin, route
+    for problem in (
+        "last_administrator",
+        "team_name_taken",
+        "team_retired",
+        "team_has_outstanding_work",
+        "membership_exists",
+    ):
+        assert f"`{problem}`" in admin, problem
+    for path in ("`/admin/users`", "`/admin/teams`", "`/admin/teams/<team_id>`"):
+        assert path in admin, path

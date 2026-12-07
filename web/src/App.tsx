@@ -9,10 +9,21 @@ import {
   fetchMe,
   signOut,
 } from "./api";
+import { AdminTeamMembers } from "./AdminTeamMembers";
+import { AdminTeams } from "./AdminTeams";
+import { AdminUsers } from "./AdminUsers";
+import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
-import { type Navigate, PROJECTS_PATH, type Route, useRoute } from "./route";
+import {
+  ADMIN_USERS_PATH,
+  type Navigate,
+  PROJECTS_PATH,
+  type Route,
+  isAdminRoute,
+  useRoute,
+} from "./route";
 import { MountInteraction } from "./useApiData";
 
 type SessionState =
@@ -53,6 +64,21 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
   // failure of an older session then changes nothing on the screen of the current session.
   const sessionEpoch = useRef(0);
+  // Packet 018, round 4 (AC13): the admin screens fail closed. A possible loss of admin access
+  // sets "checking" at once. Only a /me answer applied after the loss sets "ok" again.
+  const [adminCheck, setAdminCheck] = useState<AdminCheck>("ok");
+  // The re-check of the effect below: it drops every older /me read, then reads /me again.
+  // One /me client only.
+  const recheckAccess = useRef<(() => void) | null>(null);
+  // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
+  // closes in the same call that reports a loss, so no admin request starts after the loss.
+  const adminOpen = useRef(false);
+  // Round 5: true while a re-check is pending. Round 6: every loss still starts a fresh /me.
+  const checking = useRef(false);
+  // Round 5: every loss starts a new access generation. The screen key holds it, so a loss always
+  // unmounts the admin screen with its pending writes and drafts, also when the re-check answers
+  // in the same render.
+  const [accessGeneration, setAccessGeneration] = useState(0);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -60,6 +86,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    adminOpen.current = false;
+    checking.current = false;
     sessionEpoch.current += 1;
     generation.current += 1;
     appliedRead.current = sentReads.current;
@@ -81,12 +109,17 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          adminOpen.current = false;
           setSession({ status: "loading" });
           setSignOutFailed(false);
           await clearBrowserState(window.location.pathname);
-          if (!active || generation.current !== change) {
-            return;
-          }
+        }
+        // Round 6 (AC13): the one check before this answer can open anything. A loss, a sign-out
+        // or a resume advanced the generation since this answer started, so a newer /me decides.
+        // This covers every /me path: page load, focus refresh, resume, back-forward restore,
+        // account switch and the access re-check.
+        if (!active || generation.current !== change) {
+          return;
         }
         if (lastUser.current !== (me?.id ?? null)) {
           sessionEpoch.current += 1;
@@ -94,14 +127,43 @@ export function App({ navigate = replaceLocation }: AppProps) {
         lastUser.current = me?.id ?? null;
         mountInteraction.current = interaction;
         setResuming(false);
+        // Round 4: a /me answer that applies is the current truth about the role.
+        adminOpen.current = me?.role === "service_administrator";
+        checking.current = false;
+        setAdminCheck("ok");
         setSession(
           me === null
             ? { status: "signed-out" }
             : { status: "signed-in", me, epoch: sessionEpoch.current },
         );
       };
-      // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing.
-      fetchMe(interaction).then(apply, () => (interaction === "user" ? apply(null) : undefined));
+      // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing,
+      // except that a pending admin re-check becomes "failed" (round 4). The admin screens stay
+      // closed then, and the user can check again.
+      const failed = () => {
+        if (interaction === "user") {
+          return apply(null);
+        }
+        if (active && id > appliedRead.current && checking.current) {
+          checking.current = false;
+          setAdminCheck("failed");
+        }
+      };
+      fetchMe(interaction).then(apply, failed);
+    };
+    recheckAccess.current = () => {
+      // Round 5: close the request gate first, in this same call.
+      adminOpen.current = false;
+      checking.current = true;
+      setAccessGeneration((current) => current + 1);
+      // Round 6: on every loss, also while a re-check is pending, cancel every pending /me read.
+      // An answer that started before this loss is ignored: an older re-check (the id check) and
+      // an account switch that waits on clearBrowserState() (the generation check). Only the
+      // fresh /me below, started after the latest loss, can open the admin screens again.
+      generation.current += 1;
+      appliedRead.current = sentReads.current;
+      setAdminCheck("checking");
+      read("background");
     };
     // Opening the page is a navigation, so it is a user action (SES-01 item 3).
     read("user");
@@ -144,6 +206,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     window.addEventListener("pageshow", restored);
     return () => {
       active = false;
+      recheckAccess.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);
@@ -161,6 +224,31 @@ export function App({ navigate = replaceLocation }: AppProps) {
   );
   const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
   const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
+  // Packet 018, round 4: every admin screen reports a possible loss of admin access here (an
+  // admin 403, an own role change or an own suspension). The screens close at once, and /me is
+  // read again as background traffic (SES-01 item 3).
+  const accessLost = useCallback(() => recheckAccess.current?.(), []);
+
+  // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
+  // available, and it binds each 401 and 403 to the session that sent the request.
+  useEffect(
+    () =>
+      registerAdminGate({
+        open: () => adminOpen.current,
+        capture: () => {
+          const epoch = sessionEpoch.current;
+          return {
+            lost: () => {
+              if (epoch === sessionEpoch.current) {
+                accessLost();
+              }
+            },
+            signedOut: () => signedOutFor(epoch),
+          };
+        },
+      }),
+    [accessLost, signedOutFor],
+  );
 
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
@@ -193,19 +281,36 @@ export function App({ navigate = replaceLocation }: AppProps) {
               Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
               {" "}({ROLE_LABELS[session.me.role]})
             </p>
+            {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
+            {adminAvailable(session.me, adminCheck) && (
+              <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
+                Administration
+              </Link>
+            )}
             <button type="button" onClick={() => void handleSignOut(session.me, session.epoch)}>
               Sign out
             </button>
           </div>
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
+          {adminCheck === "checking" && <p role="status">Checking your access.</p>}
+          {adminCheck === "failed" && (
+            <div className="actions">
+              <p role="alert">Your access could not be checked.</p>
+              <button type="button" onClick={accessLost}>
+                Check again
+              </button>
+            </div>
+          )}
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
           <MountInteraction.Provider value={readMountInteraction}>
             <Screen
-              key={session.me.id}
+              key={`${session.me.id}:${accessGeneration}`}
               route={route}
               me={session.me}
               navigate={navigateRoute}
               onSignedOut={screenSignedOut}
+              onSessionChanged={accessLost}
+              adminCheck={adminCheck}
             />
           </MountInteraction.Provider>
         </div>
@@ -219,10 +324,51 @@ interface ScreenProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  onSessionChanged: () => void;
+  adminCheck: AdminCheck;
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
-function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
+function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck }: ScreenProps) {
+  // Packet 018: an admin path renders an admin screen only under the round 4 rule. A user who is
+  // not an administrator gets the "not found" screen. While a re-check is pending or failed, the
+  // path shows nothing, and the message above the screen says why. No admin request goes out,
+  // and an admin screen that unmounts here loses its pending write and its drafts.
+  if (isAdminRoute(route) && !adminAvailable(me, adminCheck)) {
+    return adminCheck === "ok" ? <NotFound navigate={navigate} /> : null;
+  }
+  if (route.name === "admin-users") {
+    return (
+      <AdminUsers
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
+  }
+  if (route.name === "admin-teams") {
+    return (
+      <AdminTeams
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
+  }
+  if (route.name === "admin-team") {
+    return (
+      <AdminTeamMembers
+        key={route.teamId}
+        teamId={route.teamId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
+  }
   if (route.name === "projects") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
   }
@@ -237,6 +383,10 @@ function Screen({ route, me, navigate, onSignedOut }: ScreenProps) {
       />
     );
   }
+  return <NotFound navigate={navigate} />;
+}
+
+function NotFound({ navigate }: { navigate: Navigate }) {
   return (
     <section aria-labelledby="not-found-heading">
       <h2 id="not-found-heading">Page not found.</h2>

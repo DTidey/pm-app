@@ -134,7 +134,10 @@ test.each([
   [401, {}, { kind: "signed-out" }],
   [403, { type: "csrf_rejected" }, { kind: "forbidden" }],
   [404, { type: "not_found" }, { kind: "not-found" }],
-  [409, { type: "revision_conflict", current: {} }, { kind: "conflict" }],
+  [409, { type: "revision_conflict", current: {} }, { kind: "conflict", problem: "revision_conflict" }],
+  // Packet 018: the problem type of a 409 reaches the screen. A body without a type gives null.
+  [409, { type: "team_retired" }, { kind: "conflict", problem: "team_retired" }],
+  [409, {}, { kind: "conflict", problem: null }],
   [422, { type: "invalid_reference" }, { kind: "invalid-reference" }],
   [422, { detail: [{ loc: ["body", "name"], msg: "m" }] }, {
     kind: "invalid",
@@ -155,6 +158,15 @@ test("requestJson returns the data on 2xx, and failed for a network error or bad
   expect(await requestJson("/x", { interaction: "user" })).toEqual({ kind: "failed" });
   fetchMock.mockResolvedValueOnce(new Response("<html>", { status: 200 }));
   expect(await requestJson("/x", { interaction: "user" })).toEqual({ kind: "failed" });
+});
+
+// Packet 018: a 204 answer is a success without data
+test("requestJson returns ok for 204 without reading a body", async () => {
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect(await requestJson("/x", { interaction: "user", method: "DELETE" })).toEqual({
+    kind: "ok",
+    data: undefined,
+  });
 });
 
 test("only Contributors and administrators can write", () => {

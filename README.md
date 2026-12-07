@@ -123,8 +123,8 @@ Without `PM_RUNTIME_DATABASE_ROLE`, the migration grants nothing. Then give the 
 GRANT SELECT, INSERT, UPDATE ON "user" TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE, DELETE ON session TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
-GRANT SELECT ON team TO <runtime-user>;
-GRANT SELECT ON team_membership TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON team TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON team_membership TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON project TO <runtime-user>;
 GRANT SELECT ON project_access_grant TO <runtime-user>;
 GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
@@ -132,9 +132,10 @@ GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
 GRANT USAGE ON project_display_number_seq TO <runtime-user>;
 GRANT USAGE ON task_display_number_seq TO <runtime-user>;
 GRANT SELECT, INSERT ON activity TO <runtime-user>;
+GRANT INSERT ON admin_audit TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only.
 
 ## Local stack
 
@@ -340,6 +341,47 @@ To see the conflict message, open one board in two tabs. Move a card in the firs
 
 The screens hide the controls that a role cannot use. The server still checks every request.
 
+### Administration
+
+Packet 018 adds the administration routes and screens for user roles, suspension, teams and memberships (06-delivery-and-acceptance, section 2.3, Increment 2 row). Only service administrators can use them (AC-16). Every other caller gets `403`, or `404` for a team that the caller cannot see. Every unsafe method needs the CSRF token of `GET /api/v1/me` in `X-PM-CSRF-Token`.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/users` | Every user with name, email, role and suspension, ordered by name |
+| `PATCH /api/v1/users/{user_id}` | Changes the role with `{"role": "..."}`. At least one enabled administrator must remain |
+| `POST /api/v1/users/{user_id}/suspend` | Suspends the user and ends every open session. Nothing blocks a suspension |
+| `POST /api/v1/users/{user_id}/reactivate` | Lifts the suspension. The user signs in again |
+| `POST /api/v1/teams` | Creates a team with a name and an optional description |
+| `PATCH /api/v1/teams/{team_id}` | Changes the name, the description or both |
+| `POST /api/v1/teams/{team_id}/retire` | Retires the team. Access through the team ends at the next request |
+| `GET /api/v1/teams/{team_id}/memberships` | The members of the team, ordered by name |
+| `POST /api/v1/teams/{team_id}/memberships` | Adds an enabled user with `{"user_id": "..."}` |
+| `DELETE /api/v1/teams/{team_id}/memberships/{user_id}` | Removes the user from the team |
+
+- Every role change, suspension, reactivation, retirement and membership change increments the disclosure revision. It also writes one row in `admin_audit` and one entry in the `pm.audit` log.
+- Team create and team update write an audit row too. They do not change the disclosure revision.
+- The answer `409` names the conflict in its `type`:
+  - `last_administrator`: the change leaves no enabled service administrator.
+  - `team_name_taken`: another team has the name. The comparison ignores letter case and leading or trailing spaces.
+  - `team_retired`: the team is retired. A retired team gets no new member and cannot retire again.
+  - `team_has_outstanding_work`: the team has a task that is not Done and not archived. Finish the work first.
+  - `membership_exists`: the user is already a member.
+- A missing or suspended user in a membership add gives `422` with `invalid_reference`.
+- There is no route to restore a retired team. If no enabled administrator remains, run `admin-bootstrap` ("Operator commands").
+
+Do the administration walk-through on the stack of "Demo walk-through":
+
+1. Sign in as `admin`. The user bar shows the link "Administration". Other users do not see it.
+2. Select "Administration". The user screen opens at `/admin/users`.
+3. For `viewer`, choose "Contributor" in the role list and select "Save role". The list reloads with the new role.
+4. Select "Suspend" for `viewer`. The status changes to Suspended, and every open session of `viewer` ends. Select "Reactivate" to lift the suspension.
+5. Select "Teams". The team screen opens at `/admin/teams`. Select "Create team", type a name and select "Create".
+6. Select "Edit" for the new team, change the name and select "Save".
+7. Select the name of the team. Its member screen opens at `/admin/teams/<team_id>`. Choose a person under "Add member" and select "Add member". Select "Remove" to remove the person again.
+8. On the team screen, select "Retire" for the new team, then "Retire team". The team shows Retired.
+
+A Contributor or a Portfolio viewer who opens an `/admin` address sees "Page not found.".
+
 ### Profiles and optional variables
 
 | Profile | Services |
@@ -438,7 +480,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.e
 - `prod.env` must also set `PM_DATABASE_CA_FILE`, as `dev.env` does.
 - Confirm the subject in the Okta administration console first.
 - The issuer must be exactly `PM_OIDC_ISSUER`. Otherwise the command stops with exit status 2 and writes nothing.
-- The command refuses a suspended profile with exit status 1. It does not lift a suspension.
+- The command refuses a suspended profile with exit status 1. It does not lift a suspension. An administrator lifts it with "Reactivate" (packet 018, "Administration").
 - A rerun for an administrator changes nothing. Each run writes one entry in the `admin_audit` table and in the `pm.audit` log.
 - When no enabled administrator remains, run the command for another named person.
 - The first person who signs in never becomes an administrator.

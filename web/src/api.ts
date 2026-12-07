@@ -24,9 +24,10 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const SIGN_IN_PATH = "/auth/login";
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 
-interface RequestOptions {
+export interface RequestOptions {
   interaction: Interaction;
-  method?: "GET" | "POST";
+  // Packet 018: PATCH and DELETE for the administration routes.
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   csrfToken?: string;
   // Packet 013: a JSON request body. Only the write routes send one.
   body?: unknown;
@@ -65,7 +66,8 @@ export type ApiResult<T> =
   | { kind: "signed-out" }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | { kind: "conflict" }
+  // Packet 018: `problem` is the `type` of the 409 body, so a screen can name the conflict.
+  | { kind: "conflict"; problem: string | null }
   | { kind: "invalid"; items: ValidationItem[] }
   | { kind: "invalid-reference" }
   | { kind: "failed" };
@@ -94,8 +96,10 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
       return { kind: "forbidden" };
     case 404:
       return { kind: "not-found" };
-    case 409:
-      return { kind: "conflict" };
+    case 409: {
+      const type = ((await readBody(response)) as { type?: unknown } | null)?.type;
+      return { kind: "conflict", problem: typeof type === "string" ? type : null };
+    }
     case 422: {
       const body = await readBody(response);
       const items = validationItems(body);
@@ -120,6 +124,10 @@ export async function requestJson<T>(path: string, options: RequestOptions): Pro
   }
   if (!response.ok) {
     return failureOf<T>(response);
+  }
+  // Packet 018: a 204 answer (a membership removal) has no body.
+  if (response.status === 204) {
+    return { kind: "ok", data: undefined as T };
   }
   const data = await readBody(response);
   return data === null ? { kind: "failed" } : { kind: "ok", data: data as T };

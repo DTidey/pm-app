@@ -28,6 +28,7 @@ from pm.common.problems import (
     REVISION_CONFLICT,
     UNAUTHENTICATED,
     WRITE_CONFLICT_RETRY,
+    ConflictError,
     problem,
 )
 from pm.common.sealing import CursorSealer
@@ -36,6 +37,7 @@ from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
+from pm.modules.memberships import router as memberships_router
 from pm.modules.projects import router as projects_router
 from pm.modules.tasks import router as tasks_router
 from pm.modules.tasks.errors import ReorderConflictError, RevisionConflictError
@@ -73,6 +75,12 @@ async def _revision_conflict(_request: Request, exc: Exception) -> Response:
     if not isinstance(exc, RevisionConflictError):  # registered for this type only
         raise exc
     return problem({**REVISION_CONFLICT, "current": exc.current.model_dump(mode="json")})
+
+
+async def _conflict(_request: Request, exc: Exception) -> Response:
+    if not isinstance(exc, ConflictError):  # registered for this type only
+        raise exc
+    return problem(exc.body)
 
 
 async def _reorder_conflict(_request: Request, exc: Exception) -> Response:
@@ -130,6 +138,7 @@ def create_app(
         app.add_exception_handler(error, _policy_problem)
     app.add_exception_handler(RequestValidationError, _validation_failed)
     app.add_exception_handler(RevisionConflictError, _revision_conflict)
+    app.add_exception_handler(ConflictError, _conflict)
     app.add_exception_handler(ReorderConflictError, _reorder_conflict)
     app.add_exception_handler(WriteRetryExhaustedError, _write_retry_exhausted)
     app.add_middleware(CsrfMiddleware, allowed_origin=identity.allowed_origin)
@@ -139,6 +148,7 @@ def create_app(
     app.include_router(users_router.router)
     app.include_router(projects_router.router)
     app.include_router(teams_router.router)
+    app.include_router(memberships_router.router)
     app.include_router(tasks_router.router)
     app.include_router(boards_router.router)
     return app

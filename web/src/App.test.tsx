@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import {
+  ADMIN,
   type Handler,
+  PLATFORM,
   PROJECT_ID,
   board,
   callsTo,
@@ -1001,4 +1003,164 @@ test("a 401 of user B after the switch from user A ends the session of B", async
   });
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
+});
+
+// ---- Packet 018 AC13: the Administration link and the admin paths ----
+
+const USERS = "GET /api/v1/users?limit=200";
+
+test("an administrator gets the Administration link, which opens the user screen", async () => {
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(ADMIN),
+    [USERS]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  const link = await screen.findByRole("link", { name: "Administration" });
+  expect(link.getAttribute("href")).toBe("/admin/users");
+  fireEvent.click(link);
+  expect(await screen.findByRole("heading", { name: "Users" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/admin/users");
+  expect(callsTo(fetchMock, USERS)).toHaveLength(1);
+  expect(screen.getByRole("navigation", { name: "Administration" })).toBeTruthy();
+});
+
+test("a page load on an admin team path opens the member screen for an administrator", async () => {
+  window.history.replaceState(null, "", `/admin/teams/${PLATFORM.id}`);
+  signedIn({
+    "GET /api/v1/me": () => json(ADMIN),
+    [`GET /api/v1/teams/${PLATFORM.id}`]: () =>
+      json({ ...PLATFORM, description: null, retired: false }),
+    [`GET /api/v1/teams/${PLATFORM.id}/memberships?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    [USERS]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Team Platform" })).toBeTruthy();
+});
+
+// Adversarial: a Contributor or a Portfolio viewer gets no link, and an admin path shows the
+// "not found" screen without any admin request. The stub fails the test on any other request.
+test.each([
+  ["contributor", "/admin"],
+  ["contributor", "/admin/users"],
+  ["portfolio_viewer", "/admin/teams"],
+  ["portfolio_viewer", `/admin/teams/${PLATFORM.id}`],
+])("a %s on %s sees Page not found and sends no admin request", async (role, path) => {
+  window.history.replaceState(null, "", path);
+  const fetchMock = signedIn({ "GET /api/v1/me": () => json({ ...ME, role }) });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  const paths = fetchMock.mock.calls.map(([input]) => String(input));
+  expect(paths.every((requested) => requested === "/api/v1/me")).toBe(true);
+});
+
+// ---- Packet 018 round 2 (AC13): a change of the user's own access ends the admin screens ----
+
+const SELF = { id: ADMIN.id, name: "Ada Admin", email: null, role: "service_administrator", suspended: false };
+const OTHER_ADMIN = { ...SELF, id: "0190d000-0000-7000-8000-000000000002", name: "Grace" };
+
+function adminRequests(fetchMock: ReturnType<typeof stubApi>): string[] {
+  return fetchMock.mock.calls
+    .map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)
+    .filter((key) => /\/api\/v1\/(users|teams)/.test(key));
+}
+
+async function expectAdminScreensGone(fetchMock: ReturnType<typeof stubApi>) {
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  expect(screen.getByText(/\(Contributor\)/)).toBeTruthy();
+  const before = adminRequests(fetchMock).length;
+  // A focus refresh and an admin address send no admin request any more.
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    window.history.pushState(null, "", "/admin/teams");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(adminRequests(fetchMock), JSON.stringify(adminRequests(fetchMock))).toHaveLength(before);
+}
+
+test("an administrator who makes themselves a Contributor loses the admin screens at once", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let demoted = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(demoted ? { ...ADMIN, role: "contributor" } : ADMIN),
+    [USERS]: () => (demoted ? json({ type: "forbidden" }, 403) : json({ items: [SELF, OTHER_ADMIN], total: 2, next_cursor: null })),
+    [`PATCH /api/v1/users/${SELF.id}`]: () => {
+      demoted = true;
+      return json({ ...SELF, role: "contributor" });
+    },
+  });
+  render(<App />);
+  const select = await screen.findByRole("combobox", { name: "Role for Ada Admin" });
+  fireEvent.change(select, { target: { value: "contributor" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Ada Admin" }));
+  await expectAdminScreensGone(fetchMock);
+});
+
+test("a 403 on an admin list re-reads /me, so a demotion elsewhere ends the admin screens", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let meReads = 0;
+  const fetchMock = signedIn({
+    // The first read says administrator. Another administrator demotes the user before the list.
+    "GET /api/v1/me": () => json(++meReads === 1 ? ADMIN : { ...ADMIN, role: "contributor" }),
+    [USERS]: () => json({ type: "forbidden" }, 403),
+  });
+  render(<App />);
+  await expectAdminScreensGone(fetchMock);
+  expect(callsTo(fetchMock, USERS)).toHaveLength(1);
+});
+
+test("an administrator who suspends themselves is signed out on screen", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  let suspended = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => (suspended ? json({}, 401) : json(ADMIN)),
+    [USERS]: () => (suspended ? json({}, 401) : json({ items: [SELF, OTHER_ADMIN], total: 2, next_cursor: null })),
+    [`POST /api/v1/users/${SELF.id}/suspend`]: () => {
+      suspended = true;
+      return json({ ...SELF, suspended: true });
+    },
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Suspend Ada Admin" }));
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+  const before = adminRequests(fetchMock).length;
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(adminRequests(fetchMock), JSON.stringify(adminRequests(fetchMock))).toHaveLength(before);
+});
+
+// ---- Packet 018 round 3 (AC13): a 403 on a team create or edit ends the admin screens ----
+
+const ADMIN_TEAMS = "GET /api/v1/teams?limit=200";
+const DATA_TEAM = { id: "0190b000-0000-7000-8000-000000000002", name: "Data", description: null, retired: false };
+
+test.each([
+  ["create", "POST /api/v1/teams"],
+  ["edit", `PATCH /api/v1/teams/${DATA_TEAM.id}`],
+])("a 403 on the team %s re-reads /me and ends the admin screens", async (action, request) => {
+  window.history.replaceState(null, "", "/admin/teams");
+  let demoted = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(demoted ? { ...ADMIN, role: "contributor" } : ADMIN),
+    // The list stays readable, so only the form's own 403 can end the screens.
+    [ADMIN_TEAMS]: () => json({ items: [DATA_TEAM], total: 1, next_cursor: null }),
+    [request]: () => {
+      demoted = true;
+      return json({ type: "forbidden", status: 403 }, 403);
+    },
+  });
+  render(<App />);
+  if (action === "create") {
+    fireEvent.click(await screen.findByRole("button", { name: "Create team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  } else {
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  }
+  await expectAdminScreensGone(fetchMock);
+  expect(callsTo(fetchMock, request)).toHaveLength(1);
 });

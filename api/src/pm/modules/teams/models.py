@@ -18,8 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 
 from pm.auth.models import metadata
-
-TEAM_NAME_MAX = 100  # 01-work-management, section 12.1
+from pm.modules.teams.enums import TEAM_NAME_MAX as TEAM_NAME_MAX  # re-exported for the tests
 
 team = Table(
     "team",
@@ -37,6 +36,8 @@ team = Table(
         f"btrim(name) <> '' AND char_length(name) <= {TEAM_NAME_MAX}", name="ck_team_name"
     ),
 )
+# Packet 018 (revision 0005): team names are unique, ignoring case and outer spaces.
+Index("uq_team_name", func.lower(func.btrim(team.c.name)), unique=True)
 
 team_membership = Table(
     "team_membership",

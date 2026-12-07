@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  ADMINISTRATION,
   EXPECTED,
   type Named,
   USERS,
@@ -36,6 +37,27 @@ for (const person of Object.values(USERS)) {
         for (const team of teams.items) {
           expect(Object.keys(team).sort()).toEqual(["id", "name", "retired"]);
         }
+      }
+    });
+
+    // Packet 018 AC13: only the administrator sees the Administration link and the user screen.
+    // Every other user gets "Page not found." on the admin path.
+    await test.step("Administration: link and user screen for the administrator only", async () => {
+      await page.goto("/");
+      await expect(page.getByText(signedInText(person))).toBeVisible();
+      const link = page.getByRole("link", { name: ADMINISTRATION });
+      if (person.username === "admin") {
+        await link.click();
+        await expect(page).toHaveURL(/\/admin\/users$/);
+        await expect(page.getByRole("heading", { level: 2, name: "Users" })).toBeVisible();
+        // dev-seed profiles get a name and an email at their first sign-in, so only the
+        // administrator's own row is certain here. The four synthetic users are listed.
+        await expect(page.getByRole("cell", { name: person.email, exact: true })).toBeVisible();
+        await expect(page.getByRole("row")).toHaveCount(5);
+      } else {
+        await expect(link).toHaveCount(0);
+        await page.goto("/admin/users");
+        await expect(page.getByRole("heading", { name: "Page not found." })).toBeVisible();
       }
     });
 

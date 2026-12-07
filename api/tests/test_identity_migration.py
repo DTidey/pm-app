@@ -19,7 +19,8 @@ EXPECTED_GRANTS = {
     '"user"': {"SELECT", "INSERT", "UPDATE"},
     "session": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     "login_request": {"SELECT", "INSERT", "DELETE"},
-    "admin_audit": set(),
+    # Packet 018 (revision 0005): administration writes append audit rows. Still no SELECT.
+    "admin_audit": {"INSERT"},
 }
 SESSION_COLUMNS = {
     "id",
