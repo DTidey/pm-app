@@ -102,6 +102,7 @@ Out of scope / non-goals:
 ### Errors
 - A failed `config` command raises `image list failed with exit status <n>`, with the last lines of the error output. The model output is never in the message, because the model holds the database passwords of the run.
 - Output that is not a JSON model raises `image list: Compose printed no JSON model`.
+- A model with a `services` value that is not a map raises `image list: the Compose model has no service map`. A service that is not a map raises `image list: service '<name>' is not a map`.
 - A failed pull raises `image pull failed with exit status <n>`, with the last lines of the pull output. The pull output holds image names and registry messages only.
 - A stalled pull raises `subprocess.TimeoutExpired`. The run then fails and the cleanup runs, as for every other step.
 
@@ -149,8 +150,8 @@ Out of scope / non-goals:
   - Make sure that the stack start, `migrate` and `dev-seed` keep `--pull never`.
 
 ## Edge cases
-- The images are already in the local cache: the pull checks the digest with the registry and downloads nothing.
-- The host has no network access to a registry: the pull step fails and names the step. Before this packet, a host with cached images passed without the network. A developer host that is offline needs the network once for the build anyway.
+- The images are already in the local cache: the pull downloads no layer.
+- The host has no network access to a registry: the pull step possibly fails, also with cached images. The error names the step. Before this packet, a host with cached images passed without the network. A developer host that is offline needs the network once for the build anyway.
 - No service without a `build` key: the step pulls nothing and logs this. A `compose pull` with no service names pulls every service, so the step does not run it.
 - A Compose model without `services`: the step pulls nothing.
 

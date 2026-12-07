@@ -390,7 +390,7 @@ make e2e-clean                         # only after an interrupted run
 The run does these steps:
 
 1. It makes a temporary folder with a throwaway CA, the certificates and random database passwords.
-2. It builds the images with the tag `e2e-<id>`, and the runner image `pm-app-e2e-playwright:e2e-<id>` from `e2e/Dockerfile`.
+2. It builds the images with the tag `e2e-<id>`, and the runner image `pm-app-e2e-playwright:e2e-<id>` from `e2e/Dockerfile`. Then it pulls the images that it does not build (PostgreSQL 17 and Dex), by tag and digest. It refuses an image without a digest. The stack start never pulls. The pulled images stay on the host after the run.
 3. It starts a throwaway PostgreSQL 17 test container with TLS in its own Compose project, `pm-app-e2e-<id>`.
 4. It runs `migrate` and `dev-seed` with `sslmode=verify-full`, then starts the `dev` profile on a free port of `127.0.0.1`.
 5. It runs the Playwright tests in the runner image, on the network of its own Compose project. The browser trusts only the throwaway CA. The certificate check stays on.
