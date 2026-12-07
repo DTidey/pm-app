@@ -1173,7 +1173,16 @@ def test_adversarial_image_list_error_hides_the_model(
 
 # Packet 022 AC5 adversarial: output that is not a JSON model names the step and shows nothing
 @pytest.mark.parametrize(
-    "stdout", ["", "PM_E2E_POSTGRES_PASSWORD=5ec7e7", "[]", '"text"', "null", '{"services": []}']
+    "stdout",
+    [
+        "",
+        "PM_E2E_POSTGRES_PASSWORD=5ec7e7",
+        "[]",
+        '"text"',
+        "null",
+        '{"services": []}',
+        '{"services": {"db": "PM_E2E_POSTGRES_PASSWORD=5ec7e7"}}',
+    ],
 )
 def test_adversarial_image_list_without_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stdout: str
@@ -1230,3 +1239,114 @@ def test_pulled_images_are_not_run_tags(tmp_path: Path) -> None:
     assert not set(pulled) & set(_run(tmp_path).image_tags())
     references = [*pulled, *(image.split("@", 1)[0] for image in pulled)]
     assert runner.e2e_tags(references) == []
+
+
+# ---- packet 022, Codex round 2: a failed or stalled pull step stops the run ----
+
+PULL_PASSWORD = "0bad5ec7e70bad5ec7e70bad5ec7e70bad5ec7e70bad5ec7"
+
+
+class FailingPull(FakeCompose):
+    """`config` answers with the model. One step (`image list` or `image pull`) fails: with an
+    exit status, or with `subprocess.TimeoutExpired` as `subprocess.run` raises it."""
+
+    def __init__(self, step: str, error: BaseException | None) -> None:
+        super().__init__(_model(db={"image": postgres_test_image()}, dex={"image": DEX_IMAGE}))
+        self.failing_step, self.error = step, error
+
+    def __call__(self, command, step, *, timeout=runner.STEP_TIMEOUT, stdin=None, check=True):
+        if step != self.failing_step:
+            return super().__call__(command, step, timeout=timeout, stdin=stdin, check=check)
+        self.calls.append((list(command), step, timeout))
+        if self.error is not None:
+            raise self.error
+        stderr = "Error response from daemon: manifest unknown"
+        if check:  # the error path of the real `execute`
+            raise runner.E2EError(f"{step} failed with exit status 1\n{stderr}")
+        return subprocess.CompletedProcess(command, 1, "", stderr)
+
+
+def _smoke_test_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: FailingPull
+) -> tuple[int, list[str], list[tuple[str, bool]]]:
+    """Run the real `smoke_test` and `run_steps` with a fake Docker host. Return the status, the
+    later steps that started, and the cleanup calls."""
+    started: list[str] = []
+    cleanups: list[tuple[str, bool]] = []
+    current = runner.Run(RUN_ID, 18443, tmp_path / "run")
+    current.folder.mkdir()
+    monkeypatch.setattr(runner, "execute", fake)
+    monkeypatch.setattr(runner, "check_tools", lambda: None)
+    monkeypatch.setattr(runner, "new_run", lambda environ: current)
+    monkeypatch.setattr(runner, "make_certificates", lambda folder: None)
+    monkeypatch.setattr(runner, "build_images", lambda run: None)
+    monkeypatch.setattr(runner.secrets, "token_hex", lambda size: PULL_PASSWORD)
+    for name in ("start_database", "create_runtime_role", "migrate_and_seed", "start_stack"):
+        monkeypatch.setattr(runner, name, lambda *args, name=name: started.append(name))
+    monkeypatch.setattr(runner, "run_playwright", lambda run: started.append("playwright") or 0)
+
+    def fake_cleanup(run: object, failed: bool) -> list[str]:
+        cleanups.append((run.project, failed))  # type: ignore[attr-defined]
+        return []
+
+    monkeypatch.setattr(runner, "cleanup", fake_cleanup)
+    monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
+    return runner.smoke_test({}), started, cleanups
+
+
+# Packet 022 AC5 (Codex round 2): a failed pull, a stalled pull and a stalled `config` each stop
+# the run before the database or the stack starts. The run log names the step, shows no password
+# and no command line, and the cleanup still runs with `failed=True`.
+@pytest.mark.parametrize(
+    ("step", "error", "message"),
+    [
+        ("image pull", None, "image pull failed with exit status 1\nError response from daemon"),
+        (
+            "image pull",
+            subprocess.TimeoutExpired(["docker", "compose", "pull"], runner.PULL_TIMEOUT),
+            f"image pull timed out after {runner.PULL_TIMEOUT} s",
+        ),
+        ("image list", None, "image list failed with exit status 1\nError response from daemon"),
+        (
+            "image list",
+            subprocess.TimeoutExpired(["docker", "compose", "config"], runner.STEP_TIMEOUT),
+            f"image list timed out after {runner.STEP_TIMEOUT} s",
+        ),
+    ],
+    ids=["pull-exit-status", "pull-timeout", "list-exit-status", "list-timeout"],
+)
+def test_failed_pull_step_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    step: str,
+    error: BaseException | None,
+    message: str,
+) -> None:
+    fake = FailingPull(step, error)
+    status, started, cleanups = _smoke_test_with(monkeypatch, tmp_path, fake)
+    output = capsys.readouterr().out
+    assert status == 1
+    assert started == []  # no database, runtime role, migrate, dev-seed, stack or Playwright
+    assert cleanups == [(PROJECT, True)]
+    assert f"[e2e] error: {message}" in output
+    assert "[e2e] FAILED." in output
+    assert [s for _, s, _ in fake.calls][-1] == step
+    assert PULL_PASSWORD not in output
+    assert "Command '" not in output and "--env-file" not in output
+    if step == "image pull":
+        assert fake.calls[-1][2] == runner.PULL_TIMEOUT
+
+
+# Packet 022 AC4 (Codex round 2): a refused reference also stops the run before the database
+# starts, and the cleanup runs
+def test_refused_reference_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FailingPull("none", None)
+    fake.stdout = json.dumps(_model(dex={"image": "ghcr.io/dexidp/dex:v0.0.0"}))
+    status, started, cleanups = _smoke_test_with(monkeypatch, tmp_path, fake)
+    output = capsys.readouterr().out
+    assert (status, started, cleanups) == (1, [], [(PROJECT, True)])
+    assert "[e2e] error: refused to pull the image of service 'dex': no @sha256: digest" in output
+    assert [s for _, s, _ in fake.calls] == ["image list"]
