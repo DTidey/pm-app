@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from workflow_support import SETUP_UV, mask_setup_uv
 
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
@@ -59,9 +60,10 @@ def test_ci_workflow_shape() -> None:
     assert list(workflow["jobs"]["test"]) == ["runs-on", "steps"], "the job must not set a name"
     assert list(workflow["jobs"]) == ["test"]
     steps = workflow["jobs"]["test"]["steps"]
-    assert _uses(steps) == [
+    # Packet 020: any full setup-uv tag on the 10 line. e2e.yml must use the same tag.
+    assert mask_setup_uv(_uses(steps)) == [
         "actions/checkout@v7",
-        "astral-sh/setup-uv@v10.4.1",
+        SETUP_UV,
         "actions/setup-node@v7",
     ]
     assert steps[0]["with"] == {"fetch-depth": 0}

@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
+from workflow_support import SETUP_UV, mask_setup_uv
 
 WORKFLOWS = Path(".github/workflows")
 E2E_WORKFLOW = WORKFLOWS / "e2e.yml"
@@ -188,16 +189,49 @@ def test_e2e_workflow_concurrency_and_timeout() -> None:
     assert _job(workflow)["timeout-minutes"] == TIMEOUT_MINUTES
 
 
+def action_problems(workflow: dict, ci: dict) -> list[str]:
+    """Empty when the actions are checkout and setup-uv at the ci.yml versions, and upload-artifact.
+
+    Packet 020: ci.yml and e2e.yml must use the same setup-uv tag."""
+    uses = _uses(workflow)
+    ci_uses = _uses(ci)
+    expected = {
+        "actions/checkout": ci_uses["actions/checkout"],
+        "astral-sh/setup-uv": ci_uses["astral-sh/setup-uv"],
+        "actions/upload-artifact": "v7",
+    }
+    problems = [f"{name}@{uses.get(name)}, expected @{version}"
+                for name, version in expected.items() if uses.get(name) != version]  # fmt: skip
+    return problems + [f"unexpected action {name}" for name in uses if name not in expected]
+
+
 # AC3: checkout and setup-uv as in ci.yml, upload-artifact pinned the same way (major tag)
 def test_e2e_workflow_actions_match_ci() -> None:
     uses = _uses(_load())
-    ci = _uses(_load(WORKFLOWS / "ci.yml"))
-    assert uses == {
-        "actions/checkout": ci["actions/checkout"],
-        "astral-sh/setup-uv": ci["astral-sh/setup-uv"],
-        "actions/upload-artifact": "v7",
-    }
+    assert action_problems(_load(), _load(WORKFLOWS / "ci.yml")) == []
     assert "actions/setup-node" not in uses, "the host needs no Node: the runner image has it"
+
+
+def _set_setup_uv(workflow: dict, tag: str) -> None:
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("astral-sh/setup-uv@"):
+                step["uses"] = f"astral-sh/setup-uv@{tag}"
+
+
+# Packet 020 AC3, AC4: a different setup-uv tag in one of the two files is a mismatch, even when
+# both tags are on the 10 line
+@pytest.mark.parametrize("changed", ["e2e", "ci"])
+def test_adversarial_e2e_setup_uv_mismatch_detected(changed: str) -> None:
+    workflows = {"e2e": _load(), "ci": _load(WORKFLOWS / "ci.yml")}
+    copies = copy.deepcopy(workflows)
+    _set_setup_uv(copies[changed], "v10.99.0")
+    assert _uses(copies[changed])["astral-sh/setup-uv"] == "v10.99.0"
+    assert action_problems(workflows["e2e"], workflows["ci"]) == []
+    assert action_problems(copies["e2e"], copies["ci"]) != []
+    # The same new tag in both files is no mismatch.
+    _set_setup_uv(copies["e2e" if changed == "ci" else "ci"], "v10.99.0")
+    assert action_problems(copies["e2e"], copies["ci"]) == []
 
 
 # AC3: Python 3.14 only, no project install, and `make e2e-dev` with pipefail and a run log
@@ -205,9 +239,9 @@ def test_e2e_workflow_steps() -> None:
     workflow = _load()
     assert _job(workflow)["env"] == {"UV_NO_PROJECT": "1"}
     steps = _steps(workflow)
-    assert [step.get("uses", step.get("name")) for step in steps] == [
+    assert mask_setup_uv([step.get("uses", step.get("name")) for step in steps]) == [
         "actions/checkout@v7",
-        "astral-sh/setup-uv@v10.4.1",
+        SETUP_UV,
         "Browser smoke test",
         "actions/upload-artifact@v7",
         "Remove leftovers",
