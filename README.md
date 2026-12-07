@@ -334,6 +334,8 @@ Do the slice:
 
 To see the conflict message, open one board in two tabs. Move a card in the first tab, then move the same card in the second tab. The second tab shows "This task changed. The board is reloaded." and the current board.
 
+A task of a retired team stays in Done. "Move to" on its card shows "The team of this task is retired, so the task stays in Done. The board is reloaded." A reorder inside Done still works (packet 023).
+
 | User | What the user can do on the screens |
 |---|---|
 | `admin` | Sees every project. Creates projects and tasks, and moves tasks on every board |
@@ -393,7 +395,7 @@ Packet 018 adds the administration routes and screens for user roles, suspension
 - The answer `409` names the conflict in its `type`:
   - `last_administrator`: the change leaves no enabled service administrator.
   - `team_name_taken`: another team has the name. The comparison ignores letter case and leading or trailing spaces.
-  - `team_retired`: the team is retired. A retired team gets no new member and cannot retire again.
+  - `team_retired`: the team is retired. A retired team gets no new member and cannot retire again. A task of a retired team cannot leave Done: `POST /api/v1/tasks/{task_id}/move` gives this answer too (packet 023).
   - `team_has_outstanding_work`: the team has a task that is not Done and not archived. Finish the work first.
   - `membership_exists`: the user is already a member.
 - A missing or suspended user in a membership add gives `422` with `invalid_reference`.
