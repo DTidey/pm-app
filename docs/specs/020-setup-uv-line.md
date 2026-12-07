@@ -57,9 +57,9 @@ Out of scope / non-goals:
 ## Proposed behavior / API
 ### Public interface
 - `tests/workflow_support.py`:
-  - `SETUP_UV`: the placeholder `astral-sh/setup-uv@<v10 line>` for a list of `uses` values.
+  - `SETUP_UV`: the placeholder for a setup-uv tag on the 10 line in a list of `uses` values. It is a Python object with the representation `<setup-uv v10 line>`, not a string. No value that `yaml.safe_load` reads from a workflow can be equal to it.
   - `is_setup_uv_line(uses: str) -> bool`: true only for a full match of `astral-sh/setup-uv@v10\.[0-9]+\.[0-9]+`.
-  - `mask_setup_uv(uses: list[str]) -> list[str]`: replaces each value on the 10 line with `SETUP_UV`. Other values stay unchanged.
+  - `mask_setup_uv(uses: list[str]) -> list[object]`: replaces each value on the 10 line with `SETUP_UV`. Other values stay unchanged.
 - The two workflow tests compare `mask_setup_uv(...)` with a list that holds `SETUP_UV`. The other values and the order of the steps stay exact. A setup-uv 11 tag is not masked, so the list comparison fails.
 - `tests/test_e2e_workflow.py`:
   - `action_problems(workflow, ci) -> list[str]`: empty when the e2e workflow uses `actions/checkout` and `astral-sh/setup-uv` at the versions of `ci.yml`, `actions/upload-artifact@v7`, and no other action.
@@ -106,9 +106,9 @@ Out of scope / non-goals:
 
 ## Test guidance
 - AC1 -> `tests/test_workflow_support.py`: `test_setup_uv_line_accepts`, `test_adversarial_setup_uv_line_rejects`
-- AC2 -> `tests/test_repo_config.py::test_ci_workflow_shape`, `tests/test_e2e_workflow.py::test_e2e_workflow_steps`, `tests/test_workflow_support.py::test_mask_setup_uv`
+- AC2 -> `tests/test_repo_config.py`: `test_ci_workflow_shape`, `test_adversarial_ci_setup_uv_literal_detected`. `tests/test_e2e_workflow.py`: `test_e2e_workflow_steps`, `test_adversarial_e2e_setup_uv_literal_detected`, `test_adversarial_e2e_setup_uv_as_step_name_detected`. `tests/test_workflow_support.py`: `test_mask_setup_uv`, `test_adversarial_placeholder_text_is_not_the_placeholder`
 - AC3 -> `tests/test_e2e_workflow.py`: `test_e2e_workflow_actions_match_ci`, `test_adversarial_e2e_setup_uv_mismatch_detected`
-- AC4 -> `tests/test_workflow_support.py`: `test_setup_uv_line_accepts`, `test_adversarial_setup_uv_line_rejects`, `test_adversarial_mask_keeps_other_lines`. `tests/test_e2e_workflow.py::test_adversarial_e2e_setup_uv_mismatch_detected`
+- AC4 -> `tests/test_workflow_support.py`: `test_setup_uv_line_accepts`, `test_adversarial_setup_uv_line_rejects`, `test_adversarial_mask_keeps_other_lines`, `test_adversarial_placeholder_text_is_not_the_placeholder`. `tests/test_e2e_workflow.py::test_adversarial_e2e_setup_uv_mismatch_detected`
 - AC5 -> `git diff --stat main` and `grep -rn "setup-uv" tests/ web/ api/ e2e/`
 - AC6 -> the throwaway run in the PR draft
 - AC7 -> review of the documents, and `.github/scripts/validate_pr.py` on the PR draft
@@ -123,4 +123,5 @@ Test plan: `docs/test-plans/020-setup-uv-line.md`
 - 2026-12-07: David's decision 2026-12-07 (packet 020) selects the setup-uv 10 line rule, one tag for both workflows, and no workflow change in this packet.
 - 2026-12-07: a small helper module `tests/workflow_support.py`, not a copy in each test file. Both test files use one rule, so the rule cannot drift. `tests/container_support.py` uses the same pattern.
 - 2026-12-07: the tests mask the setup-uv value and compare the whole list. A separate check for each list item loses the order check.
+- 2026-12-07 (review round 2): `SETUP_UV` is an object, not the string `astral-sh/setup-uv@<v10 line>`. With the string, a workflow that held this literal in both files passed every shape and match test. `test_e2e_workflow_steps` also checks the `uses` values alone. Its label list cannot tell a step name from a `uses` value.
 - 2026-12-07: no new test for the tag match. `test_e2e_workflow_actions_match_ci` already compares the setup-uv version of `e2e.yml` with `ci.yml`. The packet moves the comparison into `action_problems`, so an adversarial test can feed it a changed copy.

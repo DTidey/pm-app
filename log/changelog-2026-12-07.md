@@ -14,6 +14,12 @@
 - This keeps the order check and the exact values of the other actions and steps in one assertion.
 - A v11 tag is not masked. The assertion diff then shows the real tag.
 
+## Why the placeholder is an object (review round 2)
+- Round 1 used the string `astral-sh/setup-uv@<v10 line>`. `mask_setup_uv` left this string unchanged, so a workflow with this literal in both files passed every test.
+- `SETUP_UV` is now an object with identity equality. `yaml.safe_load` returns only plain values, so no workflow value can be equal to it.
+- A related gap: `test_e2e_workflow_steps` builds one list from `uses` values and step names. A step with the name `astral-sh/setup-uv@v10.4.1` and no `uses` key passed it. `test_e2e_workflow_actions_match_ci` caught that case, but the step test now also checks the `uses` values alone.
+- The mismatch test derives its new tag from the loaded tag. A fixed tag such as `v10.99.0` changes nothing when the workflows already use it.
+
 ## Why `[0-9]` and `fullmatch`
 - `\d` matches every Unicode digit, for example the Arabic-Indic zero. `[0-9]` matches ASCII digits only.
 - `fullmatch` rejects a trailing new line. `re.match` with `$` accepts one.

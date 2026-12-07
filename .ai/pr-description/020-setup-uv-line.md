@@ -3,6 +3,10 @@
 - The workflow tests accept any full setup-uv tag on the 10 line, `astral-sh/setup-uv@v10.<minor>.<patch>`. A v11 tag still fails on purpose (DEC-11).
 - `ci.yml` and `e2e.yml` must use the same setup-uv tag. `test_e2e_workflow_actions_match_ci` already checked this. It now calls `action_problems`, so an adversarial test can feed it a changed copy.
 - The shared check is in `tests/workflow_support.py`. `test_ci_workflow_shape` and `test_e2e_workflow_steps` use it. The other actions, the step names and the step order stay exact.
+- Review round 2:
+  - The placeholder `SETUP_UV` is an object, not the string `astral-sh/setup-uv@<v10 line>`. With the string, a workflow with this literal in both files passed every test. No value that `yaml.safe_load` reads can be equal to the object.
+  - `test_e2e_workflow_steps` also checks the `uses` values alone. A step with the setup-uv text as its name and no `uses` key now fails it.
+  - The mismatch test derives its new tag from the loaded tag (the next patch), not a fixed `v10.99.0`.
 - No file under `.github/` changes. Both workflows stay on `v10.4.1`. After the merge, `@dependabot rebase` on PR #46 does the update to `v10.4.2`.
 
 ## Spec
@@ -46,11 +50,14 @@
 | `e2e.yml` only | `v10.4.1` | `v10.4.2` | 1 failed (`test_e2e_workflow_actions_match_ci`), 2 passed |
 | `ci.yml` only | `v10.4.2` | `v10.4.1` | 1 failed (`test_e2e_workflow_actions_match_ci`), 2 passed |
 | major update | `v11.0.0` | `v11.0.0` | 2 failed (`test_ci_workflow_shape`, `test_e2e_workflow_steps`), 1 passed |
+| literal placeholder (round 2) | `<v10 line>` | `<v10 line>` | 2 failed (`test_ci_workflow_shape`, `test_e2e_workflow_steps`), 1 passed |
+| literal placeholder, helper of round 1 | `<v10 line>` | `<v10 line>` | 3 passed. This row shows the defect that round 2 fixes |
 
+- In the table, `<v10 line>` stands for the tag text of `astral-sh/setup-uv@<v10 line>`. The last row uses `tests/workflow_support.py` of commit `9f56fa8`.
 - The script deleted `/dev/shm/p020/proof`. Both workflows on the branch keep `astral-sh/setup-uv@v10.4.1`.
 - `grep -rn "setup-uv" tests/ web/ api/ e2e/` (without `node_modules`) found the exact tag only in the two tests of the problem statement. `test_e2e_workflow_actions_match_ci` compares the two files and names no tag.
 - `make lint` passed (Ruff, mypy, import-linter, `tsc`, ESLint).
-- `make test` passed: pytest 1792 passed and 0 skipped, so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container, network or image tag remained.
+- `make test` passed: pytest 1802 passed and 0 skipped (review round 2, was 1792), so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container, network or image tag remained.
 - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
 - `.github/scripts/validate_pr.py` passed on this draft.
 - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
