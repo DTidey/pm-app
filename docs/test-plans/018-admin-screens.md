@@ -33,9 +33,9 @@ Spec: `docs/specs/018-admin-screens.md`
 | AC10 | `api/tests/test_memberships_api.py`: `test_add_member`, `test_member_viewer_stays_viewer`, `test_add_refused`, `test_add_validation`, `test_remove_member`, `test_remove_last_membership`, `test_remove_cases` |
 | AC11 | `api/tests/test_admin_denials.py` (every caller, the user ID check and CSRF). `api/tests/test_route_protection.py::test_every_api_route_is_protected`. `api/tests/test_viewer_team_exposure.py` (`test_route_inventory`, `test_viewer_route_walk`). `api/tests/test_write_inventory.py` |
 | AC12 | `api/tests/test_admin_concurrency.py` |
-| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. `e2e/tests/sign-in.spec.ts`, the Administration step |
+| AC13 | `web/src/route.test.ts` (the admin paths and the not-found paths). `web/src/App.test.tsx`: the Administration link, the page load on a team path, and the four non-administrator cases. Round 2: the own demotion, the `403` on the list load and the own suspension. `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`: the session refresh after an own change and after a `403`. `e2e/tests/sign-in.spec.ts`, the Administration step |
 | AC14 | `web/src/AdminUsers.test.tsx` |
-| AC15 | `web/src/AdminTeams.test.tsx` |
+| AC15 | `web/src/AdminTeams.test.tsx`. Round 2: the pending save and the pending retirement with deferred answers |
 | AC16 | `web/src/AdminTeamMembers.test.tsx` |
 | AC17 | The HTML tests of `AdminUsers.test.tsx`, `AdminTeams.test.tsx` and `AdminTeamMembers.test.tsx`. "nothing changes on screen before the server answers" in `AdminUsers.test.tsx`. `tests/test_web_config.py::test_web_source_renders_text_only`. `make test` runs `check:no-eval` on the build |
 | AC18 | `tests/test_workflow_docs.py::test_readme_admin_routes` |
@@ -56,6 +56,12 @@ Beyond the edge cases of the spec:
 12. Web: names and descriptions with HTML render as text on all three screens and in the picker.
 13. Web: a Contributor or a Portfolio viewer on four admin paths sees "Page not found." and sends only `GET /api/v1/me`.
 14. A mutation check (not committed): with `FOR SHARE` in the access-change mode, `test_access_change_lock` and `test_access_changes_are_ordered` fail.
+15. Round 2: an administrator makes themselves a Contributor. The Administration link goes, an admin address shows "Page not found.", and a focus refresh and a new admin address send no admin request.
+16. Round 2: `/me` says administrator, but the user list answers `403`. The App reads `/me` again and ends the admin screens.
+17. Round 2: an administrator suspends themselves. The page shows the sign-in link and sends no further admin request.
+18. Round 2: a team save and a retirement held open with deferred answers. No other panel opens, and the answer closes only its own panel.
+19. Round 2: the role selects are disabled while a user write is pending, so a late refusal cannot overwrite a newer choice.
+20. Round 2 mutation checks (not committed): without the own-role refresh, the `AdminUsers.test.tsx` session test fails. Without the disabled switches, both team race tests fail.
 
 ## Acceptance tests (06 and 03-access-control)
 - AT-24 (C part): a membership change, a role change and a suspension apply at the next request. A suspended user cannot use an open session (`test_add_member`, `test_remove_member`, `test_role_change`, `test_suspend`, `test_retire_team`).

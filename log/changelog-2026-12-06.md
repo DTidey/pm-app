@@ -384,3 +384,30 @@ Packet: `docs/specs/018-admin-screens.md`
 ## Why the smoke test runs
 
 - The Administration link is in the user bar, which the smoke test shares. One step in `e2e/tests/sign-in.spec.ts` checks that only `admin` sees the link and the user screen. Every other user gets "Page not found." on `/admin/users`.
+
+# Packet 018, review round 2 (2026-12-07): own access changes and panel races
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why the admin screens ask the App to read /me again
+
+- The App holds the role from `/api/v1/me`. An administrator who made themselves a Contributor kept the Administration link, and admin addresses still sent admin requests.
+- The screens now call `onSessionChanged` after an own role change or an own suspension. The App runs its existing `/me` read as background traffic. There is still one `/me` client.
+- A `403` on any admin request also calls it. This covers a demotion in another tab or by another administrator, which no screen can see directly.
+- An own suspension revokes the session, so `/me` answers 401 and the App shows the sign-in link.
+- A membership change of the own user needs no refresh. Administrator access does not depend on teams, and the session holds no team.
+
+## Why one team write at a time
+
+- A save of team A, then the Edit form of team B, then A's answer closed B's form and lost its draft. Retire had the same race through `onClose()`.
+- Create team, Edit and Retire are disabled while a team write is pending. `TeamForm` reports its pending state to the screen.
+- Each panel also has its own number. A completion closes the panel only when the same panel is still open. With the disabled switches the second guard is not reachable from the screen, so the tests assert the disabled switches.
+- The role selects of the user screen are disabled while a user write is pending, so a late refusal cannot reset a newer choice.
+
+## Cases checked
+
+- `AdminUsers.tsx`: own role change (fixed), own suspension (fixed), 403 on list or write (fixed), the select reset after a refusal (fixed with disabled selects).
+- `AdminTeams.tsx`: `onSaved` and `RetireConfirmation.confirm` (fixed with panel numbers and disabled switches), 403 on the list (fixed).
+- `TeamForm.tsx`: `setErrors` and `setPending` after the answer act on the form itself. The form cannot close while its save is pending. No change beyond the pending report.
+- `AdminTeamMembers.tsx`: add and remove change no own access. The add select resets through its key after each reload. 403 on the load (fixed).
+- `useAdminWrite.ts`: one write at a time, messages only at screen level, reload guarded by `useApiData`. 403 on a write now refreshes the session.

@@ -53,18 +53,24 @@
 - [x] AC10: Add gives 201 and remove gives 204. Each increments the revision and writes one audit row. No role changes. Retired team, suspended or missing user, existing member and non-member give 409, 422, 409 and 404.
 - [x] AC11: Every new route denies Contributors, Portfolio viewers, suspended users and anonymous callers, and nothing changes. CSRF is required. The route inventories, OpenAPI and the protected-write inventory include every route.
 - [x] AC12: Concurrent access changes are ordered. A demoted or suspended actor gets 403 or 404, an add that waits for a retirement gets `team_retired`, and one of two concurrent self-downgrades fails.
-- [x] AC13: Only administrators see the Administration link. The admin paths open their screens on a page load. A non-administrator sees "Page not found." and sends no admin request.
+- [x] AC13: Only administrators see the Administration link. The admin paths open their screens on a page load. A non-administrator sees "Page not found." and sends no admin request, also at once after an own demotion, an own suspension or a `403`.
 - [x] AC14: The user screen sends the role change, Suspend and Reactivate with the CSRF token and reloads. It shows each server error in an alert.
-- [x] AC15: The team screen creates, edits and retires with a confirmation step, reloads, and shows field errors and 409 messages. No restore control.
+- [x] AC15: The team screen creates, edits and retires with a confirmation step, reloads, and shows field errors and 409 messages. No restore control. One team write at a time, and an answer closes only its own panel.
 - [x] AC16: The member screen adds enabled non-members and removes members with the CSRF token, then reloads. A retired team has no add form. Errors show.
 - [x] AC17: Names and descriptions render as text. Labelled fields and real buttons. Nothing changes on screen before the server answers. The CSP does not change.
 - [x] AC18: README "Administration", `CHANGELOG.md` and `log/changelog-2026-12-06.md`.
 
+## Review round 2
+- AC13: an own role change, an own suspension and any `403` on an admin request make the App read `/api/v1/me` again. It uses its existing read path. The admin screens end without further admin requests.
+- AC15: Create team, Edit and Retire are disabled while a team write is pending. Each completion closes only the panel that started it.
+- Generalising check: the role selects are disabled while a user write is pending. A membership change of the own user needs no refresh, because administrator access does not depend on teams.
+- Round 2 changes only `web/src`. The user bar markup is unchanged, so `make e2e-dev` did not run again.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test`: pytest passes with the Docker tests run on PostgreSQL 17 testcontainers, not skipped. Vitest passes. `vite build` and `check:no-eval` pass.
+- `make test` (round 2): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 247 Vitest tests pass. `vite build` and `check:no-eval` pass.
 - `make security` and `make precommit` pass.
-- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418`: 10 passed. The run removed every container, network, volume and image tag.
+- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418` (round 1): 10 passed. The run removed every container, network, volume and image tag. Round 2 did not change the user bar, so it did not run again.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## Security Review
