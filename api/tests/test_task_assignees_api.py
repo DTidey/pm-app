@@ -30,7 +30,9 @@ from detail_support import (
     notifications,
     unassign,
 )
+from pm.common.pagination import encode_cursor
 from pm.modules.notifications.service import record_assignment_notification
+from pm.modules.tasks.assignees import candidates_context
 from task_support import CARD_KEYS, INVALID_CURSOR, INVALID_REFERENCE, board, column, task_row
 
 
@@ -237,3 +239,18 @@ async def test_remove_only_on_named_task(app: FastAPI, world: World) -> None:
     result = await unassign(owner, second["id"], world.users["contributor"])
     assert result.status == 200
     assert await count(world.engine, "SELECT count(*) FROM task_assignment") == 1
+
+
+# Review round 1 (AC10 adversarial): a cursor that names a user outside the eligible set gives
+# 400, also when that user exists. Cases: a suspended member, a viewer and a Contributor who
+# cannot read the restricted project.
+@pytest.mark.parametrize("person", ["suspended", "viewer", "stranger"])
+async def test_candidate_cursor_of_ineligible_user(app: FastAPI, world: World, person: str) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner, project=RESEARCH)
+    task_id = uuid.UUID(created["id"])
+    cursor = encode_cursor(candidates_context(task_id), [str(world.users[person])])
+    result = await candidates(owner, created["id"], f"cursor={cursor}")
+    assert (result.status, result.json()) == (400, INVALID_CURSOR)
+    eligible = encode_cursor(candidates_context(task_id), [str(world.users["admin"])])
+    assert (await candidates(owner, created["id"], f"cursor={eligible}")).status == 200

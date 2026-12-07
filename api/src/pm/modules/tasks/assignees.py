@@ -188,14 +188,15 @@ async def _candidate_page(
     cursor: str | None,
 ) -> CandidatePage:
     """A page of people in name and ID order, with the total first. The cursor holds the ID of
-    the last person only, and the name comes from the same snapshot (packet 018 rule)."""
+    the last person only, and the name comes from the same snapshot (packet 018 rule).
+
+    Review round 1: the anchor must be in the same eligible set as the page. A cursor that names
+    any other user gives 400 `invalid_cursor`."""
     page = statement.order_by(user.c.name, user.c.id).limit(limit + 1)
     if cursor is not None:
         (after,) = key_parts(decode_cursor(cursor, context), 1)
         anchor = (
-            await connection.execute(
-                select(user.c.name, user.c.id).where(user.c.id == uuid_key(after))
-            )
+            await connection.execute(statement.where(user.c.id == uuid_key(after)))
         ).one_or_none()
         if anchor is None:
             raise InvalidCursorError()
