@@ -176,6 +176,46 @@ test.each([
   expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
 });
 
+// Packet 023 AC7 (DEC-43): a task of a retired team does not leave Done. The plain message
+// shows, the board reloads through the queue, and the card stays in Done.
+test("a move out of Done of a retired team's task shows the message and keeps the card", async () => {
+  const task = card(1, "done");
+  const fetchMock = stubApi({
+    [BOARD]: boards(board([task])),
+    [moveKey(task)]: () => json({ type: "team_retired", title: "The team is retired.", status: 409 }, 409),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "To Do"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The team of this task is retired, so the task stays in Done. The board is reloaded.",
+  );
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  expect(within(screen.getByRole("region", { name: "Done (1)" })).getByText("T-1")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "To Do (0)" })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("");
+  await waitFor(() => expect((moveButton("T-1", "Blocked") as HTMLButtonElement).disabled).toBe(false));
+});
+
+// Packet 023 AC7 adversarial: the reload after the refusal fails. The message stays, without the
+// reload sentence, and the board shows its load error.
+test("a team_retired refusal with a failed reload shows the reason only", async () => {
+  const task = card(1, "done");
+  let reads = 0;
+  stubApi({
+    [BOARD]: () => (++reads === 1 ? json(board([task])) : json({ status: 503 }, 503)),
+    [moveKey(task)]: () => json({ type: "team_retired", status: 409 }, 409),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Blocked"));
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(
+      "The team of this task is retired, so the task stays in Done.",
+    ),
+  );
+});
+
 test("nothing moves on screen before the server answers, and the buttons wait", async () => {
   const task = card(1, "todo");
   const pending = deferred();

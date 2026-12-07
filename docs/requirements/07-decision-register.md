@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Document** | 07-decision-register.md — part of the Project and Portfolio Management Service document set |
-| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-41, the independent review and its re-check) |
+| **Version** | 0.6 (split from Requirements and Functional Specification v1.11, revised for decisions DEC-15–DEC-43, the independent review and its re-check) |
 | **Date** | 2026-12-02 |
 | **Status** | Draft for review |
 | **Owner role** | Service product owner |
@@ -14,7 +14,7 @@ This register holds:
 
 - the decision table
 - the High findings that the Increment 2 gate checks
-- the decisions DEC-01–DEC-41 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "the decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "the decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "the decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "the decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "the decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "the decisions DEC-01–DEC-40"
+- the decisions DEC-01–DEC-43 (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) Superseded by DEC-32: "the decisions DEC-01–DEC-31" (revised 2026-12-04, DEC-33) Superseded by DEC-33: "the decisions DEC-01–DEC-32" (revised 2026-12-05, DEC-34) Superseded by DEC-34: "the decisions DEC-01–DEC-33" (revised 2026-12-05, DEC-35) Superseded by DEC-35: "the decisions DEC-01–DEC-34" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "the decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "the decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "the decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "the decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "the decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "the decisions DEC-01–DEC-40" (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43) Superseded by DEC-42 and DEC-43: "the decisions DEC-01–DEC-41"
 - the accepted risks
 - the open items
 - the deployment responsibilities
@@ -26,7 +26,7 @@ The gate itself (GATE-I2) is in 06-delivery-and-acceptance. (revised 2026-12-02,
 
 The status markers C, P and O are defined in 00-overview, section 4.
 
-No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34–DEC-36 on 2026-12-05. The requester decided DEC-37 on 2026-12-05 and 2026-12-06. By DEC-37.1, the approver of DEC-01–DEC-35 is David Tidey, on 2026-12-05. The approver of DEC-36 is David Tidey, on 2026-12-06. The approver of DEC-37 is David Tidey. David Tidey decided DEC-38 on 2026-12-06. The approver of DEC-38 is David Tidey, on 2026-12-06. David Tidey decided DEC-39 on 2026-12-06. The approver of DEC-39 is David Tidey, on 2026-12-06. David Tidey decided DEC-40 on 2026-12-07. The approver of DEC-40 is David Tidey, on 2026-12-07. David Tidey decided DEC-41 on 2026-12-07. The approver of DEC-41 is David Tidey, on 2026-12-07. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39) (revised 2026-12-07, DEC-40) (revised 2026-12-07, DEC-41)
+No approval in this register is inferred. The requester selected DEC-15–DEC-31 on 2026-12-02. By DEC-31.1, the requester also selected DEC-01–DEC-14 on 2026-12-02. The requester selected DEC-32 and DEC-33 on 2026-12-04. The requester selected DEC-34–DEC-36 on 2026-12-05. The requester decided DEC-37 on 2026-12-05 and 2026-12-06. By DEC-37.1, the approver of DEC-01–DEC-35 is David Tidey, on 2026-12-05. The approver of DEC-36 is David Tidey, on 2026-12-06. The approver of DEC-37 is David Tidey. David Tidey decided DEC-38 on 2026-12-06. The approver of DEC-38 is David Tidey, on 2026-12-06. David Tidey decided DEC-39 on 2026-12-06. The approver of DEC-39 is David Tidey, on 2026-12-06. David Tidey decided DEC-40 on 2026-12-07. The approver of DEC-40 is David Tidey, on 2026-12-07. David Tidey decided DEC-41 on 2026-12-07. The approver of DEC-41 is David Tidey, on 2026-12-07. David Tidey decided DEC-42 on 2026-12-06 and 2026-12-07. The approver of DEC-42 is David Tidey, on 2026-12-06 and 2026-12-07. David Tidey decided DEC-43 on 2026-12-07. The approver of DEC-43 is David Tidey, on 2026-12-07. (revised 2026-12-02, DEC-28) (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) (revised 2026-12-02, DEC-31) (revised 2026-12-04, DEC-32) (revised 2026-12-04, DEC-33) (revised 2026-12-05, DEC-34) (revised 2026-12-05, DEC-35) (revised 2026-12-05, DEC-36) (revised 2026-12-06, DEC-37) (revised 2026-12-06, DEC-38) (revised 2026-12-06, DEC-39) (revised 2026-12-07, DEC-40) (revised 2026-12-07, DEC-41) (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43)
 
 > Superseded by DEC-31: "DEC-01–DEC-14 still wait for a decision. The requester selected DEC-15–DEC-30 on 2026-12-02. The approver name for DEC-15–DEC-30 is to record."
 >
@@ -116,9 +116,9 @@ C (DEC-37.6): The "Rationale" column holds the rationale of each entry. The appr
 
 Note (C, DEC-38): DEC-38 (section 5.17) names Playwright as the browser test tool under DEC-11. Its version is pinned exactly, on the 1.65 line. The DEC-11 row does not change. (added 2026-12-06, DEC-38)
 
-## 5 Decisions DEC-15–DEC-41 (2026-12-02, 2026-12-04, 2026-12-05, 2026-12-06 and 2026-12-07)
+## 5 Decisions DEC-15–DEC-43 (2026-12-02, 2026-12-04, 2026-12-05, 2026-12-06 and 2026-12-07)
 
-These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34–DEC-36 on 2026-12-05 (sections 5.13–5.15). The requester decided DEC-37 on 2026-12-05 and 2026-12-06 (section 5.16). The requester, David Tidey, decided DEC-38 on 2026-12-06 (section 5.17). (added 2026-12-06, DEC-38) The requester, David Tidey, decided DEC-39 on 2026-12-06 (section 5.18). (added 2026-12-06, DEC-39) The requester, David Tidey, decided DEC-40 on 2026-12-07 (section 5.19). (added 2026-12-07, DEC-40) The requester, David Tidey, decided DEC-41 on 2026-12-07 (section 5.20). (added 2026-12-07, DEC-41) The approver is David Tidey (DEC-37.1). DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. By DEC-37.3, the approver confirmed that scope note on 2026-12-05. Its P parts that waited for the confirmation are C (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14)" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The approver name is to record." and "The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10)."
+These decisions are C. The requester selected DEC-15–DEC-31 on 2026-12-02, DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12) and DEC-34–DEC-36 on 2026-12-05 (sections 5.13–5.15). The requester decided DEC-37 on 2026-12-05 and 2026-12-06 (section 5.16). The requester, David Tidey, decided DEC-38 on 2026-12-06 (section 5.17). (added 2026-12-06, DEC-38) The requester, David Tidey, decided DEC-39 on 2026-12-06 (section 5.18). (added 2026-12-06, DEC-39) The requester, David Tidey, decided DEC-40 on 2026-12-07 (section 5.19). (added 2026-12-07, DEC-40) The requester, David Tidey, decided DEC-41 on 2026-12-07 (section 5.20). (added 2026-12-07, DEC-41) The requester, David Tidey, decided DEC-42 on 2026-12-06 and 2026-12-07 (section 5.21). (added 2026-12-07, DEC-42) The requester, David Tidey, decided DEC-43 on 2026-12-07 (section 5.22). (added 2026-12-07, DEC-43) The approver is David Tidey (DEC-37.1). DEC-31.4 closed OI-05 on 2026-12-02. The rules in its named approval scope are C, with their existing P exceptions and the exceptions in section 5.10. By DEC-37.3, the approver confirmed that scope note on 2026-12-05. Its P parts that waited for the confirmation are C (refer to section 5.10). Other detailed rules stay P unless a selected DEC entry adopts them as a whole (DEC-31.2). Separate packets change the markers in the owning documents, one document at a time (refer to section 5.10, marker progress). (revised 2026-12-02, DEC-31) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The detailed rules that implement them are P until approved (refer to OI-05)." (revised 2026-12-04, DEC-32) Superseded by DEC-32: "The requester selected them on 2026-12-02." (revised 2026-12-04, DEC-33) Superseded by DEC-33: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 on 2026-12-04 (section 5.11)." (revised 2026-12-05, DEC-34) Superseded by DEC-34: "The requester selected DEC-15–DEC-31 on 2026-12-02 and DEC-32 and DEC-33 on 2026-12-04 (sections 5.11 and 5.12)." (revised 2026-12-05, DEC-35) Superseded by DEC-35: "and DEC-34 on 2026-12-05 (section 5.13)" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "and DEC-34 and DEC-35 on 2026-12-05 (sections 5.13 and 5.14)" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The approver name is to record." and "The P parts of the extra IDs in the DEC-31.4 scope note stay P until the approver confirms that scope (refer to section 5.10)."
 
 | ID | Decision (C) |
 |---|---|
@@ -1157,6 +1157,101 @@ DEC-41 also changes these P parts to C:
 
 The owning documents keep the old text in "Superseded by DEC-41" notes.
 
+### 5.21 Decision DEC-42 (2026-12-06 and 2026-12-07, packet 019 scope)
+
+DEC-42 is C. On 2026-12-06 David Tidey chose the scope of packet 019 (task detail) as a part of Increment 2. On 2026-12-07 David Tidey answered the review round 1 question of packet 019 (answer PM-6 A). (added 2026-12-07, DEC-42)
+
+- David Tidey is the service product owner, that is the requester (DEC-37.1).
+- GATE-I2 passed (DEC-37). Packet 019 is Increment 2 work.
+- Source: `docs/specs/019-task-detail.md`, the problem statement, "Requirements covered", "Follow-ups" and the 2026-12-07 entries of the "Decision log" that name David's decision PM-6 A.
+- Packet 019 implements the behaviour that DEC-42 records. It merged in PR #56.
+- Decided by and approved by: David Tidey.
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-42.1 Packet 019 scope** | Question: which part of Increment 2 does packet 019 build? Answer (2026-12-06):<br>- the task detail page with a stable address (KX-07)<br>- the task edit of the title and the description, with `If-Match` (D-05, CON-01)<br>- the responsible team change<br>- assignees (TK-03)<br>- one assignment notification row in the database for each newly added assignee who is not the actor (NT-01, NT-02). No route reads these rows yet<br>- the route that reads the task activity (ACT-01). | Packet 019 scope |
+| **DEC-42.2 Project-link change** | Question: does packet 019 build the project-link change (AC-15)? Answer (2026-12-07): no.<br>- A separate packet builds the project-link change, with AT-17 and AT-18.<br>- No route of packet 019 changes a project link. | Packet 019 review round 1 question, answer PM-6 A |
+| **DEC-42.3 Status-change and comment notifications** | Question: does packet 019 write the other notifications of NT-01? Answer (2026-12-07): no. They are Increment 3 work.<br>- Packet 019 writes assignment notifications only.<br>- The notification of current assignees about a workflow-state change or a new comment comes in Increment 3. The Increment 3 row of 06-delivery-and-acceptance, section 2.3, already names "comment/status notification completion". | Packet 019 review round 1 question, answer PM-6 A |
+| **DEC-42.4 Card position after a responsible team change** | Question: where does the card go on the board of the new team? Answer (2026-12-07): at the bottom of its current column.<br>- KX-04 says "the bottom of its column on that board".<br>- It is not the bottom of To Do. | Packet 019 review round 1 question, answer PM-6 A |
+
+Not changed by DEC-42: (added 2026-12-07, DEC-42)
+
+- KX-04, KX-07, TK-03, NT-01, NT-02, ACT-01 and AC-15. Their text does not change. DEC-42 records which part of them packet 019 builds.
+- 06-delivery-and-acceptance, section 2.3. The Increment 2 and Increment 3 rows do not change.
+- The retired-team check of a task move. DEC-43 decides it.
+- Code. DEC-42 changes no code.
+
+Findings and open items for DEC-42: (added 2026-12-07, DEC-42)
+
+- DEC-42 closes no open item, and no open item changes.
+- No High finding changes its status.
+- DEC-42 changes no production code. Packet 019 already implements the behaviour.
+
+Marker changes for DEC-42: (added 2026-12-07, DEC-42)
+
+- There are no separate marker parts.
+- No requirement marker changes.
+- ARCHITECTURE.md, section 5.3: a new C (DEC-42.4) bullet for the card position after a responsible team change.
+- 00-overview: the range of DEC numbers, the 07 row and a DEC-42 paragraph.
+- 06-delivery-and-acceptance, section 1: the range of DEC numbers.
+- This register: sections 1, 5 and 5.21, the revision ledger (section 9) and section 10.
+
+#### 5.21.1 Record fields for DEC-42
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-42 | Selected (C) | David Tidey, 2026-12-06 and 2026-12-07 | David Tidey, 2026-12-06 and 2026-12-07 | DEC-37, KX-04, KX-07, TK-03, D-05, CON-01, NT-01, NT-02, ACT-01, AC-15, AT-17, AT-18. ARCHITECTURE.md, section 5.3. Sections 1, 5, 9 and 10 of this document. 00-overview, purpose, document map and status legend. 06-delivery-and-acceptance, sections 1 and 2.3 |
+
+#### 5.21.2 Superseded rule text for DEC-42
+
+DEC-42 supersedes no confirmed text. It changes no P part to C.
+
+### 5.22 Decision DEC-43 (2026-12-07, retired-team task move)
+
+DEC-43 is C. On 2026-12-07 David Tidey decided how a task moves when its responsible team is retired. (added 2026-12-07, DEC-43)
+
+- David Tidey is the service product owner, that is the requester (DEC-37.1).
+- Source: `docs/specs/019-task-detail.md`, "Follow-ups", the item "Packet 018 Follow-up: a task move does not check whether the team is retired".
+- Source: the answer of David Tidey on 2026-12-07.
+- Packet 019 kept the move without this check (spec 019, "Decision log", 2026-12-07).
+- Packet 023 implements the behaviour that DEC-43 records.
+- Decided by and approved by: David Tidey.
+
+| ID | Decision (C) | Closes |
+|---|---|---|
+| **DEC-43 Task move of a retired team** | Question: can a task move out of Done while its responsible team is retired? Answer: no.<br>- The service refuses to move a task out of Done while its responsible team is retired. The response is `409 team_retired`, the existing problem type.<br>- A reorder inside Done stays allowed.<br>- A retired team has no outstanding tasks (DEC-41.1). Done is therefore the only column that holds its unarchived tasks. | Spec 019 follow-up "a task move does not check whether the team is retired" |
+
+Not changed by DEC-43: (added 2026-12-07, DEC-43)
+
+- DEC-32.1, DEC-33 and DEC-41.1. A retired team gives no access, retiring a team is an access change, and a team with outstanding work cannot retire.
+- The move rules of AC-08, KX-08 and LIF-03 for a task of a team that is not retired.
+- ARCHITECTURE.md, section 4.5, the P sentence "`task.move` does not check whether the team is retired." It describes the code before packet 023.
+- Code. DEC-43 changes no code. Packet 023 builds the check.
+
+Findings and open items for DEC-43: (added 2026-12-07, DEC-43)
+
+- DEC-43 closes no open item, and no open item changes.
+- No High finding changes its status.
+
+Marker changes for DEC-43: (added 2026-12-07, DEC-43)
+
+- There are no separate marker parts.
+- 01-work-management, section 5.1, the team retirement integrity rule: a new C (DEC-43) sentence. The service refuses to move a task out of Done while its responsible team is retired.
+- ARCHITECTURE.md, section 4.5: a new C (DEC-43) sentence after the `task.move` rule.
+- 00-overview: the range of DEC numbers, the 07 row and a DEC-43 paragraph.
+- 06-delivery-and-acceptance, section 1: the range of DEC numbers.
+- This register: sections 1, 5 and 5.22, the revision ledger (section 9) and section 10.
+
+#### 5.22.1 Record fields for DEC-43
+
+| ID | Status | Decided by / date | Approver | Affected documents and IDs |
+|---|---|---|---|---|
+| DEC-43 | Selected (C) | David Tidey, 2026-12-07 | David Tidey, 2026-12-07 | DEC-32.1, DEC-33, DEC-41.1, AC-08, KX-08, LIF-03. 01-work-management, section 5.1 (team retirement integrity rule). ARCHITECTURE.md, section 4.5. Sections 1, 5, 9 and 10 of this document. 00-overview, purpose, document map and status legend. 06-delivery-and-acceptance, section 1 |
+
+#### 5.22.2 Superseded rule text for DEC-43
+
+DEC-43 supersedes no confirmed text. It changes no P part to C.
+
 ## 6 Open items (2026-12-02)
 
 Open items are O. Owner and due gate are to record unless stated. Closed items keep their original text as history.
@@ -1353,6 +1448,8 @@ The changes are in version 0.4 of the requirement documents and in ARCHITECTURE.
 | Split set 0.6, DEC-39 · 6 Dec 2026 | Recorded DEC-39 as decided by the requester, David Tidey, on 2026-12-06. Approver: David Tidey, on 2026-12-06. A separate `E2E` workflow runs the browser smoke test on push to `main` and on manual start only. It is not a required status check. Dependabot covers `e2e/`, with patch updates only for `@playwright/test`. The manual clean-checkout run stays the GATE-I2 evidence (DEC-35). DEC-39 closes two questions of OI-16. The other questions stay open. OI-16 adds the question of a required status check. 06-delivery-and-acceptance and ARCHITECTURE.md get C text. Version unchanged. Existing IDs preserved. |
 | Split set 0.6, DEC-40 · 7 Dec 2026 | Recorded DEC-40 as decided by the requester, David Tidey, on 2026-12-07. Approver: David Tidey, on 2026-12-07. The server's column change check (`409 column_changed`) covers the loaded range of the column and the column total only. A reorder only among cards that the client did not load yet gives no `409`. Every matching card still appears once. DEC-40 clarifies KX-04 and the paging guarantees for Load more in 01-work-management. Packet 017 implements the behaviour. DEC-40 changes no code. Version unchanged. Existing IDs preserved. |
 | Split set 0.6, DEC-41 · 7 Dec 2026 | Recorded DEC-41 as decided by the requester, David Tidey, on 2026-12-07. Approver: David Tidey, on 2026-12-07. DEC-41 answers the three "Questions for David" of packet 018. DEC-41.1: the service refuses to retire a team that has outstanding work (`409 team_has_outstanding_work`). DEC-41.2: the service refuses the downgrade of the last enabled administrator (`409 last_administrator`). The P proposal of 03-access-control, section 2.7, rule 9 is not adopted. DEC-41.3: a retired team has no restore action. DEC-41.3 closes OI-15. Packet 018 implements the behaviour. DEC-41 changes no code. Version unchanged. Existing IDs preserved. |
+| Split set 0.6, DEC-42 · 7 Dec 2026 | Recorded DEC-42 as decided by the requester, David Tidey, on 2026-12-06 and 2026-12-07. Approver: David Tidey, on 2026-12-06 and 2026-12-07. DEC-42 records the scope of packet 019. DEC-42.1: task detail, task edit with `If-Match`, the responsible team change, assignees, assignment notification rows in the database and the activity read route. DEC-42.2: a separate packet builds the project-link change (AC-15, AT-17, AT-18). DEC-42.3: status-change and comment notifications (NT-01) are Increment 3 work. DEC-42.4: a responsible team change puts the card at the bottom of its current column (KX-04). Packet 019 implements the behaviour. DEC-42 changes no code. Version unchanged. Existing IDs preserved. |
+| Split set 0.6, DEC-43 · 7 Dec 2026 | Recorded DEC-43 as decided by the requester, David Tidey, on 2026-12-07. Approver: David Tidey, on 2026-12-07. The service refuses to move a task out of Done while its responsible team is retired (`409 team_retired`). A reorder inside Done stays allowed. Packet 023 implements the behaviour. DEC-43 changes no code. Version unchanged. Existing IDs preserved. |
 
 P: Future approval entries record the affected requirement and decision IDs, selected option, actual approver, date, rationale and superseded rule. No earlier decision dates or approvals are reconstructed.
 
@@ -1420,6 +1517,7 @@ P: Future approval entries record the affected requirement and decision IDs, sel
 | Version line, sections 1, 5, 5.18 and 6, revision ledger | — | DEC-39 (2026-12-06): section 5.18 records DEC-39, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-39. Section 1 gives the range DEC-01–DEC-39, the decision date and the approver of DEC-39. The section 5 introduction gives the decision date of DEC-39. Section 6: OI-16 marks two questions as closed by DEC-39 and adds the question of a required status check. Added the "Split set 0.6, DEC-39" ledger row. Version unchanged. Old text kept in a "Superseded by DEC-39" note |
 | Version line, sections 1, 5 and 5.19, revision ledger | — | DEC-40 (2026-12-07): section 5.19 records DEC-40, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-40. Section 1 gives the range DEC-01–DEC-40, the decision date and the approver of DEC-40. The section 5 heading and introduction give the decision date of DEC-40. Added the "Split set 0.6, DEC-40" ledger row. Version unchanged. Old text kept in a "Superseded by DEC-40" note |
 | Version line, sections 1, 5, 5.10, 5.20 and 6, revision ledger | — | DEC-41 (2026-12-07): section 5.20 records DEC-41, with record fields and superseded rule text. The version line and the section 5 heading give the range DEC-15–DEC-41. Section 1 gives the range DEC-01–DEC-41, the decision date and the approver of DEC-41. The section 5 introduction gives the decision date of DEC-41. Section 5.10: the AT-111 downgrade entry is C (DEC-41.2). Section 6: OI-15 is closed by DEC-41.3. Added the "Split set 0.6, DEC-41" ledger row. Version unchanged. Old text kept in "Superseded by DEC-41" notes |
+| Version line, sections 1, 5, 5.21 and 5.22, revision ledger | — | DEC-42 and DEC-43 (2026-12-07): section 5.21 records DEC-42 and section 5.22 records DEC-43, each with record fields. The version line and the section 5 heading give the range DEC-15–DEC-43. Section 1 gives the range DEC-01–DEC-43 and the decision dates and the approver of DEC-42 and DEC-43. The section 5 introduction gives the decision dates of DEC-42 and DEC-43. Added the "Split set 0.6, DEC-42" and "Split set 0.6, DEC-43" ledger rows. Version unchanged. Old text kept in "Superseded by DEC-42 and DEC-43" notes |
 
 ### 10.1 STE-based (advisory) language pass, 2026-12-02
 
