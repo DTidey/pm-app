@@ -294,3 +294,40 @@ test("the hook sends no Load more while a reload is in flight", async () => {
   });
   expect(callsTo(fetchMock, "GET /api/v1/my-tasks?limit=50&cursor=c1")).toHaveLength(1);
 });
+
+// Final round (AC14, AC15): the pending Load more belongs to the page that sent it. After filter B
+// loads, its next page works while the Load more of filter A still waits. The late answer of A
+// neither changes the results of B nor clears the pending state of B.
+test("a pending Load more of an old filter does not block or clear the new one", async () => {
+  const oldMore = deferred();
+  const newMore = deferred();
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(5)], 2, "a1")),
+    ["GET /api/v1/my-tasks?limit=50&cursor=a1"]: () => oldMore.promise,
+    [EVERY_STATE]: () => json(pageOf([task(9, { status: "done" })], 2, "b1")),
+    [`${EVERY_STATE}&cursor=b1`]: () => newMore.promise,
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-5"]));
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(callsTo(fetchMock, "GET /api/v1/my-tasks?limit=50&cursor=a1")).toHaveLength(1));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await waitFor(() => expect(rows()).toEqual(["T-9"]));
+  const more = () => screen.getByRole("button", { name: "Load more" }) as HTMLButtonElement;
+  await waitFor(() => expect(more().disabled).toBe(false));
+  fireEvent.click(more());
+  await waitFor(() => expect(callsTo(fetchMock, `${EVERY_STATE}&cursor=b1`)).toHaveLength(1));
+  expect(more().disabled).toBe(true);
+  await act(async () => {
+    oldMore.resolve(json(pageOf([task(4)], 2, null)));
+  });
+  expect(rows()).toEqual(["T-9"]);
+  expect(more().disabled).toBe(true);
+  await act(async () => {
+    newMore.resolve(json(pageOf([task(8, { status: "done" })], 2, null)));
+  });
+  await waitFor(() => expect(rows()).toEqual(["T-9", "T-8"]));
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -8,6 +8,9 @@
 // Review round 2: each shown page keeps the filters and the load that produced it. Load more
 // sends the cursor with those filters, and only while no replacement load is in flight and the
 // filters are still the chosen ones. Its answer applies only to the same shown page.
+//
+// Final round: the pending state of Load more belongs to the shown page that sent it. A Load more
+// of an old filter that answers late neither blocks nor clears the Load more of the new page.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
@@ -47,7 +50,8 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
   const open = useRef(false);
   const loads = useRef(0);
   const inFlight = useRef<number | null>(null);
-  const moreInFlight = useRef(false);
+  // The shown page whose Load more is in flight, or null.
+  const moreFor = useRef<Shown | null>(null);
   const shown = useRef<Shown | null>(null);
   const latest = useRef({ filters, onSignedOut });
   useLayoutEffect(() => {
@@ -71,6 +75,12 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
     setResult(next);
   };
 
+  // A new shown page owns no Load more yet. A pending one of an older page is no longer shown.
+  const releaseMore = () => {
+    moreFor.current = null;
+    setLoadingMore(false);
+  };
+
   // The newest load wins: an older answer that arrives later changes nothing.
   const reload = useCallback(
     async (interaction: Interaction) => {
@@ -84,6 +94,7 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
       }
       inFlight.current = null;
       setReloading(false);
+      releaseMore();
       show(answer, current, load);
     },
     [request],
@@ -91,7 +102,7 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
 
   const loadMore = useCallback(async () => {
     const from = shown.current;
-    if (from === null || from.page.next_cursor === null || moreInFlight.current) {
+    if (from === null || from.page.next_cursor === null || moreFor.current === from) {
       return;
     }
     // The cursor belongs to the filters of the shown page. A replacement load in flight, or
@@ -104,14 +115,15 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
       return;
     }
     const cursor = from.page.next_cursor;
-    moreInFlight.current = true;
+    moreFor.current = from;
     setLoadingMore(true);
     const answer = await request(() => getMyTasks(from.filters, cursor, "user"));
-    moreInFlight.current = false;
-    if (open.current) {
-      setLoadingMore(false);
+    // Only the owner of the pending state clears it, and only while its page is shown.
+    if (answer === null || moreFor.current !== from || shown.current !== from) {
+      return;
     }
-    if (answer === null || shown.current !== from || from.load !== loads.current) {
+    releaseMore();
+    if (from.load !== loads.current) {
       return;
     }
     const items = [...from.page.items, ...(answer.kind === "ok" ? answer.data.items : [])];
