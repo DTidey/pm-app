@@ -1,7 +1,15 @@
 // Packet 013 AC1: the URL scheme.
 import { expect, test } from "vitest";
 
-import { adminTeamPath, isAdminRoute, parseRoute, projectPath, replaceQuery } from "./route";
+import {
+  adminTeamPath,
+  boardReturn,
+  isAdminRoute,
+  parseRoute,
+  projectPath,
+  replaceQuery,
+  taskPath,
+} from "./route";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 
@@ -66,4 +74,30 @@ test("replaceQuery replaces the query and keeps the path and the history length"
   replaceQuery("");
   expect(window.location.search).toBe("");
   expect(window.history.length).toBe(length);
+});
+
+// Packet 019 AC16 (KX-07): the stable task address, with the ID in lower case
+test("a task path with a UUID is the task page", () => {
+  expect(parseRoute(`/tasks/${ID.toUpperCase()}/`)).toEqual({ name: "task", taskId: ID });
+  expect(parseRoute(taskPath(ID))).toEqual({ name: "task", taskId: ID });
+});
+
+// Packet 019 AC16 adversarial: nothing that is not a UUID reaches a task API path
+test.each(["/tasks", "/tasks/abc", `/tasks/${ID}/activity`, "/tasks/..%2Fapi%2Fv1%2Fusers", `/task/${ID}`])(
+  "%s is not found",
+  (path) => {
+    expect(parseRoute(path)).toEqual({ name: "not-found" });
+  },
+);
+
+// Packet 019 AC16: the board return reads only a project ID and a query string from history
+test.each([
+  [{ projectId: "p", query: "sort=title&dir=asc" }, { projectId: "p", query: "sort=title&dir=asc" }],
+  [{ projectId: "p" }, null],
+  [{ projectId: 7, query: "" }, null],
+  ["text", null],
+  [null, null],
+])("boardReturn of %j", (state, expected) => {
+  window.history.replaceState(state, "", "/tasks/x");
+  expect(boardReturn()).toEqual(expected);
 });

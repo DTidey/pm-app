@@ -1,0 +1,176 @@
+// Packet 019: the detail edit of the task page (KX-07, D-05). Explicit Save and Cancel. Pending,
+// saved, denied and conflict states. The form never discards the user's unsaved text: after a
+// conflict it keeps every value and saves against the revision that the server returned.
+import { type FormEvent, useState } from "react";
+
+import type { ApiResult } from "./api";
+import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
+import { FieldError, describedBy } from "./FieldError";
+import { type TaskDetail, type TaskUpdateBody, updateTask } from "./taskApi";
+import { listUsableTeams } from "./teamsApi";
+import { useApiData } from "./useApiData";
+import type { Guarded } from "./useTaskPage";
+
+const FIELDS = ["title", "description", "team_id"];
+
+export const CONFLICT_MESSAGE =
+  "This task changed while you edited it. The current values are shown. Your changes are kept. " +
+  "Save again to replace the current values.";
+
+interface Draft {
+  title: string;
+  description: string;
+  teamId: string;
+}
+
+function draftOf(task: TaskDetail): Draft {
+  return { title: task.title, description: task.description ?? "", teamId: task.team.id };
+}
+
+// Only the fields that differ from the values that the form started from. An empty description
+// clears the stored one.
+function changes(base: TaskDetail, draft: Draft): TaskUpdateBody {
+  const body: TaskUpdateBody = {};
+  if (draft.title !== base.title) {
+    body.title = draft.title;
+  }
+  if (draft.description !== (base.description ?? "")) {
+    body.description = draft.description === "" ? null : draft.description;
+  }
+  if (draft.teamId !== base.team.id) {
+    body.team_id = draft.teamId;
+  }
+  return body;
+}
+
+function failureOf(result: ApiResult<TaskDetail>): string {
+  switch (result.kind) {
+    case "forbidden":
+      return "You cannot edit this task.";
+    case "not-found":
+      return "This task is no longer available.";
+    case "invalid-reference":
+      return "The team is not available.";
+    case "conflict":
+      return CONFLICT_MESSAGE;
+    default:
+      return "The save failed. Try again.";
+  }
+}
+
+function isTask(value: unknown): value is TaskDetail {
+  return typeof value === "object" && value !== null && "detail_revision" in value;
+}
+
+interface TaskEditFormProps {
+  task: TaskDetail;
+  // True while another write of the page runs (one write at a time).
+  busy: boolean;
+  csrfToken: () => string;
+  write: Guarded;
+  onSignedOut: () => void;
+  onDone: (notice: string) => void;
+  onCancel: () => void;
+}
+
+export function TaskEditForm(props: TaskEditFormProps) {
+  const { task, busy, csrfToken, write, onSignedOut, onDone, onCancel } = props;
+  // The values and the revision that the form edits. A conflict replaces them with the current
+  // task, and the draft stays.
+  const [base, setBase] = useState(task);
+  const [draft, setDraft] = useState(() => draftOf(task));
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [alert, setAlert] = useState("");
+  const [pending, setPending] = useState(false);
+  const teamsData = useApiData(listUsableTeams, onSignedOut);
+  const teams = teamsData.result?.kind === "ok" ? teamsData.result.data : [];
+  // The current team stays selectable, also when it is retired (only a new team must be usable).
+  const options = teams.some((team) => team.id === base.team.id) ? teams : [base.team, ...teams];
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) {
+      return;
+    }
+    const body = changes(base, draft);
+    if (Object.keys(body).length === 0) {
+      onCancel();
+      return;
+    }
+    setPending(true);
+    setErrors({});
+    setAlert("");
+    const result = await write(() => updateTask(task.id, base.detail_revision, body, csrfToken()));
+    setPending(false);
+    if (result === null) {
+      return; // the page closed, or another write runs
+    }
+    if (result.kind === "ok") {
+      onDone("Saved.");
+      return;
+    }
+    if (result.kind === "invalid") {
+      setErrors(fieldErrors(result.items, FIELDS));
+      return;
+    }
+    if (result.kind === "conflict" && isTask(result.current)) {
+      setBase(result.current);
+    }
+    if (result.kind !== "signed-out") {
+      setAlert(failureOf(result));
+    }
+  };
+
+  const formErrors = errors[FORM_LEVEL];
+  return (
+    <form className="panel" aria-label="Edit task" onSubmit={(event) => void submit(event)}>
+      {pending && <p role="status">Saving.</p>}
+      {alert !== "" && <p role="alert">{alert}</p>}
+      <FieldError id="edit-form-error" messages={formErrors} />
+      <div className="field">
+        <label htmlFor="edit-title">Title</label>
+        <input
+          id="edit-title"
+          value={draft.title}
+          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+          {...describedBy("edit-title-error", errors.title)}
+        />
+        <FieldError id="edit-title-error" messages={errors.title} />
+      </div>
+      <div className="field">
+        <label htmlFor="edit-description">Description</label>
+        <textarea
+          id="edit-description"
+          value={draft.description}
+          onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+          {...describedBy("edit-description-error", errors.description)}
+        />
+        <FieldError id="edit-description-error" messages={errors.description} />
+      </div>
+      <div className="field">
+        <label htmlFor="edit-team">Responsible team</label>
+        <select
+          id="edit-team"
+          value={draft.teamId}
+          onChange={(event) => setDraft({ ...draft, teamId: event.target.value })}
+          {...describedBy("edit-team-error", errors.team_id)}
+        >
+          {options.map((team) => (
+            <option key={team.id} value={team.id}>
+              {team.name}
+            </option>
+          ))}
+        </select>
+        <FieldError id="edit-team-error" messages={errors.team_id} />
+      </div>
+      <div className="actions">
+        <button type="submit" disabled={pending || busy}>
+          Save
+        </button>
+        <button type="button" disabled={pending} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

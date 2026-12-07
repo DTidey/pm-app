@@ -1,0 +1,130 @@
+// Packet 019: the data and the requests of the task page (KX-07).
+//
+// One rule covers every request of the page, like the board queue of packet 017: a request starts
+// only while the page is open, and its answer changes nothing after the page closed. A late 401
+// still reaches the app shell, because it ends the session. Writes run one at a time. After a
+// write, the page reloads the task and the activity from the server. Nothing changes on screen
+// before the server answers.
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { ApiResult, Interaction } from "./api";
+import { type ActivityEntry, type Page, type TaskDetail, getActivity, getTask } from "./taskApi";
+import { MountInteraction } from "./useApiData";
+
+export type Guarded = <T>(call: () => Promise<ApiResult<T>>) => Promise<ApiResult<T> | null>;
+
+export interface TaskPage {
+  task: ApiResult<TaskDetail> | null;
+  activity: ApiResult<Page<ActivityEntry>> | null;
+  busy: boolean;
+  // A request under the page rule. Null when the page is closed as it starts or as it answers.
+  request: Guarded;
+  // A write under the page rule, one at a time. Null also when another write runs.
+  write: Guarded;
+  reload: (interaction: Interaction) => Promise<void>;
+  loadMoreActivity: () => Promise<void>;
+}
+
+// After these answers the server state can differ from the page, so the page reloads.
+const RELOAD_AFTER = new Set(["ok", "conflict", "not-found", "forbidden", "invalid-reference"]);
+
+export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
+  const mountInteraction = useContext(MountInteraction);
+  const [task, setTask] = useState<ApiResult<TaskDetail> | null>(null);
+  const [activity, setActivity] = useState<ApiResult<Page<ActivityEntry>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const open = useRef(false);
+  const writing = useRef(false);
+  const loads = useRef(0);
+  const onSignedOutRef = useRef(onSignedOut);
+  useEffect(() => {
+    onSignedOutRef.current = onSignedOut;
+  }, [onSignedOut]);
+
+  const request: Guarded = useCallback(async (call) => {
+    if (!open.current) {
+      return null;
+    }
+    const result = await call();
+    if (result.kind === "signed-out") {
+      onSignedOutRef.current(); // the app shell checks that the 401 belongs to its session
+    }
+    return open.current ? result : null;
+  }, []);
+
+  // The newest load wins: an older answer that arrives later changes nothing.
+  const reload = useCallback(
+    async (interaction: Interaction) => {
+      const load = ++loads.current;
+      const [nextTask, nextActivity] = await Promise.all([
+        request(() => getTask(taskId, interaction)),
+        request(() => getActivity(taskId, undefined, interaction)),
+      ]);
+      if (load !== loads.current || nextTask === null || nextActivity === null) {
+        return;
+      }
+      setTask(nextTask);
+      setActivity(nextActivity);
+    },
+    [request, taskId],
+  );
+
+  const write: Guarded = useCallback(
+    async (call) => {
+      if (writing.current) {
+        return null;
+      }
+      writing.current = true;
+      setBusy(true);
+      try {
+        const result = await request(call);
+        if (result !== null && RELOAD_AFTER.has(result.kind)) {
+          await reload("background");
+        }
+        return result;
+      } finally {
+        writing.current = false;
+        if (open.current) {
+          setBusy(false);
+        }
+      }
+    },
+    [reload, request],
+  );
+
+  const loadMoreActivity = useCallback(async () => {
+    const shown = activity?.kind === "ok" ? activity.data : null;
+    if (shown === null || shown.next_cursor === null) {
+      return;
+    }
+    const load = loads.current;
+    const next = await request(() => getActivity(taskId, shown.next_cursor ?? undefined, "user"));
+    if (next === null || load !== loads.current) {
+      return;
+    }
+    if (next.kind !== "ok") {
+      setActivity(next);
+      return;
+    }
+    const items = [...shown.items, ...next.data.items];
+    setActivity({ kind: "ok", data: { ...next.data, items } });
+  }, [activity, request, taskId]);
+
+  // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).
+  useLayoutEffect(() => {
+    open.current = true;
+    const refresh = () => void reload("background");
+    window.addEventListener("focus", refresh);
+    return () => {
+      open.current = false;
+      loads.current += 1;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [reload]);
+
+  useEffect(() => {
+    void reload(mountInteraction());
+  }, [reload, mountInteraction]);
+
+  return { task, activity, busy, request, write, reload, loadMoreActivity };
+}

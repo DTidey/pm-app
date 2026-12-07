@@ -14,7 +14,7 @@ import { type BoardOrder, isSorted, orderQuery, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
 import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
-import { type Navigate, PROJECTS_PATH, replaceQuery } from "./route";
+import { type BoardReturn, type Navigate, PROJECTS_PATH, replaceQuery } from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardView, useBoard } from "./useBoard";
@@ -113,6 +113,8 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           }
           onLoadMore={(status) => void board.loadMore(status)}
           onDoneScope={setDone}
+          navigate={navigate}
+          returnTo={{ projectId, query: orderQuery(order) }}
         />
       )}
     </section>
@@ -126,11 +128,13 @@ interface BoardColumnsProps {
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   onLoadMore: (status: WorkflowState) => void;
   onDoneScope: (scope: DoneScope) => void;
+  navigate: Navigate;
+  returnTo: BoardReturn;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
 function BoardColumns(props: BoardColumnsProps) {
-  const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope } = props;
+  const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -144,6 +148,8 @@ function BoardColumns(props: BoardColumnsProps) {
           onReorder={onReorder}
           loadingMore={busy}
           onLoadMore={() => onLoadMore(column.status)}
+          navigate={navigate}
+          returnTo={returnTo}
           footer={
             column.status === "done" && (
               <DoneWindowNote window={doneWindow} onChange={onDoneScope} />

@@ -2,22 +2,28 @@
 // or middle click keeps the browser default, for example a new tab.
 import type { MouseEvent, ReactNode } from "react";
 
-import type { Navigate } from "./route";
+import type { BoardReturn, Navigate } from "./route";
 
 interface LinkProps {
   to: string;
   navigate: Navigate;
   children: ReactNode;
+  // Packet 019: the history state of the new entry (IDs and sort keys only, DEC-29.5).
+  state?: BoardReturn;
 }
 
-export function Link({ to, navigate, children }: LinkProps) {
+export function Link({ to, navigate, children, state }: LinkProps) {
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
     if (event.defaultPrevented || event.button !== 0 || modified) {
       return;
     }
     event.preventDefault();
-    navigate(to);
+    if (state === undefined) {
+      navigate(to);
+    } else {
+      navigate(to, state);
+    }
   };
   return (
     <a href={to} onClick={onClick}>

@@ -401,3 +401,26 @@ test("a failed move with a failed reload says only the reason", async () => {
   );
   expect(screen.queryByText(/is reloaded/)).toBeNull();
 });
+
+// Packet 019 AC16 and AC18 (KX-02, KX-07): the card lists its assignees or "Unassigned", and the
+// title opens the task page with the board sort in the history state
+test("cards show assignees and open the task through the title", async () => {
+  const shared = {
+    ...card(1, "todo"),
+    assignees: [
+      { id: "u1", name: "Ada Lovelace" },
+      { id: "u2", name: "" },
+    ],
+  };
+  stubApi({ [BOARD]: boards(board([shared, card(2, "todo")])) });
+  const navigate = vi.fn();
+  render(<Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={navigate} onSignedOut={vi.fn()} />);
+  const todo = await screen.findByRole("region", { name: "To Do (2)" });
+  expect(within(todo).getByText("Assignees: Ada Lovelace, Unnamed user")).toBeTruthy();
+  expect(within(todo).getByText("Unassigned")).toBeTruthy();
+  expect(within(todo).getAllByRole("listitem")).toHaveLength(2);
+  const link = within(todo).getByRole("link", { name: "Task 1" });
+  expect(link.getAttribute("href")).toBe(`/tasks/${shared.id}`);
+  fireEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(`/tasks/${shared.id}`, { projectId: PROJECT_ID, query: "" });
+});

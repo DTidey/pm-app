@@ -134,7 +134,12 @@ test.each([
   [401, {}, { kind: "signed-out" }],
   [403, { type: "csrf_rejected" }, { kind: "forbidden" }],
   [404, { type: "not_found" }, { kind: "not-found" }],
-  [409, { type: "revision_conflict", current: {} }, { kind: "conflict", problem: "revision_conflict" }],
+  // Packet 019: the `current` record of a revision conflict reaches the screen.
+  [409, { type: "revision_conflict", current: {} }, {
+    kind: "conflict",
+    problem: "revision_conflict",
+    current: {},
+  }],
   // Packet 018: the problem type of a 409 reaches the screen. A body without a type gives null.
   [409, { type: "team_retired" }, { kind: "conflict", problem: "team_retired" }],
   [409, {}, { kind: "conflict", problem: null }],

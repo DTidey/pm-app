@@ -6,6 +6,12 @@ import type { WorkflowState } from "./labels";
 
 export type DoneScope = "recent" | "all";
 
+// Packet 019: a person on a task. `name` is empty for a profile without a name.
+export interface Person {
+  id: string;
+  name: string;
+}
+
 export interface TaskCard {
   id: string;
   display_id: string;
@@ -14,6 +20,8 @@ export interface TaskCard {
   status: WorkflowState;
   workflow_revision: number;
   scope_revision: number;
+  // Packet 019 (KX-02): every assignee, in name order.
+  assignees: Person[];
 }
 
 export interface BoardColumn {

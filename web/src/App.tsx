@@ -24,6 +24,7 @@ import {
   isAdminRoute,
   useRoute,
 } from "./route";
+import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
 
 type SessionState =
@@ -371,6 +372,18 @@ function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck
   }
   if (route.name === "projects") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+  }
+  if (route.name === "task") {
+    // Packet 019 (KX-07): the task detail page. The key drops the drafts of another task.
+    return (
+      <TaskDetail
+        key={route.taskId}
+        taskId={route.taskId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+      />
+    );
   }
   if (route.name === "board") {
     return (

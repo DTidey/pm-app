@@ -1,11 +1,15 @@
 // Packet 013: one board column with its cards (KX-01, KX-02, KX-04) and Move to (KX-08).
 // Packet 017: drag within the column, the non-drag reorder actions (KX-10) and Load more (KX-04).
+// Packet 019: the title opens the task, and the card lists its assignees (KX-02).
 import { type DragEvent, type ReactNode, useState } from "react";
 
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
+import { Link } from "./Link";
 import { type ReorderAction, actionPlacement, dropPlacement } from "./placement";
 import { ReorderControls } from "./ReorderControls";
+import { type BoardReturn, type Navigate, taskPath } from "./route";
+import { personName } from "./taskApi";
 
 const ANNOUNCED: Record<ReorderAction, string> = {
   up: "up",
@@ -24,10 +28,15 @@ interface BoardColumnProps {
   loadingMore: boolean;
   moving: boolean;
   footer?: ReactNode;
+  // Packet 019: the title link opens the task page. The history state brings the user back to
+  // the board with its sort (KX-07).
+  navigate: Navigate;
+  returnTo: BoardReturn;
 }
 
 export function BoardColumn(props: BoardColumnProps) {
   const { column, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
+  const { navigate, returnTo } = props;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
   const drag = useDrag(column.items, onReorder, moving);
@@ -54,8 +63,17 @@ export function BoardColumn(props: BoardColumnProps) {
               {...drag.handlers(card, index)}
             >
               <p className="card-id">{card.display_id}</p>
-              <p className="card-title">{card.title}</p>
+              <p className="card-title">
+                <Link to={taskPath(card.id)} navigate={navigate} state={returnTo}>
+                  {card.title}
+                </Link>
+              </p>
               <p className="card-team">Team: {card.team.name}</p>
+              <p className="card-assignees">
+                {card.assignees.length === 0
+                  ? "Unassigned"
+                  : `Assignees: ${card.assignees.map(personName).join(", ")}`}
+              </p>
               {onMove !== undefined && <MoveTo card={card} onMove={onMove} moving={moving} />}
               {onReorder !== undefined && (
                 <ReorderControls

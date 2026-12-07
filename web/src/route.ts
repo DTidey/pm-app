@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 export type Route =
   | { name: "projects" }
   | { name: "board"; projectId: string }
+  | { name: "task"; taskId: string }
   | { name: "admin-users" }
   | { name: "admin-teams" }
   | { name: "admin-team"; teamId: string }
@@ -17,6 +18,8 @@ export const ADMIN_TEAMS_PATH = "/admin/teams";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOARD_PATH = /^\/projects\/([^/]+)\/?$/;
+// Packet 019 (KX-07): the stable address of a task.
+const TASK_PATH = /^\/tasks\/([^/]+)\/?$/;
 const ADMIN_TEAM_PATH = /^\/admin\/teams\/([^/]+)\/?$/;
 
 // A path with or without one trailing slash.
@@ -44,6 +47,10 @@ export function parseRoute(pathname: string): Route {
   if (projectId !== null) {
     return { name: "board", projectId };
   }
+  const taskId = idOf(TASK_PATH, pathname);
+  if (taskId !== null) {
+    return { name: "task", taskId };
+  }
   const teamId = idOf(ADMIN_TEAM_PATH, pathname);
   if (teamId !== null) {
     return { name: "admin-team", teamId };
@@ -63,7 +70,28 @@ export function projectPath(projectId: string): string {
   return `${PROJECTS_PATH}/${projectId}`;
 }
 
-export type Navigate = (path: string) => void;
+export function taskPath(taskId: string): string {
+  return `/tasks/${taskId}`;
+}
+
+// Packet 019 (KX-07, KX-11): the history state of a task page that the board opened. It holds the
+// project ID and the board sort keys only (DEC-29.5), so "Back to board" restores the sort.
+export interface BoardReturn {
+  projectId: string;
+  query: string;
+}
+
+export type Navigate = (path: string, state?: BoardReturn) => void;
+
+// The board return of the current history entry, or null when the entry has none.
+export function boardReturn(): BoardReturn | null {
+  const state: unknown = window.history.state;
+  if (typeof state !== "object" || state === null) {
+    return null;
+  }
+  const { projectId, query } = state as Partial<BoardReturn>;
+  return typeof projectId === "string" && typeof query === "string" ? { projectId, query } : null;
+}
 
 // Packet 017 (KX-11): the board keeps its sort in the query of the current address. The entry
 // is replaced, not added, so Back still leaves the board. The path stays the same.
@@ -83,8 +111,8 @@ export function useRoute(): [Route, Navigate] {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const navigate = useCallback((path: string) => {
-    window.history.pushState(null, "", path);
+  const navigate = useCallback((path: string, state?: BoardReturn) => {
+    window.history.pushState(state ?? null, "", path);
     setPathname(window.location.pathname);
   }, []);
 

@@ -1,0 +1,381 @@
+// Packet 019 AC16 to AC19: the task page (KX-07), the detail edit, the assignees, the activity and
+// the request rule of the page.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { Me } from "./api";
+import type { ActivityEntry, Page, TaskDetail as Task } from "./taskApi";
+import { TaskDetail } from "./TaskDetail";
+import {
+  CONTRIBUTOR,
+  DATA,
+  PLATFORM,
+  PROJECT_ID,
+  VIEWER,
+  bodyOf,
+  callsTo,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
+
+const TASK_ID = "0190c000-0000-7000-8000-000000000012";
+const ADA = { id: "0190d000-0000-7000-8000-000000000001", name: "Ada Lovelace" };
+const BEA = { id: "0190d000-0000-7000-8000-000000000002", name: "Bea Builder" };
+const TASK = `GET /api/v1/tasks/${TASK_ID}`;
+const ACTIVITY = `GET /api/v1/tasks/${TASK_ID}/activity?limit=50`;
+const CANDIDATES = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`;
+const PATCH = `PATCH /api/v1/tasks/${TASK_ID}`;
+const ADD = `POST /api/v1/tasks/${TASK_ID}/assignees`;
+const TEAMS = "GET /api/v1/teams?limit=200";
+
+function task(extra: Partial<Task> = {}): Task {
+  return {
+    id: TASK_ID,
+    display_id: "T-12",
+    title: "Write docs",
+    description: "First draft",
+    status: "blocked",
+    archived: false,
+    project: { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" },
+    team: PLATFORM,
+    assignees: [ADA],
+    detail_revision: 1,
+    workflow_revision: 2,
+    scope_revision: 1,
+    ...extra,
+  };
+}
+
+const CREATED: ActivityEntry = {
+  id: "a1",
+  occurred_at: "2026-12-07T09:30:15.123456Z",
+  actor: ADA,
+  action: "task.created",
+  state: "todo",
+  team: { id: PLATFORM.id, name: "Platform" },
+  project: { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" },
+};
+
+function activity(items: ActivityEntry[] = [CREATED], next: string | null = null): Page<ActivityEntry> {
+  return { items, total: items.length, next_cursor: next };
+}
+
+// Answers in order. The last answer repeats.
+function answers(...bodies: unknown[]) {
+  let index = 0;
+  return () => json(bodies[Math.min(index++, bodies.length - 1)]);
+}
+
+const pages = { items: [PLATFORM, DATA].map((t) => ({ ...t, retired: false })), total: 2, next_cursor: null };
+
+function stub(extra: Record<string, () => Response | Promise<Response>> = {}) {
+  return stubApi({
+    [TASK]: answers(task()),
+    [ACTIVITY]: answers(activity()),
+    [CANDIDATES]: answers({ items: [ADA, BEA], total: 2, next_cursor: null }),
+    [TEAMS]: answers(pages),
+    ...extra,
+  });
+}
+
+function renderTask(me: Me = CONTRIBUTOR) {
+  const onSignedOut = vi.fn<() => void>();
+  const navigate = vi.fn();
+  const view = render(<TaskDetail taskId={TASK_ID} me={me} navigate={navigate} onSignedOut={onSignedOut} />);
+  return { onSignedOut, navigate, view };
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", `/tasks/${TASK_ID}`);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function openEdit() {
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  return screen.getByRole("form", { name: "Edit task" });
+}
+
+// AC16 (KX-07): the items in the KX-07 order. The first load is a user action (SES-01 item 3).
+test("shows the KX-07 items in order", async () => {
+  const fetchMock = stub();
+  renderTask();
+  expect(await screen.findByRole("heading", { level: 2, name: "Write docs (T-12)" })).toBeTruthy();
+  const text = document.body.textContent ?? "";
+  const order = [
+    "Write docs (T-12)",
+    "Blocked",
+    "Website relaunch (P-7)",
+    "Platform",
+    "Assignees",
+    "Ada Lovelace",
+    "Description",
+    "First draft",
+    "Activity",
+  ].map((item) => text.indexOf(item));
+  expect(order.every((position) => position >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  expect(headersOf(callsTo(fetchMock, TASK)[0])["X-PM-Interaction"]).toBe("user");
+  expect(await screen.findByText(/Created the task in To Do\. Team: Platform\. Project: Website relaunch \(P-7\)\./)).toBeTruthy();
+  expect(screen.getByText("2026-12-07 09:30 UTC")).toBeTruthy();
+  expect(screen.queryByText(/project link/i)).toBeNull();
+});
+
+// AC16: an operational task shows Operational and links to the project list
+test("an operational task", async () => {
+  stub({ [TASK]: answers(task({ project: null, description: null })) });
+  renderTask();
+  expect(await screen.findByText("Operational")).toBeTruthy();
+  expect(screen.getByText("No description.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All projects" }).getAttribute("href")).toBe("/projects");
+});
+
+// AC16 (KX-07, KX-11): Back to board restores the sort of the history state. Another project's
+// state or an unknown sort gives the plain board address.
+test.each([
+  [{ projectId: PROJECT_ID, query: "sort=title&dir=desc" }, `/projects/${PROJECT_ID}?sort=title&dir=desc`],
+  [{ projectId: PROJECT_ID, query: "sort=evil" }, `/projects/${PROJECT_ID}`],
+  [{ projectId: "other", query: "sort=title&dir=desc" }, `/projects/${PROJECT_ID}`],
+  [null, `/projects/${PROJECT_ID}`],
+])("Back to board with state %j", async (state, href) => {
+  window.history.replaceState(state, "", `/tasks/${TASK_ID}`);
+  stub();
+  const { navigate } = renderTask();
+  const link = await screen.findByRole("link", { name: "Back to board" });
+  await screen.findByRole("heading", { name: "Write docs (T-12)" });
+  expect(link.getAttribute("href")).toBe(href);
+  fireEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(href);
+});
+
+// AC17: Save sends only the changed fields with If-Match and the CSRF token, then reloads
+test("Save sends the changed fields with If-Match", async () => {
+  const fetchMock = stub({
+    [PATCH]: answers(task({ title: "Write better docs", detail_revision: 2 })),
+  });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Write better docs" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  const [call] = callsTo(fetchMock, PATCH);
+  expect(bodyOf(call)).toEqual({ title: "Write better docs" });
+  expect(headersOf(call)["If-Match"]).toBe('"1"');
+  expect(headersOf(call)["X-PM-CSRF-Token"]).toBe("csrf-abc");
+  expect(headersOf(call)["X-PM-Interaction"]).toBe("user");
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, TASK)[1])["X-PM-Interaction"]).toBeUndefined();
+  expect(screen.queryByRole("form", { name: "Edit task" })).toBeNull();
+});
+
+// AC17: an empty description clears it, a team change sends team_id, no change sends nothing
+test("description clear, team change and no change", async () => {
+  const fetchMock = stub({ [PATCH]: answers(task({ detail_revision: 2 })) });
+  renderTask();
+  let form = await openEdit();
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(screen.queryByRole("form", { name: "Edit task" })).toBeNull();
+  expect(callsTo(fetchMock, PATCH)).toHaveLength(0);
+  form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Description"), { target: { value: "" } });
+  await within(form).findByRole("option", { name: "Data" });
+  fireEvent.change(within(form).getByLabelText("Responsible team"), { target: { value: DATA.id } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved.");
+  expect(bodyOf(callsTo(fetchMock, PATCH)[0])).toEqual({ description: null, team_id: DATA.id });
+});
+
+// AC17: the pending state disables Save and Cancel
+test("pending save", async () => {
+  const held = deferred();
+  stub({ [PATCH]: () => held.promise });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "New" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saving.")).toBeTruthy();
+  expect(within(form).getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  expect(within(form).getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
+  await act(async () => held.resolve(json(task({ title: "New", detail_revision: 2 }))));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+});
+
+// AC17 (KX-07): a denial keeps the form and its text
+test("denied save keeps the text", async () => {
+  stub({ [PATCH]: () => json({ type: "forbidden" }, 403) });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Mine" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await within(form).findByRole("alert")).toHaveProperty("textContent", "You cannot edit this task.");
+  expect(within(form).getByLabelText("Title")).toHaveProperty("value", "Mine");
+});
+
+// AC17 (D-05, KX-07, AT-28): a conflict shows the current state, keeps every unsaved value, and
+// the next Save uses the new revision
+test("conflict keeps the unsaved text and shows the current state", async () => {
+  const theirs = task({ title: "Theirs", description: "Their text", detail_revision: 2 });
+  const patchAnswers = [
+    json({ type: "revision_conflict", title: "x", status: 409, current: theirs }, 409),
+    json(task({ title: "Mine", detail_revision: 3 })),
+  ];
+  const fetchMock = stub({
+    [TASK]: answers(task(), theirs),
+    [PATCH]: () => patchAnswers.shift() ?? json({}, 500),
+  });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Mine" } });
+  fireEvent.change(within(form).getByLabelText("Description"), { target: { value: "My text" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await within(form).findByText(/This task changed while you edited it\./)).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 2, name: "Theirs (T-12)" })).toBeTruthy();
+  expect(within(form).getByLabelText("Title")).toHaveProperty("value", "Mine");
+  expect(within(form).getByLabelText("Description")).toHaveProperty("value", "My text");
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  const second = callsTo(fetchMock, PATCH)[1];
+  expect(headersOf(second)["If-Match"]).toBe('"2"');
+  expect(bodyOf(second)).toEqual({ title: "Mine", description: "My text" });
+});
+
+// AC17: 422 field errors show at their fields
+test("field errors", async () => {
+  stub({
+    [PATCH]: () => json({ detail: [{ loc: ["body", "title"], msg: "Value error, must not be blank" }] }, 422),
+  });
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: " " } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  expect(await within(form).findByText("must not be blank")).toBeTruthy();
+  expect(within(form).getByLabelText("Title").getAttribute("aria-describedby")).toBe("edit-title-error");
+});
+
+// AC18: Add assignee lists only people who are not assignees, sends the CSRF token, then reloads
+test("add and remove assignees", async () => {
+  const fetchMock = stub({
+    [ADD]: answers(task({ assignees: [ADA, BEA] })),
+    [`DELETE /api/v1/tasks/${TASK_ID}/assignees/${ADA.id}`]: answers(task({ assignees: [] })),
+  });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  expect(within(select).queryByRole("option", { name: "Ada Lovelace" })).toBeNull();
+  fireEvent.change(select, { target: { value: BEA.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Bea Builder added.")).toBeTruthy();
+  const [add] = callsTo(fetchMock, ADD);
+  expect(bodyOf(add)).toEqual({ user_id: BEA.id });
+  expect(headersOf(add)["X-PM-CSRF-Token"]).toBe("csrf-abc");
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: "Remove Ada Lovelace" }));
+  expect(await screen.findByText("Ada Lovelace removed.")).toBeTruthy();
+});
+
+// AC18: an ineligible person gives the message, and nothing changes on screen first
+test("ineligible assignee", async () => {
+  stub({ [ADD]: () => json({ type: "invalid_reference" }, 422) });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  fireEvent.change(select, { target: { value: BEA.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("This person cannot be assigned.")).toBeTruthy();
+});
+
+// AC18 (AC-02): a Portfolio viewer gets no edit or assignee control. The server answers 404.
+test("viewer", async () => {
+  const fetchMock = stub({ [TASK]: () => json({ type: "not_found" }, 404) });
+  renderTask(VIEWER);
+  expect(await screen.findByText("This task was not found.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(0);
+});
+
+test("viewer controls stay hidden even with a task answer", async () => {
+  stub();
+  renderTask(VIEWER);
+  await screen.findByRole("heading", { name: "Write docs (T-12)" });
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  expect(screen.queryByLabelText("Add assignee")).toBeNull();
+});
+
+// AC19: after the page closes, a pending write sends no reload and applies nothing
+test("a closed page sends nothing more", async () => {
+  const held = deferred();
+  const fetchMock = stub({ [PATCH]: () => held.promise });
+  const { view } = renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "New" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  await screen.findByText("Saving.");
+  const reads = callsTo(fetchMock, TASK).length;
+  view.unmount();
+  await act(async () => held.resolve(json(task({ detail_revision: 2 }))));
+  window.dispatchEvent(new Event("focus"));
+  expect(callsTo(fetchMock, TASK)).toHaveLength(reads);
+});
+
+// AC19 (packet 017 note): a late 401 still ends the session
+test("a late 401 after the page closed still signs out", async () => {
+  const held = deferred();
+  stub({ [PATCH]: () => held.promise });
+  const { view, onSignedOut } = renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "New" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  await screen.findByText("Saving.");
+  view.unmount();
+  await act(async () => held.resolve(json({ type: "unauthenticated" }, 401)));
+  expect(onSignedOut).toHaveBeenCalledTimes(1);
+});
+
+// AC19: a window focus reloads without the marker and keeps the open form
+test("focus reloads and keeps the draft", async () => {
+  const fetchMock = stub();
+  renderTask();
+  const form = await openEdit();
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Draft" } });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, TASK)[1])["X-PM-Interaction"]).toBeUndefined();
+  expect(within(form).getByLabelText("Title")).toHaveProperty("value", "Draft");
+});
+
+// AC19 (CSP-01): user text renders as text
+test("HTML in a title is text", async () => {
+  stub({ [TASK]: answers(task({ title: "<img src=x onerror=alert(1)>" })) });
+  renderTask();
+  expect(await screen.findByRole("heading", { name: "<img src=x onerror=alert(1)> (T-12)" })).toBeTruthy();
+  expect(document.querySelector("img")).toBeNull();
+});
+
+// AC16 (ACT-01): every entry kind, a hidden team and Show more
+test("activity entries and Show more", async () => {
+  const entries: ActivityEntry[] = [
+    { id: "a5", occurred_at: "2026-12-07T10:00:00Z", actor: { id: "x", name: "" }, action: "task.assignee_removed", assignee: BEA },
+    { id: "a4", occurred_at: "2026-12-07T09:59:00Z", actor: ADA, action: "task.assignee_added", assignee: BEA },
+    { id: "a3", occurred_at: "2026-12-07T09:58:00Z", actor: ADA, action: "task.team_changed", from_team: { id: null, name: null }, to_team: { id: DATA.id, name: "Data" } },
+    { id: "a2", occurred_at: "2026-12-07T09:57:00Z", actor: ADA, action: "task.edited", fields: ["title", "description"] },
+  ];
+  const more = `GET /api/v1/tasks/${TASK_ID}/activity?limit=50&cursor=c1`;
+  stub({
+    [ACTIVITY]: answers(activity(entries, "c1")),
+    [more]: answers(activity([{ id: "a1b", occurred_at: "2026-12-07T09:56:00Z", actor: ADA, action: "task.workflow_changed", from_state: "todo", to_state: "blocked" }])),
+  });
+  renderTask();
+  expect(await screen.findByText(/Unnamed user: Removed Bea Builder as an assignee\./)).toBeTruthy();
+  expect(screen.getByText(/Added Bea Builder as an assignee\./)).toBeTruthy();
+  expect(screen.getByText(/Changed the responsible team from a team you cannot see to Data\./)).toBeTruthy();
+  expect(screen.getByText(/Changed the title and the description\./)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show more activity" }));
+  expect(await screen.findByText(/Moved the task from To Do to Blocked\./)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more activity" })).toBeNull();
+});
