@@ -24,7 +24,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const SIGN_IN_PATH = "/auth/login";
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 
-interface RequestOptions {
+export interface RequestOptions {
   interaction: Interaction;
   // Packet 018: PATCH and DELETE for the administration routes.
   method?: "GET" | "POST" | "PATCH" | "DELETE";

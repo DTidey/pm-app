@@ -15,7 +15,7 @@ import { firstFailure } from "./adminSession";
 import type { ApiResult, Interaction, Me } from "./api";
 import { Link } from "./Link";
 import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
-import { type AdminWrite, useAdminWrite, useRefreshOnForbidden } from "./useAdminWrite";
+import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 
 interface TeamData {
@@ -24,9 +24,9 @@ interface TeamData {
   users: AdminUser[];
 }
 
-// The team, its members and every user, as one answer. Round 3: a 401 on any of the three
-// requests wins, then a 403, then the first other failure (firstFailure). So a 404 on the team
-// never hides the 403 that a demotion gives on the user list.
+// The team, its members and every user, as one answer for the data. Round 5: each request
+// reports its own 401 or 403 the moment it answers (adminRequest), so a stalled request never
+// delays the rule. For the data, a 401 wins, then a 403, then the first other failure.
 async function loadTeamData(teamId: string, interaction: Interaction): Promise<ApiResult<TeamData>> {
   const [team, members, users] = await Promise.all([
     getTeam(teamId, interaction),
@@ -62,7 +62,6 @@ export function AdminTeamMembers({
   const load = useCallback((interaction: Interaction) => loadTeamData(teamId, interaction), [teamId]);
   const { result, reload } = useApiData(load, onSignedOut);
   const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
-  useRefreshOnForbidden(result, onSessionChanged);
 
   return (
     <section aria-labelledby="admin-team-heading">

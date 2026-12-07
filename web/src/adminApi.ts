@@ -1,6 +1,9 @@
 // Packet 018: the administration routes (AC-16). Only service administrators get answers other
-// than 403 or 404. The server decides every access question.
-import { type ApiResult, type Interaction, type Role, requestJson } from "./api";
+// than 403 or 404. The server decides every access question. Round 5: every request goes
+// through adminRequest(), which refuses to send while the admin screens are closed and reports
+// each 401 and 403 at once.
+import type { ApiResult, Interaction, Role } from "./api";
+import { adminRequest } from "./adminSession";
 
 export interface AdminUser {
   id: string;
@@ -42,7 +45,7 @@ async function listAll<T>(path: string, interaction: Interaction): Promise<ApiRe
   let cursor: string | null = null;
   do {
     const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
-    const result: ApiResult<Page<T>> = await requestJson<Page<T>>(
+    const result: ApiResult<Page<T>> = await adminRequest<Page<T>>(
       `${path}?limit=${PAGE_LIMIT}${after}`,
       { interaction },
     );
@@ -64,7 +67,7 @@ export function listTeams(interaction: Interaction): Promise<ApiResult<AdminTeam
 }
 
 export function getTeam(teamId: string, interaction: Interaction): Promise<ApiResult<AdminTeam>> {
-  return requestJson<AdminTeam>(`/api/v1/teams/${teamId}`, { interaction });
+  return adminRequest<AdminTeam>(`/api/v1/teams/${teamId}`, { interaction });
 }
 
 export function listMembers(
@@ -81,7 +84,7 @@ function write<T>(
   csrfToken: string,
   body?: unknown,
 ): Promise<ApiResult<T>> {
-  return requestJson<T>(path, { interaction: "user", method, csrfToken, body });
+  return adminRequest<T>(path, { interaction: "user", method, csrfToken, body });
 }
 
 export function changeRole(userId: string, role: Role, csrfToken: string) {

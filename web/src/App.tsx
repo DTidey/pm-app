@@ -12,7 +12,7 @@ import {
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
-import { type AdminCheck, adminAvailable } from "./adminSession";
+import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board } from "./Board";
 import { Link } from "./Link";
 import { ProjectList } from "./ProjectList";
@@ -70,6 +70,15 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // The re-check of the effect below: it drops every older /me read, then reads /me again.
   // One /me client only.
   const recheckAccess = useRef<(() => void) | null>(null);
+  // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
+  // closes in the same call that reports a loss, so no admin request starts after the loss.
+  const adminOpen = useRef(false);
+  // Round 5: true while a re-check is pending. A second loss report then sends no second /me.
+  const checking = useRef(false);
+  // Round 5: every loss starts a new access generation. The screen key holds it, so a loss always
+  // unmounts the admin screen with its pending writes and drafts, also when the re-check answers
+  // in the same render.
+  const [accessGeneration, setAccessGeneration] = useState(0);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -77,6 +86,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    adminOpen.current = false;
+    checking.current = false;
     sessionEpoch.current += 1;
     generation.current += 1;
     appliedRead.current = sentReads.current;
@@ -98,6 +109,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          adminOpen.current = false;
           setSession({ status: "loading" });
           setSignOutFailed(false);
           await clearBrowserState(window.location.pathname);
@@ -112,6 +124,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.
+        adminOpen.current = me?.role === "service_administrator";
+        checking.current = false;
         setAdminCheck("ok");
         setSession(
           me === null
@@ -126,13 +140,21 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (interaction === "user") {
           return apply(null);
         }
-        if (active && id > appliedRead.current) {
-          setAdminCheck((check) => (check === "checking" ? "failed" : check));
+        if (active && id > appliedRead.current && checking.current) {
+          checking.current = false;
+          setAdminCheck("failed");
         }
       };
       fetchMe(interaction).then(apply, failed);
     };
     recheckAccess.current = () => {
+      // Round 5: close the request gate first, in this same call.
+      adminOpen.current = false;
+      if (checking.current) {
+        return;
+      }
+      checking.current = true;
+      setAccessGeneration((current) => current + 1);
       // Every /me read sent before the loss is stale: its answer must not open the screens again.
       appliedRead.current = sentReads.current;
       setAdminCheck("checking");
@@ -202,6 +224,27 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // read again as background traffic (SES-01 item 3).
   const accessLost = useCallback(() => recheckAccess.current?.(), []);
 
+  // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
+  // available, and it binds each 401 and 403 to the session that sent the request.
+  useEffect(
+    () =>
+      registerAdminGate({
+        open: () => adminOpen.current,
+        capture: () => {
+          const epoch = sessionEpoch.current;
+          return {
+            lost: () => {
+              if (epoch === sessionEpoch.current) {
+                accessLost();
+              }
+            },
+            signedOut: () => signedOutFor(epoch),
+          };
+        },
+      }),
+    [accessLost, signedOutFor],
+  );
+
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
     const result = await signOut(me.csrf_token, {
@@ -256,7 +299,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
           <MountInteraction.Provider value={readMountInteraction}>
             <Screen
-              key={session.me.id}
+              key={`${session.me.id}:${accessGeneration}`}
               route={route}
               me={session.me}
               navigate={navigateRoute}

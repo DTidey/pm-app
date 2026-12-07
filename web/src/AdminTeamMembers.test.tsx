@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, test, vi } from "vitest";
 
 import { AdminTeamMembers } from "./AdminTeamMembers";
-import { ADMIN, PLATFORM, adminUser, bodyOf, callsTo, headersOf, json, page, stubApi } from "./testSupport";
+import { ADMIN, PLATFORM, adminUser, bodyOf, callsTo, headersOf, json, page, stubApi, testGate } from "./testSupport";
 
 const TEAM = `GET /api/v1/teams/${PLATFORM.id}`;
 const MEMBERS = `GET /api/v1/teams/${PLATFORM.id}/memberships?limit=200`;
@@ -175,8 +175,9 @@ test("a 403 on the member screen asks the App to re-read /me", async () => {
     [MEMBERS]: () => json({ type: "forbidden" }, 403),
     [USERS]: () => json({ type: "forbidden" }, 403),
   });
-  const { onSessionChanged } = renderMembers();
-  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+  renderMembers();
+  // Round 5: each of the three requests reports its own 403 to the gate.
+  await waitFor(() => expect(testGate.lost).toHaveBeenCalledTimes(3));
 });
 
 // Round 3 (AC13): the three loads answer together. A 404 on the team (a retired team is
@@ -190,12 +191,13 @@ test.each([
   const answer = (status: number) =>
     status === 200 ? json(page([ADA])) : json(status === 401 ? {} : { type: "x" }, status);
   stubApi({ [TEAM]: () => answer(team), [MEMBERS]: () => answer(members), [USERS]: () => answer(users) });
-  const { onSessionChanged, onSignedOut } = renderMembers();
+  const { onSignedOut } = renderMembers();
   if (outcome === "changed") {
-    await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(testGate.lost).toHaveBeenCalled());
     expect(onSignedOut).not.toHaveBeenCalled();
+    expect(testGate.signedOut).not.toHaveBeenCalled();
   } else {
     await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
-    expect(onSessionChanged).not.toHaveBeenCalled();
+    expect(testGate.signedOut).toHaveBeenCalledTimes(1);
   }
 });

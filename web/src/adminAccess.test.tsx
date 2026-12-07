@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { getTeam, listUsers, retireTeam } from "./adminApi";
 import { App } from "./App";
 import {
   ADMIN,
@@ -218,4 +219,62 @@ test("a pending team save is not re-enabled after the screens reopen", async () 
   expect(screen.queryByText("Team Data draft saved.")).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();
   expect(callsTo(fetchMock, TEAMS)).toHaveLength(listReads);
+});
+
+// ---- Round 5: a 401 or 403 reaches the rule the moment it arrives ----
+
+// One of the three member screen requests stalls. The 403 of another closes the screens at once.
+test("a stalled member screen request does not delay the 403 of another", async () => {
+  window.history.replaceState(null, "", `/admin/teams/${DATA.id}`);
+  const stalled = deferred();
+  const recheck = deferred();
+  stubApi({
+    "GET /api/v1/me": meAnswers(() => json(ADMIN), () => recheck.promise),
+    [`GET /api/v1/teams/${DATA.id}`]: () => stalled.promise,
+    [`GET /api/v1/teams/${DATA.id}/memberships?limit=200`]: () => json(page([GRACE])),
+    [USERS]: () => json({ type: "forbidden" }, 403),
+  });
+  render(<App />);
+  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  expectAdminClosed();
+});
+
+// An outdated list answer (a newer reload already answered) still reports its 403.
+test("an outdated list answer with 403 still closes the screens", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  const outdated = deferred();
+  let holdMe = false;
+  const held = deferred();
+  let listCall = 0;
+  stubApi({
+    "GET /api/v1/me": () => (holdMe ? held.promise : json(ADMIN)),
+    [USERS]: () => {
+      listCall += 1;
+      return listCall === 2 ? outdated.promise : json(page([SELF, GRACE]));
+    },
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Users" });
+  // Reload 2 stays open. Reload 3 answers, so reload 2 is outdated for the data.
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(listCall).toBe(3));
+  expect(screen.getByRole("heading", { name: "Users" })).toBeTruthy();
+  holdMe = true;
+  await act(async () => outdated.resolve(json({ type: "forbidden" }, 403)));
+  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  expectAdminClosed();
+});
+
+// While the screens are closed, the request gate sends no admin request, from any caller.
+test("the request gate refuses every admin request while the screens are closed", async () => {
+  const { fetchMock } = await openUsersWithForbiddenList(
+    meAnswers(() => json(ADMIN), () => deferred().promise),
+  );
+  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  const before = adminRequests(fetchMock).length;
+  expect(await listUsers("user")).toEqual({ kind: "forbidden" });
+  expect(await getTeam(DATA.id, "user")).toEqual({ kind: "forbidden" });
+  expect(await retireTeam(DATA.id, "csrf-abc")).toEqual({ kind: "forbidden" });
+  expect(adminRequests(fetchMock)).toHaveLength(before);
 });

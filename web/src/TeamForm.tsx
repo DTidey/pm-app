@@ -3,7 +3,6 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { type AdminTeam, createTeam, updateTeam } from "./adminApi";
 import { conflictMessage, failureMessage } from "./adminMessages";
-import { reportSession } from "./adminSession";
 import type { ApiResult } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
@@ -17,8 +16,6 @@ interface TeamFormProps {
   onSaved: (team: AdminTeam) => void;
   onCancel: () => void;
   onSignedOut: () => void;
-  // Round 3: a 403 makes the App re-read /me (AC13).
-  onSessionChanged: () => void;
   // Round 2: the parent disables its panel controls while a save is pending.
   onPendingChange: (pending: boolean) => void;
 }
@@ -39,7 +36,6 @@ export function TeamForm({
   onSaved,
   onCancel,
   onSignedOut,
-  onSessionChanged,
   onPendingChange,
 }: TeamFormProps) {
   const [name, setName] = useState(team?.name ?? "");
@@ -75,9 +71,10 @@ export function TeamForm({
       onSaved(result.data);
       return;
     }
-    // Round 3: a 401 ends the session, and a 403 re-reads /me, as for every admin request.
-    reportSession(result, { onSignedOut, onSessionChanged });
-    if (result.kind !== "signed-out") {
+    // adminRequest() already reported a 401 or 403 to the rule (round 5).
+    if (result.kind === "signed-out") {
+      onSignedOut();
+    } else {
       setErrors(errorsOf(result));
     }
   };

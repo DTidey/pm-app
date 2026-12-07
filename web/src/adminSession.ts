@@ -1,11 +1,11 @@
-// Packet 018, round 3 (AC13): the one rule for every answer of an administration request.
-// A 401 ends the session on screen. A 403 means the user is no longer an administrator, so the
-// App re-reads /me, which ends the admin screens. Every admin request site goes through here.
-import { useLayoutEffect } from "react";
+// Packet 018 (AC13): the one rule for the administration screens and their requests.
+//
+// Round 4: `adminAvailable()` is the one source of truth for "the admin screens are available".
+// Round 5: `adminRequest()` is the one way to send an admin request. It refuses to send while the
+// screens are closed, and it reports a 401 or a 403 the moment that answer arrives: before any
+// combining of answers, before any stale-answer check and before any screen sees the answer.
+import { type ApiResult, type Me, type RequestOptions, requestJson } from "./api";
 
-import type { ApiResult, Me } from "./api";
-
-// Packet 018, round 4 (AC13): the one source of truth for "the admin screens are available".
 // "checking": an admin request answered 401 or 403, or the user changed their own role or
 // suspension, and no /me read has answered since. "failed": that /me read failed. Only a /me
 // answer that arrives after the loss sets "ok" again. Until then the screens stay closed.
@@ -15,28 +15,62 @@ export function adminAvailable(me: Me, check: AdminCheck): boolean {
   return check === "ok" && me.role === "service_administrator";
 }
 
-export interface SessionHandlers {
-  onSignedOut: () => void;
-  onSessionChanged: () => void;
+// Where a request reports its 401 or 403. The App binds both to the session that sent it.
+export interface AdminReport {
+  lost: () => void;
+  signedOut: () => void;
+}
+
+// The App registers the gate. `open()` is true only while the admin screens are available.
+export interface AdminGate {
+  open: () => boolean;
+  capture: () => AdminReport;
+}
+
+// Without a registered App, no admin request goes out (fail closed).
+const CLOSED: AdminGate = {
+  open: () => false,
+  capture: () => ({ lost: () => undefined, signedOut: () => undefined }),
+};
+let gate: AdminGate = CLOSED;
+
+// Returns the function that restores the gate before this one.
+export function registerAdminGate(next: AdminGate): () => void {
+  const previous = gate;
+  gate = next;
+  return () => {
+    if (gate === next) {
+      gate = previous;
+    }
+  };
+}
+
+// The answer of a request that the gate refused. Nothing went out, so nothing is reported.
+export const REFUSED: ApiResult<never> = { kind: "forbidden" };
+
+export async function adminRequest<T>(
+  path: string,
+  options: RequestOptions,
+): Promise<ApiResult<T>> {
+  const current = gate;
+  if (!current.open()) {
+    return REFUSED;
+  }
+  const report = current.capture();
+  const result = await requestJson<T>(path, options);
+  if (result.kind === "signed-out") {
+    report.signedOut();
+  } else if (result.kind === "forbidden") {
+    report.lost();
+  }
+  return result;
 }
 
 export type Failure = Exclude<ApiResult<never>, { kind: "ok" }>;
 
-// Calls the matching handler. True when the answer ended or changed the session.
-export function reportSession<T>(result: ApiResult<T>, handlers: SessionHandlers): boolean {
-  if (result.kind === "signed-out") {
-    handlers.onSignedOut();
-    return true;
-  }
-  if (result.kind === "forbidden") {
-    handlers.onSessionChanged();
-    return true;
-  }
-  return false;
-}
-
-// The answer of several requests made together: a 401 first, then a 403, then the first other
-// failure. A 404 on one request never hides a 401 or a 403 on another. Null when all are ok.
+// The answer of several requests made together, for the data only: a 401 first, then a 403,
+// then the first other failure. Null when all are ok. Each request has already reported its
+// own 401 or 403 through adminRequest().
 export function firstFailure(results: ApiResult<unknown>[]): Failure | null {
   const failures = results.filter((result): result is Failure => result.kind !== "ok");
   return (
@@ -45,18 +79,4 @@ export function firstFailure(results: ApiResult<unknown>[]): Failure | null {
     failures[0] ??
     null
   );
-}
-
-// For a load through useApiData: useApiData already calls onSignedOut on a 401, so this hook
-// handles the 403 half of reportSession(). Round 4: a layout effect, so the screens close before
-// the browser paints the failed load.
-export function useRefreshOnForbidden<T>(
-  result: ApiResult<T> | null,
-  onSessionChanged: () => void,
-): void {
-  useLayoutEffect(() => {
-    if (result?.kind === "forbidden") {
-      onSessionChanged();
-    }
-  }, [result, onSessionChanged]);
 }

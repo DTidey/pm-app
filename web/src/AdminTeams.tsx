@@ -8,7 +8,7 @@ import type { Me } from "./api";
 import { Link } from "./Link";
 import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
-import { type AdminWrite, useAdminWrite, useRefreshOnForbidden } from "./useAdminWrite";
+import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 
 // The open form or confirmation: one at a time. Round 2: each panel has its own number, so a
@@ -31,7 +31,6 @@ interface AdminTeamsProps {
 export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: AdminTeamsProps) {
   const { result, reload } = useApiData(listTeams, onSignedOut);
   const writes = useAdminWrite(reload, onSignedOut, onSessionChanged);
-  useRefreshOnForbidden(result, onSessionChanged);
   const panels = useRef(0);
   const [panel, setPanel] = useState<Panel>({ id: 0, kind: "none" });
   const [saved, setSaved] = useState("");
@@ -74,7 +73,6 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
           onSaved={(team) => onSaved(panel.id, team)}
           onCancel={() => closePanel(panel.id)}
           onSignedOut={onSignedOut}
-          onSessionChanged={onSessionChanged}
           onPendingChange={setFormPending}
         />
       )}

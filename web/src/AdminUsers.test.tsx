@@ -13,6 +13,7 @@ import {
   json,
   page,
   stubApi,
+  testGate,
 } from "./testSupport";
 
 const LIST = "GET /api/v1/users?limit=200";
@@ -218,19 +219,24 @@ test("an own role change and an own suspension ask the App to re-read /me", asyn
   await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(2));
 });
 
-// Round 2: a 403 on a write or on the list load asks the App to re-read /me
-test("a 403 on a write and on the list load ask the App to re-read /me", async () => {
-  let listStatus = 200;
-  stubApi({
-    [LIST]: () => (listStatus === 200 ? json(page([GRACE])) : json({ type: "forbidden" }, 403)),
-    [`POST /api/v1/users/${GRACE.id}/suspend`]: () => {
-      listStatus = 403;
-      return json({ type: "forbidden" }, 403);
-    },
+// Round 5: the request gate reports a 403 on a write, and the write sends no reload after it
+test("a 403 on a write is reported by the request gate, and no reload follows", async () => {
+  const fetchMock = stubApi({
+    [LIST]: () => json(page([GRACE])),
+    [`POST /api/v1/users/${GRACE.id}/suspend`]: () => json({ type: "forbidden" }, 403),
   });
-  const { onSessionChanged } = renderUsers();
+  renderUsers();
   fireEvent.click(await screen.findByRole("button", { name: "Suspend Grace Hopper" }));
-  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(testGate.lost).toHaveBeenCalledTimes(1));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(callsTo(fetchMock, LIST)).toHaveLength(1);
+});
+
+// Round 5: the request gate reports a 403 on the list load
+test("a 403 on the list load is reported by the request gate", async () => {
+  stubApi({ [LIST]: () => json({ type: "forbidden" }, 403) });
+  renderUsers();
+  await waitFor(() => expect(testGate.lost).toHaveBeenCalledTimes(1));
 });
 
 // Round 2: the role select of every row is disabled while a write is pending, so a late refusal

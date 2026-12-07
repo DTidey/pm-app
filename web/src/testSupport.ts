@@ -122,3 +122,11 @@ export function adminUser(n: number, name: string, extra: Record<string, unknown
 export function page<T>(items: T[], next_cursor: string | null = null, total = items.length) {
   return { items, total, next_cursor };
 }
+
+// Packet 018 round 5: the request gate for tests that render a screen without the App. It is
+// open, and it records each reported loss and 401. The App registers its own gate over it.
+export const testGate = {
+  lost: vi.fn<() => void>(),
+  signedOut: vi.fn<() => void>(),
+  open: true,
+};

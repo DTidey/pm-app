@@ -5,22 +5,24 @@ import { useCallback, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
 import { failureMessage } from "./adminMessages";
-import { reportSession } from "./adminSession";
-
-export { useRefreshOnForbidden } from "./adminSession";
 
 export interface AdminWrite {
   pending: boolean;
   notice: string;
   alert: string;
-  // Resolves true when the server accepted the write.
-  run: <T>(write: () => Promise<ApiResult<T>>, done: (data: T) => string) => Promise<boolean>;
+  // Resolves true when the server accepted the write. `losesAccess` tells, from the accepted
+  // answer, whether the write ended the user's own admin access (round 5).
+  run: <T>(
+    write: () => Promise<ApiResult<T>>,
+    done: (data: T) => string,
+    losesAccess?: (data: T) => boolean,
+  ) => Promise<boolean>;
 }
 
 export function useAdminWrite(
   reload: (interaction: Interaction) => Promise<void>,
   onSignedOut: () => void,
-  onSessionChanged: () => void,
+  onAccessLost: () => void,
 ): AdminWrite {
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
@@ -28,7 +30,11 @@ export function useAdminWrite(
   const [alert, setAlert] = useState("");
 
   const run = useCallback(
-    async <T,>(write: () => Promise<ApiResult<T>>, done: (data: T) => string) => {
+    async <T,>(
+      write: () => Promise<ApiResult<T>>,
+      done: (data: T) => string,
+      losesAccess?: (data: T) => boolean,
+    ) => {
       if (pendingRef.current) {
         return false;
       }
@@ -39,10 +45,19 @@ export function useAdminWrite(
       const result = await write();
       pendingRef.current = false;
       setPending(false);
-      // Round 3: the shared rule for 401 and 403 (adminSession.ts).
-      reportSession(result, { onSignedOut, onSessionChanged });
+      // Round 5: decide a loss of access first. adminRequest() already reported a 401 or 403 to
+      // the rule. After a loss no follow-up request goes out: no reload.
       if (result.kind === "signed-out") {
+        onSignedOut();
         return false;
+      }
+      if (result.kind === "forbidden") {
+        setAlert(failureMessage(result));
+        return false;
+      }
+      if (result.kind === "ok" && losesAccess?.(result.data)) {
+        onAccessLost();
+        return true;
       }
       if (result.kind === "ok") {
         setNotice(done(result.data));
@@ -53,7 +68,7 @@ export function useAdminWrite(
       void reload("background");
       return result.kind === "ok";
     },
-    [reload, onSignedOut, onSessionChanged],
+    [reload, onSignedOut, onAccessLost],
   );
 
   return { pending, notice, alert, run };

@@ -116,22 +116,34 @@ function adminRequests(fetchMock: ReturnType<typeof stubApi>): number {
     .length;
 }
 
-// The re-check /me stays pending, so the test sees the closed state that a slow /me gives.
-function meThenPending(): Handler {
-  const pending = deferred();
+// The admin requests that opening each screen sends.
+const INITIAL_LOADS: Record<Screen, number> = { users: 1, teams: 1, members: 3 };
+
+// The first /me says administrator. The re-check /me stays pending until the test answers it.
+function meThenPending() {
+  const recheck = deferred();
   let call = 0;
-  return () => (call++ === 0 ? json(ADMIN) : pending.promise);
+  const handler: Handler = () => (call++ === 0 ? json(ADMIN) : recheck.promise);
+  return { handler, recheck };
 }
 
-async function expectClosedWhileChecking(fetchMock: ReturnType<typeof stubApi>) {
-  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+function expectClosed() {
+  expect(screen.getByText("Checking your access.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
   expect(screen.queryByRole("heading", { name: /^(Users|Teams|Team .*)$/ })).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();
   expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Sign out"]);
-  const before = adminRequests(fetchMock);
+}
+
+// Round 5: counted from the start. After the loss, no admin request goes out: the total stays
+// at the screen's first loads plus the failing write, if there is one.
+async function expectNoRequestAfterLoss(fetchMock: ReturnType<typeof stubApi>, total: number) {
+  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  expectClosed();
+  expect(adminRequests(fetchMock)).toBe(total);
+  await act(async () => window.dispatchEvent(new Event("focus")));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-  expect(adminRequests(fetchMock)).toBe(before);
+  expect(adminRequests(fetchMock)).toBe(total);
 }
 
 const CASES = Object.entries(SITES).flatMap(([name, site]) => [
@@ -142,32 +154,38 @@ const CASES = Object.entries(SITES).flatMap(([name, site]) => [
 test.each(CASES)("%s: answer %i", async (_name, status, site) => {
   window.history.replaceState(null, "", PATHS[site.screen]);
   const answer = status === 401 ? {} : { type: "forbidden" };
-  let failed = false;
+  let failures = 0;
+  const me = meThenPending();
   const fetchMock = stubApi({
     ...DEFAULTS,
-    "GET /api/v1/me": meThenPending(),
-    [site.request]: () => {
-      failed = true;
-      return json(answer, status);
-    },
+    "GET /api/v1/me": me.handler,
+    // One failing answer. After a successful re-check the server answers normally again.
+    [site.request]: (init) => (failures++ === 0 ? json(answer, status) : DEFAULTS[site.request]?.(init) ?? json({})),
   });
   render(<App />);
   await site.act?.();
-  await waitFor(() => expect(failed).toBe(true));
+  await waitFor(() => expect(failures).toBe(1));
   if (status === 401) {
     expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
     expect(screen.queryByText("Checking your access.")).toBeNull();
-  } else {
-    await expectClosedWhileChecking(fetchMock);
+    return;
   }
+  const total = INITIAL_LOADS[site.screen] + (site.act === undefined ? 0 : 1);
+  await expectNoRequestAfterLoss(fetchMock, total);
+  // Only a successful administrator /me reopens the screen, which then loads again.
+  await act(async () => me.recheck.resolve(json(ADMIN)));
+  await waitFor(() => expect(screen.queryByText("Checking your access.")).toBeNull());
+  expect(screen.getByRole("link", { name: "Administration" })).toBeTruthy();
+  await waitFor(() => expect(adminRequests(fetchMock)).toBeGreaterThan(total));
 });
 
-// Round 4: an own role change and an own suspension that the server accepts also close the
-// screens at once, before /me answers.
+// Round 4 and round 5: an own role change and an own suspension that the server accepts close
+// the screens at once. No reload or other admin request follows, also after /me answers.
 test.each([
   [
     "own role change",
     `PATCH /api/v1/users/${SELF.id}`,
+    { ...SELF, role: "contributor" },
     async () => {
       fireEvent.change(await screen.findByRole("combobox", { name: "Role for Ada Admin" }), {
         target: { value: "contributor" },
@@ -175,15 +193,24 @@ test.each([
       await click("Save role for Ada Admin");
     },
   ],
-  ["own suspension", `POST /api/v1/users/${SELF.id}/suspend`, () => click("Suspend Ada Admin")],
-] as const)("%s closes the admin screens", async (_name, request, action) => {
+  [
+    "own suspension",
+    `POST /api/v1/users/${SELF.id}/suspend`,
+    { ...SELF, suspended: true },
+    () => click("Suspend Ada Admin"),
+  ],
+] as const)("%s closes the admin screens and sends nothing more", async (_name, request, saved, action) => {
   window.history.replaceState(null, "", PATHS.users);
+  const me = meThenPending();
   const fetchMock = stubApi({
     ...DEFAULTS,
-    "GET /api/v1/me": meThenPending(),
-    [request]: () => json({ ...SELF, role: "contributor" }),
+    "GET /api/v1/me": me.handler,
+    [request]: () => json(saved),
   });
   render(<App />);
   await action();
-  await expectClosedWhileChecking(fetchMock);
+  await expectNoRequestAfterLoss(fetchMock, INITIAL_LOADS.users + 1);
+  await act(async () => me.recheck.resolve(json({ ...ADMIN, role: "contributor" })));
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(adminRequests(fetchMock)).toBe(INITIAL_LOADS.users + 1);
 });

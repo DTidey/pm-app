@@ -15,6 +15,7 @@ import {
   json,
   page,
   stubApi,
+  testGate,
 } from "./testSupport";
 
 const LIST = "GET /api/v1/teams?limit=200";
@@ -223,6 +224,6 @@ test("while a retirement is pending, no other panel opens, and the answer closes
 // Round 2 (AC13): a 403 on the team list asks the App to re-read /me
 test("a 403 on the team list asks the App to re-read /me", async () => {
   stubApi({ [LIST]: () => json({ type: "forbidden" }, 403) });
-  const { onSessionChanged } = renderTeams();
-  await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+  renderTeams();
+  await waitFor(() => expect(testGate.lost).toHaveBeenCalledTimes(1));
 });
