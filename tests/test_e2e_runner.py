@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from container_support import (
     ROOT,
     compose_environment,
@@ -981,12 +982,17 @@ def test_adversarial_missing_user_bar_text_detected(name: str) -> None:
 
 # ---- packet 022: pull the pinned images before the stack starts ----
 
-DEX_IMAGE = (
-    "ghcr.io/dexidp/dex:v2.46.1"
-    "@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab"
-)
+# Synthetic references only. The real pins live in the Compose file and the Dockerfiles, so a
+# Dependabot update of a pin never breaks these tests (Codex round 1).
 DIGEST = "@sha256:" + "0" * 64
+DEX_IMAGE = f"ghcr.io/dexidp/dex:v0.0.0{DIGEST}"
 PULL_PROFILES = ["--profile", "dev", "--profile", "migrate", "--profile", "operator"]
+
+
+def compose_dex_image() -> str:
+    """The Dex reference exactly as deploy/compose/compose.yaml writes it."""
+    services = yaml.safe_load((ROOT / "deploy/compose/compose.yaml").read_text("utf-8"))["services"]
+    return str(services["dex"]["image"])
 
 
 def _model(**services: dict) -> dict:
@@ -1027,9 +1033,12 @@ def e2e_full_model(tmp_path: Path) -> dict:
 
 
 def test_pulled_images_of_the_e2e_model(e2e_full_model: dict) -> None:
-    assert runner.pulled_images(e2e_full_model) == {"db": postgres_test_image(), "dex": DEX_IMAGE}
-    compose = (ROOT / "deploy/compose/compose.yaml").read_text("utf-8")
-    assert f"    image: {DEX_IMAGE}\n" in compose
+    dex = compose_dex_image()
+    assert runner.pulled_images(e2e_full_model) == {"db": postgres_test_image(), "dex": dex}
+    # The pins are by digest, whatever version Dependabot moves them to.
+    for image in (dex, postgres_test_image()):
+        assert runner.PINNED_REFERENCE.fullmatch(image), image
+    assert runner.repository(dex) == "ghcr.io/dexidp/dex"
     # Every other service of the run is built under the run's tag.
     built = {name for name, service in e2e_full_model["services"].items() if "build" in service}
     assert built == {"api-dev", "web-dev", "proxy-dev", "migrate", "operator"}
@@ -1039,12 +1048,12 @@ def test_pulled_images_of_the_e2e_model(e2e_full_model: dict) -> None:
 def test_pulled_images_selects_every_service_without_build() -> None:
     model = _model(
         api=_built_service(f"pm-app:e2e-{RUN_ID}"),
-        mailpit={"image": f"axllent/mailpit:v1.29.0{DIGEST}"},
+        mailpit={"image": f"axllent/mailpit:v0.0.0{DIGEST}"},
         dex={"image": DEX_IMAGE},
     )
     assert runner.pulled_images(model) == {
         "dex": DEX_IMAGE,
-        "mailpit": f"axllent/mailpit:v1.29.0{DIGEST}",
+        "mailpit": f"axllent/mailpit:v0.0.0{DIGEST}",
     }
     assert runner.pulled_images({"name": PROJECT}) == {}
 
@@ -1053,13 +1062,13 @@ def test_pulled_images_selects_every_service_without_build() -> None:
 @pytest.mark.parametrize(
     "image",
     [
-        "ghcr.io/dexidp/dex:v2.46.1",
+        "ghcr.io/dexidp/dex:v0.0.0",
         "ghcr.io/dexidp/dex:latest",
         "ghcr.io/dexidp/dex",
-        "ghcr.io/dexidp/dex:v2.46.1@sha256:" + "0" * 63,
-        "ghcr.io/dexidp/dex:v2.46.1@sha256:" + "A" * 64,
-        "ghcr.io/dexidp/dex:v2.46.1@sha512:" + "0" * 64,
-        "ghcr.io/dexidp/dex:v2.46.1@sha256:" + "0" * 64 + "\n",
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "0" * 63,
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "A" * 64,
+        "ghcr.io/dexidp/dex:v0.0.0@sha512:" + "0" * 64,
+        "ghcr.io/dexidp/dex:v0.0.0@sha256:" + "0" * 64 + "\n",
         "@sha256:" + "0" * 64,
         "",
     ],
@@ -1096,6 +1105,7 @@ def test_adversarial_built_repository_refused(repository: str) -> None:
 
 def test_repository_name() -> None:
     assert runner.repository(DEX_IMAGE) == "ghcr.io/dexidp/dex"
+    assert runner.repository("ghcr.io/dexidp/dex:v0.0.0") == "ghcr.io/dexidp/dex"
     assert runner.repository(f"registry.local:5000/pm-app{DIGEST}") == "registry.local:5000/pm-app"
     assert runner.repository(f"pm-app:e2e-{RUN_ID}") == "pm-app"
 
@@ -1216,7 +1226,7 @@ def test_later_steps_keep_pull_never(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 # Packet 022 AC7: a pulled image is never an image tag of the run, so the cleanup and
 # `make e2e-clean` never remove it
 def test_pulled_images_are_not_run_tags(tmp_path: Path) -> None:
-    pulled = [DEX_IMAGE, postgres_test_image()]
+    pulled = [compose_dex_image(), postgres_test_image()]
     assert not set(pulled) & set(_run(tmp_path).image_tags())
-    references = [*pulled, "ghcr.io/dexidp/dex:v2.46.1", "postgres:17.12"]
+    references = [*pulled, *(image.split("@", 1)[0] for image in pulled)]
     assert runner.e2e_tags(references) == []
