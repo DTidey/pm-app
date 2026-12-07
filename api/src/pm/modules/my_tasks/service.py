@@ -153,17 +153,24 @@ async def my_tasks(
 
 async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
     """The teams and projects of the actor's rows in every state. So every option is in scope
-    and gives at least one row."""
+    and gives at least one row.
+
+    Review round 2: the options pass the same selectors as the reference check of `my_tasks()`
+    (`visible_teams()`, `visible_projects()`). A readable task can name a retired team, which a
+    Contributor cannot select, so an offered option is never refused."""
     _authorize(actor)
     rows = _assigned(actor).subquery()
+    usable_teams = visible_teams(actor).with_only_columns(team.c.id)
+    usable_projects = visible_projects(actor).with_only_columns(project.c.id)
     teams = (
         select(rows.c.team_id, rows.c.team_name)
+        .where(rows.c.team_id.in_(usable_teams))
         .distinct()
         .order_by(rows.c.team_name, rows.c.team_id)
     )
     projects = (
         select(rows.c.project_id, rows.c.project_display_number, rows.c.project_name)
-        .where(rows.c.project_id.is_not(None))
+        .where(rows.c.project_id.is_not(None), rows.c.project_id.in_(usable_projects))
         .distinct()
         .order_by(rows.c.project_name, rows.c.project_id)
     )

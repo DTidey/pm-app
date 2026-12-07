@@ -296,3 +296,16 @@ async def test_suspended_assignee_stays_stored(app: FastAPI, world: World) -> No
     assert "Suspended" not in names
     assert await _titles(owner, project, "assignment=unassigned") == []
     assert todo_titles((await filtered(owner, project, "")).json())
+
+
+# Review round 2 (AC2, FND-01): a `T-` term with a number longer than a display ID matches no
+# display ID and never falls back to the title, also when a title holds the same text
+async def test_long_display_id_term_matches_nothing(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    project = (await create_project(owner, "Long ID"))["id"]
+    term = "T-12345678901234567890"
+    await new_card(owner, PLATFORM, project, f"Ticket {term}")
+    assert await _titles(owner, project, q(term)) == []
+    assert await _titles(owner, project, q(term.lower())) == []
+    # A plain long number still matches the title text
+    assert await _titles(owner, project, q("12345678901234567890")) == [f"Ticket {term}"]

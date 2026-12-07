@@ -25,9 +25,10 @@ from pm.policy.actor import Actor
 from pm.policy.errors import InvalidReferenceError
 from pm.policy.selectors import eligible_project_people, visible_teams
 
-# FND-01 display-ID rule: `T-104` matches display IDs only, `104` also matches title text. The
-# BIGINT display number has at most 19 digits.
-_DISPLAY_ID = re.compile(r"(t-)?([0-9]{1,19})", re.IGNORECASE)
+# FND-01 display-ID rule: `T-104` matches display IDs only, `104` also matches title text.
+# Review round 2: any number of digits. A number longer than a BIGINT matches no display ID, and
+# a `T-` term then matches nothing, never a title.
+_DISPLAY_ID = re.compile(r"(t-)?([0-9]+)", re.IGNORECASE)
 
 
 def _text_condition(text: str) -> ColumnElement[bool]:

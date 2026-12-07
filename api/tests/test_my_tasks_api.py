@@ -309,3 +309,27 @@ async def test_openapi_and_no_store(app: FastAPI, world: World) -> None:
     contributor = await world.browser(app, "contributor")
     for result in (await my_tasks(contributor), await my_options(contributor)):
         assert result.header("cache-control") == "no-store"
+
+
+# Review round 2 (AC8, AC14, POL-01): the options pass the same selectors as the reference check.
+# A readable assigned task of a team that is retired later does not offer that team to a
+# Contributor, who cannot select it. An administrator sees retired teams, so the team stays.
+async def test_options_leave_out_a_retired_team(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    card = await new_card(owner, DATA, INTRANET, "Old data work")
+    await set_state(world.engine, card["id"], "done")
+    await assign_rows(world, card["id"], "contributor", "admin")
+    await run(world.engine, "UPDATE team SET retired = true WHERE id = :t", t=DATA)
+    contributor = await world.browser(app, "contributor")
+    assert await _titles(contributor, "state=done") == ["Old data work"]
+    options = (await my_options(contributor)).json()
+    assert [team["name"] for team in options["teams"]] == []
+    assert [project["name"] for project in options["projects"]] == ["Intranet refresh"]
+    for team in options["teams"]:
+        assert (await my_tasks(contributor, f"team={team['id']}")).status == 200
+    result = await my_tasks(contributor, f"team={DATA}")
+    assert (result.status, result.json()) == (422, INVALID_REFERENCE)
+    admin = await world.browser(app, "admin")
+    admin_teams = [team["name"] for team in (await my_options(admin)).json()["teams"]]
+    assert admin_teams == ["Data"]
+    assert (await my_tasks(admin, f"team={DATA}&state=done")).status == 200
