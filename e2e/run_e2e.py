@@ -401,7 +401,7 @@ def pulled_images(model: Mapping[str, object]) -> dict[str, str]:
 def compose_model(run: Run) -> Mapping[str, object]:
     """The Compose model of the run. It holds the passwords, so no message ever shows it."""
     command = compose_command(run, *PROFILES, "config", "--format", "json")
-    result = execute(command, "image list", check=False)
+    result = execute_pull_step(command, "image list", STEP_TIMEOUT, check=False)
     if result.returncode != 0:
         tail = "\n".join(result.stderr.splitlines()[-20:])
         raise E2EError(f"image list failed with exit status {result.returncode}\n{tail}")
@@ -425,7 +425,17 @@ def pull_images(run: Run) -> None:
     for service, image in images.items():
         log(f"  {service}: {image}")
     command = compose_command(run, *PROFILES, "pull", "--ignore-buildable", "--quiet", *images)
-    execute(command, "image pull", timeout=PULL_TIMEOUT)
+    execute_pull_step(command, "image pull", PULL_TIMEOUT)
+
+
+def execute_pull_step(
+    command: Sequence[str], step: str, timeout: int, *, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """`execute`, but a stall names the step, not the command line (spec 022, AC5)."""
+    try:
+        return execute(command, step, timeout=timeout, check=check)
+    except subprocess.TimeoutExpired:
+        raise E2EError(f"{step} timed out after {timeout} s") from None
 
 
 def start_database(run: Run, passwords: Mapping[str, str]) -> None:
