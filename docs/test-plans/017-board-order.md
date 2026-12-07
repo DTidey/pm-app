@@ -28,7 +28,7 @@ Spec: `docs/specs/017-board-order.md`
 |---|---|
 | AC1 | `test_task_reorder_api.py`: `test_between_neighbours`, `test_before_only`, `test_after_only`, `test_top_and_bottom_whole_column` |
 | AC2 | `test_task_reorder_api.py`: `test_other_board_keeps_order`, `test_narrow_operation`, `test_order_survives_reload`, `test_new_task_and_move_to_go_to_bottom` |
-| AC3 | `test_task_reorder_api.py`: `test_who_reorders`, `test_reorder_denied`, `test_operational_and_invisible`, `test_viewer_reorder_is_not_found`, `test_team_board_needs_membership`. `test_task_authorize.py`: `test_reorder_matches_move`, `test_adversarial_reorder_wrong_record`. `test_demo_slice.py`: `test_new_routes_need_a_session` (401), `test_posts_need_csrf` (403) |
+| AC3 | `test_task_reorder_api.py`: `test_who_reorders`, `test_reorder_denied`, `test_operational_and_invisible`, `test_viewer_reorder_is_not_found`, `test_team_board_needs_membership`. `test_task_authorize.py`: `test_reorder_matches_move`, `test_adversarial_reorder_wrong_record`. `test_demo_slice.py`: `test_new_routes_need_a_session` (401), `test_posts_need_csrf` (403). `App.test.tsx`: the board writes send the current CSRF token after a rotation (review round 4) |
 | AC4 | `test_task_reorder_api.py`: `test_intended_column`, `test_one_neighbour_left`, `test_both_neighbours_left`, `test_unreadable_neighbour_counts_as_left`, `test_archived_neighbour_counts_as_left`, `test_neighbours_out_of_order` |
 | AC5 | `test_task_reorder_api.py`: `test_concurrent_reorders_both_succeed`, `test_reorder_races_move`, `test_lock_order`, `test_lock_statement_orders_by_id`, `test_cross_board_respace_does_not_deadlock` |
 | AC6 | `test_task_reorder_api.py`: `test_equal_keys_respaced`, `test_long_keys_repaired`, `test_one_long_key_starts_repair` |
@@ -139,6 +139,14 @@ These wait for later work:
   - Move to: a queued unit with its board load
   - Create task: the create request runs in the queue, and the board load after it is queued.
 - The team list of the Create task form is not board data. It keeps its own `useApiData` load.
+
+## Review round 4 (Codex)
+- The board kept the CSRF token of its first render. A focus check can rotate the token while the board stays mounted.
+- `useBoard()` now reads the current token when each write starts.
+- `App.test.tsx`: "a focus check that returns the same user keeps the draft and the board" has two new steps after the rotation:
+  - a reorder, which sends `csrf-new`
+  - a Move to, which sends `csrf-new`.
+- With the old code, the test failed: the reorder sent `csrf-abc`. With the fix, it passes.
 
 ## Mutation checks
 - Review round 3: with a queue that never waits, 11 tests failed, among them every in-flight test. With the controls enabled while the queue is busy, 6 tests failed.

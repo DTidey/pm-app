@@ -26,6 +26,10 @@
   - while the queue is busy, Refresh, Move to, Load more, drag and the four reorder actions are disabled. A write and its reload are one unit, and the reload reads the current board answer
   - an unknown `dir` in the address gives manual order
   - `useApiData` is the packet 013 version again, and `useMoveTask.ts`, `useReorderTask.ts` and `useColumnPages.ts` are gone. The production web code is smaller than in round 2.
+- Review round 4 (Codex):
+  - finding: the board kept the CSRF token of its first render. A focus check can rotate the token, and the board stays mounted. Move to and reorder then sent the old token and got `403`
+  - fix: `useBoard()` reads the current token when each write starts
+  - test: `App.test.tsx` rotates the token to `csrf-new`. A reorder and a Move to after the rotation send `csrf-new`. The test fails on the old code.
 
 ## Spec
 - Spec: `docs/specs/017-board-order.md`
