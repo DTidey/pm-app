@@ -260,9 +260,10 @@ test("a title and a team name with HTML show as text", async () => {
   expect(container.querySelector("img, b, script")).toBeNull();
 });
 
-// Review round 1: a scope change during a pending move. The reload after the move uses the
-// current scope, so the board keeps showing all Done tasks.
-test("Show older Done during a pending move keeps the all scope after the move", async () => {
+// Review round 1: a scope change during a pending move. Packet 017 review round 3: the board
+// runs one request at a time, so the scope load waits for the move and its reload. Both use the
+// all scope, so the board keeps showing all Done tasks.
+test("Show older Done during a pending move loads the all scope after the move", async () => {
   const task = card(1, "todo");
   const pending = deferred();
   const all: ProjectBoard = {
@@ -278,13 +279,13 @@ test("Show older Done during a pending move keeps the all scope after the move",
   await screen.findByText("T-1");
   fireEvent.click(moveButton("T-1", "Blocked"));
   fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
-  await screen.findByText("All 1 Done tasks.");
+  expect(callsTo(fetchMock, BOARD_ALL)).toHaveLength(0);
   await act(async () => {
     pending.resolve(json({ ...task, status: "blocked", workflow_revision: 2 }));
   });
+  await screen.findByText("All 1 Done tasks.");
   await waitFor(() => expect(callsTo(fetchMock, BOARD_ALL)).toHaveLength(2));
   expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
-  expect(screen.getByText("All 1 Done tasks.")).toBeTruthy();
 });
 
 // Review round 1: the move buttons wait for the newest board answer, also when a focus refresh
@@ -337,15 +338,16 @@ test("the board region has its heading while it loads", () => {
   expect(screen.getByRole("region", { name: "Board" })).toBeTruthy();
 });
 
-// Round 3: the reload after a move stalls. A focus refresh answers OK. The board shows the
-// refresh, and the move buttons work again.
-test("a stalled reload after a move does not keep the move buttons disabled", async () => {
+// Round 3 of packet 013 covered a stalled reload that a focus refresh overtook. Packet 017 review
+// round 3: the board runs one request at a time, so the focus refresh waits for the reload after
+// the move. The move buttons stay disabled until both answered, and the newest answer shows.
+test("a focus refresh waits for the reload after a move", async () => {
   const task = card(1, "todo");
   const moved = { ...task, status: "blocked" as const, workflow_revision: 2 };
   const stalled = deferred();
   const answers = [() => json(board([task])), () => stalled.promise, () => json(board([moved]))];
   let index = 0;
-  stubApi({
+  const fetchMock = stubApi({
     [BOARD]: () => answers[Math.min(index++, answers.length - 1)](),
     [moveKey(task)]: () => json(moved),
   });
@@ -356,12 +358,14 @@ test("a stalled reload after a move does not keep the move buttons disabled", as
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
-  await screen.findByRole("heading", { name: "Blocked (1)" });
-  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
+  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
   await act(async () => {
     stalled.resolve(json(board([task])));
   });
-  expect(screen.getByRole("heading", { name: "Blocked (1)" })).toBeTruthy();
+  await screen.findByRole("heading", { name: "Blocked (1)" });
+  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(3);
 });
 
 // Generalising check: a card ID that encodeURIComponent cannot encode fails the move cleanly.

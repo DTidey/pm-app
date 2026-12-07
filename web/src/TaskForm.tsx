@@ -17,6 +17,8 @@ export interface CreatedTask {
 interface TaskFormProps {
   projectId: string;
   csrfToken: string;
+  // Packet 017: the board queue. The create waits for other board requests and they wait for it.
+  run?: <T>(work: () => Promise<T>) => Promise<T>;
   onCreated: (task: CreatedTask) => void;
   onCancel: () => void;
   onSignedOut: () => void;
@@ -42,7 +44,10 @@ function messageOf(result: ApiResult<unknown>): string {
   }
 }
 
-export function TaskForm({ projectId, csrfToken, onCreated, onCancel, onSignedOut }: TaskFormProps) {
+const direct = <T,>(work: () => Promise<T>): Promise<T> => work();
+
+export function TaskForm(props: TaskFormProps) {
+  const { projectId, csrfToken, run, onCreated, onCancel, onSignedOut } = props;
   const teamsData = useApiData(listUsableTeams, onSignedOut);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -68,7 +73,7 @@ export function TaskForm({ projectId, csrfToken, onCreated, onCancel, onSignedOu
       ...(description !== "" && { description }),
       ...(teamId !== "" && { team_id: teamId }),
     };
-    const result = await createTask(body, csrfToken);
+    const result = await (run ?? direct)(() => createTask(body, csrfToken));
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {

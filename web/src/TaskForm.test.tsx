@@ -235,9 +235,9 @@ test("a Cancel click during a pending create keeps the form and its text", async
   expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
 });
 
-// Round 2 adversarial: a failed focus refresh during a pending create must not unmount the form.
-// A remounted form would lose the text and its pending guard.
-test("a failed board refresh during a pending create keeps the form", async () => {
+// Packet 017 review round 3: a failed board refresh keeps the form and its text. A board request
+// that starts during a pending create waits for it (one board request at a time).
+test("a failed board refresh keeps the form, and a refresh waits for a pending create", async () => {
   const pending = deferred();
   let boardAnswers = 0;
   const fetchMock = stubApi({
@@ -248,16 +248,21 @@ test("a failed board refresh during a pending create keeps the form", async () =
   await openForm();
   await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Draft" } });
-  submit();
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByText("The board could not be loaded. Try Refresh.");
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
   submit();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  submit();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
   await act(async () => {
     pending.resolve(json({ display_id: "T-5" }, 201));
   });
   expect(await screen.findByText("Task T-5 created.")).toBeTruthy();
   expect(callsTo(fetchMock, CREATE)).toHaveLength(1);
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(4));
 });
