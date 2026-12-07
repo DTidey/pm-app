@@ -924,6 +924,7 @@ SIGNED_IN_ONLY = {
     "CREATE_PROJECT": "ProjectList.tsx",
     "CREATE_TASK": "Board.tsx",
     "ALL_PROJECTS": "Board.tsx",
+    "MY_TASKS": "App.tsx",  # packet 024: the user-bar link
 }
 
 
