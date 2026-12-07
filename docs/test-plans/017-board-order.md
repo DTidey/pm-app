@@ -43,8 +43,8 @@ Spec: `docs/specs/017-board-order.md`
 | AC15 | `BoardOrder.test.tsx`: "Sort by updates the address, reloads, and turns reordering off". "a board address with a sort loads the sorted board". "the address %s gives manual order" (4 cases). `boardSort.test.ts`: `parseOrder`, `orderQuery`. `route.test.ts`: `replaceQuery` |
 | AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count". The 409 and 400 cases. "Load more keeps the sort, and a new board answer drops the loaded pages" |
 | AC17 | `tests/test_workflow_docs.py::test_readme_demo_slice`. `make e2e-dev` (the walk-through and the leak checks of packet 015) |
-| AC18 | `BoardOrder.test.tsx`: "a late Load more answer does not overwrite a newer reload". "a reload keeps every loaded card of a column with more than 200 cards". "a column that changes during a long reload is reloaded again". "a reload answered with %i after a reorder shows an alert" (503, 403, 404). "a 409 reorder with a failed reload says that the column did not reload". "a Load more failure with a failed reload says that the column did not reload". "a Done column reload updates the Done window note". "a Done column Load more keeps the Done window of its answer". `Board.test.tsx`: "a failed move with a failed reload says only the reason". `useApiData.test.tsx`: the reload kind tests |
-| AC19 | `BoardOrder.test.tsx`: "reordering waits for the manual-order answer after the sort is cleared". "Load more sends the sort of the shown answer while another sort loads". "Load more sends the Done scope of the shown answer while another scope loads" |
+| AC18 | `BoardOrder.test.tsx`: "%s: at most one board request is in flight" (8 request types). "Refresh waits for a pending reorder, and the moved order stays". "a reorder waits for a pending Refresh, and the moved order stays". "Load more waits for a pending %s" (reorder, Refresh). The round 1 tests: the long reload, the reload during a column change, the reload failure alerts and the Done window. `Board.test.tsx`: "a failed move with a failed reload says only the reason". "a focus refresh waits for the reload after a move". "Show older Done during a pending move loads the all scope after the move". `TaskForm.test.tsx`: "a failed board refresh keeps the form, and a refresh waits for a pending create" |
+| AC19 | `BoardOrder.test.tsx`: "reordering waits for the manual-order answer after the sort is cleared". `boardSort.test.ts`: `parseOrder` with `?sort=task_id&dir=up`, `?sort=bogus` and `?sort=title&dir=` |
 
 ## Acceptance tests (06-delivery-and-acceptance)
 - AT-95 (C), project-board parts:
@@ -113,7 +113,35 @@ These wait for later work:
   - the Done scope and the shown Done column
   - the cursors and the current sort.
 
+## Review round 3 (Codex, David's decision 2026-12-07)
+- Every round found another web answer that arrived out of order. One rule now replaces the per-case guards: the board runs at most one request at a time, through `useSerialQueue()`. While the queue is busy, Refresh, Move to, Load more, drag and the reorder actions are disabled.
+- Finding 1 and finding 2 (a Refresh and a reorder that overtake each other): the two "waits for a pending" tests. Both end with the moved order on screen.
+- Finding 3: `parseOrder()` gives manual order for an unknown direction too.
+- Every request type has a test that counts the requests in flight. A focus, a sort change and a Done scope change start while the first request is held. At most one request is in flight.
+- Deleted tests, because they covered only the removed guard code:
+  - "a late Load more answer does not overwrite a newer reload" (round 1)
+  - "a reload of an older board answer does not drop a newer Done page" (round 2)
+  - "a late Load more answer of an older board answer changes nothing" (round 2)
+  - "Load more sends the sort of the shown answer while another sort loads" (round 2)
+  - "Load more sends the Done scope of the shown answer while another scope loads" (round 2).
+- Rewritten tests, because the queue changes their timing:
+  - `Board.test.tsx`: "Show older Done during a pending move keeps the all scope after the move" became "... loads the all scope after the move". The scope load now waits for the move.
+  - `Board.test.tsx`: "a stalled reload after a move does not keep the move buttons disabled" is now:
+    "a focus refresh waits for the reload after a move".
+    Under the rule, no request overtakes a pending one.
+  - `TaskForm.test.tsx`: "a failed board refresh during a pending create keeps the form" is now:
+    "a failed board refresh keeps the form, and a refresh waits for a pending create".
+- `useApiData.ts` and `useApiData.test.tsx` are the packet 013 versions again.
+- The generalising check listed every async path of the board. Each one goes through the queue:
+  - the first board load, Refresh, a window focus, a sort change and a Done scope change: a queued board load
+  - Load more: a queued unit, and its column reload runs in the same unit
+  - a reorder by drag or by button: a queued unit with its column reload
+  - Move to: a queued unit with its board load
+  - Create task: the create request runs in the queue, and the board load after it is queued.
+- The team list of the Create task form is not board data. It keeps its own `useApiData` load.
+
 ## Mutation checks
+- Review round 3: with a queue that never waits, 11 tests failed, among them every in-flight test. With the controls enabled while the queue is busy, 6 tests failed.
 - Review round 2: with only the moved task locked, `test_lock_order` failed and the cross-board test timed out after a deadlock retry. Without the board check, the older-board reload test failed. Without the shown-order gate, the cleared-sort test failed. With the newest order and Done scope in `fetchColumn`, both parameter tests failed.
 - Review round 1: without the generation check in `loadMore`, the late Load more test failed. Without the cursor loop of the reload, both long reload tests failed. Without the kept `done_window`, both Done window tests failed.
 - The fingerprint check removed from `column_page()`: `test_column_changed` failed for `move-out` and `archive`.

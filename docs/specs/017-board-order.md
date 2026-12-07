@@ -120,7 +120,7 @@ Out of scope / non-goals. "Follow-ups" names the C rules that each item touches.
 - `pm.common.problems`: `REORDER_CONFLICT` (409) and `COLUMN_CHANGED` (409).
 - `pm.policy.actions`: `Action.TASK_REORDER`.
 - `pm.main`: the exception handlers and `app.state.cursor_sealer`.
-- `web/src`: `Board.tsx`, `BoardColumn.tsx`, `boardApi.ts`, `route.ts`, and the new `ReorderControls.tsx`, `SortControl.tsx`, `boardSort.ts`, `useColumnPages.ts` and `useReorderTask.ts`.
+- `web/src`: `Board.tsx`, `BoardColumn.tsx`, `boardApi.ts`, `route.ts`, and the new `ReorderControls.tsx`, `SortControl.tsx`, `boardSort.ts`, `placement.ts`, `serialQueue.ts`, `columnRange.ts` and `useBoard.ts`. `TaskForm.tsx` takes the board queue. Review round 3 removed `useMoveTask.ts`, which `useBoard.ts` replaces.
 
 ### Policy (POL-01, POL-02)
 - `task.reorder` has its own action name. Its rule is the `task.move` rule:
@@ -230,20 +230,28 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 - `open()` refuses a token that is empty, longer than 1,024 characters, not base64url, too short, of another version or with a bad tag. It gives `InvalidCursorError` (`400`). It never decrypts before the tag check.
 
 ### Web (project board)
-- Page address: `/projects/<project_id>?sort=<option>&dir=<asc|desc>`. Manual order adds no parameter. A reload reads the parameters. An unknown value counts as manual order. `history.replaceState()` writes the address, so Back still leaves the board.
+- Page address: `/projects/<project_id>?sort=<option>&dir=<asc|desc>`. Manual order adds no parameter. A reload reads the parameters. An unknown sort or an unknown direction gives manual order. A sort without a direction is ascending. `history.replaceState()` writes the address, so Back still leaves the board.
 - Sort by: a labelled select with the five options and a labelled direction select (disabled for manual order). A change reloads the board with `sort` and `dir`.
-- Each board answer keeps the sort, the direction and the Done scope of its request. The screen can still show an older answer while a new one loads.
+- One rule covers every board request (review round 3): the board runs at most one request at a time. `useSerialQueue()` runs the requests one after the other, in the order they start. A request starts at once when the queue is idle. These requests use the queue:
+  - every board load: the first load, Refresh, a window focus, a sort change and a Done scope change
+  - the board load after a move or a create
+  - Load more, and every column reload
+  - Move to, and the reload after it
+  - a reorder by drag or by button, and the column reload after it
+  - Create task.
+- The chosen approach is the queue. Also, while the queue is busy, these controls are disabled: Refresh, Move to, Load more, drag and the four reorder actions. So a user never acts on cards that a pending request replaces. Sort by, the Done scope buttons and a window focus stay available and queue a load.
+- A write and the reload after it are one unit of the queue. The reload reads the board answer that is current when it runs.
+- A column answer changes the board answer only when that board answer is still shown. This check is a second line of defence, behind the queue.
+- Each board answer keeps the sort, the direction and the Done scope of its request.
 - Reordering is on only when the chosen order is manual and the shown answer was loaded in manual order. So, after Sort by is cleared, drag and the four actions stay off until the manual-order answer arrives.
-- Load more and every column reload send the sort, the direction and the Done scope of the shown answer. The cursor is bound to them.
+- Load more and every column reload send the sort, the direction and the Done scope of the shown answer. The cursor is bound to them. A board load uses the sort and the Done scope that are chosen when it runs.
 - While a sort is active: no drag, no Move up, Move down, Move to top or Move to bottom. The board shows "Sorted by <option> — drag to reorder is off." near the Sort by control. Move to stays.
 - Reorder controls on each card, for a writer and manual order only: a group "Reorder <display ID>" with four buttons. Their names are "Move T-12 up", "Move T-12 down", "Move T-12 to top" and "Move T-12 to bottom". Move up is disabled on the first card. Move down is disabled on the last loaded card. Move to top is disabled on the first card. Move to bottom is disabled on the last card of a fully loaded column.
 - Drag: each card of a writer in manual order is `draggable`. A drop on another card of the same column places the card at that card's place. A drop in another column does nothing.
-- Every reorder sends `{board: "project", column, before_id?, after_id?}` or `{board: "project", column, to}` with the CSRF token. One write at a time. The Move to buttons and the reorder buttons wait.
+- Every reorder sends `{board: "project", column, before_id?, after_id?}` or `{board: "project", column, to}` with the CSRF token. The queue runs one request at a time.
 - After the answer, the client reloads the loaded range of that column. Nothing moves on screen before the answer (packet 013 rule).
 - A reload asks for the first page with `limit` = the number of loaded cards, at least 50 and at most 200. Then it follows `next_cursor` until all loaded cards are back or the column ends. The server limit stays 200 for each request.
 - A `409` between two pages of one reload starts the reload again from the first page, once.
-- Each column has a request generation. A reload or a Load more starts a new one. An answer of an older generation changes nothing. A reload ends a pending Load more of that column.
-- Every column request also belongs to one board answer. A new board answer makes every pending column request stale and ends a pending Load more. A column answer never writes into another board answer.
 - Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). The failure reasons are:
   - `409`: "This card moved."
   - `403`: "You cannot reorder this task."
@@ -284,11 +292,11 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC11: Both new routes are in OpenAPI under `/api/v1` with their answers. They are interactive and in the route inventory. A viewer gets `403` on the column route of a visible project and `404` on an invisible or missing one.
 - AC12: Web: a drag onto another card of the same column sends the reorder with the right neighbours and the CSRF token. A drop in another column sends nothing. A viewer gets no draggable card and no reorder controls.
 - AC13: Web: Move up, Move down, Move to top and Move to bottom are labelled buttons that work by keyboard and by click. Each sends the right body. The first and last cards disable the buttons that cannot act. Success announces the reorder in the status line.
-- AC14: Web: after a reorder, a `409` or another failure, the client reloads every loaded card of that column, also past 200 cards. It shows the message. One write runs at a time.
+- AC14: Web: after a reorder, a `409` or another failure, the client reloads every loaded card of that column, also past 200 cards. It shows the message. The board runs one request at a time, and Refresh, Move to, Load more, drag and the reorder actions are disabled while a request runs.
 - AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
-- AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer. A column answer of an older board answer changes nothing.
-- AC19: Web: drag and the four reorder actions are on only for cards that were loaded in manual order. Load more and column reloads send the sort and the Done scope of the shown answer.
+- AC18: Web: at most one board request is in flight at a time, for every request type. A Refresh and a reorder never overtake each other, and the screen ends with the moved order. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer.
+- AC19: Web: drag and the four reorder actions are on only for cards that were loaded in manual order. Load more and column reloads send the sort and the Done scope of the shown answer. An unknown sort or direction in the address gives manual order.
 - AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
 
 ## Security considerations
@@ -375,6 +383,9 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - ARCHITECTURE.md 10.2: record the problem types `reorder_conflict` (409) and `column_changed` (409), the column route, the reorder body and the `sort` and `dir` parameters.
 
 ## Decision log
+- 2026-12-07 (review round 3, David's decision 2026-12-07): one serial queue for every board request replaces the per-case guards of rounds 1 and 2. Every round found another answer that arrived out of order. One rule is simple to check. The request generations of round 1 and the board-identity rules of round 2 are gone. The identity check stays as a second line of defence.
+- 2026-12-07 (review round 3): the controls that act on cards and Refresh are disabled while the queue is busy. Sort by, the Done scope and a window focus queue a load, because they replace the whole board answer.
+- 2026-12-07 (review round 3): `useApiData` is the packet 013 version again. The board has its own loads in `useBoard`, so the round 1 change is not used.
 - 2026-12-06: the cursor holds the anchor card ID, not its sort key. The server reads the key of the anchor in the same snapshot. With the fingerprint check, this gives each card once, also when the anchor got a new key in the same place. The cursor then holds no rank and no hidden sort value.
 - 2026-12-06: the fingerprint covers the loaded IDs and the total. A change after the loaded range that keeps the total does not change the loaded range, so the next page is still correct.
 - 2026-12-06: the cursor uses standard library primitives, not `cryptography`. `cryptography` is only a transitive dependency of `joserfc` and Authlib. A direct import needs a new direct dependency (DEC-11).
@@ -383,12 +394,12 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-06: `task.reorder` is a separate action with the `task.move` rule. Refer to "Policy".
 - 2026-12-06: no drag library. DEC-11 asks to avoid new dependencies, and no DEC selects `dnd-kit`. HTML drag-and-drop events and the four buttons cover KX-10 and WCAG 2.5.7.
 - 2026-12-06: the client reloads the column after a reorder, with no optimistic move. Packet 013 moves nothing before the server answers. A reorder in the loaded range also makes the column cursor invalid, so a reload gets a fresh cursor.
-- 2026-12-07 (review round 1): each column has a request generation, because a late Load more answer wrote an old order over a newer reload.
+- 2026-12-07 (review round 1): each column has a request generation, because a late Load more answer wrote an old order over a newer reload. Superseded by review round 3.
 - 2026-12-07 (review round 1): a reload follows the cursors past 200 cards. The server limit stays 200, and a reload of 250 loaded cards gave only 200.
 - 2026-12-07 (review round 2): the reorder locks the moved task and every task row of the named column in `id` order before any write. The respace wrote rows after the moved task, so two reorders on different boards were able to deadlock.
 - 2026-12-07 (review round 2): each board answer keeps its order and Done scope. Clearing Sort by turned reordering on for sorted cards, and a cursor went out with another sort.
-- 2026-12-07 (review round 2): column requests belong to one board answer. A late answer of an older board answer replaced the column changes of the newer one.
-- 2026-12-07 (review round 1): `useApiData().reload()` resolves with the kind of the newest answer. Then the move and reorder messages claim a reload only after it worked.
+- 2026-12-07 (review round 2): column requests belong to one board answer. A late answer of an older board answer replaced the column changes of the newer one. Superseded by review round 3: the queue is the rule, and the identity check is the second line of defence.
+- 2026-12-07 (review round 1): `useApiData().reload()` resolves with the kind of the newest answer. Then the move and reorder messages claim a reload only after it worked. Superseded by review round 3: the board units read the result of their own load.
 - 2026-12-06: the reorder answer is the card only. AC-08 note 13 allows readable neighbour IDs, but the client reloads the column anyway.
 - 2026-12-06: the reorder does not change `updated_at`. A reorder is not a task edit, and it is not in task activity (KX-10).
 - 2026-12-06: the sort notice is a plain paragraph, not a second `role="status"`. The board keeps one status line for the announcements.

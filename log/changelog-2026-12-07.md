@@ -48,3 +48,31 @@ Packet: `docs/specs/017-board-order.md`
 - `useApiData` keeps the old answer on screen while a new one loads. The reorder gate read the newest Sort by choice. After the sort was cleared, the sorted cards were reorderable, and their neighbours rewrote the manual order.
 - Each board answer now carries the order and the Done scope of its request. Reordering needs a manual choice and a shown answer in manual order.
 - Load more and column reloads send the order and the Done scope of the shown answer. Its cursors are bound to them, so the server does not refuse them with `400`.
+
+# Packet 017, review round 3: one board request at a time
+
+Packet: `docs/specs/017-board-order.md`
+
+## Why one rule replaces the per-case guards
+
+- Rounds 1 and 2 each found another web answer that arrived out of order and wrote over newer state. Each fix added a guard for one case, and the next review found another case.
+- David decided on 2026-12-07 to replace the guards with one rule: the board runs at most one request at a time.
+- `useSerialQueue()` runs every board request in the order it starts. A request starts at once when the queue is idle, so the timing of a single request does not change.
+- `useBoard()` owns the board data and every board request: board loads, column reloads, Load more, Move to, reorders and Create task.
+- A write and the reload after it are one unit. The reload reads the board answer that is current when it runs, so a Refresh can never throw the reload away.
+
+## Why the controls are disabled as well
+
+- The queue alone keeps the answers in order. A queued reorder still uses the neighbours of the cards that the user saw, and a pending Refresh can replace those cards.
+- So Refresh, Move to, Load more, drag and the four reorder actions are disabled while the queue is busy. A user acts only on cards that no pending request replaces.
+- Sort by, the Done scope and a window focus stay available. They replace the whole board answer, so a queued load is correct.
+
+## What became smaller
+
+- `useColumnPages.ts`, `useReorderTask.ts` and `useMoveTask.ts` are gone. The request generations, the shown-board ref and the reload result of `useApiData` are gone.
+- `useApiData` is the packet 013 version again. The project list and the team list of the form still use it.
+- The column answer still checks that its board answer is shown. That is the second line of defence, not the rule.
+
+## Known limit
+
+- A request that never answers keeps the queue busy. The browser ends it with a network error after its own timeout. A page reload also ends it.
