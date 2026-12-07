@@ -40,6 +40,7 @@ class Action(StrEnum):
     USER_MANAGE = "user.manage"
     TASK_CREATE = "task.create"
     TASK_MOVE = "task.move"
+    TASK_REORDER = "task.reorder"
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,8 @@ _RULES: dict[str, Rule] = {
     Action.USER_MANAGE: _no_record(lambda actor: actor.is_administrator),
     Action.TASK_CREATE: ((TaskCreateRecord,), _task_create),
     Action.TASK_MOVE: ((TaskRecord,), _task_move),
+    # Packet 017, AC-08 note 9: a manual reorder is a card move for authority purposes.
+    Action.TASK_REORDER: ((TaskRecord,), _task_move),
 }
 
 

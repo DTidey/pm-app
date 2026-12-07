@@ -34,6 +34,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/projects/{project_id}/board": [
         f"/api/v1/projects/{record}/board" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
     ],
+    # Packet 017: the column page of Load more. A viewer gets 403 or 404, like the board.
+    "/api/v1/projects/{project_id}/board/columns/{status}": [
+        f"/api/v1/projects/{record}/board/columns/todo"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
     "/api/v1/teams": ["/api/v1/teams"],
     "/api/v1/teams/{team_id}": [
         f"/api/v1/teams/{record}" for record in [t.id for t in TEAMS] + [uuid.uuid7()]
@@ -41,7 +46,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
-API_WRITE_ROUTES = {"/api/v1/tasks", "/api/v1/tasks/{task_id}/move"}
+API_WRITE_ROUTES = {
+    "/api/v1/tasks",
+    "/api/v1/tasks/{task_id}/move",
+    "/api/v1/tasks/{task_id}/reorder",  # packet 017
+}
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {
     "/healthz",

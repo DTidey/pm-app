@@ -1,20 +1,37 @@
 // Packet 013: one board column with its cards (KX-01, KX-02, KX-04) and Move to (KX-08).
-import type { ReactNode } from "react";
+// Packet 017: drag within the column, the non-drag reorder actions (KX-10) and Load more (KX-04).
+import { type DragEvent, type ReactNode, useState } from "react";
 
-import type { BoardColumn as Column, TaskCard } from "./boardApi";
+import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
+import { type ReorderAction, actionPlacement, dropPlacement } from "./placement";
+import { ReorderControls } from "./ReorderControls";
+
+const ANNOUNCED: Record<ReorderAction, string> = {
+  up: "up",
+  down: "down",
+  top: "to the top",
+  bottom: "to the bottom",
+};
 
 interface BoardColumnProps {
   column: Column;
   // Absent for a Portfolio viewer: no Move to control.
   onMove?: (card: TaskCard, status: WorkflowState) => void;
+  // Absent for a Portfolio viewer and while a sort is active (KX-11): no drag, no reorder.
+  onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
+  onLoadMore: () => void;
+  loadingMore: boolean;
   moving: boolean;
   footer?: ReactNode;
 }
 
-export function BoardColumn({ column, onMove, moving, footer }: BoardColumnProps) {
+export function BoardColumn(props: BoardColumnProps) {
+  const { column, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
+  const drag = useDrag(column.items, onReorder, moving);
+  const complete = column.next_cursor === null;
   return (
     <section className="board-column" aria-labelledby={headingId}>
       <h3 id={headingId}>
@@ -30,18 +47,90 @@ export function BoardColumn({ column, onMove, moving, footer }: BoardColumnProps
         <p>No tasks.</p>
       ) : (
         <ul className="cards">
-          {column.items.map((card) => (
-            <li key={card.id} className="card">
+          {column.items.map((card, index) => (
+            <li
+              key={card.id}
+              className={drag.dragging === card.id ? "card dragging" : "card"}
+              {...drag.handlers(card, index)}
+            >
               <p className="card-id">{card.display_id}</p>
               <p className="card-title">{card.title}</p>
               <p className="card-team">Team: {card.team.name}</p>
               {onMove !== undefined && <MoveTo card={card} onMove={onMove} moving={moving} />}
+              {onReorder !== undefined && (
+                <ReorderControls
+                  card={card}
+                  first={index === 0}
+                  last={index === column.items.length - 1}
+                  complete={complete}
+                  busy={moving}
+                  onAction={(action) => {
+                    const placement = actionPlacement(column.items, index, action);
+                    if (placement !== null) {
+                      onReorder(card, placement, ANNOUNCED[action]);
+                    }
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
       )}
+      {!complete && (
+        <button
+          type="button"
+          className="load-more"
+          aria-label={`Load more in ${label}`}
+          disabled={loadingMore}
+          onClick={onLoadMore}
+        >
+          Load more
+        </button>
+      )}
     </section>
   );
+}
+
+// KX-10: drag a card onto another card of the same column. A drop in another column does
+// nothing, because only this column knows the dragged card.
+function useDrag(
+  items: TaskCard[],
+  onReorder: BoardColumnProps["onReorder"],
+  moving: boolean,
+) {
+  const [dragging, setDragging] = useState<string | null>(null);
+  const handlers = (card: TaskCard, index: number) => {
+    if (onReorder === undefined || moving) {
+      return {};
+    }
+    return {
+      draggable: true,
+      onDragStart: (event: DragEvent<HTMLLIElement>) => {
+        setDragging(card.id);
+        // Firefox starts a drag only with data. The ID is a server ID, not user text.
+        event.dataTransfer?.setData("text/plain", card.id);
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+        }
+      },
+      onDragOver: (event: DragEvent<HTMLLIElement>) => {
+        if (dragging !== null) {
+          event.preventDefault(); // allows the drop
+        }
+      },
+      onDrop: (event: DragEvent<HTMLLIElement>) => {
+        event.preventDefault();
+        const from = items.findIndex((item) => item.id === dragging);
+        setDragging(null);
+        const placement = dropPlacement(items, from, index);
+        if (placement !== null) {
+          onReorder(items[from], placement, "to a new place");
+        }
+      },
+      onDragEnd: () => setDragging(null),
+    };
+  };
+  return { dragging, handlers };
 }
 
 interface MoveToProps {

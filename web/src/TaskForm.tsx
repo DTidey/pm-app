@@ -1,5 +1,5 @@
 // Packet 013: Create task on a project board (KX-06, AC-06). The project context is fixed.
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "./api";
 import { createTask } from "./boardApi";
@@ -17,6 +17,9 @@ export interface CreatedTask {
 interface TaskFormProps {
   projectId: string;
   csrfToken: string;
+  // Packet 017: the guarded board queue. The create waits for other board requests and they wait
+  // for it. Review round 6: it resolves to null when the board closed before or during the create.
+  run?: <T>(work: () => Promise<T>) => Promise<T | null>;
   onCreated: (task: CreatedTask) => void;
   onCancel: () => void;
   onSignedOut: () => void;
@@ -42,7 +45,16 @@ function messageOf(result: ApiResult<unknown>): string {
   }
 }
 
-export function TaskForm({ projectId, csrfToken, onCreated, onCancel, onSignedOut }: TaskFormProps) {
+const direct = <T,>(work: () => Promise<T>): Promise<T | null> => work();
+
+export function TaskForm(props: TaskFormProps) {
+  const { projectId, csrfToken, run, onCreated, onCancel, onSignedOut } = props;
+  // Packet 017 review round 5: the create can wait in the board queue, and a focus check can rotate
+  // the token meanwhile. The create reads the token when it starts.
+  const token = useRef(csrfToken);
+  useLayoutEffect(() => {
+    token.current = csrfToken;
+  });
   const teamsData = useApiData(listUsableTeams, onSignedOut);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -68,7 +80,10 @@ export function TaskForm({ projectId, csrfToken, onCreated, onCancel, onSignedOu
       ...(description !== "" && { description }),
       ...(teamId !== "" && { team_id: teamId }),
     };
-    const result = await createTask(body, csrfToken);
+    const result = await (run ?? direct)(() => createTask(body, token.current));
+    if (result === null) {
+      return; // the board closed: no request went out, or its answer arrived after the close
+    }
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {

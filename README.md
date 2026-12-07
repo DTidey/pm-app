@@ -291,11 +291,15 @@ Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, s
 | `POST /api/v1/tasks` | Creates a task in To Do with one responsible team, in a project or as operational work | Contributors and administrators who can see the project. Operational work needs membership of the team |
 | `GET /api/v1/projects/{project_id}/board` | The four columns To Do, In Progress, Blocked and Done, at most 50 cards each, with totals. Done shows the last 30 days. `?done=all` shows every Done task | Contributors and administrators who can see the project |
 | `POST /api/v1/tasks/{task_id}/move` | Moves a task to another status with `expected_workflow_revision` and `expected_scope_revision` | Contributors and administrators who can see the task |
+| `POST /api/v1/tasks/{task_id}/reorder` | Packet 017: puts a card in a new place in its column. The body names the board (`project` or `team`), the column that you saw and the new neighbours (`before_id`, `after_id`), or `to` (`top` or `bottom`) | Contributors and administrators who can see the task |
+| `GET /api/v1/projects/{project_id}/board/columns/{status}` | Packet 017: Load more. The next page of one column with `cursor`, or the first `limit` cards without it | Contributors and administrators who can see the project |
 
 - A stale revision gives `409` with the current card. Reload the board and try again.
 - A Portfolio viewer gets `403` on a board and `404` on a move. The project list shows the viewer the four task counts of each project.
 - The project list and the project detail show the task counts for To Do, In Progress, Blocked and Done.
 - Each create and each move writes one task activity event in the same transaction (ACT-01). There is no route that reads activity yet.
+- Packet 017: the board and the column route take `sort` (`manual`, `task_id`, `title`, `state_entered_at` or `updated_at`) and `dir` (`asc` or `desc`). Each column has a `next_cursor` for Load more. The server stores no sort.
+- A reorder changes only the order of the named board. It changes no revision and writes no activity event. A task that is no longer in the named column gives `409` with the current card. A cursor of another column, sort or user gives `400`. A changed column gives `409`. Reload the column in both cases.
 
 `dev-seed` also writes demo data, so the demo starts with cards in every column. A rerun changes nothing.
 

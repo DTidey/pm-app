@@ -24,7 +24,8 @@ from pm.modules.tasks.ranks import lock_columns
 CARD_KEYS = {"id", "display_id", "title", "team", "status", "workflow_revision", "scope_revision"}
 TASK_KEYS = CARD_KEYS | {"description", "project", "detail_revision"}
 BOARD_KEYS = {"project", "columns", "done_window"}
-COLUMN_KEYS = {"status", "items", "total"}
+COLUMN_KEYS = {"status", "items", "total", "next_cursor"}  # packet 017: next_cursor
+COLUMN_PAGE_KEYS = COLUMN_KEYS | {"done_window"}
 DONE_WINDOW_KEYS = {"scope", "cutoff", "recent_total", "all_total"}
 STATES = ["todo", "in_progress", "blocked", "done"]
 NOT_FOUND = {"type": "not_found", "title": "The record was not found.", "status": 404}
@@ -154,3 +155,48 @@ def force_move_overlap(monkeypatch: Any, parties: int = 2) -> list[str]:
 
     monkeypatch.setattr("pm.modules.tasks.service.lock_columns", lock_after_barrier)
     return arrivals
+
+
+# ---- Packet 017-board-order: reorder, column pages and the board orders ----
+
+REORDER_CONFLICT_KEYS = {"type", "title", "status", "current"}
+INVALID_CURSOR = {"type": "invalid_cursor", "title": "The cursor is not valid.", "status": 400}
+COLUMN_CHANGED = {
+    "type": "column_changed",
+    "title": "The column changed. Reload it.",
+    "status": 409,
+}
+
+
+async def reorder(
+    browser: Browser, task_id: uuid.UUID | str, column: str = "todo", **body: Any
+) -> Result:
+    """POST the reorder. `body` holds `before_id`, `after_id` or `to`, and can set `board`."""
+    payload = {"board": "project", "column": column}
+    payload.update({key: str(item) for key, item in body.items()})
+    return await post(browser, f"/api/v1/tasks/{task_id}/reorder", payload)
+
+
+async def column_page(
+    browser: Browser, project_id: uuid.UUID | str, status: str, query: str = ""
+) -> Result:
+    return await get(browser, f"/api/v1/projects/{project_id}/board/columns/{status}", query)
+
+
+async def board_order(
+    engine: AsyncEngine, board: str, scope: uuid.UUID | str, state: str
+) -> list[str]:
+    """The titles of a whole board column in (rank, id) order, read on the owner role."""
+    rank, scope_column = (
+        ("project_board_rank", "project_id")
+        if board == "project"
+        else ("team_board_rank", "team_id")
+    )
+    titles_in_order: list[str] | None = await value(
+        engine,
+        f"SELECT json_agg(title ORDER BY {rank}, id) FROM task"  # nosec B608 - constant names
+        f" WHERE {scope_column} = :scope AND workflow_state = :state",
+        scope=uuid.UUID(str(scope)),
+        state=state,
+    )
+    return titles_in_order or []

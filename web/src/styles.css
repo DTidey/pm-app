@@ -121,3 +121,36 @@ td {
   gap: 0.25rem;
   align-items: center;
 }
+
+/* Packet 017: Sort by, the reorder actions, drag and Load more (KX-04, KX-10, KX-11). */
+.sort-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.sort-notice {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reorder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  margin-top: 0.25rem;
+}
+
+.card[draggable="true"] {
+  cursor: grab;
+}
+
+.card.dragging {
+  opacity: 0.5;
+}
+
+.load-more {
+  margin-top: 0.5rem;
+}

@@ -39,13 +39,18 @@ export function card(n: number, status: WorkflowState, revision = 1): TaskCard {
   };
 }
 
-export function board(cards: TaskCard[], totals: Partial<Record<WorkflowState, number>> = {}) {
+// Packet 017: `cursors` gives a column a next_cursor (Load more).
+export function board(
+  cards: TaskCard[],
+  totals: Partial<Record<WorkflowState, number>> = {},
+  cursors: Partial<Record<WorkflowState, string>> = {},
+) {
   const states: WorkflowState[] = ["todo", "in_progress", "blocked", "done"];
   const result: ProjectBoard = {
     project: { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" },
     columns: states.map((status) => {
       const items = cards.filter((c) => c.status === status);
-      return { status, items, total: totals[status] ?? items.length };
+      return { status, items, total: totals[status] ?? items.length, next_cursor: cursors[status] ?? null };
     }),
     done_window: {
       scope: "recent",

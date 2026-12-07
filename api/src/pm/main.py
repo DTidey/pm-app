@@ -19,22 +19,26 @@ from pm.auth.sessions import SessionLimits
 from pm.common.no_store import NoStoreMiddleware
 from pm.common.pagination import InvalidCursorError
 from pm.common.problems import (
+    COLUMN_CHANGED,
     FORBIDDEN,
     INVALID_CURSOR,
     INVALID_REFERENCE,
     NOT_FOUND,
+    REORDER_CONFLICT,
     REVISION_CONFLICT,
     UNAUTHENTICATED,
     WRITE_CONFLICT_RETRY,
     problem,
 )
+from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine
 from pm.modules.boards import router as boards_router
+from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.projects import router as projects_router
 from pm.modules.tasks import router as tasks_router
-from pm.modules.tasks.errors import RevisionConflictError
+from pm.modules.tasks.errors import ReorderConflictError, RevisionConflictError
 from pm.modules.teams import router as teams_router
 from pm.modules.users import router as users_router
 from pm.policy.errors import (
@@ -50,6 +54,7 @@ _POLICY_PROBLEMS = {
     ForbiddenError: FORBIDDEN,
     InvalidCursorError: INVALID_CURSOR,
     InvalidReferenceError: INVALID_REFERENCE,
+    ColumnChangedError: COLUMN_CHANGED,
 }
 
 
@@ -68,6 +73,12 @@ async def _revision_conflict(_request: Request, exc: Exception) -> Response:
     if not isinstance(exc, RevisionConflictError):  # registered for this type only
         raise exc
     return problem({**REVISION_CONFLICT, "current": exc.current.model_dump(mode="json")})
+
+
+async def _reorder_conflict(_request: Request, exc: Exception) -> Response:
+    if not isinstance(exc, ReorderConflictError):  # registered for this type only
+        raise exc
+    return problem({**REORDER_CONFLICT, "current": exc.current.model_dump(mode="json")})
 
 
 async def _validation_failed(_request: Request, exc: Exception) -> Response:
@@ -108,6 +119,8 @@ def create_app(
 
     app = FastAPI(title="pm-app API", lifespan=lifespan)
     app.state.engine = engine
+    # Packet 017: the key of the sealed board cursors, random for each process (DEC-28.6).
+    app.state.cursor_sealer = CursorSealer.random()
     app.state.oidc = OidcClient(identity)
     app.state.session_limits = SessionLimits(
         identity.session_idle_seconds, identity.session_absolute_seconds
@@ -117,6 +130,7 @@ def create_app(
         app.add_exception_handler(error, _policy_problem)
     app.add_exception_handler(RequestValidationError, _validation_failed)
     app.add_exception_handler(RevisionConflictError, _revision_conflict)
+    app.add_exception_handler(ReorderConflictError, _reorder_conflict)
     app.add_exception_handler(WriteRetryExhaustedError, _write_retry_exhausted)
     app.add_middleware(CsrfMiddleware, allowed_origin=identity.allowed_origin)
     app.add_middleware(NoStoreMiddleware)
