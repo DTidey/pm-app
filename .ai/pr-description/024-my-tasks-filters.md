@@ -65,12 +65,25 @@
 - Generalising check: the board queue binds Load more and column reloads to the filters and the generation of the shown answer (round 1). No other request combines a cursor of one filter with another filter. No other `401` waits for another request. Every option list now uses the selector of its reference check: board teams (`visible_teams()`), board people (`eligible_project_people()`), My tasks teams and projects.
 - A mutation check put the round 1 `useMyTasks.ts` back. Two of the new My tasks tests then failed.
 
+## Final round
+- The branch merges `origin/main` (`b48b8c0`: packets 023 and docs-019-sync). Only `log/changelog-2026-12-07.md` had a conflict. Both entries stay, main first.
+- The Codex review of `d7de727` found three issues. Each fix is a new commit with its own test. Each test fails on the old code:
+  - `web/src/useMyTasks.ts`: the pending Load more belongs to the shown page that sent it. After a filter change, the new page loads its next page while the old request still waits. The late old answer neither changes the new results nor clears the new pending state.
+  - `web/src/useBoard.ts`: a filter change drops the follow-up read of a reorder or a move. The write still reports its `403` or `409` reason, without a reload claim. The move, placement and rank rules of packets 017 and 023 do not change.
+  - `api/src/pm/modules/my_tasks/router.py`: the states use the board order of `WorkflowState`. No `state` and an explicit selection of the default states share one cursor context. Another effective filter still gives `400`.
+- Generalising check:
+  - The board column cursor already binds a canonical filter: sorted unique people and teams, and the trimmed text.
+  - The people cursor binds the project.
+  - The web sends My tasks filters in one canonical order.
+  - The other write followed by a read is Create task. Its notice shows before the refresh, so a dropped refresh hides no feedback.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 2): 2516 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. Vitest: 470 tests in 24 files pass. `vite build` and `check:no-eval` pass.
+- `make test` (final round, after the merge): 2534 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. Vitest: 477 tests in 24 files pass. `vite build` and `check:no-eval` pass.
 - `make security`: Bandit, pip-audit ("No known vulnerabilities found"), `npm audit` in `web/` and `e2e/` (0 vulnerabilities) pass.
 - `make precommit`: ruff and ruff-format pass on every file.
-- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28424` (round 1) and 28425 (round 2): 10 passed each time, including the My tasks and filter steps. Each run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
+- `make e2e-dev` with `PM_E2E_HTTPS_PORT=28424` (round 1), 28425 (round 2) and 28426 (final round): 10 passed each time. Each run removed every container, network, volume and image tag. `make e2e-clean` then found nothing to remove.
+- The final round ran with the shared `.venv`, `UV_NO_SYNC=1` and `PYTHONPATH=<worktree>/api/src`. No install and no sync ran. The `.venv` did not change.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## Security Review
@@ -100,14 +113,15 @@
 ## Changelog
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
-## Questions for David
-- Landing page: MY-01 (C) says My tasks is the landing page of Contributors and administrators. This packet makes `/` My tasks for them. The project list moves behind the "Projects" link. Do you agree, or do you want a separate switch first?
-- Free text: the brief said "Filters stay in the URL". KX-07 (C) keeps free text out of the address and the history state. The text therefore returns only on a return from the task page. Is this the behaviour that you want?
-- Refused filter values: a hidden or missing team or person gives `422 invalid_reference`, not a silent drop. A bookmarked address with a person who became ineligible then shows "A filter is not available" with Clear filters. Do you agree?
-- Filters and Sort by: they combine. The sort applies within the filtered column, and reorder stays on while filtered in manual order (KX-10 C). Clear filters keeps the sort. Is that right?
-- My tasks order: display ID descending (newest first). MY-01 gives no order. Do you want another order, for example by state?
-- Eligible people: the assignment filter offers the people who can become an assignee (packet 019 rule). A suspended stored assignee is not offered, but still counts as assigned. Do you want such people in the filter (ON-02 P)?
-- Team options: an administrator sees retired teams in the team filter, a Contributor does not. Is that right?
+## Product decisions (PM-7 A, David, 2026-12-07)
+David decided to keep the behaviour of the branch. The spec "Decision log" records it:
+- Contributors and administrators land on My tasks at `/`. Portfolio viewers keep the project list.
+- The board text term stays in page memory. The board restores it on a return from the task page (KX-07). It never goes to the page address or the history state.
+- A hidden or missing filter value gives `422 invalid_reference`.
+- Clear filters keeps the sort. Manual order still allows reorder while filters are active.
+- My tasks sorts by display ID descending.
+- Suspended people are not filter options, but their tasks still count as assigned.
+- Only administrators can filter by retired teams.
 
 ## Open Risks
 - Archive inclusion in My tasks is not built, because no archive operation exists on `main` (Increment 4). The default exclusion of archived work is built and tested through the stored flags.

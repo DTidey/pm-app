@@ -372,3 +372,22 @@ Packet: `docs/specs/017-board-order.md`
 
 ### Why any number of digits after `T-`
 - FND-01 says that a `T-` term matches display IDs only. A 20-digit term fell back to title matching. Now it matches nothing.
+
+## Packet 024 final round (Codex, PM-7 A)
+
+### Why the pending Load more belongs to its page
+- Round 2 kept one flag for the pending Load more. After a filter change, the flag of the old request blocked the Load more of the new page. The late old answer then cleared the flag of the new request.
+- Now the hook keeps the shown page that sent the pending request. A new shown page releases it. Only the owner clears it, and only while its page is shown.
+
+### Why a dropped follow-up read keeps the write feedback
+- A reorder or a move reads the board again after the write. Round 1 made that read stop the whole unit after a filter change. The `403` or `409` reason of the write then never showed.
+- Now the follow-up read alone drops. The answer of the old filter changes nothing. The write reports its reason without a reload claim, and the load of the new filter runs next in the queue.
+- The move, placement and rank rules of packets 017 and 023 do not change. The fix stays in the filter and queue code of this packet.
+
+### Why the My tasks states use the board order
+- The router sorted the states by name, and the default kept the board order. No `state` and the explicit default states then gave two cursor contexts for one filter.
+- Now both use the order of `WorkflowState`. A cursor continues across the two forms. Another effective filter still gives `400`.
+
+### How the checks ran without the private venv
+- The final round allowed no installs. The shared `.venv` points at David's checkout through `pm_app.pth`.
+- The checks ran with `UV_NO_SYNC=1` and `PYTHONPATH=<worktree>/api/src`. `PYTHONPATH` comes before the `.pth` entry, so Python imports the worktree code. The shared `.venv` did not change.

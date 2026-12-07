@@ -32,6 +32,7 @@
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
 | David's decision 2026-12-07 (packet 024 scope, Increment 2) | Decision of the product owner | This spec | Build My tasks and the project board filters |
+| David's decision PM-7 A (2026-12-07) | Decision of the product owner | This spec, "Decision log" | Keep the landing page, the text memory, the `422` answer, the sort and reorder rules, the My tasks order and the filter options of this branch |
 | 06, section 2.3, Increment 2 row | C | 06-delivery-and-acceptance.md | Part: "selected board filters" and "selected search/My tasks basics". Search waits. Refer to "Follow-ups" |
 | MY-01 | C | 01-work-management.md, section 10 | Fixed My tasks page for Contributors and administrators, as their landing page. Viewers keep the project list. Stored assignees with current task access. Default: unarchived To Do, In Progress and Blocked tasks whose project is not archived. State, team, project and work-origin filters. Explicit Done inclusion. Each task once, with a direct link. No saved views. Archive inclusion waits (Increment 4) |
 | KX-03 | C | 01-work-management.md, section 9.1 | Project board: title/ID text, one assignment mode (Anyone, Me, Unassigned, selected eligible people) and responsible team. AND across fields, OR within one field. Clear filters. Every option, count and result in the actor's scope. Filters apply to all columns and loaded pages. No saved views. Team board filters wait (Increment 3) |
@@ -347,3 +348,14 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-07 (review round 2, Codex): every option list uses the selector of its reference check. The My tasks team and project options now pass `visible_teams()` and `visible_projects()`. The board teams (`GET /api/v1/teams`) and people already did.
 - 2026-12-07 (review round 2, Codex): `useRoute()` counts each visit, also when only the query changes, and My tasks is keyed by it. "My tasks" from a filtered address resets the filters, and Back restores them.
 - 2026-12-07 (review round 2, Codex): any `T-<digits>` term is an ID-only term. A number with more digits than a display ID matches nothing.
+- 2026-12-07 (PM-7 A, David): the behaviour of the branch stays. David decided these points:
+  - Contributors and administrators land on My tasks at `/`. Portfolio viewers keep the project list.
+  - The board text term stays in page memory. The board restores it on a return from the task page (KX-07). It never goes to the page address or the history state.
+  - A hidden or missing filter value gives `422 invalid_reference`.
+  - Clear filters keeps the sort. Manual order still allows reorder while filters are active.
+  - My tasks sorts by display ID descending.
+  - Suspended people are not filter options, but their tasks still count as assigned.
+  - Only administrators can filter by retired teams.
+- 2026-12-07 (final round, Codex): the pending state of a My tasks Load more belongs to the shown page that sent it. A late answer of an old filter neither blocks nor clears the Load more of the new page.
+- 2026-12-07 (final round, Codex): a filter change drops the follow-up read of a reorder or a move. The write still reports its `403` or `409` reason. The reason then has no reload claim. The move, placement and rank rules of packets 017 and 023 do not change.
+- 2026-12-07 (final round, Codex): My tasks states use the board order of `WorkflowState`. No `state` and an explicit selection of the default states are one filter with one cursor context.

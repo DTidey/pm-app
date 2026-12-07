@@ -178,6 +178,14 @@ Spec: `docs/specs/024-my-tasks-filters.md`
 - The Codex review of `de93ff0` found five issues. Each fix has a test that fails without it. One exception is "a late Load more 400 of an old filter changes nothing". The load counter already covered that case, so the test guards it.
 - A mutation check put the round 1 `useMyTasks.ts` back. "Load more waits while a filter reload is in flight" and "the hook sends no Load more while a reload is in flight" then failed.
 
+## Final round
+- The Codex review of `d7de727` found three issues. Each fix has a test that fails without it. A mutation check put the old code back for each test:
+  - `web/src/MyTasks.test.tsx`: "a pending Load more of an old filter does not block or clear the new one" (AC14, AC15).
+  - `web/src/BoardFilters.test.tsx`: "a reorder 403 during a filter change still shows its reason" and the `409` case (AC12).
+  - `web/src/BoardFilters.test.tsx`: "a move 403 with a dropped follow-up read still shows its reason" and the `409` case (AC12).
+  - `api/tests/test_my_tasks_api.py::test_cursor_across_default_state_forms` (AC8).
+- The branch merges `origin/main` (packets 023 and docs-019-sync). Only the day log had a conflict. Both entries stay, main first.
+
 ## Notes
 - Flaky risks:
   - The web tests that hold a request with `deferred()` wait for the request before they change the filter. Otherwise the old request never starts, which is the rule under test in another test.
