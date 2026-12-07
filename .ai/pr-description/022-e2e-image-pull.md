@@ -8,6 +8,9 @@
   - No message shows the Compose model, because the model holds the database passwords of the run.
 - The stack start, `migrate` and `dev-seed` keep `--pull never`. The cleanup and `make e2e-clean` do not change. The run does not remove the pulled third-party images.
 - No pinned version or digest changes. No dependency is added. `.github/workflows/e2e.yml` does not change.
+- Codex round 1: the tests hold no copy of a pinned version or digest.
+  - `test_pulled_images_of_the_e2e_model` reads the Dex reference from `deploy/compose/compose.yaml` and checks its full `@sha256:` digest. A Dependabot Dex update therefore passes the test.
+  - The unit tests use synthetic `v0.0.0` references with a zero digest.
 
 ## Spec
 - Spec: `docs/specs/022-e2e-image-pull.md`
@@ -51,8 +54,9 @@
   - This host has both images in its cache, so the run proves the step and the order, not a cold pull. The cached images stayed on the host.
 - Cold runner proof: after the PR opens, Hermes starts the `E2E` workflow on the branch by manual start.
 - Compose versions: 5.8.0 on this host, and 5.1.3 on the runner image `ubuntu-26.04` (runner image readme). Both have `pull --ignore-buildable`.
+- Codex round 1 proof: a changed `compose.yaml` with another Dex tag and digest. The pull tests of `tests/test_e2e_runner.py` passed (8 tests). The script then restored the file.
 - `make lint` passed (Ruff, mypy, import-linter, `tsc`, ESLint).
-- `make test` passed: pytest 1831 passed and 0 skipped (29 new cases), so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
+- `make test` passed after Codex round 1: pytest 1831 passed and 0 skipped (29 new cases, the same count as round 1), so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
 - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `448dbed` as the base.
 - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.

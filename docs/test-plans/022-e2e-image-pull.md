@@ -15,6 +15,11 @@ Spec: `docs/specs/022-e2e-image-pull.md`
 ## How the tests run
 - `make test` runs `tests/test_e2e_runner.py`. The new tests call the functions of the run script with a fake `execute`. They need no Docker and no network.
 - One test (`test_pulled_images_of_the_e2e_model`) runs `docker compose config` on the real Compose files. It needs the Compose CLI only, as the other model tests of the file do.
+- Codex round 1: no test holds a copy of a pinned version or digest.
+  - `test_pulled_images_of_the_e2e_model` reads the Dex reference from `deploy/compose/compose.yaml` with `yaml.safe_load`. The PostgreSQL reference comes from `api/tests/conftest.py`.
+  - The test checks that both references have a full `@sha256:` digest.
+  - The other tests use synthetic references, for example `ghcr.io/dexidp/dex:v0.0.0@sha256:` with 64 zeros.
+  - A local proof changed the Dex tag and digest in `compose.yaml` to other values. The pull tests passed. The script then restored the file.
 - A local `make e2e-dev` run proves the step on the developer host. The PR draft records the result.
 - The proof on a new runner is a manual start of the `E2E` workflow on the branch, after the PR opens. Hermes starts it.
 

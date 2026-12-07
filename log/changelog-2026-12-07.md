@@ -67,3 +67,10 @@
 - Dex: no path onto a new runner before this packet. Now the pull step.
 - PostgreSQL 17 (`PM_E2E_POSTGRES_IMAGE`): `up db` pulled it with the default policy. Now the pull step pulls it first.
 - The base images of both Dockerfiles, the uv image and the Dockerfile frontend: BuildKit pulls them during the build. All are pinned by digest. No change.
+
+## Codex round 1: no copy of a pin in the tests
+- Round 1 of `test_pulled_images_of_the_e2e_model` compared the model with a literal copy of the Dex version and digest. Dependabot updates `deploy/compose/compose.yaml`, so each Dex update failed the required `test` job.
+- The test now reads the Dex reference from `compose.yaml` and checks its digest. The unit tests use synthetic `v0.0.0` references.
+- A search of the new test code found no other copy of a pin. The PostgreSQL reference already came from `api/tests/conftest.py`.
+- Pins on `main` that stay on purpose: `api/tests/conftest.py` (the one source of the PostgreSQL test image), and three adversarial cases in `tests/test_dockerfile.py`.
+- Proof: with another Dex tag and digest in a changed `compose.yaml`, the pull tests passed. The file was then restored.

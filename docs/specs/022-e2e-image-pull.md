@@ -196,3 +196,7 @@ Test plan: `docs/test-plans/022-e2e-image-pull.md`
 - 2026-12-07: the step runs after the build. The build already needs the network for the base images, so a network failure shows up there first. The env file exists before the build, so the Compose model is complete.
 - 2026-12-07: no change to the cleanup. A pulled image is a pinned third-party image. Other runs at the same time can use it, and a removal of a shared image can break them.
 - 2026-12-07: no change to `e2e.yml`. The failure is in the run script, and a developer host with no cached images fails the same way.
+- 2026-12-07 (Codex round 1): the tests hold no copy of a pinned version or digest.
+  - `test_pulled_images_of_the_e2e_model` reads the Dex reference from `deploy/compose/compose.yaml`. It checks that the reference has a full `@sha256:` digest.
+  - The unit tests use synthetic `v0.0.0` references with a zero digest.
+  - Round 1 compared the model with a copy of the Dex pin. Every Dependabot update of the Dex image then failed a required test.
