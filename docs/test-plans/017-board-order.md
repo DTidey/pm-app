@@ -148,6 +148,19 @@ These wait for later work:
   - a Move to, which sends `csrf-new`.
 - With the old code, the test failed: the reorder sent `csrf-abc`. With the fix, it passes.
 
+## Review round 5 (Codex)
+- Finding 1: `TaskForm` reads the CSRF token when the create starts. `App.test.tsx`: "a create queued behind a Refresh sends the token rotated meanwhile". It failed on the old code with `csrf-abc` and passes with the fix.
+- The other writes with the CSRF header:
+  - Move to and reorder: in the board queue, and they read the current token since round 4
+  - Create project: on the project list, not in the board queue. It sends at once
+  - Sign out: in the app shell, not in the board queue. It sends at once.
+- Finding 2: every board request goes through `request()` in `useBoard`. A closed board stops the unit. The tests in `BoardOrder.test.tsx` are:
+  - "a reorder that answers after the board closed sends no column reload"
+  - "a Load more that answers after the board closed sends no reload".
+  Both failed on the round 4 code with one column reload, and pass with the fix.
+- Finding 3: no code change. The spec decision log records David's decision.
+- "a reload keeps every loaded card of a column with more than 200 cards" has a 20-second timeout. It took more than 5 seconds in a full run on the loaded test machine. Alone, it took about 2 seconds with and without this round's change.
+
 ## Mutation checks
 - Review round 3: with a queue that never waits, 11 tests failed, among them every in-flight test. With the controls enabled while the queue is busy, 6 tests failed.
 - Review round 2: with only the moved task locked, `test_lock_order` failed and the cross-board test timed out after a deadlock retry. Without the board check, the older-board reload test failed. Without the shown-order gate, the cleared-sort test failed. With the newest order and Done scope in `fetchColumn`, both parameter tests failed.

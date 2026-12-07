@@ -383,6 +383,9 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - ARCHITECTURE.md 10.2: record the problem types `reorder_conflict` (409) and `column_changed` (409), the column route, the reorder body and the `sort` and `dir` parameters.
 
 ## Decision log
+- 2026-12-07 (review round 5): David's decision 2026-12-07: the column change check covers the loaded cards and the column total only. A later docs packet records this as a KX-04 clarification.
+- 2026-12-07 (review round 5): Create task reads the CSRF token when its request starts. It can wait in the board queue while a focus check rotates the token.
+- 2026-12-07 (review round 5): every board request goes through one check. A request does not start, and its answer changes nothing, when the board is closed. The unit then stops, so a closed board sends no follow-up reload (packet 013 rule).
 - 2026-12-07 (review round 3, David's decision 2026-12-07): one serial queue for every board request replaces the per-case guards of rounds 1 and 2. Every round found another answer that arrived out of order. One rule is simple to check. The request generations of round 1 and the board-identity rules of round 2 are gone. The identity check stays as a second line of defence.
 - 2026-12-07 (review round 3): the controls that act on cards and Refresh are disabled while the queue is busy. Sort by, the Done scope and a window focus queue a load, because they replace the whole board answer.
 - 2026-12-07 (review round 3): `useApiData` is the packet 013 version again. The board has its own loads in `useBoard`, so the round 1 change is not used.

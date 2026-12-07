@@ -31,6 +31,11 @@
   - fix: `useBoard()` reads the current token when each write starts
   - test: `App.test.tsx` rotates the token to `csrf-new`. A reorder and a Move to after the rotation send `csrf-new`. The test fails on the old code.
 
+- Review round 5 (Codex, David's decision 2026-12-07):
+  - finding 1: Create task read the CSRF token at submit. A create that waits behind a Refresh now reads the current token when it starts
+  - finding 2: a column reload or Load more of a closed board still ran. Every board request now goes through one check, and a closed board stops the unit
+  - finding 3: accepted as the spec reading. The spec decision log and the Open Risks record it.
+
 ## Spec
 - Spec: `docs/specs/017-board-order.md`
 - Test plan: `docs/test-plans/017-board-order.md`
@@ -93,6 +98,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- David's decision 2026-12-07: the column change check covers the loaded cards and the column total only. A later docs packet records this as a KX-04 clarification.
 - A board request that never answers keeps the board busy, so Refresh and the card controls stay disabled. The browser ends such a request with a network error after its own timeout. A reload of the page also ends it.
 - The cursor encryption is hand-written from standard library primitives (DEC-11: no new dependency). The construction is standard encrypt-then-MAC, and the tests flip every bit. A later packet can move to an AEAD library under its own DEC.
 - The cursor key is random for each process. That is correct for one API process (DEC-28.6). A second process or replica needs a shared key setting first.
