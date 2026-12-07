@@ -120,19 +120,23 @@ export function replaceQuery(query: string): void {
 
 // The current route, and a navigate function that adds a history entry. Back and Forward
 // fire `popstate`, which updates the route.
-export function useRoute(): [Route, Navigate] {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+// Packet 024, review round 2: the third value counts the visits. Each navigation and each Back or
+// Forward adds 1, also when only the query changes. A screen that reads its state from the query
+// (My tasks) uses it as its key, so it reads the address again. `replaceQuery()` adds nothing.
+export function useRoute(): [Route, Navigate, number] {
+  const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, visit: 0 }));
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () =>
+      setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const navigate = useCallback((path: string, state?: BoardReturn) => {
     window.history.pushState(state ?? null, "", path);
-    setPathname(window.location.pathname);
+    setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
   }, []);
 
-  return [parseRoute(pathname), navigate];
+  return [parseRoute(location.pathname), navigate, location.visit];
 }

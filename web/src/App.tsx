@@ -46,7 +46,7 @@ function replaceLocation(url: string): void {
 export function App({ navigate = replaceLocation }: AppProps) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
-  const [route, navigateRoute] = useRoute();
+  const [route, navigateRoute, visit] = useRoute();
   // Round 3: each /me read gets a number. An answer applies only when it is newer than the last
   // applied answer, so an older answer never replaces a newer one. A sign-out marks every read
   // that was sent before it as applied, so only a read sent after it can sign the user in.
@@ -319,6 +319,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
             <Screen
               key={`${session.me.id}:${accessGeneration}`}
               route={route}
+              visit={visit}
               me={session.me}
               navigate={navigateRoute}
               onSignedOut={screenSignedOut}
@@ -334,6 +335,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
 interface ScreenProps {
   route: Route;
+  // Packet 024, review round 2: the visit count of the address (useRoute).
+  visit: number;
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
@@ -342,7 +345,8 @@ interface ScreenProps {
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
-function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck }: ScreenProps) {
+function Screen(props: ScreenProps) {
+  const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -389,7 +393,9 @@ function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck
   // project list stays the landing page of Portfolio viewers.
   if (route.name === "my-tasks" || (route.name === "home" && canWrite(me.role))) {
     return canWrite(me.role) ? (
-      <MyTasks navigate={navigate} onSignedOut={onSignedOut} />
+      // Review round 2: a new visit reads the filters of the address again, also for "My tasks"
+      // from a filtered My tasks address and for Back and Forward between its entries.
+      <MyTasks key={visit} navigate={navigate} onSignedOut={onSignedOut} />
     ) : (
       <NotFound navigate={navigate} />
     );

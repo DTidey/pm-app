@@ -1237,3 +1237,35 @@ test("a return from the task page restores the board text term", async () => {
   expect(window.location.search).toBe("");
   expect(screen.queryByText("T-1")).toBeNull();
 });
+
+// Review round 2 (AC14): "My tasks" from a filtered My tasks address reads the address again, so
+// the screen and a reload agree. Back restores the filtered address and the filtered results.
+test("My tasks follows the address on navigation and on Back", async () => {
+  window.history.replaceState(null, "", "/my-tasks");
+  const done = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+  const open = { id: "0190c000-0000-7000-8000-000000000001", display_id: "T-1", title: "Open task",
+    status: "todo", team: { id: "0190b000-0000-7000-8000-000000000001", name: "Platform" }, project: null };
+  const closed = { ...open, id: "0190c000-0000-7000-8000-000000000002", display_id: "T-2",
+    title: "Closed task", status: "done" };
+  const mock = signedIn({
+    [MY_TASKS]: () => json({ items: [open], total: 1, next_cursor: null }),
+    [done]: () => json({ items: [closed, open], total: 2, next_cursor: null }),
+    [MY_OPTIONS]: () => json({ teams: [], projects: [] }),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Open task" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await screen.findByRole("link", { name: "Closed task" });
+  expect(window.location.search).toBe("?state=todo&state=in_progress&state=blocked&state=done");
+  fireEvent.click(screen.getByRole("link", { name: "My tasks" }));
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Closed task" })).toBeNull());
+  expect(window.location.pathname + window.location.search).toBe("/my-tasks");
+  expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(false);
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole("link", { name: "Closed task" });
+  expect(window.location.search).toBe("?state=todo&state=in_progress&state=blocked&state=done");
+  expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(true);
+  expect(callsTo(mock, done)).toHaveLength(2);
+});
