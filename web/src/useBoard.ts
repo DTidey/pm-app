@@ -39,6 +39,9 @@ const MOVE_FAILURES: Partial<Record<Kind, string>> = {
   forbidden: "You cannot move this task.",
   "not-found": "This task is no longer available.",
 };
+// Packet 023 (DEC-43): a task of a retired team does not leave Done. The server refuses the
+// move, so the card stays in Done after the reload.
+const TEAM_RETIRED = "The team of this task is retired, so the task stays in Done.";
 const REORDER_FAILURES: Partial<Record<Kind, string>> = {
   conflict: "This card moved.",
   forbidden: "You cannot reorder this task.",
@@ -198,7 +201,8 @@ async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promis
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
   const reloaded = await load(ctx, "background");
   if (outcome.kind !== "ok") {
-    const reason = MOVE_FAILURES[outcome.kind] ?? "The move failed.";
+    const retired = outcome.kind === "conflict" && outcome.problem === "team_retired";
+    const reason = retired ? TEAM_RETIRED : (MOVE_FAILURES[outcome.kind] ?? "The move failed.");
     ctx.report("", reloaded === "ok" ? `${reason} The board is reloaded.` : reason);
   }
 }
