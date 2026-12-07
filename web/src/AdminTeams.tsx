@@ -74,6 +74,7 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
           onSaved={(team) => onSaved(panel.id, team)}
           onCancel={() => closePanel(panel.id)}
           onSignedOut={onSignedOut}
+          onSessionChanged={onSessionChanged}
           onPendingChange={setFormPending}
         />
       )}

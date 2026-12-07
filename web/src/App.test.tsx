@@ -1084,3 +1084,36 @@ test("an administrator who suspends themselves is signed out on screen", async (
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(adminRequests(fetchMock)).toHaveLength(before);
 });
+
+// ---- Packet 018 round 3 (AC13): a 403 on a team create or edit ends the admin screens ----
+
+const ADMIN_TEAMS = "GET /api/v1/teams?limit=200";
+const DATA_TEAM = { id: "0190b000-0000-7000-8000-000000000002", name: "Data", description: null, retired: false };
+
+test.each([
+  ["create", "POST /api/v1/teams"],
+  ["edit", `PATCH /api/v1/teams/${DATA_TEAM.id}`],
+])("a 403 on the team %s re-reads /me and ends the admin screens", async (action, request) => {
+  window.history.replaceState(null, "", "/admin/teams");
+  let demoted = false;
+  const fetchMock = signedIn({
+    "GET /api/v1/me": () => json(demoted ? { ...ADMIN, role: "contributor" } : ADMIN),
+    // The list stays readable, so only the form's own 403 can end the screens.
+    [ADMIN_TEAMS]: () => json({ items: [DATA_TEAM], total: 1, next_cursor: null }),
+    [request]: () => {
+      demoted = true;
+      return json({ type: "forbidden", status: 403 }, 403);
+    },
+  });
+  render(<App />);
+  if (action === "create") {
+    fireEvent.click(await screen.findByRole("button", { name: "Create team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  } else {
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  }
+  await expectAdminScreensGone(fetchMock);
+  expect(callsTo(fetchMock, request)).toHaveLength(1);
+});

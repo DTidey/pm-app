@@ -32,16 +32,17 @@ function stubTeam(members: () => unknown[], extra: Record<string, () => Response
 
 function renderMembers() {
   const onSessionChanged = vi.fn<() => void>();
+  const onSignedOut = vi.fn<() => void>();
   render(
     <AdminTeamMembers
       teamId={PLATFORM.id}
       me={ADMIN}
       navigate={vi.fn()}
-      onSignedOut={vi.fn()}
+      onSignedOut={onSignedOut}
       onSessionChanged={onSessionChanged}
     />,
   );
-  return { onSessionChanged };
+  return { onSessionChanged, onSignedOut };
 }
 
 function optionNames(): string[] {
@@ -176,4 +177,25 @@ test("a 403 on the member screen asks the App to re-read /me", async () => {
   });
   const { onSessionChanged } = renderMembers();
   await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+});
+
+// Round 3 (AC13): the three loads answer together. A 404 on the team (a retired team is
+// invisible after a demotion) never hides the 403 of the user list, and a 401 beats both.
+test.each([
+  ["404, 404, 403", [404, 404, 403], "changed"],
+  ["404, 403, 401", [404, 403, 401], "signed-out"],
+  ["401, 404, 403", [401, 404, 403], "signed-out"],
+  ["403, 404, 200", [403, 404, 200], "changed"],
+])("team, members, users answering %s", async (_name, [team, members, users], outcome) => {
+  const answer = (status: number) =>
+    status === 200 ? json(page([ADA])) : json(status === 401 ? {} : { type: "x" }, status);
+  stubApi({ [TEAM]: () => answer(team), [MEMBERS]: () => answer(members), [USERS]: () => answer(users) });
+  const { onSessionChanged, onSignedOut } = renderMembers();
+  if (outcome === "changed") {
+    await waitFor(() => expect(onSessionChanged).toHaveBeenCalledTimes(1));
+    expect(onSignedOut).not.toHaveBeenCalled();
+  } else {
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+    expect(onSessionChanged).not.toHaveBeenCalled();
+  }
 });

@@ -11,6 +11,7 @@ import {
   removeMember,
 } from "./adminApi";
 import { AdminNav } from "./AdminNav";
+import { firstFailure } from "./adminSession";
 import type { ApiResult, Interaction, Me } from "./api";
 import { Link } from "./Link";
 import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
@@ -23,16 +24,19 @@ interface TeamData {
   users: AdminUser[];
 }
 
-// The team, its members and every user, as one answer. The first failure is the answer.
+// The team, its members and every user, as one answer. Round 3: a 401 on any of the three
+// requests wins, then a 403, then the first other failure (firstFailure). So a 404 on the team
+// never hides the 403 that a demotion gives on the user list.
 async function loadTeamData(teamId: string, interaction: Interaction): Promise<ApiResult<TeamData>> {
   const [team, members, users] = await Promise.all([
     getTeam(teamId, interaction),
     listMembers(teamId, interaction),
     listUsers(interaction),
   ]);
-  if (team.kind !== "ok") return team;
-  if (members.kind !== "ok") return members;
-  if (users.kind !== "ok") return users;
+  const failure = firstFailure([team, members, users]);
+  if (failure !== null || team.kind !== "ok" || members.kind !== "ok" || users.kind !== "ok") {
+    return failure ?? { kind: "failed" };
+  }
   return { kind: "ok", data: { team: team.data, members: members.data, users: users.data } };
 }
 
