@@ -467,3 +467,31 @@ Packet: `docs/specs/018-admin-screens.md`
 
 - In a test, a team list that answered 403 every time while `/me` said administrator made the screen reopen and close in a loop. The server cannot give that combination, because both answers come from the same role. The test now gives one 403.
 - The new tests ran against `d56fa95` from a scratch copy of `web/`: 22 failed and 14 passed. The 14 are the paths that already worked (every 401).
+
+# Packet 018, review round 5 (2026-12-07): one request gate for every admin request
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## Why the request layer
+
+- Round 4 made the screens fail closed, but a 401 or 403 still reached the rule late or not at all. The member screen waited for all three requests. `useApiData` dropped an outdated answer with its 403.
+- A write also reloaded the list after a 403 and after an own demotion, so one more admin request went out after the loss.
+- David decided on 2026-12-07 (PM-2 A) to fix both in one more round.
+
+## The gate
+
+- `adminRequest()` in `adminSession.ts` is the only way to send an admin request. `adminApi.ts` uses it for every route.
+- The App registers the gate. `open()` reads a ref that the App closes in the same call that reports a loss. Without a registered App, the gate is closed.
+- The gate reports a 401 or 403 when the answer arrives, before the caller sees it. Combining, stale-answer checks and screens use the answer only for their data.
+- `useAdminWrite` decides a loss first: a 403, or an accepted answer that shows an own demotion or suspension. Then it reports the loss and sends no reload.
+- The App sends one re-check at a time. A second loss report while the re-check is pending sends no second `/me`.
+
+## Why the screen key holds an access generation
+
+- In a test, the 403 report and an instant `/me` answer came in one React render. The screen then never unmounted and kept its pending form.
+- Each loss now adds 1 to an access generation in the screen key. A loss therefore always unmounts the admin screen, whatever the timing of the re-check.
+
+## Notes
+
+- The per-screen 403 reporting of rounds 2 to 4 is gone. The component tests now check the reports of a test gate that `testSetup.ts` registers before each test.
+- The new tests ran against `e0c511d` from a scratch copy of `web/`: 11 failed and 28 passed.

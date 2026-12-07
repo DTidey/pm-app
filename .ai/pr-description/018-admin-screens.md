@@ -78,9 +78,14 @@
 - One rule (`adminAvailable()` in `web/src/adminSession.ts`) decides this. The site table runs at App level for every admin request site.
 - No server change.
 
+## Review round 5
+- Every admin request goes through `adminRequest()` in `web/src/adminSession.ts`. It sends nothing while the admin screens are closed. It reports each 401 and 403 the moment the answer arrives.
+- A stalled or outdated request can no longer hold back a 403. After a loss, a write sends no reload.
+- No server change.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 4): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 298 Vitest tests pass. `vite build` and `check:no-eval` pass.
+- `make test` (round 5): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 305 Vitest tests pass. `vite build` and `check:no-eval` pass.
 - `make security` and `make precommit` pass.
 - `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418` (round 1): 10 passed. The run removed every container, network, volume and image tag. Round 2 did not change the user bar, so it did not run again.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
