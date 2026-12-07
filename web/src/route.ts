@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type Route =
+  | { name: "home" }
+  | { name: "my-tasks" }
   | { name: "projects" }
   | { name: "board"; projectId: string }
   | { name: "task"; taskId: string }
@@ -12,6 +14,8 @@ export type Route =
   | { name: "not-found" };
 
 export const PROJECTS_PATH = "/projects";
+// Packet 024 (MY-01): My tasks, also the landing page "/" of Contributors and administrators.
+export const MY_TASKS_PATH = "/my-tasks";
 // Packet 018: the administration screens.
 export const ADMIN_USERS_PATH = "/admin/users";
 export const ADMIN_TEAMS_PATH = "/admin/teams";
@@ -34,7 +38,13 @@ function idOf(pattern: RegExp, pathname: string): string | null {
 }
 
 export function parseRoute(pathname: string): Route {
-  if (pathname === "/" || isPath(pathname, PROJECTS_PATH)) {
+  if (pathname === "/") {
+    return { name: "home" };
+  }
+  if (isPath(pathname, MY_TASKS_PATH)) {
+    return { name: "my-tasks" };
+  }
+  if (isPath(pathname, PROJECTS_PATH)) {
     return { name: "projects" };
   }
   if (isPath(pathname, "/admin") || isPath(pathname, ADMIN_USERS_PATH)) {
@@ -76,6 +86,8 @@ export function taskPath(taskId: string): string {
 
 // Packet 019 (KX-07, KX-11): the history state of a task page that the board opened. It holds the
 // project ID and the board sort keys only (DEC-29.5), so "Back to board" restores the sort.
+// Packet 024: the query also holds the filter keys, never the text (KX-07). The same state on a
+// board entry marks a return to the board, so the board restores its text from page memory.
 export interface BoardReturn {
   projectId: string;
   query: string;
@@ -91,6 +103,12 @@ export function boardReturn(): BoardReturn | null {
   }
   const { projectId, query } = state as Partial<BoardReturn>;
   return typeof projectId === "string" && typeof query === "string" ? { projectId, query } : null;
+}
+
+// Packet 024: the board marks its own history entry before it opens a task, so the browser Back
+// button is a return (KX-07). The address does not change.
+export function markBoardEntry(state: BoardReturn): void {
+  window.history.replaceState(state, "", window.location.href);
 }
 
 // Packet 017 (KX-11): the board keeps its sort in the query of the current address. The entry

@@ -20,6 +20,8 @@ const ANNOUNCED: Record<ReorderAction, string> = {
 
 interface BoardColumnProps {
   column: Column;
+  // Packet 024 (KX-09): a filtered empty column says that no card matches.
+  filtered?: boolean;
   // Absent for a Portfolio viewer: no Move to control.
   onMove?: (card: TaskCard, status: WorkflowState) => void;
   // Absent for a Portfolio viewer and while a sort is active (KX-11): no drag, no reorder.
@@ -35,7 +37,7 @@ interface BoardColumnProps {
 }
 
 export function BoardColumn(props: BoardColumnProps) {
-  const { column, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
+  const { column, filtered, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
   const { navigate, returnTo } = props;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
@@ -53,7 +55,7 @@ export function BoardColumn(props: BoardColumnProps) {
         </p>
       )}
       {column.items.length === 0 ? (
-        <p>No tasks.</p>
+        <p>{filtered ? "No tasks match the filters." : "No tasks."}</p>
       ) : (
         <ul className="cards">
           {column.items.map((card, index) => (

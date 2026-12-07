@@ -7,10 +7,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
-import { orderQuery, parseOrder } from "./boardSort";
+import { pageQuery, parseFilters } from "./boardFilters";
+import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
-import { type Navigate, PROJECTS_PATH, boardReturn, projectPath } from "./route";
+import { type BoardReturn, type Navigate, PROJECTS_PATH, boardReturn, projectPath } from "./route";
 import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
 import type { TaskDetail as Task } from "./taskApi";
@@ -26,14 +27,21 @@ interface TaskDetailProps {
 
 // KX-07 and KX-11: "Back to board" restores the sort of the board that opened the task. The
 // history state holds the sort keys only, and they pass the board's own parser again.
-function backLink(task: Task | null): { to: string; label: string } {
+// Packet 024: also the filter keys. The board entry gets the same state, so the board restores
+// its text term from page memory (KX-07).
+function backLink(task: Task | null): { to: string; label: string; state?: BoardReturn } {
   if (task?.project == null) {
     return { to: PROJECTS_PATH, label: "All projects" };
   }
+  const projectId = task.project.id;
+  const board = projectPath(projectId);
   const state = boardReturn();
-  const query = state?.projectId === task.project.id ? orderQuery(parseOrder(state.query)) : "";
-  const board = projectPath(task.project.id);
-  return { to: query === "" ? board : `${board}?${query}`, label: "Back to board" };
+  if (state?.projectId !== projectId) {
+    return { to: board, label: "Back to board" };
+  }
+  const query = pageQuery(parseOrder(state.query), parseFilters(state.query));
+  const to = query === "" ? board : `${board}?${query}`;
+  return { to, label: "Back to board", state: { projectId, query } };
 }
 
 function loadMessage(result: ApiResult<Task>): string {
@@ -64,7 +72,7 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
   return (
     <section aria-labelledby="task-heading">
       <p>
-        <Link to={back.to} navigate={navigate}>
+        <Link to={back.to} navigate={navigate} state={back.state}>
           {back.label}
         </Link>
       </p>

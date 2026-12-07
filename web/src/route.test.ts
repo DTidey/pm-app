@@ -5,6 +5,7 @@ import {
   adminTeamPath,
   boardReturn,
   isAdminRoute,
+  markBoardEntry,
   parseRoute,
   projectPath,
   replaceQuery,
@@ -13,8 +14,25 @@ import {
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 
-test.each(["/", "/projects", "/projects/"])("%s is the project list", (path) => {
+test.each(["/projects", "/projects/"])("%s is the project list", (path) => {
   expect(parseRoute(path)).toEqual({ name: "projects" });
+});
+
+// Packet 024 AC14 (MY-01): "/" is the landing page, and /my-tasks is My tasks.
+test("/ is the landing page, and /my-tasks is My tasks", () => {
+  expect(parseRoute("/")).toEqual({ name: "home" });
+  expect(parseRoute("/my-tasks")).toEqual({ name: "my-tasks" });
+  expect(parseRoute("/my-tasks/")).toEqual({ name: "my-tasks" });
+  expect(parseRoute("/my-tasks/x")).toEqual({ name: "not-found" });
+});
+
+// Packet 024 AC13 (KX-07): the board marks its own entry and keeps the address
+test("markBoardEntry sets the board state and keeps the address", () => {
+  window.history.replaceState(null, "", `/projects/${ID}?sort=title&dir=asc&team=${ID}`);
+  markBoardEntry({ projectId: ID, query: "sort=title&dir=asc" });
+  expect(boardReturn()).toEqual({ projectId: ID, query: "sort=title&dir=asc" });
+  expect(window.location.search).toBe(`?sort=title&dir=asc&team=${ID}`);
+  window.history.replaceState(null, "", "/");
 });
 
 test("a board path with a UUID is the board, with the ID in lower case", () => {

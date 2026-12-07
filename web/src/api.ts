@@ -33,6 +33,8 @@ export interface RequestOptions {
   body?: unknown;
   // Packet 019 (CON-01): the detail revision that a detail edit expects, sent in `If-Match`.
   ifMatch?: number;
+  // Packet 024: a filter change aborts the board reads of the old filter. Writes never get one.
+  signal?: AbortSignal;
 }
 
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
@@ -52,6 +54,9 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
     credentials: "same-origin",
     cache: "no-store",
   };
+  if (options.signal !== undefined) {
+    init.signal = options.signal;
+  }
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(options.body);

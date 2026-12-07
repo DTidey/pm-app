@@ -1,6 +1,7 @@
 // Packet 013: the board and task routes of packet 012. Packet 017: Sort by, Load more and the
 // reorder.
 import { type ApiResult, type Interaction, requestJson } from "./api";
+import { type BoardFilters, NO_FILTERS, apiFilterQuery } from "./boardFilters";
 import { type BoardOrder, orderQuery } from "./boardSort";
 import type { WorkflowState } from "./labels";
 
@@ -59,9 +60,11 @@ export interface TaskCreateBody {
   project_id: string;
 }
 
-function boardQuery(done: DoneScope, order: BoardOrder): string {
-  const sort = orderQuery(order);
-  return sort === "" ? `done=${done}` : `done=${done}&${sort}`;
+// Packet 024: the filter parameters follow the sort (KX-03). No filter adds nothing.
+function boardQuery(done: DoneScope, order: BoardOrder, filters: BoardFilters): string {
+  return [`done=${done}`, orderQuery(order), apiFilterQuery(filters)]
+    .filter((part) => part !== "")
+    .join("&");
 }
 
 export function getBoard(
@@ -69,14 +72,19 @@ export function getBoard(
   done: DoneScope,
   order: BoardOrder,
   interaction: Interaction,
+  filters: BoardFilters = NO_FILTERS,
+  signal?: AbortSignal,
 ): Promise<ApiResult<ProjectBoard>> {
-  const path = `/api/v1/projects/${encodeURIComponent(projectId)}/board?${boardQuery(done, order)}`;
-  return requestJson<ProjectBoard>(path, { interaction });
+  const query = boardQuery(done, order, filters);
+  const path = `/api/v1/projects/${encodeURIComponent(projectId)}/board?${query}`;
+  return requestJson<ProjectBoard>(path, { interaction, signal });
 }
 
 export interface ColumnRequest {
   done: DoneScope;
   order: BoardOrder;
+  // Packet 024: the filter of the shown answer. The cursor is bound to it.
+  filters?: BoardFilters;
   cursor?: string;
   limit?: number;
 }
@@ -87,8 +95,9 @@ export function getColumn(
   status: WorkflowState,
   request: ColumnRequest,
   interaction: Interaction,
+  signal?: AbortSignal,
 ): Promise<ApiResult<ColumnPage>> {
-  let query = boardQuery(request.done, request.order);
+  let query = boardQuery(request.done, request.order, request.filters ?? NO_FILTERS);
   if (request.limit !== undefined) {
     query += `&limit=${request.limit}`;
   }
@@ -96,7 +105,26 @@ export function getColumn(
     query += `&cursor=${encodeURIComponent(request.cursor)}`;
   }
   const path = `/api/v1/projects/${encodeURIComponent(projectId)}/board/columns/${status}?${query}`;
-  return requestJson<ColumnPage>(path, { interaction });
+  return requestJson<ColumnPage>(path, { interaction, signal });
+}
+
+export interface PersonPage {
+  items: Person[];
+  total: number;
+  next_cursor: string | null;
+}
+
+// Packet 024 (KX-03): one page of the eligible people that the assignment filter offers.
+export function getBoardPeople(
+  projectId: string,
+  cursor: string | null,
+  interaction: Interaction,
+): Promise<ApiResult<PersonPage>> {
+  let path = `/api/v1/projects/${encodeURIComponent(projectId)}/board/people?limit=200`;
+  if (cursor !== null) {
+    path += `&cursor=${encodeURIComponent(cursor)}`;
+  }
+  return requestJson<PersonPage>(path, { interaction });
 }
 
 // Packet 017 (KX-10): the board and the column that the board showed, and the placement. No

@@ -59,6 +59,8 @@ function signedIn(extra: Record<string, Handler> = {}) {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  // Packet 024: "/" is My tasks for a Contributor. These tests start on the project list.
+  window.history.replaceState(null, "", "/projects");
 });
 
 afterEach(() => {
@@ -169,7 +171,7 @@ test("a link opens the board with pushState, and Back returns to the list", asyn
   act(() => {
     window.history.back();
   });
-  await waitFor(() => expect(window.location.pathname).toBe("/"));
+  await waitFor(() => expect(window.location.pathname).toBe("/projects"));
   expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
 });
 
@@ -1163,4 +1165,75 @@ test.each([
   }
   await expectAdminScreensGone(fetchMock);
   expect(callsTo(fetchMock, request)).toHaveLength(1);
+});
+
+// ---- Packet 024 AC14 (MY-01): the landing page ----
+
+const MY_TASKS = "GET /api/v1/my-tasks?limit=50";
+const MY_OPTIONS = "GET /api/v1/my-tasks/filter-options";
+
+test.each(["contributor", "service_administrator"])("/ is My tasks for a %s", async (role) => {
+  window.history.replaceState(null, "", "/");
+  const mock = stubApi({
+    "GET /api/v1/me": () => json({ ...ME, role }),
+    [MY_TASKS]: () => json({ items: [], total: 0, next_cursor: null }),
+    [MY_OPTIONS]: () => json({ teams: [], projects: [] }),
+    [LIST]: () => json(PROJECTS),
+  });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "My tasks" })).toBeTruthy();
+  expect(await screen.findByText("No tasks are assigned to you.")).toBeTruthy();
+  expect(callsTo(mock, LIST)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("link", { name: "Projects" }));
+  expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+});
+
+test("/ is the project list for a Portfolio viewer, with no My tasks link or request", async () => {
+  window.history.replaceState(null, "", "/");
+  const mock = stubApi({
+    "GET /api/v1/me": () => json({ ...ME, role: "portfolio_viewer" }),
+    [LIST]: () => json(PROJECTS),
+  });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "My tasks" })).toBeNull();
+  expect(callsTo(mock, MY_TASKS)).toHaveLength(0);
+});
+
+test("/my-tasks shows Page not found for a Portfolio viewer and sends no My tasks request", async () => {
+  window.history.replaceState(null, "", "/my-tasks");
+  const mock = stubApi({ "GET /api/v1/me": () => json({ ...ME, role: "portfolio_viewer" }) });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(mock.mock.calls.map(([input]) => String(input))).toEqual(["/api/v1/me"]);
+});
+
+// AC13 (KX-07, DEC-29.5): the board text term lives in page memory for the signed-in user. A
+// return from the task page brings it back, and an account switch drops it.
+test("a return from the task page restores the board text term", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const first = board([card(1, "todo"), card(2, "todo")]);
+  const mock = signedIn({
+    [`${BOARD}&q=Task+2`]: () => json(board([card(2, "todo")])),
+    [`GET /api/v1/projects/${PROJECT_ID}/board/people?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    "GET /api/v1/teams?limit=200": () => json({ items: [] }),
+    [`GET /api/v1/tasks/${card(2, "todo").id}`]: () => json({ type: "not_found" }, 404),
+    [`GET /api/v1/tasks/${card(2, "todo").id}/activity?limit=50`]: () => json({ type: "not_found" }, 404),
+    [BOARD]: () => json(first),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Show filters" }));
+  fireEvent.change(screen.getByLabelText("Title or ID"), { target: { value: "Task 2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(screen.queryByText("T-1")).toBeNull());
+  fireEvent.click(screen.getByRole("link", { name: "Task 2" }));
+  await screen.findByText("This task was not found.");
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`));
+  await waitFor(() => expect(callsTo(mock, `${BOARD}&q=Task+2`)).toHaveLength(2));
+  expect(window.location.search).toBe("");
+  expect(screen.queryByText("T-1")).toBeNull();
 });

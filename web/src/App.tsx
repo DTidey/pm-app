@@ -5,6 +5,7 @@ import {
   type Me,
   ROLE_LABELS,
   SIGN_IN_PATH,
+  canWrite,
   clearBrowserState,
   fetchMe,
   signOut,
@@ -13,11 +14,13 @@ import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
-import { Board } from "./Board";
+import { Board, type TextMemory } from "./Board";
 import { Link } from "./Link";
+import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import {
   ADMIN_USERS_PATH,
+  MY_TASKS_PATH,
   type Navigate,
   PROJECTS_PATH,
   type Route,
@@ -282,6 +285,15 @@ export function App({ navigate = replaceLocation }: AppProps) {
               Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
               {" "}({ROLE_LABELS[session.me.role]})
             </p>
+            {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
+            {canWrite(session.me.role) && (
+              <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
+                My tasks
+              </Link>
+            )}
+            <Link to={PROJECTS_PATH} navigate={navigateRoute}>
+              Projects
+            </Link>
             {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
             {adminAvailable(session.me, adminCheck) && (
               <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
@@ -331,6 +343,9 @@ interface ScreenProps {
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck }: ScreenProps) {
+  // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
+  // an account switch and a sign-out drop them.
+  const [textMemory] = useState<TextMemory>(() => new Map());
   // Packet 018: an admin path renders an admin screen only under the round 4 rule. A user who is
   // not an administrator gets the "not found" screen. While a re-check is pending or failed, the
   // path shows nothing, and the message above the screen says why. No admin request goes out,
@@ -370,7 +385,16 @@ function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck
       />
     );
   }
-  if (route.name === "projects") {
+  // Packet 024 (MY-01): My tasks is the landing page of Contributors and administrators. The
+  // project list stays the landing page of Portfolio viewers.
+  if (route.name === "my-tasks" || (route.name === "home" && canWrite(me.role))) {
+    return canWrite(me.role) ? (
+      <MyTasks navigate={navigate} onSignedOut={onSignedOut} />
+    ) : (
+      <NotFound navigate={navigate} />
+    );
+  }
+  if (route.name === "projects" || route.name === "home") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
   }
   if (route.name === "task") {
@@ -393,6 +417,7 @@ function Screen({ route, me, navigate, onSignedOut, onSessionChanged, adminCheck
         me={me}
         navigate={navigate}
         onSignedOut={onSignedOut}
+        textMemory={textMemory}
       />
     );
   }

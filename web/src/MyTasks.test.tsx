@@ -1,0 +1,211 @@
+// Packet 024 AC14, AC15: the My tasks page (MY-01), its filters, paging and request rule.
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { MyTask } from "./myTasksApi";
+import { MyTasks } from "./MyTasks";
+import { DATA, PLATFORM, PROJECT_ID, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
+
+const LIST = "GET /api/v1/my-tasks?limit=50";
+const OPTIONS = "GET /api/v1/my-tasks/filter-options";
+const PROJECT = { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" };
+const OPTION_BODY = { teams: [PLATFORM, DATA], projects: [PROJECT] };
+
+function task(n: number, extra: Partial<MyTask> = {}): MyTask {
+  return {
+    id: `0190c000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    display_id: `T-${n}`,
+    title: `Task ${n}`,
+    status: "todo",
+    team: PLATFORM,
+    project: PROJECT,
+    ...extra,
+  };
+}
+
+function pageOf(items: MyTask[], total = items.length, next: string | null = null) {
+  return { items, total, next_cursor: next };
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/my-tasks");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+function renderPage() {
+  const navigate = vi.fn();
+  const onSignedOut = vi.fn<() => void>();
+  const view = render(<MyTasks navigate={navigate} onSignedOut={onSignedOut} />);
+  return { navigate, onSignedOut, unmount: view.unmount };
+}
+
+function rows(): string[] {
+  return [...document.querySelectorAll(".my-tasks .card-id")].map((element) => element.textContent ?? "");
+}
+
+// AC14 (MY-01): the rows with a direct task link, the project or Operational, and the team
+test("lists the assigned tasks with direct links", async () => {
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(12), task(9, { project: null, team: DATA, status: "blocked" })])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  const { navigate } = renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-12", "T-9"]));
+  expect(screen.getByText("Project: Website relaunch (P-7)")).toBeTruthy();
+  expect(screen.getByText("Operational")).toBeTruthy();
+  expect(screen.getByText("Status: Blocked")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Task 9" });
+  expect(link.getAttribute("href")).toBe(`/tasks/${task(9).id}`);
+  fireEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(`/tasks/${task(9).id}`);
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, OPTIONS)[0])).toEqual({});
+});
+
+// AC14 (MY-01): Done is left out by default. Checking it asks for every state, and the address
+// keeps it. At least one state stays checked.
+test("Done comes only when checked, and the address keeps the filters", async () => {
+  const withDone = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+  const fetchMock = stubApi({
+    [LIST]: () => json(pageOf([task(1)])),
+    [withDone]: () => json(pageOf([task(2, { status: "done" }), task(1)])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  const done = screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement;
+  expect(done.checked).toBe(false);
+  fireEvent.click(done);
+  await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
+  expect(window.location.search).toBe("?state=todo&state=in_progress&state=blocked&state=done");
+  expect(callsTo(fetchMock, withDone)).toHaveLength(1);
+});
+
+test("the last checked state cannot be unchecked", async () => {
+  window.history.replaceState(null, "", "/my-tasks?state=blocked");
+  stubApi({
+    ["GET /api/v1/my-tasks?state=blocked&limit=50"]: () => json(pageOf([])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  expect(await screen.findByText("No tasks match the filters.")).toBeTruthy();
+  expect((screen.getByRole("checkbox", { name: "Blocked" }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("checkbox", { name: "To Do" }) as HTMLInputElement).disabled).toBe(false);
+});
+
+// AC14 (MY-01): team, project and origin filters from the options, and Clear filters
+test("team, project and origin filters, then Clear filters", async () => {
+  const team = `GET /api/v1/my-tasks?team=${DATA.id}&limit=50`;
+  const both = `GET /api/v1/my-tasks?team=${DATA.id}&project=${PROJECT_ID}&origin=project&limit=50`;
+  const teamProject = `GET /api/v1/my-tasks?team=${DATA.id}&project=${PROJECT_ID}&limit=50`;
+  stubApi({
+    [LIST]: () => json(pageOf([task(1), task(2)])),
+    [team]: () => json(pageOf([task(2)])),
+    [teamProject]: () => json(pageOf([task(2)])),
+    [both]: () => json(pageOf([])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-1", "T-2"]));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Data" }));
+  await waitFor(() => expect(rows()).toEqual(["T-2"]));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Website relaunch (P-7)" }));
+  fireEvent.change(screen.getByLabelText("Work origin"), { target: { value: "project" } });
+  expect(await screen.findByText("No tasks match the filters.")).toBeTruthy();
+  expect(window.location.search).toBe(`?team=${DATA.id}&project=${PROJECT_ID}&origin=project`);
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => expect(rows()).toEqual(["T-1", "T-2"]));
+  expect(window.location.search).toBe("");
+});
+
+// AC14: an empty list without filters has its own message
+test("no assigned task gives its own message", async () => {
+  stubApi({ [LIST]: () => json(pageOf([])), [OPTIONS]: () => json({ teams: [], projects: [] }) });
+  renderPage();
+  expect(await screen.findByText("No tasks are assigned to you.")).toBeTruthy();
+});
+
+// AC14 (MY-01): paging for large lists. Load more appends and keeps the filter.
+test("Load more appends the next page", async () => {
+  const more = `GET /api/v1/my-tasks?state=done&limit=50&cursor=c%2B1`;
+  window.history.replaceState(null, "", "/my-tasks?state=done");
+  const fetchMock = stubApi({
+    ["GET /api/v1/my-tasks?state=done&limit=50"]: () => json(pageOf([task(3)], 2, "c+1")),
+    [more]: () => json(pageOf([task(1)], 2, null)),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  expect(await screen.findByText("1 of 2 shown")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(rows()).toEqual(["T-3", "T-1"]));
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(callsTo(fetchMock, more)).toHaveLength(1);
+});
+
+// AC15: a filter change drops the answer of the old filter, also a late Load more
+test("an answer of an old filter changes nothing", async () => {
+  const late = deferred();
+  const lateMore = deferred();
+  const done = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+  stubApi({
+    [LIST]: () => json(pageOf([task(5)], 2, "c1")),
+    ["GET /api/v1/my-tasks?limit=50&cursor=c1"]: () => lateMore.promise,
+    [done]: () => late.promise,
+    [`GET /api/v1/my-tasks?team=${DATA.id}&limit=50`]: () => json(pageOf([task(8)])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  await waitFor(() => expect(rows()).toEqual(["T-5"]));
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Data" }));
+  await waitFor(() => expect(rows()).toEqual(["T-8"]));
+  await act(async () => {
+    late.resolve(json(pageOf([task(6)])));
+    lateMore.resolve(json(pageOf([task(4)], 2, null)));
+  });
+  expect(rows()).toEqual(["T-8"]);
+});
+
+// AC15 (packet 019 rule): nothing applies after the page closed, and a late 401 still ends the
+// session
+test("a closed page applies nothing, but a late 401 ends the session", async () => {
+  const late = deferred();
+  stubApi({ [LIST]: () => late.promise, [OPTIONS]: () => json(OPTION_BODY) });
+  const { onSignedOut, unmount } = renderPage();
+  await waitFor(() => expect(screen.getByText("Loading.")).toBeTruthy());
+  unmount();
+  await act(async () => {
+    late.resolve(json({ type: "unauthenticated" }, 401));
+  });
+  expect(onSignedOut).toHaveBeenCalledTimes(1);
+});
+
+// AC14 (AC8): a hidden or missing team or project names the cause
+test("a 422 shows the filter message", async () => {
+  window.history.replaceState(null, "", `/my-tasks?project=${PROJECT_ID}`);
+  stubApi({
+    [`GET /api/v1/my-tasks?project=${PROJECT_ID}&limit=50`]: () =>
+      json({ type: "invalid_reference", title: "x", status: 422 }, 422),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "A filter is not available. Clear filters to see your tasks.",
+  );
+});
+
+// AC15: all user text renders as text
+test("titles render as text", async () => {
+  const title = '<img src=x onerror="alert(1)">';
+  stubApi({ [LIST]: () => json(pageOf([task(1, { title })])), [OPTIONS]: () => json(OPTION_BODY) });
+  renderPage();
+  expect(await screen.findByRole("link", { name: title })).toBeTruthy();
+  expect(document.querySelector("img")).toBeNull();
+});

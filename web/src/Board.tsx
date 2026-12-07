@@ -5,31 +5,66 @@
 // board request in one queue, one at a time. While it is busy, Refresh, Move to, Load more, drag
 // and the reorder actions are disabled, so a user never acts on cards that a pending request will
 // replace. Sort by, the Done scope and window focus queue a load.
+//
+// Packet 024: the board filters (KX-03). The address holds the filter keys, and the text stays in
+// page memory (KX-07). A filter change drops the requests of the old filter (useBoard).
 import { useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
-import { type BoardOrder, isSorted, orderQuery, parseOrder } from "./boardSort";
+import { BoardFilterBar } from "./BoardFilterBar";
+import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
+import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
 import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
-import { type BoardReturn, type Navigate, PROJECTS_PATH, replaceQuery } from "./route";
+import {
+  type BoardReturn,
+  type Navigate,
+  PROJECTS_PATH,
+  boardReturn,
+  markBoardEntry,
+  replaceQuery,
+} from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardView, useBoard } from "./useBoard";
+import { useFilterOptions } from "./useFilterOptions";
+
+// Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
+// owns it for the signed-in user, so sign-out and an account switch drop it.
+export type TextMemory = Map<string, string>;
 
 interface BoardProps {
   projectId: string;
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
+  textMemory?: TextMemory;
 }
 
-export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
+// The filters of the address. The text comes back only on a return from the task page: "Back to
+// board" or the browser Back button. Both arrive on an entry with this project's board state.
+function initialFilters(projectId: string, memory: TextMemory): BoardFilters {
+  const filters = parseFilters(window.location.search);
+  const text = boardReturn()?.projectId === projectId ? (memory.get(projectId) ?? "") : "";
+  if (text === "") {
+    memory.delete(projectId);
+  }
+  return { ...filters, text };
+}
+
+export function Board({ projectId, me, navigate, onSignedOut, textMemory }: BoardProps) {
   const [done, setDone] = useState<DoneScope>("recent");
   // KX-11: the sort comes from the page address, so a reload keeps it.
   const [order, setOrder] = useState<BoardOrder>(() => parseOrder(window.location.search));
+  const [memory] = useState<TextMemory>(() => textMemory ?? new Map());
+  const [filters, setFilters] = useState<BoardFilters>(() => initialFilters(projectId, memory));
+  // The controls open at once when the address names people or teams, so the summary has names.
+  const [filtersOpen, setFiltersOpen] = useState(
+    () => filters.assignment === "people" || filters.teams.length > 0,
+  );
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -37,14 +72,32 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
     setNotice(nextNotice);
     setAlert(nextAlert);
   };
-  const board = useBoard(projectId, me.csrf_token, { order, done }, onSignedOut, report);
+  const board = useBoard(projectId, me.csrf_token, { order, done, filters }, onSignedOut, report);
+  const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
-    replaceQuery(orderQuery(next));
+    replaceQuery(pageQuery(next, filters));
     report("", "");
     setOrder(next);
+  };
+  const changeFilters = (next: BoardFilters) => {
+    replaceQuery(pageQuery(order, next));
+    if (next.text.trim() === "") {
+      memory.delete(projectId);
+    } else {
+      memory.set(projectId, next.text);
+    }
+    report("", "");
+    setFilters(next);
+  };
+  // KX-07: the task page gets the sort and the filter keys. This board entry gets them too, so
+  // the browser Back button is a return.
+  const returnTo: BoardReturn = { projectId, query: pageQuery(order, filters) };
+  const openTask: Navigate = (path, state) => {
+    markBoardEntry(returnTo);
+    navigate(path, state);
   };
 
   const onCreated = (task: CreatedTask) => {
@@ -87,6 +140,15 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} />}
         </div>
       )}
+      {result !== null && result.kind !== "signed-out" && (
+        <BoardFilterBar
+          filters={filters}
+          onChange={changeFilters}
+          options={options}
+          open={filtersOpen}
+          onToggle={() => setFiltersOpen((open) => !open)}
+        />
+      )}
       <p role="status">{notice}</p>
       {alert !== "" && <p role="alert">{alert}</p>}
       {/* The form stays mounted while a refresh fails, so a pending create keeps its text. */}
@@ -113,8 +175,8 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           }
           onLoadMore={(status) => void board.loadMore(status)}
           onDoneScope={setDone}
-          navigate={navigate}
-          returnTo={{ projectId, query: orderQuery(order) }}
+          navigate={openTask}
+          returnTo={returnTo}
         />
       )}
     </section>
@@ -136,6 +198,7 @@ interface BoardColumnsProps {
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
+  const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
     <div className="board">
@@ -143,6 +206,7 @@ function BoardColumns(props: BoardColumnsProps) {
         <BoardColumn
           key={column.status}
           column={column}
+          filtered={filtered}
           moving={busy}
           onMove={onMove}
           onReorder={onReorder}
@@ -178,12 +242,13 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
       </>
     );
   }
-  const message =
-    result.kind === "forbidden"
-      ? "You do not have access to this board."
-      : result.kind === "not-found"
-        ? "This project was not found."
-        : "The board could not be loaded. Try Refresh.";
+  const messages: Partial<Record<ApiResult<BoardView>["kind"], string>> = {
+    forbidden: "You do not have access to this board.",
+    "not-found": "This project was not found.",
+    // Packet 024: a team or a person in the filter is not available (any more).
+    "invalid-reference": "A filter is not available. Clear filters to see the board.",
+  };
+  const message = messages[result.kind] ?? "The board could not be loaded. Try Refresh.";
   return (
     <>
       <h2 id="board-heading">Board</h2>
