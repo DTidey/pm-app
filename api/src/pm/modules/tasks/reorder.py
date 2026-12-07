@@ -5,8 +5,10 @@ changes `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` o
 writes no activity event (KX-10, ACT-01) and no outbox event (no outbox exists yet).
 
 Lock order (DEC-29.4): `disclosure_revision` FOR SHARE (the write helper), the project row FOR
-SHARE, the advisory lock of the named column, then the task row FOR NO KEY UPDATE. A reorder
-touches one column of one board, so it takes one column lock.
+SHARE, the advisory lock of the named column, then the task rows FOR NO KEY UPDATE in ID order:
+the moved task and every task of the named column, because the respace and the repair can write
+any of them (review round 2). A reorder touches one column of one board, so it takes one column
+lock. No row is written before it is locked, and no lock is upgraded.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from pm.modules.tasks.ranks import (
     Column,
     edge_rank,
     lock_columns,
+    lock_task_rows,
     needs_repair,
     next_rank,
     previous_rank,
@@ -32,7 +35,7 @@ from pm.modules.tasks.ranks import (
     respace_run,
 )
 from pm.modules.tasks.schemas import ReorderEdge, TaskCard, TaskReorder
-from pm.modules.tasks.service import _lock_task, _read_row, card_from_row
+from pm.modules.tasks.service import _read_row, card_from_row
 from pm.modules.teams.models import team
 from pm.policy.actions import Action, ProjectRecord, TaskRecord, TeamRecord, authorize
 from pm.policy.actor import Actor
@@ -152,7 +155,8 @@ async def reorder_task(
         column = _named_column(seen, body)
         if column is not None:
             await lock_columns(connection, [column])
-        locked = await _lock_task(connection, fresh, task_id)
+        await lock_task_rows(connection, column, task_id)  # step 4, before any UPDATE
+        locked = await _read_row(connection, fresh, task_id)  # 404 when it is invisible now
         if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
             raise await _conflict(connection, fresh, task_id)  # the locked column can be wrong
         _authorize(fresh, locked, projects.get(seen.project_id))

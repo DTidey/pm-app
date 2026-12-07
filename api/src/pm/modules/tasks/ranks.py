@@ -131,11 +131,29 @@ async def previous_rank(
     return found
 
 
+async def lock_task_rows(
+    connection: AsyncConnection, column: Column | None, moved: uuid.UUID
+) -> list[uuid.UUID]:
+    """DEC-29.4 step 4 (review round 2): lock every task row that the reorder can write, once,
+    in ID order, before any UPDATE: the moved task and every task of the named column.
+
+    The respace and the repair write rows of the column, and which rows depends on keys. Locking
+    the whole column is simple and correct: the column lock already serialises every rank writer
+    of the column, so the rows wait only for writes that do not take the column lock. FOR NO KEY
+    UPDATE is the mode of every later UPDATE, so no lock is upgraded.
+    """
+    rows = task.c.id == moved
+    if column is not None:
+        rows = rows | _in_column(column)
+    statement = select(task.c.id).where(rows).order_by(task.c.id).with_for_update(key_share=True)
+    return list((await connection.scalars(statement)).all())
+
+
 async def _write_ranks(
     connection: AsyncConnection, column: Column, keys: list[tuple[uuid.UUID, str]]
 ) -> None:
-    """Write new keys in task ID order (DEC-29.4 step 4). The column lock serialises every rank
-    writer of the column, so these rows cannot be in another rank write."""
+    """Write new keys in task ID order. `lock_task_rows()` locked every one of these rows first,
+    in ID order (DEC-29.4 step 4)."""
     if not keys:
         return
     rank, _scope = _rank_and_scope(column.board)

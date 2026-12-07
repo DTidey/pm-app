@@ -392,24 +392,105 @@ async def test_reorder_races_move(
     assert await board_order(world.engine, "project", project, "todo") == ["A"]
 
 
-# AC5 (DEC-29.4): the project row, then the column lock, then the task row
+# AC5 (DEC-29.4): the project row, then the column lock, then the task rows in ID order, and
+# only then the respace writes (review round 2: no row is written before it is locked)
 async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    _project, cards = await _fresh(app, world, "A", "B")
+    project, cards = await _fresh(app, world, "A", "B", "C", "D")
+    ids = [uuid.UUID(cards[name]["id"]) for name in ("A", "B", "C")]
+    await run(
+        world.engine, "UPDATE task SET project_board_rank = 'a1' WHERE id = ANY(:ids)", ids=ids
+    )
     calls: list[str] = []
+    locked: list[list[uuid.UUID]] = []
     module = "pm.modules.tasks.reorder"
-    for name, label in (("lock_projects", "project"), ("lock_columns", "column"),
-                        ("_lock_task", "task")):  # fmt: skip
+    spies = (("lock_projects", "project"), ("lock_columns", "column"),
+             ("lock_task_rows", "task rows"), ("respace_run", "respace"))  # fmt: skip
+    for name, label in spies:
         original = getattr(__import__(module, fromlist=[name]), name)
 
         async def spy(*args: Any, _original: Any = original, _label: str = label) -> Any:
             calls.append(_label)
-            return await _original(*args)
+            result = await _original(*args)
+            if _label == "task rows":
+                locked.append(result)
+            return result
 
         monkeypatch.setattr(f"{module}.{name}", spy)
-    assert (
-        await reorder(await world.browser(app, "owner"), cards["B"]["id"], to="top")
-    ).status == 200
-    assert calls == ["project", "column", "task"]
+    owner = await world.browser(app, "owner")
+    result = await reorder(owner, cards["D"]["id"], before_id=cards["A"]["id"],
+                           after_id=cards["B"]["id"])  # fmt: skip
+    assert result.status == 200
+    assert calls[:3] == ["project", "column", "task rows"]
+    assert set(calls[3:]) == {"respace"}
+    column_ids = await value(world.engine, "SELECT json_agg(id ORDER BY id) FROM task"
+                             " WHERE project_id = :p AND workflow_state = 'todo'",
+                             p=uuid.UUID(project))  # fmt: skip
+    assert locked == [[uuid.UUID(each) for each in column_ids]]
+    assert locked[0] == sorted(locked[0])
+
+
+# AC5 (DEC-29.4 step 4, review round 2): the lock statement locks the rows in ID order, in the
+# mode of the later UPDATEs (FOR NO KEY UPDATE), so no lock is upgraded
+def test_lock_statement_orders_by_id() -> None:
+    from sqlalchemy.dialects.postgresql import dialect as postgresql_dialect
+
+    from pm.modules.tasks import ranks
+    from pm.modules.tasks.enums import WorkflowState
+
+    captured: list[Any] = []
+
+    class Capture:
+        async def scalars(self, statement: Any) -> Any:
+            captured.append(statement)
+
+            class Rows:
+                def all(self) -> list[uuid.UUID]:
+                    return []
+
+            return Rows()
+
+    column = ranks.Column(ranks.Board.TEAM, uuid.uuid7(), WorkflowState.TODO)
+    asyncio.run(ranks.lock_task_rows(Capture(), column, uuid.uuid7()))  # type: ignore[arg-type]
+    sql = str(captured[0].compile(dialect=postgresql_dialect()))  # type: ignore[no-untyped-call]
+    assert sql.rstrip().endswith("ORDER BY task.id FOR NO KEY UPDATE")
+
+
+# AC5 (DEC-29.4 step 4, review round 2): a project-board reorder and a team-board reorder that
+# respace the same two tasks in opposite roles both succeed without a deadlock retry
+async def test_cross_board_respace_does_not_deadlock(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, cards = await _fresh(app, world, "X", "B", "C")
+    ids = [uuid.UUID(cards[name]["id"]) for name in ("X", "B", "C")]
+    await run(world.engine, "UPDATE task SET project_board_rank = 'a1', team_board_rank = 'a1'"
+              " WHERE id = ANY(:ids)", ids=ids)  # fmt: skip
+    barrier = asyncio.Barrier(2)
+    module = "pm.modules.tasks.reorder"
+    original = __import__(module, fromlist=["lock_task_rows"]).lock_task_rows
+
+    async def lock_after_barrier(*args: Any) -> Any:
+        async with asyncio.timeout(OVERLAP_TIMEOUT_SECONDS):
+            await barrier.wait()  # both hold their own column lock here
+        return await original(*args)
+
+    retries: list[object] = []
+    retryable = __import__("pm.policy.write", fromlist=["_retryable"])._retryable
+
+    def counting(error: Any) -> bool:
+        retries.append(error)
+        return bool(retryable(error))
+
+    monkeypatch.setattr(f"{module}.lock_task_rows", lock_after_barrier)
+    monkeypatch.setattr("pm.policy.write._retryable", counting)
+    owner = await world.browser(app, "owner")
+    results = await asyncio.gather(
+        reorder(owner, cards["B"]["id"], before_id=cards["X"]["id"]),  # respaces C
+        reorder(owner, cards["C"]["id"], board="team", before_id=cards["X"]["id"]),  # respaces B
+    )
+    assert [result.status for result in results] == [200, 200]
+    assert retries == []
+    assert (await board_order(world.engine, "project", project, "todo"))[:2] == ["X", "B"]
+    assert (await board_order(world.engine, "team", PLATFORM, "todo"))[:2] == ["X", "C"]
 
 
 # AC6 (ARCHITECTURE.md 5.3): equal neighbour keys are respaced in the same transaction, and the
