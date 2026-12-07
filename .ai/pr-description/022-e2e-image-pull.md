@@ -52,9 +52,9 @@
 - Cold runner proof: after the PR opens, Hermes starts the `E2E` workflow on the branch by manual start.
 - Compose versions: 5.8.0 on this host, and 5.1.3 on the runner image `ubuntu-26.04` (runner image readme). Both have `pull --ignore-buildable`.
 - `make lint` passed (Ruff, mypy, import-linter, `tsc`, ESLint).
-- `make test`: RESULT_TEST
-- `make security`: RESULT_SECURITY
-- `.github/scripts/validate_pr.py`: RESULT_VALIDATOR
+- `make test` passed: pytest 1831 passed and 0 skipped (29 new cases), so every Docker test ran. Vitest 12 files and 186 tests passed. The web build passed `check:no-eval`. No test container or `pm-app-e2e-*` container remained.
+- `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `448dbed` as the base.
 - The tests ran in a private virtual environment and a worktree `node_modules`. The shared `.venv` did not change.
 
 ## GitHub Checks
