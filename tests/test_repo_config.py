@@ -49,6 +49,9 @@ def _runs(steps: list[dict]) -> list[str]:
     return [step["run"].strip() for step in steps if "run" in step]
 
 
+CI_USES = ["actions/checkout@v7", SETUP_UV, "actions/setup-node@v7"]
+
+
 # AC5 (packet 001), packet 002 AC12, packet 003 AC13: job `test`, read-only permissions, Node 22
 # from web/.nvmrc, the image build and the required step order
 def test_ci_workflow_shape() -> None:
@@ -61,11 +64,7 @@ def test_ci_workflow_shape() -> None:
     assert list(workflow["jobs"]) == ["test"]
     steps = workflow["jobs"]["test"]["steps"]
     # Packet 020: any full setup-uv tag on the 10 line. e2e.yml must use the same tag.
-    assert mask_setup_uv(_uses(steps)) == [
-        "actions/checkout@v7",
-        SETUP_UV,
-        "actions/setup-node@v7",
-    ]
+    assert mask_setup_uv(_uses(steps)) == CI_USES
     assert steps[0]["with"] == {"fetch-depth": 0}
     (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
     assert node["with"] == {
@@ -83,6 +82,16 @@ def test_ci_workflow_shape() -> None:
     ]
     (validate,) = [step for step in steps if "validate_pr.py" in step.get("run", "")]
     assert validate["if"] == "github.event_name == 'pull_request'"
+
+
+# Packet 020 review round 2: the old placeholder text, the repr of the placeholder and a v11 tag
+# in ci.yml fail the shape check
+@pytest.mark.parametrize("tag", ["<v10 line>", "<setup-uv v10 line>", "v11.0.0"])
+def test_adversarial_ci_setup_uv_literal_detected(tag: str) -> None:
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["test"]["steps"]
+    (setup,) = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    setup["uses"] = f"astral-sh/setup-uv@{tag}"
+    assert mask_setup_uv(_uses(steps)) != CI_USES
 
 
 def _pull_request_types(workflow: dict) -> list[str]:

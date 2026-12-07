@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
-from workflow_support import SETUP_UV, mask_setup_uv
+from workflow_support import SETUP_UV, is_setup_uv_line, mask_setup_uv
 
 WORKFLOWS = Path(".github/workflows")
 E2E_WORKFLOW = WORKFLOWS / "e2e.yml"
@@ -219,19 +219,42 @@ def _set_setup_uv(workflow: dict, tag: str) -> None:
                 step["uses"] = f"astral-sh/setup-uv@{tag}"
 
 
+def _next_patch(tag: str) -> str:
+    """`v10.4.1` -> `v10.4.2`: another tag on the same line."""
+    major, minor, patch = tag.split(".")
+    return f"{major}.{minor}.{int(patch) + 1}"
+
+
 # Packet 020 AC3, AC4: a different setup-uv tag in one of the two files is a mismatch, even when
 # both tags are on the 10 line
 @pytest.mark.parametrize("changed", ["e2e", "ci"])
 def test_adversarial_e2e_setup_uv_mismatch_detected(changed: str) -> None:
     workflows = {"e2e": _load(), "ci": _load(WORKFLOWS / "ci.yml")}
     copies = copy.deepcopy(workflows)
-    _set_setup_uv(copies[changed], "v10.99.0")
-    assert _uses(copies[changed])["astral-sh/setup-uv"] == "v10.99.0"
+    current = {_uses(workflow)["astral-sh/setup-uv"] for workflow in workflows.values()}
+    new_tag = _next_patch(_uses(workflows[changed])["astral-sh/setup-uv"])
+    assert new_tag not in current, "the mutation must change the tag"
+    assert is_setup_uv_line(f"astral-sh/setup-uv@{new_tag}")
+    _set_setup_uv(copies[changed], new_tag)
+    assert _uses(copies[changed])["astral-sh/setup-uv"] == new_tag
     assert action_problems(workflows["e2e"], workflows["ci"]) == []
     assert action_problems(copies["e2e"], copies["ci"]) != []
     # The same new tag in both files is no mismatch.
-    _set_setup_uv(copies["e2e" if changed == "ci" else "ci"], "v10.99.0")
+    _set_setup_uv(copies["e2e" if changed == "ci" else "ci"], new_tag)
     assert action_problems(copies["e2e"], copies["ci"]) == []
+
+
+STEP_USES = ["actions/checkout@v7", SETUP_UV, "actions/upload-artifact@v7"]
+STEP_LABELS = [STEP_USES[0], SETUP_UV, "Browser smoke test", STEP_USES[2], "Remove leftovers"]
+
+
+def _step_labels(steps: list[dict]) -> list[object]:
+    """The `uses` value of each step, or its name when it has none, with setup-uv masked."""
+    return mask_setup_uv([step.get("uses", step.get("name")) for step in steps])
+
+
+def _step_uses(steps: list[dict]) -> list[str]:
+    return [step["uses"] for step in steps if "uses" in step]
 
 
 # AC3: Python 3.14 only, no project install, and `make e2e-dev` with pipefail and a run log
@@ -239,13 +262,8 @@ def test_e2e_workflow_steps() -> None:
     workflow = _load()
     assert _job(workflow)["env"] == {"UV_NO_PROJECT": "1"}
     steps = _steps(workflow)
-    assert mask_setup_uv([step.get("uses", step.get("name")) for step in steps]) == [
-        "actions/checkout@v7",
-        SETUP_UV,
-        "Browser smoke test",
-        "actions/upload-artifact@v7",
-        "Remove leftovers",
-    ]
+    assert _step_labels(steps) == STEP_LABELS
+    assert mask_setup_uv(_step_uses(steps)) == STEP_USES
     assert "with" not in steps[0], "the smoke test needs no git history"
     smoke = _step(workflow, "Browser smoke test")
     # `shell: bash` runs `bash -eo pipefail`, so the tee does not hide a failed run.
@@ -254,6 +272,29 @@ def test_e2e_workflow_steps() -> None:
     assert "if" not in smoke
     runs = "\n".join(step.get("run", "") for step in steps)
     assert "make sync" not in runs and "npm" not in runs and "uv sync" not in runs
+
+
+# Packet 020 review round 2: the old placeholder text, the repr of the placeholder and a v11 tag
+# fail the step check. action_problems alone passes them, because ci.yml gets the same value.
+@pytest.mark.parametrize("tag", ["<v10 line>", "<setup-uv v10 line>", "v11.0.0"])
+def test_adversarial_e2e_setup_uv_literal_detected(tag: str) -> None:
+    workflows = {"e2e": _load(), "ci": _load(WORKFLOWS / "ci.yml")}
+    for workflow in workflows.values():
+        _set_setup_uv(workflow, tag)
+    assert action_problems(workflows["e2e"], workflows["ci"]) == []
+    assert _step_labels(_steps(workflows["e2e"])) != STEP_LABELS
+    assert mask_setup_uv(_step_uses(_steps(workflows["e2e"]))) != STEP_USES
+
+
+# Packet 020 review round 2: a step that only has the name of the setup-uv action is no setup-uv
+# step. The label list alone cannot tell a name from a `uses` value.
+def test_adversarial_e2e_setup_uv_as_step_name_detected() -> None:
+    workflow = _load()
+    (setup,) = [step for step in _steps(workflow) if "setup-uv" in step.get("uses", "")]
+    setup["name"] = setup.pop("uses")
+    setup["run"] = "true"
+    assert _step_labels(_steps(workflow)) == STEP_LABELS
+    assert mask_setup_uv(_step_uses(_steps(workflow))) != STEP_USES
 
 
 # AC4: the failure files are uploaded only after a failure, for 7 days, then the cleanup runs

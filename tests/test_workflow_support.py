@@ -46,6 +46,17 @@ def test_mask_setup_uv() -> None:
     assert mask_setup_uv(uses) == ["actions/checkout@v7", SETUP_UV, "actions/setup-node@v7"]
 
 
+# Review round 2: no text a workflow can hold equals the placeholder, not even its own repr or
+# the old string placeholder of round 1
+@pytest.mark.parametrize("text", [f"{ACTION}@<v10 line>", repr(SETUP_UV), f"{ACTION}@{SETUP_UV!r}"])
+def test_adversarial_placeholder_text_is_not_the_placeholder(text: str) -> None:
+    assert not is_setup_uv_line(text)
+    assert text != SETUP_UV
+    uses = ["actions/checkout@v7", text, "actions/setup-node@v7"]
+    assert mask_setup_uv(uses) == uses
+    assert mask_setup_uv(uses) != ["actions/checkout@v7", SETUP_UV, "actions/setup-node@v7"]
+
+
 # AC4: a tag off the 10 line stays unmasked, so the list comparison of a workflow test fails
 @pytest.mark.parametrize("tag", ["v11.0.0", "v10.4", "main"])
 def test_adversarial_mask_keeps_other_lines(tag: str) -> None:
