@@ -30,6 +30,13 @@ import { type FetchColumn, useColumnPages } from "./useColumnPages";
 import { useMoveTask } from "./useMoveTask";
 import { useReorderTask } from "./useReorderTask";
 
+// A board answer with the order and the Done scope of its request.
+interface ShownBoard {
+  board: ProjectBoard;
+  order: BoardOrder;
+  done: DoneScope;
+}
+
 interface BoardProps {
   projectId: string;
   me: Me;
@@ -41,11 +48,17 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
   const [done, setDone] = useState<DoneScope>("recent");
   // KX-11: the sort comes from the page address, so a reload keeps it.
   const [order, setOrder] = useState<BoardOrder>(() => parseOrder(window.location.search));
+  // Review round 2: each board answer keeps the order and the Done scope it was loaded with. The
+  // reorder gate and the column requests use them, not the newest choice, which can still load.
   const load = useCallback(
-    (interaction: Interaction) => getBoard(projectId, done, order, interaction),
+    async (interaction: Interaction): Promise<ApiResult<ShownBoard>> => {
+      const answer = await getBoard(projectId, done, order, interaction);
+      return answer.kind === "ok" ? { kind: "ok", data: { board: answer.data, order, done } } : answer;
+    },
     [projectId, done, order],
   );
   const { result, reload } = useApiData(load, onSignedOut);
+  const shown = result?.kind === "ok" ? result.data : null;
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -54,10 +67,16 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
     setAlert(nextAlert);
   };
   const { moving, move } = useMoveTask(me.csrf_token, reload, onSignedOut, report);
+  // A cursor is bound to the sort and the Done scope of its board answer (ARCHITECTURE.md 5.3).
   const fetchColumn: FetchColumn = (status, request, interaction) =>
-    getColumn(projectId, status, { done, order, ...request }, interaction);
+    getColumn(
+      projectId,
+      status,
+      { done: shown?.done ?? done, order: shown?.order ?? order, ...request },
+      interaction,
+    );
   const pages = useColumnPages(
-    result?.kind === "ok" ? result.data : null,
+    shown?.board ?? null,
     fetchColumn,
     onSignedOut,
     report,
@@ -126,14 +145,15 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
           onSignedOut={onSignedOut}
         />
       )}
-      {result?.kind === "ok" && (
+      {shown !== null && (
         <BoardColumns
           columns={pages.columns}
-          doneWindow={pages.doneWindow ?? result.data.done_window}
+          doneWindow={pages.doneWindow ?? shown.board.done_window}
           moving={moving || reordering}
           onMove={writer ? (card, status) => void move(card, status) : undefined}
           onReorder={
-            writer && !isSorted(order)
+            // KX-11: only on cards that were loaded in manual order, and not while a sort is chosen
+            writer && !isSorted(order) && !isSorted(shown.order)
               ? (card, placement, where) => void reorder(card, placement, where)
               : undefined
           }
@@ -186,12 +206,12 @@ function BoardColumns(props: BoardColumnsProps) {
 
 // KX-01: the page title and the scope label. KX-09: a failed load and denied access give
 // different messages.
-function BoardHeader({ result }: { result: ApiResult<ProjectBoard> }) {
+function BoardHeader({ result }: { result: ApiResult<ShownBoard> }) {
   if (result.kind === "signed-out") {
     return null;
   }
   if (result.kind === "ok") {
-    const { project } = result.data;
+    const { project } = result.data.board;
     return (
       <>
         <h2 id="board-heading">

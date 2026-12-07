@@ -7,7 +7,11 @@
 // never writes an old order over a newer reload. A reload of a long column follows the cursors,
 // so every loaded card comes back. A failed reload says so, and the Done column keeps the Done
 // window of its last answer (KX-05).
-import { useEffect, useRef, useState } from "react";
+//
+// Review round 2: every column request also belongs to one board answer. When a new board answer
+// arrives (a refresh, a move, another sort), every pending column request becomes stale, and a
+// pending Load more ends. A column answer never writes into another board answer.
+import { useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
 import type { BoardColumn, ColumnPage, ColumnRequest, DoneWindow, ProjectBoard } from "./boardApi";
@@ -82,14 +86,26 @@ export function useColumnPages(
 
   // The newest columns, for a caller that kept an older render (for example a pending reorder).
   const latest = useRef(columns);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = columns;
   });
 
+  // The board answer that the screen shows now. A layout effect sets it in the commit of a new
+  // board answer, before any later answer can run its callback.
+  const shownBoard = useRef(board);
+  useLayoutEffect(() => {
+    if (shownBoard.current !== board) {
+      shownBoard.current = board;
+      loadingRef.current = null;
+      setLoading(null); // a pending Load more of the old board answer ends
+    }
+  }, [board]);
+
   const start = (status: WorkflowState) => {
+    const owner = board;
     const generation = (generations.current[status] ?? 0) + 1;
     generations.current[status] = generation;
-    return () => generations.current[status] === generation;
+    return () => generations.current[status] === generation && shownBoard.current === owner;
   };
 
   const setLoadingOf = (status: WorkflowState | null) => {
@@ -98,6 +114,9 @@ export function useColumnPages(
   };
 
   const replace = (owner: ProjectBoard, column: BoardColumn, window: DoneWindow | null) => {
+    if (shownBoard.current !== owner) {
+      return; // an answer of an older board answer changes nothing
+    }
     setChanged((previous) => {
       const kept = previous?.board === owner ? previous : { board: owner, columns: {} };
       return {

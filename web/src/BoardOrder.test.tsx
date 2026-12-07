@@ -610,3 +610,124 @@ test("a Done column Load more keeps the Done window of its answer", async () => 
     await screen.findByText("Entered Done since 2026-11-06 09:30:00.123456 UTC: 4 of 9 Done tasks."),
   ).toBeTruthy();
 });
+
+// ---- Review round 2 ----
+
+// Finding 2: a column answer of an older board answer changes nothing. A Refresh makes the pending
+// To Do reload stale, so the Done page that was loaded after the Refresh stays.
+test("a reload of an older board answer does not drop a newer Done page", async () => {
+  const [D5, D6] = [card(5, "done"), card(6, "done")];
+  const pendingReload = deferred();
+  const window = board([]).done_window;
+  stubApi({
+    [BOARD]: answers(board([T1, T2, D5], { done: 2 }, { done: "d1" })),
+    [reorderKey(T2)]: () => json(T2),
+    [RELOAD_TODO]: () => pendingReload.promise,
+    [`GET ${BOARD_PATH}/columns/done?done=recent&cursor=d1`]: answers({
+      status: "done", items: [D6], total: 2, next_cursor: null, done_window: window,
+    }),
+  });
+  renderBoard();
+  await screen.findByText("T-5");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Load more in Done" })).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Load more in Done" }));
+  const done = () => within(screen.getByRole("region", { name: /^Done/ })).queryAllByText(/^T-\d+$/);
+  await waitFor(() => expect(done().map((e) => e.textContent)).toEqual(["T-5", "T-6"]));
+  await act(async () => {
+    pendingReload.resolve(json(page([T2, T1])));
+  });
+  expect(done().map((e) => e.textContent)).toEqual(["T-5", "T-6"]);
+  expect(todoTitles()).toEqual(["T-1", "T-2"]);
+});
+
+// Finding 2: a Load more of an older board answer ends with the new board answer, and its late
+// answer changes nothing
+test("a late Load more answer of an older board answer changes nothing", async () => {
+  const pendingMore = deferred();
+  stubApi({
+    [BOARD]: answers(board([T1], { todo: 3 }, { todo: "c1" }), board([T1, T2], { todo: 3 }, { todo: "c2" })),
+    [`${COLUMN}&cursor=c1`]: () => pendingMore.promise,
+  });
+  renderBoard();
+  await screen.findByText("1 of 3 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("2 of 3 shown");
+  const button = screen.getByRole("button", { name: "Load more in To Do" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await act(async () => {
+    pendingMore.resolve(json(page([T3], 3, null)));
+  });
+  expect(todoTitles()).toEqual(["T-1", "T-2"]);
+});
+
+// Finding 3 (KX-11): after Sort by is cleared, the sorted cards stay on screen until the
+// manual-order answer arrives. Drag and the reorder actions stay off until then.
+test("reordering waits for the manual-order answer after the sort is cleared", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=desc`);
+  const manual = deferred();
+  stubApi({
+    [`${BOARD}&sort=title&dir=desc`]: answers(board([T2, T1])),
+    [BOARD]: () => manual.promise,
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  expect(screen.queryByText(/drag to reorder is off/)).toBeNull();
+  expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
+  await act(async () => {
+    manual.resolve(json(board([T1, T2])));
+  });
+  expect(screen.getByRole("group", { name: "Reorder T-1" })).toBeTruthy();
+  expect(cardItem("T-1").getAttribute("draggable")).toBe("true");
+});
+
+// Finding 3 (ARCHITECTURE.md 5.3): a Load more on the board that is still shown sends the sort of
+// that answer, which its cursor is bound to, not the sort that is still loading
+test("Load more sends the sort of the shown answer while another sort loads", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  const manual = deferred();
+  const more = `GET ${BOARD_PATH}/columns/todo?done=recent&sort=title&dir=asc&cursor=c1`;
+  const fetchMock = stubApi({
+    [`${BOARD}&sort=title&dir=asc`]: answers(board([T1], { todo: 2 }, { todo: "c1" })),
+    [BOARD]: () => manual.promise,
+    [more]: answers(page([T2], 2, null)),
+  });
+  renderBoard();
+  await screen.findByText("1 of 2 shown");
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2"]));
+  expect(callsTo(fetchMock, more)).toHaveLength(1);
+  await act(async () => {
+    manual.resolve(json(board([T1, T2])));
+  });
+});
+
+// Generalising check: the Done scope of a Load more is the scope of the shown answer, also while
+// Show older Done loads
+test("Load more sends the Done scope of the shown answer while another scope loads", async () => {
+  const [D5, D6] = [card(5, "done"), card(6, "done")];
+  const all = deferred();
+  const more = `GET ${BOARD_PATH}/columns/done?done=recent&cursor=d1`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([D5], { done: 2 }, { done: "d1" })),
+    [`GET ${BOARD_PATH}?done=all`]: () => all.promise,
+    [more]: answers({ status: "done", items: [D6], total: 2, next_cursor: null, done_window: board([]).done_window }),
+  });
+  renderBoard();
+  await screen.findByText("T-5");
+  fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load more in Done" }));
+  await waitFor(() => expect(callsTo(fetchMock, more)).toHaveLength(1));
+  await act(async () => {
+    all.resolve(json(board([D5, D6])));
+  });
+});
