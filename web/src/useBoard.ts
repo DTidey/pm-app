@@ -49,7 +49,8 @@ const REORDER_FAILURES: Partial<Record<Kind, string>> = {
 // What a unit of the queue needs. Each function reads the current state when it runs.
 interface Context {
   projectId: string;
-  csrfToken: string;
+  // Review round 4: read when each write starts. A focus check can rotate the token.
+  csrfToken: () => string;
   view: () => BoardView | null;
   apply: (next: ApiResult<BoardView>) => void;
   chosen: () => { order: BoardOrder; done: DoneScope };
@@ -146,7 +147,7 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
 
 async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promise<void> {
   ctx.report("", "");
-  const outcome = await moveTask(card, status, ctx.csrfToken);
+  const outcome = await moveTask(card, status, ctx.csrfToken());
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -164,7 +165,7 @@ async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promis
 
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
-  const outcome = await reorderTask(card, placement, ctx.csrfToken);
+  const outcome = await reorderTask(card, placement, ctx.csrfToken());
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -190,18 +191,18 @@ export function useBoard(
 ) {
   const { busy, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
-  const latest = useRef({ chosen, onSignedOut, report });
+  const latest = useRef({ chosen, csrfToken, onSignedOut, report });
   useLayoutEffect(() => {
-    latest.current = { chosen, onSignedOut, report };
+    latest.current = { chosen, csrfToken, onSignedOut, report };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
-  // The Board remounts for another project or user, so the project and the token stay the same.
+  // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     return {
       projectId,
-      csrfToken,
+      csrfToken: () => latest.current.csrfToken,
       view: () => (shown?.kind === "ok" ? shown.data : null),
       apply: (next) => {
         shown = next;
