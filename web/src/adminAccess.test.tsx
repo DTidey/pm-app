@@ -278,3 +278,82 @@ test("the request gate refuses every admin request while the screens are closed"
   expect(await retireTeam(DATA.id, "csrf-abc")).toEqual({ kind: "forbidden" });
   expect(adminRequests(fetchMock)).toHaveLength(before);
 });
+
+// ---- Round 6: only the /me started after the latest loss can reopen the screens ----
+
+// Two losses in a row. The /me of the first loss answers "administrator" late, after the second
+// loss. It is outdated, so the screens stay closed until the /me of the second loss answers.
+test("a second loss cancels the pending /me of the first loss", async () => {
+  window.history.replaceState(null, "", `/admin/teams/${DATA.id}`);
+  const firstCheck = deferred();
+  const secondCheck = deferred();
+  const stalledUsers = deferred();
+  let teamCalls = 0;
+  let userCalls = 0;
+  stubApi({
+    "GET /api/v1/me": meAnswers(
+      () => json(ADMIN),
+      () => firstCheck.promise,
+      () => secondCheck.promise,
+    ),
+    // Loss 1: the team answers 403 at once. Loss 2: the user list answers 403 later. After the
+    // reopen the server answers normally.
+    [`GET /api/v1/teams/${DATA.id}`]: () =>
+      ++teamCalls === 1 ? json({ type: "forbidden" }, 403) : json({ ...DATA, description: null, retired: false }),
+    [`GET /api/v1/teams/${DATA.id}/memberships?limit=200`]: () => json(page([GRACE])),
+    [USERS]: () => (++userCalls === 1 ? stalledUsers.promise : json(page([GRACE]))),
+  });
+  render(<App />);
+  await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  await act(async () => stalledUsers.resolve(json({ type: "forbidden" }, 403)));
+  await act(async () => firstCheck.resolve(json(ADMIN)));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(screen.getByText("Checking your access.")).toBeTruthy();
+  expectAdminClosed();
+  await act(async () => secondCheck.resolve(json(ADMIN)));
+  expect(await screen.findByRole("link", { name: "Administration" })).toBeTruthy();
+  expect(screen.queryByText("Checking your access.")).toBeNull();
+});
+
+// An account switch waits on clearBrowserState(). A loss happens meanwhile. The switch must not
+// open the admin screens when the clearing ends: only the /me of the loss decides.
+test("an account switch held behind clearBrowserState() does not reopen after a loss", async () => {
+  window.history.replaceState(null, "", "/admin/users");
+  const OTHER = { ...ADMIN, id: "0190-other", name: "Bea Admin" };
+  const clearing = deferred();
+  let firstClear = true;
+  vi.stubGlobal("caches", {
+    keys: () => {
+      const answer = firstClear ? clearing.promise.then(() => []) : Promise.resolve([]);
+      firstClear = false;
+      return answer;
+    },
+    delete: () => Promise.resolve(true),
+  });
+  const recheck = deferred();
+  const reload = deferred();
+  let listCall = 0;
+  stubApi({
+    // Page load: user A. Focus: user B (an account switch). After the loss: the re-check.
+    "GET /api/v1/me": meAnswers(() => json(ADMIN), () => json(OTHER), () => recheck.promise),
+    [USERS]: () => {
+      listCall += 1;
+      return listCall === 2 ? reload.promise : json(page([SELF, GRACE]));
+    },
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Users" });
+  // The focus sends /me (user B) and reloads the list. The switch now waits on the clearing.
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(screen.getByText("Loading.")).toBeTruthy());
+  // The list reload of user A answers 403 during the clearing: a loss.
+  await act(async () => reload.resolve(json({ type: "forbidden" }, 403)));
+  await act(async () => clearing.resolve(new Response()));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expectAdminClosed();
+  expect(screen.queryByText(/Bea Admin/)).toBeNull();
+  // The re-check of the loss decides: user B, an administrator.
+  await act(async () => recheck.resolve(json(OTHER)));
+  expect(await screen.findByText(/Bea Admin/)).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Administration" })).toBeTruthy();
+});

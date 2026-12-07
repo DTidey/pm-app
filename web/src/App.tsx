@@ -73,7 +73,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
   // closes in the same call that reports a loss, so no admin request starts after the loss.
   const adminOpen = useRef(false);
-  // Round 5: true while a re-check is pending. A second loss report then sends no second /me.
+  // Round 5: true while a re-check is pending. Round 6: every loss still starts a fresh /me.
   const checking = useRef(false);
   // Round 5: every loss starts a new access generation. The screen key holds it, so a loss always
   // unmounts the admin screen with its pending writes and drafts, also when the re-check answers
@@ -113,9 +113,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
           setSession({ status: "loading" });
           setSignOutFailed(false);
           await clearBrowserState(window.location.pathname);
-          if (!active || generation.current !== change) {
-            return;
-          }
+        }
+        // Round 6 (AC13): the one check before this answer can open anything. A loss, a sign-out
+        // or a resume advanced the generation since this answer started, so a newer /me decides.
+        // This covers every /me path: page load, focus refresh, resume, back-forward restore,
+        // account switch and the access re-check.
+        if (!active || generation.current !== change) {
+          return;
         }
         if (lastUser.current !== (me?.id ?? null)) {
           sessionEpoch.current += 1;
@@ -150,12 +154,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
     recheckAccess.current = () => {
       // Round 5: close the request gate first, in this same call.
       adminOpen.current = false;
-      if (checking.current) {
-        return;
-      }
       checking.current = true;
       setAccessGeneration((current) => current + 1);
-      // Every /me read sent before the loss is stale: its answer must not open the screens again.
+      // Round 6: on every loss, also while a re-check is pending, cancel every pending /me read.
+      // An answer that started before this loss is ignored: an older re-check (the id check) and
+      // an account switch that waits on clearBrowserState() (the generation check). Only the
+      // fresh /me below, started after the latest loss, can open the admin screens again.
+      generation.current += 1;
       appliedRead.current = sentReads.current;
       setAdminCheck("checking");
       read("background");
