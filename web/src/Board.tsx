@@ -10,6 +10,7 @@ import { type ApiResult, type Interaction, type Me, canWrite } from "./api";
 import {
   type BoardColumn as Column,
   type DoneScope,
+  type DoneWindow,
   type Placement,
   type ProjectBoard,
   type TaskCard,
@@ -127,8 +128,8 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
       )}
       {result?.kind === "ok" && (
         <BoardColumns
-          board={result.data}
           columns={pages.columns}
+          doneWindow={pages.doneWindow ?? result.data.done_window}
           moving={moving || reordering}
           onMove={writer ? (card, status) => void move(card, status) : undefined}
           onReorder={
@@ -146,8 +147,9 @@ export function Board({ projectId, me, navigate, onSignedOut }: BoardProps) {
 }
 
 interface BoardColumnsProps {
-  board: ProjectBoard;
   columns: Column[];
+  // Review round 1 (KX-05): the Done window of the newest Done column answer.
+  doneWindow: DoneWindow;
   moving: boolean;
   onMove?: (card: TaskCard, status: WorkflowState) => void;
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
@@ -158,7 +160,8 @@ interface BoardColumnsProps {
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
 function BoardColumns(props: BoardColumnsProps) {
-  const { board, columns, moving, onMove, onReorder, loading, onLoadMore, onDoneScope } = props;
+  const { columns, doneWindow, moving, onMove, onReorder, loading, onLoadMore, onDoneScope } =
+    props;
   return (
     <div className="board">
       {columns.map((column) => (
@@ -172,7 +175,7 @@ function BoardColumns(props: BoardColumnsProps) {
           onLoadMore={() => onLoadMore(column.status)}
           footer={
             column.status === "done" && (
-              <DoneWindowNote window={board.done_window} onChange={onDoneScope} />
+              <DoneWindowNote window={doneWindow} onChange={onDoneScope} />
             )
           }
         />

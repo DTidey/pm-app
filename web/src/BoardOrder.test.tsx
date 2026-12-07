@@ -352,7 +352,7 @@ test("Load more answered with 409 reloads the column with a message", async () =
   await screen.findByText("2 of 4 shown");
   fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "This column changed. It is reloaded.",
+    "This column changed. The column is reloaded.",
   );
   await waitFor(() => expect(todoTitles()).toEqual(["T-2", "T-1", "T-3"]));
   expect(screen.getByText("3 of 4 shown")).toBeTruthy();
@@ -428,4 +428,185 @@ test("no request body holds a rank", async () => {
   for (const [, init] of fetchMock.mock.calls) {
     expect(String(init?.body ?? "")).not.toMatch(/rank/);
   }
+});
+
+// ---- Review round 1 ----
+
+// Finding 1: a Load more answer that arrives after a newer reload of the column changes nothing.
+// The reload ends the pending Load more, so its button works again.
+test("a late Load more answer does not overwrite a newer reload", async () => {
+  const pendingMore = deferred();
+  stubApi({
+    [BOARD]: answers(board([T1, T2], { todo: 5 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: () => pendingMore.promise,
+    [reorderKey(T2)]: () => json(T2),
+    [RELOAD_TODO]: answers(page([T2, T1], 5, "c5")),
+  });
+  renderBoard();
+  await screen.findByText("2 of 5 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  fireEvent.click(reorderButton("Move T-2 up"));
+  await screen.findByText("T-2 moved up.");
+  expect(todoTitles()).toEqual(["T-2", "T-1"]);
+  await act(async () => {
+    pendingMore.resolve(json(page([T3, card(4, "todo")], 5, "c2")));
+  });
+  expect(todoTitles()).toEqual(["T-2", "T-1"]);
+  expect(screen.getByText("2 of 5 shown")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "Load more in To Do" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+});
+
+// Finding 2 (KX-04): a reload of a column with more than 200 loaded cards follows the cursors,
+// so every loaded card comes back (the server gives at most 200 cards per request)
+test("a reload keeps every loaded card of a column with more than 200 cards", async () => {
+  const cards = Array.from({ length: 300 }, (_, i) => card(i + 1, "todo"));
+  const pageAt = (start: number, count: number, next: string | null) =>
+    answers(page(cards.slice(start, start + count), 300, next));
+  const reloaded = [cards[249], ...cards.slice(0, 249), ...cards.slice(250)];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards.slice(0, 50), { todo: 300 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: pageAt(50, 50, "c2"),
+    [`${COLUMN}&cursor=c2`]: pageAt(100, 50, "c3"),
+    [`${COLUMN}&cursor=c3`]: pageAt(150, 50, "c4"),
+    [`${COLUMN}&cursor=c4`]: pageAt(200, 50, "c5"),
+    [reorderKey(cards[249])]: () => json(cards[249]),
+    [`${COLUMN}&limit=200`]: answers(page(reloaded.slice(0, 200), 300, "r1")),
+    [`${COLUMN}&limit=50&cursor=r1`]: answers(page(reloaded.slice(200, 250), 300, "r2")),
+  });
+  renderBoard();
+  await screen.findByText("50 of 300 shown");
+  for (const shown of [100, 150, 200, 250]) {
+    fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+    await screen.findByText(`${shown} of 300 shown`);
+  }
+  fireEvent.click(reorderButton("Move T-250 to top"));
+  await screen.findByText("T-250 moved to the top.");
+  expect(screen.getByText("250 of 300 shown")).toBeTruthy();
+  expect(todoTitles()).toEqual(reloaded.slice(0, 250).map((c) => c.display_id));
+  expect(callsTo(fetchMock, `${COLUMN}&limit=50&cursor=r1`)).toHaveLength(1);
+});
+
+// Finding 2: the column changes between two pages of a long reload (409). The reload starts again
+// from the first page, once.
+test("a column that changes during a long reload is reloaded again", async () => {
+  const cards = Array.from({ length: 210 }, (_, i) => card(i + 1, "todo"));
+  let firstPages = 0;
+  let nextPages = 0;
+  stubApi({
+    [BOARD]: answers(board(cards.slice(0, 200), { todo: 210 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: answers(page(cards.slice(200), 210, null)),
+    [reorderKey(cards[0])]: () => json(cards[0]),
+    [`${COLUMN}&limit=200`]: () => {
+      firstPages += 1;
+      return json(page(cards.slice(0, 200), 210, "r1"));
+    },
+    [`${COLUMN}&limit=10&cursor=r1`]: () => {
+      nextPages += 1;
+      return nextPages === 1
+        ? json({ type: "column_changed", status: 409 }, 409)
+        : json(page(cards.slice(200), 210, null));
+    },
+  });
+  renderBoard();
+  await screen.findByText("200 of 210 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await waitFor(() => expect(screen.queryByText(/of 210 shown/)).toBeNull());
+  fireEvent.click(reorderButton("Move T-1 to bottom"));
+  await screen.findByText("T-1 moved to the bottom.");
+  expect([firstPages, nextPages]).toEqual([2, 2]);
+  expect(todoTitles()).toHaveLength(210);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// Finding 3: a failed reload after a reorder shows an alert. No message claims a reload that did
+// not happen.
+test.each([
+  [503, "The column did not reload. Reload the page."],
+  [403, "You no longer have access to this board. Reload the page."],
+  [404, "This project was not found. Reload the page."],
+])("a reload answered with %i after a reorder shows an alert", async (status, message) => {
+  stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [reorderKey(T2)]: () => json(T2),
+    [RELOAD_TODO]: () => json({ status }, status),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(screen.getByRole("status").textContent).toBe("T-2 moved up.");
+  expect(screen.queryByText(/is reloaded/)).toBeNull();
+  await waitFor(() => expect(reorderButton("Move T-2 up").disabled).toBe(false));
+});
+
+test("a 409 reorder with a failed reload says that the column did not reload", async () => {
+  stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [reorderKey(T2)]: () => json({ type: "reorder_conflict", status: 409, current: T2 }, 409),
+    [RELOAD_TODO]: () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.click(reorderButton("Move T-2 up"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This card moved. The column did not reload. Reload the page.",
+  );
+});
+
+// Generalising check (pattern b): a Load more failure with a failed reload says so too
+test("a Load more failure with a failed reload says that the column did not reload", async () => {
+  stubApi({
+    [BOARD]: answers(board([T1], { todo: 2 }, { todo: "c1" })),
+    [`${COLUMN}&cursor=c1`]: () => json({ type: "column_changed", status: 409 }, 409),
+    [RELOAD_TODO]: () => json({ status: 500 }, 500),
+  });
+  renderBoard();
+  await screen.findByText("1 of 2 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This column changed. The column did not reload. Reload the page.",
+  );
+  expect(screen.getByText("1 of 2 shown")).toBeTruthy();
+});
+
+// Finding 4 (KX-05): a reload of the Done column shows the Done window of that answer
+test("a Done column reload updates the Done window note", async () => {
+  const [D5, D6] = [card(5, "done"), card(6, "done")];
+  const reloadDone = `GET ${BOARD_PATH}/columns/done?done=recent&limit=50`;
+  const fresh = { scope: "recent" as const, cutoff: "2026-11-07T10:00:00Z", recent_total: 3, all_total: 7 };
+  stubApi({
+    [BOARD]: answers(board([D5, D6])),
+    [reorderKey(D6)]: () => json(D6),
+    [reloadDone]: answers({ status: "done", items: [D6, D5, card(7, "done")], total: 3,
+                           next_cursor: null, done_window: fresh }),  // prettier-ignore
+  });
+  renderBoard();
+  expect(
+    await screen.findByText("Entered Done since 2026-11-06 09:30:00.123456 UTC: 2 of 3 Done tasks."),
+  ).toBeTruthy();
+  fireEvent.click(reorderButton("Move T-6 up"));
+  expect(
+    await screen.findByText("Entered Done since 2026-11-07 10:00:00 UTC: 3 of 7 Done tasks."),
+  ).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Done (3)" })).toBeTruthy();
+});
+
+// Generalising check (pattern c): a Load more page of the Done column also keeps its Done window
+test("a Done column Load more keeps the Done window of its answer", async () => {
+  const [D5, D6] = [card(5, "done"), card(6, "done")];
+  const more = `GET ${BOARD_PATH}/columns/done?done=recent&cursor=d1`;
+  const fresh = { scope: "recent" as const, cutoff: "2026-11-06T09:30:00.123456Z", recent_total: 4, all_total: 9 };
+  stubApi({
+    [BOARD]: answers(board([D5], { done: 2 }, { done: "d1" })),
+    [more]: answers({ status: "done", items: [D6], total: 4, next_cursor: "d2", done_window: fresh }),
+  });
+  renderBoard();
+  await screen.findByText("T-5");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in Done" }));
+  expect(
+    await screen.findByText("Entered Done since 2026-11-06 09:30:00.123456 UTC: 4 of 9 Done tasks."),
+  ).toBeTruthy();
 });

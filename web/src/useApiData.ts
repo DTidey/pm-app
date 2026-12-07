@@ -13,11 +13,14 @@ export type Loader<T> = (interaction: Interaction) => Promise<ApiResult<T>>;
 // after a background session check loads without the marker. Every other mount is a navigation.
 export const MountInteraction = createContext<() => Interaction>(() => "user");
 
+export type ReloadKind = ApiResult<unknown>["kind"] | "unmounted";
+
 export interface ApiData<T> {
   result: ApiResult<T> | null;
   // Resolves when the newest request has its answer, whether or not this call's own request
-  // ever answers. An unmount also resolves it.
-  reload: (interaction: Interaction) => Promise<void>;
+  // ever answers. An unmount also resolves it. Packet 017 review round 1: it resolves with the
+  // kind of that newest answer, or "unmounted", so a caller only claims a reload that worked.
+  reload: (interaction: Interaction) => Promise<ReloadKind>;
 }
 
 export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData<T> {
@@ -36,21 +39,21 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
   const mounted = useRef(false);
   // Every caller that waits for the newest answer. The newest answer releases all of them, so a
   // stalled older request cannot hold a caller.
-  const waiting = useRef<(() => void)[]>([]);
+  const waiting = useRef<((kind: ReloadKind) => void)[]>([]);
 
-  const release = useCallback(() => {
+  const release = useCallback((kind: ReloadKind) => {
     const callers = waiting.current;
     waiting.current = [];
-    callers.forEach((resolve) => resolve());
+    callers.forEach((resolve) => resolve(kind));
   }, []);
 
   const reload = useCallback(
     (interaction: Interaction) => {
       if (!mounted.current) {
-        return Promise.resolve();
+        return Promise.resolve<ReloadKind>("unmounted");
       }
       const request = ++latest.current;
-      const settled = new Promise<void>((resolve) => waiting.current.push(resolve));
+      const settled = new Promise<ReloadKind>((resolve) => waiting.current.push(resolve));
       void loadRef.current(interaction).then((next) => {
         if (request !== latest.current || !mounted.current) {
           return;
@@ -59,7 +62,7 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
           onSignedOutRef.current();
         }
         setResult(next);
-        release();
+        release(next.kind);
       });
       return settled;
     },
@@ -75,7 +78,7 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
       mounted.current = false;
       latest.current += 1;
       window.removeEventListener("focus", refresh);
-      release();
+      release("unmounted");
     };
   }, [reload, release]);
 

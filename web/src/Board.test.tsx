@@ -376,3 +376,24 @@ test("a card ID that cannot be encoded gives a failed move, not a stuck board", 
   );
   await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
 });
+
+// Packet 017 review round 1, generalising check: a failed move with a failed board reload does
+// not claim a reload. The board shows its own load message.
+test("a failed move with a failed reload says only the reason", async () => {
+  const task = card(1, "todo");
+  let reads = 0;
+  stubApi({
+    [BOARD]: () => (++reads === 1 ? json(board([task])) : json({ status: 500 }, 500)),
+    [moveKey(task)]: () => json({ type: "revision_conflict" }, 409),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(moveButton("T-1", "Done"));
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([
+      "The board could not be loaded. Try Refresh.",
+      "This task changed.",
+    ]),
+  );
+  expect(screen.queryByText(/is reloaded/)).toBeNull();
+});
