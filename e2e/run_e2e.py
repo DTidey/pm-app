@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import json
 import os
 import re
 import secrets
@@ -73,7 +74,10 @@ READY_PATHS = ("/dex/.well-known/openid-configuration", "/auth/signed-out", "/")
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
 NETWORK_ATTEMPTS = 20
 BUILD_TIMEOUT = 1800
+PULL_TIMEOUT = 900
 STEP_TIMEOUT = 600
+# An image that the run pulls: a full reference with a sha256 digest, as DEC-11 requires.
+PINNED_REFERENCE = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 READY_TIMEOUT = 300
 PLAYWRIGHT_TIMEOUT = 1800
 
@@ -363,6 +367,65 @@ def build_images(run: Run) -> None:
     execute(compose_command(run, *PROFILES, "build"), "image build", timeout=BUILD_TIMEOUT)
     command = ["docker", "build", "--tag", run.runner_image, str(E2E)]
     execute(command, "runner image build", timeout=BUILD_TIMEOUT)
+
+
+def repository(reference: str) -> str:
+    """The repository of an image reference, without the tag and the digest."""
+    name = reference.split("@", 1)[0]
+    return re.sub(r":[^:/]*$", "", name)
+
+
+def pulled_images(model: Mapping[str, object]) -> dict[str, str]:
+    """The service name and pinned reference of each service that the run does not build.
+
+    Refuse a reference without a digest and an image of a repository that the run builds.
+    """
+    services = model.get("services", {})
+    if not isinstance(services, Mapping):
+        raise E2EError("image list: the Compose model has no service map")
+    images: dict[str, str] = {}
+    for name, service in sorted(services.items()):
+        if not isinstance(service, Mapping):
+            raise E2EError(f"image list: service {name!r} is not a map")
+        if "build" in service:
+            continue
+        image = str(service.get("image", ""))
+        if not PINNED_REFERENCE.fullmatch(image):
+            raise E2EError(f"refused to pull the image of service {name!r}: no @sha256: digest")
+        if repository(image) in REPOSITORIES:
+            raise E2EError(f"refused to pull the image of service {name!r}: the run builds it")
+        images[name] = image
+    return images
+
+
+def compose_model(run: Run) -> Mapping[str, object]:
+    """The Compose model of the run. It holds the passwords, so no message ever shows it."""
+    command = compose_command(run, *PROFILES, "config", "--format", "json")
+    result = execute(command, "image list", check=False)
+    if result.returncode != 0:
+        tail = "\n".join(result.stderr.splitlines()[-20:])
+        raise E2EError(f"image list failed with exit status {result.returncode}\n{tail}")
+    try:
+        model = json.loads(result.stdout)
+    except ValueError:
+        model = None
+    if not isinstance(model, dict):
+        raise E2EError("image list: Compose printed no JSON model")
+    return model
+
+
+def pull_images(run: Run) -> None:
+    """Pull every image that the run does not build, by its pinned reference. The later steps
+    use `--pull never`, so a host without these images in its cache fails without this step."""
+    log("pull the pinned images that the run does not build")
+    images = pulled_images(compose_model(run))
+    if not images:
+        log("  no image to pull")
+        return
+    for service, image in images.items():
+        log(f"  {service}: {image}")
+    command = compose_command(run, *PROFILES, "pull", "--ignore-buildable", "--quiet", *images)
+    execute(command, "image pull", timeout=PULL_TIMEOUT)
 
 
 def start_database(run: Run, passwords: Mapping[str, str]) -> None:
@@ -726,6 +789,7 @@ def run_steps(run: Run) -> int:
     make_certificates(run.folder)
     write_env_file(run.env_file, env_values(run, passwords, network_prefix(0, 0)))
     build_images(run)
+    pull_images(run)
     start_database(run, passwords)
     create_runtime_role(run, passwords["runtime"])
     migrate_and_seed(run)
