@@ -350,3 +350,33 @@ test("a late 401 of an old filter still ends the session", async () => {
   });
   await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
 });
+
+// Review round 2 (packet 019 session rule): a 401 on the team options ends the session at once.
+// The loader does not wait for the people request first, and it does not send it.
+test("a 401 on the team options ends the session at once", async () => {
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: () => json(board([T1])),
+    [TEAMS]: () => json({ type: "unauthenticated" }, 401),
+    [PEOPLE]: () => held.promise,
+  });
+  const { onSignedOut } = renderBoard();
+  await openFilters();
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+  expect(callsTo(fetchMock, PEOPLE)).toHaveLength(0);
+});
+
+// Review round 2: a 401 on a later people page ends the session, and no further page goes out
+test("a 401 on a people page ends the session and stops the pages", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: () => json(board([T1])),
+    [TEAMS]: OPTIONS[TEAMS],
+    [PEOPLE]: () => json({ items: [ADA], total: 3, next_cursor: "p2" }),
+    [`${PEOPLE}&cursor=p2`]: () => json({ type: "unauthenticated" }, 401),
+  });
+  const { onSignedOut } = renderBoard();
+  await openFilters();
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
+  expect(callsTo(fetchMock, `${PEOPLE}&cursor=p2`)).toHaveLength(1);
+  expect(screen.queryByRole("checkbox", { name: "Ada Lovelace" })).toBeNull();
+});

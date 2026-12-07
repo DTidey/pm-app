@@ -41,14 +41,23 @@ export function useFilterOptions(
 ): FilterOptions {
   const [options, setOptions] = useState<FilterOptions>(NOT_LOADED);
   const started = useRef(false);
+  // Review round 2: a 401 ends the session right after its own answer. The loader does not
+  // wait for another request first, and it sends nothing more.
   const load = useCallback(async () => {
     const teams = await guarded(() => listVisibleTeams("background"));
-    const people = await allPeople(projectId, guarded);
-    if (teams === null || people === null) {
+    if (teams === null) {
       return; // the board closed
     }
-    if (teams.kind === "signed-out" || people.kind === "signed-out") {
+    if (teams.kind === "signed-out") {
       onSignedOut();
+      return;
+    }
+    const people = await allPeople(projectId, guarded);
+    if (people === null) {
+      return;
+    }
+    if (people.kind === "signed-out") {
+      onSignedOut(); // allPeople stops at the first page that answers 401
       return;
     }
     setOptions({
