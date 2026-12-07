@@ -43,6 +43,7 @@ Spec: `docs/specs/017-board-order.md`
 | AC15 | `BoardOrder.test.tsx`: "Sort by updates the address, reloads, and turns reordering off". "a board address with a sort loads the sorted board". "the address %s gives manual order" (4 cases). `boardSort.test.ts`: `parseOrder`, `orderQuery`. `route.test.ts`: `replaceQuery` |
 | AC16 | `BoardOrder.test.tsx`: "Load more appends pages and updates the count". The 409 and 400 cases. "Load more keeps the sort, and a new board answer drops the loaded pages" |
 | AC17 | `tests/test_workflow_docs.py::test_readme_demo_slice`. `make e2e-dev` (the walk-through and the leak checks of packet 015) |
+| AC18 | `BoardOrder.test.tsx`: "a late Load more answer does not overwrite a newer reload". "a reload keeps every loaded card of a column with more than 200 cards". "a column that changes during a long reload is reloaded again". "a reload answered with %i after a reorder shows an alert" (503, 403, 404). "a 409 reorder with a failed reload says that the column did not reload". "a Load more failure with a failed reload says that the column did not reload". "a Done column reload updates the Done window note". "a Done column Load more keeps the Done window of its answer". `Board.test.tsx`: "a failed move with a failed reload says only the reason". `useApiData.test.tsx`: the reload kind tests |
 
 ## Acceptance tests (06-delivery-and-acceptance)
 - AT-95 (C), project-board parts:
@@ -88,7 +89,16 @@ These wait for later work:
 8. Web: "the address %s gives manual order" with `__proto__` and `?dir=desc` alone. `boardSort.test.ts` with `toString` and `constructor`.
 9. Web: "no request body holds a rank".
 
+## Review round 1 (Codex)
+- The four findings were in `web/src/useColumnPages.ts`: a late Load more answer, the 200-card reload limit, silent reload failures and a dropped `done_window`. Each has a test under AC18.
+- The generalising check looked at every async path of the board for three patterns:
+  - state read before an `await` and written after it
+  - an `ApiResult` kind without a visible outcome
+  - a field of an answer that the client drops.
+- It found one more case: Move to said "The board is reloaded." before the board reload answered. `useApiData().reload()` now resolves with the kind of the newest answer, and the move message uses it. The new `Board.test.tsx` test covers it.
+
 ## Mutation checks
+- Review round 1: without the generation check in `loadMore`, the late Load more test failed. Without the cursor loop of the reload, both long reload tests failed. Without the kept `done_window`, both Done window tests failed.
 - The fingerprint check removed from `column_page()`: `test_column_changed` failed for `move-out` and `archive`.
 - The respace call removed from the reorder: `test_equal_keys_respaced` failed.
 - Both changes were restored, and the tests passed again.

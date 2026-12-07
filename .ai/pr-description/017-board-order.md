@@ -10,6 +10,12 @@
   - Move up, Move down, Move to top and Move to bottom on each card: real labelled buttons for keyboard and tap (WCAG 2.5.7)
   - Sort by and Direction in the page address. While sorted, drag and the four actions are off and the board says "Sorted by <option> — drag to reorder is off." Move to stays
   - Load more under each column with more cards, with "N of M shown".
+- Review round 1 (Codex), in `web/src/useColumnPages.ts`:
+  - each column has a request generation, so a late Load more answer never overwrites a newer reload
+  - a reload follows the cursors, so a column with more than 200 loaded cards keeps all of them
+  - a failed column reload shows an alert, and a message says "reloaded" only after a successful reload
+  - the Done window note shows the `done_window` of the newest Done column answer
+  - generalising check: Move to also says "The board is reloaded." only after the board reload worked. `useApiData().reload()` resolves with the kind of the newest answer.
 - No new dependency. No migration. No change to `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/` or the `e2e/` configuration.
 
 ## Spec
@@ -36,10 +42,11 @@
 - [x] AC11: Both new routes are in OpenAPI under `/api/v1` with their answers. They are interactive and in the route inventory. A viewer gets `403` on the column route of a visible project and `404` on an invisible or missing one.
 - [x] AC12: Web: a drag onto another card of the same column sends the reorder with the right neighbours and the CSRF token. A drop in another column sends nothing. A viewer gets no draggable card and no reorder controls.
 - [x] AC13: Web: Move up, Move down, Move to top and Move to bottom are labelled buttons that work by keyboard and by click. Each sends the right body. The first and last cards disable the buttons that cannot act. Success announces the reorder in the status line.
-- [x] AC14: Web: after a reorder, a `409` or another failure, the client reloads the loaded range of that column. It shows the message. One write runs at a time.
+- [x] AC14: Web: after a reorder, a `409` or another failure, the client reloads every loaded card of that column, also past 200 cards. It shows the message. One write runs at a time.
 - [x] AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - [x] AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
 - [x] AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
+- [x] AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec

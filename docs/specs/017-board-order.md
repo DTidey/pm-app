@@ -235,10 +235,24 @@ A Done column with `done=recent` keeps the cutoff of its first page in the curso
 - Reorder controls on each card, for a writer and manual order only: a group "Reorder <display ID>" with four buttons. Their names are "Move T-12 up", "Move T-12 down", "Move T-12 to top" and "Move T-12 to bottom". Move up is disabled on the first card. Move down is disabled on the last loaded card. Move to top is disabled on the first card. Move to bottom is disabled on the last card of a fully loaded column.
 - Drag: each card of a writer in manual order is `draggable`. A drop on another card of the same column places the card at that card's place. A drop in another column does nothing.
 - Every reorder sends `{board: "project", column, before_id?, after_id?}` or `{board: "project", column, to}` with the CSRF token. One write at a time. The Move to buttons and the reorder buttons wait.
-- After the answer, the client reloads the loaded range of that column (`limit` = the number of loaded cards, from 50 to 200). Nothing moves on screen before the answer (packet 013 rule).
-- Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). `409`: "This card moved. The column is reloaded." `403`: "You cannot reorder this task. The column is reloaded." `404`: "This task is no longer available. The column is reloaded." Others: "The reorder failed. The column is reloaded."
+- After the answer, the client reloads the loaded range of that column. Nothing moves on screen before the answer (packet 013 rule).
+- A reload asks for the first page with `limit` = the number of loaded cards, at least 50 and at most 200. Then it follows `next_cursor` until all loaded cards are back or the column ends. The server limit stays 200 for each request.
+- A `409` between two pages of one reload starts the reload again from the first page, once.
+- Each column has a request generation. A reload or a Load more starts a new one. An answer of an older generation changes nothing. A reload ends a pending Load more of that column.
+- Messages: success "T-12 moved up." (or "down", "to the top", "to the bottom", "to a new place"). The failure reasons are:
+  - `409`: "This card moved."
+  - `403`: "You cannot reorder this task."
+  - `404`: "This task is no longer available."
+  - others: "The reorder failed."
+- After a successful reload, the reason gets "The column is reloaded.". After a failed reload, it gets the reload message instead. A successful reorder with a failed reload shows the reload message as an alert.
+- Reload messages:
+  - `403`: "You no longer have access to this board. Reload the page."
+  - `404`: "This project was not found. Reload the page."
+  - every other failure: "The column did not reload. Reload the page."
+- The Done column keeps the `done_window` of its newest column answer. The Done window note shows it, or the window of the board answer before that (KX-05).
+- Move to follows the same rule: "The board is reloaded." follows a reason only after the board reload succeeded. A failed board reload shows the board's own load message.
 - Load more: a button "Load more" with the name "Load more in <column>" under each column with `next_cursor`. It appends the next page and updates "N of M shown".
-- A `409` on Load more shows "This column changed. It is reloaded." Every other failure, also a `400`, shows "More cards did not load. The column is reloaded." Both reload the loaded range of that column.
+- A `409` on Load more gives the reason "This column changed". Every other failure, also a `400`, gives "More cards did not load". Both reload the loaded range of that column. The reload result follows the reason, as for a reorder.
 - A Portfolio viewer gets no board (packet 013). In tests, a viewer sees no drag and no reorder controls.
 
 ### Examples
@@ -265,9 +279,10 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC11: Both new routes are in OpenAPI under `/api/v1` with their answers. They are interactive and in the route inventory. A viewer gets `403` on the column route of a visible project and `404` on an invisible or missing one.
 - AC12: Web: a drag onto another card of the same column sends the reorder with the right neighbours and the CSRF token. A drop in another column sends nothing. A viewer gets no draggable card and no reorder controls.
 - AC13: Web: Move up, Move down, Move to top and Move to bottom are labelled buttons that work by keyboard and by click. Each sends the right body. The first and last cards disable the buttons that cannot act. Success announces the reorder in the status line.
-- AC14: Web: after a reorder, a `409` or another failure, the client reloads the loaded range of that column. It shows the message. One write runs at a time.
+- AC14: Web: after a reorder, a `409` or another failure, the client reloads every loaded card of that column, also past 200 cards. It shows the message. One write runs at a time.
 - AC15: Web: Sort by changes the page address, reloads the board with `sort` and `dir`, and survives a page reload. An unknown address value gives manual order. While sorted, drag and the four reorder actions are off, the notice shows, and Move to stays.
 - AC16: Web: Load more appends the next page and updates "N of M shown". The button goes away on the last page. A `400` or `409` reloads the loaded range of the column with the message.
+- AC18: Web: a column answer that a newer request of the column replaced changes nothing on screen. A failed column reload shows an alert, and no message claims a reload that failed. The Done window note shows the Done window of the newest Done column answer.
 - AC17: `README.md` lists the new routes. `CHANGELOG.md` and `log/changelog-2026-12-06.md` record the packet. The browser smoke test (`make e2e-dev`) passes.
 
 ## Security considerations
@@ -329,6 +344,7 @@ GET  /api/v1/projects/<P>/board/columns/todo?sort=manual&cursor=AQ... (title cur
 - AC15 -> `web/src/BoardOrder.test.tsx` (Sort by tests), `web/src/boardSort.test.ts`
 - AC16 -> `web/src/BoardOrder.test.tsx` (Load more tests)
 - AC17 -> `tests/test_workflow_docs.py::test_readme_demo_slice`, `make e2e-dev`
+- AC18 -> `web/src/BoardOrder.test.tsx` (review round 1 tests), `web/src/Board.test.tsx` ("a failed move with a failed reload says only the reason"), `web/src/useApiData.test.tsx`
 
 ## Follow-ups
 C rules that this packet touches but does not complete:
@@ -360,6 +376,9 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-06: `task.reorder` is a separate action with the `task.move` rule. Refer to "Policy".
 - 2026-12-06: no drag library. DEC-11 asks to avoid new dependencies, and no DEC selects `dnd-kit`. HTML drag-and-drop events and the four buttons cover KX-10 and WCAG 2.5.7.
 - 2026-12-06: the client reloads the column after a reorder, with no optimistic move. Packet 013 moves nothing before the server answers. A reorder in the loaded range also makes the column cursor invalid, so a reload gets a fresh cursor.
+- 2026-12-07 (review round 1): each column has a request generation, because a late Load more answer wrote an old order over a newer reload.
+- 2026-12-07 (review round 1): a reload follows the cursors past 200 cards. The server limit stays 200, and a reload of 250 loaded cards gave only 200.
+- 2026-12-07 (review round 1): `useApiData().reload()` resolves with the kind of the newest answer. Then the move and reorder messages claim a reload only after it worked.
 - 2026-12-06: the reorder answer is the card only. AC-08 note 13 allows readable neighbour IDs, but the client reloads the column anyway.
 - 2026-12-06: the reorder does not change `updated_at`. A reorder is not a task edit, and it is not in task activity (KX-10).
 - 2026-12-06: the sort notice is a plain paragraph, not a second `role="status"`. The board keeps one status line for the announcements.
