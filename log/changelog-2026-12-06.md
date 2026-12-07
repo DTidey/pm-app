@@ -604,3 +604,21 @@ Packet: `docs/specs/018-admin-screens.md`
 
 - The per-screen 403 reporting of rounds 2 to 4 is gone. The component tests now check the reports of a test gate that `testSetup.ts` registers before each test.
 - The new tests ran against `e0c511d` from a scratch copy of `web/`: 11 failed and 28 passed.
+
+# Packet 018, review round 6 (2026-12-07): the merge with main, and only the newest /me reopens
+
+Packet: `docs/specs/018-admin-screens.md`
+
+## The merge
+
+- The branch merges `origin/main` with packets 016, 017, 020 and 021 and DEC-39. The conflicts were additions in the same places, so each kept both sides.
+- `problems.py`: the 409 bodies of packet 018, then those of packet 017. `main.py`: both imports, both exception handlers and both registrations.
+- The viewer route inventory, `route.test.ts`, `CHANGELOG.md` and this log: both sides, main first in the logs.
+- The write inventory failed on the new reorder route of packet 017, as it is meant to. Its write runs in `pm.modules.tasks.reorder`, so the spy now covers every `pm.modules` module that imports the helper. Packet 017 added no migration, so revision `0005` stays.
+
+## Why every loss starts a fresh /me
+
+- Round 5 sent one re-check at a time. A second loss while that `/me` was pending returned early. Then the older `/me` answered "administrator" and reopened the screens after the second loss.
+- A loss also did not advance the generation. An account switch that waited on `clearBrowserState()` passed its generation check after the loss and opened the screens of the new user.
+- Now each loss advances the generation, marks every pending `/me` as stale and sends a fresh `/me`. A stale answer is ignored, which cancels it for the screen.
+- `apply()` is the only place that opens the admin screens. It checks the generation right before that step, on every path: page load, focus refresh, resume, back-forward restore, account switch and re-check.

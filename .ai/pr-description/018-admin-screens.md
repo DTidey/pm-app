@@ -83,9 +83,14 @@
 - A stalled or outdated request can no longer hold back a 403. After a loss, a write sends no reload.
 - No server change.
 
+## Review round 6
+- The branch merges `origin/main` (packets 016, 017, 020 and 021, DEC-39). Every conflict kept both sides. The write inventory now also covers the packet 017 reorder.
+- Every access loss cancels each pending `/me` read and starts a fresh one. Only the `/me` started after the latest loss can reopen the admin screens, also after an account switch.
+- No server change.
+
 ## Validation
 - `make lint`: ruff, ruff format, mypy (strict), import-linter (4 contracts kept), `tsc` and ESLint pass.
-- `make test` (round 5): 1779 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 305 Vitest tests pass. `vite build` and `check:no-eval` pass.
+- `make test` (round 6, after the merge): 2154 pytest tests pass. The Docker tests ran on PostgreSQL 17 testcontainers, and none skipped. 381 Vitest tests pass. `vite build` and `check:no-eval` pass.
 - `make security` and `make precommit` pass.
 - `make e2e-dev` with `PM_E2E_HTTPS_PORT=28418` (round 1): 10 passed. The run removed every container, network, volume and image tag. Round 2 did not change the user bar, so it did not run again.
 - `.github/scripts/validate_pr.py` passes with this draft as the PR body.
@@ -113,10 +118,11 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- Client-side closing of the admin screens is fail-closed but best-effort. The server's admin check (403) is the control.
 - Team retirement with outstanding work: the brief called the 01-work-management 5.1 sentence P. The document marks it C. This packet refuses retirement while the team has a task that is not Done and not archived. David must confirm this reading.
 - Downgrading the last enabled administrator (section 2.7 rule 9, P) is refused. The P proposal allows it after a warning. A decision for David.
 - Restoring a retired team is not defined anywhere. No route and no control exist.
-- Revision `0005` can collide with packet 017. The second pull request to merge renumbers its revision.
+- Revision `0005`: packet 017 merged without a migration, so no collision remains. A later migration packet takes `0006`.
 - `admin-bootstrap` and `dev-seed` change roles without an increment of `disclosure_revision` (AC-25 rule 20). This is older behaviour, listed as a follow-up.
 - Profiles that `dev-seed` or `admin-bootstrap` created show as "Unnamed user" until the first sign-in.
 - No live update: open live connections are not re-checked after an access change (AC-27 waits for the live hub). The next request uses the new state.
