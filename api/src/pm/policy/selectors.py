@@ -156,25 +156,36 @@ def eligible_assignees(
     and the team is not retired. The users are not filtered by the actor: an actor who can assign
     on the task can see who is eligible (01-work-management, section 6.2, selectable people).
     """
-    writer = and_(
+    if project_id is not None:
+        return eligible_project_people(project_id)
+    member = (
+        exists()
+        .where(
+            team_membership.c.user_id == user.c.id,
+            team_membership.c.team_id == team_id,
+            team.c.id == team_membership.c.team_id,
+            team.c.retired.is_(False),
+        )
+        .correlate(user)
+    )
+    return select(user.c.id, user.c.name).where(_writer(), member)
+
+
+def _writer() -> ColumnElement[bool]:
+    return and_(
         user.c.suspended.is_(False),
         user.c.role.in_([Role.CONTRIBUTOR.value, Role.SERVICE_ADMINISTRATOR.value]),
     )
-    statement = select(user.c.id, user.c.name)
-    if project_id is None:
-        member = (
-            exists()
-            .where(
-                team_membership.c.user_id == user.c.id,
-                team_membership.c.team_id == team_id,
-                team.c.id == team_membership.c.team_id,
-                team.c.retired.is_(False),
-            )
-            .correlate(user)
-        )
-        return statement.where(writer, member)
+
+
+def eligible_project_people(project_id: uuid.UUID) -> Select[tuple[object, ...]]:
+    """Packet 024 (KX-03, TK-03.P): the eligible people of a project. An enabled Contributor or
+    administrator who can read the project now. The assignee candidates of a project task and the
+    "selected people" of the project board filter."""
     administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
-    return statement.where(writer, or_(administrator, _reads_project(project_id)))
+    return select(user.c.id, user.c.name).where(
+        _writer(), or_(administrator, _reads_project(project_id))
+    )
 
 
 def project_grants(actor: Actor | None, project_id: uuid.UUID) -> Select[tuple[object, ...]]:

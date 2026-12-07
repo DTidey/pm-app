@@ -30,7 +30,10 @@ from pm.common.pagination import (
 )
 from pm.common.problems import INVALID_CURSOR
 from pm.modules.activity import reading as activity_reading
+from pm.modules.boards import service as boards_service
 from pm.modules.memberships import service as memberships_service
+from pm.modules.my_tasks import service as my_tasks_service
+from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
 from pm.modules.tasks import assignees as assignees_service
@@ -160,7 +163,16 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 019: the candidate list and the activity list hold only a row ID.
     cases.append((assignees_service.candidates_context(uuid.UUID(largest)), [largest]))
     cases.append((activity_reading.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 024: the people of the board filter (a user ID) and My tasks (a display number,
+    # under a context with a fixed-length filter digest).
+    cases.append((boards_service.people_context(uuid.UUID(largest)), [largest]))
+    cases.append((my_tasks_service.cursor_context(_largest_filter()), [BIGINT_MAX]))
     return cases
+
+
+def _largest_filter() -> MyTaskFilter:
+    ids = tuple(uuid.UUID(int=2**128 - 1 - index) for index in range(50))
+    return MyTaskFilter(teams=ids, projects=ids, origins=tuple(WorkOrigin))
 
 
 # AC6, AC8 (review round 3): each worst-case cursor round-trips and fits MAX_CURSOR_LENGTH
@@ -182,6 +194,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
     )
     assert callers == [
         "modules/activity/reading.py",  # packet 019
+        "modules/my_tasks/service.py",  # packet 024
         "modules/projects/service.py",
         "modules/tasks/assignees.py",  # packet 019
         "modules/teams/service.py",
@@ -196,6 +209,8 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         memberships_service.cursor_context(largest),
         assignees_service.candidates_context(largest),
         activity_reading.cursor_context(largest),
+        boards_service.people_context(largest),
+        my_tasks_service.cursor_context(_largest_filter()),
     }
 
 

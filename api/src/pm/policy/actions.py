@@ -44,6 +44,7 @@ class Action(StrEnum):
     TASK_UPDATE = "task.update"
     TASK_ASSIGN = "task.assign"
     TASK_UNASSIGN = "task.unassign"
+    MY_TASKS_READ = "my_tasks.read"
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,8 @@ _RULES: dict[str, Rule] = {
     Action.TASK_UPDATE: ((TaskUpdateRecord,), _task_update),
     Action.TASK_ASSIGN: ((TaskRecord,), _task_move),
     Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
+    # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.
+    Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
 }
 
 

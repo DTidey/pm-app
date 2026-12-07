@@ -205,3 +205,11 @@ def test_adversarial_wrong_record_type(action: Action, record: object) -> None:
 def test_action_string_matches_enum() -> None:
     assert authorize(_actor(CONTRIBUTOR), "project.update", OWNED)
     assert not authorize(_actor(CONTRIBUTOR), "project.update", FOREIGN)
+
+
+# Packet 024 AC9 (AC-21, MY-01): My tasks for Contributors and administrators only, with no record
+def test_my_tasks_read() -> None:
+    assert authorize(_actor(CONTRIBUTOR), Action.MY_TASKS_READ)
+    assert authorize(_actor(ADMIN), Action.MY_TASKS_READ)
+    assert not authorize(_actor(VIEWER), Action.MY_TASKS_READ)
+    assert not authorize(_actor(CONTRIBUTOR), Action.MY_TASKS_READ, OWNED)
