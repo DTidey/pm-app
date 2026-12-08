@@ -1,12 +1,26 @@
 # Packet 036: a responsible-team change is an access change
 
-## Why the body selects the lock mode
-- The update knows the current team of the task only after its first read. That read runs after the `disclosure_revision` lock.
-- A switch from `FOR SHARE` to `FOR UPDATE` later in the transaction is a lock upgrade. DEC-29.4 forbids lock upgrades, and two upgraders deadlock.
-- The body is known before the transaction. A body with `team_id` therefore takes the row `FOR UPDATE`, also when it names the current team. The increment runs only for a real change.
-- This follows the packet 025 design text (Decision 16 A) and `users/service.py`. There a role change to the same role also takes the exclusive lock and writes nothing.
-- The brief also said that a body with the current team "keeps the FOR SHARE path". That is not possible without an upgrade or a second transaction. The PR draft asks David to confirm.
-- Cost: the web form sends `team_id` only when the team differs. So in practice only a real team change, or a stale client, takes the exclusive lock.
+## Why the update restarts once (round 2)
+- Round 1 selected the lock mode from the body alone. A body with `team_id` took `disclosure_revision` `FOR UPDATE`, also for the current team.
+- The review (finding 1) applied the brief: a same-team body keeps the `FOR SHARE` path. The brief wins over the broader packet 025 wording.
+- The update knows the current team only after its first read, and that read runs after the `disclosure_revision` lock. DEC-29.4 forbids a later switch to `FOR UPDATE`.
+- So the update runs a shared attempt first. When the first read shows another team, the attempt raises `_AccessChangeNeeded`. `run_protected_write()` does not retry this error, so the transaction rolls back and the error reaches `update_task()`.
+- `update_task()` then runs the whole update once more with `access_change=True`. A second restart cannot happen, because the restart runs in the access-change mode.
+
+## Why the shared attempt decides before any other lock
+- The brief said "when the locked task row shows" another team. The unlocked first read gives the same answer here.
+- Every team change now holds `disclosure_revision` `FOR UPDATE`. So no team change can commit while the shared attempt holds the row `FOR SHARE`. The first read therefore shows the committed team.
+- The attempt then needs no project, column or task lock that it gives back. A deadlock between the attempt and other writes is not possible.
+
+## Why the restart repeats every check
+- A write can commit between the two transactions. The restart reads the task again and checks the team, the authority and `If-Match` again.
+- A racing team change also raises the detail revision. So an old `If-Match` gives `409`. A current `If-Match` takes the same-team path with no increment.
+- The brief mentions `412`. The update on `main` has no `412`: a stale `If-Match` gives `409` with the current detail (packet 019). The packet keeps `409`.
+
+## Why the audit changed (round 2)
+- The review (finding 2) found operator writes that the round 1 audit missed. They are the `dev-seed` grant inserts in both fixtures and the membership restore in `_seed_teams`.
+- The new table comes from a grep of `api/src/pm`. It found every write on `project_access_grant`, `team_membership`, `team`, the `user` role and state columns, `task.team_id` and `task.project_id`.
+- All operator writes run outside `run_protected_write()`. The packet lists them and does not change them.
 
 ## Why the increment comes last
 - The increment runs after every check and after the task write and its events. A refused update raises before it. The whole transaction rolls back, so a refusal never increments the revision.
@@ -19,4 +33,5 @@
 
 ## Audit of the AC-25 rule 20 writes
 - The API writes for membership, retirement, role and suspension already run with `access_change=True` and increment the revision.
-- The operator commands `admin-bootstrap` (outcome `promoted`) and `dev-seed` change roles with no increment. They run outside `run_protected_write()`. The packet records them as Follow-ups and does not change them.
+- The operator commands `admin-bootstrap` and `dev-seed` write roles, grants and memberships with no increment. The spec audit lists each write with its file and function.
+- `users/service.py` `_write` takes the exclusive lock also for a request that changes nothing. It bumps nothing. The packet reports it and does not change it.
