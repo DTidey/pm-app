@@ -35,7 +35,9 @@ from pm.common.problems import (
 from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
-from pm.db.engine import create_runtime_engine
+from pm.db.engine import create_runtime_engine, driver_connect_args
+from pm.live.hub import LiveHub
+from pm.live.runtime import live_tasks
 from pm.modules.activity import router as activity_router
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
@@ -127,14 +129,18 @@ def create_app(
     identity = identity if identity is not None else IdentitySettings()
     log_redaction.install()
     engine = create_runtime_engine(settings)
+    # Packet 026 (DEC-45.3): the live hub, on its own LISTEN connection with the engine's TLS rules.
+    hub = LiveHub(engine, driver_connect_args(tls_required=settings.tls_required))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        yield
+        async with live_tasks(engine, hub):
+            yield
         await engine.dispose()
 
     app = FastAPI(title="pm-app API", lifespan=lifespan)
     app.state.engine = engine
+    app.state.live_hub = hub
     # Packet 017: the key of the sealed board cursors, random for each process (DEC-28.6).
     app.state.cursor_sealer = CursorSealer.random()
     app.state.oidc = OidcClient(identity)
