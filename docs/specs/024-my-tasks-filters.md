@@ -359,3 +359,4 @@ Document changes for a separate docs packet. This packet must not edit these doc
 - 2026-12-07 (final round, Codex): the pending state of a My tasks Load more belongs to the shown page that sent it. A late answer of an old filter neither blocks nor clears the Load more of the new page.
 - 2026-12-07 (final round, Codex): a filter change drops the follow-up read of a reorder or a move. The write still reports its `403` or `409` reason. The reason then has no reload claim. The move, placement and rank rules of packets 017 and 023 do not change.
 - 2026-12-07 (final round, Codex): My tasks states use the board order of `WorkflowState`. No `state` and an explicit selection of the default states are one filter with one cursor context.
+- 2026-12-08 (final round, Codex, PM-8 A): both work origins and no `origin` are one filter with one cursor context. One origin is another filter.

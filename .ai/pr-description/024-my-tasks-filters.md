@@ -70,7 +70,7 @@
 - The Codex review of `d7de727` found three issues. Each fix is a new commit with its own test. Each test fails on the old code:
   - `web/src/useMyTasks.ts`: the pending Load more belongs to the shown page that sent it. After a filter change, the new page loads its next page while the old request still waits. The late old answer neither changes the new results nor clears the new pending state.
   - `web/src/useBoard.ts`: a filter change drops the follow-up read of a reorder or a move. The write still reports its `403` or `409` reason, without a reload claim. The move, placement and rank rules of packets 017 and 023 do not change.
-  - `api/src/pm/modules/my_tasks/router.py`: the states use the board order of `WorkflowState`. No `state` and an explicit selection of the default states share one cursor context. Another effective filter still gives `400`.
+  - `api/src/pm/modules/my_tasks/router.py`: the states use the board order of `WorkflowState`. No `state` and an explicit selection of the default states share one cursor context. Both work origins and no `origin` also share one cursor context. Another effective filter still gives `400`.
 - Generalising check:
   - The board column cursor already binds a canonical filter: sorted unique people and teams, and the trimmed text.
   - The people cursor binds the project.

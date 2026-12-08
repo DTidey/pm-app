@@ -353,3 +353,23 @@ async def test_cursor_across_default_state_forms(app: FastAPI, world: World) -> 
     for other in (f"{explicit}&state=done", "state=todo&state=in_progress"):
         result = await my_tasks(contributor, f"{other}&cursor={page['next_cursor']}")
         assert (result.status, result.json()) == (400, INVALID_CURSOR), other
+
+
+# Final round (AC8): both work origins are the same filter as no `origin`, in any order, so a
+# cursor continues across the forms. One origin is another effective filter and still gives 400.
+async def test_cursor_across_origin_forms(app: FastAPI, world: World) -> None:
+    await _setup(app, world)
+    contributor = await world.browser(app, "contributor")
+    whole = [item["id"] for item in (await my_tasks(contributor)).json()["items"]]
+    both = "origin=project&origin=operational"
+    reversed_order = "origin=operational&origin=project"
+    for first, then in (("", both), (both, ""), (reversed_order, "")):
+        page = (await my_tasks(contributor, f"{first}&limit=2")).json()
+        rest = await my_tasks(contributor, f"{then}&limit=10&cursor={page['next_cursor']}")
+        assert rest.status == 200, (first, then, rest.body)
+        seen = [item["id"] for item in page["items"]] + [i["id"] for i in rest.json()["items"]]
+        assert seen == whole
+    page = (await my_tasks(contributor, f"{both}&limit=2")).json()
+    for other in ("origin=project", "origin=operational"):
+        result = await my_tasks(contributor, f"{other}&cursor={page['next_cursor']}")
+        assert (result.status, result.json()) == (400, INVALID_CURSOR), other

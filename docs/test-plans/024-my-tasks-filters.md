@@ -184,6 +184,7 @@ Spec: `docs/specs/024-my-tasks-filters.md`
   - `web/src/BoardFilters.test.tsx`: "a reorder 403 during a filter change still shows its reason" and the `409` case (AC12).
   - `web/src/BoardFilters.test.tsx`: "a move 403 with a dropped follow-up read still shows its reason" and the `409` case (AC12).
   - `api/tests/test_my_tasks_api.py::test_cursor_across_default_state_forms` (AC8).
+  - `api/tests/test_my_tasks_api.py::test_cursor_across_origin_forms` (AC8).
 - The branch merges `origin/main` (packets 023 and docs-019-sync). Only the day log had a conflict. Both entries stay, main first.
 
 ## Notes

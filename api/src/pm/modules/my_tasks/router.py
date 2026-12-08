@@ -46,13 +46,15 @@ def my_task_filter(
     list is sorted and unique, so one filter has one cursor context.
 
     Final round: the states use the board order of `WorkflowState`, the order of DEFAULT_STATES.
-    An explicit selection of the default states is then the same filter as no `state`."""
+    An explicit selection of the default states is then the same filter as no `state`.
+    Both work origins are the same filter as no `origin` (spec 024), so they have no condition."""
     chosen = set(state or DEFAULT_STATES)
+    origins = set(origin or [])
     return MyTaskFilter(
         states=tuple(value for value in WorkflowState if value in chosen),
         teams=tuple(sorted(set(team or []))),
         projects=tuple(sorted(set(project or []))),
-        origins=tuple(sorted(set(origin or []))),
+        origins=() if origins == set(WorkOrigin) else tuple(sorted(origins)),
     )
 
 
