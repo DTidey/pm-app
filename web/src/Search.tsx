@@ -1,6 +1,7 @@
 // Packet 037: the search results page (FND-01). The server decides every result, its order and
 // the total (AC-21). A Portfolio viewer gets projects only (AC-02). A task links to its page, a
-// project to its board. The heading takes focus after each new search, so keyboard users start
+// project to its board. A viewer gets no board (AC-02), so a viewer's project names are text, as
+// in ProjectList. The heading takes focus after each new search, so keyboard users start
 // at the results.
 import { useEffect, useRef } from "react";
 
@@ -57,6 +58,7 @@ function Results({ term, readsTasks, navigate, onSignedOut }: SearchProps & { te
         loadingMore={data.loadingMore}
         onMore={() => void data.loadMore()}
         onRetry={() => void data.reload("user")}
+        boards={readsTasks}
         navigate={navigate}
       />
     </>
@@ -69,10 +71,13 @@ interface ResultListProps {
   loadingMore: boolean;
   onMore: () => void;
   onRetry: () => void;
+  // False for a Portfolio viewer: no board link (AC-02).
+  boards: boolean;
   navigate: Navigate;
 }
 
-function ResultList({ result, empty, loadingMore, onMore, onRetry, navigate }: ResultListProps) {
+function ResultList(props: ResultListProps) {
+  const { result, empty, loadingMore, onMore, onRetry, boards, navigate } = props;
   if (result === null) {
     return <p role="status">Searching.</p>;
   }
@@ -103,7 +108,7 @@ function ResultList({ result, empty, loadingMore, onMore, onRetry, navigate }: R
       </p>
       <ul className="search-results">
         {items.map((item) => (
-          <ResultRow key={`${item.type}:${item.id}`} item={item} navigate={navigate} />
+          <ResultRow key={`${item.type}:${item.id}`} item={item} boards={boards} navigate={navigate} />
         ))}
       </ul>
       {next !== null && (
@@ -115,24 +120,40 @@ function ResultList({ result, empty, loadingMore, onMore, onRetry, navigate }: R
   );
 }
 
-function ResultRow({ item, navigate }: { item: SearchResult; navigate: Navigate }) {
+interface RowProps {
+  item: SearchResult;
+  boards: boolean;
+  navigate: Navigate;
+}
+
+function ResultRow({ item, boards, navigate }: RowProps) {
   return item.type === "project" ? (
-    <ProjectRow project={item} navigate={navigate} />
+    <ProjectRow project={item} boards={boards} navigate={navigate} />
   ) : (
     <TaskRow task={item} navigate={navigate} />
   );
 }
 
-function ProjectRow({ project, navigate }: { project: SearchProject; navigate: Navigate }) {
+interface ProjectRowProps {
+  project: SearchProject;
+  boards: boolean;
+  navigate: Navigate;
+}
+
+function ProjectRow({ project, boards, navigate }: ProjectRowProps) {
   return (
     <li className="card">
       <p className="card-id">{project.display_id}</p>
       <p className="card-title">
-        <Link to={projectPath(project.id)} navigate={navigate}>
-          {project.name}
-        </Link>
+        {boards ? (
+          <Link to={projectPath(project.id)} navigate={navigate}>
+            {project.name}
+          </Link>
+        ) : (
+          project.name
+        )}
       </p>
-      <p>Project board</p>
+      <p>{boards ? "Project board" : "Project"}</p>
     </li>
   );
 }

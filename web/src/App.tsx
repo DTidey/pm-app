@@ -4,6 +4,7 @@ import {
   type Interaction,
   type Me,
   ROLE_LABELS,
+  type Role,
   SIGN_IN_PATH,
   canWrite,
   clearBrowserState,
@@ -34,9 +35,11 @@ import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
 
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
-// history state. It belongs to one user. `run` counts the searches, so each one mounts a new page.
+// history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
+// a new page.
 interface SearchMemory {
   userId: string;
+  role: Role;
   term: string | null;
   run: number;
 }
@@ -95,6 +98,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // in the same render.
   const [accessGeneration, setAccessGeneration] = useState(0);
   const [searchMemory, setSearchMemory] = useState<SearchMemory | null>(null);
+  const searchRuns = useRef(0);
+  // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
+  const lastRole = useRef<Role | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -141,7 +147,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (lastUser.current !== (me?.id ?? null)) {
           sessionEpoch.current += 1;
         }
+        // Packet 037, round 2: every applied change of the user or the role, and a session end,
+        // drops the search term and its results (DEC-29.5, AC-02, AC-29).
+        if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
+          setSearchMemory(null);
+        }
         lastUser.current = me?.id ?? null;
+        lastRole.current = me?.role ?? null;
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.
@@ -270,17 +282,19 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Packet 037: a blank term opens the page with its prompt. A search from the results page
   // replaces the shown results and adds no history entry.
   const startSearch = (me: Me, term: string) => {
-    setSearchMemory((current) => ({
+    setSearchMemory({
       userId: me.id,
+      role: me.role,
       term: term === "" ? null : term,
-      run: (current?.run ?? 0) + 1,
-    }));
+      run: ++searchRuns.current,
+    });
     if (route.name !== "search") {
       navigateRoute(SEARCH_PATH);
     }
   };
-  // The memory of another user is never shown (DEC-29.5).
-  const searchFor = (me: Me) => (searchMemory?.userId === me.id ? searchMemory : null);
+  // The memory of another user or another role is never shown (DEC-29.5, AC-02).
+  const searchFor = (me: Me) =>
+    searchMemory?.userId === me.id && searchMemory.role === me.role ? searchMemory : null;
 
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
@@ -323,7 +337,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               Projects
             </Link>
             <SearchForm
-              key={session.me.id}
+              key={`${session.me.id}:${session.me.role}`}
               readsTasks={canWrite(session.me.role)}
               initial={searchFor(session.me)?.term ?? ""}
               onSearch={(term) => startSearch(session.me, term)}
@@ -443,7 +457,8 @@ function Screen(props: ScreenProps) {
     // Packet 037 (FND-01): each search mounts a new results page.
     return (
       <Search
-        key={search?.run ?? 0}
+        // Round 2: the role is in the key, so a role change drops pending and loaded results.
+        key={`${me.role}:${search?.run ?? 0}`}
         term={search?.term ?? null}
         readsTasks={canWrite(me.role)}
         navigate={navigate}

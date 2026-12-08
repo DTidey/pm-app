@@ -95,6 +95,16 @@ test("the results heading takes focus", async () => {
   await screen.findByText("No projects or tasks match.");
 });
 
+// Round 2 (AC-02): a viewer's project result has no board link, as in ProjectList
+test("a viewer's project result is text, without a board link", async () => {
+  stubApi({ [searchKey("room")]: () => json(pageOf([PROJECT])) });
+  renderPage("room", false);
+  await waitFor(() => expect(ids()).toEqual(["P-104"]));
+  expect(screen.getByText("Room booking")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText("Project")).toBeTruthy();
+});
+
 // AC9: no term after a reload of /search: a prompt and no request
 test("without a term, shows the prompt and sends no request", () => {
   const fetchMock = stubApi({});
@@ -232,25 +242,105 @@ test("a reload of /search shows the prompt", async () => {
   expect(callsTo(fetchMock, searchKey("T-104"))).toHaveLength(0);
 });
 
-// AC9 (DEC-29.5, AC-29): an account switch drops the term, the input text and the results
-test("an account switch drops the search of the old user", async () => {
-  window.history.replaceState(null, "", "/projects");
-  const other = { ...CONTRIBUTOR, id: "0190-user-b", name: "Bea Byte", csrf_token: "csrf-b" };
-  let me = 0;
-  signedIn(CONTRIBUTOR, {
-    "GET /api/v1/me": () => json(++me === 1 ? CONTRIBUTOR : other),
-    [searchKey("secret")]: () => json(pageOf([task(5, { title: "A secret" })])),
-  });
-  render(<App />);
-  const input = await screen.findByRole("searchbox");
-  fireEvent.change(input, { target: { value: "secret" } });
-  fireEvent.submit(screen.getByRole("search"));
-  await screen.findByText("A secret");
+function focus() {
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
+}
+
+// Answers /me with each user in turn. The last one repeats.
+function meSequence(...users: (typeof CONTRIBUTOR | null)[]): () => Response {
+  let index = 0;
+  return () => {
+    const user = users[Math.min(index++, users.length - 1)];
+    return user === null ? json({}, 401) : json(user);
+  };
+}
+
+async function searchFor(term: string) {
+  const input = await screen.findByRole("searchbox");
+  fireEvent.change(input, { target: { value: term } });
+  fireEvent.submit(screen.getByRole("search"));
+}
+
+const USER_B = { ...CONTRIBUTOR, id: "0190-user-b", name: "Bea Byte", csrf_token: "csrf-b" };
+const SECRET = () => json(pageOf([task(5, { title: "A secret" })]));
+
+// AC9 (DEC-29.5, AC-29), round 2: A, then B, then A again. The term of A never comes back
+test("an account switch drops the search, also when the first user returns", async () => {
+  window.history.replaceState(null, "", "/projects");
+  signedIn(CONTRIBUTOR, {
+    "GET /api/v1/me": meSequence(CONTRIBUTOR, USER_B, CONTRIBUTOR),
+    [searchKey("secret")]: SECRET,
+  });
+  render(<App />);
+  await searchFor("secret");
+  await screen.findByText("A secret");
+  focus();
   await screen.findByText("Bea Byte");
   await screen.findByText(/Enter a project name, a task title or a display ID/);
   expect(screen.queryByText("A secret")).toBeNull();
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+  focus();
+  await screen.findByText("Ada Lovelace");
+  await screen.findByText(/Enter a project name, a task title or a display ID/);
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+});
+
+// Round 2: a session that expires on a /me check ends the search. A new sign-in starts empty
+test("an expired session drops the search", async () => {
+  window.history.replaceState(null, "", "/projects");
+  signedIn(CONTRIBUTOR, {
+    "GET /api/v1/me": meSequence(CONTRIBUTOR, null, CONTRIBUTOR),
+    [searchKey("secret")]: SECRET,
+  });
+  render(<App />);
+  await searchFor("secret");
+  await screen.findByText("A secret");
+  focus();
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(screen.queryByText("A secret")).toBeNull();
+  focus();
+  await screen.findByText("Ada Lovelace");
+  await screen.findByText(/Enter a project name, a task title or a display ID/);
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+});
+
+const AS_VIEWER = { ...CONTRIBUTOR, role: "portfolio_viewer" as const };
+
+// Round 2 (AC-02): a confirmed change from Contributor to Portfolio viewer drops loaded task results
+test("a change to Portfolio viewer drops the loaded task results", async () => {
+  window.history.replaceState(null, "", "/projects");
+  signedIn(CONTRIBUTOR, {
+    "GET /api/v1/me": meSequence(CONTRIBUTOR, AS_VIEWER),
+    [searchKey("secret")]: SECRET,
+  });
+  render(<App />);
+  await searchFor("secret");
+  await screen.findByText("A secret");
+  focus();
+  await screen.findByRole("searchbox", { name: "Search projects" });
+  await screen.findByText(/Enter a project name or a display ID such as P-12/);
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("T-5")).toBeNull();
+});
+
+// Round 2 (AC-02): a pending task search of the Contributor shows nothing after the change
+test("a change to Portfolio viewer drops a pending search", async () => {
+  window.history.replaceState(null, "", "/projects");
+  const held = deferred();
+  signedIn(CONTRIBUTOR, {
+    "GET /api/v1/me": meSequence(CONTRIBUTOR, AS_VIEWER),
+    [searchKey("secret")]: () => held.promise,
+  });
+  render(<App />);
+  await searchFor("secret");
+  await screen.findByText("Searching.");
+  focus();
+  await screen.findByText(/Enter a project name or a display ID such as P-12/);
+  await act(async () => held.resolve(SECRET()));
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Searching.")).toBeNull();
 });
