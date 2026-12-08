@@ -35,3 +35,43 @@
 - The API writes for membership, retirement, role and suspension already run with `access_change=True` and increment the revision.
 - The operator commands `admin-bootstrap` and `dev-seed` write roles, grants and memberships with no increment. The spec audit lists each write with its file and function.
 - `users/service.py` `_write` takes the exclusive lock also for a request that changes nothing. It bumps nothing. The packet reports it and does not change it.
+
+# Packet 026: the outbox and the live hub core
+
+## Why the collector lives on `WriteAuthority`
+- Every work function of `run_protected_write()` already receives the authority. A field there reaches every write without a new argument in the routes.
+- `run_protected_write()` creates a new authority for each attempt. A retried attempt therefore never keeps the events of a failed attempt.
+
+## Why `bump_disclosure_revision()` writes `access.changed`
+- ARCHITECTURE.md 6.4 says that every disclosure revision increment publishes `access.changed`. When the helper writes the event, no caller can increment without it.
+- The caller passes the payload, because only the caller knows the change. The hub of packet 028 reads the state before and after the change from it (spec 025, section d, affected views).
+- Packet 036 named a helper with no change in `edit.py`. That form cannot carry the old and new team, so `edit.py` passes them.
+
+## Why `delete_session()` sends `session_ended`
+- `logout()` and `callback()` both call it. One place covers sign-out and a sign-in that replaces a session.
+- The function deletes with `RETURNING id`. It notifies only when a row went, so an unknown token sends nothing.
+- `purge_sessions()` and `suspend_user()` send no `session_ended`, as spec 025, section d2, states.
+
+## Why one INSERT for each event
+- The SQLAlchemy "insertmanyvalues" path can join rows in one multi-row statement. PostgreSQL does not document the order of `nextval()` across the rows of one statement.
+- Separate statements run `nextval()` in the order raised. A write has at most a few events.
+
+## Why the hub reads through the engine
+- psycopg holds the connection lock while `notifies()` waits. A read on the `LISTEN` connection would wait for the generator to end.
+- The hub uses `notifies(timeout=1, stop_after=1)`. It returns at the first notification or after one second, and then the hub reads. This gives the read on each notification and the 1-second read of spec 025, section c.
+
+## Why the `LISTEN` connection uses the engine's connect arguments
+- `engine.dialect.create_connect_args(engine.url)` gives the same host, database, user and `sslmode` as the pool. The hub adds `driver_connect_args()`, so TLS and `gssencmode` follow the same rules (DEC-31.5).
+- The log shows the error class only. A psycopg error text can hold the host or the user.
+
+## Why column events carry `boards`
+- A reorder changes the order of one board only. Without the key, the hub of packet 028 can send `column.changed {order}` to the other board, which did not change.
+- Create, move, edit and assignee writes name every board that shows the task: the team board, and the project board for a project task.
+
+## Why the tests start no hub by default
+- The `app` fixture calls the ASGI application without the lifespan. The hub starts only in `test_live_runtime.py` and in the tests that start it themselves.
+- The outbox has no foreign key, so `clean_identity` does not empty it. Each test reads the rows after the highest `pos` that it saw first.
+
+## Migration order with packet 037
+- Packet 026 adds revision `0007` with `down_revision` `0006`. Packet 037 runs in parallel and uses `0008` with `down_revision` `0006` if it needs a migration.
+- Hermes re-points the `down_revision` of the packet that merges second, before its PR merges.

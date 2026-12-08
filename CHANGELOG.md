@@ -126,6 +126,13 @@ Release policy:
   - the README section "My tasks and board filters" and the browser smoke test steps
   - review round 2: My tasks Load more keeps the filters of its page and waits for a filter reload. The options loader ends the session at the first 401. My tasks options leave out teams and projects that the user cannot select. "My tasks" and Back reread the filters of the address. A too-long `T-` term matches nothing.
   - final round: the pending My tasks Load more belongs to its own page. A filter change no longer hides the `403` or `409` reason of a reorder or a move. The default My tasks states and an explicit selection of them share one cursor form. Both work origins and no origin also share one cursor form.
+- The outbox and the live hub core, API only (packet `026-outbox-hub`, DEC-45, ADR-0009):
+  - migration `0007`: the table `outbox` and the sequence `outbox_pos`. The runtime role gets `INSERT`, `SELECT` and `DELETE` on the table and `USAGE` on the sequence only
+  - `run_protected_write()` collects the live events of a write. Just before the commit, it takes the outbox advisory lock, inserts the events with `pos` from `outbox_pos` and sends `NOTIFY outbox`. A write with no events takes no lock. A rejected write writes no event
+  - task create, move, reorder, edit, team change and the assignee writes publish `column.changed`, `task.changed` and `notifications.changed`, with identifiers only
+  - every disclosure revision increment writes the internal `access.changed` event and sends `NOTIFY disclosure_changed`. Sign-out and a sign-in that replaces a session send `NOTIFY session_ended` with the session row ID
+  - the live hub in the API process: one `LISTEN` connection, an in-memory cursor, the ordered read in batches of 500, the gap skip and the reconnect with backoff. No client transport yet
+  - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
