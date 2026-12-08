@@ -16,10 +16,12 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from access_support import World
-from outbox_support import highest_pos, listener, outbox_after, received
+from access_support import World, value
+from outbox_support import highest_pos, listener, outbox_after, received, running_hub
+from pm.live import outbox as outbox_module
 from pm.live.enums import EventType
-from pm.live.outbox import OUTBOX_LOCK_KEY
+from pm.live.hub import HubEvent
+from pm.live.outbox import OUTBOX_LOCK_KEY, OutboxEvents
 from pm.policy import write
 from pm.policy.errors import NotFoundError, WriteRetryExhaustedError
 from pm.policy.write import WriteAuthority, run_protected_write
@@ -160,3 +162,85 @@ async def test_outbox_lock_timeout(
         await holder.rollback()
         await holder.close()
     assert await outbox_after(world.engine, start) == []
+
+
+# ---- Codex round 2, finding 2: two concurrent publishers (AC2, AC7, DEC-37.10) ----
+
+WAIT_SECONDS = 10.0
+ADVISORY_WAIT = (
+    "SELECT count(*) FROM pg_stat_activity"
+    " WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'"
+    " AND datname = current_database()"
+)
+
+
+class _Rollback(Exception):
+    """Publisher A ends with this error after its outbox insert, so its transaction rolls back."""
+
+
+async def _wait_for_advisory_wait(world: World) -> None:
+    async with asyncio.timeout(WAIT_SECONDS):
+        while not await value(world.engine, ADVISORY_WAIT):
+            await asyncio.sleep(0.02)
+
+
+def _hold_publisher_a(monkeypatch: pytest.MonkeyPatch, *, roll_back: bool) -> Any:
+    """Patch the commit step: publisher A (payload name "A") runs it, then waits with the outbox
+    lock and its rows held, and commits or rolls back. Publisher B runs it unchanged."""
+    original = outbox_module.publish
+    arrived, release = asyncio.Event(), asyncio.Event()
+
+    async def held(connection: AsyncConnection, events: OutboxEvents) -> None:
+        await original(connection, events)
+        if events.items and events.items[0][1].get("name") == "A":
+            arrived.set()
+            async with asyncio.timeout(WAIT_SECONDS):
+                await release.wait()
+            if roll_back:
+                raise _Rollback()
+
+    monkeypatch.setattr(write, "publish", held)
+    return arrived, release
+
+
+@pytest.mark.parametrize("roll_back", [False, True], ids=["a-commits", "a-rolls-back"])
+async def test_concurrent_publishers(
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, roll_back: bool
+) -> None:
+    """AC2 and AC7: B waits on the outbox lock that A holds and cannot commit first. The hub then
+    gives A's events and B's events in pos order. When A rolls back, the hub skips A's gap and
+    gives B's events once."""
+    arrived, release = _hold_publisher_a(monkeypatch, roll_back=roll_back)
+    start = await highest_pos(world.engine)
+    async with running_hub(runtime) as probe:
+        user = world.users["owner"]
+        first = asyncio.ensure_future(run_protected_write(runtime, user, {}, _adds("A", "A2")))
+        async with asyncio.timeout(WAIT_SECONDS):
+            await arrived.wait()
+        second = asyncio.ensure_future(run_protected_write(runtime, user, {}, _adds("B", "B2")))
+        await _wait_for_advisory_wait(world)
+        assert not second.done()
+        assert await outbox_after(world.engine, start) == []  # nothing visible before A ends
+        release.set()
+        async with asyncio.timeout(WAIT_SECONDS):
+            results = await asyncio.gather(first, second, return_exceptions=True)
+        expected = ["B", "B2"] if roll_back else ["A", "A2", "B", "B2"]
+        await probe.until(lambda: len(_hub_names(probe)) >= len(expected))
+    if roll_back:
+        assert isinstance(results[0], _Rollback)
+    else:
+        assert results[0] is None
+    assert results[1] is None
+    rows = await outbox_after(world.engine, start)
+    assert [row["payload"]["name"] for row in rows] == expected
+    positions = [row["pos"] for row in rows]
+    assert positions == sorted(positions)
+    assert _hub_names(probe) == expected
+
+
+def _hub_names(probe: Any) -> list[str]:
+    return [
+        str(m.payload["name"])
+        for m in probe.messages
+        if isinstance(m, HubEvent) and "name" in m.payload
+    ]
