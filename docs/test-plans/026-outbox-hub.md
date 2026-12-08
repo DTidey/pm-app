@@ -31,12 +31,12 @@ Spec: `docs/specs/026-outbox-hub.md`
 | AC | Tests |
 |---|---|
 | AC1 | `api/tests/test_outbox_migration.py`: `test_runtime_role_outbox_privileges`, `test_runtime_role_uses_outbox`, `test_adversarial_runtime_role_limits` (4 cases), `test_outbox_checks` (3 cases), `test_unique_pos`, `test_downgrade_removes_outbox`. `api/tests/test_migration_metadata.py`: the exact table set and `test_autogenerate_finds_no_difference`. `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0007`). `tests/test_workflow_docs.py::test_readme_grants_match_migrations` |
-| AC2 | `api/tests/test_outbox_publish.py`: `test_events_commit_in_order`, `test_commit_step_order`, `test_no_events_no_lock`, `test_rejected_write_writes_nothing`, `test_disabled_actor_writes_nothing`, `test_retry_keeps_only_last_attempt`, `test_outbox_lock_timeout`. `api/tests/test_task_team_access.py::test_team_body_lock_order` (the outbox lock is the last lock) |
-| AC3 | `api/tests/test_outbox_events.py`: `test_create`, `test_create_operational`, `test_move`, `test_move_without_change`, `test_reorder` (project and team board), `test_edit`, `test_edit_without_change`, `test_edit_with_team_change`, `test_assign_other`, `test_assign_self_and_again`, `test_unassign`, `test_refused_writes` |
-| AC4 | `api/tests/test_outbox_access.py`: `test_access_change_publishes` (role, suspension, membership add, membership remove), `test_reactivate_and_retire_publish`, `test_no_change_publishes_nothing`, `test_operational_team_change`, `test_old_team_write_waits_then_denied`. `api/tests/test_protected_write.py`: `test_access_change_lock`, `test_bump_commits_or_rolls_back`. `api/tests/test_task_team_access.py`: every packet 036 test |
+| AC2 | `api/tests/test_outbox_publish.py`: `test_events_commit_in_order`, `test_commit_step_order`, `test_no_events_no_lock`, `test_rejected_write_writes_nothing`, `test_disabled_actor_writes_nothing`, `test_retry_keeps_only_last_attempt`, `test_outbox_lock_timeout`, `test_concurrent_publishers` (A commits, A rolls back). `api/tests/test_task_team_access.py::test_team_body_lock_order` (the outbox lock is the last lock) |
+| AC3 | `api/tests/test_outbox_events.py`: `test_create`, `test_create_operational`, `test_move`, `test_move_without_change`, `test_reorder` (project and team board), `test_edit`, `test_edit_without_change`, `test_edit_with_team_change`, `test_assign_other`, `test_assign_self_and_again`, `test_unassign`, `test_refused_writes`. Codex round 2: `test_reorder_sole_card` (4 cases), `test_reorder_edge_card_to_its_edge` (2), `test_reorder_between_current_neighbours` (2), `test_reorder_repair_without_change` (2), `test_reorder_real_change_publishes_once` (2), `test_edit_noop_bodies` (2). `api/tests/test_outbox_access.py::test_more_noop_access_writes` |
+| AC4 | `api/tests/test_outbox_access.py`: `test_access_change_publishes` (role, suspension, membership add, membership remove), `test_reactivate_and_retire_publish`, `test_no_change_publishes_nothing`, `test_operational_team_change`, `test_old_team_write_waits_then_denied`, `test_more_noop_access_writes`. `api/tests/test_protected_write.py`: `test_access_change_lock`, `test_bump_commits_or_rolls_back`. `api/tests/test_task_team_access.py`: every packet 036 test |
 | AC5 | `api/tests/test_outbox_sessions.py`: `test_logout_sends_session_id`, `test_sign_in_replacing_session`, `test_logout_without_session_sends_nothing`, `test_rolled_back_delete_sends_nothing` |
 | AC6 | `api/tests/test_outbox_events.py::test_payloads_hold_identifiers_only`, `api/tests/test_live_hub.py::test_no_pos_leaves_the_hub` |
-| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals` |
+| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals`. `api/tests/test_outbox_publish.py::test_concurrent_publishers` (2 cases) |
 | AC8 | `api/tests/test_outbox_purge.py`: `test_purge_boundary`, `test_timer_runs_at_start_and_repeats`, `test_failed_run_keeps_timer` |
 | AC9 | `api/tests/test_live_runtime.py::test_lifespan_runs_live_tasks`. Review of `CHANGELOG.md`, `log/changelog-2026-12-08.md`, this test plan and the PR draft |
 
@@ -57,17 +57,31 @@ Spec: `docs/specs/026-outbox-hub.md`
 - `test_protected_write.py`: three calls of `bump_disclosure_revision()` pass the collector and a test payload.
 - The first full run found two missed updates: the README grant list and the head revision in `test_database.py`. A later commit fixes both.
 
+## Codex round 2
+- Finding 1 (AC3): the reorder tests run on both boards in a column that only the test uses. An administrator creates a new team and a new project for it.
+- Each no-op reorder asserts a `200` answer, no outbox row and no `NOTIFY outbox`.
+- `test_reorder_repair_without_change` gives the first card an 82-character key. The reorder of that card to the top then runs a rank repair that keeps the order.
+- Test first: on the round 1 `reorder.py`, the 10 no-op reorder cases failed. The 2 real-change cases passed. With the fix, all 12 pass.
+- Finding 2 (AC2, AC7): `test_concurrent_publishers` patches the commit step of `pm.policy.write`. Publisher A runs the real step, then waits on an event with its transaction open.
+- Publisher B starts. The test waits until a backend waits on an advisory lock (`pg_stat_activity`), and checks that B has no answer yet.
+- The test then releases A. A commits, or rolls back in the second case. Every wait has a 10-second limit. The test uses no sleep for the order.
+- The generalising check went through every write of the spec table. It added tests for the no-op forms that had no test. Each of them publishes nothing:
+  - the same-team edit body and the empty edit body
+  - a reactivation of an enabled user, a removal of a non-member and a second retirement.
+
 ## Adversarial cases
 Beyond the edge cases of the spec:
 1. `test_retry_keeps_only_last_attempt`: attempt 1 collects an event, then times out on a row lock. Only the event of attempt 2 commits.
-2. `test_outbox_lock_timeout`: another connection holds the outbox advisory lock. Each attempt waits 2 seconds, the write ends in `WriteRetryExhaustedError` (`503`), and no row is written.
-3. `test_disabled_actor_writes_nothing`: a suspended actor fails before the work function, so nothing is collected.
+2. `test_outbox_lock_timeout`: another connection holds the outbox advisory lock. Each attempt waits 2 seconds, the write ends in `WriteRetryExhaustedError` (`503`), and the outbox gets no row.
+3. `test_disabled_actor_writes_nothing`: a suspended actor fails before the work function, so the collector stays empty.
 4. `test_rolled_back_delete_sends_nothing`: `delete_session()` runs in a transaction that rolls back. No `session_ended` arrives.
 5. `test_adversarial_runtime_role_limits`: the runtime role cannot update the outbox, truncate it, read the sequence position or call `setval()`.
 6. `test_reconnect_reads_missed_range`: the test ends the hub's `LISTEN` backend, then commits an event while nobody listens. The hub reconnects on a new backend and gives the missed event before a new one.
 7. `test_order_and_once`: notifications and the 1-second read run together. No event arrives twice.
 8. `test_failed_run_keeps_timer`: a failed purge logs the error class only, never the error text, and the next run happens.
 9. `test_no_change_publishes_nothing`: a second suspension, the same role, a `403` and a `409` membership request publish nothing and send no `disclosure_changed`.
+10. `test_reorder_repair_without_change`: a rank repair rewrites every key of the column but keeps the order. The reorder publishes nothing.
+11. `test_concurrent_publishers` (A rolls back): A held `pos` values and then rolled back. The hub skips that gap and gives B's events once.
 
 ## Not tested here
 - The WebSocket, subscriptions and the check before send (packets 027 and 028).

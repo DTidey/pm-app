@@ -13,14 +13,14 @@
   5. It runs `pg_notify('outbox', '')`, and the transaction commits.
   - A write with no events takes no lock. A rejected write rolls back with its events. A lock timeout uses the existing retry path, then `503`.
 - The events (spec 025, section c):
-  - task create, move, reorder, edit and the assignee writes: `column.changed` and `task.changed`, and `notifications.changed` for a notified assignee
+  - task create, move, reorder, edit and the assignee writes. A reorder publishes only when the column order changes: `column.changed` and `task.changed`, and `notifications.changed` for a notified assignee
   - every disclosure revision increment: the internal `access.changed` event and `NOTIFY disclosure_changed`. This covers role, suspension, reactivation, membership add and remove, team retirement and the team change of packet 036
   - sign-out and a sign-in that replaces a session: `NOTIFY session_ended` with the session row ID, from `delete_session()`.
 - The hub loop (`pm.live.hub.LiveHub`):
   1. It opens one psycopg connection in autocommit mode, outside the pool, with the engine's URL and TLS arguments. It runs `LISTEN` on `outbox`, `disclosure_changed` and `session_ended`.
   2. At the first start, it sets the cursor to the highest committed `pos`. There is no replay.
   3. It waits for a notification for at most one second. It gives `disclosure_changed` and `session_ended` to the receivers as signals.
-  4. It reads `pos > cursor ORDER BY pos` in batches of 500 through the runtime engine, gives each event to the receivers and moves the cursor. A gap is skipped.
+  4. It reads `pos > cursor ORDER BY pos` in batches of 500 through the runtime engine, gives each event to the receivers and moves the cursor. The hub skips a gap.
   5. After a database or network failure, it waits 1 second, doubling up to 30 seconds. It reconnects, keeps the cursor and reads the missed range first.
   - `HubEvent` holds `event_id`, `event_type` and `payload` only. No `pos` leaves the hub.
 - The outbox purge deletes rows older than 24 hours, at start-up and every hour, in the API lifespan (DEC-45.10, DEC-45.17). It logs one line with the count.
@@ -45,7 +45,7 @@
 - [x] AC4: Every increment writes `access.changed` and sends `NOTIFY disclosure_changed`. An operational-task team change writes `access.changed` with the old and new team. An old-team write that waits on the team change gets `404` and writes no outbox row.
 - [x] AC5: Sign-out and a replacing sign-in send `NOTIFY session_ended` with the session row ID only. A sign-out without a session row sends nothing.
 - [x] AC6: Payloads hold only the listed keys, no text and no `pos`. No hub message holds `pos`.
-- [x] AC7: The hub starts at the highest `pos`, gives every later event once and in `pos` order, skips a gap, reads every second, reconnects after a lost `LISTEN` connection with the missed events, and gives the two signals.
+- [x] AC7: The hub starts at the highest `pos` and gives every later event once, in `pos` order. It skips a gap and reads every second. Two concurrent publishers commit in lock order. After a lost `LISTEN` connection, the hub reconnects and gives the missed events. It gives the two signals.
 - [x] AC8: `purge_outbox()` deletes rows older than 24 hours and keeps newer rows, as the runtime role. It runs at start-up and every hour and logs the count. A failed run does not stop the timer.
 - [x] AC9: The API lifespan starts and stops the hub and the purge timer. `CHANGELOG.md`, the log entry, the test plan and this PR draft describe the change.
 
@@ -64,16 +64,22 @@
   - Network: one more long-lived database connection for `LISTEN`, with the same TLS rules as the pool (DEC-31.5, OI-13).
   - Input: the channel names are constants, and the statements use bound values.
 
+## Codex round 2
+- Finding 1 (blocking, AC3): a reorder to the place where the card already is no longer publishes. The reorder compares the column order before and after its write. Tests cover both boards: 10 no-op cases and 2 real-change cases.
+- Generalising check: every write of the spec table has a test for its no-op form. The new tests are the same-team and empty edit bodies, a reactivation of an enabled user, a removal of a non-member and a second retirement. None of them publishes.
+- Finding 2: `test_concurrent_publishers` shows that a second publisher waits on the outbox lock and commits after the first. It also shows the gap skip when the first rolls back.
+- Finding 3: the long sentences of the spec, this draft and `CHANGELOG.md` are split. The README grant line stays: it is inside the fenced SQL block, which `test_readme_grants_match_migrations` parses.
+
 ## Validation
-- Final runs, on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
+- Final runs (Codex round 2), on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
   - `make lint` passed: Ruff, `ruff format --check`, mypy strict (205 files), import-linter with 4 contracts kept, `tsc` and ESLint.
-  - `make test` passed: pytest 2614 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
+  - `make test` passed: pytest 2631 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
   - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, npm audit found 0 vulnerabilities in `web/` and `e2e/`.
   - `make precommit` passed (ruff and ruff-format).
 - The first full run, with the shared `.venv`, found 3 failures:
   - the README grant list and the head revision in `test_database.py`. A later commit fixes both.
   - `test_contracts_kept`. That test removes `PYTHONPATH`, so its `lint-imports` loaded `pm` from another checkout through the shared `.venv`. It passes in the private environment.
-- The packet adds 56 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
+- The packet adds 73 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
 - `make e2e-dev` did not run. The brief excluded it.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `3896e0b` as the base.
 - The shared `.venv` did not change. The tests never connected to `pm_app_dev`.

@@ -38,7 +38,7 @@
 | DEC-31.5 | C | 07-decision-register.md | The `LISTEN` connection uses TLS to the central instance, with the runtime role |
 | AC-25 rule 20 | C | 03-access-control.md | Every disclosure revision increment publishes `access.changed`, also the team change of packet 036 |
 | AC-27 rules 6 and 14 | C | 03-access-control.md | Outbox payloads hold identifiers only. `pos` and `access.changed` stay inside the server |
-| AC-28 | C | 03-access-control.md | A write by an old-team user that waits on the team change is then denied, and writes no outbox row |
+| AC-28 | C | 03-access-control.md | The server denies a write by an old-team user that waits on the team change. That write writes no outbox row |
 | AT-133 (outbox part) | C / P | 06-delivery-and-acceptance.md | The outbox purge runs at start-up and every hour (C, DEC-45.10, DEC-45.17) |
 | OI-12 | O | 07-decision-register.md | The runtime role gets exactly the privileges that the outbox needs |
 | OI-13 | O | 07-decision-register.md | Stays open. The hub needs one direct or session-pooled `LISTEN` connection |
@@ -51,7 +51,10 @@ AT mapping:
 - AT-106 (C, AC-28): the team change keeps its ordering with the outbox step added. Packet 035 extends the lock-order tests.
 
 ## Sources
-- Spec 025: section b (events), section c (publishing), sections d and d2 (signals), section d3 (team change), section h (limits and operations), section i (failure modes), "Build plan" 026, "Acceptance mapping" and "Risks and open items".
+- Spec 025, these sections:
+  - section b (events), section c (publishing), sections d and d2 (signals), section d3 (team change)
+  - section h (limits and operations), section i (failure modes)
+  - "Build plan" 026, "Acceptance mapping" and "Risks and open items".
 - ARCHITECTURE.md 5.5, 6, 6.1, 6.2, 6.4, 6.5 and 12.1, as DEC-45 revised them.
 - ADR-0009 (Accepted). ADR-0008 (Proposed): this packet uses no part of it.
 - Packet 036 (`docs/specs/036-team-change-access.md`): the team change already takes `disclosure_revision` `FOR UPDATE` and calls `bump_disclosure_revision()`.
@@ -68,7 +71,10 @@ In scope:
 - Tests on PostgreSQL 17 in testcontainers. `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft.
 
 Out of scope / non-goals:
-- Packet 027 and later: the WebSocket endpoint, the `websockets` dependency, subscriptions, the check before send, the session hand-off, the delivery guard, the session purge, notifications, polling, web changes and metrics.
+- Packet 027 and later:
+  - the WebSocket endpoint, the `websockets` dependency and subscriptions
+  - the check before send, the session hand-off, the delivery guard and the session purge
+  - notifications, polling, web changes and metrics.
 - The use of `disclosure_changed` and `session_ended` by the hub. This packet only receives them and gives them to the test interface.
 - The ADR-0008 worker, the job queue and `outbox_relay_progress`.
 - Packet 037 (search). This packet does not touch search code.
@@ -139,7 +145,7 @@ Payload keys. Every ID is a UUID string. A payload holds no title, text, name, f
 |---|---|
 | Task create (`create_task()`) | `column.changed {created}` for the To Do column |
 | Task move (`move_task()`) to another state | `column.changed {workflow}` for the old column, the same for the new column, `task.changed {workflow}` |
-| Task reorder (`reorder_task()`) | `column.changed {order}`, with `boards` the reordered board only |
+| Task reorder (`reorder_task()`) | `column.changed {order}`, with `boards` the reordered board only. Only when the visible order of the column changes |
 | Task edit of title or description (`update_task()`) | `column.changed {detail}`, `task.changed {detail}` with `fields` |
 | Team change (`update_task()`) | `column.changed {scope}`, `task.changed {scope}`, then `access.changed {kind: task.team_changed}` with `task_id`, `project_id`, `from_team_id` and `to_team_id` |
 | Assignee added (`add_assignee()`) | `column.changed {detail}`, `task.changed {detail}` with `fields: ["assignees"]`, then `notifications.changed` when the write records a notification |
@@ -188,12 +194,12 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 
 ## Acceptance criteria
 - AC1: Migration `0007` creates the table `outbox` and the sequence `outbox_pos` as "Outbox row" states. The runtime role has exactly `INSERT`, `SELECT` and `DELETE` on `outbox` and only `USAGE` on `outbox_pos`. The downgrade to `0006` removes both, and a new upgrade restores them with the grants. Autogenerate finds no difference.
-- AC2: `run_protected_write()` collects the events of each attempt. Before the commit it takes the outbox advisory lock with `lock_timeout` 2 seconds, inserts the events in the order raised with `pos` from `outbox_pos`, and sends `NOTIFY outbox`. A write with no events takes no outbox lock and sends no notification. A rejected or rolled-back write leaves no outbox row and sends no notification. A lock timeout on the outbox lock gives the retry path and then `503`.
+- AC2: `run_protected_write()` collects the events of each attempt. Before the commit, it takes the outbox advisory lock with a 2-second `lock_timeout`. Then it inserts the events in the order raised, with `pos` from `outbox_pos`, and sends `NOTIFY outbox`. A write with no events takes no outbox lock and sends no notification. A rejected or rolled-back write leaves no outbox row and sends no notification. A lock timeout on the outbox lock gives the retry path and then `503`.
 - AC3: Each Increment 2 write of the "Writes and their events" table writes exactly the listed events, in the listed order, as the runtime role. A write that changes nothing writes no event.
-- AC4: Every disclosure revision increment writes `access.changed` with its `kind` and IDs, and sends `NOTIFY disclosure_changed`, in the same transaction. An operational-task team change writes `access.changed` with the old and new team. A write by an old-team user that waits on the exclusive lock of the team change is then denied with the missing-task `404`, and writes no outbox row (AC-28).
+- AC4: Every disclosure revision increment writes `access.changed` with its `kind` and IDs, and sends `NOTIFY disclosure_changed`, in the same transaction. An operational-task team change writes `access.changed` with the old and new team. Take a write by an old-team user that waits on the exclusive lock of the team change. The server then denies it with the missing-task `404`, and it writes no outbox row (AC-28).
 - AC5: Sign-out and a sign-in that replaces an earlier session send `NOTIFY session_ended` with the session row ID only. A sign-out without a session row sends nothing.
 - AC6: Outbox payloads hold only the keys of the "Event types" table. They hold no title, text, value or `pos`. No `HubEvent` or `HubSignal` holds `pos` (R-001 groundwork).
-- AC7: The hub, as the runtime role, starts at the highest committed `pos`, gives every later committed event to the test interface once and in `pos` order, and skips a gap from a rolled-back write. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
+- AC7: The hub runs as the runtime role and starts at the highest committed `pos`. It gives every later committed event to the test interface once and in `pos` order. It skips a gap from a rolled-back write. With two concurrent publishers, the second waits for the outbox lock of the first, and the hub gives their events in `pos` order. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
 - AC8: `purge_outbox()` deletes rows older than 24 hours and keeps newer rows, as the runtime role. The API lifespan runs it at start-up and every hour, and logs the number of deleted rows. A failed run does not stop the timer.
 - AC9: The API lifespan starts the hub and the purge timer and stops both at shutdown. `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change.
 
@@ -222,6 +228,14 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - A role change to the same role, a second suspension, a reactivation of an enabled user: no event, no signal.
 - A team change of a project task: `boards` names both boards. The project board keeps the task.
 - A reorder on a team board: `boards` is `["team"]`. The project board gets no event.
+- A reorder to the place where the card already is: no event. Examples:
+  - the sole card to the top or the bottom
+  - the first card to the top, or the last card to the bottom
+  - a drop between the current neighbours.
+- A reorder that starts a rank respace or a rank repair, but keeps the visible order: no event.
+- An edit body with the current team: no event. An empty edit body gets `422` and writes no event.
+- A reactivation of an enabled user, a removal of a non-member and a second retirement: no event and no signal.
+- Two concurrent publishers: the second waits for the outbox lock of the first. When the first rolls back, its `pos` values become a gap.
 - A failure after `bump_disclosure_revision()`: the increment, `access.changed` and the signal roll back together.
 - A write that retries after a deadlock: the events of the failed attempt are gone with its transaction. The new attempt collects its own events.
 - An outbox lock timeout: the write rolls back, retries and can end in `503`.
@@ -256,3 +270,5 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - 2026-12-08: one `INSERT` for each event. Then `nextval()` runs in the order raised, also with a multi-row write.
 - 2026-12-08: the hub reads the outbox through the runtime engine, not the `LISTEN` connection. psycopg holds the connection lock while it waits for notifications.
 - 2026-12-08: column events carry `boards`. A reorder changes one board only, so the hub must not refetch the other board.
+- 2026-12-08 (Codex round 2, finding 1): a reorder compares the task IDs of the whole column in `(rank, id)` order before and after its write. It publishes only when they differ. A respace or a repair keeps this order, so it alone publishes nothing.
+- 2026-12-08 (Codex round 2, finding 2): a test with two real publishers shows the lock order and the gap skip across transactions.

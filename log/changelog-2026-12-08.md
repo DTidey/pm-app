@@ -75,3 +75,12 @@
 ## Migration order with packet 037
 - Packet 026 adds revision `0007` with `down_revision` `0006`. Packet 037 runs in parallel and uses `0008` with `down_revision` `0006` if it needs a migration.
 - Hermes re-points the `down_revision` of the packet that merges second, before its PR merges.
+
+## Codex round 2 (packet 026)
+- Finding 1: a reorder to the place where the card already is published `column.changed {order}`. Spec 026 says that a write that changes nothing publishes nothing.
+- The fix compares the task IDs of the whole column in `(rank, id)` order before and after the write. This is the order that every reader sees.
+- A comparison of the new key with the old key does not work. A respace or a repair can change keys and keep the order. A drop between the current neighbours also gets a new key.
+- The reorder already locks every task row of the column (`lock_task_rows()`), so the two extra reads see a stable column.
+- Finding 2: the concurrent publisher test holds publisher A inside the commit step, after its insert. Then B must wait on the outbox advisory lock. The test finds this wait in `pg_stat_activity`, so it needs no sleep.
+- Finding 3: the STE check flagged 6 long sentences. A local check of every added Markdown line found one more, in `CHANGELOG.md`. The README grant line is inside the fenced SQL block, and `test_readme_grants_match_migrations` parses that block. So the line did not change.
+
