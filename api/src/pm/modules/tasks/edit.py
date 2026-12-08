@@ -4,6 +4,10 @@ responsible team, with the expected detail revision from `If-Match`.
 No project field: a project-link change needs its own authority (AC-15). The move endpoint does
 not change. Lock order (DEC-29.4): `disclosure_revision`, the project row, the columns of the new
 team board, then the task row.
+
+Packet 036 (AC-25 rule 20, Decision 16 A): a team change is an access change. A body with
+`team_id` takes `disclosure_revision` FOR UPDATE as its first lock, and a real change increments
+it in the same transaction.
 """
 
 from __future__ import annotations
@@ -26,7 +30,13 @@ from pm.modules.tasks.service import _lock_task, _read_row, _reference_team
 from pm.policy.actions import Action, ProjectRecord, TaskRecord, TaskUpdateRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError
-from pm.policy.write import LockMode, WriteAuthority, lock_projects, run_protected_write
+from pm.policy.write import (
+    LockMode,
+    WriteAuthority,
+    bump_disclosure_revision,
+    lock_projects,
+    run_protected_write,
+)
 
 TEXT_FIELDS = ("title", "description")
 
@@ -118,6 +128,11 @@ async def update_task(
         if locked.detail_revision != expected:
             raise RevisionConflictError(await read_detail(connection, fresh, task_id))
         await _apply(connection, fresh, locked, body, new_team)
+        if new_team is not None:
+            await bump_disclosure_revision(connection)  # AC-25 rule 20: old-team access ends
         return await read_detail(connection, fresh, task_id)
 
-    return await run_protected_write(engine, actor.user_id, {}, work)
+    # The current team is known only after the first lock, and DEC-29.4 forbids a lock upgrade,
+    # so the body alone selects the exclusive mode.
+    access_change = "team_id" in body.model_fields_set
+    return await run_protected_write(engine, actor.user_id, {}, work, access_change=access_change)
