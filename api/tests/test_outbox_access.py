@@ -192,3 +192,23 @@ async def test_old_team_write_waits_then_denied(
     ]
     assert all(row["payload"]["task_id"] == created["id"] for row in rows)
     assert (await task_row(world.engine, created["id"]))["title"] == "Operational"
+
+
+# AC3 and AC4 adversarial (Codex round 2, generalising check): a reactivation of an enabled user,
+# a removal of a non-member (404) and a second retirement (409) publish nothing and send no
+# disclosure_changed
+async def test_more_noop_access_writes(
+    app: FastAPI, world: World, identity_urls: tuple[str, str]
+) -> None:
+    created = await _admin(app, world, "POST", "/api/v1/teams", {"name": "Retired twice"})
+    team = created.json()["id"]
+    assert (await _admin(app, world, "POST", f"/api/v1/teams/{team}/retire")).status == 200
+    start = await highest_pos(world.engine)
+    async with listener(identity_urls[0], "disclosure_changed") as listening:
+        path = f"/api/v1/users/{world.users['contributor']}/reactivate"
+        assert (await _admin(app, world, "POST", path)).status == 200
+        path = f"/api/v1/teams/{DATA}/memberships/{world.users['contributor']}"
+        assert (await _admin(app, world, "DELETE", path)).status == 404
+        assert (await _admin(app, world, "POST", f"/api/v1/teams/{team}/retire")).status == 409
+        assert await received(listening) == []
+    assert await outbox_after(world.engine, start) == []

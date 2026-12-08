@@ -131,6 +131,15 @@ async def previous_rank(
     return found
 
 
+async def column_order(connection: AsyncConnection, column: Column) -> list[uuid.UUID]:
+    """The task IDs of the whole column in the visible (rank, id) order. Packet 026: a reorder
+    compares it before and after its write, so a respace or a repair that keeps the order counts
+    as no change."""
+    rank, _scope = _rank_and_scope(column.board)
+    statement = select(task.c.id).where(_in_column(column)).order_by(rank, task.c.id)
+    return list((await connection.scalars(statement)).all())
+
+
 async def lock_task_rows(
     connection: AsyncConnection, column: Column | None, moved: uuid.UUID
 ) -> list[uuid.UUID]:

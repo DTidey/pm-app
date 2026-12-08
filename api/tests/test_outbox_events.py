@@ -15,10 +15,12 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World
+from access_support import World, run, value
+from admin_support import send
 from detail_support import DATA, INTRANET, PLATFORM, assign, new_task, patch_task, unassign
-from outbox_support import highest_pos, outbox_after
-from task_support import create_task, move, reorder
+from identity_support import Browser
+from outbox_support import highest_pos, listener, outbox_after, received
+from task_support import create_project, create_task, move, reorder
 
 SECRET_TITLE = "Payload must not carry this title"
 COLUMN_KEYS = {"task_id", "project_id", "team_id", "boards", "column", "change"}
@@ -232,3 +234,112 @@ async def test_payloads_hold_identifiers_only(app: FastAPI, world: World) -> Non
             assert set(payload) == TASK_KEYS
         else:
             assert set(payload) == {"user_id", "task_id"}
+
+
+# ---- Codex round 2, finding 1: a reorder that changes nothing publishes nothing (AC3) ----
+
+
+async def _own_column(app: FastAPI, world: World, count: int) -> tuple[Browser, list[str]]:
+    """A new team and a new project, so both To Do columns hold only `count` new cards, in
+    creation order. The administrator creates and reorders them."""
+    admin = await world.browser(app, "admin")
+    team = (await send(admin, "POST", "/api/v1/teams", {"name": f"Own {uuid.uuid7()}"})).json()
+    project = await create_project(admin, "Own column")
+    ids = []
+    for number in range(count):
+        result = await create_task(admin, uuid.UUID(team["id"]), project["id"], f"Card {number}")
+        assert result.status == 201, result.body
+        ids.append(result.json()["id"])
+    return admin, ids
+
+
+async def _no_publish(
+    world: World, outbox_url: str, admin: Browser, moved: str, board: str, **body: str
+) -> None:
+    """The reorder answers 200, and writes no outbox row and no NOTIFY outbox."""
+    start = await highest_pos(world.engine)
+    async with listener(outbox_url, "outbox") as listening:
+        result = await reorder(admin, moved, board=board, **body)
+        assert result.status == 200, result.body
+        assert await received(listening) == []
+    assert await _events(world, start) == []
+
+
+# AC3 adversarial: the only card of a column, reordered to the top and to the bottom
+@pytest.mark.parametrize("board", ["project", "team"])
+@pytest.mark.parametrize("edge", ["top", "bottom"])
+async def test_reorder_sole_card(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str, edge: str
+) -> None:
+    admin, (only,) = await _own_column(app, world, 1)
+    await _no_publish(world, identity_urls[0], admin, only, board, to=edge)
+
+
+# AC3 adversarial: the first card to the top, and the last card to the bottom
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_edge_card_to_its_edge(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (first, _middle, last) = await _own_column(app, world, 3)
+    await _no_publish(world, identity_urls[0], admin, first, board, to="top")
+    await _no_publish(world, identity_urls[0], admin, last, board, to="bottom")
+
+
+# AC3 adversarial: a card dropped between the two neighbours that it already has
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_between_current_neighbours(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (first, middle, last) = await _own_column(app, world, 3)
+    await _no_publish(world, identity_urls[0], admin, middle, board, before_id=first, after_id=last)
+
+
+# AC3 adversarial: an over-long key starts a rank repair (ARCHITECTURE.md 5.3). The repair keeps
+# the visible order, so a reorder of the first card to the top still publishes nothing.
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_repair_without_change(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (first, _second) = await _own_column(app, world, 2)
+    rank = "project_board_rank" if board == "project" else "team_board_rank"
+    await run(
+        world.engine,
+        f"UPDATE task SET {rank} = :rank WHERE id = :id",
+        rank="a0" + "V" * 80,
+        id=uuid.UUID(first),
+    )
+    await _no_publish(world, identity_urls[0], admin, first, board, to="top")
+    longest = f"SELECT max(char_length({rank})) FROM task WHERE id = :id"
+    assert int(await value(world.engine, longest, id=uuid.UUID(first))) <= 64
+
+
+# AC3: a real reorder in the own column still writes exactly one column.changed {order}
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_real_change_publishes_once(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (_first, _middle, last) = await _own_column(app, world, 3)
+    start = await highest_pos(world.engine)
+    async with listener(identity_urls[0], "outbox") as listening:
+        assert (await reorder(admin, last, board=board, to="top")).status == 200
+        assert await received(listening) == [("outbox", "")]
+    events = await _events(world, start)
+    assert [(kind, payload["change"], payload["boards"]) for kind, payload in events] == [
+        ("column.changed", "order", [board])
+    ]
+
+
+# ---- Codex round 2, generalising check: the no-op forms not covered above ----
+
+
+# AC3 adversarial: an edit body with the current team (200) and an empty body (422) publish
+# nothing
+@pytest.mark.parametrize(("body", "status"), [({"team_id": str(PLATFORM)}, 200), ({}, 422)])
+async def test_edit_noop_bodies(
+    app: FastAPI, world: World, body: dict[str, Any], status: int
+) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner)
+    start = await highest_pos(world.engine)
+    assert (await patch_task(owner, created["id"], body, if_match=1)).status == status
+    assert await _events(world, start) == []
