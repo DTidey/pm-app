@@ -83,6 +83,10 @@ export const SIGN_OUT_FAILED = "Sign-out failed. Try again.";
 export const CREATE_PROJECT = "Create project";
 export const CREATE_TASK = "Create task";
 export const ALL_PROJECTS = "All projects";
+// Packet 024 (MY-01): the user-bar links. My tasks is the landing page of Contributors and
+// administrators. Portfolio viewers land on the project list and get no My tasks link.
+export const MY_TASKS = "My tasks";
+export const PROJECTS = "Projects";
 // Packet 018: the user-bar link that only service administrators see.
 export const ADMINISTRATION = "Administration";
 

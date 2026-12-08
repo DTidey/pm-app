@@ -169,3 +169,37 @@ td {
 .task-description {
   white-space: pre-wrap;
 }
+
+/* Packet 024: the board filters (KX-03) and My tasks (MY-01). The controls wrap on narrow
+   screens (KX-09). */
+.board-filters {
+  margin: 0.5rem 0;
+}
+
+.filter-summary {
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
+
+.filter-controls,
+.filter-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin: 0.5rem 0;
+}
+
+.filter-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+}
+
+.my-tasks {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}

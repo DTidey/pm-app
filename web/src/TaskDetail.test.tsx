@@ -138,20 +138,33 @@ test("an operational task", async () => {
 
 // AC16 (KX-07, KX-11): Back to board restores the sort of the history state. Another project's
 // state or an unknown sort gives the plain board address.
+// Packet 024 AC13: it also restores the filter keys, and the new board entry gets the cleaned
+// board state, so the board restores its text term. Without this project's state, no state.
 test.each([
-  [{ projectId: PROJECT_ID, query: "sort=title&dir=desc" }, `/projects/${PROJECT_ID}?sort=title&dir=desc`],
-  [{ projectId: PROJECT_ID, query: "sort=evil" }, `/projects/${PROJECT_ID}`],
-  [{ projectId: "other", query: "sort=title&dir=desc" }, `/projects/${PROJECT_ID}`],
-  [null, `/projects/${PROJECT_ID}`],
-])("Back to board with state %j", async (state, href) => {
+  [{ projectId: PROJECT_ID, query: "sort=title&dir=desc" }, "sort=title&dir=desc"],
+  [{ projectId: PROJECT_ID, query: "sort=evil" }, ""],
+  [
+    { projectId: PROJECT_ID, query: `assignment=me&team=${PLATFORM.id}&q=secret&sort=task_id` },
+    `sort=task_id&dir=asc&assignment=me&team=${PLATFORM.id}`,
+  ],
+  [{ projectId: PROJECT_ID, query: "assignment=people&assignee=bad&team=x" }, ""],
+  [{ projectId: "other", query: "sort=title&dir=desc" }, null],
+  [null, null],
+])("Back to board with state %j", async (state, query) => {
   window.history.replaceState(state, "", `/tasks/${TASK_ID}`);
   stub();
   const { navigate } = renderTask();
   const link = await screen.findByRole("link", { name: "Back to board" });
   await screen.findByRole("heading", { name: "Write docs (T-12)" });
+  const board = `/projects/${PROJECT_ID}`;
+  const href = query ? `${board}?${query}` : board;
   expect(link.getAttribute("href")).toBe(href);
   fireEvent.click(link);
-  expect(navigate).toHaveBeenCalledWith(href);
+  if (query === null) {
+    expect(navigate).toHaveBeenCalledWith(href);
+  } else {
+    expect(navigate).toHaveBeenCalledWith(href, { projectId: PROJECT_ID, query });
+  }
 });
 
 // AC17: Save sends only the changed fields with If-Match and the CSRF token, then reloads

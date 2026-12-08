@@ -38,6 +38,9 @@ QUERY_STRINGS = {
     "code": "/auth/callback: sent to the issuer only",
     "state": "/auth/callback: compared in memory with the stored state",
     "error": "/auth/callback: only compared with None",
+    # Packet 024 (KX-03): the board text filter reaches the database as a bound LIKE parameter.
+    # StorableText refuses a NUL with 422 (test_board_filters_api.py::test_text_limits).
+    "q": "board filter text: StorableText, then a bound ILIKE parameter with escaped wildcards",
 }
 
 

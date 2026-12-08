@@ -1,11 +1,14 @@
 // Packet 015 AC8: the README "Demo walk-through" (DEC-36 slice) in a real browser.
 // Packet 019 AC20: the README "Task detail" steps: the task page, an edit and an assignee.
+// Packet 024 AC16: the landing page is My tasks, and the board filters work in a real browser.
 import { expect, test } from "@playwright/test";
 
 import {
   CREATE_PROJECT,
   CREATE_TASK,
+  MY_TASKS,
   type Named,
+  PROJECTS,
   USERS,
   card,
   column,
@@ -22,8 +25,10 @@ test("contributor creates a project and a task, moves the task, and a reload kee
   const taskTitle = `Smoke task ${stamp}`;
   const editedTitle = `Smoke task ${stamp} edited`;
 
-  await test.step("sign in as contributor: the project list", async () => {
+  await test.step("sign in as contributor: My tasks, then the project list", async () => {
     await signIn(page, USERS.contributor);
+    await expect(page.getByRole("heading", { name: MY_TASKS })).toBeVisible();
+    await page.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Website relaunch" })).toBeVisible();
   });
@@ -95,6 +100,41 @@ test("contributor creates a project and a task, moves the task, and a reload kee
     await expect(card(column(page, "Blocked"), editedTitle)).toContainText(
       `Assignees: ${USERS.contributor.username}`,
     );
+  });
+
+  await test.step("packet 024: the filters Me and Unassigned, and the address keeps the mode", async () => {
+    await page.getByRole("button", { name: "Show filters" }).click();
+    await page.getByLabel("Assigned to").selectOption({ label: "Me" });
+    await expect(page).toHaveURL(/\?assignment=me$/);
+    await expect(card(column(page, "Blocked"), editedTitle)).toBeVisible();
+    await page.getByLabel("Assigned to").selectOption({ label: "Unassigned" });
+    await expect(column(page, "Blocked")).toContainText("No tasks match the filters.");
+    await expect(page.getByText("Filters: unassigned.")).toBeVisible();
+  });
+
+  await test.step("packet 024: a text filter comes back after the task page, never in the address", async () => {
+    await page.getByLabel("Assigned to").selectOption({ label: "Anyone" });
+    await page.getByLabel("Title or ID").fill("edited");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByText('Filters: title or ID contains "edited".')).toBeVisible();
+    await expect(card(column(page, "Blocked"), editedTitle)).toBeVisible();
+    expect(new URL(page.url()).search).toBe("");
+    await card(column(page, "Blocked"), editedTitle).getByRole("link", { name: editedTitle }).click();
+    await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    await page.goBack();
+    await expect(page.getByText('Filters: title or ID contains "edited".')).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByText("No filters.")).toBeVisible();
+  });
+
+  await test.step("packet 024: My tasks lists the assigned task with a link", async () => {
+    await page.getByRole("link", { name: MY_TASKS, exact: true }).click();
+    await expect(page.getByRole("heading", { name: MY_TASKS })).toBeVisible();
+    await expect(page.getByRole("link", { name: editedTitle })).toBeVisible();
+    await page.getByRole("link", { name: editedTitle }).click();
+    await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    await page.getByRole("link", { name: "Back to board" }).click();
+    await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
   });
 
   await test.step("reload: the board shows the same state", async () => {

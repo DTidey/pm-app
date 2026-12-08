@@ -8,7 +8,15 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
-import { type Named, SIGN_OUT, SIGNED_IN_PREFIX, USERS, signIn, signOut } from "./support";
+import {
+  type Named,
+  PROJECTS,
+  SIGN_OUT,
+  SIGNED_IN_PREFIX,
+  USERS,
+  signIn,
+  signOut,
+} from "./support";
 
 // At most this many Back steps. The history before the application holds the Dex pages.
 const MAX_BACK_STEPS = 6;
@@ -117,6 +125,8 @@ test("Back after sign-out shows no signed-in content and no user data (N-017)", 
   let boardPath = "";
   await test.step("sign in as contributor and open the list and a board as full page loads", async () => {
     await signIn(page, person);
+    // Packet 024: the landing page is My tasks. The user-bar link opens the project list.
+    await page.getByRole("link", { name: PROJECTS, exact: true }).click();
     await page.getByRole("link", { name: "Website relaunch" }).click();
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
     boardPath = new URL(page.url()).pathname;

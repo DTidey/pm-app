@@ -115,6 +115,17 @@ Release policy:
   - the README section "Task detail" and the task page steps of the browser smoke test
   - review round 1: a failed reload keeps the unsaved text, and every task page request goes through one guard. The candidate list follows the responsible team, and a candidate cursor must name an eligible person.
   - review round 2: the edit fields are disabled while a save waits, and a 409 shows the current task at once. A write answers null after the page closed.
+- My tasks and the project board filters (packet `024-my-tasks-filters`, David's decision of 2026-12-07, 06-delivery-and-acceptance section 2.3, Increment 2 row):
+  - the board filters `q`, `assignment`, `assignee` and `team` on the board and on the column route (KX-03). The counts, the Done window and Load more follow the filter, and the cursor binds it (KX-04, DEC-40)
+  - a team or a person that the caller cannot see gives `422 invalid_reference`
+  - the routes `GET /api/v1/projects/{project_id}/board/people`, `GET /api/v1/my-tasks` and `GET /api/v1/my-tasks/filter-options` (MY-01, AC-21)
+  - the board filter bar with an applied-filter summary and Clear filters. The address holds the filter keys, and the text stays in page memory (KX-07)
+  - a filter change drops the board requests of the old filter and aborts its reads
+  - the My tasks page, the landing page of Contributors and administrators
+  - "Back to board" and the browser Back button restore the filters
+  - the README section "My tasks and board filters" and the browser smoke test steps
+  - review round 2: My tasks Load more keeps the filters of its page and waits for a filter reload. The options loader ends the session at the first 401. My tasks options leave out teams and projects that the user cannot select. "My tasks" and Back reread the filters of the address. A too-long `T-` term matches nothing.
+  - final round: the pending My tasks Load more belongs to its own page. A filter change no longer hides the `403` or `409` reason of a reorder or a move. The default My tasks states and an explicit selection of them share one cursor form. Both work origins and no origin also share one cursor form.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

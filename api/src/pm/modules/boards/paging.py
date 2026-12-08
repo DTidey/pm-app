@@ -1,9 +1,10 @@
 """Column cursors for Load more (KX-04 paging guarantees, ARCHITECTURE.md 5.3), packet 017.
 
 A cursor binds the board, the project, the column, the sort, the direction, the Done scope, the
-Done cutoff and the actor. It holds the ID of the last card that the client got (the keyset
-anchor), the number of loaded cards and a fingerprint of the loaded range. It holds no rank and
-no sort value, and `CursorSealer` encrypts and authenticates it.
+Done cutoff, the actor and, packet 024, a digest of the filter (KX-03). It holds the ID of the
+last card that the client got (the keyset anchor), the number of loaded cards and a fingerprint
+of the loaded range. It holds no rank and no sort value, and `CursorSealer` encrypts and
+authenticates it.
 
 The same fingerprint means that the loaded range and the total did not change, so the next page
 gives every card once. Another fingerprint means that the column changed (409).
@@ -19,7 +20,8 @@ from typing import Any
 
 from pm.common.pagination import InvalidCursorError
 from pm.common.sealing import CursorSealer
-from pm.modules.boards.schemas import BoardOrder, DoneScope
+from pm.modules.boards.filters import filter_digest
+from pm.modules.boards.schemas import BoardFilter, BoardOrder, DoneScope
 from pm.modules.tasks.enums import Board, WorkflowState
 
 CURSOR_VERSION = 1
@@ -27,13 +29,15 @@ CURSOR_VERSION = 1
 
 @dataclass(frozen=True)
 class ColumnContext:
-    """What a page request is bound to (KX-04). There are no filters yet."""
+    """What a page request is bound to (KX-04): the board, the column, the filters and the sort
+    that the user sees."""
 
     project_id: uuid.UUID
     status: WorkflowState
     order: BoardOrder
     done: DoneScope
     actor_id: uuid.UUID
+    board_filter: BoardFilter = BoardFilter()
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,7 @@ def _bound(context: ColumnContext) -> dict[str, Any]:
         "d": context.order.direction.value,
         "w": context.done.value,
         "a": str(context.actor_id),
+        "f": filter_digest(context.board_filter),
     }
 
 
@@ -79,7 +84,7 @@ def seal_cursor(sealer: CursorSealer, context: ColumnContext, position: Position
 
 def open_cursor(sealer: CursorSealer, token: str, context: ColumnContext) -> Position:
     """The position of a cursor that belongs to this context. InvalidCursorError (400) for a
-    cursor of another board, project, column, sort, direction, Done scope or actor."""
+    cursor of another board, project, column, sort, direction, Done scope, actor or filter."""
     payload = sealer.open(token)
     if any(payload.get(name) != value for name, value in _bound(context).items()):
         raise InvalidCursorError()

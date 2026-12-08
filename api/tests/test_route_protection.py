@@ -91,6 +91,10 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/tasks/{task_id}/assignees/{user_id}",
             "/api/v1/tasks/{task_id}/assignee-candidates",
             "/api/v1/tasks/{task_id}/activity",
+            # Packet 024 AC10: the people of the board filter and My tasks.
+            "/api/v1/projects/{project_id}/board/people",
+            "/api/v1/my-tasks",
+            "/api/v1/my-tasks/filter-options",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:

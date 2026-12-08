@@ -4,6 +4,10 @@
 // through one serial queue. A write and the reload after it are one unit, and the reload reads
 // the board answer that is current when it runs. Nothing moves on screen before the server
 // answers (packet 013).
+//
+// Packet 024: the board filters (KX-03). Each filter change starts a new filter generation. A read
+// of an older generation does not start, and its answer changes nothing. The change also aborts
+// the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ApiResult, Interaction } from "./api";
@@ -18,17 +22,27 @@ import {
   moveTask,
   reorderTask,
 } from "./boardApi";
+import { type BoardFilters, filterKey } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
 import { MountInteraction } from "./useApiData";
 
-// A board answer with the order and the Done scope of its request. Column pages replace its
-// columns and its Done window (KX-05).
+// A board answer with the order, the Done scope and the filters of its request. Column pages
+// replace its columns and its Done window (KX-05). `generation` is the filter generation of the
+// request (packet 024).
 export interface BoardView {
   board: ProjectBoard;
   order: BoardOrder;
   done: DoneScope;
+  filters: BoardFilters;
+  generation: number;
+}
+
+export interface Chosen {
+  order: BoardOrder;
+  done: DoneScope;
+  filters: BoardFilters;
 }
 
 export type Report = (notice: string, alert: string) => void;
@@ -55,7 +69,11 @@ interface Context {
   csrfToken: () => string;
   view: () => BoardView | null;
   apply: (next: ApiResult<BoardView>) => void;
-  chosen: () => { order: BoardOrder; done: DoneScope };
+  chosen: () => Chosen;
+  // Packet 024: the current filter generation, and the abort signal of its reads.
+  generation: () => number;
+  signal: () => AbortSignal;
+  newFilter: () => void;
   // Review round 5: every board request goes through `request`. It throws BoardClosed when the
   // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
   // unit then stops, so a closed board sends nothing more and applies nothing. Only a late 401
@@ -101,6 +119,23 @@ function useSerialQueue(): { busy: boolean; run: Run } {
 
 class BoardClosed extends Error {}
 
+// Packet 024: the answer belongs to an older filter. The unit stops quietly, as for a closed board.
+class FilterChanged extends BoardClosed {}
+
+// Packet 024, final round: the follow-up read after a write. A filter change drops the read, and
+// its answer changes nothing, but the unit goes on, so the write still reports its outcome. A
+// closed board still stops the unit. The read of the new filter runs next in the queue.
+async function followUp<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof FilterChanged) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function ignoreClosed(error: unknown): undefined {
   if (error instanceof BoardClosed) {
     return undefined;
@@ -112,14 +147,41 @@ function columnOf(view: BoardView, status: WorkflowState) {
   return view.board.columns.find((column) => column.status === status);
 }
 
-// A board load. It uses the order and the Done scope chosen when it runs.
+// Packet 024: a board read of one filter generation. It does not start for an older generation,
+// and its answer applies only while the generation is current. A 401 still ends the session.
+async function read<T>(
+  ctx: Context,
+  generation: number,
+  call: (signal: AbortSignal) => Promise<ApiResult<T>>,
+): Promise<ApiResult<T>> {
+  if (generation !== ctx.generation()) {
+    throw new FilterChanged();
+  }
+  const answer = await ctx.request(() => call(ctx.signal()));
+  if (generation !== ctx.generation()) {
+    if (answer.kind === "signed-out") {
+      ctx.signedOut();
+    }
+    throw new FilterChanged();
+  }
+  return answer;
+}
+
+// A board load. It uses the order, the Done scope and the filters chosen when it runs.
 async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
-  const { order, done } = ctx.chosen();
-  const answer = await ctx.request(() => getBoard(ctx.projectId, done, order, interaction));
+  const { order, done, filters } = ctx.chosen();
+  const generation = ctx.generation();
+  const answer = await read(ctx, generation, (signal) =>
+    getBoard(ctx.projectId, done, order, interaction, filters, signal),
+  );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
-  ctx.apply(answer.kind === "ok" ? { kind: "ok", data: { board: answer.data, order, done } } : answer);
+  ctx.apply(
+    answer.kind === "ok"
+      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
+      : answer,
+  );
   return answer.kind;
 }
 
@@ -145,8 +207,10 @@ function fetchColumn(
   request: { cursor?: string; limit?: number },
   interaction: Interaction,
 ) {
-  const query = { done: owner.done, order: owner.order, ...request };
-  return ctx.request(() => getColumn(ctx.projectId, status, query, interaction));
+  const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
+  return read(ctx, owner.generation, (signal) =>
+    getColumn(ctx.projectId, status, query, interaction, signal),
+  );
 }
 
 // KX-04: reload the loaded range of one column of the current board answer.
@@ -199,7 +263,7 @@ async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promis
     ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
-  const reloaded = await load(ctx, "background");
+  const reloaded = await followUp(() => load(ctx, "background"));
   if (outcome.kind !== "ok") {
     const retired = outcome.kind === "conflict" && outcome.problem === "team_retired";
     const reason = retired ? TEAM_RETIRED : (MOVE_FAILURES[outcome.kind] ?? "The move failed.");
@@ -218,7 +282,10 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   if (notice !== "") {
     ctx.report(notice, "");
   }
-  const reload = await reloadColumn(ctx, card.status);
+  // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
+  const reload: ReloadOutcome = (await followUp(() => reloadColumn(ctx, card.status))) ?? {
+    kind: "silent",
+  };
   if (outcome.kind !== "ok") {
     ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
   } else if (reload.kind === "failed") {
@@ -229,7 +296,7 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
 export function useBoard(
   projectId: string,
   csrfToken: string,
-  chosen: { order: BoardOrder; done: DoneScope },
+  chosen: Chosen,
   onSignedOut: () => void,
   report: Report,
 ) {
@@ -244,6 +311,8 @@ export function useBoard(
   const [ctx] = useState((): Context => {
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
+    let generation = 0;
+    let reads = new AbortController();
     return {
       projectId,
       csrfToken: () => latest.current.csrfToken,
@@ -253,6 +322,13 @@ export function useBoard(
         setResult(next);
       },
       chosen: () => latest.current.chosen,
+      generation: () => generation,
+      signal: () => reads.signal,
+      newFilter: () => {
+        generation += 1;
+        reads.abort();
+        reads = new AbortController();
+      },
       request: async (call) => {
         if (!mounted) {
           throw new BoardClosed();
@@ -301,12 +377,13 @@ export function useBoard(
   };
 }
 
-// The automatic loads: the first load (with the mount interaction), each sort or Done scope
-// change (a user action) and each window focus (background).
+// The automatic loads: the first load (with the mount interaction), each sort, Done scope or
+// filter change (a user action) and each window focus (background). A filter change first starts
+// a new filter generation (packet 024).
 function useBoardLoads(
   unit: (work: () => Promise<unknown>) => Promise<undefined>,
   ctx: Context,
-  chosen: { order: BoardOrder; done: DoneScope },
+  chosen: Chosen,
 ) {
   const mountInteraction = useContext(MountInteraction);
   useEffect(() => {
@@ -321,9 +398,15 @@ function useBoardLoads(
 
   const first = useRef(true);
   const { order, done } = chosen;
+  const key = filterKey(chosen.filters);
+  const loadedKey = useRef(key);
   useEffect(() => {
     const interaction = first.current ? mountInteraction() : "user";
     first.current = false;
+    if (key !== loadedKey.current) {
+      loadedKey.current = key;
+      ctx.newFilter();
+    }
     void unit(() => load(ctx, interaction));
-  }, [order, done, unit, ctx, mountInteraction]);
+  }, [order, done, key, unit, ctx, mountInteraction]);
 }

@@ -704,6 +704,29 @@ def test_readme_task_detail() -> None:
         assert phrase in detail, phrase
 
 
+def test_readme_my_tasks_and_filters() -> None:
+    """Packet 024 AC16: the README lists the My tasks routes, the board filters and the steps."""
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### My tasks and board filters\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no My tasks and board filters section"
+    text = match.group(1)
+    for route in (
+        "`GET /api/v1/my-tasks`",
+        "`GET /api/v1/my-tasks/filter-options`",
+        "`GET /api/v1/projects/{project_id}/board/people`",
+    ):
+        assert f"| {route} |" in text, route
+    for phrase in (
+        "`q`",
+        "`assignment`",
+        "`assignee`",
+        "`team`",
+        "`invalid_reference`",
+        '"Show filters"',
+    ):
+        assert phrase in text, phrase
+
+
 def test_readme_admin_routes() -> None:
     section = _section(_read("README.md"), "Local stack")
     match = re.search(r"^### Administration\n(.*?)(?=^### |\Z)", section, re.M | re.S)

@@ -55,6 +55,14 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/tasks/{task_id}/assignee-candidates": [
         f"/api/v1/tasks/{uuid.uuid7()}/assignee-candidates"
     ],
+    # Packet 024: a viewer gets 403 on the people of a visible board and 404 on the others, and
+    # 403 on both My tasks routes (AC-21).
+    "/api/v1/projects/{project_id}/board/people": [
+        f"/api/v1/projects/{record}/board/people"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/my-tasks": ["/api/v1/my-tasks"],
+    "/api/v1/my-tasks/filter-options": ["/api/v1/my-tasks/filter-options"],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).

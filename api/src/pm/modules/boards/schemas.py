@@ -41,6 +41,29 @@ class SortDirection(StrEnum):
     DESC = "desc"
 
 
+class AssignmentMode(StrEnum):
+    """KX-03 (packet 024): one assignment mode. `people` needs the selected people."""
+
+    ANYONE = "anyone"
+    ME = "me"
+    UNASSIGNED = "unassigned"
+    PEOPLE = "people"
+
+
+@dataclass(frozen=True)
+class BoardFilter:
+    """KX-03 (packet 024): the filter of a project board request. The server stores nothing.
+
+    `text` is trimmed, and None when blank. `people` and `teams` are sorted and unique, so one
+    filter has one form and one digest.
+    """
+
+    text: str | None = None
+    mode: AssignmentMode = AssignmentMode.ANYONE
+    people: tuple[uuid.UUID, ...] = ()
+    teams: tuple[uuid.UUID, ...] = ()
+
+
 @dataclass(frozen=True)
 class BoardOrder:
     """The `sort` and `dir` request parameters. The server stores nothing (KX-11)."""

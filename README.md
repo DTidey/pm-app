@@ -325,7 +325,7 @@ Prepare the stack once:
 Do the slice:
 
 1. Open `https://pm.localhost:8443` and select "Sign in". Sign in as `contributor`.
-2. The page shows the projects at `/projects`, with the status and the task counts for To Do, In Progress, Blocked and Done.
+2. The page shows My tasks at `/` (packet 024). Select "Projects" in the user bar. The page shows the projects at `/projects`, with the status and the task counts for To Do, In Progress, Blocked and Done.
 3. Select "Create project". Type a name and select "Create". The new project appears in the list.
 4. Select the name of the project. Its board opens at `/projects/<project_id>`.
 5. Select "Create task". Type a title, choose a responsible team and select "Create". The task appears at the bottom of To Do.
@@ -372,6 +372,35 @@ Do the task detail steps after the demo walk-through:
 4. Select "Back to board". The board opens with the sort that it had.
 
 To see the conflict message, open one task in two tabs. Save a change in the first tab, then save another change in the second tab. The second tab keeps your text and shows the current values.
+
+### My tasks and board filters
+
+Packet 024 adds My tasks (MY-01) and the project board filters (KX-03). My tasks is the landing page `/` of Contributors and administrators. A Portfolio viewer still lands on the project list.
+
+| Route | What it does | Who can use it |
+|---|---|---|
+| `GET /api/v1/my-tasks` | The tasks where you are an assignee and that you can see, newest first, with `limit` and `cursor`. Filters: `state` (repeated, default `todo`, `in_progress` and `blocked`), `team`, `project` and `origin` (`project` or `operational`) | Contributors and administrators |
+| `GET /api/v1/my-tasks/filter-options` | The teams and projects of your My tasks rows | Contributors and administrators |
+| `GET /api/v1/projects/{project_id}/board/people` | The eligible people that the assignment filter offers, names only | Contributors and administrators who can see the project |
+
+- The board and its column route take these filters:
+  - `q`: title or ID text, at most 200 characters
+  - `assignment`: `anyone`, `me`, `unassigned` or `people`
+  - `assignee`: repeated, with `assignment=people` only
+  - `team`: repeated.
+- Different filters combine with AND. Values of one filter combine with OR. The column totals and the Done counts count only the matching cards.
+- A team or a person that you cannot see, or that does not exist, gives `422` with `invalid_reference`.
+- A Load more cursor belongs to its filter. Another filter gives `400`.
+- Done and archived work stay out of My tasks by default. Add `state=done` to see Done tasks.
+- A Portfolio viewer gets `403` on the My tasks routes.
+
+Do the steps after the task detail steps:
+
+1. On the board, select "Show filters". Choose "Me" under "Assigned to". The board shows only your cards, and the address shows `?assignment=me`.
+2. Type a word of a title under "Title or ID" and select "Apply". The address does not show the text.
+3. Open a card and go back. The board shows the same filters, also the text.
+4. Select "Clear filters". The board shows every card again.
+5. Select "My tasks" in the user bar. The page lists your open tasks. Check "Done" to add your Done tasks.
 
 ### Administration
 
