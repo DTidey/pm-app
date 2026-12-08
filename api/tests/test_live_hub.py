@@ -1,0 +1,171 @@
+"""The live hub core: LISTEN, cursor, ordered batch read, gap skip and reconnect -- packet 026 AC6
+and AC7.
+
+DEC-45.3 (C), spec 025 section c: the hub in the API process listens on PostgreSQL and reads the
+outbox directly, as the runtime role. DEC-37.10 (C): a missing pos is a permanent gap. RT-07
+(C): no replay at start. AC-27 rule 14 (C): no pos leaves the hub (R-001 groundwork). The test
+interface is `LiveHub.add_receiver()`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from access_support import World, value
+from conftest import RUNTIME_ROLE
+from detail_support import new_task
+from outbox_support import HubProbe, outbox_after, running_hub
+from pm.live import hub as hub_module
+from pm.live.enums import Channel
+from pm.live.hub import HubEvent, HubSignal
+
+INSERT = (
+    "INSERT INTO outbox (id, pos, event_type, payload)"
+    " VALUES (:id, nextval('outbox_pos'), 'task.changed', CAST(:payload AS jsonb))"
+)
+LISTEN_BACKEND = (
+    "SELECT pid FROM pg_stat_activity"
+    " WHERE usename = :role AND datname = current_database() AND query LIKE 'LISTEN %'"
+)
+
+
+@pytest.fixture
+async def runtime(identity_urls: tuple[str, str]) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(identity_urls[1])
+    yield engine
+    await engine.dispose()
+
+
+async def _insert(world: World, *numbers: int, notify: bool = True) -> list[uuid.UUID]:
+    """Commit one outbox row for each number, in order, on the owner role."""
+    ids = [uuid.uuid7() for _ in numbers]
+    async with world.engine.begin() as connection:
+        for event_id, number in zip(ids, numbers, strict=True):
+            await connection.execute(
+                text(INSERT), {"id": event_id, "payload": f'{{"n": {number}}}'}
+            )
+        if notify:
+            await connection.execute(text("SELECT pg_notify('outbox', '')"))
+    return ids
+
+
+def _events(probe: HubProbe) -> list[HubEvent]:
+    return [message for message in probe.messages if isinstance(message, HubEvent)]
+
+
+def _numbers(probe: HubProbe) -> list[int]:
+    return [int(event.payload["n"]) for event in _events(probe) if "n" in event.payload]
+
+
+# AC7 (RT-07): the hub starts at the highest committed pos. Earlier rows are not given. A
+# publishing write through the API, as the runtime role, reaches the hub with the outbox row.
+async def test_start_and_publishing_write(app: FastAPI, world: World, runtime: AsyncEngine) -> None:
+    await _insert(world, 1, 2)
+    async with running_hub(runtime) as probe:
+        before = int(await value(world.engine, "SELECT max(pos) FROM outbox"))
+        created = await new_task(await world.browser(app, "owner"))
+        await probe.until(lambda: len(_events(probe)) == 1)
+    (event,) = _events(probe)
+    (row,) = await outbox_after(world.engine, before)
+    assert (event.event_type, dict(event.payload)) == (row["event_type"], row["payload"])
+    assert event.payload["task_id"] == created["id"]
+
+
+# AC7: every later event once, in pos order, also with notifications and timed reads together
+async def test_order_and_once(world: World, runtime: AsyncEngine) -> None:
+    async with running_hub(runtime) as probe:
+        await _insert(world, 1, 2)
+        await _insert(world, 3)
+        await _insert(world, 4, 5, 6)
+        await probe.until(lambda: len(_numbers(probe)) >= 6)
+        await asyncio.sleep(1.5)  # at least one more timed read: no copy
+    assert _numbers(probe) == [1, 2, 3, 4, 5, 6]
+
+
+# AC7 (P, ARCHITECTURE.md 6.2): a commit without NOTIFY arrives through the 1-second read
+async def test_read_without_notification(world: World, runtime: AsyncEngine) -> None:
+    async with running_hub(runtime) as probe:
+        await _insert(world, 7, notify=False)
+        await probe.until(lambda: _numbers(probe) == [7], timeout=3.0)
+
+
+# AC7 (DEC-37.10): a pos from a rolled-back transaction is a permanent gap. The hub skips it.
+async def test_gap_skip(world: World, runtime: AsyncEngine) -> None:
+    async with running_hub(runtime) as probe:
+        async with world.engine.connect() as connection:
+            transaction = await connection.begin()
+            await connection.execute(text(INSERT), {"id": uuid.uuid7(), "payload": '{"n": 0}'})
+            await transaction.rollback()
+        await _insert(world, 1)
+        await _insert(world, 2)
+        await probe.until(lambda: len(_numbers(probe)) >= 2)
+    assert _numbers(probe) == [1, 2]
+
+
+# AC7: more than one batch of 500 after the cursor arrives complete and in pos order
+async def test_batches(world: World, runtime: AsyncEngine) -> None:
+    total = 2 * hub_module.BATCH_SIZE + 1
+    async with running_hub(runtime) as probe:
+        await _insert(world, *range(total))
+        await probe.until(lambda: len(_numbers(probe)) >= total)
+    assert _numbers(probe) == list(range(total))
+
+
+# AC7 (P, ARCHITECTURE.md 6.5): after its LISTEN connection ends, the hub reconnects and gives the
+# events that committed during the loss, before new ones
+async def test_reconnect_reads_missed_range(world: World, runtime: AsyncEngine) -> None:
+    async with running_hub(runtime) as probe:
+        first = await value(world.engine, LISTEN_BACKEND, role=RUNTIME_ROLE)
+        assert first is not None
+        await value(world.engine, "SELECT pg_terminate_backend(:pid)", pid=first)
+        await probe.until(lambda: not probe.hub.listening)
+        await _insert(world, 1)  # nobody listens: the notification is lost
+        await probe.until(lambda: probe.hub.listening)
+        await _insert(world, 2)
+        await probe.until(lambda: len(_numbers(probe)) >= 2)
+        second = await value(world.engine, LISTEN_BACKEND, role=RUNTIME_ROLE)
+    assert _numbers(probe) == [1, 2]
+    assert second not in (None, first)
+
+
+# AC7: disclosure_changed and session_ended reach the test interface as signals. The outbox
+# notification is not a signal.
+async def test_signals(world: World, runtime: AsyncEngine) -> None:
+    session_id = str(uuid.uuid7())
+    async with running_hub(runtime) as probe:
+        async with world.engine.begin() as connection:
+            await connection.execute(text("SELECT pg_notify('disclosure_changed', '')"))
+            await connection.execute(
+                text("SELECT pg_notify('session_ended', :id)"), {"id": session_id}
+            )
+            await connection.execute(text("SELECT pg_notify('outbox', '')"))
+        await probe.until(lambda: len(probe.messages) >= 2)
+        await asyncio.sleep(0.3)
+    assert probe.messages == [
+        HubSignal(Channel.DISCLOSURE_CHANGED, ""),
+        HubSignal(Channel.SESSION_ENDED, session_id),
+    ]
+
+
+# AC6 (AC-27 rule 14, R-001 groundwork): no message that leaves the hub holds pos
+async def test_no_pos_leaves_the_hub(world: World, runtime: AsyncEngine) -> None:
+    assert {field.name for field in dataclasses.fields(HubEvent)} == {
+        "event_id",
+        "event_type",
+        "payload",
+    }
+    assert {field.name for field in dataclasses.fields(HubSignal)} == {"channel", "payload"}
+    async with running_hub(runtime) as probe:
+        await _insert(world, 1, 2)
+        await probe.until(lambda: len(_numbers(probe)) >= 2)
+    for event in _events(probe):
+        assert "pos" not in event.payload
+        assert not hasattr(event, "pos")
