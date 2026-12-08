@@ -135,6 +135,8 @@ GRANT SELECT, INSERT ON activity TO <runtime-user>;
 GRANT INSERT ON admin_audit TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON task_assignment TO <runtime-user>;
 GRANT SELECT, INSERT ON notification TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON outbox TO <runtime-user>;
+GRANT USAGE ON outbox_pos TO <runtime-user>;
 ```
 
 The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. No route reads or changes notification records yet, so the runtime role gets `SELECT` and `INSERT` only on `notification`.

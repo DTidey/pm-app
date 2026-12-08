@@ -22,8 +22,8 @@ depends_on: str | Sequence[str] | None = None
 # purge deletes them (DEC-45.10). nextval() needs USAGE on the sequence. No SELECT on the
 # sequence: the hub reads max(pos) from the table. LISTEN, NOTIFY and advisory locks need no grant.
 RUNTIME_GRANTS = {
-    "TABLE outbox": "SELECT, INSERT, DELETE",
-    "SEQUENCE outbox_pos": "USAGE",
+    "outbox": "SELECT, INSERT, DELETE",
+    "outbox_pos": "USAGE",
 }
 
 EVENT_TYPES = (
