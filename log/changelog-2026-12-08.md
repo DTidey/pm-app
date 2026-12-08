@@ -1,0 +1,37 @@
+# Packet 036: a responsible-team change is an access change
+
+## Why the update restarts once (round 2)
+- Round 1 selected the lock mode from the body alone. A body with `team_id` took `disclosure_revision` `FOR UPDATE`, also for the current team.
+- The review (finding 1) applied the brief: a same-team body keeps the `FOR SHARE` path. The brief wins over the broader packet 025 wording.
+- The update knows the current team only after its first read, and that read runs after the `disclosure_revision` lock. DEC-29.4 forbids a later switch to `FOR UPDATE`.
+- So the update runs a shared attempt first. When the first read shows another team, the attempt raises `_AccessChangeNeeded`. `run_protected_write()` does not retry this error, so the transaction rolls back and the error reaches `update_task()`.
+- `update_task()` then runs the whole update once more with `access_change=True`. A second restart cannot happen, because the restart runs in the access-change mode.
+
+## Why the shared attempt decides before any other lock
+- The brief said "when the locked task row shows" another team. The unlocked first read gives the same answer here.
+- Every team change now holds `disclosure_revision` `FOR UPDATE`. So no team change can commit while the shared attempt holds the row `FOR SHARE`. The first read therefore shows the committed team.
+- The attempt then needs no project, column or task lock that it gives back. A deadlock between the attempt and other writes is not possible.
+
+## Why the restart repeats every check
+- A write can commit between the two transactions. The restart reads the task again and checks the team, the authority and `If-Match` again.
+- A racing team change also raises the detail revision. So an old `If-Match` gives `409`. A current `If-Match` takes the same-team path with no increment.
+- The brief mentions `412`. The update on `main` has no `412`: a stale `If-Match` gives `409` with the current detail (packet 019). The packet keeps `409`.
+
+## Why the audit changed (round 2)
+- The review (finding 2) found operator writes that the round 1 audit missed. They are the `dev-seed` grant inserts in both fixtures and the membership restore in `_seed_teams`.
+- The new table comes from a grep of `api/src/pm`. It found every write on `project_access_grant`, `team_membership`, `team`, the `user` role and state columns, `task.team_id` and `task.project_id`.
+- All operator writes run outside `run_protected_write()`. The packet lists them and does not change them.
+
+## Why the increment comes last
+- The increment runs after every check and after the task write and its events. A refused update raises before it. The whole transaction rolls back, so a refusal never increments the revision.
+- The transaction already holds the row `FOR UPDATE`, so the `UPDATE disclosure_revision` takes no new lock.
+
+## Why the tests hold after the increment
+- The concurrency tests patch `bump_disclosure_revision` in `edit.py` to wait after it runs. At that point the team change holds every lock that it takes. This makes the order of the two writes certain.
+- A move of an unrelated task must also wait. This shows the order through `disclosure_revision`. On the same task, the task row lock alone already orders the two writes.
+- The tests cannot use the packet 019 barrier helper (`_overlap`) for team changes. The second request now waits for the `disclosure_revision` lock and never reaches the barrier.
+
+## Audit of the AC-25 rule 20 writes
+- The API writes for membership, retirement, role and suspension already run with `access_change=True` and increment the revision.
+- The operator commands `admin-bootstrap` and `dev-seed` write roles, grants and memberships with no increment. The spec audit lists each write with its file and function.
+- `users/service.py` `_write` takes the exclusive lock also for a request that changes nothing. It bumps nothing. The packet reports it and does not change it.
