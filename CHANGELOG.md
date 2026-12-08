@@ -126,6 +126,14 @@ Release policy:
   - the README section "My tasks and board filters" and the browser smoke test steps
   - review round 2: My tasks Load more keeps the filters of its page and waits for a filter reload. The options loader ends the session at the first 401. My tasks options leave out teams and projects that the user cannot select. "My tasks" and Back reread the filters of the address. A too-long `T-` term matches nothing.
   - final round: the pending My tasks Load more belongs to its own page. A filter change no longer hides the `403` or `409` reason of a reorder or a move. The default My tasks states and an explicit selection of them share one cursor form. Both work origins and no origin also share one cursor form.
+- Global search of projects and tasks (packet `037-basic-search`, FND-01, AT-98 and AT-137 search parts):
+  - the route `GET /api/v1/search` with `q`, `limit` and `cursor`. `T-` and `P-` terms find their record type only, a number alone finds display IDs and text, and other terms find names and titles
+  - one order: exact display IDs, display-ID prefixes, then names and titles. Projects come before tasks, then the display ID ascending
+  - results, the total and the pages come from the access selectors. A Portfolio viewer gets projects only. A hidden display ID and a missing one give the same answer
+  - unarchived records only. There is no archive switch yet (Increment 4)
+  - `T-` and `P-` terms use the existing unique display-number indexes. No migration. Name and title matching has no index until `pg_trgm` is available (OI-12)
+  - the search form in the user bar and the results page at `/search`. The term stays in page memory, never in the address
+  - the README section "Search".
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

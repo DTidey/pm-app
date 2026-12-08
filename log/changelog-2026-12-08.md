@@ -35,3 +35,39 @@
 - The API writes for membership, retirement, role and suspension already run with `access_change=True` and increment the revision.
 - The operator commands `admin-bootstrap` and `dev-seed` write roles, grants and memberships with no increment. The spec audit lists each write with its file and function.
 - `users/service.py` `_write` takes the exclusive lock also for a request that changes nothing. It bumps nothing. The packet reports it and does not change it.
+
+# Packet 037: global search basics
+
+## Why the display-ID match uses number ranges
+- A prefix such as `104` must find `T-104`, `T-1040` to `T-1049`, `T-10400` and longer numbers.
+- `display_number::text LIKE '104%'` needs an expression index, so a migration. Packet 026 adds revision `0007` in parallel, so a migration needs a `down_revision` change before merge.
+- The prefix of a number `v` is the union of the ranges `[v * 10^k, (v + 1) * 10^k - 1]`. There are at most 18 ranges below the BIGINT maximum.
+- PostgreSQL 17 then uses a BitmapOr of index scans on the existing unique index. The plan test checks this. So the packet needs no migration.
+- A leading zero or a value over BIGINT matches no display ID. No display ID has a leading zero, and the check keeps an overflow error away from PostgreSQL.
+
+## Why name and title matching has no index
+- FND-01 asks for indexed queries. ARCHITECTURE.md section 8 (P) names `pg_trgm` GIN indexes for an infix match.
+- OI-12 is open: the central instance has not confirmed `pg_trgm`. The brief allows no new extension.
+- A btree index does not serve `LIKE '%term%'`. So a number alone and a text term read the authorised rows.
+- At 20,000 tasks and 2,000 projects, `EXPLAIN ANALYZE` measured about 11 ms. Packet 033 measures the real workload.
+
+## Why the matching is "contains"
+- FND-01 says "name/title text" without "starts with". The packet 024 board text filter (KX-03) uses "contains".
+- One rule in both places is easier to explain. The spec lists this as an assumption for David.
+
+## Why a record appears once
+- `T-9001043` with the title "Also 900104" matches `900104` by prefix and by text.
+- FND-01 gives one order of groups. One row in its first group keeps the total equal to the number of distinct records. The `CASE` expression picks the first group.
+
+## Why there is no new policy action
+- The project list has no action check either. The selectors decide visibility. A viewer gets no task because `visible_tasks()` returns none.
+- A suspended user has no valid session, so the route answers `401` before the service runs.
+
+## Why the term stays in page memory
+- DEC-29.5 and AC-29: the address and the history state hold IDs only. DEC-44.3 applies the same rule to the board text term.
+- The memory holds the user ID. An account switch hides the old term and the old results, and the form of the new user starts empty.
+- A second search on `/search` replaces the results and adds no history entry. Back then leaves the results page.
+
+## Why the admin test changed
+- `adminRequests.test.tsx` expected "Sign out" as the only button after a loss of admin access. The user bar now also holds "Search".
+- The search form is not an admin control, so the test now expects both buttons.

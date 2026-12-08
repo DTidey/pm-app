@@ -176,7 +176,7 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - AC3: A number alone matches task and project display numbers and name or title text. The order is exact display-ID matches, then display-ID prefix matches, then name or title matches. Each record appears once, in its first group.
 - AC4: Every other term matches name or title text, case-insensitive, with `%`, `_`, `/` and `\` taken literally. An `RI-` term is ordinary text. A canonical ID is not a search term. No risk or issue appears.
 - AC5: Within each group, projects come before tasks, then display ID ascending. Pages follow this one order with no repeat and no gap. The total counts every authorised match before pagination. A cursor of another term or another list gives `400 invalid_cursor`.
-- AC6: A Portfolio viewer gets projects only. A Contributor gets the projects and tasks that the selectors allow, and an administrator gets every unarchived project and task. Restricted projects without a grant, operational tasks of other teams and of a retired team, and their tasks, are absent from the items and the total. A missing display ID and an unreadable display ID give the same body.
+- AC6: A Portfolio viewer gets projects only. A Contributor gets the projects and tasks that the selectors allow. An administrator gets every unarchived project and task. Hidden records are absent from the items and the total. Hidden records are restricted projects without a grant, their tasks, and operational tasks of other teams or of a retired team. A missing display ID and an unreadable display ID give the same body.
 - AC7: Search returns unarchived records only (D-06). An archived project, an archived task and a task of an archived project are absent. There is no archive switch.
 - AC8: A `T-` term and a `P-` term use the unique display-number index in the PostgreSQL 17 query plan. The test plan records the plans. The packet adds no migration and no extension.
 - AC9: The header has a search form for every role. The results page lists results with links to the task page and the project board. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. The term is never in the page address or the history state.
@@ -232,7 +232,7 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - 06-delivery-and-acceptance.md: record that AT-98 (search parts) and AT-137 (search part) pass in Increment 2.
 
 ## Decision log
-- 2026-12-08: No migration. The unique display-number indexes serve the `T-` and `P-` terms through number ranges, so the packet needs no expression index and no `down_revision` coordination with packet 026.
+- 2026-12-08: No migration. The unique display-number indexes serve the `T-` and `P-` terms through number ranges. So the packet needs no expression index and no `down_revision` coordination with packet 026.
 - 2026-12-08: Name and title matching uses "contains", the rule of the board text filter. A record that matches by ID and by text appears once, in its ID group.
 - 2026-12-08: No new policy action. The project list has none either. The selectors decide visibility, and an unknown role gets no row.
 - 2026-12-08: The term stays in app memory, not in the address. DEC-44.3 and DEC-29.5 apply the same rule to the board text term.
