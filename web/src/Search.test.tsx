@@ -8,6 +8,7 @@ import type { SearchProject, SearchTask } from "./searchApi";
 import {
   CONTRIBUTOR,
   DATA,
+  type Handler,
   PLATFORM,
   PROJECT_ID,
   VIEWER,
@@ -178,7 +179,7 @@ test("a 401 signs out, and a late answer is dropped", async () => {
 
 const NO_HITS = pageOf([]);
 
-function signedIn(me = CONTRIBUTOR, extra: Record<string, () => Response> = {}) {
+function signedIn(me = CONTRIBUTOR, extra: Record<string, Handler> = {}) {
   return stubApi({
     "GET /api/v1/me": () => json(me),
     "GET /api/v1/projects?limit=200": () => json({ items: [], total: 0, next_cursor: null }),
