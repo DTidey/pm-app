@@ -178,11 +178,12 @@ Test interface: `LiveHub.add_receiver(receiver)`. The hub calls each receiver wi
 
 ### Examples
 ```text
-POST /api/v1/projects/P/tasks ... -> 201; outbox: column.changed {created, column: todo}
-POST /api/v1/tasks/T/move {"status": "blocked"} -> 200; outbox: column.changed (todo),
-     column.changed (blocked), task.changed {workflow}
-POST /api/v1/tasks/T/move with a stale revision -> 409; no outbox row, no NOTIFY
-POST /auth/logout -> 204; NOTIFY session_ended '<session id>'
+POST /api/v1/tasks {"title": "A", "team_id": "<Platform>", "project_id": "<P>"} -> 201
+     outbox: column.changed {created, column: todo}
+POST /api/v1/tasks/T/move {"status": "blocked"} -> 200
+     outbox: column.changed (todo), column.changed (blocked), task.changed {workflow}
+POST /api/v1/tasks/T/move with a stale revision -> 409, no outbox row, no NOTIFY
+POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 ```
 
 ## Acceptance criteria

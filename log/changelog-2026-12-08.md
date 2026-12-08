@@ -57,7 +57,7 @@
 - Separate statements run `nextval()` in the order raised. A write has at most a few events.
 
 ## Why the hub reads through the engine
-- psycopg holds the connection lock while `notifies()` waits. A read on the `LISTEN` connection would wait for the generator to end.
+- psycopg holds the connection lock while `notifies()` waits. A read on the `LISTEN` connection then waits until the generator ends.
 - The hub uses `notifies(timeout=1, stop_after=1)`. It returns at the first notification or after one second, and then the hub reads. This gives the read on each notification and the 1-second read of spec 025, section c.
 
 ## Why the `LISTEN` connection uses the engine's connect arguments
