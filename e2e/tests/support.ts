@@ -87,6 +87,9 @@ export const ALL_PROJECTS = "All projects";
 // administrators. Portfolio viewers land on the project list and get no My tasks link.
 export const MY_TASKS = "My tasks";
 export const PROJECTS = "Projects";
+// Packet 037 (FND-01): the user-bar search form of every signed-in role. Viewers see "Search
+// projects", Contributors and administrators "Search projects and tasks".
+export const SEARCH_PROJECTS = "Search projects";
 // Packet 018: the user-bar link that only service administrators see.
 export const ADMINISTRATION = "Administration";
 

@@ -132,7 +132,8 @@ function expectClosed() {
   expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
   expect(screen.queryByRole("heading", { name: /^(Users|Teams|Team .*)$/ })).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();
-  expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Sign out"]);
+  // Packet 037: the user bar also holds the search form, which is not an admin control.
+  expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Search", "Sign out"]);
 }
 
 // Round 5: counted from the start. After the loss, no admin request goes out: the total stays

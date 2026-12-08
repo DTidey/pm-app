@@ -1,0 +1,256 @@
+// Packet 037 AC9: the header search form and the search results page (FND-01, AC-21, KX-09).
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { App } from "./App";
+import { Search } from "./Search";
+import type { SearchProject, SearchTask } from "./searchApi";
+import {
+  CONTRIBUTOR,
+  DATA,
+  PLATFORM,
+  PROJECT_ID,
+  VIEWER,
+  callsTo,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
+
+const PROJECT: SearchProject = { type: "project", id: PROJECT_ID, display_id: "P-104", name: "Room booking" };
+
+function task(n: number, extra: Partial<SearchTask> = {}): SearchTask {
+  return {
+    type: "task",
+    id: `0190c000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    display_id: `T-${n}`,
+    title: `Task ${n}`,
+    status: "todo",
+    team: PLATFORM,
+    project: { id: PROJECT_ID, display_id: "P-104", name: "Room booking" },
+    ...extra,
+  };
+}
+
+function searchKey(term: string, cursor?: string): string {
+  const base = `GET /api/v1/search?q=${encodeURIComponent(term)}&limit=50`;
+  return cursor === undefined ? base : `${base}&cursor=${encodeURIComponent(cursor)}`;
+}
+
+function pageOf(items: (SearchProject | SearchTask)[], total = items.length, next: string | null = null) {
+  return { items, total, next_cursor: next };
+}
+
+function ids(): string[] {
+  return [...document.querySelectorAll(".search-results .card-id")].map((element) => element.textContent ?? "");
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/search");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+function renderPage(term: string | null, readsTasks = true) {
+  const navigate = vi.fn();
+  const onSignedOut = vi.fn<() => void>();
+  const view = render(
+    <Search term={term} readsTasks={readsTasks} navigate={navigate} onSignedOut={onSignedOut} />,
+  );
+  return { navigate, onSignedOut, unmount: view.unmount };
+}
+
+// AC9: the results in the server order, with links to the board and to the task page
+test("lists projects and tasks with their links", async () => {
+  const fetchMock = stubApi({
+    [searchKey("104")]: () =>
+      json(pageOf([PROJECT, task(104), task(1042, { project: null, team: DATA, status: "blocked" })])),
+  });
+  const { navigate } = renderPage("104");
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-104", "T-1042"]));
+  expect(screen.getByText("3 of 3 shown")).toBeTruthy();
+  expect(screen.getByText("Results for: 104")).toBeTruthy();
+  const board = screen.getByRole("link", { name: "Room booking" });
+  expect(board.getAttribute("href")).toBe(`/projects/${PROJECT_ID}`);
+  fireEvent.click(board);
+  expect(navigate).toHaveBeenCalledWith(`/projects/${PROJECT_ID}`);
+  const link = screen.getByRole("link", { name: "Task 1042" });
+  expect(link.getAttribute("href")).toBe(`/tasks/${task(1042).id}`);
+  expect(screen.getByText("Operational")).toBeTruthy();
+  expect(screen.getByText("Task. Status: Blocked")).toBeTruthy();
+  expect(screen.getByText("Project: Room booking (P-104)")).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, searchKey("104"))[0])).toEqual({ "X-PM-Interaction": "user" });
+});
+
+// AC9: the heading takes focus after a search, so keyboard users start at the results
+test("the results heading takes focus", async () => {
+  stubApi({ [searchKey("x")]: () => json(pageOf([])) });
+  renderPage("x");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Search results" }));
+  await screen.findByText("No projects or tasks match.");
+});
+
+// AC9: no term after a reload of /search: a prompt and no request
+test("without a term, shows the prompt and sends no request", () => {
+  const fetchMock = stubApi({});
+  renderPage(null);
+  expect(screen.getByText(/Enter a project name, a task title or a display ID/)).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(document.activeElement).not.toBe(screen.getByRole("heading", { name: "Search results" }));
+});
+
+// AC9 (AC-02): the viewer texts name projects only
+test("a viewer gets the project texts", async () => {
+  stubApi({ [searchKey("none")]: () => json(pageOf([])) });
+  renderPage("none", false);
+  await screen.findByText("No projects match.");
+  cleanup();
+  renderPage(null, false);
+  expect(screen.getByText(/Enter a project name or a display ID such as P-12/)).toBeTruthy();
+});
+
+// AC9: Load more sends the cursor of the shown page and appends
+test("Load more appends the next page", async () => {
+  const fetchMock = stubApi({
+    [searchKey("zephyr")]: () => json(pageOf([PROJECT, task(1)], 3, "next-1")),
+    [searchKey("zephyr", "next-1")]: () => json(pageOf([task(2)], 3, null)),
+  });
+  renderPage("zephyr");
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-1"]));
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-1", "T-2"]));
+  expect(screen.getByText("3 of 3 shown")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(callsTo(fetchMock, searchKey("zephyr", "next-1"))).toHaveLength(1);
+});
+
+// AC9 (KX-09): a failure shows an alert and Try again, which searches again
+test("a failure offers Try again", async () => {
+  let calls = 0;
+  stubApi({
+    [searchKey("T-1")]: () => (++calls === 1 ? json({}, 500) : json(pageOf([task(1)]))),
+  });
+  renderPage("T-1");
+  await screen.findByText("The search failed.");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(ids()).toEqual(["T-1"]));
+});
+
+test("an invalid term shows its own message", async () => {
+  stubApi({ [searchKey("bad")]: () => json({ detail: [{ loc: ["query", "q"], msg: "x" }] }, 422) });
+  renderPage("bad");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The search term is not valid. Use 1 to 200 characters.",
+  );
+});
+
+// Request rule: a 401 reaches the app shell, and an answer after the page closed changes nothing
+test("a 401 signs out, and a late answer is dropped", async () => {
+  stubApi({ [searchKey("a")]: () => json({}, 401) });
+  const first = renderPage("a");
+  await waitFor(() => expect(first.onSignedOut).toHaveBeenCalledTimes(1));
+  cleanup();
+  const held = deferred();
+  stubApi({ [searchKey("b")]: () => held.promise });
+  const second = renderPage("b");
+  expect(screen.getByRole("status").textContent).toBe("Searching.");
+  second.unmount();
+  await act(async () => held.resolve(json(pageOf([task(9)]))));
+  expect(ids()).toEqual([]);
+});
+
+// ---- The header form in the app shell ----
+
+const NO_HITS = pageOf([]);
+
+function signedIn(me = CONTRIBUTOR, extra: Record<string, () => Response> = {}) {
+  return stubApi({
+    "GET /api/v1/me": () => json(me),
+    "GET /api/v1/projects?limit=200": () => json({ items: [], total: 0, next_cursor: null }),
+    ...extra,
+  });
+}
+
+// AC9 (DEC-29.5): the form opens /search. The term is never in the address or the history state
+test("the header form opens the results without the term in the address", async () => {
+  window.history.replaceState(null, "", "/projects");
+  const fetchMock = signedIn(CONTRIBUTOR, { [searchKey("T-104")]: () => json(pageOf([task(104)])) });
+  render(<App />);
+  const input = await screen.findByRole("searchbox", { name: "Search projects and tasks" });
+  expect(input.getAttribute("maxlength")).toBe("200");
+  fireEvent.change(input, { target: { value: "  T-104  " } });
+  fireEvent.submit(screen.getByRole("search"));
+  await waitFor(() => expect(ids()).toEqual(["T-104"]));
+  expect(window.location.pathname).toBe("/search");
+  expect(window.location.search).toBe("");
+  expect(JSON.stringify(window.history.state)).not.toContain("T-104");
+  expect(callsTo(fetchMock, searchKey("T-104"))).toHaveLength(1);
+});
+
+// AC9: a second search on the results page replaces the results and adds no history entry
+test("a new search replaces the results in place", async () => {
+  window.history.replaceState(null, "", "/projects");
+  signedIn(CONTRIBUTOR, {
+    [searchKey("one")]: () => json(pageOf([task(1)])),
+    [searchKey("two")]: () => json(pageOf([task(2)])),
+  });
+  render(<App />);
+  const input = await screen.findByRole("searchbox");
+  fireEvent.change(input, { target: { value: "one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  await waitFor(() => expect(ids()).toEqual(["T-1"]));
+  const length = window.history.length;
+  fireEvent.change(input, { target: { value: "two" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  await waitFor(() => expect(ids()).toEqual(["T-2"]));
+  expect(window.history.length).toBe(length);
+});
+
+// AC9 (AC-02): a viewer's form names projects only. A blank term opens the prompt, no request
+test("a viewer's form, and a blank term", async () => {
+  window.history.replaceState(null, "", "/projects");
+  const fetchMock = signedIn(VIEWER);
+  render(<App />);
+  const input = await screen.findByRole("searchbox", { name: "Search projects" });
+  fireEvent.change(input, { target: { value: "   " } });
+  fireEvent.submit(screen.getByRole("search"));
+  await screen.findByText(/Enter a project name or a display ID such as P-12/);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/v1/search"))).toBe(false);
+});
+
+// AC9 (DEC-29.5): /search opened from the address has no term, and the address term is ignored
+test("a reload of /search shows the prompt", async () => {
+  window.history.replaceState(null, "", "/search?q=T-104");
+  const fetchMock = signedIn(CONTRIBUTOR, { [searchKey("T-104")]: () => json(NO_HITS) });
+  render(<App />);
+  await screen.findByText(/Enter a project name, a task title or a display ID/);
+  expect(callsTo(fetchMock, searchKey("T-104"))).toHaveLength(0);
+});
+
+// AC9 (DEC-29.5, AC-29): an account switch drops the term, the input text and the results
+test("an account switch drops the search of the old user", async () => {
+  window.history.replaceState(null, "", "/projects");
+  const other = { ...CONTRIBUTOR, id: "0190-user-b", name: "Bea Byte", csrf_token: "csrf-b" };
+  let me = 0;
+  signedIn(CONTRIBUTOR, {
+    "GET /api/v1/me": () => json(++me === 1 ? CONTRIBUTOR : other),
+    [searchKey("secret")]: () => json(pageOf([task(5, { title: "A secret" })])),
+  });
+  render(<App />);
+  const input = await screen.findByRole("searchbox");
+  fireEvent.change(input, { target: { value: "secret" } });
+  fireEvent.submit(screen.getByRole("search"));
+  await screen.findByText("A secret");
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText("Bea Byte");
+  await screen.findByText(/Enter a project name, a task title or a display ID/);
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+});

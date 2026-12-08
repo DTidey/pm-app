@@ -26,6 +26,13 @@ test("/ is the landing page, and /my-tasks is My tasks", () => {
   expect(parseRoute("/my-tasks/x")).toEqual({ name: "not-found" });
 });
 
+// Packet 037 AC9 (FND-01): /search is the results page. A term in the address is not read.
+test("/search is the search results page", () => {
+  expect(parseRoute("/search")).toEqual({ name: "search" });
+  expect(parseRoute("/search/")).toEqual({ name: "search" });
+  expect(parseRoute("/search/T-1")).toEqual({ name: "not-found" });
+});
+
 // Packet 024 AC13 (KX-07): the board marks its own entry and keeps the address
 test("markBoardEntry sets the board state and keeps the address", () => {
   window.history.replaceState(null, "", `/projects/${ID}?sort=title&dir=asc&team=${ID}`);

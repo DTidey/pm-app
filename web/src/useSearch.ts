@@ -1,0 +1,94 @@
+// Packet 037: the data and the requests of the search results page (FND-01).
+//
+// The request rule of My tasks (packet 024): a request starts only while the page is open, and
+// its answer changes nothing after the page closed. A late 401 still reaches the app shell. The
+// newest load wins. Load more sends the cursor of the shown page, and its answer applies only
+// while that page is still shown. A new search mounts a new page (the App key), so one page has
+// one term.
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { ApiResult, Interaction } from "./api";
+import { type SearchPage, searchRecords } from "./searchApi";
+import { MountInteraction } from "./useApiData";
+
+export interface SearchData {
+  result: ApiResult<SearchPage> | null;
+  loadingMore: boolean;
+  reload: (interaction: Interaction) => Promise<void>;
+  loadMore: () => Promise<void>;
+}
+
+export function useSearch(term: string, onSignedOut: () => void): SearchData {
+  const mountInteraction = useContext(MountInteraction);
+  const [result, setResult] = useState<ApiResult<SearchPage> | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const open = useRef(false);
+  const loads = useRef(0);
+  const shown = useRef<SearchPage | null>(null);
+  // The shown page whose Load more is in flight, or null.
+  const moreFor = useRef<SearchPage | null>(null);
+  const latest = useRef(onSignedOut);
+  useLayoutEffect(() => {
+    latest.current = onSignedOut;
+  });
+
+  const request = useCallback(async <T,>(call: () => Promise<ApiResult<T>>) => {
+    if (!open.current) {
+      return null;
+    }
+    const answer = await call();
+    if (answer.kind === "signed-out") {
+      latest.current(); // the app shell checks that the 401 belongs to its session
+    }
+    return open.current ? answer : null;
+  }, []);
+
+  const show = (next: ApiResult<SearchPage>) => {
+    shown.current = next.kind === "ok" ? next.data : null;
+    moreFor.current = null;
+    setLoadingMore(false);
+    setResult(next);
+  };
+
+  const reload = useCallback(
+    async (interaction: Interaction) => {
+      const load = ++loads.current;
+      setResult(null);
+      const answer = await request(() => searchRecords(term, null, interaction));
+      if (answer !== null && load === loads.current) {
+        show(answer);
+      }
+    },
+    [request, term],
+  );
+
+  const loadMore = useCallback(async () => {
+    const from = shown.current;
+    if (from === null || from.next_cursor === null || moreFor.current === from) {
+      return;
+    }
+    const load = loads.current;
+    moreFor.current = from;
+    setLoadingMore(true);
+    const answer = await request(() => searchRecords(term, from.next_cursor, "user"));
+    if (answer === null || load !== loads.current || shown.current !== from) {
+      return;
+    }
+    show(answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items: [...from.items, ...answer.data.items] } } : answer);
+  }, [request, term]);
+
+  // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).
+  useLayoutEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      loads.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    void reload(mountInteraction());
+  }, [reload, mountInteraction]);
+
+  return { result, loadingMore, reload, loadMore };
+}
