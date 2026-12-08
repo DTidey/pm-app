@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (DEC-45, 2026-12-08) (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Proposed" |
 | **Date** | 2026-12-07 |
-| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Proposed). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13 |
+| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Proposed). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13. DEC-45 (07-decision-register) accepts this ADR (revised 2026-12-08, DEC-45) |
 
 ## Context
 
@@ -55,12 +55,12 @@ Main has no worker container. Procrastinate is only in the `spike` dependency gr
 ## Decision
 
 1. Use **one WebSocket per browser tab** at `/api/v1/live`, inside the API process. The subprotocol is `pm.live.v1`.
-2. Install the **`websockets`** library for Uvicorn, pinned exactly. The design spec names the pin as a decision for the approver.
+2. Install the **`websockets`** library for Uvicorn, pinned exactly as `websockets==17.4` (DEC-45.2). (revised 2026-12-08, DEC-45) Superseded by DEC-45: "pinned exactly. The design spec names the pin as a decision for the approver."
 3. Protect the handshake with the session cookie, an `Origin` check against the service origin and the CSRF token in the first client message.
 4. Write events to the **outbox** in `run_protected_write()`, under the advisory lock of DEC-37.10. Call `pg_notify('outbox', '')` in the same transaction.
 5. The **live hub reads the outbox directly**. It runs in the API process, on one dedicated `LISTEN` connection outside the SQLAlchemy pool. It also listens on `disclosure_changed` and `session_ended`.
 6. The hub keeps its cursor in memory. At start-up it starts at the highest committed `pos`. It reads every second as well as on each notification. It skips permanent gaps.
-7. The API process deletes outbox rows older than 24 hours, at start-up and every hour. The 24-hour value is a proposal for the approver. The same timer runs the 90-day notification purge (NT-03) and the purge of ended sessions until the ADR-0008 worker exists.
+7. The API process deletes outbox rows older than 24 hours, at start-up and every hour. DEC-45.10 selects the 24-hour value. (revised 2026-12-08, DEC-45) Superseded by DEC-45: "The 24-hour value is a proposal for the approver." The same timer runs the 90-day notification purge (NT-03) and the purge of ended sessions until the ADR-0008 worker exists.
 8. The hand-off transaction locks the `disclosure_revision` row and then the session row `FOR SHARE`. A sign-out or a suspension that commits first stops the frame. One that comes later waits for the hand-off.
 9. Every write that AC-25 rule 20 lists writes `access.changed` with its disclosure revision bump. This includes a responsible-team change, which main does not treat as an access change today (design spec, section d3).
 10. A control frame goes only to a view whose access result changed. An unrelated connected user receives no frame (AC-27 rule 14, AC-29 rule 2).
@@ -116,3 +116,4 @@ If points 2-4 or 6-8 fail, re-open this ADR. The worker relay of ARCHITECTURE.md
 | 2026-12-08 | Review round 3: a responsible-team change writes `access.changed` with the disclosure revision bump (AC-25 rule 20). Status stays Proposed |
 | 2026-12-08 | Review round 4: control frames only for affected views and the delivery guard at both session deadlines. The periodic purges run in the API until the worker exists. Status stays Proposed |
 | 2026-12-08 | Review round 5: a send deadline, a batch budget and a rollback bound each hand-off, so a stalled client cannot hold the locks. Status stays Proposed |
+| 2026-12-08 | DEC-45, the answer "all A" of David Tidey to the 17 decisions of the design spec. Status Accepted. Decision item 2 names the pin `websockets==17.4` (DEC-45.2). Decision item 7 names the 24-hour value as selected (DEC-45.10). The Related row names DEC-45. Old text is in "Superseded by DEC-45" notes |

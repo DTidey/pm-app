@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
 | **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05) |
-| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md` |
+| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md`. ADR-0009 (live updates, Accepted) takes over the live consumer (DEC-45.3) (revised 2026-12-08, DEC-45) |
 
 ## Context
 
@@ -15,7 +15,7 @@ The application needs background work for:
 - Scheduled jobs: (revised 2026-12-02, DEC-29)
   - export file expiry every few minutes (a `DELETE` of expired rows, DEC-29.2)
   - the hourly display-ID high-water mark for the off-host security log (DEC-29.6)
-  - outbox and session purges
+  - outbox and session purges. C (DEC-45.17): Until the worker exists, the API process runs these purges at start-up and every hour, with the 90-day notification purge. (revised 2026-12-08, DEC-45)
   - stalled-job retry
   - the periodic check of running exports (DEC-34.1) (added 2026-12-05, DEC-34)
   - nightly retention and job-table clean-up.
@@ -75,18 +75,18 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
 
 1. **Request handlers do not create jobs directly.** They write data, `activity` and `outbox` rows in one transaction (section 6). This applies to user-started jobs too: an export request writes the `export_job` row and its outbox event together.
 2. **Event order.** Each event-writing transaction allocates the outbox position `pos` as its last step, under a short transaction-level advisory lock, and then commits (ARCHITECTURE.md section 6.2). A lower `pos` is therefore always committed or rolled back before a higher one exists. The relay reads `pos > cursor` in order and skips permanent gaps. There is no "oldest open transaction" gate, so a long read-only export snapshot or an unrelated open transaction cannot hold back events, job creation or access-change signals. Trade-off: the advisory lock serialises the final step of every event-writing transaction. At this scale it takes a few milliseconds, and the lock wait is monitored. (revised 2026-12-02, R-010)
-3. The **outbox relay** runs in the worker process. Only one relay is active at a time, enforced by a PostgreSQL advisory lock. It has two consumers with persisted cursors in `outbox_relay_progress`: (revised 2026-12-02, R-017)
+3. The **outbox relay** runs in the worker process. Only one relay is active at a time, enforced by a PostgreSQL advisory lock. It has one consumer with a persisted cursor in `outbox_relay_progress`: (revised 2026-12-02, R-017) C (DEC-45.3): The live consumer moves to ADR-0009. The relay keeps the jobs consumer only. (revised 2026-12-08, DEC-45) Superseded by DEC-45: "It has two consumers with persisted cursors in `outbox_relay_progress`:"
    - the **jobs consumer** creates the jobs that react to a batch of events (exports, custom field maintenance, and webhook deliveries if they are added later) and advances its cursor in **one transaction** on its own connection. A unique `(event_id, job_kind)` row is written in the same transaction. An event therefore produces each job exactly once.
-   - the **live consumer** sends each event to the API's live hub through PostgreSQL `LISTEN/NOTIFY` (DEC-30.2), with `pos` and `prev_pos`. Then it advances its cursor. A crash between the two sends the event again, and the live hub drops a `pos` it has already processed. (revised 2026-12-02, DEC-30)
+   - the **live consumer**: C (DEC-45.3): none. The live hub in the API process reads the outbox directly (ADR-0009). (revised 2026-12-02, DEC-30) (revised 2026-12-08, DEC-45) Superseded by DEC-45: "the **live consumer** sends each event to the API's live hub through PostgreSQL `LISTEN/NOTIFY` (DEC-30.2), with `pos` and `prev_pos`. Then it advances its cursor. A crash between the two sends the event again, and the live hub drops a `pos` it has already processed."
 
-   The consumers are independent. A failure of the live consumer stops only live events. Jobs, including export admission, are still created. (revised 2026-12-02, DEC-30)
+   C (DEC-45.3): The live path does not use the relay. A relay failure therefore stops no live events. (revised 2026-12-02, DEC-30) (revised 2026-12-08, DEC-45) Superseded by DEC-45: "The consumers are independent. A failure of the live consumer stops only live events. Jobs, including export admission, are still created."
 
    Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') AND attempt < :attempt` that records the attempt number. A late claim by an older attempt changes nothing. (revised 2026-12-02, N-008)
 
    An obsolete attempt can still return normally and complete the shared Procrastinate job while the newer attempt renders (validation 8). If the newer attempt then dies, the periodic check of item 6 recovers the export (C, DEC-34.1). (added 2026-12-05, DEC-34)
 4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
 5. **Queues:** (revised 2026-12-02, R-018) (revised 2026-12-02, N-018, DEC-29)
-   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks. P: the periodic check of running exports (DEC-34.1) also runs on this queue. (added 2026-12-05, DEC-34)
+   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks. P: the periodic check of running exports (DEC-34.1) also runs on this queue. (added 2026-12-05, DEC-34) C (DEC-45.17): Until the worker exists, the API process runs the outbox and session purges (refer to "Context"). (revised 2026-12-08, DEC-45)
    - `exports`: PDF and CSV exports, served only by the export worker, one at a time.
    - `webhooks`: only if webhooks are added after the first release (DEC-19).
 
@@ -130,9 +130,9 @@ The outbox already guarantees consistency, and creating every job from the relay
 ## Validation (spike before GATE-I2, about 2–3 days)
 
 1. Run FastAPI, SQLAlchemy async and Procrastinate with psycopg 3 against PostgreSQL 17 in testcontainers. Version 17 is the version of the central instance (DEC-31.5). (revised 2026-12-02, DEC-31)
-2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points. Include points after a live `NOTIFY` and inside the job-creation transaction. Make sure that every committed event produces exactly one job and exactly one effect. Make sure that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017) (revised 2026-12-02, DEC-30)
+2. Write outbox rows → relay → jobs. Kill the relay and the worker at random points. Include points after a live `NOTIFY` and inside the job-creation transaction. Make sure that every committed event produces exactly one job and exactly one effect. Make sure that the live consumer resumes from its persisted cursor. (revised 2026-12-02, R-017) (revised 2026-12-02, DEC-30) Note (C, DEC-45.3): the live part of this point no longer applies. The live consumer moved to ADR-0009, whose "Validation" section covers the live path. (revised 2026-12-08, DEC-45)
 3. Run two workers. Make sure that periodic tasks are created once per period.
-4. Measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` under a simulated burst. The target is p95 under 100 ms, to meet the 1-second goal of RT-01. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30)
+4. Measure the delay from commit to the hub through PostgreSQL `LISTEN/NOTIFY` under a simulated burst. The target is p95 under 100 ms, to meet the 1-second goal of RT-01. (revised 2026-12-02, DEC-29) (revised 2026-12-02, DEC-30) Note (C, DEC-45.3): the hub now reads the outbox directly in the API process. AT-130 measures the live latency (ADR-0009, validation point 10). (revised 2026-12-08, DEC-45)
 5. **Exports:** kill the export worker during a render. Make sure that the job is recovered, retried within the attempt budget and published once. Make sure that a terminal failure (permission or disclosure revision) is not retried. Make sure that a repeatedly crashing render stops at the budget and becomes a visible failed job (JOB-02).
 6. **External connection (required for the relay):** create jobs on the relay's own connection. Make sure that they roll back with the transaction and commit with the cursor update. (revised 2026-12-02, R-017)
 7. **Open transaction (added 2026-12-02, R-010):** hold an open write transaction that has a transaction ID, and a long `REPEATABLE READ` export snapshot. While both are open, make sure that:
@@ -188,6 +188,7 @@ The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. Th
 | 2026-12-02 | Revised for architecture v0.8 and DEC-31.5: the shared central PostgreSQL 17 instance. Validation 1: PostgreSQL 18 is now PostgreSQL 17. Fewer stateful systems: "the proposed pgBackRest design exceeds it" replaced by the central database service and OI-11. Connection pooling: OI-13 added. Export files in the database: migration role and least-privilege runtime role (OI-12). Status stays Proposed. Related sections updated to v0.8 |
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 | 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
+| 2026-12-08 | DEC-45, the live updates design (ADR-0009, Accepted). "Context" and item 5: the API process runs the outbox and session purges until the worker exists (C, DEC-45.17). "How it is used" item 3: the live consumer moves to ADR-0009, and the relay keeps the jobs consumer only (C, DEC-45.3). "Validation" points 2 and 4: notes that their live parts no longer apply. The Related row names ADR-0009. Status stays Proposed (DEC-45.4). Old text is in "Superseded by DEC-45" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
