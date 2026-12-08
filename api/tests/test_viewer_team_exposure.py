@@ -63,6 +63,15 @@ API_GET_ROUTES: dict[str, list[str]] = {
     ],
     "/api/v1/my-tasks": ["/api/v1/my-tasks"],
     "/api/v1/my-tasks/filter-options": ["/api/v1/my-tasks/filter-options"],
+    # Packet 037: search gives a viewer projects only (AC-02). A term that names the retired team,
+    # a readable restricted project with a Legacy grant, and a number alone. `q` is required, so
+    # the paths carry a query string.
+    "/api/v1/search": [
+        "/api/v1/search?q=Legacy",
+        "/api/v1/search?q=Finance",
+        "/api/v1/search?q=1",
+        "/api/v1/search?q=T-1",
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -137,8 +146,9 @@ async def test_route_inventory() -> None:
 @pytest.mark.parametrize("name", ["viewer", "outsider"])
 async def test_viewer_route_walk(app: FastAPI, world: World, name: str) -> None:
     browser = await world.browser(app, name)
-    for path in [path for paths in API_GET_ROUTES.values() for path in paths]:
-        result = await get(browser, path)
+    for target in [path for paths in API_GET_ROUTES.values() for path in paths]:
+        path, _, query = target.partition("?")
+        result = await get(browser, path, query)
         assert result.status in {200, 403, 404}, path
         found = set(_keys(result.json())) & FORBIDDEN_KEYS
         assert not found, (path, found)

@@ -36,6 +36,7 @@ from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
+from pm.modules.search import service as search_service
 from pm.modules.tasks import assignees as assignees_service
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
@@ -167,6 +168,9 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # under a context with a fixed-length filter digest).
     cases.append((boards_service.people_context(uuid.UUID(largest)), [largest]))
     cases.append((my_tasks_service.cursor_context(_largest_filter()), [BIGINT_MAX]))
+    # Packet 037: search holds (group, record type, display number) under a context with a
+    # fixed-length term digest.
+    cases.append((search_service.cursor_context("x" * 200), [2, 1, BIGINT_MAX]))
     return cases
 
 
@@ -196,6 +200,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/activity/reading.py",  # packet 019
         "modules/my_tasks/service.py",  # packet 024
         "modules/projects/service.py",
+        "modules/search/service.py",  # packet 037
         "modules/tasks/assignees.py",  # packet 019
         "modules/teams/service.py",
         # Packet 018: the user list and the member list (through `read_user_page()`).
@@ -211,6 +216,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         activity_reading.cursor_context(largest),
         boards_service.people_context(largest),
         my_tasks_service.cursor_context(_largest_filter()),
+        search_service.cursor_context("x" * 200),
     }
 
 
