@@ -5,14 +5,16 @@ No project field: a project-link change needs its own authority (AC-15). The mov
 not change. Lock order (DEC-29.4): `disclosure_revision`, the project row, the columns of the new
 team board, then the task row.
 
-Packet 036 (AC-25 rule 20, Decision 16 A): a team change is an access change. A body with
-`team_id` takes `disclosure_revision` FOR UPDATE as its first lock, and a real change increments
-it in the same transaction.
+Packet 036 (AC-25 rule 20, Decision 16 A): a team change is an access change. Every update
+starts with `disclosure_revision` FOR SHARE. When the body names another team, that transaction
+rolls back and the update restarts once as an access change: `disclosure_revision` FOR UPDATE
+first, then the same locks, and the increment in the same transaction. No lock is upgraded.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from sqlalchemy import func
@@ -39,6 +41,7 @@ from pm.policy.write import (
 )
 
 TEXT_FIELDS = ("title", "description")
+Work = Callable[[AsyncConnection, WriteAuthority], Awaitable[TaskDetail]]
 
 
 def _new_team(body: TaskUpdate, row: Any) -> uuid.UUID | None:
@@ -102,37 +105,67 @@ async def _apply(
         )
 
 
+class _AccessChangeNeeded(Exception):
+    """The body names another team: restart the update as an access change (packet 036)."""
+
+
+async def _update(
+    connection: AsyncConnection,
+    actor: Actor,
+    task_id: uuid.UUID,
+    expected: int,
+    body: TaskUpdate,
+    access_change: bool,
+) -> TaskDetail:
+    """One attempt of the update, after the `disclosure_revision` lock of `run_protected_write()`.
+
+    In the shared mode, no team change can commit during the transaction (each one holds the row
+    exclusively), so the unlocked first read shows the committed team. A different team then
+    restarts the update before any other lock.
+    """
+    seen = await _read_row(connection, actor, task_id)  # no lock yet: it names the locks
+    new_team = _new_team(body, seen)
+    if new_team is not None and not access_change:
+        raise _AccessChangeNeeded()
+    projects: dict[uuid.UUID, ProjectRecord] = {}
+    if seen.project_id is not None:
+        projects = await lock_projects(connection, actor, {seen.project_id: LockMode.SHARE})
+    if new_team is not None:
+        await _new_team_columns(connection, actor, new_team)
+    locked = await _lock_task(connection, actor, task_id)
+    if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
+        raise RevisionConflictError(await read_detail(connection, actor, task_id))
+    record = TaskRecord(locked.id, locked.team_id, locked.archived, projects.get(seen.project_id))
+    if not authorize(actor, Action.TASK_UPDATE, TaskUpdateRecord(record, new_team)):
+        raise ForbiddenError()
+    if locked.detail_revision != expected:
+        raise RevisionConflictError(await read_detail(connection, actor, task_id))
+    await _apply(connection, actor, locked, body, new_team)
+    if new_team is not None:
+        await bump_disclosure_revision(connection)  # AC-25 rule 20: old-team access ends
+    return await read_detail(connection, actor, task_id)
+
+
 async def update_task(
     engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, expected: int, body: TaskUpdate
 ) -> TaskDetail:
     """AC-08 and AC-17: any Contributor or administrator who can view the task. LIF-03. A stale
-    `If-Match` (`expected`) gives 409 with the current detail, and nothing changes."""
+    `If-Match` (`expected`) gives 409 with the current detail, and nothing changes.
 
-    async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskDetail:
-        fresh = authority.actor
-        seen = await _read_row(connection, fresh, task_id)  # no lock yet: it names the locks
-        projects: dict[uuid.UUID, ProjectRecord] = {}
-        if seen.project_id is not None:
-            projects = await lock_projects(connection, fresh, {seen.project_id: LockMode.SHARE})
-        new_team = _new_team(body, seen)
-        if new_team is not None:
-            await _new_team_columns(connection, fresh, new_team)
-        locked = await _lock_task(connection, fresh, task_id)
-        if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
-            raise RevisionConflictError(await read_detail(connection, fresh, task_id))
-        record = TaskRecord(
-            locked.id, locked.team_id, locked.archived, projects.get(seen.project_id)
-        )
-        if not authorize(fresh, Action.TASK_UPDATE, TaskUpdateRecord(record, new_team)):
-            raise ForbiddenError()
-        if locked.detail_revision != expected:
-            raise RevisionConflictError(await read_detail(connection, fresh, task_id))
-        await _apply(connection, fresh, locked, body, new_team)
-        if new_team is not None:
-            await bump_disclosure_revision(connection)  # AC-25 rule 20: old-team access ends
-        return await read_detail(connection, fresh, task_id)
+    A body without another team runs once in the shared mode. A team change restarts once in
+    the access-change mode, where every check runs again (DEC-29.4: no lock upgrade).
+    """
 
-    # The current team is known only after the first lock, and DEC-29.4 forbids a lock upgrade,
-    # so the body alone selects the exclusive mode.
-    access_change = "team_id" in body.model_fields_set
-    return await run_protected_write(engine, actor.user_id, {}, work, access_change=access_change)
+    def attempt(access_change: bool) -> Work:
+        async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskDetail:
+            return await _update(
+                connection, authority.actor, task_id, expected, body, access_change
+            )
+
+        return work
+
+    try:
+        return await run_protected_write(engine, actor.user_id, {}, attempt(False))
+    except _AccessChangeNeeded:
+        pass  # the shared transaction rolled back and wrote nothing
+    return await run_protected_write(engine, actor.user_id, {}, attempt(True), access_change=True)
