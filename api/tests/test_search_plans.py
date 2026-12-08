@@ -2,7 +2,7 @@
 
 A `T-` or `P-` term must use the existing unique display-number index on PostgreSQL 17. A number
 alone and a text term match names and titles with an infix LIKE, which no btree index serves.
-They read the authorised rows until a `pg_trgm` index exists (OI-12, spec 037 Follow-ups).
+They use a sequential scan until OI-12 confirms `pg_trgm` (David, PM-16 A, 2026-12-08).
 
 Set `SEARCH_PRINT_PLANS=1` and run with `-s` to print the plans for the test plan. The value
 `analyze` prints `EXPLAIN ANALYZE` with the real times. The name has no
@@ -95,7 +95,7 @@ async def test_prefixed_terms_use_the_unique_index(
 
 
 async def test_text_plans_recorded(world: World) -> None:
-    """Records the number-alone and text plans. They scan the authorised rows (OI-12)."""
+    """Records the number-alone and text plans. PM-16 A accepts their sequential scan."""
     await _seed(world)
     for term in (str(BASE + 104), "seed task 104"):
         page, total = await _plans(world, "contributor", term)

@@ -412,6 +412,7 @@ Packet 037 adds global search (FND-01). Every signed-in role can search. A Portf
 
 - `q` is required, at most 200 characters after the server removes the outer spaces.
 - `T-104` finds task display IDs only, and `P-104` project display IDs only. The exact ID comes first, then the IDs that start with the term.
+- `T-` alone lists every task that you can see, and `P-` alone every project. `T-12a` finds nothing. A `T-` or `P-` term never finds names or titles.
 - A number alone, for example `104`, finds task and project display IDs and names or titles that contain the number.
 - Every other term finds names and titles that contain it. `RI-` is ordinary text.
 - The order is exact display IDs, then display-ID prefixes, then names and titles. In each group, projects come before tasks, then the display ID ascending.

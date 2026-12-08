@@ -47,7 +47,8 @@
 
 ## Why name and title matching has no index
 - FND-01 asks for indexed queries. ARCHITECTURE.md section 8 (P) names `pg_trgm` GIN indexes for an infix match.
-- OI-12 is open: the central instance has not confirmed `pg_trgm`. The brief allows no new extension.
+- OI-12 is open: the central instance has not confirmed `pg_trgm`.
+- David, PM-16 A, 2026-12-08: defer indexed text matching until OI-12 confirms `pg_trgm`. Text matching can use a sequential scan. Display-ID lookups stay indexed. A decision register entry records it in the next docs sync.
 - A btree index does not serve `LIKE '%term%'`. So a number alone and a text term read the authorised rows.
 - At 20,000 tasks and 2,000 projects, `EXPLAIN ANALYZE` measured about 11 ms. Packet 033 measures the real workload.
 
@@ -71,3 +72,17 @@
 ## Why the admin test changed
 - `adminRequests.test.tsx` expected "Sign out" as the only button after a loss of admin access. The user bar now also holds "Search".
 - The search form is not an admin control, so the test now expects both buttons.
+
+## Packet 037 round 2: why every `T-` and `P-` term is a display-ID term
+- FND-01: "A term with the `T-` prefix matches task display IDs only." Round 1 treated `T-` alone and `T-12a` as text. That broke the scope rule.
+- `T-` alone matches every display ID of the type, because every display ID starts with its prefix. It lands in the prefix group and needs no index scan.
+- A suffix that is not ASCII digits can be the start of no display ID. So it matches nothing, also when a title holds the term.
+
+## Packet 037 round 2: why the search memory holds the role
+- After a confirmed change from Contributor to Portfolio viewer, the loaded task results stayed visible. The answer of a pending task search also showed.
+- The memory now holds the role. Every applied `/me` change of the user or the role clears it. The role is also in the key of the results page, so the old page and its requests close.
+- Round 1 kept the memory of user A while B was signed in, and showed it again when A returned. Now a change to B clears it, so A starts empty.
+- A session end through `/me` (a 401 answer) is an applied change to no user. It clears the memory too.
+
+## Packet 037 round 2: why a viewer's project result has no link
+- AC-02: a Portfolio viewer gets no project board. `ProjectList` shows a viewer's project names as text. The results page now does the same.

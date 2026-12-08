@@ -20,7 +20,7 @@
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
 | FND-01 | C (DEC-03, DEC-31.1) | 01-work-management.md, section 10 | Global project and task search: case-insensitive exact and prefix display ID, and name or title text. Portfolio viewers get projects only. Authorisation before matching, totals and pagination. Unarchived records only. 200-character limit. One stable sort order. Refer to "FND-01 parts delivered and deferred" |
-| FND-01 display-ID lookup rules | C (DEC-03, DEC-26, DEC-27, DEC-29) | 01-work-management.md, section 10 | Every bullet: `T-` and `P-` scope, exact before prefix, a number alone, `RI-` as text, one order, canonical IDs are not terms, no separate lookup, the same result for a missing and an unreadable display ID |
+| FND-01 display-ID lookup rules | C (DEC-03, DEC-26, DEC-27, DEC-29) | 01-work-management.md, section 10 | Every bullet of the rules. `T-` and `P-` scope the term to one record type. Exact matches come before prefix matches. A number alone matches IDs and text. `RI-` is text. There is one order. A canonical ID is not a term. There is no separate lookup. A missing and an unreadable display ID give the same result |
 | DEC-26, DEC-27 (7) | C | 07-decision-register.md | Search uses the readable display IDs `T-` and `P-`. `RI-` records do not exist yet and are not searched |
 | DEC-29 (R-049) | C | 07-decision-register.md | One sort order, no separate direct lookup |
 | DEC-28.4, AR-01 | C | 07-decision-register.md | No sequence position or count of issued numbers in a response. Only visible display IDs appear |
@@ -48,13 +48,13 @@ Delivered:
 - Authorisation before matching, totals and pagination.
 - The default of unarchived records (D-06 "Unarchived only").
 - The existing PostgreSQL service. The 200-character limit. The one stable sort order.
-- Indexed queries for prefixed display-ID terms (`T-`, `P-`). They use the existing unique display-number indexes. Refer to "Indexes and query plans".
+- Indexed display-ID lookups: `T-` and `P-` terms, and the exact and prefix number match. They use the existing unique display-number indexes. Refer to "Indexes and query plans".
 
 Deferred:
 
 | FND-01 part | Deferred to | Reason |
 |---|---|---|
-| Indexed name and title matching | A later packet, after OI-12 closes | ARCHITECTURE.md section 8 (P) names `pg_trgm` GIN indexes. OI-12 (open) must confirm that the central instance provides `pg_trgm`. The brief of this packet allows no new extension. Until then, name and title matching reads the authorised rows without an index |
+| Indexed name, title and bare-number text matching | A later packet, after OI-12 confirms `pg_trgm` | David, PM-16 A, 2026-12-08: defer indexed text matching until OI-12 confirms that the central PostgreSQL service provides `pg_trgm`. Until then, name, title and bare-number text matching can use a sequential scan of the authorised rows. Display-ID lookups stay indexed. A decision register entry records PM-16 A in the next docs sync. ARCHITECTURE.md section 8 (P) names the `pg_trgm` GIN indexes |
 | An explicit archive switch | Increment 4 | No route archives a project or a task yet. The 06 Increment 4 row holds "approved archive/closed-project rules" and the archived view (D-04). No DEC defers the switch for search explicitly. DEC-44.9 defers the same switch for My tasks to Increment 4. Refer to "Follow-ups" |
 | Suggestions and snippets | Not built | FND-01 does not require them. It requires only that authorisation comes before them. This packet returns no suggestion and no snippet |
 | Search in the approved interactive performance workload | Packet 033 | The brief puts the workload run in packet 033 |
@@ -79,7 +79,10 @@ Out of scope / non-goals:
 ## Assumptions
 - "Name or title text" matches when the record's name or title contains the term anywhere, case-insensitive. This is the rule of the packet 024 board text filter (KX-03). FND-01 does not say "starts with" for text.
 - The term is trimmed. A blank term is a validation error (`422`). The 200-character limit applies to the trimmed term, as for the board text filter.
-- A term is a prefixed display-ID term only when it is exactly `T-` or `P-` followed by ASCII digits, in any case. Every other term is text. For example, `T-` alone, `T-12a` and `T-12 report` are text.
+- Round 2 (FND-01): every term that starts with `T-` or `P-`, in any case, is a display-ID term of that record type. It never matches name or title text.
+  - `T-` or `P-` alone matches every display ID of that type, because every display ID starts with its prefix.
+  - A suffix of ASCII digits matches by the exact and prefix rules.
+  - Any other suffix matches nothing, for example `T-12a`, `T-12 report` and `T- 12`.
 - A display ID never has leading zeros. A digit string with a leading zero, or longer than a signed 64-bit number, matches no display ID. A `T-` or `P-` term then matches nothing. A number alone still matches text.
 - A record that matches in more than one group appears once, in its first group.
 - The total counts the authorised matching records before pagination, like My tasks and the project list.
@@ -120,8 +123,9 @@ Out of scope / non-goals:
 ### Matching rules (FND-01)
 1. `T-<digits>` (any case): task display IDs only. No project and no text match.
 2. `P-<digits>` (any case): project display IDs only. No task and no text match.
-3. `<digits>` alone: task and project display numbers, and project names and task titles that contain the digits.
-4. Every other term, for example `RI-12` or a canonical UUID: project names and task titles that contain the term. No display ID and no canonical ID is compared.
+3. `T-` or `P-` alone: every readable display ID of that type, in the prefix group. Any other suffix after `T-` or `P-`: no result.
+4. `<digits>` alone: task and project display numbers, and project names and task titles that contain the digits.
+5. Every other term, for example `RI-12` or a canonical UUID: project names and task titles that contain the term. No display ID and no canonical ID is compared.
 
 For a digit string `d` with value `v`:
 - Exact match: the display number equals `v`.
@@ -145,17 +149,22 @@ For a digit string `d` with value `v`:
   - `task_display_number_key` (unique, `task.display_number`)
   - `project_display_number_key` (unique, `project.display_number`).
 - A `T-` or `P-` term uses a bitmap index scan of the unique index. The test plan records the plans from PostgreSQL 17.
-- A number alone and a text term match names and titles with `lower(...) LIKE '%term%'`. No btree index serves an infix match. The query reads the authorised rows without an index until a `pg_trgm` index exists (OI-12).
+- A number alone and a text term match names and titles with `lower(...) LIKE '%term%'`. No btree index serves an infix match. So these queries use a sequential scan of the authorised rows. David, PM-16 A, 2026-12-08, accepts this until OI-12 confirms `pg_trgm`.
+- Measured with `EXPLAIN ANALYZE` at 20,000 tasks and 2,000 projects:
+  - `T-` and `P-` terms: 0.13 ms to 0.29 ms
+  - a number alone or a text term: about 11 ms.
 
 ### Web
 - The user bar holds a search form for every role:
   - Label: "Search projects and tasks" for Contributors and administrators, "Search projects" for Portfolio viewers.
   - A search input with `maxLength` 200 and a "Search" button. Enter submits.
-- Submit opens `/search`. The term stays in the app memory of the signed-in user. A sign-out or an account switch drops it.
+- Submit opens `/search`. The term stays in the app memory of the signed-in user in the current role.
+- Round 2: every applied change of the user or the role drops the term and the results. The end of the session drops them too. This includes a session that expires on a `/me` check. The role is in the key of the results page, so a change to Portfolio viewer drops pending and loaded task results.
 - The results page:
   - shows the heading "Search results" and the term
   - takes focus on its heading after a new search, so keyboard users start at the results
-  - lists each result with its display ID, a link and a type label. A task links to its task page. A project links to its board
+  - lists each result with its display ID, its name or title and a type label. A task links to its task page. For Contributors and administrators, a project links to its board
+  - shows a project name as text for a Portfolio viewer, with no board link (AC-02), as the project list does
   - shows a task's status, team and project or "Operational"
   - shows "N of M shown" and Load more
   - has distinct states: no term, loading, no match, failure with Try again, and invalid term.
@@ -165,6 +174,8 @@ For a digit string `d` with value `v`:
 ```text
 GET /api/v1/search?q=T-104   -> T-104, then T-1040 ... T-1049, T-10400 ... (tasks only)
 GET /api/v1/search?q=p-7     -> P-7, then P-70 ... (projects only)
+GET /api/v1/search?q=T-      -> every readable task, display ID ascending
+GET /api/v1/search?q=T-12a   -> {"items": [], "total": 0, "next_cursor": null}
 GET /api/v1/search?q=104     -> P-104, T-104, then P-1040 ..., T-1042 ..., then "Room 104" (name or title)
 GET /api/v1/search?q=RI-3    -> names and titles that contain "ri-3", case-insensitive
 GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, also when T-99999 is hidden
@@ -172,14 +183,14 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 
 ## Acceptance criteria
 - AC1: `GET /api/v1/search` answers `200` for every signed-in role and `401` without a valid session, including a suspended user. `q` is required and trimmed. A blank term, a term over 200 characters and a term that is not storable text give `422`. A term of exactly 200 characters is accepted.
-- AC2: A `T-` term matches task display IDs only and a `P-` term matches project display IDs only, in any case. The exact display ID comes first, then the IDs that start with the term. A prefixed term never matches text.
+- AC2: A `T-` term matches task display IDs only and a `P-` term matches project display IDs only, in any case. The exact display ID comes first, then the IDs that start with the term. A prefixed term never matches text. `T-` or `P-` alone matches every display ID of that type. Any other suffix that is not ASCII digits matches nothing.
 - AC3: A number alone matches task and project display numbers and name or title text. The order is exact display-ID matches, then display-ID prefix matches, then name or title matches. Each record appears once, in its first group.
 - AC4: Every other term matches name or title text, case-insensitive, with `%`, `_`, `/` and `\` taken literally. An `RI-` term is ordinary text. A canonical ID is not a search term. No risk or issue appears.
 - AC5: Within each group, projects come before tasks, then display ID ascending. Pages follow this one order with no repeat and no gap. The total counts every authorised match before pagination. A cursor of another term or another list gives `400 invalid_cursor`.
 - AC6: A Portfolio viewer gets projects only. A Contributor gets the projects and tasks that the selectors allow. An administrator gets every unarchived project and task. Hidden records are absent from the items and the total. Hidden records are restricted projects without a grant, their tasks, and operational tasks of other teams or of a retired team. A missing display ID and an unreadable display ID give the same body.
 - AC7: Search returns unarchived records only (D-06). An archived project, an archived task and a task of an archived project are absent. There is no archive switch.
 - AC8: A `T-` term and a `P-` term use the unique display-number index in the PostgreSQL 17 query plan. The test plan records the plans. The packet adds no migration and no extension.
-- AC9: The header has a search form for every role. The results page lists results with links to the task page and the project board. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. The term is never in the page address or the history state.
+- AC9: The header has a search form for every role. The results page lists results with links to the task page and, except for Portfolio viewers, the project board. A change of the user or the role, and a session end, drop the term and the results. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. The term is never in the page address or the history state.
 - AC10: `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change, the deferred FND-01 parts and the follow-ups.
 
 ## Security considerations
@@ -201,20 +212,20 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - Network or external service impact: none. The existing PostgreSQL service only.
 - Dependency or supply-chain impact: none.
 - Security notes for reviewers/testers:
-  - Name and title matching reads authorised rows without an index. A long term on a large data set costs a sequential scan. The 200-character limit and the interactive session bound it. Packet 033 measures it.
+  - Name, title and bare-number text matching uses a sequential scan of the authorised rows (David, PM-16 A, 2026-12-08). The 200-character limit and the interactive session bound the cost. Packet 033 measures it.
 
 ## Edge cases
 - `t-104` and `T-104` give the same results.
 - `T-0104` and `P-0` match no display ID. `0104` matches only text.
 - A 20-digit number matches no display ID, and never raises an overflow.
-- `T-` alone and `T-12a` are text.
+- `T-` alone lists every readable task. `T-12a` matches nothing, also when a title holds `T-12a`.
 - A term with `%` or `_` matches those characters literally.
 - A term with surrounding spaces is trimmed. Only spaces is `422`.
 - A display number equal to the largest 64-bit value has an exact match and no prefix range.
 
 ## Test guidance
 - AC1 -> `test_search_api.py::test_roles_and_session`, `test_term_validation`, `test_term_limit`
-- AC2 -> `test_search_api.py::test_task_prefix_scope`, `test_project_prefix_scope`, `test_search_terms.py`
+- AC2 -> `test_search_api.py::test_task_prefix_scope`, `test_project_prefix_scope`, `test_empty_suffix_lists_the_type`, `test_invalid_suffix_matches_nothing`, `test_search_terms.py`
 - AC3 -> `test_search_api.py::test_number_alone_order`
 - AC4 -> `test_search_api.py::test_text_and_ri_terms`, `test_canonical_id_not_a_term`, `test_like_characters_literal`
 - AC5 -> `test_search_api.py::test_paging_no_repeat_no_gap`, `test_cursor_bound_to_term`
@@ -225,7 +236,10 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - AC10 -> review of the documents
 
 ## Follow-ups
-- OI-12 and ARCHITECTURE.md section 8: when the central instance confirms `pg_trgm`, a packet adds the extension and GIN trigram indexes on `lower(task.title)` and `lower(project.name)`. That closes the indexed text part of FND-01.
+- A decision register entry (07) that records PM-16 A (David, 2026-12-08): the deferral of indexed text matching. The next docs sync adds it.
+- OI-12 (07-decision-register.md, section on open items): the indexed text matching depends on its answer for `pg_trgm`.
+- An indexed text-matching packet once OI-12 confirms `pg_trgm`. It adds the extension and GIN trigram indexes on `lower(task.title)` and `lower(project.name)`, with a migration. That closes the indexed text part of FND-01.
+- Packet 033 measures search in the approved interactive performance workload.
 - Archive switch (FND-01, D-06 "Include archived"): build it in Increment 4 with the archive writes. We recommend a DEC entry that records the deferral, like DEC-44.9 for My tasks.
 - ARCHITECTURE.md section 10.2: add `GET /api/v1/search`. Section 4.5: note that search uses `visible_projects()` and `visible_tasks()` with no action check.
 - 07-decision-register.md: the packet 037 assumptions (text "contains" matching, blank term `422`, limit on the trimmed term) need a DEC entry if David confirms them.
@@ -236,3 +250,5 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - 2026-12-08: Name and title matching uses "contains", the rule of the board text filter. A record that matches by ID and by text appears once, in its ID group.
 - 2026-12-08: No new policy action. The project list has none either. The selectors decide visibility, and an unknown role gets no row.
 - 2026-12-08: The term stays in app memory, not in the address. DEC-44.3 and DEC-29.5 apply the same rule to the board text term.
+- 2026-12-08: David, PM-16 A: defer indexed text matching until OI-12 confirms `pg_trgm`. Name, title and bare-number text matching can use a sequential scan. Display-ID lookups stay indexed. No migration and no extension in this packet.
+- 2026-12-08, round 2: every `T-` and `P-` term is a display-ID term (FND-01). A suffix that is not digits matches nothing. A viewer's project result has no board link. A user, role or session change drops the search.

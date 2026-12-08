@@ -131,7 +131,9 @@ Release policy:
   - one order: exact display IDs, display-ID prefixes, then names and titles. Projects come before tasks, then the display ID ascending
   - results, the total and the pages come from the access selectors. A Portfolio viewer gets projects only. A hidden display ID and a missing one give the same answer
   - unarchived records only. There is no archive switch yet (Increment 4)
-  - `T-` and `P-` terms use the existing unique display-number indexes. No migration. Name and title matching has no index until `pg_trgm` is available (OI-12)
+  - `T-` and `P-` terms use the existing unique display-number indexes. No migration. Name, title and bare-number text matching uses a sequential scan until OI-12 confirms `pg_trgm` (David, PM-16 A, 2026-12-08)
+  - round 2: every `T-` or `P-` term searches display IDs only. `T-` alone lists every readable task. `T-12a` matches nothing
+  - round 2: a change of the user or the role, and a session end, drop the search. A Portfolio viewer's project results have no board link
   - the search form in the user bar and the results page at `/search`. The term stays in page memory, never in the address
   - the README section "Search".
 
