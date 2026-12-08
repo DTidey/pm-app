@@ -110,6 +110,39 @@ async def test_project_prefix_scope(app: FastAPI, world: World, term: str) -> No
     assert await found(admin, term) == ["P-900104", "P-9001040", "P-9001047"]
 
 
+# AC2, round 2 (FND-01): `T-` alone lists every readable task display ID, `P-` alone every
+# readable project display ID, in display ID order. No title or name text is searched
+async def test_empty_suffix_lists_the_type(app: FastAPI, world: World) -> None:
+    await seed_search(world)
+    await add_task(world, 900500, "T- in a title")
+    contributor = await world.browser(app, "contributor")
+    viewer = await world.browser(app, "viewer")
+    tasks = await found(contributor, "T-")
+    assert tasks == ["T-900104", "T-900105", "T-900500", "T-9001042", "T-9001043"]
+    assert (await search(viewer, "t-")).json() == EMPTY
+    projects = (await search(viewer, "P-", "limit=200")).json()
+    assert {item["type"] for item in projects["items"]} == {"project"}
+    numbers = [int(item["display_id"][2:]) for item in projects["items"]]
+    assert numbers == sorted(numbers)
+    assert {"P-900104", "P-9001040", "P-900106"} <= set(ids(projects))
+    assert "P-9001047" not in ids(projects)  # restricted, no grant
+    assert "P-9001048" not in ids(projects)  # archived
+    assert projects["total"] == len(projects["items"])
+
+
+# AC2, round 2 (FND-01): a `T-` or `P-` term with another suffix matches nothing, also when a
+# title or a name holds the term
+@pytest.mark.parametrize("term", ["T-12a", "t-12a", "P-12a", "T-900104 zephyr", "T- 900104"])
+async def test_invalid_suffix_matches_nothing(app: FastAPI, world: World, term: str) -> None:
+    await seed_search(world)
+    await add_task(world, 900600, f"Fix {term}")
+    await add_project(world, 900601, f"Plan {term}")
+    admin = await world.browser(app, "admin")
+    result = await search(admin, term)
+    assert result.status == 200
+    assert result.json() == EMPTY
+
+
 # AT-98: the exact display ID of a task made through the API returns that task first
 async def test_exact_display_id_of_new_task(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")

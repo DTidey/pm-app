@@ -26,6 +26,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     tuple_,
     union_all,
 )
@@ -60,6 +61,9 @@ def _match(
     """The match condition and the group of a row, or None when nothing can match.
 
     The prefix match uses number ranges, so the unique display-number index serves it."""
+    if term.every_id:
+        # `T-` or `P-` alone: every display ID of the type starts with it (FND-01).
+        return true(), literal(GROUP_PREFIX, Integer)
     conditions: list[ColumnElement[bool]] = []
     groups: list[tuple[ColumnElement[bool], int]] = []
     found = number_match(term.digits) if term.digits is not None else None

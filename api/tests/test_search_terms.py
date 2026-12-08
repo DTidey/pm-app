@@ -23,14 +23,28 @@ def test_number_alone() -> None:
     assert parse_term("104") == SearchTerm("104", True, True, "104", text=True)
 
 
-# AC4: RI-, a bare prefix, mixed terms, a UUID and other Unicode digits are text only
+# AC2, round 2 (FND-01): every `T-` or `P-` term is a display-ID term. An empty suffix matches
+# every display ID of that type. Any other suffix that is not ASCII digits matches nothing
+@pytest.mark.parametrize(("term", "projects", "tasks"), [("T-", False, True), ("p-", True, False)])
+def test_empty_suffix_matches_every_id(term: str, projects: bool, tasks: bool) -> None:
+    assert parse_term(term) == SearchTerm(term, projects, tasks, None, text=False, every_id=True)
+
+
+@pytest.mark.parametrize(
+    "term", ["T-12a", "T-12 report", "t- 12", "P-x", "T-\u0661\u0662", "T--1", "P-12.5", "T-%"]
+)
+def test_invalid_suffix_matches_nothing(term: str) -> None:
+    parsed = parse_term(term)
+    assert parsed.digits is None
+    assert not parsed.text
+    assert not parsed.every_id
+
+
+# AC4: RI-, mixed terms, a UUID and other Unicode digits are text only
 @pytest.mark.parametrize(
     "term",
     [
         "RI-12",
-        "T-",
-        "T-12a",
-        "T-12 report",
         "T 12",
         "TP-12",
         "019ae4c0-0000-7000-8000-000000000201",

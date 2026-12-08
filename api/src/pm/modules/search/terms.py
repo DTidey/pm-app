@@ -10,9 +10,10 @@ from dataclasses import dataclass
 
 from pm.common.pagination import BIGINT_MAX
 
-# FND-01: `T-104` matches task display IDs only, `P-104` project display IDs only. ASCII digits
-# only: `\d` would accept other Unicode digits. Any other term is text (`T-`, `T-12a`, `RI-3`).
-_PREFIXED = re.compile(r"([tp])-([0-9]+)", re.IGNORECASE)
+# FND-01: a term with the `T-` prefix matches task display IDs only, a term with `P-` project
+# display IDs only, in any case. Round 2: the prefix decides the scope of every such term. ASCII
+# digits only: `\d` would accept other Unicode digits. `RI-3` and other terms are text.
+_PREFIXES = {"t-": "task", "p-": "project"}
 _NUMBER = re.compile(r"[0-9]+")
 
 
@@ -20,8 +21,10 @@ _NUMBER = re.compile(r"[0-9]+")
 class SearchTerm:
     """What one trimmed term searches.
 
-    `digits` is the display-number part, or None when no display ID is compared. `text` is
-    True when names and titles are matched against the whole term.
+    `digits` is the display-number part, or None when no display number is compared. `text` is
+    True when names and titles are matched against the whole term. `every_id` is True for `T-`
+    or `P-` alone: every display ID of that type starts with it. A prefixed term with neither
+    digits nor `every_id` matches nothing.
     """
 
     term: str
@@ -29,13 +32,18 @@ class SearchTerm:
     tasks: bool
     digits: str | None
     text: bool
+    every_id: bool = False
 
 
 def parse_term(term: str) -> SearchTerm:
-    prefixed = _PREFIXED.fullmatch(term)
-    if prefixed is not None:
-        tasks = prefixed.group(1).lower() == "t"
-        return SearchTerm(term, not tasks, tasks, prefixed.group(2), text=False)
+    record_type = _PREFIXES.get(term[:2].lower())
+    if record_type is not None:
+        tasks = record_type == "task"
+        suffix = term[2:]
+        if suffix == "":
+            return SearchTerm(term, not tasks, tasks, None, text=False, every_id=True)
+        digits = suffix if _NUMBER.fullmatch(suffix) else None
+        return SearchTerm(term, not tasks, tasks, digits, text=False)
     if _NUMBER.fullmatch(term):
         return SearchTerm(term, True, True, term, text=True)
     return SearchTerm(term, True, True, None, text=True)
