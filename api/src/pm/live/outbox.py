@@ -1,0 +1,118 @@
+"""The event collector and the commit step of the outbox (ARCHITECTURE.md 6.2, DEC-37.10).
+
+The service code adds events to the collector of its transaction. `publish()` runs just before
+the commit: `SET CONSTRAINTS ALL IMMEDIATE`, the outbox advisory lock with a 2-second
+`lock_timeout` (P), one INSERT for each event with `pos = nextval('outbox_pos')` in the order
+raised, then `NOTIFY outbox`. A transaction with no events takes no lock.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from pm.live.channels import notify
+from pm.live.enums import Change, Channel, EventType
+from pm.live.models import outbox, outbox_pos
+
+# The pg_advisory_xact_lock key of the outbox order. The board column keys are blake2b hashes of
+# "pm.board:..." names (tasks/ranks.py), so a fixed small key cannot collide with them in
+# practice.
+OUTBOX_LOCK_KEY = 2602_0001
+SET_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '2s'"  # ARCHITECTURE.md 6.2 (P)
+
+Payload = dict[str, Any]
+
+
+def _json(value: Any) -> Any:
+    """UUIDs as strings. Every other value must already be JSON (str, int, bool, None, list)."""
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, list | tuple):
+        return [_json(item) for item in value]
+    return value
+
+
+@dataclass
+class OutboxEvents:
+    """The events of one transaction, in the order raised (ARCHITECTURE.md 6.2 step 1)."""
+
+    items: list[tuple[EventType, Payload]] = field(default_factory=list)
+
+    def add(self, event_type: EventType, payload: Mapping[str, Any]) -> None:
+        self.items.append((event_type, {key: _json(value) for key, value in payload.items()}))
+
+
+def boards(project_id: uuid.UUID | None) -> list[str]:
+    """The boards that show a task: its team board, and its project board for a project task."""
+    return ["project", "team"] if project_id is not None else ["team"]
+
+
+def column_changed(
+    events: OutboxEvents,
+    row: Any,
+    column: str,
+    change: Change,
+    *,
+    on: Iterable[str] | None = None,
+    old_team_id: uuid.UUID | None = None,
+) -> None:
+    """`column.changed`: a column of the task's boards changed (spec 025, section b). `row` has
+    `id`, `project_id` and `team_id`. `on` limits the boards, for a reorder of one board."""
+    payload: Payload = {
+        "task_id": row.id,
+        "project_id": row.project_id,
+        "team_id": row.team_id,
+        "boards": list(on) if on is not None else boards(row.project_id),
+        "column": column,
+        "change": change.value,
+    }
+    if old_team_id is not None:
+        payload["old_team_id"] = old_team_id
+    events.add(EventType.COLUMN_CHANGED, payload)
+
+
+def task_changed(
+    events: OutboxEvents,
+    row: Any,
+    change: Change,
+    fields: Iterable[str] = (),
+    *,
+    old_team_id: uuid.UUID | None = None,
+) -> None:
+    """`task.changed`: the task page must reload. `fields` are the changed field keys only."""
+    payload: Payload = {
+        "task_id": row.id,
+        "project_id": row.project_id,
+        "team_id": row.team_id,
+        "change": change.value,
+        "fields": list(fields),
+    }
+    if old_team_id is not None:
+        payload["old_team_id"] = old_team_id
+    events.add(EventType.TASK_CHANGED, payload)
+
+
+async def publish(connection: AsyncConnection, events: OutboxEvents) -> None:
+    """Write the collected events just before the commit (DEC-37.10). No events: no lock."""
+    if not events.items:
+        return
+    await connection.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+    await connection.execute(text(SET_LOCK_TIMEOUT))
+    await connection.execute(select(func.pg_advisory_xact_lock(OUTBOX_LOCK_KEY)))
+    # One INSERT for each event, so nextval() runs in the order raised.
+    for event_type, payload in events.items:
+        await connection.execute(
+            outbox.insert().values(
+                id=uuid.uuid7(),
+                pos=outbox_pos.next_value(),
+                event_type=event_type.value,
+                payload=payload,
+            )
+        )
+    await notify(connection, Channel.OUTBOX)

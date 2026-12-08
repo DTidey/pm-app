@@ -7,6 +7,7 @@ as the page, before the cursor and the limit, in one snapshot (POL-03).
 Packet 018: administrators create, rename and retire teams (`team.manage`). Each write runs in
 `run_protected_write()`. Retirement is an access change (DEC-33), so it takes the
 `disclosure_revision` row exclusively. Then the team row is locked (step 5 of the lock order).
+Packet 026: the increment also writes the internal `access.changed` event (DEC-33, AC-27 rule 17).
 """
 
 from __future__ import annotations
@@ -251,7 +252,8 @@ async def retire_team(engine: AsyncEngine, actor: Actor, team_id: uuid.UUID) -> 
             .where(team.c.id == team_id)
             .values(retired=True, updated_at=func.now(), updated_by=fresh.user_id)
         )
-        await bump_disclosure_revision(connection)
+        change = {"kind": RETIRED, "team_id": team_id}
+        await bump_disclosure_revision(connection, authority.events, change)
         await _audit(connection, fresh, RETIRED, {"team_id": str(team_id)})
         return await _current(connection, team_id)
 

@@ -3,7 +3,8 @@
 
 Adding or removing a membership is an access change (AC-25 rule 20). Each write runs in
 `run_protected_write()` with `access_change=True`. Then it locks the team row, then the user row
-(step 5 of the lock order). No membership change touches a role (AC-01).
+(step 5 of the lock order). No membership change touches a role (AC-01). Packet 026: the
+increment also writes the internal `access.changed` event with the team and user IDs.
 """
 
 from __future__ import annotations
@@ -82,7 +83,8 @@ async def add_member(
         # RETURNING gives a row only for a new membership (rowcount is not reliable here).
         if not inserted.all():
             raise ConflictError(MEMBERSHIP_EXISTS)
-        await bump_disclosure_revision(connection)
+        change = {"kind": MEMBERSHIP_ADDED, "team_id": team_id, "user_id": user_id}
+        await bump_disclosure_revision(connection, authority.events, change)
         await _audit(connection, fresh, MEMBERSHIP_ADDED, team_id, user_id)
         return user_view(member)
 
@@ -106,7 +108,8 @@ async def remove_member(
         )
         if not deleted.all():
             raise NotFoundError()
-        await bump_disclosure_revision(connection)
+        change = {"kind": MEMBERSHIP_REMOVED, "team_id": team_id, "user_id": user_id}
+        await bump_disclosure_revision(connection, authority.events, change)
         await _audit(connection, fresh, MEMBERSHIP_REMOVED, team_id, user_id)
 
     await run_protected_write(engine, actor.user_id, {}, work, access_change=True)

@@ -3,6 +3,9 @@
 Each successful change appends its ACT-01 event in the same transaction (KX-08, CON-01). A
 rejected change and a move to the current state write no event.
 
+Packet 026: each successful change also adds its live events (spec 025, section c) to the
+collector of the write. A rejected change and a move to the current state add none.
+
 Every write runs in `run_protected_write()` and takes its locks in the DEC-29.4 order:
 `disclosure_revision`, the project row, the board columns, then the task row. A move out of Done
 then reads the team row FOR SHARE (packet 023). The checks use the fresh actor of that transaction.
@@ -18,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
 from pm.common.problems import TEAM_RETIRED, ConflictError
+from pm.live.enums import Change
+from pm.live.outbox import column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
@@ -204,7 +209,9 @@ async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> Ta
         if not authorize(fresh, Action.TASK_CREATE, TaskCreateRecord(locked_project, team_record)):
             raise ForbiddenError()
         task_id = await _insert_task(connection, fresh, body)
-        return _view_from_row(await _read_row(connection, fresh, task_id))
+        row = await _read_row(connection, fresh, task_id)
+        column_changed(authority.events, row, WorkflowState.TODO.value, Change.CREATED)
+        return _view_from_row(row)
 
     return await run_protected_write(engine, actor.user_id, {}, work)
 
@@ -298,6 +305,10 @@ async def move_task(
         await _refuse_retired_reopen(connection, locked, body.status)
         if body.status.value != locked.workflow_state:
             await _apply_move(connection, fresh, locked, body.status)
+            # Spec 025, section c: the old and the new column, then the task page.
+            column_changed(authority.events, locked, locked.workflow_state, Change.WORKFLOW)
+            column_changed(authority.events, locked, body.status.value, Change.WORKFLOW)
+            task_changed(authority.events, locked, Change.WORKFLOW, ["status"])
         return await read_card(connection, fresh, task_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)

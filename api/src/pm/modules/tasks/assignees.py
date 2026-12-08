@@ -5,6 +5,9 @@ change of one task, so two concurrent adds of one person give one row, one event
 notification. Assignee changes are not replacement detail edits (D-05): they take no `If-Match`
 and keep `detail_revision`. They set `updated_at` and `updated_by`.
 
+Packet 026: each real change adds `column.changed {detail}` and `task.changed {detail}`, and an
+add with a notification adds `notifications.changed` for the recipient (spec 025, section c).
+
 Lock order (DEC-29.4): `disclosure_revision`, the project row, the task row, then the
 `task_assignment` row (step 5).
 """
@@ -27,6 +30,8 @@ from pm.common.pagination import (
     uuid_key,
 )
 from pm.db.engine import read_snapshot
+from pm.live.enums import Change, EventType
+from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import assignee_details, record_task_activity
 from pm.modules.notifications.service import record_assignment_notification
@@ -72,6 +77,11 @@ async def _is_eligible(connection: AsyncConnection, locked: Any, user_id: uuid.U
     return (await connection.execute(statement)).one_or_none() is not None
 
 
+def _assignee_events(events: OutboxEvents, locked: Any) -> None:
+    column_changed(events, locked, locked.workflow_state, Change.DETAIL)
+    task_changed(events, locked, Change.DETAIL, ["assignees"])
+
+
 async def _touch(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> None:
     """An assignee change updates "last updated" (KX-11), not the revisions (D-05, CON-01)."""
     await connection.execute(
@@ -82,9 +92,13 @@ async def _touch(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) 
 
 
 async def _insert(
-    connection: AsyncConnection, actor: Actor, locked: Any, user_id: uuid.UUID
+    connection: AsyncConnection,
+    actor: Actor,
+    locked: Any,
+    user_id: uuid.UUID,
+    events: OutboxEvents,
 ) -> bool:
-    """The new row, the event and the notification. False when the row exists already."""
+    """The new row, the events and the notification. False when the row exists already."""
     statement = (
         insert(task_assignment)
         .values(task_id=locked.id, user_id=user_id, created_by=actor.user_id)
@@ -102,10 +116,12 @@ async def _insert(
         project_id=locked.project_id,
         details=assignee_details(user_id),
     )
+    _assignee_events(events, locked)
     if user_id != actor.user_id:  # NT-01: omit the actor
         await record_assignment_notification(
             connection, recipient_id=user_id, task_id=locked.id, activity_id=event_id
         )
+        events.add(EventType.NOTIFICATIONS_CHANGED, {"user_id": user_id, "task_id": locked.id})
     return True
 
 
@@ -128,7 +144,7 @@ async def add_assignee(
         if not await _is_assignee(connection, task_id, user_id):
             if not await _is_eligible(connection, locked, user_id):
                 raise InvalidReferenceError()
-            added = await _insert(connection, fresh, locked, user_id)
+            added = await _insert(connection, fresh, locked, user_id, authority.events)
         return await read_detail(connection, fresh, task_id), added
 
     return await run_protected_write(engine, actor.user_id, {}, work)
@@ -160,6 +176,7 @@ async def remove_assignee(
                 project_id=locked.project_id,
                 details=assignee_details(user_id),
             )
+            _assignee_events(authority.events, locked)
         return await read_detail(connection, fresh, task_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)

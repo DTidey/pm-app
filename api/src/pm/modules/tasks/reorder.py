@@ -2,7 +2,8 @@
 
 A narrow operation (CON-01): it changes only the rank of the named board. It never checks or
 changes `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` or `updated_by`. It
-writes no activity event (KX-10, ACT-01) and no outbox event (no outbox exists yet).
+writes no activity event (KX-10, ACT-01). Packet 026: it writes one `column.changed {order}` for
+the named board only, never a rank (AC-08 note 13).
 
 Lock order (DEC-29.4): `disclosure_revision` FOR SHARE (the write helper), the project row FOR
 SHARE, the advisory lock of the named column, then the task rows FOR NO KEY UPDATE in ID order:
@@ -19,6 +20,8 @@ from typing import Any
 from fractional_indexing import generate_key_between
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.live.enums import Change
+from pm.live.outbox import column_changed
 from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.errors import ReorderConflictError
 from pm.modules.tasks.models import task
@@ -168,6 +171,9 @@ async def reorder_task(
         if key is None:
             raise await _conflict(connection, fresh, task_id)
         await _write_rank(connection, column, task_id, key)
+        column_changed(
+            authority.events, locked, body.column.value, Change.ORDER, on=[body.board.value]
+        )
         return await read_card(connection, fresh, task_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)

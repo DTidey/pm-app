@@ -37,6 +37,7 @@ INTRANET = project_id("Intranet refresh")
 RESEARCH = project_id("Research pipeline")
 PRIVATE = project_id("Private budget")
 FIRST, SECOND = sorted([INTRANET, RESEARCH])
+CHANGE = {"kind": "test.change"}  # packet 026: the access.changed payload of a test increment
 
 
 @pytest.fixture
@@ -332,8 +333,8 @@ async def test_retry_exhausted_gives_503(app: FastAPI, world: World) -> None:
 async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
     statements = _record_statements(runtime)
     async with runtime.begin() as connection:
-        await protected_write(connection, world.users["admin"], {}, access_change=True)
-        await bump_disclosure_revision(connection)
+        authority = await protected_write(connection, world.users["admin"], {}, access_change=True)
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
     texts = [statement for statement, _ in statements]
     first = texts.index("SELECT disclosure_revision.value FROM disclosure_revision FOR UPDATE")
     actor = next(i for i, statement in enumerate(texts) if 'FROM "user"' in statement)
@@ -348,14 +349,14 @@ async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
 async def test_bump_commits_or_rolls_back(world: World, runtime: AsyncEngine) -> None:
     start = await value(world.engine, "SELECT value FROM disclosure_revision")
 
-    async def bump(connection: AsyncConnection, _authority: WriteAuthority) -> None:
-        await bump_disclosure_revision(connection)
+    async def bump(connection: AsyncConnection, authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
 
     await run_protected_write(runtime, world.users["admin"], {}, bump, access_change=True)
     assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
 
-    async def bump_then_fail(connection: AsyncConnection, _authority: WriteAuthority) -> None:
-        await bump_disclosure_revision(connection)
+    async def bump_then_fail(connection: AsyncConnection, authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
         raise NotFoundError()
 
     with pytest.raises(NotFoundError):
