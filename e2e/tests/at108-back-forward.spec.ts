@@ -2,13 +2,14 @@
 // data. Then user B signs in in the same tab and uses Back and Forward through the history
 // entries of user A. No view shows data of A. The entries are full page loads, so the browser
 // can restore them from the back-forward cache (this project keeps the cache on).
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   expectIdOnlyAddresses,
   expectSignedInAs,
   expectSignedOut,
   firstUserTexts,
+  historyStep,
   isApplicationAddress,
   onlyFirst,
   project,
@@ -32,17 +33,6 @@ const first = USERS.owner;
 const second = USERS.viewer;
 // At most this many steps in one direction. The history holds the Dex pages of each sign-in.
 const MAX_STEPS = 8;
-
-type Step = "back" | "forward";
-
-// One history step that waits for the commit only: a page from the back-forward cache fires no
-// load event. Returns false when the history has no entry in that direction.
-async function go(page: Page, step: Step): Promise<boolean> {
-  const before = page.url();
-  const options = { waitUntil: "commit" as const };
-  await (step === "back" ? page.goBack(options) : page.goForward(options));
-  return page.url() !== before;
-}
 
 test("Back and Forward after sign-out, and for the next user, show no data of A (AT-108)", async ({
   page,
@@ -86,7 +76,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   await test.step("Back after sign-out: the signed-out shell on every page of A", async () => {
     const seenAfterSignOut: string[] = [];
     while (backSteps < MAX_STEPS && new URL(page.url()).pathname !== "/projects") {
-      expect(await go(page, "back"), "a Back entry").toBe(true);
+      expect(await historyStep(page, "back"), "a Back entry").toBe(true);
       backSteps += 1;
       expect(isApplicationAddress(page.url()), page.url()).toBe(true);
       seenAfterSignOut.push(new URL(page.url()).pathname);
@@ -98,7 +88,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
 
   await test.step("Forward after sign-out: the signed-out shell, then the signed-out page", async () => {
     for (let step = 0; step < backSteps; step += 1) {
-      expect(await go(page, "forward"), "a Forward entry").toBe(true);
+      expect(await historyStep(page, "forward"), "a Forward entry").toBe(true);
       if (isApplicationAddress(page.url())) {
         await expectSignedOut(page, forbidden);
       }
@@ -124,7 +114,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   await test.step("B uses Back through the entries of A: no data of A", async () => {
     let steps = 0;
     while (steps < MAX_STEPS && new URL(page.url()).pathname !== "/projects") {
-      expect(await go(page, "back"), "a Back entry").toBe(true);
+      expect(await historyStep(page, "back"), "a Back entry").toBe(true);
       steps += 1;
       if (isApplicationAddress(page.url())) {
         seen.push(new URL(page.url()).pathname);
@@ -138,7 +128,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
 
   await test.step("B uses Forward back to the newest entry: no data of A", async () => {
     for (let step = 0; step < backSteps; step += 1) {
-      expect(await go(page, "forward"), "a Forward entry").toBe(true);
+      expect(await historyStep(page, "forward"), "a Forward entry").toBe(true);
       if (isApplicationAddress(page.url())) {
         await expectSignedInAs(page, second, forbiddenForSecond);
       }

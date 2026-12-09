@@ -4,7 +4,7 @@
 // frame later, and that the signed-out shell passes.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { focusLeaks } from "./browser-state";
+import { addressProblems, focusLeaks } from "./browser-state";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
 import { SIGN_OUT, SIGNED_IN_PREFIX, USERS } from "./support";
 
@@ -26,7 +26,16 @@ const FLASH_SCRIPT =
   `document.body.innerHTML = ${JSON.stringify(`<main>${SIGNED_OUT_SHELL}</main>`)};` +
   "}));</script>";
 
+// Packet 034 round 2: a search field that shows an old term for one frame, then clears. The
+// term is only in the field value, never in innerText.
+const OLD_TERM = "old filter term";
+const FIELD_FLASH_SCRIPT =
+  "<script>requestAnimationFrame(() => requestAnimationFrame(() => {" +
+  'document.getElementsByTagName("input")[0].value = "";' +
+  "}));</script>";
+
 const PAGES: Record<string, string> = {
+  "/field-flash": `<main><label>Search <input type="search" value="${OLD_TERM}"></label></main>${FIELD_FLASH_SCRIPT}`,
   "/user-bar": `<main>${USER_BAR}</main>`,
   "/user-bar-flash": `<main>${USER_BAR}</main>${FLASH_SCRIPT}`,
   "/signed-out": `<main>${SIGNED_OUT_SHELL}</main>`,
@@ -109,4 +118,52 @@ test("any text of A after the first frame without the user bar fails the focus c
   const leaks = focusLeaks(reports, focusForbidden, userBar, shownBefore);
   const found = leaks.flatMap((leak) => leak.found);
   expect(found).toEqual(["Data warehouse"]);
+});
+
+test("a focus check over no report fails", () => {
+  expect(focusLeaks([], focusForbidden, userBar, shownBefore)).not.toEqual([]);
+});
+
+test("a search field that shows an old term for one frame fails the leak check", async ({
+  page,
+  context,
+}) => {
+  const reports = await record(page, context, "/field-flash");
+  // The end state alone looks clean. Only the recorded frames show the old term.
+  await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+  const leaks = leakingReports(reports, forbiddenTexts(person, [OLD_TERM]));
+  expect(leaks.flatMap((leak) => leak.found)).toContain(OLD_TERM);
+});
+
+// Packet 034 round 2: an address may hold only the known query keys, each with its own values.
+const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
+
+test("addresses with known query keys and values pass the address check", () => {
+  for (const address of [
+    `https://pm.localhost/projects/${ID}?sort=title&dir=desc&assignment=people&assignee=${ID}`,
+    `https://pm.localhost/my-tasks?state=todo&state=done&team=${ID}&project=${ID}&origin=project`,
+    "https://pm.localhost/search",
+  ]) {
+    expect(addressProblems(address, ["Private budget"]), address).toEqual([]);
+  }
+});
+
+test("a search term, a name or an unknown value in an address fails the address check", () => {
+  for (const address of [
+    "https://pm.localhost/search?q=confidential",
+    "https://pm.localhost/my-tasks?state=confidential",
+    "https://pm.localhost/projects?team=Private%20budget",
+    "https://pm.localhost/projects?assignment=anyone",
+    `https://pm.localhost/projects/${ID}?sort=title&dir=sideways`,
+    "https://pm.localhost/tasks/Private%20budget",
+  ]) {
+    expect(addressProblems(address, ["Private budget"]), address).not.toEqual([]);
+  }
+});
+
+test("a visibilitychange snapshot is not a leak, but the frame after it is", () => {
+  const before: Report = { event: "visibilitychange", persisted: false, path: "/x", text: userBar };
+  const after: Report = { event: "first-frame", persisted: false, path: "/x", text: userBar };
+  expect(leakingReports([before], focusForbidden)).toEqual([]);
+  expect(leakingReports([before, after], focusForbidden)).not.toEqual([]);
 });

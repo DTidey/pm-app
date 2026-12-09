@@ -6,14 +6,19 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  backAndForward,
   expectIdOnlyAddresses,
+  expectRestoredFromCache,
   expectSignedInAs,
   firstUserTexts,
   focusTab,
+  historyStep,
   loginOnDex,
   onlyFirst,
+  project,
   recordAddresses,
   recordApiCaching,
+  recordCacheNotUsed,
   recordTabs,
   shownText,
   staleFrames,
@@ -27,6 +32,9 @@ const second = USERS.contributor;
 const SEARCH_TERM = "Private budget";
 const FILTER_TERM = "at108 owner filter";
 const SEARCH_LABEL = "Search projects and tasks";
+// Any document outside the application. Leaving a page by a normal navigation puts its document
+// in the back-forward cache.
+const OTHER_DOCUMENT = "/dex/.well-known/openid-configuration";
 
 test("an account switch in the same browser shows none of the data of A (AT-108)", async ({
   context,
@@ -39,6 +47,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await context.newPage(),
   ];
   const addresses = [one, two, three].map(recordAddresses);
+  const cacheNotUsed = await recordCacheNotUsed(context, three);
 
   const firstData = await test.step("A signs in in tab one and searches", async () => {
     await focusTab(context, one);
@@ -69,6 +78,16 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(two.getByText(`title or ID contains "${FILTER_TERM}"`)).toBeVisible();
     await two.getByRole("checkbox", { name: "Platform" }).check();
     await expect(two).toHaveURL(/\?team=[0-9a-f-]{36}$/);
+  });
+
+  // Round 2: tab three keeps the board of Private budget of A in the back-forward cache.
+  let privatePath = "";
+  await test.step("tab three: the board of Private budget as a full page load, then another document", async () => {
+    await focusTab(context, three);
+    privatePath = `/projects/${project(firstData, SEARCH_TERM).id}`;
+    await three.goto(privatePath);
+    await expect(three.getByRole("heading", { level: 2, name: /^Private budget \(/ })).toBeVisible();
+    await three.goto(OTHER_DOCUMENT);
   });
 
   const shownBefore = [await shownText(one), await shownText(two)];
@@ -103,6 +122,14 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expectSignedInAs(one, second, forbidden);
   });
 
+  await test.step("B uses Back and Forward in tab one through the entries of A", async () => {
+    await backAndForward(one, "/", 4, () => expectSignedInAs(one, second, forbidden));
+    await expect(one).toHaveURL(/\/search$/);
+    expect(await historyStep(one, "forward"), "the My tasks entry").toBe(true);
+    await expect(one).toHaveURL(/\/my-tasks$/);
+    await expectSignedInAs(one, second, forbidden);
+  });
+
   await test.step("tab two gets the focus: B on the board with no filter", async () => {
     await focusTab(context, two);
     await expectSignedInAs(two, second, forbidden);
@@ -121,8 +148,18 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expectSignedInAs(three, second, forbidden);
   });
 
+  await test.step("tab three: Back to the board of A from the cache, then Forward, as B", async () => {
+    const check = () => expectSignedInAs(three, second, forbidden);
+    await backAndForward(three, privatePath, 6, check, async () => {
+      expectRestoredFromCache(tabs.reportsOf(three).reports, privatePath, cacheNotUsed);
+      // B cannot read Private budget, so the board shows the answer for a missing project.
+      await expect(three.getByRole("alert")).toHaveText("This project was not found.");
+    });
+  });
+
   await test.step("no frame of any tab after the switch showed data of A", async () => {
-    // Tab three never showed A. Tabs one and two learn of the switch at their focus (focusLeaks).
+    // Tab three shows only B after the switch. Tabs one and two learn of the switch at their
+    // focus (focusLeaks, the known gap until packet 029, David, PM-23 A).
     const userBar = signedInText(first);
     const leaks = [
       ...tabs.reportsOf(one).focusLeaks(0, forbidden, userBar, shownBefore[0]),

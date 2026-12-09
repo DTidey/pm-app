@@ -1,11 +1,13 @@
 // Packet 034 AC3 (AT-108, AC-29, DEC-29.5): a tab of user A keeps a board of A in the
 // back-forward cache. A signs out in another tab, and user B signs in there. The tab of A then
 // goes Back. The browser restores the board document from the cache, and the page shows none of
-// A's data, even in the first frame. This project keeps the back-forward cache on.
+// A's data, even in the first frame. This project keeps the back-forward cache on. Round 2: the
+// recorder starts before the sign-out in tab one, and both tabs must report frames.
 import { expect, test } from "@playwright/test";
 
 import {
   expectIdOnlyAddresses,
+  expectRestoredFromCache,
   expectSignedInAs,
   firstUserTexts,
   loginOnDex,
@@ -13,6 +15,7 @@ import {
   project,
   recordAddresses,
   recordApiCaching,
+  recordCacheNotUsed,
   recordTabs,
   visibleData,
 } from "./browser-state";
@@ -32,14 +35,7 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   const one = await context.newPage();
   const two = await context.newPage();
   const addresses = recordAddresses(two);
-
-  // Chromium only: the DevTools protocol names each reason why Back did not use the cache.
-  const cacheNotUsed: string[] = [];
-  const devtools = await context.newCDPSession(two);
-  await devtools.send("Page.enable");
-  devtools.on("Page.backForwardCacheNotUsed", (event) => {
-    cacheNotUsed.push(...event.notRestoredExplanations.map((item) => item.reason));
-  });
+  const cacheNotUsed = await recordCacheNotUsed(context, two);
 
   await test.step("A signs in in tab one", async () => {
     await signIn(one, first);
@@ -60,6 +56,8 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   });
 
   const secondData = await test.step("tab one: A signs out, then B signs in", async () => {
+    // Round 2: the recorder counts from before the account transition of tab one.
+    tabs.arm();
     await signOut(one);
     await one.goto("/");
     await one.getByRole("link", { name: "Sign in" }).click();
@@ -75,7 +73,6 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
 
   const reports = tabs.reportsOf(two);
   await test.step("tab two goes Back: the board document comes from the cache and shows B", async () => {
-    tabs.arm();
     await two.goBack({ waitUntil: "commit" });
     expect(new URL(two.url()).pathname).toBe(boardPath);
     await expectSignedInAs(two, second, forbidden);
@@ -84,13 +81,11 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   });
 
   await test.step("prove the restore from the cache, then check every frame", async () => {
-    const restored = reports.reports.some(
-      (report) => report.event === "pageshow" && report.persisted && report.path === boardPath,
-    );
-    console.log(`restored tab: from the cache ${restored}, reasons ${JSON.stringify(cacheNotUsed)}`);
-    expect(cacheNotUsed, "reasons why Back did not use the back-forward cache").toEqual([]);
-    expect(restored, "pageshow with persisted true for the board").toBe(true);
-    expect(reports.leaks(0, forbidden), "frames with data of A after the restore").toEqual([]);
+    console.log(`restored tab: reasons ${JSON.stringify(cacheNotUsed)}`);
+    expectRestoredFromCache(reports.reports, boardPath, cacheNotUsed);
+    // Tab one clears before it renders, from the sign-out on. Tab two shows only B.
+    const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...reports.leaks(0, forbidden)];
+    expect(leaks, "frames with data of A after the sign-out of A").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });

@@ -185,37 +185,134 @@ def test_focus_check_has_a_negative_control() -> None:
     assert 'expect(found).toEqual(["Data warehouse"]);' in control
 
 
-def _address_value() -> re.Pattern[str]:
+def _address_query() -> dict[str, re.Pattern[str]]:
+    """The ADDRESS_QUERY map of browser-state.ts: each query key and the values that it allows."""
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
-    match = re.search(r"^const ADDRESS_VALUE = /(.+)/;$", shared, re.M)
-    assert match is not None
-    return re.compile(match.group(1))
+    id_match = re.search(r"^const ID = /(.+)/;$", shared, re.M)
+    block = re.search(r"^export const ADDRESS_QUERY[^{]*\{\n(.*?)^\};$", shared, re.M | re.S)
+    assert id_match is not None and block is not None
+    query = {}
+    for key, value in re.findall(r"^  (\w+): (.+),$", block.group(1), re.M):
+        pattern = id_match.group(1) if value == "ID" else value.strip("/")
+        query[key] = re.compile(pattern)
+    return query
 
 
-# AC7: the shared checks look at the storage, the form fields, the history state, the Cache
-# Storage and the Cache-Control header, with real window focus
+# AC7: the shared checks look at the storage, every form field, the history state, the Cache
+# Storage and the Cache-Control header, with real window focus. Round 2: seeded entries prove
+# the purge, and a frame check over no report fails
 def test_shared_checks() -> None:
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
     for text in (
         "localStorage.length, sessionStorage.length",
         "caches.keys()",
         "window.history.state",
-        "Array.from(document.forms)",
+        'document.getElementsByTagName("select")',
         '"cache-control"',
         "Emulation.setFocusEmulationEnabled",
+        'found: ["no report recorded"]',
+        "localStorage.setItem(seed, seed);",
+        "await cache.put(",
     ):
         assert text in shared, text
 
 
-# AC7: an address value of the application is an ID or an option key
-@pytest.mark.parametrize("value", ["0f0e0d0c-0b0a-4908-8706-050403020100", "done", "in_progress"])
-def test_address_value_accepts_ids_and_keys(value: str) -> None:
-    assert _address_value().fullmatch(value)
+# AC7 (PM-23 A): the code names the focus frame before /me answers as a known gap of packet 029
+def test_focus_gap_is_named() -> None:
+    shared = (TESTS / "browser-state.ts").read_text("utf-8")
+    comment = shared.split("export function focusLeaks", 1)[0]
+    assert "KNOWN GAP until packet 029 (David, PM-23 A, 2026-12-09)" in comment
 
 
-# AC7 adversarial: a name, a title, a search term or an e-mail address in an address is detected
+# AC7 round 2: the recorder reports visible form values and visibility changes
+def test_recorder_reports_fields_and_visibility() -> None:
+    leaks = (TESTS / "leaks.ts").read_text("utf-8")
+    for text in (
+        'document.getElementsByTagName("input")',
+        'document.getElementsByTagName("textarea")',
+        'document.getElementsByTagName("select")',
+        "field.checkVisibility()",
+        'attributeFilter: ["value", "hidden"]',
+        'document.addEventListener("visibilitychange", () => {',
+        'export const BEFORE_PAINT: Report["event"][] = ["pageshow", "visibilitychange"];',
+    ):
+        assert text in leaks, text
+    control = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    assert '"/field-flash"' in control
+    assert "expect(leaks.flatMap((leak) => leak.found)).toContain(OLD_TERM);" in control
+    assert '"https://pm.localhost/search?q=confidential",' in control
+    assert "a visibilitychange snapshot is not a leak, but the frame after it is" in control
+
+
+# AC2-AC5 round 2: Back and Forward and the restore from the cache run again under user B after
+# the account switch and after the expiry. The restored-tab case records from before the sign-out
+@pytest.mark.parametrize("name", ["at108-account-switch.spec.ts", "at108-session-expiry.spec.ts"])
+def test_back_forward_and_restore_after_the_transition(name: str) -> None:
+    spec = (TESTS / name).read_text("utf-8")
+    assert "await backAndForward(" in spec
+    assert "expectRestoredFromCache(" in spec
+
+
+def test_restored_tab_records_from_before_the_sign_out() -> None:
+    spec = (TESTS / "at108-restored-tab.spec.ts").read_text("utf-8")
+    assert spec.index("tabs.arm();") < spec.index("await signOut(one);")
+    assert "tabs.reportsOf(one).leaks(0, forbidden)" in spec
+
+
+# AC5 round 2: the expiry case proves the purge with the board return state and seeded entries
+def test_expiry_proves_the_purge() -> None:
+    spec = (TESTS / "at108-session-expiry.spec.ts").read_text("utf-8")
+    assert 'expect(state?.projectId, "the board return state before the expiry")' in spec
+    assert 'window.history.state), "the board return state").toBeNull();' in spec
+    assert spec.count("await seedBrowserStorage(page);") == 1
+    assert spec.count('"seeded entries after the expiry").toEqual([]);') == 2
+
+
+# AC7: the address keys are the keys that the app writes into a page address. `q` stays out
+def test_address_keys() -> None:
+    assert set(_address_query()) == {
+        "sort",
+        "dir",
+        "assignment",
+        "assignee",
+        "team",
+        "project",
+        "state",
+        "origin",
+    }
+
+
+# AC7: each key accepts the values that the app writes
 @pytest.mark.parametrize(
-    "value", ["Private budget", "at108 owner filter", "owner@example.invalid", "Done", "T-1042"]
+    ("key", "value"),
+    [
+        ("team", "0f0e0d0c-0b0a-4908-8706-050403020100"),
+        ("state", "in_progress"),
+        ("sort", "state_entered_at"),
+        ("dir", "desc"),
+        ("assignment", "people"),
+        ("origin", "operational"),
+    ],
 )
-def test_adversarial_address_value_with_data_detected(value: str) -> None:
-    assert _address_value().fullmatch(value) is None
+def test_address_value_accepts_known_values(key: str, value: str) -> None:
+    assert _address_query()[key].fullmatch(value)
+
+
+# AC7 adversarial: a lowercase search term, a name, an unknown option and a display ID are refused
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("state", "confidential"),
+        ("team", "Private budget"),
+        ("team", "confidential"),
+        ("assignment", "anyone"),
+        ("state", "Done"),
+        ("project", "T-1042"),
+    ],
+)
+def test_adversarial_address_value_with_data_detected(key: str, value: str) -> None:
+    assert _address_query()[key].fullmatch(value) is None
+
+
+def test_adversarial_search_key_refused() -> None:
+    assert "q" not in _address_query()
