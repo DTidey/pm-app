@@ -81,9 +81,12 @@ Out of scope / non-goals:
 - `visibleData(page)`: the project names, task titles and task IDs that the user can read, through in-page reads without the interaction marker.
 - `onlyFirst(A, B)`: the names and titles that A can read and B cannot. Only these are data of A in a view of B.
 - `expectSignedOut(page, forbidden)` and `expectSignedInAs(page, B, forbidden)`: the end state of a tab. Each also checks:
-  - the page text, the values of the form fields and `history.state` hold no forbidden text
+  - the page text, the values of every form field and `history.state` hold no forbidden text
   - `localStorage`, `sessionStorage` and the Cache Storage are empty.
-- `expectIdOnlyAddresses(addresses, forbidden)`: every address of the application holds no forbidden text. Each query value is an ID or an option key.
+- `expectIdOnlyAddresses(addresses, forbidden)`: every address of the application holds no forbidden text. Round 2: each query key is a known key of the board or My tasks, with a value that the key allows (`ADDRESS_QUERY`). Any other key, for example `q`, fails.
+- The recorder of `leaks.ts` reports the page text and the values of the visible form fields, at each change, at the first frame after `pageshow` and at each `visibilitychange`. It leaves out password fields and the Dex pages.
+- `seedBrowserStorage(page)` and `storedSeeds(page)`: entries in `localStorage`, `sessionStorage` and the Cache Storage that the purge of the app must remove.
+- `backAndForward()`, `recordCacheNotUsed()` and `expectRestoredFromCache()`: the history walks and the proof of a restore from the back-forward cache.
 - `recordApiCaching(context)`: every answer under `/api/v1/` has `Cache-Control: no-store`.
 - `focusTab(context, page)`: it turns off the focus emulation of Playwright, then selects the tab. The tab gets a real `focus` event.
 
@@ -93,30 +96,36 @@ Out of scope / non-goals:
   - Until the first frame without the user bar of A, a frame shows only forbidden texts that were already on the screen.
   - From that frame on, no frame shows any forbidden text.
 - Each focus case reports the number of frames before the session check as a test annotation.
-- Packet 029 removes this boundary. Its live channel purges the tab at once and drops a queued refetch.
+- Known gap until packet 029 (David, PM-23 A, 2026-12-09): the focus frame before `/me` answers is accepted. In an account switch, it can show the refetched answer of B under the user bar of A. The live channel of packet 029 clears every tab at once and drops the queued refetch. Then the strict check replaces the focus check.
+- Round 2: a frame check over no report fails, so a check that recorded nothing cannot pass.
 
 ### The cases
 1. Two tabs (`at108-two-tabs.spec.ts`): user `owner` signs in in tab one. Tab two opens the board of Data warehouse and a task page. Owner signs out in tab one. Tab one clears before it renders. Tab two gets the focus and shows the sign-in link. Back in tab two shows no data.
 2. Back and Forward (`at108-back-forward.spec.ts`): owner opens the list, a board and a task page as full page loads, then leaves the task page. Owner signs out. Back to the list entry and Forward to the signed-out page show the signed-out shell. Then `viewer` signs in in the same tab. Viewer goes Back to the list entry of owner and Forward again. Every page shows viewer and no data of owner.
-3. Restored tab (`at108-restored-tab.spec.ts`): tab two keeps the board of Data warehouse of owner in the back-forward cache. Owner signs out in tab one, and viewer signs in there. Tab two goes Back. The board document comes from the cache (`pageshow` with `persisted` true, and no reason from Chromium). The page shows viewer, "This project was not found." and no data of owner, also in the first frame.
+3. Restored tab (`at108-restored-tab.spec.ts`): tab two keeps the board of Data warehouse of owner in the back-forward cache. Owner signs out in tab one, and viewer signs in there. Tab two goes Back. The board document comes from the cache (`pageshow` with `persisted` true, and no reason from Chromium). The page shows viewer, "This project was not found." and no data of owner, also in the first frame. Round 2: the recorder starts before the sign-out in tab one, and both tabs must report frames.
 4. Account switch (`at108-account-switch.spec.ts`): owner searches for "Private budget" (packet 037) and sets a My tasks filter in tab one. Owner sets a text filter and a team filter on a board in tab two (packet 024). `contributor` signs in through Dex in tab three, with no sign-out. At the next focus:
    - Tab one shows contributor on My tasks, with no query, the default states and an empty search field.
    - Back in tab one shows the search prompt, with no results.
    - Tab two shows contributor on the board, with no query, "No filters." and an empty text field.
-5. Session expiry (`at108-session-expiry.spec.ts`): `contributor` opens a task page in tab one and a board in tab two. The case reads `GET /api/v1/me` in the page every 5 seconds, without the interaction marker, until it answers 401. The wait is at most 150 seconds. Each tab then gets the focus and shows the sign-in link. The next action, "Sign in" in tab one, signs contributor in again.
+   - Round 2: Back and Forward in tab one through the entries of owner show only contributor.
+   - Round 2: tab three kept the board of Private budget of owner in the back-forward cache before the switch. Back restores it from the cache, and it shows contributor and "This project was not found.".
+5. Session expiry (`at108-session-expiry.spec.ts`): `contributor` opens a task page from the board in tab one, so `history.state` holds the board return state. Tab two shows a board. Tab three keeps a task page in the back-forward cache. The case seeds entries in `localStorage`, `sessionStorage` and the Cache Storage.
+   - The case reads `GET /api/v1/me` in the page every 5 seconds, without the interaction marker, until it answers 401. The wait is at most 150 seconds.
+   - Each open tab then gets the focus and shows the sign-in link. The board return state and the seeded entries are gone.
+   - The next action, "Sign in" in tab one, signs in `viewer` as user B. Back and Forward in tab one, and the restore of the task page in tab three, show only viewer.
 
 ### Inputs / outputs
 - Inputs: the dev stack of `make e2e-dev`, the synthetic Dex users and the demo data of `dev-seed`.
 - Outputs: one result line for each test. Each case logs its restore path or its number of frames before the session check.
 
 ## Acceptance criteria
-- AC1: The two-tab case passes. After the sign-out in tab one, tab one renders no signed-in frame. Tab two shows the sign-in link at its next focus and after Back. The focus check passes for tab two.
+- AC1: The two-tab case passes. After the sign-out in tab one, tab one renders no signed-in frame. Tab two shows the sign-in link at its next focus and after Back. The focus check passes for tab two. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC2: The Back and Forward case passes. Every Back and Forward step after the sign-out shows the signed-out shell. Every step of user B shows B and no data of A. Back reaches the task page entry and the list entry of A.
 - AC3: The restored-tab case passes. The board document comes from the back-forward cache, with no reason from Chromium. No frame after the restore shows data of A.
-- AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A.
-- AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The next action after the expiry signs in again.
+- AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A. After the switch, Back and Forward and a restore from the back-forward cache show only B. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
+- AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The board return state and seeded storage entries are gone after the expiry. The next action after the expiry signs in again, as user B. Back and Forward and a restore from the back-forward cache then show only B. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC6: The project `at108` runs the five cases after `leak-check`, with the back-forward cache on. Its limit covers the expiry wait.
-- AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected.
+- AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC8: README "Browser smoke test" names the cases and the idle limit.
 - AC9: `make e2e-dev` passes twice in a row on the developer host. The test plan records both runs and the containers of the Compose project `pm-app` before and after each run.
 - AC10: No file under `web/src`, `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
@@ -133,7 +142,7 @@ Out of scope / non-goals:
 - Network or external service impact: none. The browser reaches only the stack of the run.
 - Dependency or supply-chain impact: none. No version changes.
 - Security notes for reviewers/testers:
-  - The focus check accepts the view that a background tab already shows until the server answers. It never accepts new data of the old session. Refer to "Open risks" in the PR draft.
+  - The focus check accepts the view that a background tab already shows until the server answers. It never accepts new data of the old session. This is a known gap until packet 029 (David, PM-23 A, 2026-12-09). Refer to "Open risks" in the PR draft.
   - The session expiry case reads `/api/v1/me` without the marker, so its reads never extend the session.
 
 ## Edge cases
@@ -146,11 +155,11 @@ Out of scope / non-goals:
 ## Test guidance
 - AC1 -> `e2e/tests/at108-two-tabs.spec.ts`
 - AC2 -> `e2e/tests/at108-back-forward.spec.ts`
-- AC3 -> `e2e/tests/at108-restored-tab.spec.ts`
-- AC4 -> `e2e/tests/at108-account-switch.spec.ts`
-- AC5 -> `e2e/tests/at108-session-expiry.spec.ts`. `tests/test_e2e_at108.py`: `test_idle_limit_is_the_api_minimum`, `test_adversarial_expiry_values_detected`, `test_short_idle_limit_only_in_the_e2e_env_file`. `tests/test_e2e_runner.py`: `test_env_file`, `test_e2e_compose_model`
+- AC3 -> `e2e/tests/at108-restored-tab.spec.ts`. `tests/test_e2e_at108.py::test_restored_tab_records_from_before_the_sign_out`
+- AC4 -> `e2e/tests/at108-account-switch.spec.ts`. `tests/test_e2e_at108.py::test_back_forward_and_restore_after_the_transition`
+- AC5 -> `e2e/tests/at108-session-expiry.spec.ts`. `tests/test_e2e_at108.py`: `test_expiry_proves_the_purge`, `test_back_forward_and_restore_after_the_transition`, `test_idle_limit_is_the_api_minimum`, `test_adversarial_expiry_values_detected`, `test_short_idle_limit_only_in_the_e2e_env_file`. `tests/test_e2e_runner.py`: `test_env_file`, `test_e2e_compose_model`
 - AC6 -> `tests/test_e2e_at108.py`: `test_at108_project`, `test_adversarial_at108_project_change_detected`. `tests/test_e2e_runner.py::test_back_project_allows_the_back_forward_cache`
-- AC7 -> `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching`, `test_focus_check_only_for_focus_cases`, `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_address_value_accepts_ids_and_keys`, `test_adversarial_address_value_with_data_detected`. `e2e/tests/leak-check.spec.ts`: the three focus check tests
+- AC7 -> `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching`, `test_focus_check_only_for_focus_cases`, `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_focus_gap_is_named`, `test_recorder_reports_fields_and_visibility`, `test_address_keys`, `test_address_value_accepts_known_values`, `test_adversarial_address_value_with_data_detected`, `test_adversarial_search_key_refused`. `e2e/tests/leak-check.spec.ts`: the focus check, field flash and address tests
 - AC8 -> `tests/test_workflow_docs.py::test_readme_browser_smoke_test`
 - AC9 -> the run record in the test plan
 - AC10 -> `git diff --stat main`
@@ -158,7 +167,8 @@ Out of scope / non-goals:
 Test plan: `docs/test-plans/034-at108-browser-cases.md`
 
 ## Follow-ups
-- Packet 029: the live parts of AT-108. The live channel purges every tab at sign-out, account switch and session end, and drops a queued refetch. Then the focus check of this packet can become the strict check. Packet 029 can add one Playwright case with a live connection.
+- Packet 029: the live parts of AT-108. The live channel purges every tab at sign-out, account switch and session end, and drops a queued refetch. Packet 029 can add one Playwright case with a live connection.
+- Packet 029: replace the focus check with the strict frame check in the two-tab, account-switch and session expiry cases. Then AC1, AC4, AC5 and AC7 are complete (David, PM-23 A, 2026-12-09).
 - OI-16: Firefox and WebKit, and whether `E2E` becomes a required check.
 - The `E2E` workflow run on `main` after the merge is the second evidence of spec 025, build plan 034.
 - A later docs packet can record the AT-108 browser evidence in `docs/reviews/gate-i2-evidence.md` or in the Increment 2 acceptance record. This packet changes no review record.
@@ -170,5 +180,7 @@ Test plan: `docs/test-plans/034-at108-browser-cases.md`
 - 2026-12-09: the back-forward cache is on for all five cases, as in the browser of a person. Two projects now drop the switch.
 - 2026-12-09: the idle limit is the minimum, 60 seconds, set only in the env file of the run. A Compose override file also works, but the env file already sets every other value of the run.
 - 2026-12-09: real focus events through `Emulation.setFocusEmulationEnabled`, not synthetic events. A synthetic `focus` event does not test the browser. `visibilitychange` cannot be driven in headless Chromium.
-- 2026-12-09: the focus check for a tab that is open in the background. The first runs showed one frame in which the tab renders its open view again, from its own focus refresh, before `/me` answers. The frame shows only content that the tab already showed. AC-29 rule 9 says that content already shown cannot be recalled. Packet 029 closes the boundary. Refer to "Questions for David" in the PR draft.
+- 2026-12-09: the focus check for a tab that is open in the background. The first runs showed one frame in which the tab renders its open view again, from its own focus refresh, before `/me` answers. The frame shows only content that the tab already showed. AC-29 rule 9 says that content already shown cannot be recalled. Packet 029 closes the boundary. David accepted this gap until packet 029 (PM-23 A, 2026-12-09).
+- 2026-12-09, round 2: Codex findings 2-6. The expiry case proves the purge with the board return state and seeded entries. Back and Forward and the restore from the cache run again under user B after the switch and after the expiry. The recorder reports form values and visibility changes. Addresses hold only known query keys.
+- 2026-12-09, round 2: a screen 401 that answers before `/me` purges nothing (refer to "Questions for David" in the PR draft). This packet does not change the app. The expiry case still asserts the purge, so it fails when this order happens.
 - 2026-12-09: users. Owner and viewer for sign-out and the restored tab: viewer cannot read Private budget, Research pipeline or Data warehouse. Owner and contributor for the account switch: both have My tasks, and contributor cannot read Private budget.
