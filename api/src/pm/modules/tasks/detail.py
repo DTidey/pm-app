@@ -11,12 +11,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from pm.db.engine import read_snapshot
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.tasks.enums import DISPLAY_PREFIX
 from pm.modules.tasks.schemas import ProjectRef, TaskDetail, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row, assignees_of
 from pm.policy.actor import Actor
+from pm.policy.snapshot import actor_snapshot
 
 
 def detail_from_row(row: Any, assignees: list[UserRef]) -> TaskDetail:
@@ -52,5 +52,5 @@ async def read_detail(connection: AsyncConnection, actor: Actor, task_id: uuid.U
 
 
 async def task_detail(engine: AsyncEngine, actor: Actor, task_id: uuid.UUID) -> TaskDetail:
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         return await read_detail(connection, actor, task_id)

@@ -21,6 +21,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import APIRoute, iter_route_contexts
 
 import pm
+import pm.db.engine as db_engine
 import pm.modules
 from access_support import World, get
 from detail_support import PLATFORM, RESEARCH
@@ -172,23 +173,27 @@ def _get_routes(app: FastAPI) -> set[str]:
     found = set()
     for context in iter_route_contexts(app.routes):
         route = context.original_route
-        path = context.path or getattr(route, "path", "")
-        if isinstance(route, APIRoute) and path.startswith("/api/v1/") and "GET" in route.methods:
+        if not isinstance(route, APIRoute):
+            continue
+        path = context.path or route.path
+        if path.startswith("/api/v1/") and "GET" in (route.methods or ()):
             found.add(path)
     return found
 
 
 def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
-    """Count the calls of `name` in every `pm.modules` module that imports it."""
+    """Count the calls of `name` in `pm.db.engine` and in every `pm.modules` module that imports
+    it. `pm.policy.snapshot` keeps its own reference, so actor_snapshot() is not counted as raw."""
     calls: list[int] = []
-    original = getattr(snapshot, name) if name == "actor_snapshot" else read_snapshot
+    original: Any = snapshot.actor_snapshot if name == "actor_snapshot" else read_snapshot
 
     def counting(*args: Any, **kwargs: Any) -> Any:
         calls.append(1)
         return original(*args, **kwargs)
 
-    for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules."):
-        loaded = importlib.import_module(module.name)
+    names = [module.name for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules.")]
+    for module_name in ["pm.db.engine", *names]:
+        loaded = importlib.import_module(module_name)
         if hasattr(loaded, name):
             monkeypatch.setattr(loaded, name, counting)
     return calls
@@ -224,13 +229,11 @@ async def test_every_read_route_uses_actor_snapshot(
 async def test_adversarial_raw_read_route_detected(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import pm.modules.teams.service as teams_service
-
     router = APIRouter(prefix="/api/v1")
 
     @router.get("/raw")
     async def raw(request: Request, actor: InteractiveActor) -> dict[str, str]:
-        async with teams_service.read_snapshot(request.app.state.engine):
+        async with db_engine.read_snapshot(request.app.state.engine):
             return {"user": str(actor.user_id)}
 
     app.include_router(router)

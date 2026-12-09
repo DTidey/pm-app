@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
 from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
-from pm.db.engine import read_snapshot
 from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope, LifecycleStatus
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.projects.schemas import (
@@ -31,6 +30,7 @@ from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.selectors import counted_project_tasks, project_grants, visible_projects
+from pm.policy.snapshot import actor_snapshot
 from pm.policy.write import WriteAuthority, run_protected_write
 
 
@@ -98,11 +98,12 @@ async def list_projects(
     engine: AsyncEngine, actor: Actor, scope: ArchiveScope, limit: int, cursor: str | None
 ) -> ProjectPage:
     """PR-01: the projects that the actor can see, in display-number order."""
-    scoped = _scoped(actor, scope)
-    page = _with_owner(scoped).order_by(project.c.display_number).limit(limit + 1)
-    if cursor is not None:
-        page = page.where(project.c.display_number > _after(cursor, scope))
-    async with read_snapshot(engine) as connection:
+    after = _after(cursor, scope) if cursor is not None else None
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        scoped = _scoped(actor, scope)
+        page = _with_owner(scoped).order_by(project.c.display_number).limit(limit + 1)
+        if after is not None:
+            page = page.where(project.c.display_number > after)
         total = await connection.scalar(select(func.count()).select_from(scoped.subquery()))
         rows = (await connection.execute(page)).all()
         counts = await _task_counts(connection, actor, [row.id for row in rows[:limit]])
@@ -135,7 +136,7 @@ async def get_project(
     engine: AsyncEngine, actor: Actor, project_id: uuid.UUID
 ) -> ProjectView | ProjectManagerView:
     """One visible project. The manager schema only for the owner and administrators (AC-12)."""
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         statement = _with_owner(visible_projects(actor)).where(project.c.id == project_id)
         row = (await connection.execute(statement)).one_or_none()
         if row is None:

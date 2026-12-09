@@ -8,6 +8,7 @@ packet 039 the route used the old access with the new data. No sleeps: the hook 
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -20,6 +21,7 @@ from asgi_client import Result
 from detail_support import DATA, PLATFORM, RESEARCH
 from identity_support import Browser
 from pm.operator.access_fixture import project_id
+from pm.policy.actor import load_actor
 from search_support import add_task, found
 from task_support import FORBIDDEN, NOT_FOUND
 from test_teams_api import VIEWER_KEYS
@@ -27,18 +29,22 @@ from test_teams_api import VIEWER_KEYS
 UNAUTHENTICATED = {"type": "unauthenticated", "title": "Sign-in required.", "status": 401}
 BOARD_PACK = project_id("Board pack")
 LEAVE_PLATFORM = "DELETE FROM team_membership WHERE team_id = :team AND user_id = :user"
-JOIN_TEAM = "INSERT INTO team_membership (team_id, user_id, created_by) VALUES (:team, :user, :user)"
+JOIN_TEAM = (
+    "INSERT INTO team_membership (team_id, user_id, created_by) VALUES (:team, :user, :user)"
+)
 SUSPEND = 'UPDATE "user" SET suspended = true WHERE id = :user'
 DEMOTE = "UPDATE \"user\" SET role = 'portfolio_viewer' WHERE id = :user"
 
 
-def _after_dependency(monkeypatch: pytest.MonkeyPatch, world: World, sql: str, **params: Any) -> list[int]:
+def _after_dependency(
+    monkeypatch: pytest.MonkeyPatch, world: World, sql: str, **params: Any
+) -> list[int]:
     """Commit `sql` and a revision increment right after the first dependency actor read.
 
     Returns a list that holds one item once the hook ran, so a test can show it was not vacuous.
     """
     ran: list[int] = []
-    original = dependencies.load_actor
+    original = load_actor
 
     async def hooked(connection: Any, user_id: uuid.UUID) -> Any:
         actor = await original(connection, user_id)
@@ -159,7 +165,12 @@ async def _send(browser: Browser, path: str) -> Result:
 
 
 def _answer(result: Result) -> tuple[int, Any, dict[str, str]]:
-    return result.status, result.json(), result.set_cookies()
+    """Status, body and cookies. A cleared cookie's `expires` is the current second, so it goes;
+    `Max-Age=0` stays and shows the clearing."""
+    cookies = {
+        name: re.sub(r"expires=[^;]*; ", "", value) for name, value in result.set_cookies().items()
+    }
+    return result.status, result.json(), cookies
 
 
 # AC4: a user suspended in the window gets the answer of a suspended user today, on every read

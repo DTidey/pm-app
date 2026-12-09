@@ -17,7 +17,6 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
-from pm.db.engine import read_snapshot
 from pm.modules.my_tasks.schemas import (
     MyTask,
     MyTaskFilter,
@@ -36,6 +35,7 @@ from pm.policy.actions import Action, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, InvalidReferenceError
 from pm.policy.selectors import visible_projects, visible_teams
+from pm.policy.snapshot import actor_snapshot
 
 
 def _assigned(actor: Actor) -> Select[tuple[object, ...]]:
@@ -129,13 +129,13 @@ def _item(row: Any) -> MyTask:
 async def my_tasks(
     engine: AsyncEngine, actor: Actor, my_filter: MyTaskFilter, limit: int, cursor: str | None
 ) -> MyTaskPage:
-    _authorize(actor)
     context = cursor_context(my_filter)
-    after = None
-    if cursor is not None:
-        (key,) = key_parts(decode_cursor(cursor, context), 1)
-        after = bigint_key(key, minimum=1)
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        _authorize(actor)
+        after = None
+        if cursor is not None:
+            (key,) = key_parts(decode_cursor(cursor, context), 1)
+            after = bigint_key(key, minimum=1)
         await _check_references(connection, actor, my_filter)
         statement = _assigned(actor).where(*_conditions(my_filter))
         total = await _count(connection, statement)
@@ -151,14 +151,11 @@ async def my_tasks(
     )
 
 
-async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
-    """The teams and projects of the actor's rows in every state. So every option is in scope
-    and gives at least one row.
-
-    Review round 2: the options pass the same selectors as the reference check of `my_tasks()`
-    (`visible_teams()`, `visible_projects()`). A readable task can name a retired team, which a
-    Contributor cannot select, so an offered option is never refused."""
-    _authorize(actor)
+def _option_statements(
+    actor: Actor,
+) -> tuple[Select[tuple[object, ...]], Select[tuple[object, ...]]]:
+    """The team and project options of the actor's rows, through the selectors of the reference
+    check."""
     rows = _assigned(actor).subquery()
     usable_teams = visible_teams(actor).with_only_columns(team.c.id)
     usable_projects = visible_projects(actor).with_only_columns(project.c.id)
@@ -174,7 +171,19 @@ async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
         .distinct()
         .order_by(rows.c.project_name, rows.c.project_id)
     )
-    async with read_snapshot(engine) as connection:
+    return teams, projects
+
+
+async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
+    """The teams and projects of the actor's rows in every state. So every option is in scope
+    and gives at least one row.
+
+    Review round 2: the options pass the same selectors as the reference check of `my_tasks()`
+    (`visible_teams()`, `visible_projects()`). A readable task can name a retired team, which a
+    Contributor cannot select, so an offered option is never refused."""
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        _authorize(actor)
+        teams, projects = _option_statements(actor)
         team_rows = (await connection.execute(teams)).all()
         project_rows = (await connection.execute(projects)).all()
     return MyTaskOptions(

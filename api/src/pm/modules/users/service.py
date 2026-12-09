@@ -31,11 +31,11 @@ from pm.common.pagination import (
     uuid_key,
 )
 from pm.common.problems import LAST_ADMINISTRATOR, ConflictError
-from pm.db.engine import read_snapshot
 from pm.modules.users.schemas import UserPage, UserView
 from pm.policy.actions import Action, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
+from pm.policy.snapshot import actor_snapshot
 from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 CURSOR_CONTEXT = "users"
@@ -92,9 +92,9 @@ async def read_user_page(
 
 
 async def list_users(engine: AsyncEngine, actor: Actor, limit: int, cursor: str | None) -> UserPage:
-    if not authorize(actor, Action.USER_MANAGE):
-        raise ForbiddenError()
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        if not authorize(actor, Action.USER_MANAGE):
+            raise ForbiddenError()
         return await read_user_page(connection, user_columns(), CURSOR_CONTEXT, limit, cursor)
 
 

@@ -40,7 +40,6 @@ from pm.common.pagination import (
     encode_cursor,
     key_parts,
 )
-from pm.db.engine import read_snapshot
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.search.schemas import SearchPage, SearchProject, SearchResult, SearchTask
@@ -51,6 +50,7 @@ from pm.modules.tasks.schemas import ProjectRef, TeamRef
 from pm.modules.tasks.service import card_statement
 from pm.policy.actor import Actor
 from pm.policy.selectors import visible_projects, visible_tasks
+from pm.policy.snapshot import actor_snapshot
 
 GROUP_EXACT, GROUP_PREFIX, GROUP_TEXT = 0, 1, 2
 KIND_PROJECT, KIND_TASK = 0, 1
@@ -216,14 +216,14 @@ async def search(
     engine: AsyncEngine, actor: Actor, term: str, limit: int, cursor: str | None
 ) -> SearchPage:
     after = _after(cursor, term) if cursor is not None else None
-    hits = search_hits(actor, parse_term(term))
-    if hits is None:
-        return SearchPage(items=[], total=0, next_cursor=None)
-    key = (hits.c.grp, hits.c.kind, hits.c.number)
-    page = select(hits).order_by(*key).limit(limit + 1)
-    if after is not None:
-        page = page.where(tuple_(*key) > tuple_(*after))
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        hits = search_hits(actor, parse_term(term))
+        if hits is None:
+            return SearchPage(items=[], total=0, next_cursor=None)
+        key = (hits.c.grp, hits.c.kind, hits.c.number)
+        page = select(hits).order_by(*key).limit(limit + 1)
+        if after is not None:
+            page = page.where(tuple_(*key) > tuple_(*after))
         total = int(await connection.scalar(select(func.count()).select_from(hits)) or 0)
         rows = (await connection.execute(page)).all()
         shown = rows[:limit]
