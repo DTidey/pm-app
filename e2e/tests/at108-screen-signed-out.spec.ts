@@ -79,6 +79,29 @@ async function holdUntil(page: Page, held: string, first: string): Promise<strin
   return order;
 }
 
+// Round 4 (PM-33 A, F1): hold the Cache Storage delete of the purge until the test releases it.
+// The page reports when the delete waits, so no fixed wait is needed.
+interface HeldDelete {
+  pmE2eDeletePending?: boolean;
+  pmE2eReleaseDelete?: () => void;
+}
+
+async function holdCacheDelete(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const target = window as unknown as HeldDelete;
+    const original = caches.delete.bind(caches);
+    const released = new Promise<void>((resolve) => {
+      target.pmE2eReleaseDelete = resolve;
+    });
+    target.pmE2eDeletePending = false;
+    caches.delete = async (name: string) => {
+      target.pmE2eDeletePending = true;
+      await released;
+      return original(name);
+    };
+  });
+}
+
 for (const order of ORDERS) {
   test(`a screen 401 and the /me 401 purge the same state: ${order.name} (AT-108)`, async ({
     context,
@@ -115,6 +138,7 @@ for (const order of ORDERS) {
     const shownBefore = await shownText(page);
     const answers = await test.step("the session ends on the server, and one answer waits", async () => {
       await endSessionOnServer(page);
+      await holdCacheDelete(page);
       const recorded = await holdUntil(page, order.held, order.first);
       await focusTab(context, other);
       tabs.arm();
@@ -123,6 +147,13 @@ for (const order of ORDERS) {
 
     await test.step("the tab gets the focus: the sign-in link, no return state, no seeds", async () => {
       await focusTab(context, page);
+      // F1: while the purge waits for its Cache Storage delete, the signed-in content is gone
+      // and the signed-out view is not shown yet.
+      const pending = () => page.evaluate(() => (window as unknown as HeldDelete).pmE2eDeletePending);
+      await expect.poll(pending, { message: "the held Cache Storage delete" }).toBe(true);
+      await expect(page.getByText(signedInText(person))).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+      await page.evaluate(() => (window as unknown as HeldDelete).pmE2eReleaseDelete?.());
       await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
       await expect.poll(() => answers.length, { message: "both 401 answers" }).toBe(2);
       expect(answers, "the order of the 401 answers").toEqual([order.first, order.held]);

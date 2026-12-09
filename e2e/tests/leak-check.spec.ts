@@ -9,6 +9,7 @@ import {
   addressProblems,
   focusLeaks,
   historyWriteProblems,
+  restoreFrameProblems,
   returnStateProblems,
 } from "./browser-state";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
@@ -229,4 +230,21 @@ test("a history write check over no write fails, and a write with data fails", (
     state: { projectId: ID, query: "q=Private%20budget" },
   };
   expect(historyWriteProblems([write], ["Private budget"])).not.toEqual([]);
+});
+
+// Round 4 (PM-33 A): a history write can name its account, a full ID, and nothing else.
+test("an account stamp with a full ID passes, and any other account value fails", () => {
+  expect(returnStateProblems({ account: ID }, [])).toEqual([]);
+  expect(returnStateProblems({ account: ID, projectId: ID, query: "" }, [])).toEqual([]);
+  for (const state of [{ account: "owner@example.invalid" }, { account: ID, title: "x" }]) {
+    expect(returnStateProblems(state, []), JSON.stringify(state)).not.toEqual([]);
+  }
+});
+
+// Round 4 (F6): a restore from the back-forward cache without a first-frame report fails.
+test("a restore from the cache without its first-frame report fails the restore check", () => {
+  const restore: Report = { event: "pageshow", persisted: true, path: "/projects", text: "" };
+  const frame: Report = { event: "first-frame", persisted: true, path: "/projects", text: "" };
+  expect(restoreFrameProblems([restore])).not.toEqual([]);
+  expect(restoreFrameProblems([restore, frame])).toEqual([]);
 });

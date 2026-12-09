@@ -52,17 +52,32 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
   const two = await context.newPage();
   const addresses = [one, two].map(recordAddresses);
 
-  await test.step("A signs in in tab one and opens the list", async () => {
+  // Round 4 (F5): tab one also signs out from a task page with a board return state.
+  let taskPath = "";
+  const data = await test.step("A signs in in tab one and opens a task page from the board", async () => {
     await focusTab(context, one);
     await signIn(one, person);
     await one.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(one.getByRole("link", { name: "Private budget" })).toBeVisible();
+    const visible = await visibleData(one);
+    const warehouse = project(visible, "Data warehouse");
+    const task = visible.tasks.find((item) => item.projectId === warehouse.id);
+    expect(task, "a task of Data warehouse").toBeDefined();
+    taskPath = `/tasks/${task?.id}`;
+    await one.getByRole("link", { name: "Data warehouse" }).click();
+    await expect(column(one, "To Do")).toBeVisible();
+    await one.getByRole("link", { name: task?.title ?? "" }).first().click();
+    await expect(one).toHaveURL(new RegExp(`${taskPath}$`));
+    expect((await returnState(one))?.projectId, "the board return state of tab one").toBe(
+      warehouse.id,
+    );
+    return visible;
   });
 
-  const data = await test.step("tab two: the board of Data warehouse, then a task page", async () => {
+  await test.step("tab two: the board of Data warehouse, then a task page", async () => {
     await focusTab(context, two);
     await two.goto("/projects");
-    const visible = await visibleData(two);
+    const visible = data;
     const warehouse = project(visible, "Data warehouse");
     const task = visible.tasks.find((item) => item.projectId === warehouse.id);
     expect(task, "a task of Data warehouse").toBeDefined();
@@ -74,7 +89,6 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     expect((await returnState(two))?.projectId, "the board return state of tab two").toBe(
       warehouse.id,
     );
-    return visible;
   });
   const forbidden = forbiddenTexts(person, [
     ...data.projects.map((item) => item.name),
@@ -94,9 +108,16 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
   await test.step("A signs out in tab one: tab one shows the signed-out page", async () => {
     await focusTab(context, one);
     tabs.arm();
+    const writesBefore = historyWrites.length;
     await signOut(one);
     await expect(one.getByText("You are signed out of the service.")).toBeVisible();
     expect(await returnState(one), "the history state of tab one").toBeNull();
+    // The purge replaced the state of the task page entry at its own address first, so the
+    // board return state of that entry is gone (round 4, F5).
+    const purge = historyWrites.slice(writesBefore).find((write) => write.method === "replaceState");
+    expect(purge, "the purge of the task page entry").toBeDefined();
+    expect(new URL(purge?.url ?? "https://x.invalid/").pathname).toBe(taskPath);
+    expect(purge?.state, "the state of the task page entry after the purge").toBeNull();
     expect(await storedSeeds(one), "seeded entries of tab one after the sign-out").toEqual([]);
   });
 

@@ -182,6 +182,26 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expectSignedInAs(two, second, forbidden);
   });
 
+  await test.step("B goes Back to the filtered board entry of A: the filter stays empty", async () => {
+    // Round 4 (PM-33 A, F2): the history of tab two holds the board entry that A filtered, with
+    // the team filter in its address. Back reaches it through the task page.
+    expect(await historyStep(two, "back"), "the task page entry").toBe(true);
+    await expect(two).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    expect(await historyStep(two, "back"), "the filtered board entry of A").toBe(true);
+    await expect(two).toHaveURL(new RegExp(`/projects/${website.id}$`));
+    await expect(two.getByText("No filters.")).toBeVisible();
+    await two.getByRole("button", { name: "Show filters" }).click();
+    await expect(two.getByLabel("Title or ID")).toHaveValue("");
+    await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
+    expect(await returnState(two), "the state of the entry of A").toBeNull();
+    await expectSignedInAs(two, second, forbidden);
+    expect(await historyStep(two, "forward"), "the task page entry").toBe(true);
+    expect(await historyStep(two, "forward"), "the board entry of B").toBe(true);
+    await expect(column(two, "To Do")).toBeVisible();
+    await expect(two.getByText("No filters.")).toBeVisible();
+    await expectSignedInAs(two, second, forbidden);
+  });
+
   await test.step("tab three: the project list of B", async () => {
     await focusTab(context, three);
     await three.getByRole("link", { name: PROJECTS, exact: true }).click();

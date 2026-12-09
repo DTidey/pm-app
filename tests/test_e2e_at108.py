@@ -328,7 +328,7 @@ def test_round3_address_and_history_checks() -> None:
         "new RegExp(`^/tasks/${UUID}$`),",
         "unexpected fragment",
         "export function returnStateProblems(",
-        'if (keys.join(",") !== "projectId,query") {',
+        '["account,projectId,query", "projectId,query", "account"].includes(keys.join(","))',
         "export async function recordHistoryWrites(",
         'for (const method of ["pushState", "replaceState"] as const) {',
         'const problems = shown.length === 0 ? ["no history write recorded"] : [];',
@@ -393,3 +393,38 @@ def test_switch_return_from_the_known_task() -> None:
     assert 'const KNOWN_TASK = "Agree the page list";' in spec
     assert "the return from the known task restores the filter for A" in spec
     assert "B returns to the board from the task: the filter stays empty" in spec
+
+
+# Round 4 (PM-33 A, F1): the screen 401 case holds the Cache Storage delete of the purge and
+# requires no signed-out view and no signed-in content while it waits
+def test_screen_401_holds_the_cache_delete() -> None:
+    spec = (TESTS / "at108-screen-signed-out.spec.ts").read_text("utf-8")
+    assert "await holdCacheDelete(page);" in spec
+    assert 'await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);' in spec
+    assert "pmE2eReleaseDelete?.()" in spec
+
+
+# Round 4 (F2): B goes Back to the board entry that A filtered, and the filter stays empty
+def test_switch_back_to_the_filtered_entry_of_a() -> None:
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    assert "B goes Back to the filtered board entry of A: the filter stays empty" in spec
+    assert 'expect(await returnState(two), "the state of the entry of A").toBeNull();' in spec
+
+
+# Round 4 (F5): tab one signs out from a task page, and the purge clears that entry
+def test_two_tabs_sign_out_from_a_task_page() -> None:
+    spec = (TESTS / "at108-two-tabs.spec.ts").read_text("utf-8")
+    assert 'expect(new URL(purge?.url ?? "https://x.invalid/").pathname).toBe(taskPath);' in spec
+    assert (
+        'expect(purge?.state, "the state of the task page entry after the purge").toBeNull();'
+        in spec
+    )
+
+
+# Round 4 (F6): every restore from the cache in the Back and Forward case has a first frame
+def test_back_forward_restores_have_first_frames() -> None:
+    spec = (TESTS / "at108-back-forward.spec.ts").read_text("utf-8")
+    assert "restoreFrameProblems(reports.reports)" in spec
+    assert "cacheRestores(reports.reports)" in spec
+    control = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    assert "a restore from the cache without its first-frame report fails" in control

@@ -5,6 +5,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  cacheRestores,
   expectIdOnlyAddresses,
   expectSignedInAs,
   expectSignedOut,
@@ -18,6 +19,7 @@ import {
   recordApiCaching,
   recordHistoryWrites,
   recordTabs,
+  restoreFrameProblems,
   visibleData,
 } from "./browser-state";
 import { forbiddenTexts } from "./leaks";
@@ -145,6 +147,11 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     expect(reports.leaks(0, forbidden, signInFrom), "frames before B signs in").toEqual([]);
     // During and after the sign-in of B, B's own user bar is allowed, but not A's.
     expect(reports.leaks(signInFrom, forbiddenForSecond), "frames of B").toEqual([]);
+    // Round 4 (F6): each restore from the back-forward cache has its own first-frame report, so
+    // the frame check read the first painted frame of every restore.
+    console.log(`Back and Forward: restores from the cache ${cacheRestores(reports.reports)}`);
+    expect(cacheRestores(reports.reports), "restores from the back-forward cache").toBeGreaterThan(0);
+    expect(restoreFrameProblems(reports.reports), "restores without a first frame").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
     expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);

@@ -70,7 +70,8 @@ export function addressProblems(address: string, forbidden: string[]): string[] 
 
 // Round 3: the history state that the app writes is null or the board return state
 // (web/src/route.ts, BoardReturn): exactly `projectId`, a full ID, and `query`, a page query of
-// known keys and values.
+// known keys and values. Round 4 (PM-33 A): a write can also name its `account`, a full ID, with
+// or without the board return.
 export function returnStateProblems(state: unknown, forbidden: string[]): string[] {
   if (state === null || state === undefined) {
     return [];
@@ -82,8 +83,14 @@ export function returnStateProblems(state: unknown, forbidden: string[]): string
   }
   const record = state as Record<string, unknown>;
   const keys = Object.keys(record).sort();
-  if (keys.join(",") !== "projectId,query") {
+  if (!["account,projectId,query", "projectId,query", "account"].includes(keys.join(","))) {
     problems.push(`keys ${keys.join(",")}`);
+  }
+  if ("account" in record && (typeof record.account !== "string" || !ID.test(record.account))) {
+    problems.push(`account ${String(record.account)}`);
+  }
+  if (keys.join(",") === "account") {
+    return problems;
   }
   if (typeof record.projectId !== "string" || !ID.test(record.projectId)) {
     problems.push(`projectId ${String(record.projectId)}`);
@@ -395,6 +402,28 @@ export function expectRestoredFromCache(
     .slice(shown + 1)
     .some((report) => report.event === "first-frame" && report.persisted && report.path === path);
   expect(frame, `first-frame report of the restore of ${path}`).toBe(true);
+}
+
+// Round 4 (F6): every restore from the back-forward cache in the reports has a first-frame report
+// of the same path after its pageshow. Returns the restores without one.
+export function restoreFrameProblems(reports: Report[]): string[] {
+  const problems: string[] = [];
+  reports.forEach((report, index) => {
+    if (report.event !== "pageshow" || !report.persisted) {
+      return;
+    }
+    const frame = reports
+      .slice(index + 1)
+      .some((next) => next.event === "first-frame" && next.persisted && next.path === report.path);
+    if (!frame) {
+      problems.push(`restore of ${report.path} has no first-frame report`);
+    }
+  });
+  return problems;
+}
+
+export function cacheRestores(reports: Report[]): number {
+  return reports.filter((report) => report.event === "pageshow" && report.persisted).length;
 }
 
 // Round 2: entries that the app must purge at a session end (clearBrowserState() in
