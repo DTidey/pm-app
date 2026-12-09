@@ -7,6 +7,7 @@ profile by email. A new profile gets the Portfolio viewer role and nothing else 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -46,6 +47,38 @@ async def sign_in_profile(
     return Profile(id=row.id, role=Role(row.role), suspended=row.suspended)
 
 
+async def insert_profile(connection: AsyncConnection, issuer: str, subject: str) -> bool:
+    """Create a profile without attributes if none exists. Return True when it created one.
+
+    `ON CONFLICT DO NOTHING` takes no lock on an existing row, so the caller can lock the
+    profiles later, in ID order (DEC-29.4, packet 038).
+    """
+    inserted = await connection.execute(
+        insert(user)
+        .values(id=uuid.uuid7(), okta_issuer=issuer, okta_subject=subject)
+        .on_conflict_do_nothing(constraint="uq_user_okta_identity")
+        .returning(user.c.id)
+    )
+    return inserted.one_or_none() is not None
+
+
+async def lock_profiles(
+    connection: AsyncConnection, issuer: str, subjects: Sequence[str]
+) -> dict[str, Profile]:
+    """Lock the profiles of these subjects FOR UPDATE in one statement, in ID order, and return
+    them by subject. PostgreSQL locks the rows after the sort, so in `id` order."""
+    rows = await connection.execute(
+        select(user.c.id, user.c.role, user.c.suspended, user.c.okta_subject)
+        .where(user.c.okta_issuer == issuer, user.c.okta_subject.in_(subjects))
+        .order_by(user.c.id)
+        .with_for_update()
+    )
+    return {
+        row.okta_subject: Profile(id=row.id, role=Role(row.role), suspended=row.suspended)
+        for row in rows
+    }
+
+
 async def ensure_profile(
     connection: AsyncConnection, issuer: str, subject: str
 ) -> tuple[Profile, bool]:
@@ -54,22 +87,8 @@ async def ensure_profile(
     The operator commands use this. A profile that exists keeps its name and email. The flag is
     True when this call created the profile.
     """
-    created = (
-        await connection.execute(
-            insert(user)
-            .values(id=uuid.uuid7(), okta_issuer=issuer, okta_subject=subject)
-            .on_conflict_do_nothing(constraint="uq_user_okta_identity")
-            .returning(user.c.id)
-        )
-    ).one_or_none() is not None
-    row = (
-        await connection.execute(
-            select(user.c.id, user.c.role, user.c.suspended)
-            .where(user.c.okta_issuer == issuer, user.c.okta_subject == subject)
-            .with_for_update()
-        )
-    ).one()
-    return Profile(id=row.id, role=Role(row.role), suspended=row.suspended), created
+    created = await insert_profile(connection, issuer, subject)
+    return (await lock_profiles(connection, issuer, [subject]))[subject], created
 
 
 async def set_role(connection: AsyncConnection, user_id: uuid.UUID, role: Role) -> None:

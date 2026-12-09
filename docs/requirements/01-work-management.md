@@ -721,6 +721,12 @@ C (DEC-03, DEC-07, selected by DEC-31.1): Search, My tasks and in-app notificati
 
 > Superseded (R-049, DEC-29): "stable ordering: exact ID first, then title/name and ID"
 
+C (DEC-46.1): Indexed text matching for search waits until OI-12 confirms that the central PostgreSQL service provides `pg_trgm`. Until then, name, title and bare-number text matching can use a sequential scan. Display-ID lookups stay indexed. The FND-01 rule of indexed queries stays. A later packet adds the indexed text matching. Packet 033 measures search in the approved interactive performance workload. (added 2026-12-09, DEC-46)
+
+C (DEC-46.3): Name and title text matching is "contains", case-insensitive. This is the rule of the board text filter (KX-03). It is not "starts with". (added 2026-12-09, DEC-46)
+
+C (DEC-46.4): Increment 4 builds the explicit archive switch, with the archive writes. Increment 2 search shows unarchived records only. (added 2026-12-09, DEC-46)
+
 C (DEC-03): Display-ID lookup (DEC-26, DEC-27): (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
 
 * Matching is case-insensitive.
@@ -729,7 +735,7 @@ C (DEC-03): Display-ID lookup (DEC-26, DEC-27): (revised 2026-12-03, DEC-31) Sup
 * A number without a prefix matches task and project display numbers. An exact number match comes before any prefix match. For example, `104` lists `T-104` and `P-104` before `T-1042`. A number without a prefix also matches title and name text. (revised 2026-12-02, R-049, DEC-29)
 * Risks/issues are not in search in the first release. A term with the `RI-` prefix is treated as ordinary text.
 * Order: exact display-ID matches, then display-ID prefix matches, then title/name matches. Within each group, projects come before tasks, then display ID ascending. This is the only sort order for search results. (revised 2026-12-02, R-049, DEC-29)
-* The display ID is for people to read and search. API requests identify records by their canonical ID. A canonical ID is not a search term.
+* The display ID is for people to read and search. API requests identify records by their canonical ID. A canonical ID is not a search term. C (DEC-46.2): A term in the canonical UUID form (8-4-4-4-12 hexadecimal digits, any case) is no search term. It matches nothing, also when a title or name contains that text. (added 2026-12-09, DEC-46)
 * There is no separate direct lookup by display ID. A "lookup" in these rules is a search for a display ID. (revised 2026-12-02, R-049, DEC-29)
 * A lookup of a display ID that the actor cannot read has the same result as a display ID that does not exist. Search never shows sequence positions or how many numbers were issued.
 
@@ -1150,3 +1156,4 @@ Modals and meanings that the requester must examine:
 | KX-07 (section 9.2) | Packet 019 (2026-12-07). New P sentence: the activity on the task page shows the newest entry first. KX-07 gives no order. The C text of KX-07 does not change. Header unchanged | Packet 019 |
 | Section 5.1 | DEC-43 (2026-12-07). The team retirement integrity rule gets a C (DEC-43) sentence. The service refuses to move a task out of Done while its responsible team is retired (`409 team_retired`). A reorder inside Done stays allowed. No existing text replaced. Header unchanged | DEC-43 |
 | MY-01 (section 10) | DEC-44 (2026-12-08). New C (DEC-44.6) sentence: My tasks sorts its rows by display ID descending. MY-01 gave no order, and KX-11 says that My tasks keeps its own sort rule. No existing text replaced. Header unchanged | DEC-44 |
+| FND-01 (section 10) | DEC-46 (2026-12-09). New C (DEC-46.1), C (DEC-46.3) and C (DEC-46.4) paragraphs after FND-01. Indexed text matching waits for `pg_trgm` (OI-12). Text matching is "contains". The archive switch comes in Increment 4. New C (DEC-46.2) sentence in the display-ID lookup rules: a canonical UUID term matches nothing. The rule of indexed queries stays. No existing text replaced. Header unchanged | DEC-46 |

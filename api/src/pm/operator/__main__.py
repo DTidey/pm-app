@@ -19,11 +19,12 @@ from collections.abc import Sequence
 
 from pydantic import ValidationError
 
-from pm.auth.bootstrap import BootstrapOutcome, bootstrap_administrator
+from pm.auth.bootstrap import BootstrapOutcome
 from pm.auth.sessions import purge_sessions
 from pm.config import Environment, OperatorSettings
+from pm.operator.access_change import admin_bootstrap, dev_seed
 from pm.operator.database import operator_engine
-from pm.operator.dev_seed import is_dex_issuer, seed_demo, seed_fixture, seed_roles
+from pm.operator.dev_seed import is_dex_issuer
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -64,7 +65,7 @@ async def _bootstrap(settings: OperatorSettings, issuer: str, subject: str) -> i
     engine = operator_engine(settings)
     try:
         async with engine.begin() as connection:
-            outcome = await bootstrap_administrator(
+            outcome = await admin_bootstrap(
                 connection, issuer, subject, _operator_account(settings)
             )
     finally:
@@ -93,9 +94,7 @@ async def _dev_seed(settings: OperatorSettings) -> int:
     engine = operator_engine(settings)
     try:
         async with engine.begin() as connection:
-            results = await seed_roles(connection, issuer, _operator_account(settings))
-            results["fixture"] = await seed_fixture(connection, issuer)
-            results["demo"] = await seed_demo(connection, issuer)
+            results = await dev_seed(connection, issuer, _operator_account(settings))
     finally:
         await engine.dispose()
     for username, result in results.items():

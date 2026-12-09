@@ -69,12 +69,22 @@ async def protected_write(
     Raise NotFoundError for a missing or disabled actor, or a project that the fresh actor
     cannot see. The error does not disclose which one.
     """
-    revision = select(disclosure_revision.c.value)
-    await connection.execute(revision.with_for_update(read=not access_change))
+    await lock_disclosure_revision(connection, exclusive=access_change)
     actor = await load_actor(connection, user_id)
     if actor is None or not actor.enabled:
         raise NotFoundError()
     return WriteAuthority(actor, await lock_projects(connection, actor, projects))
+
+
+async def lock_disclosure_revision(connection: AsyncConnection, *, exclusive: bool) -> None:
+    """Step 1 of the DEC-29.4 lock order: the `disclosure_revision` row, FOR SHARE, or FOR UPDATE
+    for an access change. It must be the first lock of the transaction.
+
+    protected_write() calls it. The operator commands, which have no actor, call it directly
+    with `exclusive=True` (packet 038).
+    """
+    revision = select(disclosure_revision.c.value)
+    await connection.execute(revision.with_for_update(read=not exclusive))
 
 
 async def lock_projects(
@@ -107,10 +117,11 @@ async def bump_disclosure_revision(
 ) -> None:
     """Increment the disclosure revision (JOB-04, AC-25 rule 20) in the caller's transaction.
 
-    Call it only inside a protected write with `access_change=True`, which already holds the row
-    FOR UPDATE, and only when the write changes access state. `change` names the change (`kind`)
-    and the IDs and states before and after it. It becomes the internal `access.changed` event
-    (ARCHITECTURE.md 6.4, AC-27 rule 14). `NOTIFY disclosure_changed` goes at commit (P, 6.4).
+    Call it only in a transaction that already holds the row FOR UPDATE (a protected write with
+    `access_change=True`, or an operator command), and only when the write changes access state.
+    `change` names the change (`kind`) and the IDs and states before and after it. It becomes
+    the internal `access.changed` event (ARCHITECTURE.md 6.4, AC-27 rule 14).
+    `NOTIFY disclosure_changed` goes at commit (P, 6.4).
     """
     await connection.execute(
         update(disclosure_revision).values(value=disclosure_revision.c.value + 1)
