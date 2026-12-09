@@ -1269,3 +1269,77 @@ test("My tasks follows the address on navigation and on Back", async () => {
   expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(true);
   expect(callsTo(mock, done)).toHaveLength(2);
 });
+
+// Packet 034 round 3 (PM-29 A, AT-108): the restore and resume handlers hide the signed-in
+// content in the same task as the event, before the browser paints a frame. No act() wraps the
+// event, so a state update that React commits later leaves the content on the page.
+function dispatchUnwrapped(target: EventTarget, event: Event) {
+  target.dispatchEvent(event);
+}
+
+test("a page restored from the back-forward cache hides the content before the first paint", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const restoredMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => restoredMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  const event = new Event("pageshow");
+  Object.defineProperty(event, "persisted", { value: true });
+  dispatchUnwrapped(window, event);
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  await act(async () => {
+    restoredMe.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+});
+
+test("a resumed tab hides the content in the visibilitychange task, before the first paint", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const resumeMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  setVisibility("hidden");
+  visibility = "visible";
+  dispatchUnwrapped(document, new Event("visibilitychange"));
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  await act(async () => {
+    resumeMe.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+});
+
+test("a screen 401 that answers before /me purges the history state and the storage", async () => {
+  window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", `/projects/${PROJECT_ID}`);
+  const focusMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  window.localStorage.setItem("seed", "A");
+  window.sessionStorage.setItem("seed", "A");
+  focus();
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(window.history.state).toBeNull();
+  expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+  // The later /me 401 of the same focus changes nothing.
+  await act(async () => {
+    focusMe.resolve(json({ type: "unauthenticated" }, 401));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(window.history.state).toBeNull();
+});
