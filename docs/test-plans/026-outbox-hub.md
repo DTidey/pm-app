@@ -30,14 +30,14 @@ Spec: `docs/specs/026-outbox-hub.md`
 
 | AC | Tests |
 |---|---|
-| AC1 | `api/tests/test_outbox_migration.py`: `test_runtime_role_outbox_privileges`, `test_runtime_role_uses_outbox`, `test_adversarial_runtime_role_limits` (4 cases), `test_outbox_checks` (3 cases), `test_unique_pos`, `test_downgrade_removes_outbox`. `api/tests/test_migration_metadata.py`: the exact table set and `test_autogenerate_finds_no_difference`. `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0007`). `tests/test_workflow_docs.py::test_readme_grants_match_migrations` |
+| AC1 | `api/tests/test_outbox_migration.py`: `test_runtime_role_outbox_privileges`, `test_runtime_role_uses_outbox`, `test_adversarial_runtime_role_limits` (4 cases), `test_outbox_checks` (3 cases), `test_unique_pos`, `test_downgrade_removes_outbox`. Round 4: both privilege checks include `MAINTAIN`. `api/tests/test_migration_metadata.py`: the exact table set and `test_autogenerate_finds_no_difference`. `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0007`). `tests/test_workflow_docs.py::test_readme_grants_match_migrations` |
 | AC2 | `api/tests/test_outbox_publish.py`: `test_events_commit_in_order`, `test_commit_step_order`, `test_no_events_no_lock`, `test_rejected_write_writes_nothing`, `test_disabled_actor_writes_nothing`, `test_retry_keeps_only_last_attempt`, `test_outbox_lock_timeout`, `test_concurrent_publishers` (A commits, A rolls back). `api/tests/test_task_team_access.py::test_team_body_lock_order` (the outbox lock is the last lock) |
 | AC3 | `api/tests/test_outbox_events.py`: `test_create`, `test_create_operational`, `test_move`, `test_move_without_change`, `test_reorder` (project and team board), `test_edit`, `test_edit_without_change`, `test_edit_with_team_change`, `test_assign_other`, `test_assign_self_and_again`, `test_unassign`, `test_refused_writes`. Codex round 2: `test_reorder_sole_card` (4 cases), `test_reorder_edge_card_to_its_edge` (2), `test_reorder_between_current_neighbours` (2), `test_reorder_repair_without_change` (2), `test_reorder_real_change_publishes_once` (2), `test_edit_noop_bodies` (2). `api/tests/test_outbox_access.py::test_more_noop_access_writes`. Codex round 3: `test_reorder_past_archived_to_top` (2), `test_reorder_past_archived_to_bottom` (2), `test_reorder_between_visible_neighbours_past_archived` (2), `test_reorder_with_archived_real_change` (2) |
 | AC4 | `api/tests/test_outbox_access.py`: `test_access_change_publishes` (role, suspension, membership add, membership remove), `test_reactivate_and_retire_publish`, `test_no_change_publishes_nothing`, `test_operational_team_change`, `test_old_team_write_waits_then_denied`, `test_more_noop_access_writes`. `api/tests/test_protected_write.py`: `test_access_change_lock`, `test_bump_commits_or_rolls_back`. `api/tests/test_task_team_access.py`: every packet 036 test |
 | AC5 | `api/tests/test_outbox_sessions.py`: `test_logout_sends_session_id`, `test_sign_in_replacing_session`, `test_logout_without_session_sends_nothing`, `test_rolled_back_delete_sends_nothing` |
 | AC6 | `api/tests/test_outbox_events.py::test_payloads_hold_identifiers_only`, `api/tests/test_live_hub.py::test_no_pos_leaves_the_hub`. Codex round 3: `test_live_hub.py::test_boundary_drops_bad_events`, `test_boundary_drops_bad_signals`, `test_outbox_publish.py::test_collector_refuses_bad_payload` (3 cases) |
-| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals`. `api/tests/test_outbox_publish.py::test_concurrent_publishers` (2 cases). Codex round 3: `test_stalled_listener_reconnects`, `test_listener_keepalives` |
-| AC8 | `api/tests/test_outbox_purge.py`: `test_purge_boundary`, `test_timer_runs_at_start_and_repeats`, `test_failed_run_keeps_timer` |
+| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals`. `api/tests/test_outbox_publish.py::test_concurrent_publishers` (2 cases). Codex round 3: `test_stalled_listener_reconnects`, `test_listener_keepalives`. Round 4: `test_stop_during_probe` |
+| AC8 | `api/tests/test_outbox_purge.py`: `test_purge_boundary`, `test_timer_runs_at_start_and_repeats`, `test_failed_run_keeps_timer`. Round 4: `test_purge_exact_hours_across_dst` |
 | AC9 | `api/tests/test_live_runtime.py::test_lifespan_runs_live_tasks`. Review of `CHANGELOG.md`, `log/changelog-2026-12-08.md`, this test plan and the PR draft |
 
 ## Mapping to the acceptance tests in 06
@@ -88,6 +88,18 @@ Spec: `docs/specs/026-outbox-hub.md`
 - Finding 3: the test removes `task.left_board` from `PAYLOAD_KEYS` for its run. A `task.left_board` row then has an unknown type. The database check refuses any other type.
 - The hub and publish tests now use valid `task.changed` payloads with a test tag in `fields` (`tagged()` in `outbox_support.py`). The boundary check gives them to the receivers.
 - Finding 4: `test_bump_commits_or_rolls_back` listens on `disclosure_changed` and `outbox` before the failed write. It asserts no notification and no outbox row.
+
+## Round 4
+- Test first. The new and changed tests ran against tip `f6a18a0` before any fix.
+- These failed at `f6a18a0`:
+  - `test_stop_during_probe`: the probe task was still pending after the hub stopped.
+  - `test_purge_exact_hours_across_dst`: the purge deleted 2 rows, not 1.
+- These passed at `f6a18a0`: `test_runtime_role_outbox_privileges` and `test_downgrade_removes_outbox`, with `MAINTAIN` in the checked set. The runtime role never had `MAINTAIN`, so the stronger check passes.
+- After the fixes, all of these pass. `test_stop_during_probe`, `test_stalled_listener_reconnects` and `test_purge_exact_hours_across_dst` passed 3 runs in a row.
+- `test_stop_during_probe` replaces the probe with a query that never answers, then stops the hub. It asserts that the probe task is done and that `listening` is false.
+- `test_purge_exact_hours_across_dst` sets a POSIX session time zone (PostgreSQL appendix B.5). Its summer time begins 12 to 13 hours before `now()`.
+  - The test first shows that `now() - interval '1 day'` is then 23 hours.
+  - Then a row 23.5 hours old stays, and a row 24.5 hours old goes.
 
 ## Adversarial cases
 Beyond the edge cases of the spec:

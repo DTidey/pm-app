@@ -13,7 +13,8 @@
   5. It runs `pg_notify('outbox', '')`, and the transaction commits.
   - A write with no events takes no lock. A rejected write rolls back with its events. A lock timeout uses the existing retry path, then `503`.
 - The events (spec 025, section c):
-  - task create, move, reorder, edit and the assignee writes. A reorder publishes only when the column order changes: `column.changed` and `task.changed`, and `notifications.changed` for a notified assignee
+  - task create, move, edit and the assignee writes: `column.changed` and `task.changed`, and `notifications.changed` for a notified assignee. Create publishes `column.changed` only
+  - task reorder: only `column.changed {order}` for the reordered board, and only when the non-archived column order changes
   - every disclosure revision increment: the internal `access.changed` event and `NOTIFY disclosure_changed`. This covers role, suspension, reactivation, membership add and remove, team retirement and the team change of packet 036
   - sign-out and a sign-in that replaces a session: `NOTIFY session_ended` with the session row ID, from `delete_session()`.
 - The hub loop (`pm.live.hub.LiveHub`):
@@ -64,6 +65,14 @@
   - Network: one more long-lived database connection for `LISTEN`, with the same TLS rules as the pool (DEC-31.5, OI-13).
   - Input: the channel names are constants, and the statements use bound values.
 
+## Round 4
+- David answered PM-20 A on 2026-12-09. Findings 1, 2 and 6 do not change code. "Open Risks" records findings 1 and 2.
+- Finding 3: a stopped hub ends its liveness probe and clears `listening`. Refer to `api/src/pm/live/hub.py:121` (`run()`) and `api/src/pm/live/hub.py:211` (`_check_alive()`).
+- Finding 4: the purge cutoff is the exact `interval '24 hours'`. Refer to `api/src/pm/live/purge.py:23` and `api/src/pm/live/purge.py:29`.
+- Finding 5: the exact-privilege test of `outbox` also checks `MAINTAIN` (`api/tests/test_outbox_migration.py:46`).
+- Finding 7: the summary line above now says that a reorder publishes only `column.changed {order}`.
+- Test first: `test_stop_during_probe` and `test_purge_exact_hours_across_dst` failed at `f6a18a0` and pass now. The `MAINTAIN` checks passed at `f6a18a0` too.
+
 ## Codex round 3
 - Finding 1 (blocking, AC3): the reorder comparison leaves out archived cards. A reorder past an archived card, to the same visible place, publishes nothing. Rank calculations still count archived cards.
 - Finding 2 (blocking, AC7): the hub runs `SELECT 1` on the `LISTEN` connection every 10 seconds. No answer within 5 seconds takes the reconnect path. libpq keepalives apply to that connection only.
@@ -80,15 +89,15 @@
 - Finding 3: the long sentences of the spec, this draft and `CHANGELOG.md` are split. The README grant line stays: it is inside the fenced SQL block, which `test_readme_grants_match_migrations` parses.
 
 ## Validation
-- Final runs (Codex round 3), on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
+- Final runs (round 4), on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
   - `make lint` passed: Ruff, `ruff format --check`, mypy strict (205 files), import-linter with 4 contracts kept, `tsc` and ESLint.
-  - `make test` passed: pytest 2646 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
+  - `make test` passed: pytest 2648 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
   - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, npm audit found 0 vulnerabilities in `web/` and `e2e/`.
   - `make precommit` passed (ruff and ruff-format).
 - The first full run, with the shared `.venv`, found 3 failures:
   - the README grant list and the head revision in `test_database.py`. A later commit fixes both.
   - `test_contracts_kept`. That test removes `PYTHONPATH`, so its `lint-imports` loaded `pm` from another checkout through the shared `.venv`. It passes in the private environment.
-- The packet adds 88 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
+- The packet adds 90 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
 - `make e2e-dev` did not run. The brief excluded it.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `3896e0b` as the base.
 - The shared `.venv` did not change. The tests never connected to `pm_app_dev`.
@@ -111,6 +120,12 @@
 - Hermes re-points the `down_revision` of the packet that merges second to the head of the first, before its PR merges. Alembic then keeps one head.
 
 ## Open Risks
+- Hub payload values (David, PM-20 A, 2026-12-09). The hub checks payload key names but not their values. This check is best effort.
+  - The controls: only the server's own event builders write the outbox, and the collector checks the keys.
+  - Nothing reaches a client before packet 027.
+- Hub stall detection (David, PM-20 A, 2026-12-09). Stall detection is best effort in this packet.
+  - The hub can still stall while it sets up `LISTEN`, or while it reads the outbox through the pool.
+  - The liveness probe can delay the 1-second outbox read for up to 5 seconds.
 - OI-13 stays open. Production needs one direct or session-pooled `LISTEN` connection to the central instance. The API now needs the pool plus one connection.
 - The outbox lock serialises the last step of every write with events. DEC-37.10 requires a measurement on the central instance before the Increment 2 live acceptance (packet 033).
 - The development stack (`api-dev`) now opens the `LISTEN` connection at start-up and runs the hourly purge on its database. A database without migration `0007` gives a logged hub error and a retry loop until the migration runs.

@@ -98,3 +98,13 @@
 - The database check allows only the five event types. The unknown-type test therefore removes one type from `PAYLOAD_KEYS` for its run.
 - Finding 5: a run of the new tests against a `git archive` copy of `main` showed that no new test passes on `main`. The round 2 test plan said that two tests pass there. That was wrong.
 
+## Round 4 (packet 026, 2026-12-09)
+- Finding 3: a hub that stopped during a liveness probe left the probe task running. The probe now ends in a `finally` block of `_check_alive()`.
+- The block closes the socket first, then cancels and awaits the task. So psycopg does not send its own cancel request.
+- `run()` clears `listening` in a `finally` block, so a stopped hub never reports that it listens.
+- Finding 4: psycopg sends `timedelta(hours=24)` as "1 day". Across a daylight-saving change in the session time zone, "1 day" is 23 or 25 hours.
+- The cutoff is now the SQL literal `interval '24 hours'`, which is always 24 hours.
+- The test cannot move `now()`. So it builds a POSIX time zone whose summer time began 12 to 13 hours ago.
+- Finding 5: PostgreSQL 17 adds the `MAINTAIN` table privilege. The outbox privilege test checks that the runtime role does not have it.
+- David answered PM-20 A. The hub payload value check and the stall detection stay best effort. The spec and the PR draft record both risks.
+

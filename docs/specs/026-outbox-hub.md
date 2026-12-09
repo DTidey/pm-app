@@ -182,6 +182,7 @@ Test interface: `LiveHub.add_receiver(receiver)`. The hub calls each receiver wi
 
 ### Outbox purge (DEC-45.10, DEC-45.17)
 - `purge_outbox()` deletes the `outbox` rows whose `created_at` is more than 24 hours before `now()`. It returns the number of deleted rows.
+- The cutoff uses the exact interval `interval '24 hours'`. A daylight-saving change in the session time zone does not move it (round 4).
 - The API lifespan runs it at start-up and then every hour, in the runtime role. Each run logs one summary line with the number of deleted rows.
 - A failed run logs the error. The next run is one hour later. The failure does not stop the API.
 
@@ -201,14 +202,14 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 ```
 
 ## Acceptance criteria
-- AC1: Migration `0007` creates the table `outbox` and the sequence `outbox_pos` as "Outbox row" states. The runtime role has exactly `INSERT`, `SELECT` and `DELETE` on `outbox` and only `USAGE` on `outbox_pos`. The downgrade to `0006` removes both, and a new upgrade restores them with the grants. Autogenerate finds no difference.
+- AC1: Migration `0007` creates the table `outbox` and the sequence `outbox_pos` as "Outbox row" states. The runtime role has exactly `INSERT`, `SELECT` and `DELETE` on `outbox` and only `USAGE` on `outbox_pos`. It has no PostgreSQL 17 `MAINTAIN` on `outbox`. The downgrade to `0006` removes both, and a new upgrade restores them with the grants. Autogenerate finds no difference.
 - AC2: `run_protected_write()` collects the events of each attempt. Before the commit, it takes the outbox advisory lock with a 2-second `lock_timeout`. Then it inserts the events in the order raised, with `pos` from `outbox_pos`, and sends `NOTIFY outbox`. A write with no events takes no outbox lock and sends no notification. A rejected or rolled-back write leaves no outbox row and sends no notification. A lock timeout on the outbox lock gives the retry path and then `503`.
 - AC3: Each Increment 2 write of the "Writes and their events" table writes exactly the listed events, in the listed order, as the runtime role. A write that changes nothing writes no event. A reorder compares the non-archived order of the column before and after its write.
 - AC4: Every disclosure revision increment writes `access.changed` with its `kind` and IDs, and sends `NOTIFY disclosure_changed`, in the same transaction. An operational-task team change writes `access.changed` with the old and new team. Take a write by an old-team user that waits on the exclusive lock of the team change. The server then denies it with the missing-task `404`, and it writes no outbox row (AC-28).
 - AC5: Sign-out and a sign-in that replaces an earlier session send `NOTIFY session_ended` with the session row ID only. A sign-out without a session row sends nothing.
 - AC6: Outbox payloads hold only the keys of the "Event types" table. They hold no title, text, value or `pos`. No `HubEvent` or `HubSignal` holds `pos` (R-001 groundwork). The hub drops and logs an event outside `PAYLOAD_KEYS`, and a malformed signal. Then it goes on with the next one.
-- AC7: The hub runs as the runtime role and starts at the highest committed `pos`. It gives every later committed event to the test interface once and in `pos` order. It skips a gap from a rolled-back write. With two concurrent publishers, the second waits for the outbox lock of the first, and the hub gives their events in `pos` order. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. A `LISTEN` connection that stops answering counts as ended within the liveness bound. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
-- AC8: `purge_outbox()` deletes rows older than 24 hours and keeps newer rows, as the runtime role. The API lifespan runs it at start-up and every hour, and logs the number of deleted rows. A failed run does not stop the timer.
+- AC7: The hub runs as the runtime role and starts at the highest committed `pos`. It gives every later committed event to the test interface once and in `pos` order. It skips a gap from a rolled-back write. With two concurrent publishers, the second waits for the outbox lock of the first, and the hub gives their events in `pos` order. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. A `LISTEN` connection that stops answering counts as ended within the liveness bound. A stopped hub leaves no probe task and does not report that it listens. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
+- AC8: `purge_outbox()` deletes rows older than exactly 24 hours and keeps newer rows, as the runtime role. The API lifespan runs it at start-up and every hour, and logs the number of deleted rows. A failed run does not stop the timer.
 - AC9: The API lifespan starts the hub and the purge timer and stops both at shutdown. `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change.
 
 ## Security considerations
@@ -264,6 +265,14 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - AC8 -> `api/tests/test_outbox_purge.py`
 - AC9 -> `api/tests/test_live_runtime.py` and review of the documents
 
+## Risks and open items
+- Hub payload values (David, PM-20 A, 2026-12-09). The hub checks payload key names but not their values. This check is best effort.
+  - The controls: only the server's own event builders write the outbox, and the collector checks the keys.
+  - Nothing reaches a client before packet 027.
+- Hub stall detection (David, PM-20 A, 2026-12-09). Stall detection is best effort in this packet.
+  - The hub can still stall while it sets up `LISTEN`, or while it reads the outbox through the pool.
+  - The liveness probe can delay the 1-second outbox read for up to 5 seconds.
+
 ## Follow-ups
 - ARCHITECTURE.md 6.2: record the outbox order key, the event payload keys of this spec and the `boards` key.
 - ARCHITECTURE.md 7.5: `policy.bump_disclosure(tx)` is `bump_disclosure_revision(connection, events, change)`.
@@ -286,3 +295,6 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - 2026-12-09 (Codex round 3, finding 1): the reorder comparison leaves out archived cards. No board shows them. Tasks that some actors cannot read stay in it.
 - 2026-12-09 (Codex round 3, finding 2): the hub checks its `LISTEN` connection with `SELECT 1` every 10 seconds, with a 5-second bound. libpq keepalives also apply.
 - 2026-12-09 (Codex round 3, finding 3): one key list, `PAYLOAD_KEYS`, serves the collector and the hub. The hub enforces AC6 at its boundary, not only the builders.
+- 2026-12-09 (round 4): a stopped hub ends its liveness probe and no longer reports that it listens.
+- 2026-12-09 (round 4): the purge cutoff is `interval '24 hours'`. A `timedelta` reaches PostgreSQL as "1 day", which can be 23 or 25 hours.
+- 2026-12-09 (round 4): David answered PM-20 A. The hub payload value check and the stall detection stay best effort. "Risks and open items" records both.
