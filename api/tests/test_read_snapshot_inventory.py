@@ -304,3 +304,42 @@ async def test_adversarial_unentered_actor_snapshot_detected(
     app.include_router(router)
     requests: dict[str, Paths] = {"/api/v1/unentered": lambda w, t: "/api/v1/unentered"}
     assert await _unguarded(app, world, requests, monkeypatch) == ["/api/v1/unentered"]
+
+
+# AC2, AC5 round 3 (Codex F1): a block that binds the snapshot actor to another name, then decides
+# with the stale request actor inside the block, is found
+STALE_INSIDE = (
+    "async def f(engine, actor):\n"
+    "    async with actor_snapshot(engine, actor.user_id) as (connection, fresh):\n"
+    "        return visible(actor)\n"
+)
+
+
+# The rule: every `async with actor_snapshot(...)` binds exactly `(connection, actor)`. Each
+# other target form breaks it.
+@pytest.mark.parametrize(
+    "target",
+    [" as (connection, fresh)", " as snap", " as (connection, *rest)", ""],
+)
+def test_adversarial_stale_actor_inside_block_detected(target: str) -> None:
+    source = STALE_INSIDE.replace(" as (connection, fresh)", target)
+    assert early_actor_uses(source) != []
+    fine = STALE_INSIDE.replace("fresh", "actor")
+    assert early_actor_uses(fine) == []
+
+
+# AC5 round 3 (Codex F2): a route that enters the qualified `snapshot.actor_snapshot()` is guarded
+async def test_qualified_actor_snapshot_route_is_guarded(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    router = APIRouter(prefix="/api/v1")
+
+    @router.get("/qualified")
+    async def qualified(request: Request, actor: InteractiveActor) -> dict[str, str]:
+        engine = request.app.state.engine
+        async with snapshot.actor_snapshot(engine, actor.user_id) as (_connection, actor):
+            return {"user": str(actor.user_id)}
+
+    app.include_router(router)
+    requests: dict[str, Paths] = {"/api/v1/qualified": lambda w, t: "/api/v1/qualified"}
+    assert await _unguarded(app, world, requests, monkeypatch) == []
