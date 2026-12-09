@@ -134,8 +134,11 @@ Payload keys. Every ID is a UUID string. A payload holds no title, text, name, f
 |---|---|
 | `column.changed` | `task_id`, `project_id` (null for an operational task), `team_id`, `boards` (`project`, `team` or both), `column` (a workflow state), `change`. A team change adds `old_team_id` |
 | `task.changed` | `task_id`, `project_id`, `team_id`, `change`, `fields` (the changed field keys). A team change adds `old_team_id` |
+| `task.left_board` | `task_id`, `project_id`, `team_id`, `boards`. No Increment 2 write publishes it |
 | `notifications.changed` | `user_id` (the recipient), `task_id` |
-| `access.changed` | `kind` (the audit or activity action name) and the IDs and states before and after the change |
+| `access.changed` | `kind` (the audit or activity action name) and the IDs and states before and after the change: `user_id`, `from_role`, `to_role`, `team_id`, `task_id`, `project_id`, `from_team_id`, `to_team_id` |
+
+`PAYLOAD_KEYS` in `pm.live.outbox` holds this table (Codex round 3). The collector refuses a payload outside it. The hub checks every event against it.
 
 `change` is one value of the P list of ARCHITECTURE.md 6.1. This packet uses `created`, `detail`, `workflow`, `scope` and `order`.
 
@@ -145,7 +148,7 @@ Payload keys. Every ID is a UUID string. A payload holds no title, text, name, f
 |---|---|
 | Task create (`create_task()`) | `column.changed {created}` for the To Do column |
 | Task move (`move_task()`) to another state | `column.changed {workflow}` for the old column, the same for the new column, `task.changed {workflow}` |
-| Task reorder (`reorder_task()`) | `column.changed {order}`, with `boards` the reordered board only. Only when the visible order of the column changes |
+| Task reorder (`reorder_task()`) | `column.changed {order}`, with `boards` the reordered board only. Only when the non-archived order of the column changes |
 | Task edit of title or description (`update_task()`) | `column.changed {detail}`, `task.changed {detail}` with `fields` |
 | Team change (`update_task()`) | `column.changed {scope}`, `task.changed {scope}`, then `access.changed {kind: task.team_changed}` with `task_id`, `project_id`, `from_team_id` and `to_team_id` |
 | Assignee added (`add_assignee()`) | `column.changed {detail}`, `task.changed {detail}` with `fields: ["assignees"]`, then `notifications.changed` when the write records a notification |
@@ -162,13 +165,18 @@ An edit that changes the text and the team publishes the `detail` events, then t
 - `logout()` and `callback()` call `delete_session()`. So sign-out and a sign-in that replaces a session send the signal. `purge_sessions()` and `suspend_user()` send none (spec 025, section d2).
 
 ### Hub (spec 025, section c, hub side)
-1. `LiveHub.run()` opens one psycopg `AsyncConnection` in autocommit mode, outside the SQLAlchemy pool. It uses the runtime database URL and the same TLS connect arguments as the engine. It runs `LISTEN outbox`, `LISTEN disclosure_changed` and `LISTEN session_ended`.
+1. `LiveHub.run()` opens one psycopg `AsyncConnection` in autocommit mode, outside the SQLAlchemy pool. It uses the runtime database URL and the same TLS connect arguments as the engine. It also sets libpq TCP keepalives on this connection only. It runs `LISTEN outbox`, `LISTEN disclosure_changed` and `LISTEN session_ended`.
 2. At the first start, after the `LISTEN` commands, the hub sets its cursor to `coalesce(max(pos), 0)` of `outbox`. There is no replay (C, RT-07).
 3. The hub reads `pos > cursor ORDER BY pos LIMIT 500` through the runtime engine. It reads again until a batch has fewer than 500 rows. It reads after each `outbox` notification and at least once every second.
 4. The hub gives each event to the test interface in `pos` order. Then the cursor moves to the `pos` of that event. A missing `pos` is a permanent gap, and the read skips it (C, DEC-37.10).
-5. The hub gives each `disclosure_changed` and `session_ended` notification to the test interface as a signal.
+   - Boundary check (AC6, Codex round 3): the hub drops an event with an unknown type, a key outside `PAYLOAD_KEYS` or `pos` at any level.
+   - It logs the event ID and the event type only. The cursor moves past the dropped event.
+5. The hub gives each `disclosure_changed` and `session_ended` notification to the test interface as a signal. A `disclosure_changed` payload must be empty. A `session_ended` payload must be a UUID in its canonical form. The hub drops and logs any other payload, with the channel name only.
 6. When the `LISTEN` connection or a read fails, the hub logs the failure and waits. The wait starts at 1 second and doubles up to 30 seconds. Then it opens a new `LISTEN` connection, keeps its cursor and reads the range after the cursor before it waits for notifications (P, ARCHITECTURE.md 6.5).
 7. The cursor lives in memory only. An API restart starts again at the highest `pos` (spec 025, section i).
+8. Liveness (Codex round 3): a half-open socket raises no error. So the hub runs `SELECT 1` on the `LISTEN` connection every 10 seconds.
+   - No answer within 5 seconds counts as a lost connection. The hub closes the socket and takes the reconnect path of step 6.
+   - The reconnect logs the loss and reads the events that committed during the stall.
 
 Test interface: `LiveHub.add_receiver(receiver)`. The hub calls each receiver with a `HubEvent` (`event_id`, `event_type`, `payload`) or a `HubSignal` (`channel`, `payload`). `HubEvent` has no `pos` field (C, AC-27 rule 14, R-001 groundwork).
 
@@ -195,11 +203,11 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 ## Acceptance criteria
 - AC1: Migration `0007` creates the table `outbox` and the sequence `outbox_pos` as "Outbox row" states. The runtime role has exactly `INSERT`, `SELECT` and `DELETE` on `outbox` and only `USAGE` on `outbox_pos`. The downgrade to `0006` removes both, and a new upgrade restores them with the grants. Autogenerate finds no difference.
 - AC2: `run_protected_write()` collects the events of each attempt. Before the commit, it takes the outbox advisory lock with a 2-second `lock_timeout`. Then it inserts the events in the order raised, with `pos` from `outbox_pos`, and sends `NOTIFY outbox`. A write with no events takes no outbox lock and sends no notification. A rejected or rolled-back write leaves no outbox row and sends no notification. A lock timeout on the outbox lock gives the retry path and then `503`.
-- AC3: Each Increment 2 write of the "Writes and their events" table writes exactly the listed events, in the listed order, as the runtime role. A write that changes nothing writes no event.
+- AC3: Each Increment 2 write of the "Writes and their events" table writes exactly the listed events, in the listed order, as the runtime role. A write that changes nothing writes no event. A reorder compares the non-archived order of the column before and after its write.
 - AC4: Every disclosure revision increment writes `access.changed` with its `kind` and IDs, and sends `NOTIFY disclosure_changed`, in the same transaction. An operational-task team change writes `access.changed` with the old and new team. Take a write by an old-team user that waits on the exclusive lock of the team change. The server then denies it with the missing-task `404`, and it writes no outbox row (AC-28).
 - AC5: Sign-out and a sign-in that replaces an earlier session send `NOTIFY session_ended` with the session row ID only. A sign-out without a session row sends nothing.
-- AC6: Outbox payloads hold only the keys of the "Event types" table. They hold no title, text, value or `pos`. No `HubEvent` or `HubSignal` holds `pos` (R-001 groundwork).
-- AC7: The hub runs as the runtime role and starts at the highest committed `pos`. It gives every later committed event to the test interface once and in `pos` order. It skips a gap from a rolled-back write. With two concurrent publishers, the second waits for the outbox lock of the first, and the hub gives their events in `pos` order. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
+- AC6: Outbox payloads hold only the keys of the "Event types" table. They hold no title, text, value or `pos`. No `HubEvent` or `HubSignal` holds `pos` (R-001 groundwork). The hub drops and logs an event outside `PAYLOAD_KEYS`, and a malformed signal. Then it goes on with the next one.
+- AC7: The hub runs as the runtime role and starts at the highest committed `pos`. It gives every later committed event to the test interface once and in `pos` order. It skips a gap from a rolled-back write. With two concurrent publishers, the second waits for the outbox lock of the first, and the hub gives their events in `pos` order. It reads at least every second without a notification. After its `LISTEN` connection ends, it reconnects and gives the events that committed during the loss. A `LISTEN` connection that stops answering counts as ended within the liveness bound. It gives `disclosure_changed` and `session_ended` to the test interface as signals.
 - AC8: `purge_outbox()` deletes rows older than 24 hours and keeps newer rows, as the runtime role. The API lifespan runs it at start-up and every hour, and logs the number of deleted rows. A failed run does not stop the timer.
 - AC9: The API lifespan starts the hub and the purge timer and stops both at shutdown. `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change.
 
@@ -236,6 +244,9 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - An edit body with the current team: no event. An empty edit body gets `422` and writes no event.
 - A reactivation of an enabled user, a removal of a non-member and a second retirement: no event and no signal.
 - Two concurrent publishers: the second waits for the outbox lock of the first. When the first rolls back, its `pos` values become a gap.
+- A reorder past an archived card, to the place where the card already is among the non-archived cards: no event.
+- A `LISTEN` socket that stops answering without an error: the liveness check ends it, and the hub reconnects.
+- An outbox row with `pos` in its payload, or with an extra key: the hub drops it, logs it and reads on.
 - A failure after `bump_disclosure_revision()`: the increment, `access.changed` and the signal roll back together.
 - A write that retries after a deadlock: the events of the failed attempt are gone with its transaction. The new attempt collects its own events.
 - An outbox lock timeout: the write rolls back, retries and can end in `503`.
@@ -272,3 +283,6 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - 2026-12-08: column events carry `boards`. A reorder changes one board only, so the hub must not refetch the other board.
 - 2026-12-08 (Codex round 2, finding 1): a reorder compares the task IDs of the whole column in `(rank, id)` order before and after its write. It publishes only when they differ. A respace or a repair keeps this order, so it alone publishes nothing.
 - 2026-12-08 (Codex round 2, finding 2): a test with two real publishers shows the lock order and the gap skip across transactions.
+- 2026-12-09 (Codex round 3, finding 1): the reorder comparison leaves out archived cards. No board shows them. Tasks that some actors cannot read stay in it.
+- 2026-12-09 (Codex round 3, finding 2): the hub checks its `LISTEN` connection with `SELECT 1` every 10 seconds, with a 5-second bound. libpq keepalives also apply.
+- 2026-12-09 (Codex round 3, finding 3): one key list, `PAYLOAD_KEYS`, serves the collector and the hub. The hub enforces AC6 at its boundary, not only the builders.

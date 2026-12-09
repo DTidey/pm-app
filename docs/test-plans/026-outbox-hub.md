@@ -32,11 +32,11 @@ Spec: `docs/specs/026-outbox-hub.md`
 |---|---|
 | AC1 | `api/tests/test_outbox_migration.py`: `test_runtime_role_outbox_privileges`, `test_runtime_role_uses_outbox`, `test_adversarial_runtime_role_limits` (4 cases), `test_outbox_checks` (3 cases), `test_unique_pos`, `test_downgrade_removes_outbox`. `api/tests/test_migration_metadata.py`: the exact table set and `test_autogenerate_finds_no_difference`. `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0007`). `tests/test_workflow_docs.py::test_readme_grants_match_migrations` |
 | AC2 | `api/tests/test_outbox_publish.py`: `test_events_commit_in_order`, `test_commit_step_order`, `test_no_events_no_lock`, `test_rejected_write_writes_nothing`, `test_disabled_actor_writes_nothing`, `test_retry_keeps_only_last_attempt`, `test_outbox_lock_timeout`, `test_concurrent_publishers` (A commits, A rolls back). `api/tests/test_task_team_access.py::test_team_body_lock_order` (the outbox lock is the last lock) |
-| AC3 | `api/tests/test_outbox_events.py`: `test_create`, `test_create_operational`, `test_move`, `test_move_without_change`, `test_reorder` (project and team board), `test_edit`, `test_edit_without_change`, `test_edit_with_team_change`, `test_assign_other`, `test_assign_self_and_again`, `test_unassign`, `test_refused_writes`. Codex round 2: `test_reorder_sole_card` (4 cases), `test_reorder_edge_card_to_its_edge` (2), `test_reorder_between_current_neighbours` (2), `test_reorder_repair_without_change` (2), `test_reorder_real_change_publishes_once` (2), `test_edit_noop_bodies` (2). `api/tests/test_outbox_access.py::test_more_noop_access_writes` |
+| AC3 | `api/tests/test_outbox_events.py`: `test_create`, `test_create_operational`, `test_move`, `test_move_without_change`, `test_reorder` (project and team board), `test_edit`, `test_edit_without_change`, `test_edit_with_team_change`, `test_assign_other`, `test_assign_self_and_again`, `test_unassign`, `test_refused_writes`. Codex round 2: `test_reorder_sole_card` (4 cases), `test_reorder_edge_card_to_its_edge` (2), `test_reorder_between_current_neighbours` (2), `test_reorder_repair_without_change` (2), `test_reorder_real_change_publishes_once` (2), `test_edit_noop_bodies` (2). `api/tests/test_outbox_access.py::test_more_noop_access_writes`. Codex round 3: `test_reorder_past_archived_to_top` (2), `test_reorder_past_archived_to_bottom` (2), `test_reorder_between_visible_neighbours_past_archived` (2), `test_reorder_with_archived_real_change` (2) |
 | AC4 | `api/tests/test_outbox_access.py`: `test_access_change_publishes` (role, suspension, membership add, membership remove), `test_reactivate_and_retire_publish`, `test_no_change_publishes_nothing`, `test_operational_team_change`, `test_old_team_write_waits_then_denied`, `test_more_noop_access_writes`. `api/tests/test_protected_write.py`: `test_access_change_lock`, `test_bump_commits_or_rolls_back`. `api/tests/test_task_team_access.py`: every packet 036 test |
 | AC5 | `api/tests/test_outbox_sessions.py`: `test_logout_sends_session_id`, `test_sign_in_replacing_session`, `test_logout_without_session_sends_nothing`, `test_rolled_back_delete_sends_nothing` |
-| AC6 | `api/tests/test_outbox_events.py::test_payloads_hold_identifiers_only`, `api/tests/test_live_hub.py::test_no_pos_leaves_the_hub` |
-| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals`. `api/tests/test_outbox_publish.py::test_concurrent_publishers` (2 cases) |
+| AC6 | `api/tests/test_outbox_events.py::test_payloads_hold_identifiers_only`, `api/tests/test_live_hub.py::test_no_pos_leaves_the_hub`. Codex round 3: `test_live_hub.py::test_boundary_drops_bad_events`, `test_boundary_drops_bad_signals`, `test_outbox_publish.py::test_collector_refuses_bad_payload` (3 cases) |
+| AC7 | `api/tests/test_live_hub.py`: `test_start_and_publishing_write`, `test_order_and_once`, `test_read_without_notification`, `test_gap_skip`, `test_batches`, `test_reconnect_reads_missed_range`, `test_signals`. `api/tests/test_outbox_publish.py::test_concurrent_publishers` (2 cases). Codex round 3: `test_stalled_listener_reconnects`, `test_listener_keepalives` |
 | AC8 | `api/tests/test_outbox_purge.py`: `test_purge_boundary`, `test_timer_runs_at_start_and_repeats`, `test_failed_run_keeps_timer` |
 | AC9 | `api/tests/test_live_runtime.py::test_lifespan_runs_live_tasks`. Review of `CHANGELOG.md`, `log/changelog-2026-12-08.md`, this test plan and the PR draft |
 
@@ -49,12 +49,16 @@ Spec: `docs/specs/026-outbox-hub.md`
 
 ## Test-first evidence
 - This packet wrote the code first and the tests after it, in the same session. The tests did not run against the code before the change.
-- Most new tests assert behaviour that does not exist on `main`: the `outbox` table, the events, the signals, the hub and the purge. These tests fail on `main`.
-- Two tests assert that no signal arrives and use no outbox row: `test_logout_without_session_sends_nothing` and `test_rolled_back_delete_sends_nothing`. They pass on `main` too. They guard against a signal on the wrong path.
+- Codex round 3 checked this section against `main` (`3896e0b`). The round 2 text said that two session tests pass on `main`. That was wrong.
+- Run on 2026-12-09: the new test files of the final tip ran against the code of `main`, in a `git archive` copy of `3896e0b`.
+  - 7 of the 8 files stop at collection with `ModuleNotFoundError: No module named 'pm.live'`. They import `pm.live` directly or through `outbox_support.py`.
+  - In `test_outbox_migration.py`, all 11 cases fail, because `main` has no `outbox` table.
+  - So no new test passes on `main`.
+- `test_rolled_back_delete_sends_nothing` also fails on `main` for its own reason. It expects a deleted session ID, and `delete_session()` on `main` returns `None`.
 - The packet 036 tests changed in two places only:
   - `test_team_change_rollback_keeps_revision`: the patched helper takes the new arguments.
   - `test_team_body_lock_order`: the outbox lock is a fifth advisory lock. The test now finds the four column locks before the task lock, and asserts that the outbox lock is the last lock.
-- `test_protected_write.py`: three calls of `bump_disclosure_revision()` pass the collector and a test payload.
+- `test_protected_write.py`: three calls of `bump_disclosure_revision()` pass the collector and a test payload. Codex round 3 extends `test_bump_commits_or_rolls_back`.
 - The first full run found two missed updates: the README grant list and the head revision in `test_database.py`. A later commit fixes both.
 
 ## Codex round 2
@@ -69,6 +73,22 @@ Spec: `docs/specs/026-outbox-hub.md`
   - the same-team edit body and the empty edit body
   - a reactivation of an enabled user, a removal of a non-member and a second retirement.
 
+## Codex round 3
+- Test first. The new tests ran against tip `c926308` before any fix. These failed:
+  - the 6 archived no-op reorder cases, on both boards
+  - `test_stalled_listener_reconnects` and `test_listener_keepalives`
+  - `test_boundary_drops_bad_events` and `test_boundary_drops_bad_signals`.
+- At `c926308`, these passed: the 2 cases of `test_reorder_with_archived_real_change` and the extended `test_bump_commits_or_rolls_back`. The rollback was already correct, and only its check was missing.
+- The first version of `test_reorder_between_visible_neighbours_past_archived` passed at `c926308`. Its new key landed after the archived card. The test now sets the keys `a0`, `a4`, `a5` and `a6`, so the new key `a1` lands before the archived card. Then it failed at `c926308`.
+- After the fixes, all of these pass. The stall, boundary and collector tests passed 3 runs in a row.
+- `test_collector_refuses_bad_payload` came with the fix. It did not run before it.
+- Finding 1: the archived cards get `archived = true` through the owner role. Each no-op case asserts `200`, no outbox row and no `NOTIFY outbox`.
+- Finding 2: the test replaces the liveness query once with a query that never answers, like a dead peer. Small module values keep the test short.
+  - The hub must log the loss, leave `listening`, reconnect and give the event that committed during the stall once.
+- Finding 3: the test removes `task.left_board` from `PAYLOAD_KEYS` for its run. A `task.left_board` row then has an unknown type. The database check refuses any other type.
+- The hub and publish tests now use valid `task.changed` payloads with a test tag in `fields` (`tagged()` in `outbox_support.py`). The boundary check gives them to the receivers.
+- Finding 4: `test_bump_commits_or_rolls_back` listens on `disclosure_changed` and `outbox` before the failed write. It asserts no notification and no outbox row.
+
 ## Adversarial cases
 Beyond the edge cases of the spec:
 1. `test_retry_keeps_only_last_attempt`: attempt 1 collects an event, then times out on a row lock. Only the event of attempt 2 commits.
@@ -82,6 +102,9 @@ Beyond the edge cases of the spec:
 9. `test_no_change_publishes_nothing`: a second suspension, the same role, a `403` and a `409` membership request publish nothing and send no `disclosure_changed`.
 10. `test_reorder_repair_without_change`: a rank repair rewrites every key of the column but keeps the order. The reorder publishes nothing.
 11. `test_concurrent_publishers` (A rolls back): A held `pos` values and then rolled back. The hub skips that gap and gives B's events once.
+12. `test_reorder_between_visible_neighbours_past_archived`: the new key passes an archived card, but the non-archived order stays. No event.
+13. `test_boundary_drops_bad_events`: the hub also drops a nested `pos` inside `fields`.
+14. `test_boundary_drops_bad_signals`: the hub drops an empty `session_ended` payload and a non-empty `disclosure_changed` payload.
 
 ## Not tested here
 - The WebSocket, subscriptions and the check before send (packets 027 and 028).

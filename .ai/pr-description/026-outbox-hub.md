@@ -41,11 +41,11 @@
 ## Acceptance Criteria
 - [x] AC1: Migration `0007` creates `outbox` and `outbox_pos`. The runtime role has exactly `INSERT`, `SELECT`, `DELETE` on the table and `USAGE` on the sequence. Downgrade and upgrade work. Autogenerate finds no difference.
 - [x] AC2: `run_protected_write()` collects the events and writes them before the commit under the outbox lock with a 2-second `lock_timeout`, in the order raised, then sends `NOTIFY outbox`. No events: no lock, no notification. A rejected write writes nothing. A lock timeout gives the retry path and `503`.
-- [x] AC3: Each Increment 2 write writes exactly the listed events in the listed order, as the runtime role. A write that changes nothing writes no event.
+- [x] AC3: Each Increment 2 write writes exactly the listed events in the listed order, as the runtime role. A write that changes nothing writes no event. A reorder compares the non-archived column order.
 - [x] AC4: Every increment writes `access.changed` and sends `NOTIFY disclosure_changed`. An operational-task team change writes `access.changed` with the old and new team. An old-team write that waits on the team change gets `404` and writes no outbox row.
 - [x] AC5: Sign-out and a replacing sign-in send `NOTIFY session_ended` with the session row ID only. A sign-out without a session row sends nothing.
-- [x] AC6: Payloads hold only the listed keys, no text and no `pos`. No hub message holds `pos`.
-- [x] AC7: The hub starts at the highest `pos` and gives every later event once, in `pos` order. It skips a gap and reads every second. Two concurrent publishers commit in lock order. After a lost `LISTEN` connection, the hub reconnects and gives the missed events. It gives the two signals.
+- [x] AC6: Payloads hold only the listed keys, no text and no `pos`. No hub message holds `pos`. The hub drops and logs a bad event or a malformed signal.
+- [x] AC7: The hub starts at the highest `pos` and gives every later event once, in `pos` order. It skips a gap and reads every second. Two concurrent publishers commit in lock order. After a lost or silent `LISTEN` connection, the hub reconnects and gives the missed events. It gives the two signals.
 - [x] AC8: `purge_outbox()` deletes rows older than 24 hours and keeps newer rows, as the runtime role. It runs at start-up and every hour and logs the count. A failed run does not stop the timer.
 - [x] AC9: The API lifespan starts and stops the hub and the purge timer. `CHANGELOG.md`, the log entry, the test plan and this PR draft describe the change.
 
@@ -64,6 +64,15 @@
   - Network: one more long-lived database connection for `LISTEN`, with the same TLS rules as the pool (DEC-31.5, OI-13).
   - Input: the channel names are constants, and the statements use bound values.
 
+## Codex round 3
+- Finding 1 (blocking, AC3): the reorder comparison leaves out archived cards. A reorder past an archived card, to the same visible place, publishes nothing. Rank calculations still count archived cards.
+- Finding 2 (blocking, AC7): the hub runs `SELECT 1` on the `LISTEN` connection every 10 seconds. No answer within 5 seconds takes the reconnect path. libpq keepalives apply to that connection only.
+- Finding 3 (blocking, AC6): `PAYLOAD_KEYS` in `pm.live.outbox` is the one key list. The collector refuses a payload outside it. The hub drops and logs such an event, and a malformed signal.
+- Finding 4: the rollback test also checks that no `access.changed` row and no notification remain.
+- Finding 5: the test plan now records a run of the new tests against `main`. No new test passes there. The round 2 claim about two session tests was wrong.
+- Test first: the 10 new failing cases failed at `c926308` and pass after the fixes. The test plan lists them.
+- Generalising check for finding 1: the other no-op checks compare the written row itself. None of them counts archived or hidden rows.
+
 ## Codex round 2
 - Finding 1 (blocking, AC3): a reorder to the place where the card already is no longer publishes. The reorder compares the column order before and after its write. Tests cover both boards: 10 no-op cases and 2 real-change cases.
 - Generalising check: every write of the spec table has a test for its no-op form. The new tests are the same-team and empty edit bodies, a reactivation of an enabled user, a removal of a non-member and a second retirement. None of them publishes.
@@ -71,15 +80,15 @@
 - Finding 3: the long sentences of the spec, this draft and `CHANGELOG.md` are split. The README grant line stays: it is inside the fenced SQL block, which `test_readme_grants_match_migrations` parses.
 
 ## Validation
-- Final runs (Codex round 2), on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
+- Final runs (Codex round 3), on the final code, in a private virtual environment (`UV_PROJECT_ENVIRONMENT` under `/dev/shm`) with the worktree `api/src`:
   - `make lint` passed: Ruff, `ruff format --check`, mypy strict (205 files), import-linter with 4 contracts kept, `tsc` and ESLint.
-  - `make test` passed: pytest 2631 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
+  - `make test` passed: pytest 2646 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers. Vitest 24 files and 477 tests passed. The web build and `check:no-eval` passed.
   - `make security` passed: Bandit clean, pip-audit found no known vulnerabilities, npm audit found 0 vulnerabilities in `web/` and `e2e/`.
   - `make precommit` passed (ruff and ruff-format).
 - The first full run, with the shared `.venv`, found 3 failures:
   - the README grant list and the head revision in `test_database.py`. A later commit fixes both.
   - `test_contracts_kept`. That test removes `PYTHONPATH`, so its `lint-imports` loaded `pm` from another checkout through the shared `.venv`. It passes in the private environment.
-- The packet adds 73 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
+- The packet adds 88 API cases in 8 new test files and the helper module `outbox_support.py`. It changes 4 existing test files: `test_protected_write.py`, `test_task_team_access.py`, `test_migration_metadata.py` and `test_database.py`.
 - `make e2e-dev` did not run. The brief excluded it.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `3896e0b` as the base.
 - The shared `.venv` did not change. The tests never connected to `pm_app_dev`.

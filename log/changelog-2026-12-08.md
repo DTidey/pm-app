@@ -84,3 +84,17 @@
 - Finding 2: the concurrent publisher test holds publisher A inside the commit step, after its insert. Then B must wait on the outbox advisory lock. The test finds this wait in `pg_stat_activity`, so it needs no sleep.
 - Finding 3: the STE check flagged 6 long sentences. A local check of every added Markdown line found one more, in `CHANGELOG.md`. The README grant line is inside the fenced SQL block, and `test_readme_grants_match_migrations` parses that block. So the line did not change.
 
+## Codex round 3 (packet 026, 2026-12-09)
+- Finding 1: `column_order()` counted archived tasks. A reorder past an archived card then changed the compared order, but no board showed a change.
+- The comparison now leaves out archived tasks only. Every rank calculation still counts them, so the keys stay correct.
+- Tasks that some actors cannot read stay in the comparison. A reader with access sees their order.
+- The other no-op checks of this packet compare the written row itself: the task, the assignment, the user, the membership or the team. None of them counts other rows.
+- Finding 2: a half-open TCP connection raises no error, so `notifies()` waits forever without a sign. The hub now runs `SELECT 1` on the `LISTEN` connection every 10 seconds.
+- The liveness query runs as its own task. When 5 seconds pass with no answer, the hub closes the connection first. The cancel path of psycopg itself can wait up to 10 seconds on a dead socket.
+- The hub no longer uses the connection as a context manager. On an error, `__aexit__` tries a rollback over the network, which can hang on a dead peer.
+- libpq keepalives go on the `LISTEN` connection only. The pooled engine keeps its settings.
+- Finding 3: `PAYLOAD_KEYS` in `pm.live.outbox` is the one key list. The collector raises on a payload outside it, and the hub drops such an event.
+- The hub logs the event ID and type, or the channel, but never a payload value. A payload can hold a field value only through a defect, and the log must not copy it.
+- The database check allows only the five event types. The unknown-type test therefore removes one type from `PAYLOAD_KEYS` for its run.
+- Finding 5: a run of the new tests against a `git archive` copy of `main` showed that no new test passes on `main`. The round 2 test plan said that two tests pass there. That was wrong.
+
