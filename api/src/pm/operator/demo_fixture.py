@@ -28,6 +28,7 @@ from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task
 from pm.modules.tasks.ranks import Board, bottom_rank, lock_columns, task_columns
+from pm.modules.tasks.ranks import Column as RankColumn
 from pm.operator.access_fixture import team_id
 
 
@@ -125,11 +126,26 @@ async def _seed_projects(
     return len(missing), grants
 
 
+def _columns(fixture: DemoTask) -> list[RankColumn]:
+    return task_columns(demo_project_id(fixture.project), team_id(fixture.team), {fixture.state})
+
+
+async def lock_demo_columns(connection: AsyncConnection) -> None:
+    """Step 3 of DEC-29.4: the column locks of every demo task, in key order (packet 038).
+
+    The caller takes them before any task, user or other row lock of its transaction, and
+    before seed_demo_fixture(). `dev-seed` takes them right after `disclosure_revision`.
+    """
+    await lock_columns(connection, [column for t in DEMO_TASKS for column in _columns(t)])
+
+
 async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uuid.UUID) -> None:
-    """At the bottom of its column on both boards, as a create and a Move to do (KX-04)."""
+    """At the bottom of its column on both boards, as a create and a Move to do (KX-04).
+
+    The caller already holds the column locks (lock_demo_columns()).
+    """
     project_id, team = demo_project_id(fixture.project), team_id(fixture.team)
-    columns = task_columns(project_id, team, {fixture.state})
-    await lock_columns(connection, columns)
+    columns = _columns(fixture)
     ranks = {column.board: await bottom_rank(connection, column) for column in columns}
     # The row agrees with its seeded history: created at the task.created event, and for a task
     # outside To Do, moved once at the workflow event (workflow_revision 2, updated then).
@@ -192,6 +208,7 @@ async def seed_demo_fixture(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
 ) -> tuple[int, int, int]:
     """Write the demo projects and tasks after the access fixture. `actor` is `created_by`.
+    The caller holds lock_demo_columns() first (DEC-29.4 step 3).
 
     Return the counts of new projects, new tasks and new grants (AC-25 rule 20). A rerun
     returns (0, 0, 0) and changes nothing.

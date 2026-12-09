@@ -15,6 +15,7 @@ from pm.operator.demo_fixture import (
     WAREHOUSE,
     WEBSITE,
     demo_project_id,
+    lock_demo_columns,
     seed_demo_fixture,
 )
 from task_support import STATES, board, column
@@ -33,6 +34,7 @@ _STATE = (
 
 async def _seed(world: World) -> tuple[int, int, int]:
     async with world.engine.begin() as connection:
+        await lock_demo_columns(connection)  # packet 038: the caller takes the column locks
         return await seed_demo_fixture(connection, world.users, world.users["admin"])
 
 

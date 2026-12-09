@@ -2,8 +2,12 @@
 
 AC-25 rule 20 (C), AC-28 (C), DEC-29.4 (C), JOB-04 (C), David's answer PM-15 A (2026-12-09).
 `admin-bootstrap` and `dev-seed` take `disclosure_revision` FOR UPDATE first and increment it
-once when they change a role, a membership or a grant. The tests run `python -m pm.operator`
-in-process with the migration (owner) URL, like the packet 007 tests. AT-106 and AT-78 parts.
+once when they change a role, a membership or a grant. Each increment writes one `access.changed`
+outbox row (packet 026). The tests run `python -m pm.operator` in-process with the migration
+(owner) URL, like the packet 007 tests. AT-106 and AT-78 parts.
+
+The outbox has no foreign key, so `clean_identity` does not empty it. Each test reads only the
+rows after the highest `pos` that it saw first.
 """
 
 from __future__ import annotations
@@ -21,7 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 import fake_issuer
 from identity_support import execute, scalar
 from pm.auth.models import Role
+from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.operator.__main__ import main
+from pm.operator.access_change import DEV_SEED_KIND
 from pm.operator.access_fixture import project_id, team_id
 from pm.operator.demo_fixture import WAREHOUSE, demo_project_id
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER, dex_subject
@@ -55,6 +61,32 @@ def dev_env(operator_env: Engine, monkeypatch: pytest.MonkeyPatch) -> Engine:
 
 def _revision(engine: Engine) -> int:
     return int(scalar(engine, REVISION))
+
+
+def _pos(engine: Engine) -> int:
+    return int(scalar(engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
+
+
+def _access_events(engine: Engine, after: int) -> list[dict[str, Any]]:
+    """The payloads of the `access.changed` rows after `after`, in `pos` order. Fails if any
+    other event type was written, so a command writes no other outbox row."""
+    rows = scalar(
+        engine,
+        "SELECT coalesce(json_agg(json_build_array(event_type, payload) ORDER BY pos), '[]')"
+        " FROM outbox WHERE pos > :after",
+        after=after,
+    )
+    assert {row[0] for row in rows} <= {"access.changed"}, rows
+    return [row[1] for row in rows]
+
+
+def _bootstrap_event(user_id: uuid.UUID, from_role: Role | None) -> dict[str, Any]:
+    return {
+        "kind": "admin_bootstrap",
+        "user_id": str(user_id),
+        "from_role": None if from_role is None else from_role.value,
+        "to_role": "service_administrator",
+    }
 
 
 def _bootstrap(subject: str, issuer: str = ISSUER) -> list[str]:
@@ -106,10 +138,13 @@ def test_bootstrap_bumps_once(
 ) -> None:
     if outcome == "promoted":
         _make_user(operator_env, "person", Role.CONTRIBUTOR)
-    before = _revision(operator_env)
+    before, pos = _revision(operator_env), _pos(operator_env)
     assert main(_bootstrap("person")) == 0
     assert capsys.readouterr().out == f"admin-bootstrap: {outcome}\n"
     assert _revision(operator_env) == before + 1
+    person = uuid.UUID(str(scalar(operator_env, 'SELECT id FROM "user"')))
+    from_role = Role.CONTRIBUTOR if outcome == "promoted" else None
+    assert _access_events(operator_env, pos) == [_bootstrap_event(person, from_role)]
 
 
 # AC1: an existing administrator, a suspended profile and another issuer change no access
@@ -122,24 +157,27 @@ def test_bootstrap_no_bump(operator_env: Engine, case: str, status: int) -> None
     if case == "refused_suspended":
         _make_user(operator_env, "person", Role.CONTRIBUTOR, suspended=True)
     issuer = "https://other.test.invalid" if case == "other_issuer" else ISSUER
-    before = _revision(operator_env)
+    before, pos = _revision(operator_env), _pos(operator_env)
     assert main(_bootstrap("person", issuer)) == status
     assert _revision(operator_env) == before
+    assert _access_events(operator_env, pos) == []
 
 
 # AC2: the first run creates roles, memberships and grants: one increment in total
 def test_dev_seed_bumps_once(dev_env: Engine) -> None:
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     assert main(["dev-seed"]) == 0
     assert _revision(dev_env) == before + 1
+    assert _access_events(dev_env, pos) == [{"kind": DEV_SEED_KIND}]
 
 
 # AC2: a rerun changes nothing and does not increment
 def test_dev_seed_rerun_no_bump(dev_env: Engine) -> None:
     assert main(["dev-seed"]) == 0
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     assert main(["dev-seed"]) == 0
     assert _revision(dev_env) == before
+    assert _access_events(dev_env, pos) == []
 
 
 _ACCESS_STATE = (
@@ -152,6 +190,11 @@ _ACCESS_STATE = (
 
 # Each damage changes one access row of the seeded state. SQL and its parameter.
 DAMAGES: dict[str, tuple[str, Callable[[Engine], uuid.UUID]]] = {
+    # Only the seeded administrator: dev-seed must count the bootstrap outcome `promoted`.
+    "admin-role": (
+        "UPDATE \"user\" SET role = 'contributor' WHERE id = :p",
+        lambda e: _dev_user(e, "admin"),
+    ),
     "role": (
         "UPDATE \"user\" SET role = 'portfolio_viewer' WHERE id = :p",
         lambda e: _dev_user(e, "owner"),
@@ -181,10 +224,11 @@ def test_dev_seed_restore_bumps(dev_env: Engine, damage: str) -> None:
     sql, parameter = DAMAGES[damage]
     execute(dev_env, sql, p=parameter(dev_env))
     assert scalar(dev_env, _ACCESS_STATE) != seeded
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     assert main(["dev-seed"]) == 0
     assert scalar(dev_env, _ACCESS_STATE) == seeded
     assert _revision(dev_env) == before + 1
+    assert _access_events(dev_env, pos) == [{"kind": DEV_SEED_KIND}]
 
 
 # AC2: a restored demo task is not an access change (a new task, as in the API)
@@ -193,10 +237,11 @@ def test_dev_seed_task_restore_no_bump(dev_env: Engine) -> None:
     task = scalar(dev_env, "SELECT id FROM task WHERE title = 'Agree the page list'")
     execute(dev_env, "DELETE FROM activity WHERE task_id = :t", t=task)
     execute(dev_env, "DELETE FROM task WHERE id = :t", t=task)
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     assert main(["dev-seed"]) == 0
     assert scalar(dev_env, "SELECT count(*) FROM task WHERE id = :t", t=task) == 1
     assert _revision(dev_env) == before
+    assert _access_events(dev_env, pos) == []
 
 
 # AC3: the first statement of each operator transaction takes the revision row FOR UPDATE, and
@@ -208,6 +253,52 @@ def test_operator_lock_first(dev_env: Engine, statements: list[str], command: st
     assert main(argv) == 0
     assert statements[0].endswith("FROM disclosure_revision FOR UPDATE"), statements[0]
     assert _revision_locks(statements) == [statements[0]]
+
+
+@pytest.fixture
+def lock_steps() -> Iterator[list[int]]:
+    """The DEC-29.4 step of every explicit lock statement while the test runs, in run order:
+    1 `disclosure_revision`, 2 project rows, 3 board columns, 4 task rows, 5 `user` and other
+    rows, 6 the outbox. Row locks are FOR ... clauses and UPDATE of an existing row."""
+    steps: list[int] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_args: Any) -> None:
+        sql = " ".join(statement.split())
+        step = _lock_step(sql, parameters if isinstance(parameters, dict) else {})
+        if step is not None:
+            steps.append(step)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    yield steps
+    event.remove(Engine, "before_cursor_execute", record)
+
+
+def _lock_step(sql: str, parameters: dict[str, Any]) -> int | None:
+    if "pg_advisory_xact_lock" in sql:
+        return 6 if OUTBOX_LOCK_KEY in parameters.values() else 3
+    locks = " FOR " in sql or sql.startswith("UPDATE ")
+    if not locks or sql.startswith("UPDATE disclosure_revision"):
+        return None  # the increment holds no new lock: step 1 already has the row
+    for table, step in (("disclosure_revision", 1), ("project", 2), ("task", 4)):
+        if f"FROM {table} " in sql + " " or sql.startswith(f"UPDATE {table} "):
+            return step
+    return 5
+
+
+# AC3 (DEC-29.4): the explicit locks of each command only go forward through the steps. The
+# demo column locks (3) come before the `user` row locks (5), and the outbox (6) comes last.
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [("admin-bootstrap", [1, 5, 6]), ("dev-seed", [1, 3, 5, 6])],
+)
+def test_operator_lock_order(
+    dev_env: Engine, lock_steps: list[int], command: str, expected: list[int]
+) -> None:
+    argv = _bootstrap("person", DEX_ISSUER) if command == "admin-bootstrap" else ["dev-seed"]
+    lock_steps.clear()
+    assert main(argv) == 0
+    assert lock_steps == sorted(lock_steps), lock_steps
+    assert sorted(set(lock_steps)) == expected
 
 
 # AC3: protected_write() keeps its step 1 statement in both modes
@@ -233,14 +324,16 @@ async def test_bootstrap_rollback_no_bump(
 ) -> None:
     from pm.operator.access_change import admin_bootstrap
 
-    before = _revision(operator_env)
+    before, pos = _revision(operator_env), _pos(operator_env)
     with pytest.raises(_Abort):
         async with owner_async_engine.begin() as connection:
             outcome = await admin_bootstrap(connection, ISSUER, "person", "ops-alice")
             assert outcome.value == "created"
             assert await connection.scalar(text(REVISION)) == before + 1
+            assert await connection.scalar(text("SELECT max(pos) FROM outbox")) > pos
             raise _Abort
     assert _revision(operator_env) == before
+    assert _access_events(operator_env, pos) == []
     assert scalar(operator_env, 'SELECT count(*) FROM "user"') == 0
 
 
@@ -248,13 +341,15 @@ async def test_bootstrap_rollback_no_bump(
 async def test_dev_seed_rollback_no_bump(dev_env: Engine, owner_async_engine: AsyncEngine) -> None:
     from pm.operator.access_change import dev_seed
 
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     with pytest.raises(_Abort):
         async with owner_async_engine.begin() as connection:
             await dev_seed(connection, DEX_ISSUER, "ops-alice")
             assert await connection.scalar(text(REVISION)) == before + 1
+            assert await connection.scalar(text("SELECT max(pos) FROM outbox")) > pos
             raise _Abort
     assert _revision(dev_env) == before
+    assert _access_events(dev_env, pos) == []
     assert scalar(dev_env, 'SELECT count(*) FROM "user"') == 0
     assert scalar(dev_env, "SELECT count(*) FROM project_access_grant") == 0
 
@@ -283,7 +378,7 @@ async def test_operator_waits_for_write(
 ) -> None:
     writer = _make_user(dev_env, "writer", Role.CONTRIBUTOR)
     argv = _bootstrap("person", DEX_ISSUER) if command == "admin-bootstrap" else ["dev-seed"]
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     async with owner_async_engine.connect() as holder:
         await holder.begin()
         await protected_write(holder, writer, {})
@@ -293,6 +388,7 @@ async def test_operator_waits_for_write(
         await holder.commit()
     assert await asyncio.wait_for(operator, 30) == 0
     assert _revision(dev_env) == before + 1
+    assert len(_access_events(dev_env, pos)) == 1
 
 
 def _hold_first_bump(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:
@@ -303,8 +399,8 @@ def _hold_first_bump(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, 
     reached, release = threading.Event(), threading.Event()
     real_bump = bump_disclosure_revision
 
-    async def held_bump(connection: Any) -> None:
-        await real_bump(connection)
+    async def held_bump(*args: Any) -> None:
+        await real_bump(*args)
         if not reached.is_set():
             reached.set()
             await asyncio.to_thread(release.wait, 30)
@@ -342,7 +438,7 @@ async def test_write_waits_for_operator(
         monkeypatch.setenv("PM_OIDC_ISSUER", ISSUER)
     # main() runs its own event loop with asyncio.run(), so the setup runs in a thread.
     argv, actor = await asyncio.to_thread(setup, dev_env)
-    before = _revision(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
     reached, release = _hold_first_bump(monkeypatch)
 
     async def write() -> Role:
@@ -360,15 +456,17 @@ async def test_write_waits_for_operator(
     assert await asyncio.wait_for(operator, 30) == 0
     assert await asyncio.wait_for(writing, 30) is role
     assert _revision(dev_env) == before + 1
+    assert len(_access_events(dev_env, pos)) == 1
 
 
 # AC6: sessions-purge is not an access change: no revision lock and no increment
 def test_sessions_purge_no_bump(operator_env: Engine, statements: list[str]) -> None:
-    before = _revision(operator_env)
+    before, pos = _revision(operator_env), _pos(operator_env)
     statements.clear()
     assert main(["sessions-purge"]) == 0
     assert not [s for s in statements if "disclosure_revision" in s]
     assert _revision(operator_env) == before
+    assert _access_events(operator_env, pos) == []
 
 
 # AC5 (adversarial): two operator commands never overlap. The second one waits for the commit of
@@ -376,7 +474,7 @@ def test_sessions_purge_no_bump(operator_env: Engine, statements: list[str]) -> 
 async def test_operators_never_overlap(
     operator_env: Engine, owner_async_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = _revision(operator_env)
+    before, pos = _revision(operator_env), _pos(operator_env)
     reached, release = _hold_first_bump(monkeypatch)
     first = asyncio.ensure_future(asyncio.to_thread(main, _bootstrap("first")))
     try:
@@ -390,3 +488,4 @@ async def test_operators_never_overlap(
     assert await asyncio.wait_for(first, 30) == 0
     assert await asyncio.wait_for(second, 30) == 0
     assert _revision(operator_env) == before + 2
+    assert [event["kind"] for event in _access_events(operator_env, pos)] == ["admin_bootstrap"] * 2

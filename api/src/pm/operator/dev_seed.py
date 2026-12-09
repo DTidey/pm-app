@@ -75,7 +75,9 @@ async def seed_roles(
     for username, (user_id, role) in DEV_USERS.items():
         subject = dex_subject(user_id)
         if role is Role.SERVICE_ADMINISTRATOR:
-            outcome = await bootstrap_administrator(connection, issuer, subject, operator_account)
+            outcome, _profile = await bootstrap_administrator(
+                connection, issuer, subject, operator_account
+            )
             results[username] = outcome.value
             changed |= outcome.changes_access
             continue

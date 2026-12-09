@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from pm.auth.identity import ensure_profile, set_role
+from pm.auth.identity import Profile, ensure_profile, set_role
 from pm.auth.models import Role, admin_audit
 
 audit_logger = logging.getLogger("pm.audit")
@@ -72,8 +72,9 @@ async def write_audit(
 
 async def bootstrap_administrator(
     connection: AsyncConnection, issuer: str, subject: str, operator_account: str
-) -> BootstrapOutcome:
+) -> tuple[BootstrapOutcome, Profile]:
     """Give the profile of (issuer, subject) the administrator role. Create it if necessary.
+    Return the outcome and the profile as it was before the role change.
 
     The caller checks the issuer against the configured issuer first (section 2.7, rule 3).
     A suspended profile is refused and stays suspended (rule 7). No other profile changes.
@@ -93,4 +94,4 @@ async def bootstrap_administrator(
         await set_role(connection, profile.id, Role.SERVICE_ADMINISTRATOR)
     details = {"outcome": outcome.value, "issuer": issuer, "subject": subject}
     await write_audit(connection, BOOTSTRAP_ACTION, operator_account, profile.id, details)
-    return outcome
+    return outcome, profile
