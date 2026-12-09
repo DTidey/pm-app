@@ -197,6 +197,8 @@ async def test_text_and_ri_terms(app: FastAPI, world: World) -> None:
 
 async def test_canonical_id_not_a_term(app: FastAPI, world: World) -> None:
     rows = await seed_search(world)
+    # Round 4 (PM-19 A): the UUID text in a title does not make the UUID a search term
+    await add_task(world, 900500, f"see {rows['T-900104']}")
     admin = await world.browser(app, "admin")
     for key in ("T-900104", "P-900104"):
         assert (await search(admin, str(rows[key]))).json() == EMPTY

@@ -15,6 +15,9 @@ from pm.common.pagination import BIGINT_MAX
 # digits only: `\d` would accept other Unicode digits. `RI-3` and other terms are text.
 _PREFIXES = {"t-": "task", "p-": "project"}
 _NUMBER = re.compile(r"[0-9]+")
+# FND-01: a canonical ID must not operate as a search term. Round 4 (David, PM-19 A): a term in
+# the canonical UUID form, in any case, matches no display ID and no text.
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -24,7 +27,7 @@ class SearchTerm:
     `digits` is the display-number part, or None when no display number is compared. `text` is
     True when names and titles are matched against the whole term. `every_id` is True for `T-`
     or `P-` alone: every display ID of that type starts with it. A prefixed term with neither
-    digits nor `every_id` matches nothing.
+    digits nor `every_id` matches nothing. So does a term in the canonical UUID form.
     """
 
     term: str
@@ -44,6 +47,8 @@ def parse_term(term: str) -> SearchTerm:
             return SearchTerm(term, not tasks, tasks, None, text=False, every_id=True)
         digits = suffix if _NUMBER.fullmatch(suffix) else None
         return SearchTerm(term, not tasks, tasks, digits, text=False)
+    if _UUID.fullmatch(term):
+        return SearchTerm(term, True, True, None, text=False)
     if _NUMBER.fullmatch(term):
         return SearchTerm(term, True, True, term, text=True)
     return SearchTerm(term, True, True, None, text=True)

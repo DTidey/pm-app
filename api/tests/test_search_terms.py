@@ -47,12 +47,26 @@ def test_invalid_suffix_matches_nothing(term: str) -> None:
         "RI-12",
         "T 12",
         "TP-12",
-        "019ae4c0-0000-7000-8000-000000000201",
         "١٢",  # Arabic-Indic digits are not display-ID digits
         "-12",
     ],
 )
 def test_text_terms(term: str) -> None:
+    assert parse_term(term) == SearchTerm(term, True, True, None, text=True)
+
+
+# AC4, round 4 (FND-01, David, PM-19 A): a term in the canonical UUID form is no search term.
+# It matches no display ID and no text. Near-UUID text stays text
+@pytest.mark.parametrize(
+    "term",
+    ["019ae4c0-0000-7000-8000-000000000201", "019AE4C0-0000-7000-8000-00000000020A"],
+)
+def test_uuid_term_matches_nothing(term: str) -> None:
+    assert parse_term(term) == SearchTerm(term, True, True, None, text=False)
+
+
+@pytest.mark.parametrize("term", ["019ae4c0-0000-7000-8000", "019ae4c00000700080000000000000201"])
+def test_near_uuid_is_text(term: str) -> None:
     assert parse_term(term) == SearchTerm(term, True, True, None, text=True)
 
 

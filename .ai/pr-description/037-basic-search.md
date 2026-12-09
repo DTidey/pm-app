@@ -1,3 +1,8 @@
+## Round 4 (Hermes, David's PM-19 A)
+- Finding 3, `api/src/pm/modules/search/terms.py`: a term in the canonical UUID form matches nothing, also when a title contains it (FND-01). New tests in `test_search_terms.py` and `test_search_api.py::test_canonical_id_not_a_term`.
+- Finding 5, the test plan: the test-first deviation is now labelled as a deviation from the AGENTS.md rule.
+- Findings 2 and 4 are open risks. Finding 1 is a follow-up for all read routes. David chose this in PM-19 A.
+
 ## Round 3 (review of 45b8777)
 - The round 2 review of tip `45b8777` gave CHANGES REQUESTED: bare-number index use, narrow-view wrapping.
 - Finding 1, `api/src/pm/modules/search/service.py` (`_id_match`, `_text_match`, `_branches`, `search_branches`, `search_hits`):
@@ -139,12 +144,15 @@
 - The plan test depends on the PostgreSQL 17 planner with fresh statistics. A planner change can turn the bitmap scans into another index scan form. The test then fails and needs a review, not a silent pass.
 - The e2e smoke test did not run. Only the leak-check list changed there.
 - The archive switch of FND-01 is missing until Increment 4.
+- Results already on the screen stay after a later access loss, for example a removed project grant (`App.tsx`, `useSearch.ts`). The server checks access on every request, so a new search or a page open shows only permitted records (David, PM-19 A).
+- The search form counts characters in another way than the API. So the form can refuse a valid term of 200 characters that holds some Unicode characters, for example emoji (David, PM-19 A).
 
 ## Follow-ups
 - A decision register entry (07) that records PM-16 A: the deferral of indexed text matching. The next docs sync adds it.
 - OI-12: the indexed text matching depends on its answer for `pg_trgm`.
 - An indexed text-matching packet once OI-12 confirms `pg_trgm`. It adds the extension and GIN trigram indexes on `lower(task.title)` and `lower(project.name)`, with a migration.
 - Packet 033 measures search in the approved interactive performance workload.
+- Every read route loads the access of the user before its read snapshot starts (ARCHITECTURE 4.5). A follow-up fixes this for all read routes together (David, PM-19 A).
 - A DEC entry that defers the FND-01 archive switch to Increment 4, like DEC-44.9 for My tasks.
 - ARCHITECTURE.md section 10.2: add `GET /api/v1/search`. Section 4.5: search uses `visible_projects()` and `visible_tasks()` with no action check.
 - 06-delivery-and-acceptance.md: record that AT-98 (search parts) and AT-137 (search part) pass.

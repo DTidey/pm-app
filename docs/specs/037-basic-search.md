@@ -125,7 +125,8 @@ Out of scope / non-goals:
 2. `P-<digits>` (any case): project display IDs only. No task and no text match.
 3. `T-` or `P-` alone: every readable display ID of that type, in the prefix group. Any other suffix after `T-` or `P-`: no result.
 4. `<digits>` alone: task and project display numbers, and project names and task titles that contain the digits.
-5. Every other term, for example `RI-12` or a canonical UUID: project names and task titles that contain the term. No display ID and no canonical ID is compared.
+5. A term in the canonical UUID form (8-4-4-4-12 hexadecimal digits, any case): no result. FND-01 says that a canonical ID must not operate as a search term (David, PM-19 A, 2026-12-09).
+6. Every other term, for example `RI-12`: project names and task titles that contain the term. No display ID and no canonical ID is compared.
 
 For a digit string `d` with value `v`:
 - Exact match: the display number equals `v`.
@@ -244,7 +245,7 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - AC1 -> `test_search_api.py::test_roles_and_session`, `test_term_validation`, `test_term_limit`
 - AC2 -> `test_search_api.py::test_task_prefix_scope`, `test_project_prefix_scope`, `test_empty_suffix_lists_the_type`, `test_invalid_suffix_matches_nothing`, `test_search_terms.py`
 - AC3 -> `test_search_api.py::test_number_alone_order`, `test_number_and_title_match_once`, `test_number_and_title_paging`
-- AC4 -> `test_search_api.py::test_text_and_ri_terms`, `test_canonical_id_not_a_term`, `test_like_characters_literal`
+- AC4 -> `test_search_api.py::test_text_and_ri_terms`, `test_canonical_id_not_a_term`, `test_like_characters_literal`, `test_search_terms.py::test_uuid_term_matches_nothing`, `test_near_uuid_is_text`
 - AC5 -> `test_search_api.py::test_paging_no_repeat_no_gap`, `test_cursor_bound_to_term`
 - AC6 -> `test_search_api.py::test_viewer_projects_only`, `test_contributor_scope`, `test_missing_and_hidden_same_body`, `test_retired_team_and_suspended`
 - AC7 -> `test_search_api.py::test_archived_records_absent`
@@ -257,12 +258,15 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - OI-12 (07-decision-register.md, section on open items): the indexed text matching depends on its answer for `pg_trgm`.
 - An indexed text-matching packet once OI-12 confirms `pg_trgm`. It adds the extension and GIN trigram indexes on `lower(task.title)` and `lower(project.name)`, with a migration. That closes the indexed text part of FND-01.
 - Packet 033 measures search in the approved interactive performance workload.
+- Every read route loads the access of the user before its read snapshot starts (ARCHITECTURE 4.5). A follow-up fixes this for all read routes together (David, PM-19 A).
 - Archive switch (FND-01, D-06 "Include archived"): build it in Increment 4 with the archive writes. We recommend a DEC entry that records the deferral, like DEC-44.9 for My tasks.
 - ARCHITECTURE.md section 10.2: add `GET /api/v1/search`. Section 4.5: note that search uses `visible_projects()` and `visible_tasks()` with no action check.
 - 07-decision-register.md: the packet 037 assumptions (text "contains" matching, blank term `422`, limit on the trimmed term) need a DEC entry if David confirms them.
 - 06-delivery-and-acceptance.md: record that AT-98 (search parts) and AT-137 (search part) pass in Increment 2.
 
 ## Decision log
+- 2026-12-09, round 4 (David, PM-19 A): a term in the canonical UUID form matches nothing, also when a title contains that text.
+- 2026-12-09, round 4 (David, PM-19 A): the server checks access on every search request. That check is the control for access loss. Results already on the screen after a later access loss are an open risk, not a blocker.
 - 2026-12-08: No migration. The unique display-number indexes serve the `T-` and `P-` terms through number ranges. So the packet needs no expression index and no `down_revision` coordination with packet 026.
 - 2026-12-08: Name and title matching uses "contains", the rule of the board text filter. A record that matches by ID and by text appears once, in its ID group.
 - 2026-12-08: No new policy action. The project list has none either. The selectors decide visibility, and an unknown role gets no row.

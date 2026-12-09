@@ -95,7 +95,7 @@ Notes:
 - Round 1 and round 2 joined the number and text predicates with one `OR`. The bare-number plan then used a Seq Scan on `task` and on `project` for the display-ID match too.
 
 ## Test-first evidence
-- This packet wrote the API code first and the tests after it, in the same run. The route did not exist on `main`, so every new API test fails there with `404`.
+- Deviation from the AGENTS.md test-first rule: this packet wrote the API code first and the tests after it, in the same run. The route did not exist on `main`, so every new API test fails there with `404`.
 - Mutation checks replace the missing failing runs:
   1. The task archive filter removed from `service.py`: `test_archived_records_absent` failed.
   2. The exact group merged into the prefix group: `test_number_alone_order` and `test_contributor_scope` failed.
@@ -111,6 +111,7 @@ Notes:
   - `test_bare_number_uses_both_indexes` failed against the round 2 `service.py`. Its plan held no `task_display_number_key`.
   - "long unbroken text on the search page wraps" failed against the round 2 `Search.tsx`.
   - `test_number_and_title_match_once` and `test_number_and_title_paging` passed before and after. They guard the removal of duplicates in the new `UNION ALL`.
+- Round 4 (Hermes, PM-19 A): the new UUID tests ran against the round 3 code first. The 2 cases of `test_uuid_term_matches_nothing` and `test_canonical_id_not_a_term` failed. They pass with the fix in `terms.py`.
 
 ## Adversarial cases
 Beyond the edge cases of the spec:
