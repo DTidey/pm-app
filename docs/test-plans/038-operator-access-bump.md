@@ -33,9 +33,15 @@ Spec: `docs/specs/038-operator-access-bump.md`
 - `_first_locks()` keeps only the first lock of each key. A second statement on a held row, for example the role update, takes no new lock.
 - The check: the steps only go forward. Inside one step and one table, the keys only go up. Python compares `uuid.UUID` values in the same order as the PostgreSQL `uuid` type.
 - `test_dev_seed_user_locks_in_id_order` creates the 4 synthetic profiles before the seed, with IDs in the reverse of the fixture order.
+- Round 4: `test_operator_lock_order` also checks the full sets. On an empty database, `dev-seed` takes all 14 column keys and no project or team lock. It also checks that the `user` lock statement holds `ORDER BY` on the ID and `FOR UPDATE`.
+- Round 4: `test_dev_seed_restore_lock_order` runs `dev-seed` once. Then it deletes a membership, a user grant, a demo grant and a demo task, and runs `dev-seed` again. The second run must lock:
+  - all 8 fixture projects at step 2, in ID order, before every column lock
+  - all 14 column keys at step 3
+  - the 4 synthetic users, then all 3 fixture teams, at step 5, in ID order
+  - the team rows before the first insert of a membership, grant or task.
 - The outbox has no foreign key, so `clean_identity` does not empty it. Each test reads only the outbox rows after the highest `pos` that it saw first. `_access_events()` also fails when a command writes any other event type.
 - A concurrent protected write is a real `protected_write()` call for a Contributor profile in an open transaction. It holds `disclosure_revision` `FOR SHARE`.
-- `_hold_first_bump()` patches `bump_disclosure_revision` in `access_change.py`. The first increment runs, then waits with its transaction open. At that point the command holds `disclosure_revision` `FOR UPDATE`, and all its writes are done.
+- `_hold_first_bump()` patches `bump_disclosure_revision` in `access_change.py`. The first increment runs, then waits with its transaction open. At that point the command holds `disclosure_revision` `FOR UPDATE`, and it finished all its writes.
 - `_wait_for_lock_wait()` waits until a backend of the test database waits for a lock (`pg_stat_activity`).
 - The rollback tests call `admin_bootstrap()` and `dev_seed()` directly in a transaction. They check the increment and the outbox row inside it, and raise.
 
@@ -45,7 +51,7 @@ Spec: `docs/specs/038-operator-access-bump.md`
 |---|---|
 | AC1 | `api/tests/test_operator_access.py`: `test_bootstrap_bumps_once` (`created`, `promoted`, with the exact `access.changed` payload), `test_bootstrap_no_bump` (`unchanged`, `refused_suspended`, other issuer, no outbox row) |
 | AC2 | `api/tests/test_operator_access.py`: `test_dev_seed_bumps_once`, `test_dev_seed_rerun_no_bump`, `test_dev_seed_restore_bumps` (administrator role, owner role, membership, user grant, team grant, demo grant), `test_dev_seed_task_restore_no_bump`. Each case checks the revision and the `access.changed` rows |
-| AC3 | `api/tests/test_operator_access.py`: `test_operator_lock_first` (both commands), `test_operator_lock_order` (both commands, steps and the order inside each step), `test_dev_seed_user_locks_in_id_order`, `test_protected_write_lock_statements` (`FOR SHARE`, `FOR UPDATE`) |
+| AC3 | `api/tests/test_operator_access.py`: `test_operator_lock_first` (both commands), `test_operator_lock_order` (both commands, steps and the order inside each step), `test_dev_seed_user_locks_in_id_order`, `test_dev_seed_restore_lock_order`, `test_protected_write_lock_statements` (`FOR SHARE`, `FOR UPDATE`) |
 | AC4 | `api/tests/test_operator_access.py`: `test_bootstrap_rollback_no_bump`, `test_dev_seed_rollback_no_bump` |
 | AC5 | `api/tests/test_operator_access.py`: `test_operator_waits_for_write` (both commands), `test_write_waits_for_operator` (both commands), `test_operators_never_overlap` |
 | AC6 | `api/tests/test_operator_access.py::test_sessions_purge_no_bump`. Packet 007 `api/tests/test_operator.py`, not changed. Packet 012 `api/tests/test_demo_fixture.py::test_seed_is_idempotent`, with the new grant count and the column locks first |
@@ -58,7 +64,14 @@ Spec: `docs/specs/038-operator-access-bump.md`
   - the owner-only RAG change: Increment 4 acceptance.
 - N-002 (DEC-45.15): Increment 2 acceptance runs the lock-order tests for board column and task rows (packet 035). `test_operator_lock_order` adds the operator commands to this evidence. It does not replace packet 035.
 - AT-78 (C, JOB-04): `test_bootstrap_bumps_once`, `test_dev_seed_bumps_once` and `test_dev_seed_restore_bumps` cover the revision increment for the "roles", "membership" and "grants" triggers of the operator commands. No report or export exists yet, so the download refusal is not tested.
-- AT-110 and AT-111 (C, AC-16): the packet 007 tests in `api/tests/test_operator.py` pass without change.
+- AT-110 (C / P, AC-16): the packet 007 tests in `api/tests/test_operator.py` pass without change. The operator tests of this packet cover these parts:
+  - C part, the bootstrap makes an administrator: `test_bootstrap_bumps_once` (`created`) checks the increment and the `access.changed` row.
+  - C part, a rerun changes no other user: `test_bootstrap_no_bump` (`unchanged`) checks that a rerun increments nothing.
+  - P part, another issuer is refused: `test_bootstrap_no_bump` (other issuer) checks no lock, no increment and no outbox row.
+- AT-111 (C / P, AC-16): the packet 007 tests pass without change. The operator tests of this packet cover these parts:
+  - P part, the command refuses a suspended profile: `test_bootstrap_no_bump` (`refused_suspended`).
+  - C part, the command restores administrator access for another person: `test_bootstrap_bumps_once` (`promoted`).
+  - The suspension and the role downgrade are API writes. Packet 018 tests them.
 
 ## Test-first evidence
 - Round 1: the new test file ran against `68e1719` with no code change. 16 of the 24 cases at that time failed:
@@ -85,6 +98,7 @@ Beyond the edge cases of the spec:
 8. `test_operator_lock_order`: a `user` row lock before a column lock fails the test, and so does any lock after the outbox lock.
 9. `test_dev_seed_user_locks_in_id_order`: synthetic profiles from earlier sign-ins have IDs in the reverse of the fixture order. The seed still locks them in ID order, gives the same results and increments once.
 10. The seed and restore tests compare the payload with the literal `{"kind": "dev_seed"}`, not with the constant of the code under test.
+11. `test_dev_seed_restore_lock_order`: a restore run references existing projects and teams. The command must lock their rows at their own step, not through the foreign key check of the insert.
 
 ## Commands
 ```bash

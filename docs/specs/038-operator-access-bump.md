@@ -41,13 +41,14 @@ AT mapping:
   - the owner-only RAG change: Increment 4 acceptance.
 - N-002 (DEC-45.15): Increment 2 acceptance runs the lock-order tests for board column and task rows (packet 035). The operator lock-order test of this packet adds evidence for the operator commands. It does not replace packet 035.
 - AT-78 (C, JOB-04): the revision part of the "roles", "membership" and "grants" triggers for the operator commands. There is no report or export yet, so the download refusal part is not tested here.
-- AT-110 and AT-111 (C, AC-16): the existing `admin-bootstrap` tests pass without change.
+- AT-110 and AT-111 (C / P, AC-16): the existing `admin-bootstrap` tests pass without change. The test plan names the part of each test that the operator tests cover.
 
 ## Scope
 In scope:
 - `api/src/pm/policy/write.py`: a new helper `lock_disclosure_revision()` that holds the step 1 statement of `protected_write()`. `protected_write()` calls it. Its behaviour does not change.
 - A new module `api/src/pm/operator/access_change.py` with the two operator transactions. Each one takes the lock, does the write, calls `bump_disclosure_revision()` when access changed, and calls `publish()` of packet 026 as the last step.
 - `api/src/pm/operator/demo_fixture.py`: the new `lock_demo_columns()` takes every demo column lock in key order. `dev-seed` calls it before any `user` row lock. The demo task insert no longer takes column locks itself.
+- `api/src/pm/operator/locks.py` (round 4): `lock_existing_rows()` locks the existing rows of one table `FOR KEY SHARE`, in ID order, in one statement. `lock_fixture_projects()` (`demo_fixture.py`) and `lock_fixture_teams()` (`access_fixture.py`) call it.
 - `api/src/pm/operator/__main__.py`: `admin-bootstrap` and `dev-seed` call the new module.
 - `api/src/pm/auth/bootstrap.py`: the outcome tells whether it changed access. `bootstrap_administrator()` also returns the profile as it was before the role change. `promote_administrator()` holds the bootstrap rules for a locked profile.
 - `api/src/pm/auth/identity.py`: `ensure_profile()` splits into `insert_profile()` and `lock_profiles()`, so `dev-seed` can lock all synthetic profiles in ID order.
@@ -77,16 +78,16 @@ Every write of the three operator commands, and the result after this packet.
 | `admin-bootstrap` | the same function: outcome `promoted` (`set_role` to Service administrator) | Yes, a role | `FOR UPDATE` first. One increment |
 | `admin-bootstrap` | the same function: outcome `unchanged` (the profile is already an administrator). Audit row only | No | `FOR UPDATE` first. No increment |
 | `admin-bootstrap` | the same function: outcome `refused_suspended`. Audit row only | No | `FOR UPDATE` first. No increment |
-| `dev-seed` | `operator/dev_seed.py`, `seed_roles`: the `admin` user through `bootstrap_administrator` | Yes for `created` and `promoted` | One `FOR UPDATE` for the whole `dev-seed` transaction, first |
+| `dev-seed` | `operator/dev_seed.py`, `seed_roles`: the `admin` user through `promote_administrator`, after `lock_profiles` | Yes for `created` and `promoted` | One `FOR UPDATE` for the whole `dev-seed` transaction, first |
 | `dev-seed` | the same function: `set_role` for `owner`, `contributor` and `viewer` when the role differs | Yes, a role | The same lock |
-| `dev-seed` | the same function: `ensure_profile` creates a profile with the default role, and `write_audit` | No | The same lock |
+| `dev-seed` | the same function: `insert_profile` creates a profile with the default role, and `write_audit` | No | The same lock |
 | `dev-seed` | `operator/access_fixture.py`, `_seed_teams`: team insert | No | The same lock |
 | `dev-seed` | the same function: membership insert, also a restore on an existing team | Yes, a membership | The same lock |
 | `dev-seed` | `operator/access_fixture.py`, `_seed_projects`: project insert | No | The same lock |
 | `dev-seed` | `operator/access_fixture.py`, `_seed_grants`: user and team grant inserts, also a restore on an existing project | Yes, a grant | The same lock |
 | `dev-seed` | `operator/demo_fixture.py`, `_seed_projects`: project insert | No | The same lock |
 | `dev-seed` | the same function: team grant insert, also a restore on an existing project | Yes, a grant | The same lock |
-| `dev-seed` | `operator/demo_fixture.py`, `_insert_task`: task insert with its team and project, column locks and activity rows | No | The same lock |
+| `dev-seed` | `operator/demo_fixture.py`, `_insert_task`: task insert with its team and project, and activity rows. `lock_demo_columns` takes the column locks before | No | The same lock |
 | `sessions-purge` | `auth/sessions.py`, `purge_sessions`: delete every session and login request | No | No lock. No increment |
 
 `dev-seed` increments the revision once in total when one or more of its writes in the "Yes" rows inserts a row or changes a role. It never increments more than once.
@@ -120,56 +121,63 @@ Each increment calls `bump_disclosure_revision(connection, events, change)` of p
 - The CLI does not change: same commands, same arguments, same output, same exit status.
 
 ### Lock order (DEC-29.4)
-The lists name every lock of each command, in run order, with its DEC-29.4 step. A row lock is a `FOR` clause or an `UPDATE` of an existing row. The steps only go forward. Inside each step, the locks follow ID or key order (ARCHITECTURE.md 4.5, "in ID order within each table").
+The lists name every lock of each command, in run order, with its DEC-29.4 step. A row lock is a `FOR` clause or an `UPDATE` of an existing row. A foreign key check of an insert takes `FOR KEY SHARE` on the referenced row. Each command locks every referenced existing row explicitly at its own step, before that check. So the check finds the row already held and takes no new lock. The steps only go forward. Inside each step, the locks follow ID or key order (ARCHITECTURE.md 4.5, "in ID order within each table").
 
 `admin-bootstrap` (one transaction):
 
 | Order | Lock | Step | Order inside the step |
 |---|---|---|---|
-| 1 | `disclosure_revision` `FOR UPDATE`, the first statement | 1 | One row |
+| 1 | `disclosure_revision` `FOR UPDATE`, the first statement (`lock_disclosure_revision()`) | 1 | One row |
 | 2 | The new `user` row, when `insert_profile()` inserts it. Then the `user` row `FOR UPDATE` (`lock_profiles()`) | 5 | One row |
-| 3 | The same `user` row again for the role update (`created`, `promoted`). The transaction already holds it | 5 | Held, no new lock |
-| 4 | The new `admin_audit` row | 5 | New row |
-| 5 | `UPDATE disclosure_revision` for the increment. The transaction already holds the row | 1 (held) | Held, no new lock |
-| 6 | The outbox advisory lock in `publish()`, and the new outbox row. Only when an event exists | 6 | One key |
+| 3 | The role update (`set_role()`, for `created` and `promoted`) and the new `admin_audit` row. The transaction already holds the `user` row | 5 | Held, no new lock |
+| 4 | `UPDATE disclosure_revision` for the increment. The transaction already holds the row | 1 (held) | Held, no new lock |
+| 5 | The outbox advisory lock in `publish()`, and the new outbox row. Only when an event exists | 6 | One key |
 
 `dev-seed` (one transaction):
 
 | Order | Lock | Step | Order inside the step |
 |---|---|---|---|
-| 1 | `disclosure_revision` `FOR UPDATE`, the first statement | 1 | One row |
-| 2 | Every board column lock of the 10 demo tasks: the team board and the project board column of each task (`lock_demo_columns()`) | 3 | Key order. `lock_columns()` sorts the keys |
-| 3 | `seed_roles()`: a new `user` row for each missing synthetic profile (`insert_profile()`, `ON CONFLICT DO NOTHING`). An existing row gets no lock | 5 | New rows only |
-| 4 | `seed_roles()`: all 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE` (`lock_profiles()`) | 5 | ID order. PostgreSQL locks the rows after the sort, so in `id` order |
-| 5 | `seed_roles()`: the role updates and the new audit rows. The transaction already holds the `user` rows | 5 | Held, no new lock |
-| 6 | `seed_fixture()`: new `team`, `team_membership`, `project` and `project_access_grant` rows | 5 | New rows only |
-| 7 | `seed_demo()`: new `project` and `project_access_grant` rows, then each new `task` row and its new `activity` rows | 5 | New rows only |
-| 8 | `UPDATE disclosure_revision` for the increment. The row is already held | 1 (held) | Held, no new lock |
-| 9 | The outbox advisory lock in `publish()`, and the new outbox row. Only when an event exists | 6 | One key |
+| 1 | `disclosure_revision` `FOR UPDATE`, the first statement (`lock_disclosure_revision()`) | 1 | One row |
+| 2 | The existing fixture `project` rows, of the access fixture and the demo fixture, `FOR KEY SHARE` in one statement (`lock_fixture_projects()`) | 2 | ID order |
+| 3 | Every board column lock of the 10 demo tasks (`lock_demo_columns()`) | 3 | Key order. `lock_columns()` sorts the keys |
+| 4 | `seed_roles()`: a new `user` row for each missing synthetic profile (`insert_profile()`, `ON CONFLICT DO NOTHING`). An existing row gets no lock | 5 | New rows only |
+| 5 | `seed_roles()`: all 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE` (`lock_profiles()`) | 5 | ID order. PostgreSQL locks the rows after the sort |
+| 6 | `seed_roles()`: the role updates (`set_role()`, `promote_administrator()`) and the new audit rows. The transaction already holds the `user` rows | 5 | Held, no new lock |
+| 7 | The existing fixture `team` rows `FOR KEY SHARE` in one statement (`lock_fixture_teams()`) | 5 | ID order |
+| 8 | `seed_fixture()`: new `team`, `team_membership`, `project` and `project_access_grant` rows | 5 | New rows only |
+| 9 | `seed_demo()`: new `project` and `project_access_grant` rows, then each new `task` row and its new `activity` rows | 5 | New rows only |
+| 10 | `UPDATE disclosure_revision` for the increment. The row is already held | 1 (held) | Held, no new lock |
+| 11 | The outbox advisory lock in `publish()`, and the new outbox row. Only when an event exists | 6 | One key |
 
 Multi-row lock sets of the two commands:
+- `dev-seed`, step 2: the existing rows among the 8 fixture projects, in ID order. On an empty database the statement finds no row and locks nothing.
 - `dev-seed`, step 3: the 14 distinct column locks of the demo tasks (6 team board columns and 8 project board columns), in key order.
-- `dev-seed`, step 5: the 4 synthetic `user` rows, in ID order. The IDs come from earlier sign-ins or from this run, so their order can differ from the fixture order.
-- No other set. `admin-bootstrap` locks one `user` row. Neither command takes an explicit lock on a project, task or team row.
+- `dev-seed`, step 5: the 4 synthetic `user` rows, in ID order. Then the existing rows among the 3 fixture teams, in ID order.
+- No other set. `admin-bootstrap` locks one `user` row. No command locks a task row (step 4).
 
-Implicit locks of the foreign keys:
-- An insert checks each foreign key. The check takes `FOR KEY SHARE` on the referenced row.
-- `dev-seed` takes these locks on existing rows:
-  - `project` rows: a restored grant of an existing project, and a restored demo task of an existing demo project
-  - `team` rows: a restored membership, team grant or task of an existing team
-  - `user` rows: the `owner_id`, `user_id` and `created_by` columns of the new rows.
-- `FOR KEY SHARE` conflicts with `FOR UPDATE`, with a delete and with a key change of the referenced row. It does not conflict with `FOR SHARE` or `FOR NO KEY UPDATE`.
-- No application statement takes a `project` or `team` row `FOR UPDATE`. Protected writes take them `FOR SHARE` or `FOR NO KEY UPDATE` (`lock_projects()`, `lock_team()`). The `user` row locks of the API also use `FOR NO KEY UPDATE`.
-- The first lock also orders these implicit locks against protected writes:
-  - Every transaction of the application that locks a project or team row is a protected write. It holds `disclosure_revision` `FOR SHARE` first.
-  - `dev-seed` holds `disclosure_revision` `FOR UPDATE` from its first statement to its commit.
-  - A protected write that started first commits before `dev-seed` passes step 1. A protected write that starts later waits at step 1 until `dev-seed` commits.
-  - So no protected write holds or waits for a project or team row lock while `dev-seed` takes its implicit locks.
-- The `user` rows that the implicit locks reference are the synthetic rows that `dev-seed` already holds `FOR UPDATE` (order 4). Sign-in takes no lock that conflicts with `FOR KEY SHARE`, because its update changes no key.
+Lock modes:
+- `FOR KEY SHARE` is enough for the `project` and `team` rows. No later statement of the command updates or deletes them. So there is no lock upgrade.
+- The `user` rows need `FOR UPDATE`, because `set_role()` updates them later.
+
+### Foreign key references
+The table lists every insert or update of the operator commands with a foreign key to an existing `project`, `team` or `user` row. It names the explicit lock before each write.
+
+| Write (function) | Foreign keys | Referenced existing rows | Explicit lock before the write |
+|---|---|---|---|
+| `admin_audit` insert (`write_audit()`, both commands) | `target_user_id` | The target `user` row | `lock_profiles()`, step 5, `FOR UPDATE` |
+| `user` update (`set_role()`, both commands) | None. It updates the held row | The `user` row | `lock_profiles()`, step 5, `FOR UPDATE` |
+| `team` insert (`_seed_teams()`) | `created_by`, `updated_by` | The synthetic `admin` row | `lock_profiles()`, step 5 |
+| `team_membership` insert (`_seed_teams()`) | `team_id`, `user_id`, `created_by` | An existing fixture team, synthetic users | `lock_fixture_teams()`, step 5, and `lock_profiles()`, step 5 |
+| `project` insert (`_seed_projects()` of both fixtures) | `owner_id`, `created_by`, `updated_by` | Synthetic users | `lock_profiles()`, step 5 |
+| `project_access_grant` insert (`_seed_grants()`, demo `_seed_projects()`) | `project_id`, `user_id`, `team_id`, `created_by` | An existing fixture project, an existing fixture team, synthetic users | `lock_fixture_projects()`, step 2, `lock_fixture_teams()` and `lock_profiles()`, step 5 |
+| `task` insert (`_insert_task()`) | `team_id`, `project_id`, `created_by`, `updated_by` | An existing fixture team and demo project, the synthetic `admin` row | `lock_fixture_teams()`, `lock_fixture_projects()` and `lock_profiles()` |
+| `activity` insert (`record_task_activity()`) | `actor_id`, `task_id`, `project_id` | The synthetic `admin` row, an existing demo project. The task is a new row | `lock_profiles()` and `lock_fixture_projects()` |
+
+A new row of this transaction needs no lock. Other transactions cannot see it before the commit. This applies to a team, project or task that the same run inserts and then references.
 
 Notes:
-- `dev-seed` takes no project row lock (step 2) and no task row lock (step 4). A new row is not visible to other transactions before the commit.
-- `_insert_task()` reads the bottom rank of each column under the locks of order 2.
+- `_insert_task()` reads the bottom rank of each column under the locks of order 3.
+- Sign-in updates `user` rows with `FOR NO KEY UPDATE`. That mode does not conflict with `FOR KEY SHARE`.
 ### Ordering with other writes (AC-28)
 - A protected write holds `disclosure_revision` `FOR SHARE`. An operator command waits for its commit at step 1. Then the command reads the committed state.
 - A protected write or an API access change that starts during an operator command waits for its commit. Then the write re-reads the actor under the new role, memberships and grants.
@@ -196,7 +204,7 @@ dev-seed (one grant deleted before the run)      -> revision + 1, access.changed
 ## Acceptance criteria
 - AC1: `admin-bootstrap` increments the disclosure revision by exactly one for the outcomes `created` and `promoted`, in its transaction. It writes exactly one `access.changed` outbox row with the payload of "`access.changed` payloads". It does not increment the revision or write an outbox row for `unchanged`, `refused_suspended` or a refused issuer.
 - AC2: `dev-seed` increments the disclosure revision by exactly one when it changes a role, or inserts a membership or a grant. It then writes exactly one `access.changed` outbox row with `kind` `dev_seed`. A rerun that changes nothing does neither. A run that restores only the administrator role, another role, a deleted membership or a deleted grant does both once. A run that inserts only rows that are not access changes, for example a deleted demo task, does neither.
-- AC3: `admin-bootstrap` and `dev-seed` take `disclosure_revision` `FOR UPDATE` as the first statement of their transaction. There is no `FOR SHARE` on the row before it. The explicit locks of each command only go forward through the DEC-29.4 steps, as "Lock order (DEC-29.4)" lists. Inside each step, the locks of one table or of the column locks follow ID or key order. This includes synthetic profiles with IDs in any order. In `dev-seed`, the column locks (step 3) come before every `user` row lock (step 5). The outbox lock (step 6) is the last lock. `protected_write()` keeps its lock statements, through `lock_disclosure_revision()`.
+- AC3: `admin-bootstrap` and `dev-seed` take `disclosure_revision` `FOR UPDATE` as the first statement of their transaction. There is no `FOR SHARE` on the row before it. The explicit locks of each command only go forward through the DEC-29.4 steps, as "Lock order (DEC-29.4)" lists. Inside each step, the locks of one table or of the column locks follow ID or key order. This includes synthetic profiles with IDs in any order. `dev-seed` locks the existing fixture projects at step 2 and the existing fixture teams at step 5, before any write that references them. In `dev-seed`, the column locks (step 3) come before every `user` row lock (step 5). The outbox lock (step 6) is the last lock. `protected_write()` keeps its lock statements, through `lock_disclosure_revision()`.
 - AC4: A failure after the increment rolls back the operator write, the increment and the `access.changed` row together.
 - AC5: A concurrent protected write that holds `disclosure_revision` `FOR SHARE` makes each operator command wait. The command then succeeds and increments the revision once. A protected write that starts while an operator command holds the row waits for its commit. No deadlock occurs.
 - AC6: The output, exit status, audit rows and data of `admin-bootstrap`, `dev-seed` and `sessions-purge` do not change. `sessions-purge` takes no `disclosure_revision` lock and does not increment the revision.
@@ -231,7 +239,7 @@ dev-seed (one grant deleted before the run)      -> revision + 1, access.changed
 ## Test guidance
 - AC1 -> `api/tests/test_operator_access.py`: `test_bootstrap_bumps_once` (`created`, `promoted`), `test_bootstrap_no_bump` (`unchanged`, `refused_suspended`, other issuer)
 - AC2 -> `test_dev_seed_bumps_once`, `test_dev_seed_rerun_no_bump`, `test_dev_seed_restore_bumps` (administrator role, owner role, membership, user grant, team grant, demo grant), `test_dev_seed_task_restore_no_bump`
-- AC3 -> `test_operator_lock_first` (both commands), `test_operator_lock_order` (both commands), `test_dev_seed_user_locks_in_id_order`, `test_protected_write_lock_statements`
+- AC3 -> `test_operator_lock_first` (both commands), `test_operator_lock_order` (both commands), `test_dev_seed_user_locks_in_id_order`, `test_dev_seed_restore_lock_order`, `test_protected_write_lock_statements`
 - AC4 -> `test_bootstrap_rollback_no_bump`, `test_dev_seed_rollback_no_bump`
 - AC5 -> `test_operator_waits_for_write` (both commands), `test_write_waits_for_operator` (both commands), `test_operators_never_overlap`
 - AC6 -> `test_sessions_purge_no_bump`, packet 007 `api/tests/test_operator.py`, packet 012 `api/tests/test_demo_fixture.py`
@@ -260,3 +268,5 @@ dev-seed (one grant deleted before the run)      -> revision + 1, access.changed
 - 2026-12-09 (round 2): `dev-seed` locks the columns of all 10 demo tasks, also on a rerun that inserts no task. An advisory lock changes no data, and `dev-seed` already holds `disclosure_revision` exclusively.
 - 2026-12-09 (round 3, review finding): `seed_roles()` locked each synthetic `user` row in fixture order. Profiles from earlier sign-ins can have IDs in any order, so the step 5 locks were not in ID order. `seed_roles()` now inserts the missing profiles first, then locks all 4 rows in one `SELECT ... ORDER BY id FOR UPDATE`, then applies the roles.
 - 2026-12-09 (round 3): `ensure_profile()` becomes `insert_profile()` and `lock_profiles()`, and keeps its behaviour. `bootstrap_administrator()` keeps its behaviour, and `promote_administrator()` holds its rules for a profile that the caller already locked. So `seed_roles()` and `admin-bootstrap` use one set of bootstrap rules, and one lock statement for `user` rows.
+- 2026-12-09 (round 4, review finding): a restored grant, membership or demo task took `FOR KEY SHARE` on an existing project or team row through its foreign key. That happened at step 5, after the column locks. Project rows belong to step 2. `dev-seed` now locks the existing fixture projects at step 2 and the existing fixture teams at step 5, before any write that references them.
+- 2026-12-09 (round 4): `lock_existing_rows()` takes the table as an argument, so the operator module needs no table import. The fixture modules hold the reviewed table imports of the import-linter contract. They call the helper with their fixed IDs.
