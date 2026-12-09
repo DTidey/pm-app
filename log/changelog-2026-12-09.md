@@ -4,7 +4,6 @@
 - `dev-seed` calls `bootstrap_administrator()` for the `admin` user inside its own transaction.
 - With an increment inside `bootstrap_administrator()`, one `dev-seed` run gives two increments. The brief asks for one increment for each transaction.
 - So `bootstrap_administrator()` only reports `outcome.changes_access`. `pm/operator/access_change.py` holds the two transactions. Each one locks first, writes, and increments once at the end.
-- After packet 026 merges, each transaction has one call of `bump_disclosure_revision()`. The new signature changes one line in each.
 
 ## Why `lock_disclosure_revision()` comes out of `protected_write()`
 - `protected_write()` re-reads an actor. The operator commands have no actor, and the bootstrap target can be a new profile.
@@ -32,11 +31,26 @@
 - `run_protected_write()` retries a deadlock or a lock timeout. The operator engine sets no lock timeout.
 - The first statement of each command is the `disclosure_revision` lock. The command holds no other lock while it waits, so it cannot take part in a deadlock.
 
-## The `dev-seed` lock order exception
-- `dev-seed` locks `user` rows in `seed_roles()` (step 5 of DEC-29.4). Later the demo fixture takes column locks (step 3). This order was on `main` before this packet.
-- It cannot deadlock. Every transaction that takes column locks is a protected write, and it holds `disclosure_revision` `FOR SHARE` first. `dev-seed` holds the row `FOR UPDATE` for its whole transaction, so no such write runs at the same time.
-- The spec lists an ARCHITECTURE.md 4.5 note as a follow-up.
-
 ## Why the concurrency tests hold after the increment
-- `test_write_waits_for_operator` and `test_operators_never_overlap` patch `bump_disclosure_revision` in `access_change.py` to wait after it runs. At that point the command holds the row `FOR UPDATE` and has written everything. This makes the order of the two transactions certain.
+- `test_write_waits_for_operator` and `test_operators_never_overlap` patch `bump_disclosure_revision` in `access_change.py` to wait after it runs. At that point the command holds the row `FOR UPDATE`, and all its writes are done. This makes the order of the two transactions certain.
 - `main()` runs its own event loop with `asyncio.run()`, so the tests run it in a thread. The hold uses `threading.Event`.
+
+## Round 2: the merge of packet 026
+- Packet 026 changed `bump_disclosure_revision()` to `(connection, events, change)`. It adds `access.changed` and sends `NOTIFY disclosure_changed`. The round 1 operator calls raised `TypeError` after the merge.
+- `run_protected_write()` creates the collector, and the work adds events. Then it calls `publish()` just before the commit. The operator transactions do the same steps without an actor: a new `OutboxEvents`, the increment, then `publish()`. So the outbox lock stays the last lock (DEC-29.4 step 6).
+- The `admin-bootstrap` payload uses the keys of an API role change: `kind`, `user_id`, `from_role` and `to_role`. `kind` is the audit action `admin_bootstrap`, as spec 026 asks. `bootstrap_administrator()` now also returns the profile, so the command knows the old role.
+- `from_role` is `null` for `created`. Inside the transaction the new profile has the default role for a moment, but before the transaction no profile existed.
+- `dev-seed` keeps one increment for each run. So it has one `access.changed` event. Each allowed key holds one value, so one event cannot list many users, teams and grants. The event carries `kind` `dev_seed` only. ARCHITECTURE.md 6.4 says an event names the affected users, or all users for an organisation-wide change. An event with no ID is the organisation-wide form.
+- `publish()` sets a 2-second `lock_timeout` for the outbox lock. The API retries a timeout, but the operator commands have no retry. A timeout fails the command as a whole, with nothing committed. We did not add a retry, because a second mechanism was out of scope.
+
+## Round 2: why `dev-seed` takes the column locks first
+- The review found that `seed_roles()` locked `user` rows (step 5) before the demo fixture took column locks (step 3). DEC-29.4 allows no step back. The exclusive revision lock is not an exception.
+- The demo tasks have fixed IDs, teams, projects and states. So the column keys are known before any write. `lock_demo_columns()` takes all of them in key order, right after `disclosure_revision`.
+- `_insert_task()` no longer takes column locks. A second `pg_advisory_xact_lock` call for a held key does not wait, but the lock-order test counts every lock statement. One place for the locks keeps the order clear.
+- Reordering the seed steps does not work. The fixtures need the user IDs that `seed_roles()` writes, and `seed_roles()` locks `user` rows.
+- `dev-seed` takes no project or task row lock (steps 2 and 4). It locks no existing project or task row, and its new rows are not visible before the commit.
+- The foreign key checks of the inserts take `FOR KEY SHARE` on referenced rows. The API writes do the same after their column locks. DEC-29.4 orders explicit locks, so the lock-order test counts `FOR` clauses, `UPDATE` statements of existing rows and advisory locks only.
+
+## Round 2: acceptance mapping
+- DEC-45.15 moves each AT-106 scenario to the increment of its feature. No scenario uses an operator command. So the operator concurrency tests are mechanism evidence only.
+- The lock-order test adds evidence next to the N-002 gate (packet 035, Increment 2). It does not replace that gate.

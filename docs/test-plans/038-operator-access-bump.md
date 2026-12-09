@@ -6,55 +6,74 @@ Spec: `docs/specs/038-operator-access-bump.md`
 
 ## What changed
 - `api/src/pm/policy/write.py`: the new helper `lock_disclosure_revision()` holds the step 1 statement of `protected_write()`. `protected_write()` calls it.
-- `api/src/pm/operator/access_change.py` (new): the `admin-bootstrap` and `dev-seed` transactions. Each one takes `disclosure_revision` `FOR UPDATE` first, writes, and calls `bump_disclosure_revision()` once when it changed access.
+- `api/src/pm/operator/access_change.py` (new): the `admin-bootstrap` and `dev-seed` transactions. Each one takes `disclosure_revision` `FOR UPDATE` first and writes. When it changed access, it calls `bump_disclosure_revision()` once with a new event collector and a `change` payload. Then it calls `publish()` of packet 026 as the last step.
+- `api/src/pm/operator/demo_fixture.py`: `lock_demo_columns()` takes every demo column lock in key order. `dev-seed` calls it before any `user` row lock. The demo task insert no longer takes column locks.
 - `api/src/pm/operator/__main__.py`: the two commands call the new module.
-- `api/src/pm/auth/bootstrap.py`: `BootstrapOutcome.changes_access`.
+- `api/src/pm/auth/bootstrap.py`: `BootstrapOutcome.changes_access`. `bootstrap_administrator()` also returns the profile before the role change.
 - `api/src/pm/operator/dev_seed.py`, `access_fixture.py` and `demo_fixture.py`: each step reports whether it changed a role, or inserted a membership or a grant.
+- Round 2 merges `main` with packet 026 (PR #67).
 - No route, answer, output line, exit status, web or migration change.
 
 ## How the tests run
 - The tests run on PostgreSQL 17 in testcontainers (`make test`), in the identity database of the packet 007 tests.
 - They run `python -m pm.operator` in-process with `main()`, with the migration (owner) URL. An async test runs `main()` in a thread, because `main()` calls `asyncio.run()`.
 - The `statements` fixture records every SQL statement with the SQLAlchemy `before_cursor_execute` event on the `Engine` class.
+- The `lock_steps` fixture uses the same event. It gives the DEC-29.4 step of every explicit lock statement, in run order:
+  - step 1: a `FOR` clause on `disclosure_revision`
+  - step 2: a `FOR` clause on `project`, or an `UPDATE` of it
+  - step 3: `pg_advisory_xact_lock` with a column key
+  - step 4: a `FOR` clause on `task`, or an `UPDATE` of it
+  - step 5: every other `FOR` clause or `UPDATE`, for example on `user`
+  - step 6: `pg_advisory_xact_lock` with the outbox key.
+- The increment `UPDATE disclosure_revision` takes no new lock, so `lock_steps` leaves it out.
+- The outbox has no foreign key, so `clean_identity` does not empty it. Each test reads only the outbox rows after the highest `pos` that it saw first. `_access_events()` also fails when a command writes any other event type.
 - A concurrent protected write is a real `protected_write()` call for a Contributor profile in an open transaction. It holds `disclosure_revision` `FOR SHARE`.
-- `_hold_first_bump()` patches `bump_disclosure_revision` in `access_change.py`. The first increment runs, then waits with its transaction open. So the command holds `disclosure_revision` `FOR UPDATE` and has written everything.
+- `_hold_first_bump()` patches `bump_disclosure_revision` in `access_change.py`. The first increment runs, then waits with its transaction open. At that point the command holds `disclosure_revision` `FOR UPDATE`, and all its writes are done.
 - `_wait_for_lock_wait()` waits until a backend of the test database waits for a lock (`pg_stat_activity`).
-- The rollback tests call `admin_bootstrap()` and `dev_seed()` directly in a transaction, check the increment inside it, and raise.
+- The rollback tests call `admin_bootstrap()` and `dev_seed()` directly in a transaction. They check the increment and the outbox row inside it, and raise.
 
 ## Acceptance criteria and tests
 
 | AC | Tests |
 |---|---|
-| AC1 | `api/tests/test_operator_access.py`: `test_bootstrap_bumps_once` (`created`, `promoted`), `test_bootstrap_no_bump` (`unchanged`, `refused_suspended`, other issuer) |
-| AC2 | `api/tests/test_operator_access.py`: `test_dev_seed_bumps_once`, `test_dev_seed_rerun_no_bump`, `test_dev_seed_restore_bumps` (role, membership, user grant, team grant, demo grant), `test_dev_seed_task_restore_no_bump` |
-| AC3 | `api/tests/test_operator_access.py`: `test_operator_lock_first` (both commands), `test_protected_write_lock_statements` (`FOR SHARE`, `FOR UPDATE`) |
+| AC1 | `api/tests/test_operator_access.py`: `test_bootstrap_bumps_once` (`created`, `promoted`, with the exact `access.changed` payload), `test_bootstrap_no_bump` (`unchanged`, `refused_suspended`, other issuer, no outbox row) |
+| AC2 | `api/tests/test_operator_access.py`: `test_dev_seed_bumps_once`, `test_dev_seed_rerun_no_bump`, `test_dev_seed_restore_bumps` (administrator role, owner role, membership, user grant, team grant, demo grant), `test_dev_seed_task_restore_no_bump`. Each case checks the revision and the `access.changed` rows |
+| AC3 | `api/tests/test_operator_access.py`: `test_operator_lock_first` (both commands), `test_operator_lock_order` (both commands), `test_protected_write_lock_statements` (`FOR SHARE`, `FOR UPDATE`) |
 | AC4 | `api/tests/test_operator_access.py`: `test_bootstrap_rollback_no_bump`, `test_dev_seed_rollback_no_bump` |
 | AC5 | `api/tests/test_operator_access.py`: `test_operator_waits_for_write` (both commands), `test_write_waits_for_operator` (both commands), `test_operators_never_overlap` |
-| AC6 | `api/tests/test_operator_access.py::test_sessions_purge_no_bump`. Packet 007 `api/tests/test_operator.py`, not changed. Packet 012 `api/tests/test_demo_fixture.py::test_seed_is_idempotent`, with the new grant count |
-| AC7 | Review of the spec inventory, `CHANGELOG.md`, `log/changelog-2026-12-09.md` and the PR draft |
+| AC6 | `api/tests/test_operator_access.py::test_sessions_purge_no_bump`. Packet 007 `api/tests/test_operator.py`, not changed. Packet 012 `api/tests/test_demo_fixture.py::test_seed_is_idempotent`, with the new grant count and the column locks first |
+| AC7 | Review of the spec inventory, the lock lists, the payloads, `CHANGELOG.md`, `log/changelog-2026-12-09.md` and the PR draft |
 
 ## Mapping to the acceptance tests in 06
-- AT-106 (C, AC-28): `test_operator_waits_for_write`, `test_write_waits_for_operator` and `test_operators_never_overlap` add the operator access changes to the mechanism evidence. AT-106 as a whole stays an Increment 2 gate (DEC-37.9).
+- AT-106 (C, AC-28): `test_operator_waits_for_write`, `test_write_waits_for_operator` and `test_operators_never_overlap` are mechanism evidence only. No AT-106 scenario uses an operator command. By DEC-45.15, each AT-106 scenario is a gate of the increment that delivers its feature:
+  - the project-link move: with the project-link packet (AC-15)
+  - the bulk team change: Increment 3 acceptance
+  - the owner-only RAG change: Increment 4 acceptance.
+- N-002 (DEC-45.15): Increment 2 acceptance runs the lock-order tests for board column and task rows (packet 035). `test_operator_lock_order` adds the operator commands to this evidence. It does not replace packet 035.
 - AT-78 (C, JOB-04): `test_bootstrap_bumps_once`, `test_dev_seed_bumps_once` and `test_dev_seed_restore_bumps` cover the revision increment for the "roles", "membership" and "grants" triggers of the operator commands. No report or export exists yet, so the download refusal is not tested.
 - AT-110 and AT-111 (C, AC-16): the packet 007 tests in `api/tests/test_operator.py` pass without change.
 
 ## Test-first evidence
-- The new test file ran against `68e1719` with no code change. 16 of the 24 cases at that time failed:
+- Round 1: the new test file ran against `68e1719` with no code change. 16 of the 24 cases at that time failed:
   - both cases of `test_bootstrap_bumps_once`, `test_dev_seed_bumps_once` and the 5 cases of `test_dev_seed_restore_bumps`: no increment
   - both cases of `test_operator_lock_first`: the first statement was the profile insert
   - both cases of `test_operator_waits_for_write`: the command did not wait for the lock
   - the rollback tests and both cases of `test_write_waits_for_operator`: `pm.operator.access_change` did not exist.
 - The other 8 cases passed before and after. They check behavior that must not change: no increment without an access change, the `protected_write()` statements and `sessions-purge`.
 - `test_operators_never_overlap` came later, as the 25th case. It needs `pm.operator.access_change`, so it fails on `68e1719`.
+- Round 2: on the merged branch, the round 1 operator code raised `TypeError` in both `bump_disclosure_revision()` calls.
+- Round 2: `test_operator_lock_order` failed for `dev-seed` with the column locks after `seed_roles()`. The steps were `[1, 5, 5, 5, 5, 5, ...]` before the step 3 locks. It passes with the column locks first.
 
 ## Adversarial cases
 Beyond the edge cases of the spec:
-1. `test_bootstrap_rollback_no_bump` and `test_dev_seed_rollback_no_bump`: the increment is visible inside the transaction. A failure after it rolls back the increment, the profiles and the fixture rows together.
-2. `test_operators_never_overlap`: a second `admin-bootstrap` waits for the first one. It sees no uncommitted profile, then makes its own change. Each run increments once.
+1. `test_bootstrap_rollback_no_bump` and `test_dev_seed_rollback_no_bump`: the increment and the outbox row are visible inside the transaction. A failure after them rolls back the increment, the outbox row, the profiles and the fixture rows together.
+2. `test_operators_never_overlap`: a second `admin-bootstrap` waits for the first one. It sees no uncommitted profile, then makes its own change. Each run increments once and writes one `access.changed` row.
 3. `test_dev_seed_task_restore_no_bump`: a restored demo task with its history is not an access change, as for task create in the API.
-4. `test_dev_seed_restore_bumps` (role): a manual role change of `owner` is undone by the next run, with one increment. The restored state equals the seeded state.
-5. `test_write_waits_for_operator`: a protected write that starts during the command reads the new role of its actor after the commit.
-6. `test_operator_lock_first`: no statement of a command takes the row `FOR SHARE`. So there is no lock upgrade.
+4. `test_dev_seed_restore_bumps` (administrator role): only the seeded administrator changes. So the increment comes only from the bootstrap outcome `promoted`.
+5. `test_dev_seed_restore_bumps` (owner role): the next run restores a manual role change of `owner`, with one increment. The restored state equals the seeded state.
+6. `test_write_waits_for_operator`: a protected write that starts during the command reads the new role of its actor after the commit.
+7. `test_operator_lock_first`: no statement of a command takes the row `FOR SHARE`. So there is no lock upgrade.
+8. `test_operator_lock_order`: a `user` row lock before a column lock fails the test, and so does any lock after the outbox lock.
 
 ## Commands
 ```bash
