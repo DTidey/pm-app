@@ -86,16 +86,31 @@ def raw_snapshot_uses(source: str, allowed: frozenset[str] | None = frozenset())
     return found
 
 
-def _opens_actor_snapshot(node: ast.AsyncWith) -> bool:
-    return any(
-        isinstance(item.context_expr, ast.Call) and _named(item.context_expr.func, "actor_snapshot")
+def _snapshot_items(node: ast.AsyncWith) -> list[ast.withitem]:
+    return [
+        item
         for item in node.items
+        if isinstance(item.context_expr, ast.Call)
+        and _named(item.context_expr.func, "actor_snapshot")
+    ]
+
+
+def _binds_actor(item: ast.withitem) -> bool:
+    """The target is exactly `(connection, actor)`: two plain names, the second one `actor`."""
+    target = item.optional_vars
+    return (
+        isinstance(target, ast.Tuple)
+        and len(target.elts) == 2
+        and all(isinstance(element, ast.Name) for element in target.elts)
+        and getattr(target.elts[1], "id", None) == "actor"
     )
 
 
 def early_actor_uses(source: str) -> list[str]:
-    """Uses of the name `actor` before the first `actor_snapshot()` of a function, other than
-    `actor.user_id`."""
+    """Breaks of the snapshot actor rule in each function that opens `actor_snapshot()`:
+    - every `async with actor_snapshot(...)` binds exactly `(connection, actor)`, so the snapshot
+      actor replaces the request actor for the rest of the function
+    - before the first block, the name `actor` is used only as `actor.user_id`."""
     tree = ast.parse(source)
     parents = _parents(tree)
     found = []
@@ -103,7 +118,11 @@ def early_actor_uses(source: str) -> list[str]:
         if not isinstance(function, ast.AsyncFunctionDef):
             continue
         opens = [n for n in ast.walk(function) if isinstance(n, ast.AsyncWith)]
-        starts = [(n.lineno, n.col_offset) for n in opens if _opens_actor_snapshot(n)]
+        blocks = [(n, item) for n in opens for item in _snapshot_items(n)]
+        found += [
+            f"{function.name}:target:{n.lineno}" for n, item in blocks if not _binds_actor(item)
+        ]
+        starts = [(n.lineno, n.col_offset) for n, _item in blocks]
         if not starts:
             continue
         for node in ast.walk(function):
@@ -201,7 +220,7 @@ def _get_routes(app: FastAPI) -> set[str]:
 def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
     """Count each entry into the context of `name`, in `pm.db.engine` and in every `pm.modules`
     module that imports it. A call that is never entered does not count. `pm.policy.snapshot`
-    keeps its own reference, so actor_snapshot() is not counted as raw."""
+    keeps its own `read_snapshot`, so actor_snapshot() is not counted as raw."""
     calls: list[int] = []
     original: Any = snapshot.actor_snapshot if name == "actor_snapshot" else read_snapshot
 
@@ -212,7 +231,10 @@ def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
             yield value
 
     names = [module.name for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules.")]
-    for module_name in ["pm.db.engine", *names]:
+    # The canonical actor_snapshot too, for a qualified call. `original` keeps the real function,
+    # so a module that imports it directly still counts each entry once.
+    canonical = ["pm.policy.snapshot"] if name == "actor_snapshot" else []
+    for module_name in ["pm.db.engine", *canonical, *names]:
         loaded = importlib.import_module(module_name)
         if hasattr(loaded, name):
             monkeypatch.setattr(loaded, name, counting)
