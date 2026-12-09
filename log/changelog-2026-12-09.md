@@ -86,3 +86,36 @@
 ## Round 4: the lock harness and rows that the run inserts
 - The harness replays each `SELECT ... FOR` after the command to see the locked IDs. On an empty database, the replay also found the fixture projects that the same run inserted later.
 - The test now records the existing project and team IDs before the command. A row that did not exist then cannot be in the lock.
+
+# Packet 039: read the actor inside the read snapshot
+
+## Why the dependency still reads the actor
+- The FastAPI dependency stays the authentication and suspension gate of every route, read and write. Write routes must not change.
+- A second option was a new read-only dependency that returns the user ID only. It changes 15 route signatures and the route protection tests, for no gain in the answer.
+- So a read request reads the actor twice. Only the snapshot actor decides the answer. The dependency actor gives only the `401` gate.
+
+## Why `load_actor()` is the first statement
+- PostgreSQL fixes a REPEATABLE READ snapshot at the first statement of the transaction, not at `BEGIN` (PostgreSQL 17 docs, section 13.2.2).
+- `read_snapshot()` sets the isolation level and read only before `begin()`. So the actor statement is the statement that fixes the snapshot. The actor and every later read see one state.
+- `test_actor_is_first_statement` commits a change after the actor read and shows that a later read in the same snapshot does not see it.
+
+## Why the service rebinds `actor`
+- `async with actor_snapshot(engine, actor.user_id) as (connection, actor)` puts the request actor out of scope for the rest of the function.
+- Statements that the services built from the actor before the snapshot (the project list scope, the search hits, the board scope, the My tasks options) and the role checks before the snapshot (`GET /users`, `GET /teams`, My tasks) moved inside.
+- The static inventory test allows only `actor.user_id` before the snapshot. The user ID never changes, so a cursor context with it is safe.
+
+## Why a user suspended in the window gets `401`
+- Today the session check refuses a suspended user with `401` and a cleared cookie (`UnauthenticatedError(clear_cookie=True)`).
+- `actor_snapshot()` raises the same error for a suspended or missing user in the snapshot. The session dependency skips the activity refresh after an exception. The test compares status, body and `Set-Cookie` with the fixture user `suspended`.
+
+## Why `check_team()` keeps `read_snapshot()`
+- It is the early check of 4 write routes (team update, team retire, membership add and remove). It is not a read route.
+- The write re-reads the actor in `run_protected_write()` and checks again (AC-28). The brief keeps write routes unchanged. The inventory allows this one function by name.
+
+## Why the race tests hook `load_actor` of the dependency
+- The hook commits the change right after the dependency read, before the route code runs. The order comes from the code path, so the tests need no sleep and no lock wait.
+- `actor_snapshot()` imports `load_actor` from `pm.policy.actor`. The hook replaces only the name in `pm.policy.dependencies`, so the snapshot read stays real.
+
+## Why the suspension test drops `expires` from the cookie
+- Starlette clears a cookie with `Max-Age=0` and an `expires` value of the current time. The first full `make test` run failed once, because the two requests fell in different seconds.
+- The test compares the `Set-Cookie` header without `expires`. `Max-Age=0` stays in the comparison and shows that the cookie is cleared.
