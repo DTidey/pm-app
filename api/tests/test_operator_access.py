@@ -13,6 +13,7 @@ rows after the highest `pos` that it saw first.
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 import uuid
 from collections.abc import Callable, Iterator
@@ -27,7 +28,6 @@ from identity_support import execute, scalar
 from pm.auth.models import Role
 from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.operator.__main__ import main
-from pm.operator.access_change import DEV_SEED_KIND
 from pm.operator.access_fixture import project_id, team_id
 from pm.operator.demo_fixture import WAREHOUSE, demo_project_id
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER, dex_subject
@@ -168,7 +168,7 @@ def test_dev_seed_bumps_once(dev_env: Engine) -> None:
     before, pos = _revision(dev_env), _pos(dev_env)
     assert main(["dev-seed"]) == 0
     assert _revision(dev_env) == before + 1
-    assert _access_events(dev_env, pos) == [{"kind": DEV_SEED_KIND}]
+    assert _access_events(dev_env, pos) == [{"kind": "dev_seed"}]
 
 
 # AC2: a rerun changes nothing and does not increment
@@ -228,7 +228,7 @@ def test_dev_seed_restore_bumps(dev_env: Engine, damage: str) -> None:
     assert main(["dev-seed"]) == 0
     assert scalar(dev_env, _ACCESS_STATE) == seeded
     assert _revision(dev_env) == before + 1
-    assert _access_events(dev_env, pos) == [{"kind": DEV_SEED_KIND}]
+    assert _access_events(dev_env, pos) == [{"kind": "dev_seed"}]
 
 
 # AC2: a restored demo task is not an access change (a new task, as in the API)
@@ -255,21 +255,32 @@ def test_operator_lock_first(dev_env: Engine, statements: list[str], command: st
     assert _revision_locks(statements) == [statements[0]]
 
 
+# One explicit lock statement: its DEC-29.4 step, its table (or "advisory"), its SQL and its
+# bound parameters.
+LockRecord = tuple[int, str, str, dict[str, Any]]
+# One lock that a statement takes: its step, its table and its key (row ID or advisory key).
+Lock = tuple[int, str, Any]
+_FOR_CLAUSE = re.compile(r" FOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)(?: OF \S+)?$")
+_TABLE = re.compile(r'(?:FROM|UPDATE) "?(\w+)"?')
+
+
 @pytest.fixture
-def lock_steps() -> Iterator[list[int]]:
-    """The DEC-29.4 step of every explicit lock statement while the test runs, in run order:
-    1 `disclosure_revision`, 2 project rows, 3 board columns, 4 task rows, 5 `user` and other
-    rows, 6 the outbox. Row locks are FOR ... clauses and UPDATE of an existing row."""
-    steps: list[int] = []
+def lock_steps() -> Iterator[list[LockRecord]]:
+    """Every explicit lock statement while the test runs, in run order. The steps: 1
+    `disclosure_revision`, 2 project rows, 3 board columns, 4 task rows, 5 `user` and other rows,
+    6 the outbox. Row locks are FOR ... clauses and UPDATE of an existing row."""
+    records: list[LockRecord] = []
 
     def record(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_args: Any) -> None:
         sql = " ".join(statement.split())
-        step = _lock_step(sql, parameters if isinstance(parameters, dict) else {})
+        values = parameters if isinstance(parameters, dict) else {}
+        step = _lock_step(sql, values)
         if step is not None:
-            steps.append(step)
+            table = "advisory" if "pg_advisory_xact_lock" in sql else _TABLE.findall(sql)[0]
+            records.append((step, table, sql, dict(values)))
 
     event.listen(Engine, "before_cursor_execute", record)
-    yield steps
+    yield records
     event.remove(Engine, "before_cursor_execute", record)
 
 
@@ -285,20 +296,102 @@ def _lock_step(sql: str, parameters: dict[str, Any]) -> int | None:
     return 5
 
 
-# AC3 (DEC-29.4): the explicit locks of each command only go forward through the steps. The
-# demo column locks (3) come before the `user` row locks (5), and the outbox (6) comes last.
+def _lock_keys(engine: Engine, record: LockRecord) -> list[Any]:
+    """The keys that one statement locks, in lock order. A SELECT ... FOR statement runs again
+    without its FOR clause: PostgreSQL locks the rows in the order that it returns them, after
+    ORDER BY. The first column is the row ID (or the revision value of the one row)."""
+    step, table, sql, parameters = record
+    if table == "advisory":
+        return list(parameters.values())
+    if sql.startswith("UPDATE "):
+        return [value for value in parameters.values() if isinstance(value, uuid.UUID)]
+    if step == 1:
+        return ["row"]
+    with engine.connect() as connection:
+        rows = connection.exec_driver_sql(_FOR_CLAUSE.sub("", sql), parameters).all()
+    return [row[0] for row in rows]
+
+
+def _first_locks(engine: Engine, records: list[LockRecord]) -> list[Lock]:
+    """The first lock of each (table, key), in run order. A later statement on a held row or key
+    takes no new lock."""
+    locks: list[Lock] = []
+    seen: set[tuple[str, Any]] = set()
+    for record in records:
+        step, table = record[0], record[1]
+        for key in _lock_keys(engine, record):
+            if (table, key) not in seen:
+                seen.add((table, key))
+                locks.append((step, table, key))
+    return locks
+
+
+def _assert_lock_order(locks: list[Lock]) -> None:
+    """DEC-29.4: the steps only go forward. Inside one step and one table, the keys only go up
+    (uuid.UUID orders like the PostgreSQL uuid type)."""
+    steps = [step for step, _table, _key in locks]
+    assert steps == sorted(steps), locks
+    for step, table in {(step, table) for step, table, _key in locks}:
+        keys = [key for s, t, key in locks if (s, t) == (step, table)]
+        assert keys == sorted(keys), (step, table, keys)
+
+
+# AC3 (DEC-29.4): the explicit locks of each command only go forward through the steps, and
+# inside each step they follow ID or key order. The demo column locks (3) come before the `user`
+# row locks (5), and the outbox (6) comes last.
 @pytest.mark.parametrize(
     ("command", "expected"),
     [("admin-bootstrap", [1, 5, 6]), ("dev-seed", [1, 3, 5, 6])],
 )
 def test_operator_lock_order(
-    dev_env: Engine, lock_steps: list[int], command: str, expected: list[int]
+    dev_env: Engine, lock_steps: list[LockRecord], command: str, expected: list[int]
 ) -> None:
     argv = _bootstrap("person", DEX_ISSUER) if command == "admin-bootstrap" else ["dev-seed"]
     lock_steps.clear()
     assert main(argv) == 0
-    assert lock_steps == sorted(lock_steps), lock_steps
-    assert sorted(set(lock_steps)) == expected
+    locks = _first_locks(dev_env, lock_steps)
+    _assert_lock_order(locks)
+    assert sorted({step for step, _table, _key in locks}) == expected
+
+
+def _make_dev_profiles_reversed(engine: Engine) -> dict[str, uuid.UUID]:
+    """The 4 synthetic profiles as earlier sign-ins with the default role. Their IDs go down in
+    fixture order, so a lock in fixture order is not in ID order."""
+    ids = sorted((uuid.uuid7() for _ in DEV_USERS), reverse=True)
+    profiles = dict(zip(DEV_USERS, ids, strict=True))
+    for name, user_id in profiles.items():
+        execute(
+            engine,
+            'INSERT INTO "user" (id, okta_issuer, okta_subject) VALUES (:id, :issuer, :subject)',
+            id=user_id,
+            issuer=DEX_ISSUER,
+            subject=dex_subject(DEV_USERS[name][0]),
+        )
+    return profiles
+
+
+# AC3 (DEC-29.4, ARCHITECTURE.md 4.5 "in ID order within each table"): with profiles from
+# earlier sign-ins, dev-seed still locks the synthetic `user` rows in ID order. The results and
+# the single increment do not change.
+def test_dev_seed_user_locks_in_id_order(
+    dev_env: Engine, lock_steps: list[LockRecord], capsys: pytest.CaptureFixture[str]
+) -> None:
+    profiles = _make_dev_profiles_reversed(dev_env)
+    before, pos = _revision(dev_env), _pos(dev_env)
+    lock_steps.clear()
+    assert main(["dev-seed"]) == 0
+    locks = _first_locks(dev_env, lock_steps)
+    user_locks = [key for _step, table, key in locks if table == "user"]
+    assert user_locks == sorted(profiles.values())
+    _assert_lock_order(locks)
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "dev-seed: admin: promoted",
+        "dev-seed: owner: role contributor",
+        "dev-seed: contributor: role contributor",
+        "dev-seed: viewer: unchanged",
+    ]
+    assert _revision(dev_env) == before + 1
+    assert _access_events(dev_env, pos) == [{"kind": "dev_seed"}]
 
 
 # AC3: protected_write() keeps its step 1 statement in both modes
