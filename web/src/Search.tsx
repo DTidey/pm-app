@@ -51,7 +51,8 @@ function Results({ term, readsTasks, navigate, onSignedOut }: SearchProps & { te
   const data = useSearch(term, onSignedOut);
   return (
     <>
-      <p>Results for: {term}</p>
+      {/* Round 3: the term can be 200 characters with no space, so it wraps (styles.css). */}
+      <p className="search-term">Results for: {term}</p>
       <ResultList
         result={data.result}
         empty={readsTasks ? "No projects or tasks match." : "No projects match."}

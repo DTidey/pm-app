@@ -345,3 +345,40 @@ test("a change to Portfolio viewer drops a pending search", async () => {
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Searching.")).toBeNull();
 });
+
+// Round 3 (KX-09): a 200-character term with no space and long project and team names wrap on a
+// phone. jsdom applies no stylesheet, so the test checks the classes. The rule itself is checked
+// in tests/test_web_config.py::test_search_page_text_wraps.
+test("long unbroken text on the search page wraps", async () => {
+  const term = "x".repeat(200);
+  const longProject = "P".repeat(180);
+  const longTeam = "T".repeat(180);
+  stubApi({
+    [searchKey(term)]: () =>
+      json(
+        pageOf([
+          { ...PROJECT, name: longProject },
+          task(7, {
+            title: "Y".repeat(200),
+            team: { id: PLATFORM.id, name: longTeam },
+            project: { id: PROJECT_ID, display_id: "P-104", name: longProject },
+          }),
+        ]),
+      ),
+  });
+  renderPage(term);
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-7"]));
+  const texts = [
+    screen.getByText(`Results for: ${term}`),
+    screen.getByText(`Project: ${longProject} (P-104)`),
+    screen.getByText(`Team: ${longTeam}`),
+    screen.getByRole("link", { name: longProject }).closest("p"),
+    screen.getByRole("link", { name: "Y".repeat(200) }).closest("p"),
+    screen.getByText("Task. Status: To Do"),
+  ];
+  for (const element of texts) {
+    expect(element).not.toBeNull();
+    const wraps = element?.classList.contains("search-term") || element?.closest(".search-results") !== null;
+    expect(wraps).toBe(true);
+  }
+});
