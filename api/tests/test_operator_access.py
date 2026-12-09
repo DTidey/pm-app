@@ -313,14 +313,27 @@ def _lock_keys(engine: Engine, record: LockRecord) -> list[Any]:
     return [row[0] for row in rows]
 
 
-def _first_locks(engine: Engine, records: list[LockRecord]) -> list[Lock]:
+def _existing_rows(engine: Engine) -> dict[str, set[Any]]:
+    """The project and team IDs before the command. The replay runs after the command, so it
+    also sees rows that the command inserted later. Those rows did not exist at lock time."""
+    return {
+        table: set(scalar(engine, f"SELECT coalesce(json_agg(id), '[]') FROM {table}"))  # noqa: S608
+        for table in ("project", "team")
+    }
+
+
+def _first_locks(
+    engine: Engine, records: list[LockRecord], existing: dict[str, set[Any]]
+) -> list[Lock]:
     """The first lock of each (table, key), in run order. A later statement on a held row or key
-    takes no new lock."""
+    takes no new lock. A project or team row counts only if it existed before the command."""
     locks: list[Lock] = []
     seen: set[tuple[str, Any]] = set()
     for record in records:
         step, table = record[0], record[1]
         for key in _lock_keys(engine, record):
+            if table in existing and str(key) not in existing[table]:
+                continue
             if (table, key) not in seen:
                 seen.add((table, key))
                 locks.append((step, table, key))
@@ -374,9 +387,10 @@ def test_operator_lock_order(
     dev_env: Engine, lock_steps: list[LockRecord], command: str, expected: list[int]
 ) -> None:
     argv = _bootstrap("person", DEX_ISSUER) if command == "admin-bootstrap" else ["dev-seed"]
+    existing = _existing_rows(dev_env)
     lock_steps.clear()
     assert main(argv) == 0
-    locks = _first_locks(dev_env, lock_steps)
+    locks = _first_locks(dev_env, lock_steps, existing)
     _assert_lock_order(locks)
     assert sorted({step for step, _table, _key in locks}) == expected
     _assert_user_lock_statement(lock_steps)
@@ -412,10 +426,11 @@ def test_dev_seed_restore_lock_order(
     _damage_for_restore(dev_env)
     seeded_users = sorted(_dev_user(dev_env, name) for name in DEV_USERS)
     before, pos = _revision(dev_env), _pos(dev_env)
+    existing = _existing_rows(dev_env)
     lock_steps.clear()
     statements.clear()
     assert main(["dev-seed"]) == 0
-    locks = _first_locks(dev_env, lock_steps)
+    locks = _first_locks(dev_env, lock_steps, existing)
     _assert_lock_order(locks)
     assert len(FIXTURE_PROJECT_IDS) == 8 and len(FIXTURE_TEAM_IDS) == 3
     assert _keys(locks, 2, "project") == FIXTURE_PROJECT_IDS
@@ -459,9 +474,10 @@ def test_dev_seed_user_locks_in_id_order(
 ) -> None:
     profiles = _make_dev_profiles_reversed(dev_env)
     before, pos = _revision(dev_env), _pos(dev_env)
+    existing = _existing_rows(dev_env)
     lock_steps.clear()
     assert main(["dev-seed"]) == 0
-    locks = _first_locks(dev_env, lock_steps)
+    locks = _first_locks(dev_env, lock_steps, existing)
     user_locks = [key for _step, table, key in locks if table == "user"]
     assert user_locks == sorted(profiles.values())
     _assert_lock_order(locks)
