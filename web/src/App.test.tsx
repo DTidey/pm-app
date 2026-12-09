@@ -1404,3 +1404,38 @@ test("after an account switch, Back to a filtered My tasks entry of A shows no f
   expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(false);
   expect(callsTo(mock, done)).toHaveLength(1);
 });
+
+// Packet 034 round 5 (PM-37 A, finding 1): a page that a Back loads fresh after the sign-out
+// holds a filter that user A wrote. The confirmed 401 drops the query and the state, so the
+// address and the history entry hold no filter while signed out.
+test("a fresh signed-out page drops the filter query and state of a stamped entry", async () => {
+  window.history.replaceState(
+    { account: ME.id },
+    "",
+    "/my-tasks?state=todo&state=in_progress&state=blocked&state=done",
+  );
+  stubApi({ "GET /api/v1/me": () => json({ type: "unauthenticated" }, 401) });
+  render(<App />);
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(window.location.pathname + window.location.search).toBe("/my-tasks");
+  expect(window.history.state).toBeNull();
+});
+
+// The same rule after a screen 401: Back in the same document to an entry of A, while signed out.
+test("after a screen 401, Back to a stamped entry of A drops its filter while signed out", async () => {
+  window.history.replaceState(
+    { account: ME.id },
+    "",
+    "/my-tasks?state=todo&state=in_progress&state=blocked&state=done",
+  );
+  window.history.pushState(null, "", `/projects/${PROJECT_ID}`);
+  signedIn({ [BOARD]: () => json({ type: "unauthenticated" }, 401), [TEAMS]: TEAM_PAGE });
+  render(<App />);
+  await screen.findByRole("link", { name: "Sign in" });
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => expect(window.location.pathname).toBe("/my-tasks"));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(window.history.state).toBeNull();
+});
