@@ -1,3 +1,8 @@
+## Hand fix (Codex review of `7e56385`, David, PM-36 A)
+
+- `early_actor_uses()` now compares each use of `actor` with the position of the `as (connection, actor)` target, not the start of the `async with` line.
+- So the check now finds a request actor in the `actor_snapshot(...)` arguments. A new adversarial case failed first and passes now.
+
 ## Round 3 (Codex review of `e41be48`)
 - F1 (blocking): one rule closes the stale actor gap. Every `async with actor_snapshot(...)` must bind exactly `(connection, actor)`.
   - So the snapshot actor replaces the request actor for the rest of the function.
@@ -128,7 +133,7 @@ Round 1:
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
-- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
+- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL. A further static pattern the inventory misses is not a blocker (David, PM-36 A, 2026-12-09).
 - A read request reads the actor twice: once in the dependency and once in the snapshot. The second read is one indexed SELECT on a connection that the route opens anyway.
 - An access change that commits after the first statement of the snapshot is not in the answer. The next request sees it. This is the rule for every row of the snapshot.
 - A session that is revoked in the window, with no suspension, still gets its answer. AC-25 rule 20 does not list a session revocation as an access change, and the snapshot does not re-check the session.

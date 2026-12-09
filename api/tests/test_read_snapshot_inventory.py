@@ -106,11 +106,22 @@ def _binds_actor(item: ast.withitem) -> bool:
     )
 
 
+def _bound_at(item: ast.withitem) -> tuple[int, int]:
+    """Where the snapshot actor replaces the request actor: the `as` target, or the end of the
+    call when there is no target. So a use in the call arguments counts as before the block."""
+    target = item.optional_vars
+    if target is not None:
+        return (target.lineno, target.col_offset)
+    call = item.context_expr
+    return (call.end_lineno or call.lineno, call.end_col_offset or call.col_offset)
+
+
 def early_actor_uses(source: str) -> list[str]:
     """Breaks of the snapshot actor rule in each function that opens `actor_snapshot()`:
     - every `async with actor_snapshot(...)` binds exactly `(connection, actor)`, so the snapshot
       actor replaces the request actor for the rest of the function
-    - before the first block, the name `actor` is used only as `actor.user_id`."""
+    - before the first block binds its target, also in the `actor_snapshot(...)` arguments, the
+      name `actor` is used only as `actor.user_id`."""
     tree = ast.parse(source)
     parents = _parents(tree)
     found = []
@@ -122,7 +133,7 @@ def early_actor_uses(source: str) -> list[str]:
         found += [
             f"{function.name}:target:{n.lineno}" for n, item in blocks if not _binds_actor(item)
         ]
-        starts = [(n.lineno, n.col_offset) for n, _item in blocks]
+        starts = [_bound_at(item) for _n, item in blocks]
         if not starts:
             continue
         for node in ast.walk(function):
@@ -175,6 +186,15 @@ def test_adversarial_static_checks_detect() -> None:
     assert early_actor_uses(early) == ["f:2"]
     fine = early.replace("visible(actor)", "key(actor.user_id)")
     assert early_actor_uses(fine) == []
+    # Round 3 review: the request actor used inside the actor_snapshot() arguments
+    in_arguments = (
+        "async def f(engine, actor):\n"
+        "    async with actor_snapshot(engine, checked_user_id(actor)) as (c, actor):\n"
+        "        pass\n"
+    )
+    assert early_actor_uses(in_arguments) == ["f:2"]
+    allowed = in_arguments.replace("checked_user_id(actor)", "actor.user_id")
+    assert early_actor_uses(allowed) == []
 
 
 Paths = Callable[[World, uuid.UUID], str]

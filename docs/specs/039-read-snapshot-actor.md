@@ -168,7 +168,7 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
   - An access change that commits after the first statement of the snapshot is not in the response. The next request sees it. This is the same rule as for every other row in the snapshot.
 
 ## Risks
-- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
+- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL. A further static pattern the inventory misses is not a blocker (David, PM-36 A, 2026-12-09).
 - The PR draft lists the other open risks.
 
 ## Edge cases
