@@ -210,3 +210,18 @@ Packet: `docs/specs/034-at108-browser-cases.md`
 
 ## Merge of main
 - `origin/main` was at `9994d1d`, after packet 038 (PR #68) and the docs sync of packets 036 and 037 (PR #69). Only this log conflicted. Main's entries come first.
+
+# Packet 034, round 5: stamped entries while signed out, and one frame per restore (PM-37 A)
+
+## Why the history account has an unknown state
+- After a sign-out, Back can load a filtered entry of A as a new document. The new page holds no account in memory, so `dropForeignEntry()` treated "no account" like "nothing known" and kept the filter.
+- The account is now undefined until the first confirmed session answer, and null after a confirmed 401. Only the null state drops a stamped entry while signed out.
+- Before the first answer, nothing drops. A Back during the first `/me` read then keeps the filter of the same user.
+
+## Why each restore has a token
+- Two restores of the same page from the back-forward cache produce two `pageshow` reports with the same path. One first-frame report then satisfies both.
+- The recorder now numbers the `pageshow` events of each document, with a random document ID. The first-frame report carries the same token, and each restore needs exactly one.
+
+## Why a failed purge stays open
+- `clearBrowserState()` can reject when the browser refuses a storage or Cache Storage delete. The page then stays on "Loading." and shows no content. This fails closed.
+- The `/me` path has the same behaviour. David decided PM-37 A: a later web packet handles it.

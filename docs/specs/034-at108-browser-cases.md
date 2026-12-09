@@ -118,7 +118,7 @@ Out of scope / non-goals:
    - Each open tab then gets the focus and shows the sign-in link. The board return state and the seeded entries are gone.
    - The next action, "Sign in" in tab one, signs in `viewer` as user B. Back and Forward in tab one, and the restore of the task page in tab three, show only viewer.
 
-### Web client changes (rounds 3 and 4, David, PM-29 A and PM-33 A, 2026-12-09)
+### Web client changes (rounds 3 to 5, David, PM-29 A, PM-33 A and PM-37 A, 2026-12-09)
 1. A restored page paints no frame of the old session.
    - Problem: the `pageshow` handler and the `visibilitychange` resume of `App.tsx` set React state. React committed it after the first frame in some runs, so a restored page painted the board and the user bar of A once.
    - Fix: both handlers commit the hide with `flushSync`, in the same event task, before the browser paints. The content shows again only after `/me` confirms the session.
@@ -139,7 +139,15 @@ Out of scope / non-goals:
 - Round 4 Vitest tests, written first. They failed on `48a60df` and pass with the fixes:
   - "a screen 401 shows the sign-in link only after the Cache Storage purge ends"
   - "after an account switch, Back to a filtered My tasks entry of A shows no filter for B".
-- The older test "a 401 while the account switch clears the browser state stops the switch" now expects the sign-in link after the held purge. This is the F1 behaviour.
+- One older test now expects the sign-in link after the held purge. This is the F1 behaviour. The test:
+  - "a 401 while the account switch clears the browser state stops the switch".
+5. Round 5 (PM-37 A, finding 1): a stamped entry holds no filter while signed out.
+   - Problem: after a sign-out, Back can load a filtered entry of A as a new document. That page has no account in memory, so `dropForeignEntry()` did nothing. The filter stayed in the address and the history entry.
+   - Fix: the history account in `route.ts` is unknown until the first confirmed session answer. A confirmed 401 sets it to "signed out", on the `/me` path and in `onSignedOut()`.
+   - `dropForeignEntry()` then drops the query and the state of an entry that any account wrote. It keeps the path.
+- Round 5 Vitest tests, written first. They failed on `cc49582` and pass with the fix:
+  - "a fresh signed-out page drops the filter query and state of a stamped entry"
+  - "after a screen 401, Back to a stamped entry of A drops its filter while signed out".
 
 ### Inputs / outputs
 - Inputs: the dev stack of `make e2e-dev`, the synthetic Dex users and the demo data of `dev-seed`.
@@ -152,10 +160,10 @@ Out of scope / non-goals:
 - AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A. After the switch, Back and Forward and a restore from the back-forward cache show only B. Round 4: Back to a filtered entry of A shows no filter for B. Open: the shared storage after a sign-in in a new tab (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The board return state and seeded storage entries are gone after the expiry. The next action after the expiry signs in again, as user B. Back and Forward and a restore from the back-forward cache then show only B. Round 3: a screen 401 and the `/me` 401 purge the same state in both orders (PM-29 A). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC6: The project `at108` runs the six cases after `leak-check`, with the back-forward cache on. Its limit covers the expiry wait.
-- AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Open: the shared storage evidence after a sign-in in a new tab (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
+- AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the four focus cases use the focus check: two tabs, the account switch, the expiry and the screen 401. Its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Open: the shared storage evidence after a sign-in in a new tab (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC8: README "Browser smoke test" names the cases and the idle limit.
 - AC9: `make e2e-dev` passes twice in a row on the developer host. The test plan records both runs and the containers of the Compose project `pm-app` before and after each run.
-- AC10: In `web/src`, only `App.tsx`, `api.ts` and `App.test.tsx` change, for PM-29 A. No file under `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
+- AC10: In `web/src`, only `App.tsx`, `api.ts`, `route.ts` and `App.test.tsx` change, for PM-29 A, PM-33 A and PM-37 A. No file under `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
 
 ## Security considerations
 - Auth/authz impact: no server change. Round 3 changes the client purge only: a restored page hides its content until `/me` answers, and a screen 401 purges the browser state. Both make the client stricter. The short idle limit applies only to the throwaway e2e stack.
@@ -171,6 +179,7 @@ Out of scope / non-goals:
 - Security notes for reviewers/testers:
   - The focus check accepts the view that a background tab already shows until the server answers. It never accepts new data of the old session. This is a known gap until packet 029 (David, PM-23 A, 2026-12-09). Refer to "Open risks" in the PR draft.
   - The session expiry case reads `/api/v1/me` without the marker, so its reads never extend the session.
+  - A failed purge fails closed: the page stays on "Loading." and shows no content. This is an open risk (David, PM-37 A, 2026-12-09).
 
 ## Edge cases
 - The session ends between two reads of the expiry case: the poll waits for the next read, at most 5 seconds.
@@ -189,7 +198,7 @@ Out of scope / non-goals:
 - AC7 -> `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching`, `test_focus_check_only_for_focus_cases`, `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_focus_gap_is_named`, `test_recorder_reports_fields_and_visibility`, `test_address_keys`, `test_address_value_accepts_known_values`, `test_adversarial_address_value_with_data_detected`, `test_adversarial_search_key_refused`. `e2e/tests/leak-check.spec.ts`: the focus check, field flash and address tests
 - AC8 -> `tests/test_workflow_docs.py::test_readme_browser_smoke_test`
 - AC9 -> the run record in the test plan
-- AC10 -> `git diff --stat main`
+- AC10 -> `git diff --stat origin/main`
 - AC2, AC3 and AC5, round 3 -> the three Vitest tests of "Web client changes" and `e2e/tests/at108-screen-signed-out.spec.ts`. Three `make e2e-dev` runs in a row have no failure
 
 Test plan: `docs/test-plans/034-at108-browser-cases.md`
@@ -198,12 +207,17 @@ Test plan: `docs/test-plans/034-at108-browser-cases.md`
 - Packet 029: the live parts of AT-108. The live channel purges every tab at sign-out, account switch and session end, and drops a queued refetch. Packet 029 can add one Playwright case with a live connection.
 - Packet 029: replace the focus check with the strict frame check in the two-tab, account-switch and session expiry cases. Then AC1, AC4, AC5 and AC7 are complete (David, PM-23 A, 2026-12-09).
 - OI-16: Firefox and WebKit, and whether `E2E` becomes a required check.
-- PM-34 A (David, 2026-12-09): the first packet that stores data in the browser must add the purge of localStorage and the Cache Storage on sign-in. A sign-in in a new tab purges nothing today.
+- PM-37 A (David, 2026-12-09): a web packet handles a failed purge. When a storage or Cache Storage delete fails, the page stays on "Loading." for good.
+- PM-34 A (David, 2026-12-09):
+  - The first packet that stores data in the browser must add a purge on sign-in.
+  - The purge covers localStorage and the Cache Storage.
+  - A sign-in in a new tab purges nothing today.
 - The `E2E` workflow run on `main` after the merge is the second evidence of spec 025, build plan 034.
 - A later docs packet can record the AT-108 browser evidence in `docs/reviews/gate-i2-evidence.md` or in the Increment 2 acceptance record. This packet changes no review record.
 - The suspended tab of AT-108: headless Chromium cannot hide or freeze a page. The Vitest tests of `web/src/App.test.tsx` cover the resume path ("a resumed tab ..."). A headed browser run can add it later.
 
 ## Decision log
+- 2026-12-09, round 5: David decided PM-37 A. A confirmed 401 drops a stamped history entry. Restores need their own first-frame token. A failed purge stays an open risk.
 - 2026-12-09, round 4: David decided PM-33 A. `onSignedOut()` waits for the purge, and history writes name their account. David decided PM-34 A: the shared storage after a sign-in in a new tab stays open.
 - 2026-12-09, round 3: David decided PM-29 A. This packet fixes the restore paint and the screen 401 purge in the web client. `flushSync` is the smallest change that commits the hide before the paint. The API does not change.
 - 2026-12-09: David started packet 034 of the spec 025 build plan.

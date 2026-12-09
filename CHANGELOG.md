@@ -159,7 +159,11 @@ Release policy:
   - Round 4, web client fixes (David, PM-33 A):
     - A screen 401 hides the content and shows the signed-out view only after the whole purge.
     - After an account switch, Back to a history entry of the previous account applies none of its filters. Each history write with a filter names its account.
+  - Round 5, web client fix (David, PM-37 A):
+    - After a confirmed 401, a history entry with the filter of an account loses its filter query and state.
+    - This also covers a page that a Back loads fresh after the sign-out.
   - A sign-in in a new tab does not purge the shared storage of the previous account. David accepted it for now (PM-34 A).
+  - A failed purge leaves the page on "Loading." and shows no content. David accepted it for now (PM-37 A).
   - Round 3, tests: a case for a screen 401 and the `/me` 401 in both orders. The address check accepts only routes with full IDs. Every history write and the return state are checked.
 
 ### Changed

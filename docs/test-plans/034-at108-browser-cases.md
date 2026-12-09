@@ -21,6 +21,12 @@ Spec: `docs/specs/034-at108-browser-cases.md`
   - `web/src/api.ts`: `clearBrowserState()` replaces the history state before its asynchronous Cache Storage step.
   - `web/src/App.test.tsx`: three Vitest tests, written first. They failed on `7ec58da` and pass with the fixes.
 - No change to `api/`, `deploy/`, `.github/workflows/` or a dependency.
+- Round 5 (David, PM-37 A, 2026-12-09):
+  - `web/src/route.ts`: the history account is unknown until the first confirmed session answer. After a confirmed 401, a stamped entry loses its filter query and its state (finding 1).
+  - `web/src/App.test.tsx`: two Vitest tests, written first.
+  - The Back and Forward case: A sets a team filter, signs out, and goes Back to that entry. The entry loads fresh, and its address and state hold no filter.
+  - Each `pageshow` report and its first-frame report share a token. Each restore from the cache needs exactly one first-frame report of its token (finding 3).
+  - A failed purge stays an open risk (finding 2).
 - Round 4 (David, PM-33 A, 2026-12-09), web client changes:
   - `web/src/App.tsx`: `onSignedOut()` hides the content, waits for the whole purge, checks the sign-in generation, then shows the signed-out view (F1).
   - `web/src/route.ts`: each history write with a filter or a board return names its account. After an account switch, an entry of another account loses its query and state before a screen reads it (F2).
@@ -39,7 +45,8 @@ Spec: `docs/specs/034-at108-browser-cases.md`
   - `historyStep()` waits for the load of a page outside the application, so the next history step cannot start during its navigation.
 - Round 2 (Codex findings 2-6, David PM-23 A):
   - The expiry case asserts the board return state in `history.state` before the expiry, and its removal after it. It seeds entries in `localStorage`, `sessionStorage` and the Cache Storage, which the purge of the app must remove.
-  - After the account switch and after the expiry, user B uses Back and Forward, and a tab of A comes back from the back-forward cache.
+  - After the account switch and after the expiry, user B uses Back and Forward.
+  - A tab of A then comes back from the back-forward cache.
   - The recorder reports the values of the visible form fields and each `visibilitychange`. A frame check over no report fails. The restored-tab case records from before the sign-out in tab one.
   - Each address holds only the known query keys, each with its allowed values.
   - The code, the spec, this plan and the PR draft name the focus frame before `/me` answers as a known gap until packet 029.
@@ -62,7 +69,7 @@ Spec: `docs/specs/034-at108-browser-cases.md`
 | AC7 | `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching` (5 cases), `test_focus_check_only_for_focus_cases` (5 cases), `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_focus_gap_is_named`, `test_recorder_reports_fields_and_visibility`, `test_address_keys`, `test_address_value_accepts_known_values` (6 cases), `test_adversarial_address_value_with_data_detected` (6 cases), `test_adversarial_search_key_refused`. `test_round3_address_and_history_checks`, `test_each_case_checks_history_writes` (6 cases), `test_recorder_polls_field_values`, `test_seeds_and_return_state_in_sign_out_and_switch` (2 cases), `test_switch_return_from_the_known_task`. `e2e/tests/leak-check.spec.ts`: the focus check, field, snapshot, address, return state and history write tests. Round 4: `test_screen_401_holds_the_cache_delete`, `test_two_tabs_sign_out_from_a_task_page`, `test_back_forward_restores_have_first_frames`. Open: the shared storage evidence (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
 | AC8 | `tests/test_workflow_docs.py::test_readme_browser_smoke_test` |
 | AC9 | The run record below |
-| AC10 | `git diff --stat main`: in `web/src`, only `App.tsx`, `api.ts` and `App.test.tsx`. No change under `api/`, `deploy/` or `.github/workflows/`, and no change to `pyproject.toml`, `uv.lock` or a `package.json` |
+| AC10 | `git diff --stat main`: in `web/src`, only `App.tsx`, `api.ts`, `route.ts` and `App.test.tsx`. No change under `api/`, `deploy/` or `.github/workflows/`, and no change to `pyproject.toml`, `uv.lock` or a `package.json` |
 
 ## Acceptance tests of 06
 AT-108 is an access test of `docs/requirements/03-access-control.md`. The index of `docs/requirements/06-delivery-and-acceptance.md` lists it in the row AT-100–AT-111. Each sentence of AT-108 and its evidence in this packet:
@@ -102,6 +109,14 @@ Beyond the spec edge cases:
 12. Round 3: each order of the screen 401 and the `/me` 401 runs for certain, because one answer waits for the other. The case checks the recorded order (`at108-screen-signed-out.spec.ts`).
 13. Round 4: an account stamp that is not a full ID fails the state check. A restore from the cache without a first-frame report fails the restore check (`leak-check.spec.ts`).
 14. Round 4: the purge waits on a held Cache Storage delete. The signed-out view must not show before the release (`at108-screen-signed-out.spec.ts`).
+15. Round 5: two restores of the same page with one first-frame report fail. A restore with two reports of its token, and a restore with no token, also fail (`leak-check.spec.ts`).
+16. Round 5: Back after the sign-out loads the filtered entry of A as a new document. The case checks the fresh load, then the address and the state.
+
+## Round 5 fail-first evidence (web client)
+- The two new Vitest tests ran first on `cc49582`. Both failed:
+  - the fresh signed-out page kept "/my-tasks?state=todo&state=in_progress..." in its address
+  - after the screen 401, Back kept "?state=todo&state=in_progress..." while signed out.
+- With the fix, Vitest passed: 25 files, 503 tests.
 
 ## Round 4 fail-first evidence (web client)
 - The two new Vitest tests ran first on the code of `48a60df` (the merge of main changed no web file). Both failed:
@@ -192,12 +207,33 @@ Four runs on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the committed tip 
 - Runs 2 and 3 passed in a row. Runs 1 and 4 failed on the restore flash of "Known gaps". No other test failed.
 - Logs of the passing runs: account switch 0 and 0 frames before the switch check. Expiry 0 and 0 frames. Two tabs 1 frame. Restored tab: no reason from Chromium.
 - Pages of B after the expiry: `/tasks/<id>`, `/projects/<id>`, `/projects`.
-- `docker ps --filter label=com.docker.compose.project=pm-app`, before and after each of the four runs (16:33:17 to 16:46:29 UTC): `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`, each `Up 4 hours`. The same four containers stayed up.
+- The containers of the Compose project `pm-app`, before and after each of the four runs:
+  - the times: 16:33:17 to 16:46:29 UTC
+  - the list of `docker ps --filter label=com.docker.compose.project=pm-app`: `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`
+  - each container was `Up 4 hours`. The same four containers stayed up.
 - Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
 - Two exploratory runs came before the recorded runs. The first failed five tests on the `visibilitychange` snapshots (refer to `log/changelog-2026-12-09.md`). The second passed with 23 tests.
 
+## Round 5 run record of `make e2e-dev`
+Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`. They ran on the committed tip of the round 5 tests and fix. `record.sh` listed the containers of the Compose project `pm-app` and every e2e object before and after each run.
+
+| Run | Project | Result |
+|---|---|---|
+| 1 | `pm-app-e2e-2b224c0d8893` | 32 passed (2.4 minutes) |
+| 2 | `pm-app-e2e-87800ca256b5` | 32 passed (2.4 minutes) |
+| 3 | `pm-app-e2e-b0364d8bd26b` | 32 passed (2.4 minutes) |
+
+- No run failed. The Back and Forward case counted 13 restores from the cache in each run, each with exactly one first-frame report of its token.
+- The fresh-load step after the sign-out passed in each run: no filter query and a null history state.
+- The containers of the Compose project `pm-app`, before and after each run:
+  - the times: 22:24:57 to 22:34:09 UTC
+  - the list of `docker ps --filter label=com.docker.compose.project=pm-app`: `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`
+  - each container was `Up 9 hours` or `Up 10 hours`. The same four containers stayed up.
+- Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
+- One exploratory run came first: 32 passed.
+
 ## Round 4 run record of `make e2e-dev`
-Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the committed tip of the round 4 tests and fixes, after the merge of main. `record.sh` listed the containers of the Compose project `pm-app` and every e2e object before and after each run.
+Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`. They ran on the committed tip of round 4, after the merge of main. `record.sh` listed the containers of the Compose project `pm-app` and every e2e object before and after each run.
 
 | Run | Project | Result |
 |---|---|---|
@@ -207,7 +243,10 @@ Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the comm
 
 - No run failed. The Back and Forward case counted 13 restores from the cache in each run, each with its first-frame report.
 - The screen 401 case held the Cache Storage delete in both orders. No signed-in content and no sign-in link showed while it waited.
-- `docker ps --filter label=com.docker.compose.project=pm-app`, before and after each run (21:40:48 to 21:50:29 UTC): `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`, each `Up 9 hours`. The same four containers stayed up.
+- The containers of the Compose project `pm-app`, before and after each run:
+  - the times: 21:40:48 to 21:50:29 UTC
+  - the list of `docker ps --filter label=com.docker.compose.project=pm-app`: `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`
+  - each container was `Up 9 hours`. The same four containers stayed up.
 - Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
 - One exploratory run came first (`pm-app-e2e-` with port 38147): 31 passed.
 
@@ -223,7 +262,10 @@ Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the comm
 - No run failed. The restore flash of round 2 did not appear.
 - Logs of each run: account switch 0 and 0 frames before the switch check. Expiry 0 and 0 frames. Two tabs 0 frames. Restored tab: no reason from Chromium.
 - The screen 401 case passed in both orders in each run.
-- `docker ps --filter label=com.docker.compose.project=pm-app`, before and after each run (18:37:48 to 18:47:05 UTC): `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`, each `Up 6 hours`. The same four containers stayed up.
+- The containers of the Compose project `pm-app`, before and after each run:
+  - the times: 18:37:48 to 18:47:05 UTC
+  - the list of `docker ps --filter label=com.docker.compose.project=pm-app`: `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`
+  - each container was `Up 6 hours`. The same four containers stayed up.
 - Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
 - Three exploratory runs came first:
   - Run 1: 28 passed. Playwright lost the page target during a Back step past a Dex page.
@@ -238,6 +280,7 @@ Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the comm
 - The restore flash: fixed in round 3 (David, PM-29 A).
   - Round 2 found the gap in 2 of 4 runs. The first painted frame after a restore still showed the board and the user bar of owner.
   - The handlers now commit the hide with `flushSync`. The checks stay strict.
+- A failed purge (David, PM-37 A, 2026-12-09): when a storage or Cache Storage delete fails, the page stays on "Loading." for good. It fails closed and shows no content. The `/me` path on main has the same gap. A web packet handles it.
 - A sign-in in a new tab does not purge the shared storage of the previous account. David accepted it for now (PM-34 A, 2026-12-09). The first packet that stores data in the browser adds the purge.
 
 ## Not covered
