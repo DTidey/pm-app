@@ -58,3 +58,29 @@ Packet: `docs/specs/034-at108-browser-cases.md`
   - The account-switch case failed: the My tasks address kept the filter query of owner.
 - The focus check has its own negative control in `leak-check.spec.ts`, with synthetic reports.
 - The faults were local edits of `web/src/App.tsx`, restored with the editor. `git diff web/` is empty.
+
+# Packet 034, round 2: Codex findings and PM-23 A
+
+## Why the focus check stays
+- David decided PM-23 A on 2026-12-09: the focus frame before `/me` answers is accepted until packet 029. The comment of `focusLeaks()` names it as a known gap.
+
+## Why a `visibilitychange` report is a snapshot before the paint
+- The first round 2 run failed five tests with `visibilitychange` reports. Each one showed the content of a document that entered or left the back-forward cache.
+- Chromium fires the event on a restored document before `pageshow`, so the browser has not painted it yet. On a document that enters the cache, the page is no longer shown.
+- The recorder therefore treats it like `pageshow`: the report itself is not a leak. A first-frame report follows each change to visible, and the leak check reads that frame.
+
+## Why the Dex pages report no field values
+- Chromium restores typed form values on Back. The Dex login form then holds the e-mail address of the person, which the leak check forbids. That value belongs to the identity provider, not to the application.
+
+## Why a screen 401 is a question, not a fix
+- A temporary Vitest test showed that `onSignedOut()` keeps `history.state`, `localStorage` and `sessionStorage` when a screen 401 answers before `/me`. The later `/me` 401 changes nothing, because the sign-out marks every pending read as applied.
+- The brief says: report it, do not fix the app. The expiry case asserts the purge, so it fails when this order happens. The test file is restored.
+
+## Why the address check lists keys
+- An ID-or-lowercase-word rule accepted `?q=confidential`. `ADDRESS_QUERY` now lists the keys that the board and My tasks write, and the values of each key. The API query `q` and the Done scope never reach a page address.
+
+## Why the restore flash is a question, not a fix
+- The first recorded round 2 run failed the restored-tab case. Both first-frame reports after the restore showed the board and the user bar of owner.
+- A first-frame report reads the page in `requestAnimationFrame`, before the paint of that frame. So the browser painted the old session for one frame.
+- The `pageshow` handler of the app sets React state. React commits it in a later task, so the commit can come after the first frame. The packet 015 Back test has the same check and the same exposure.
+- The check stays strict, because AT-108 says "even briefly". The PR draft asks David about a small web fix. The run record keeps the failed run.

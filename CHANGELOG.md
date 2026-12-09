@@ -152,6 +152,7 @@ Release policy:
   - an account switch to a second Dex user in the same browser, with the search term and the filters of the first user
   - session expiry. The e2e stack sets the idle limit to 60 seconds, the minimum of the API. The Compose defaults do not change.
   - Each case checks every tab, the browser storage, the history state, the addresses and `Cache-Control: no-store`. The live parts of AT-108 wait for packet 029.
+  - Round 2: the expiry case proves the purge with the board return state and seeded storage entries. Back and Forward and a restore from the back-forward cache run again after the account switch and after the expiry. The recorder reports form values. Addresses hold only known query keys. The focus frame before `/me` answers is a known gap until packet 029 (David, PM-23 A).
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

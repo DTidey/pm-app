@@ -84,7 +84,7 @@ Out of scope / non-goals:
   - the page text, the values of every form field and `history.state` hold no forbidden text
   - `localStorage`, `sessionStorage` and the Cache Storage are empty.
 - `expectIdOnlyAddresses(addresses, forbidden)`: every address of the application holds no forbidden text. Round 2: each query key is a known key of the board or My tasks, with a value that the key allows (`ADDRESS_QUERY`). Any other key, for example `q`, fails.
-- The recorder of `leaks.ts` reports the page text and the values of the visible form fields, at each change, at the first frame after `pageshow` and at each `visibilitychange`. It leaves out password fields and the Dex pages.
+- The recorder of `leaks.ts` reports the page text and the values of the visible form fields. It reports at each change, at the first frame after `pageshow` and at each `visibilitychange`. It leaves out password fields and the Dex pages.
 - `seedBrowserStorage(page)` and `storedSeeds(page)`: entries in `localStorage`, `sessionStorage` and the Cache Storage that the purge of the app must remove.
 - `backAndForward()`, `recordCacheNotUsed()` and `expectRestoredFromCache()`: the history walks and the proof of a restore from the back-forward cache.
 - `recordApiCaching(context)`: every answer under `/api/v1/` has `Cache-Control: no-store`.
