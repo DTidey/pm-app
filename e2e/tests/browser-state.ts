@@ -394,31 +394,35 @@ export function expectRestoredFromCache(
 ): void {
   expect(reasons, "reasons why Back did not use the back-forward cache").toEqual([]);
   const after = reports.slice(from);
-  const shown = after.findIndex(
+  const shown = after.find(
     (report) => report.event === "pageshow" && report.persisted && report.path === path,
   );
-  expect(shown, `pageshow with persisted true for ${path}`).toBeGreaterThanOrEqual(0);
-  const frame = after
-    .slice(shown + 1)
-    .some((report) => report.event === "first-frame" && report.persisted && report.path === path);
-  expect(frame, `first-frame report of the restore of ${path}`).toBe(true);
+  expect(shown, `pageshow with persisted true for ${path}`).toBeDefined();
+  expect(restoreFrameProblems(after), "first-frame reports of the restores").toEqual([]);
+  const frames = after.filter((report) => report.event === "first-frame" && report.show === shown?.show);
+  expect(frames.length, `first-frame report of the restore of ${path}`).toBe(1);
 }
 
-// Round 4 (F6): every restore from the back-forward cache in the reports has a first-frame report
-// of the same path after its pageshow. Returns the restores without one.
+// Round 4 (F6), round 5 (PM-37 A): every restore from the back-forward cache in the reports has
+// exactly one first-frame report with the token of its own pageshow. Two restores of the same
+// page cannot share one report. Returns the restores that break the rule.
 export function restoreFrameProblems(reports: Report[]): string[] {
   const problems: string[] = [];
-  reports.forEach((report, index) => {
+  for (const report of reports) {
     if (report.event !== "pageshow" || !report.persisted) {
-      return;
+      continue;
     }
-    const frame = reports
-      .slice(index + 1)
-      .some((next) => next.event === "first-frame" && next.persisted && next.path === report.path);
-    if (!frame) {
-      problems.push(`restore of ${report.path} has no first-frame report`);
+    if (report.show === undefined) {
+      problems.push(`restore of ${report.path} has no token`);
+      continue;
     }
-  });
+    const frames = reports.filter(
+      (next) => next.event === "first-frame" && next.persisted && next.show === report.show,
+    ).length;
+    if (frames !== 1) {
+      problems.push(`restore ${report.show} of ${report.path} has ${frames} first-frame reports`);
+    }
+  }
   return problems;
 }
 

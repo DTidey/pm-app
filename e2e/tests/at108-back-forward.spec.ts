@@ -47,6 +47,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   const tabs = await recordTabs(context);
   const addresses = recordAddresses(page);
   const reports = tabs.reportsOf(page);
+  let filteredPath = "";
 
   const firstData = await test.step("A signs in", async () => {
     await signIn(page, first);
@@ -66,15 +67,37 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     await expect(page.getByRole("region", { name: /^To Do \(\d+\)$/ })).toBeVisible();
     await page.goto(`/tasks/${task?.id}`);
     await expect(page.getByRole("heading", { level: 2, name: /\(T-\d+\)$/ })).toBeVisible();
+    // Round 5 (PM-37 A): in the same document, A returns to the board and sets a team filter.
+    // The address and the history entry then hold the filter, stamped with the account of A.
+    await page.getByRole("link", { name: "Back to board" }).click();
+    await page.getByRole("button", { name: "Show filters" }).click();
+    await page.getByRole("checkbox", { name: "Platform" }).check();
+    await expect(page).toHaveURL(/\?team=[0-9a-f-]{36}$/);
+    filteredPath = new URL(page.url()).pathname;
     // Sign-out replaces the current history entry (web/src/api.ts), so the task page entry stays
     // in the history only when the user leaves it first. The link uses client routing.
     await page.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(page.getByRole("link", { name: "Data warehouse" })).toBeVisible();
   });
 
-  await test.step("A signs out", async () => {
+  await test.step("A signs out, then Back loads the filtered board entry fresh: no filter", async () => {
     tabs.arm();
     await signOut(page);
+    // The sign-out replaced the document of the filtered entry, so Back loads it fresh, with no
+    // account in memory. The confirmed 401 drops the query and the state of the stamped entry.
+    const from = reports.mark();
+    expect(await historyStep(page, "back"), "the filtered board entry of A").toBe(true);
+    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(filteredPath);
+    await expect.poll(() => new URL(page.url()).search, { message: "the filter query" }).toBe("");
+    expect(await page.evaluate(() => window.history.state), "the history state").toBeNull();
+    const fresh = reports.reports
+      .slice(from)
+      .some((report) => report.event === "pageshow" && !report.persisted && report.path === filteredPath);
+    expect(fresh, "a fresh load of the filtered entry").toBe(true);
+    await expectSignedOut(page, forbidden);
+    expect(await historyStep(page, "forward"), "back to the signed-out page").toBe(true);
+    expect(new URL(page.url()).pathname).toBe("/auth/signed-out");
   });
 
   let backSteps = 0;

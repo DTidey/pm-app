@@ -243,8 +243,20 @@ test("an account stamp with a full ID passes, and any other account value fails"
 
 // Round 4 (F6): a restore from the back-forward cache without a first-frame report fails.
 test("a restore from the cache without its first-frame report fails the restore check", () => {
-  const restore: Report = { event: "pageshow", persisted: true, path: "/projects", text: "" };
-  const frame: Report = { event: "first-frame", persisted: true, path: "/projects", text: "" };
+  const restore: Report = { event: "pageshow", persisted: true, path: "/projects", text: "", show: "d:2" };
+  const frame: Report = { event: "first-frame", persisted: true, path: "/projects", text: "", show: "d:2" };
   expect(restoreFrameProblems([restore])).not.toEqual([]);
   expect(restoreFrameProblems([restore, frame])).toEqual([]);
+});
+
+// Round 5 (PM-37 A): two restores of the same page cannot share one first-frame report, and a
+// restore with two reports of its token fails too.
+test("two restores of the same page with one first-frame report fail the restore check", () => {
+  const first: Report = { event: "pageshow", persisted: true, path: "/projects", text: "", show: "d:2" };
+  const second: Report = { ...first, show: "d:3" };
+  const frame: Report = { event: "first-frame", persisted: true, path: "/projects", text: "", show: "d:2" };
+  expect(restoreFrameProblems([first, frame, second])).not.toEqual([]);
+  expect(restoreFrameProblems([first, frame, second, { ...frame, show: "d:3" }])).toEqual([]);
+  expect(restoreFrameProblems([first, frame, frame])).not.toEqual([]);
+  expect(restoreFrameProblems([{ ...first, show: undefined }, frame])).not.toEqual([]);
 });

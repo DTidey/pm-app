@@ -22,6 +22,9 @@ export interface Report {
   persisted: boolean;
   path: string;
   text: string;
+  // Round 5 (PM-37 A): the token of the pageshow that a pageshow or its first-frame report
+  // belongs to: an ID of the document and the number of its pageshow events.
+  show?: string;
 }
 
 export interface Leak {
@@ -121,13 +124,16 @@ export async function installRecorderScript(context: BrowserContext): Promise<vo
         .map((field) => field.value)
         .filter((value) => value !== "");
     };
-    const send = (event: string, persisted = false) =>
+    const send = (event: string, persisted = false, show?: string) =>
       void target.pmE2eReport?.({
         event,
         persisted,
         path: location.pathname,
         text: [document.body?.innerText ?? "", ...fieldValues()].join("\n"),
+        show,
       });
+    const documentId = Math.random().toString(36).slice(2);
+    let shows = 0;
     // `value` and `hidden`: React writes the value attribute of a controlled field, and the app
     // hides a resumed page with the hidden attribute. Neither changes innerText by itself.
     new MutationObserver(() => send("change")).observe(document, {
@@ -157,8 +163,10 @@ export async function installRecorderScript(context: BrowserContext): Promise<vo
     });
     window.addEventListener("pagehide", (event) => send("pagehide", event.persisted));
     window.addEventListener("pageshow", (event) => {
-      send("pageshow", event.persisted);
-      requestAnimationFrame(() => send("first-frame", event.persisted));
+      shows += 1;
+      const show = `${documentId}:${shows}`;
+      send("pageshow", event.persisted, show);
+      requestAnimationFrame(() => send("first-frame", event.persisted, show));
     });
   });
 }

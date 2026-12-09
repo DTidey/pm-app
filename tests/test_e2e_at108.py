@@ -346,7 +346,8 @@ def test_each_case_checks_history_writes(name: str) -> None:
 # Round 3: a restore proof needs the first-frame report of that restore, after a mark
 def test_restore_needs_its_own_first_frame() -> None:
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
-    assert 'report.event === "first-frame" && report.persisted && report.path === path' in shared
+    assert 'next.event === "first-frame" && next.persisted && next.show === report.show' in shared
+    assert "if (frames !== 1) {" in shared
     for name in (
         "at108-restored-tab.spec.ts",
         "at108-account-switch.spec.ts",
@@ -428,3 +429,28 @@ def test_back_forward_restores_have_first_frames() -> None:
     assert "cacheRestores(reports.reports)" in spec
     control = (TESTS / "leak-check.spec.ts").read_text("utf-8")
     assert "a restore from the cache without its first-frame report fails" in control
+
+
+# Round 5 (PM-37 A, finding 3): each pageshow has its own token, and a restore needs exactly one
+# first-frame report of that token. Two restores with one report fail the negative control
+def test_restore_tokens() -> None:
+    leaks = (TESTS / "leaks.ts").read_text("utf-8")
+    assert "const show = `${documentId}:${shows}`;" in leaks
+    assert 'requestAnimationFrame(() => send("first-frame", event.persisted, show));' in leaks
+    control = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    assert (
+        "two restores of the same page with one first-frame report fail the restore check"
+        in control
+    )
+
+
+# Round 5 (PM-37 A, finding 1): Back after the sign-out loads the filtered entry of A fresh, and
+# the address and the history state hold no filter while signed out
+def test_fresh_signed_out_entry_has_no_filter() -> None:
+    spec = (TESTS / "at108-back-forward.spec.ts").read_text("utf-8")
+    assert "A signs out, then Back loads the filtered board entry fresh: no filter" in spec
+    assert 'expect(fresh, "a fresh load of the filtered entry").toBe(true);' in spec
+    assert (
+        'expect(await page.evaluate(() => window.history.state), "the history state").toBeNull();'
+        in spec
+    )
