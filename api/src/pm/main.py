@@ -44,6 +44,7 @@ from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.memberships import router as memberships_router
 from pm.modules.my_tasks import router as my_tasks_router
 from pm.modules.projects import router as projects_router
+from pm.modules.search import router as search_router
 from pm.modules.tasks import router as tasks_router
 from pm.modules.tasks.errors import (
     PreconditionRequiredError,
@@ -167,4 +168,5 @@ def create_app(
     app.include_router(boards_router.router)
     app.include_router(activity_router.router)
     app.include_router(my_tasks_router.router)
+    app.include_router(search_router.router)
     return app

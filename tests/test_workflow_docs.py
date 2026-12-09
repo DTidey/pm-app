@@ -727,6 +727,17 @@ def test_readme_my_tasks_and_filters() -> None:
         assert phrase in text, phrase
 
 
+def test_readme_search() -> None:
+    """Packet 037 AC10: the README lists the search route, its rules and the steps."""
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### Search\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no Search section"
+    text = match.group(1)
+    assert "| `GET /api/v1/search` |" in text
+    for phrase in ("`q`", "`T-104`", "`P-104`", "`RI-`", "200 characters", '"Search"'):
+        assert phrase in text, phrase
+
+
 def test_readme_admin_routes() -> None:
     section = _section(_read("README.md"), "Local stack")
     match = re.search(r"^### Administration\n(.*?)(?=^### |\Z)", section, re.M | re.S)

@@ -510,3 +510,22 @@ def test_adversarial_web_source_problem_detected(extra: str) -> None:
     files = _web_source()
     files["Board.tsx"] += "\n" + extra + "\n"
     assert web_source_problems(files) != []
+
+
+# Packet 037, round 3 (KX-09): the search page lets the term, names and titles wrap, so a phone
+# never scrolls sideways. jsdom applies no stylesheet, so this file checks the rule.
+def test_search_page_text_wraps() -> None:
+    css = (WEB / "src/styles.css").read_text("utf-8")
+    rule = re.search(r"\.search-term,\s*\.search-results p\s*\{([^}]*)\}", css)
+    assert rule, "no wrap rule for the search page"
+    assert "overflow-wrap: anywhere;" in rule.group(1)
+    page = (WEB / "src/Search.tsx").read_text("utf-8")
+    assert 'className="search-term"' in page
+    assert 'className="search-results"' in page
+
+
+def test_adversarial_search_wrap_rule_removed() -> None:
+    css = (WEB / "src/styles.css").read_text("utf-8").replace("overflow-wrap: anywhere;", "")
+    rule = re.search(r"\.search-term,\s*\.search-results p\s*\{([^}]*)\}", css)
+    assert rule is not None
+    assert "overflow-wrap: anywhere;" not in rule.group(1)

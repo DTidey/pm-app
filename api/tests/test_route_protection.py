@@ -95,6 +95,8 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/projects/{project_id}/board/people",
             "/api/v1/my-tasks",
             "/api/v1/my-tasks/filter-options",
+            # Packet 037 AC1: global search.
+            "/api/v1/search",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
     finally:

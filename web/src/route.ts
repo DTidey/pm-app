@@ -6,6 +6,7 @@ export type Route =
   | { name: "home" }
   | { name: "my-tasks" }
   | { name: "projects" }
+  | { name: "search" }
   | { name: "board"; projectId: string }
   | { name: "task"; taskId: string }
   | { name: "admin-users" }
@@ -16,6 +17,8 @@ export type Route =
 export const PROJECTS_PATH = "/projects";
 // Packet 024 (MY-01): My tasks, also the landing page "/" of Contributors and administrators.
 export const MY_TASKS_PATH = "/my-tasks";
+// Packet 037 (FND-01): the search results. The term is never in the address (DEC-29.5).
+export const SEARCH_PATH = "/search";
 // Packet 018: the administration screens.
 export const ADMIN_USERS_PATH = "/admin/users";
 export const ADMIN_TEAMS_PATH = "/admin/teams";
@@ -46,6 +49,9 @@ export function parseRoute(pathname: string): Route {
   }
   if (isPath(pathname, PROJECTS_PATH)) {
     return { name: "projects" };
+  }
+  if (isPath(pathname, SEARCH_PATH)) {
+    return { name: "search" };
   }
   if (isPath(pathname, "/admin") || isPath(pathname, ADMIN_USERS_PATH)) {
     return { name: "admin-users" };
