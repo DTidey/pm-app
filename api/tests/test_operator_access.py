@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 import fake_issuer
 from identity_support import execute, scalar
+from lock_support import Lock, assert_lock_order
 from pm.auth.models import Role
 from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.modules.tasks.ranks import task_columns
@@ -259,8 +260,6 @@ def test_operator_lock_first(dev_env: Engine, statements: list[str], command: st
 # One explicit lock statement: its DEC-29.4 step, its table (or "advisory"), its SQL and its
 # bound parameters.
 LockRecord = tuple[int, str, str, dict[str, Any]]
-# One lock that a statement takes: its step, its table and its key (row ID or advisory key).
-Lock = tuple[int, str, Any]
 _FOR_CLAUSE = re.compile(r" FOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)(?: OF \S+)?$")
 _TABLE = re.compile(r'(?:FROM|UPDATE) "?(\w+)"?')
 
@@ -340,16 +339,6 @@ def _first_locks(
     return locks
 
 
-def _assert_lock_order(locks: list[Lock]) -> None:
-    """DEC-29.4: the steps only go forward. Inside one step and one table, the keys only go up
-    (uuid.UUID orders like the PostgreSQL uuid type)."""
-    steps = [step for step, _table, _key in locks]
-    assert steps == sorted(steps), locks
-    for step, table in {(step, table) for step, table, _key in locks}:
-        keys = [key for s, t, key in locks if (s, t) == (step, table)]
-        assert keys == sorted(keys), (step, table, keys)
-
-
 # The 14 distinct column keys of the 10 demo tasks: 6 team board and 8 project board columns.
 DEMO_COLUMN_KEYS = {
     column.lock_key
@@ -391,7 +380,7 @@ def test_operator_lock_order(
     lock_steps.clear()
     assert main(argv) == 0
     locks = _first_locks(dev_env, lock_steps, existing)
-    _assert_lock_order(locks)
+    assert_lock_order(locks)
     assert sorted({step for step, _table, _key in locks}) == expected
     _assert_user_lock_statement(lock_steps)
     if command == "dev-seed":
@@ -431,7 +420,7 @@ def test_dev_seed_restore_lock_order(
     statements.clear()
     assert main(["dev-seed"]) == 0
     locks = _first_locks(dev_env, lock_steps, existing)
-    _assert_lock_order(locks)
+    assert_lock_order(locks)
     assert len(FIXTURE_PROJECT_IDS) == 8 and len(FIXTURE_TEAM_IDS) == 3
     assert _keys(locks, 2, "project") == FIXTURE_PROJECT_IDS
     assert _keys(locks, 3, "advisory") == sorted(DEMO_COLUMN_KEYS)
@@ -480,7 +469,7 @@ def test_dev_seed_user_locks_in_id_order(
     locks = _first_locks(dev_env, lock_steps, existing)
     user_locks = [key for _step, table, key in locks if table == "user"]
     assert user_locks == sorted(profiles.values())
-    _assert_lock_order(locks)
+    assert_lock_order(locks)
     assert capsys.readouterr().out.splitlines()[:4] == [
         "dev-seed: admin: promoted",
         "dev-seed: owner: role contributor",
