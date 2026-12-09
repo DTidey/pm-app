@@ -27,6 +27,7 @@ async def actor_snapshot(
 
     A user that is missing or suspended in the snapshot gets the 401 of a suspended user (SES-01
     item 2). The caller binds the yielded actor to `actor`, so the request actor is out of scope.
+    The caller decodes its cursor inside the block, so a suspended user gets 401, never 400.
     """
     async with read_snapshot(engine) as connection:
         actor = await load_actor(connection, user_id)

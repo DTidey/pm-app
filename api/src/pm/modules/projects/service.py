@@ -98,8 +98,8 @@ async def list_projects(
     engine: AsyncEngine, actor: Actor, scope: ArchiveScope, limit: int, cursor: str | None
 ) -> ProjectPage:
     """PR-01: the projects that the actor can see, in display-number order."""
-    after = _after(cursor, scope) if cursor is not None else None
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        after = _after(cursor, scope) if cursor is not None else None
         scoped = _scoped(actor, scope)
         page = _with_owner(scoped).order_by(project.c.display_number).limit(limit + 1)
         if after is not None:

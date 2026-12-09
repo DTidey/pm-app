@@ -215,8 +215,8 @@ def _result(hit: Any, details: dict[uuid.UUID, Any]) -> SearchResult:
 async def search(
     engine: AsyncEngine, actor: Actor, term: str, limit: int, cursor: str | None
 ) -> SearchPage:
-    after = _after(cursor, term) if cursor is not None else None
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        after = _after(cursor, term) if cursor is not None else None
         hits = search_hits(actor, parse_term(term))
         if hits is None:
             return SearchPage(items=[], total=0, next_cursor=None)

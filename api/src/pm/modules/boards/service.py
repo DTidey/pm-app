@@ -206,8 +206,8 @@ async def column_page(
 
     Packet 024 (DEC-40 with filters): the fingerprint covers the filtered loaded range and the
     filtered total. A change only to cards outside the filter keeps both, so it gives no 409."""
-    position = open_cursor(sealer, cursor, page) if cursor is not None else None
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        position = open_cursor(sealer, cursor, page) if cursor is not None else None
         scope = _Scope(actor, project_id, page.board_filter)
         await _board_project(connection, actor, project_id)
         await check_references(connection, actor, project_id, page.board_filter)

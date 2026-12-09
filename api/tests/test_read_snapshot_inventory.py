@@ -12,7 +12,8 @@ import ast
 import importlib
 import pkgutil
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -53,15 +54,32 @@ def _function_of(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str | None:
     return None
 
 
+SNAPSHOT_NAMES = frozenset({"read_snapshot", "actor_snapshot"})
+
+
+def _named(node: ast.AST, name: str) -> bool:
+    """`name` or `anything.name`."""
+    if isinstance(node, ast.Name):
+        return node.id == name
+    return isinstance(node, ast.Attribute) and node.attr == name
+
+
 def raw_snapshot_uses(source: str, allowed: frozenset[str] | None = frozenset()) -> list[str]:
-    """The functions that name `read_snapshot` and are not allowed. Imports do not count."""
-    if allowed is None:
-        return []
+    """The functions that name `read_snapshot`, also as `module.read_snapshot`, and are not
+    allowed. An import under another name of either snapshot helper is always a finding."""
     tree = ast.parse(source)
+    found = [
+        f"alias {alias.name}:{node.lineno}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.name in SNAPSHOT_NAMES and alias.asname not in (None, alias.name)
+    ]
+    if allowed is None:
+        return found
     parents = _parents(tree)
-    found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id == "read_snapshot":
+        if isinstance(node, ast.Name | ast.Attribute) and _named(node, "read_snapshot"):
             function = _function_of(node, parents) or "<module>"
             if function not in allowed:
                 found.append(f"{function}:{node.lineno}")
@@ -70,9 +88,7 @@ def raw_snapshot_uses(source: str, allowed: frozenset[str] | None = frozenset())
 
 def _opens_actor_snapshot(node: ast.AsyncWith) -> bool:
     return any(
-        isinstance(item.context_expr, ast.Call)
-        and isinstance(item.context_expr.func, ast.Name)
-        and item.context_expr.func.id == "actor_snapshot"
+        isinstance(item.context_expr, ast.Call) and _named(item.context_expr.func, "actor_snapshot")
         for item in node.items
     )
 
@@ -183,14 +199,17 @@ def _get_routes(app: FastAPI) -> set[str]:
 
 
 def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
-    """Count the calls of `name` in `pm.db.engine` and in every `pm.modules` module that imports
-    it. `pm.policy.snapshot` keeps its own reference, so actor_snapshot() is not counted as raw."""
+    """Count each entry into the context of `name`, in `pm.db.engine` and in every `pm.modules`
+    module that imports it. A call that is never entered does not count. `pm.policy.snapshot`
+    keeps its own reference, so actor_snapshot() is not counted as raw."""
     calls: list[int] = []
     original: Any = snapshot.actor_snapshot if name == "actor_snapshot" else read_snapshot
 
-    def counting(*args: Any, **kwargs: Any) -> Any:
-        calls.append(1)
-        return original(*args, **kwargs)
+    @asynccontextmanager
+    async def counting(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        calls.append(1)  # runs on __aenter__ only
+        async with original(*args, **kwargs) as value:
+            yield value
 
     names = [module.name for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules.")]
     for module_name in ["pm.db.engine", *names]:
