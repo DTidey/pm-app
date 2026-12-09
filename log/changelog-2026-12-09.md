@@ -136,3 +136,14 @@
 - `test_actor_query_is_traced_first` records the statements of the snapshot connection with the SQLAlchemy `before_cursor_execute` event.
 - psycopg sends `BEGIN` with the isolation level and read only itself, so SQLAlchemy does not trace it. The test checks the transaction settings in its second statement.
 - A local change that sent `SELECT 1` before `load_actor()` failed this test. The round 1 test still passed with that change.
+
+## Round 3: why one target rule
+- Codex showed a gap. A block could bind the snapshot actor to another name, then decide with the request actor inside the block. The inventory and the race tests passed.
+- A list of bad patterns never ends. So the inventory checks one rule: each `async with actor_snapshot(...)` binds exactly `(connection, actor)`.
+- Python then has only one `actor` name after the block opens. It holds the snapshot actor for the rest of the function.
+- With the rule that only `actor.user_id` comes before the block, the request actor cannot decide anything.
+- The static inventory stays best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
+
+## Round 3: why the spy patches the canonical helper
+- A route can call `snapshot.actor_snapshot(...)` through the module. The old spy patched only the names that modules imported, so this call looked unguarded.
+- The spy now also patches `pm.policy.snapshot.actor_snapshot`. Each wrapper calls the real function, so one entry counts once.

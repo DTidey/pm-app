@@ -1,3 +1,16 @@
+## Round 3 (Codex review of `e41be48`)
+- F1 (blocking): one rule closes the stale actor gap. Every `async with actor_snapshot(...)` must bind exactly `(connection, actor)`.
+  - So the snapshot actor replaces the request actor for the rest of the function.
+  - The static check fails on any other target form: another name, a single name, a starred target or no `as`.
+  - The rule that only `actor.user_id` comes before the block stays.
+  - All 15 read service functions bind `(connection, actor)`. Each has one `Actor` parameter. Every helper that gets the actor runs inside or after the block.
+- F2: the route spy also patches the canonical `pm.policy.snapshot.actor_snapshot`. A qualified call now counts, and each entry counts once.
+- F3: the spec input table now lists the board `assignee` check through `eligible_project_people()`. It also lists the board `team` check and the My tasks filters as separate rows.
+- F4: the spec and this draft cite DEC-46.5 as recorded in 07-decision-register.md, section 5.25. The follow-up for its P sentence stays.
+- Failing first: 5 new cases failed on `e41be48` with the tests only (`21aece9`). They pass with the fix (`a950b93`).
+  - The 4 target forms of `test_adversarial_stale_actor_inside_block_detected` passed the old check, so each case failed.
+  - `test_qualified_actor_snapshot_route_is_guarded` failed, because the old spy did not count the qualified call.
+
 ## Round 2 (Codex review of `2052140`)
 - F1: the project list, search and the board column now decode the cursor as the first step inside `actor_snapshot()`.
   - Before, a user suspended in the window with a bad cursor got `400` and kept the cookie. Now the user gets `401`.
@@ -44,7 +57,7 @@
   - AC-02, AC-03, AC-04, AC-12, AC-16 and AC-21 (C, rules unchanged)
   - SES-01 item 2 (C, the `401` of a suspended user)
   - ARCHITECTURE.md 4.5, the Actor object (P, the implementation changes, refer to "Follow-ups")
-  - PM-19 A (C, David's answer 2026-12-09) and DEC-46.5 (P, in review).
+  - PM-19 A and DEC-46.5 (C, DEC-46, 07-decision-register.md, section 5.25). The P sentence of DEC-46.5 records the old read order.
 
 ## Acceptance Criteria
 - [x] AC1: `actor_snapshot()` runs `load_actor()` as the first statement of the `read_snapshot()` transaction and yields that actor with the connection. A missing or suspended user raises `UnauthenticatedError(clear_cookie=True)`.
@@ -54,6 +67,7 @@
 - [x] AC5: The inventory tests fail in each of these cases:
   - A module names `read_snapshot` outside the allowed places, also as a qualified name or under an import alias.
   - A function uses the request actor before `actor_snapshot()`.
+  - An `actor_snapshot()` block does not bind exactly `(connection, actor)`.
   - A `GET /api/v1` route reads without entering `actor_snapshot()`.
 - [x] AC6: The existing API tests pass without change. No write route, no migration, no dependency and no web code changes.
 - [x] AC7: `CHANGELOG.md`, `log/changelog-2026-12-09.md`, the test plan and the PR draft describe the change and the follow-ups.
@@ -72,6 +86,15 @@
   - No new input, field, route or dependency. One more short SELECT on the snapshot connection for each read request.
 
 ## Validation
+Round 3:
+- `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
+- `make test`, pytest: 2847 passed and 0 skipped. So every Docker test ran on PostgreSQL 17 in testcontainers. Round 3 adds 5 cases.
+- `make test`, web: Vitest passed 25 files and 496 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `.github/scripts/validate_pr.py` passed on this draft, with `5dcd4b0` as the base.
+- `make e2e-dev` did not run. The brief excluded it.
+
 Round 2:
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test`, pytest: 2842 passed and 0 skipped. So every Docker test ran on PostgreSQL 17 in testcontainers. Round 2 adds 18 cases.
@@ -105,6 +128,7 @@ Round 1:
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
 - A read request reads the actor twice: once in the dependency and once in the snapshot. The second read is one indexed SELECT on a connection that the route opens anyway.
 - An access change that commits after the first statement of the snapshot is not in the answer. The next request sees it. This is the rule for every row of the snapshot.
 - A session that is revoked in the window, with no suspension, still gets its answer. AC-25 rule 20 does not list a session revocation as an access change, and the snapshot does not re-check the session.
@@ -112,8 +136,7 @@ Round 1:
 
 ## Follow-ups
 - ARCHITECTURE.md 4.5, the Actor object: "Reads use it as built" is no longer true. The next docs sync records that a read route re-reads the actor as the first statement of its snapshot (`actor_snapshot()`).
-- DEC-46.5 (in review): update the P sentence on the current order in the next docs sync. This packet is the follow-up that it names.
-- 07-decision-register: record David's answer PM-19 A of 2026-12-09 for this packet.
+- DEC-46.5 (07-decision-register.md, section 5.25): update the P sentence on the old read order in the next docs sync. This packet is the follow-up that it names.
 - Optional: move the early check of `check_team()` into `actor_snapshot()` if David wants one rule for every `read_snapshot()` call.
 
 ## Questions for David
@@ -121,3 +144,4 @@ Round 1:
 
 ## Review
 - `2052140` (Codex): changes requested. The cursor order before the actor check, the inventory gaps, the first-statement proof and long sentences. Fixed in round 2.
+- `e41be48` (Codex): changes requested. A stale request actor inside the block, the qualified spy call, the board `assignee` input row and the DEC-46.5 status. Fixed in round 3.

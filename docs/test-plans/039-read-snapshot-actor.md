@@ -30,7 +30,7 @@ Spec: `docs/specs/039-read-snapshot-actor.md`
 | AC2 | `test_read_snapshot_inventory.py::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, and the race tests |
 | AC3 | `test_read_snapshot_race.py::test_board_after_membership_loss`, `::test_my_tasks_after_membership_loss`, `::test_task_detail_after_membership_loss`, `::test_project_list_after_membership_loss`, `::test_search_after_membership_loss` |
 | AC4 | `test_read_snapshot_race.py::test_suspended_in_window` (15 cases, one for each read route), `::test_suspended_in_window_bad_cursor` (10 cases, one for each cursor route), `::test_bad_cursor_order_kept` (2 cases) |
-| AC5 | `test_read_snapshot_inventory.py::test_read_snapshot_only_in_allowed_places`, `::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, `::test_adversarial_static_checks_detect`, `::test_adversarial_raw_read_route_detected`, `::test_adversarial_qualified_and_aliased_detected` (3 cases), `::test_adversarial_early_use_before_qualified_snapshot`, `::test_adversarial_unentered_actor_snapshot_detected` |
+| AC5 | `test_read_snapshot_inventory.py::test_read_snapshot_only_in_allowed_places`, `::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, `::test_adversarial_static_checks_detect`, `::test_adversarial_raw_read_route_detected`, `::test_adversarial_qualified_and_aliased_detected` (3 cases), `::test_adversarial_early_use_before_qualified_snapshot`, `::test_adversarial_unentered_actor_snapshot_detected`, `::test_adversarial_stale_actor_inside_block_detected` (4 cases), `::test_qualified_actor_snapshot_route_is_guarded` |
 | AC6 | `make test`: every existing API test passes without change |
 | AC7 | Review of `CHANGELOG.md`, `log/changelog-2026-12-09.md`, this plan and the PR draft |
 
@@ -84,6 +84,22 @@ Failing-first evidence for round 2, on `2052140` with the new tests only (commit
 - `test_adversarial_unentered_actor_snapshot_detected` failed: the old spy counted the unentered call as a guarded read.
 - `test_actor_query_is_traced_first` passed, because the code was already correct. A local change that sent `SELECT 1` before `load_actor()` made it fail. `test_actor_is_first_statement` still passed with that change. The change was then removed.
 - With the fixes (commit `f01844c`), all 51 cases of the three packet test files pass.
+
+## Round 3
+Codex reviewed tip `e41be48` and asked for these fixes.
+
+- F1 (blocking): a block that binds the snapshot actor to another name passed the inventory. Then the service can decide with the request actor inside the block.
+  - Fix: one rule. Every `async with actor_snapshot(...)` binds exactly `(connection, actor)`. `early_actor_uses()` reports any other target form.
+  - `test_adversarial_stale_actor_inside_block_detected` checks 4 forms: another name, a single name, a starred target and no `as`. The correct form gives no finding.
+  - Generalising check: all 15 read service functions bind `(connection, actor)`. Each has one `Actor` parameter. Every helper that gets the actor runs inside or after the block.
+- F2: `_spy()` also patches `pm.policy.snapshot.actor_snapshot`. `test_qualified_actor_snapshot_route_is_guarded` shows that a qualified call counts.
+- F3 and F4 change only the spec and the PR draft.
+- The static inventory is best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
+
+Failing-first evidence for round 3, on `e41be48` with the new tests only (commit `21aece9`):
+- The 4 cases of `test_adversarial_stale_actor_inside_block_detected` failed. The old check found nothing in each stale form.
+- `test_qualified_actor_snapshot_route_is_guarded` failed. The old spy did not count the qualified call.
+- With the fix (commit `a950b93`), all 56 cases of the three packet test files pass.
 
 ## Commands
 ```bash
