@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from access_support import World, get, run, value
+from outbox_support import highest_pos, listener, outbox_after, received
 from pm.common.problems import WRITE_CONFLICT_RETRY
 from pm.operator.access_fixture import project_id
 from pm.policy.actions import Action, authorize
@@ -345,8 +346,11 @@ async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
 
 
 # AC2: the increment commits with the write. A write that fails after the increment rolls it
-# back, so the value stays.
-async def test_bump_commits_or_rolls_back(world: World, runtime: AsyncEngine) -> None:
+# back, so the value stays. Packet 026 (Codex round 3, finding 4): the failed write also leaves no
+# access.changed row and sends no disclosure_changed and no outbox notification.
+async def test_bump_commits_or_rolls_back(
+    world: World, runtime: AsyncEngine, identity_urls: tuple[str, str]
+) -> None:
     start = await value(world.engine, "SELECT value FROM disclosure_revision")
 
     async def bump(connection: AsyncConnection, authority: WriteAuthority) -> None:
@@ -359,11 +363,15 @@ async def test_bump_commits_or_rolls_back(world: World, runtime: AsyncEngine) ->
         await bump_disclosure_revision(connection, authority.events, CHANGE)
         raise NotFoundError()
 
-    with pytest.raises(NotFoundError):
-        await run_protected_write(
-            runtime, world.users["admin"], {}, bump_then_fail, access_change=True
-        )
+    before = await highest_pos(world.engine)
+    async with listener(identity_urls[0], "disclosure_changed", "outbox") as listening:
+        with pytest.raises(NotFoundError):
+            await run_protected_write(
+                runtime, world.users["admin"], {}, bump_then_fail, access_change=True
+            )
+        assert await received(listening) == []
     assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
+    assert await outbox_after(world.engine, before) == []
 
 
 # AC2 (AC-28 rules 3 and 4): an access change waits for a protected write that holds the row FOR
