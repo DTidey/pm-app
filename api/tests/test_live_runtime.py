@@ -8,6 +8,7 @@ lifespan, so they start no hub.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Callable
 
@@ -16,6 +17,7 @@ from sqlalchemy import text
 
 from access_support import World, value
 from conftest import RUNTIME_ROLE
+from outbox_support import tagged
 from pm.live.hub import HubEvent, HubMessage, LiveHub
 
 OLD_ROW = (
@@ -53,9 +55,9 @@ async def test_lifespan_runs_live_tasks(app: FastAPI, world: World) -> None:
             await connection.execute(
                 text(
                     "INSERT INTO outbox (id, pos, event_type, payload)"
-                    " VALUES (:id, nextval('outbox_pos'), 'task.changed', '{}')"
+                    " VALUES (:id, nextval('outbox_pos'), 'task.changed', CAST(:p AS jsonb))"
                 ),
-                {"id": uuid.uuid7()},
+                {"id": uuid.uuid7(), "p": json.dumps(tagged("runtime"))},
             )
             await connection.execute(text("SELECT pg_notify('outbox', '')"))
         await _until(lambda: any(isinstance(m, HubEvent) for m in messages))

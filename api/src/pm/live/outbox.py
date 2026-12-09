@@ -28,6 +28,49 @@ SET_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '2s'"  # ARCHITECTURE.md 6.2 (P)
 
 Payload = dict[str, Any]
 
+# Spec 026, "Event types": the one list of the allowed payload keys of each event type. The
+# collector checks every new event against it, and the hub checks every event that it reads.
+PAYLOAD_KEYS: dict[str, frozenset[str]] = {
+    EventType.COLUMN_CHANGED: frozenset(
+        {"task_id", "project_id", "team_id", "boards", "column", "change", "old_team_id"}
+    ),
+    EventType.TASK_LEFT_BOARD: frozenset({"task_id", "project_id", "team_id", "boards"}),
+    EventType.TASK_CHANGED: frozenset(
+        {"task_id", "project_id", "team_id", "change", "fields", "old_team_id"}
+    ),
+    EventType.NOTIFICATIONS_CHANGED: frozenset({"user_id", "task_id"}),
+    EventType.ACCESS_CHANGED: frozenset(
+        {
+            "kind",
+            "user_id",
+            "from_role",
+            "to_role",
+            "team_id",
+            "task_id",
+            "project_id",
+            "from_team_id",
+            "to_team_id",
+        }
+    ),
+}
+POS_KEY = "pos"  # AC-27 rule 14: never in a payload, at any level
+
+
+def admissible(event_type: str, payload: Any) -> bool:
+    """True when the payload is an object with only the keys of its event type and no `pos`."""
+    keys = PAYLOAD_KEYS.get(event_type)
+    if keys is None or not isinstance(payload, dict):
+        return False
+    return set(payload) <= keys and not _holds_pos(payload)
+
+
+def _holds_pos(value: Any) -> bool:
+    if isinstance(value, dict):
+        return POS_KEY in value or any(_holds_pos(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_holds_pos(item) for item in value)
+    return False
+
 
 def _json(value: Any) -> Any:
     """UUIDs as strings. Every other value must already be JSON (str, int, bool, None, list)."""
@@ -45,7 +88,11 @@ class OutboxEvents:
     items: list[tuple[EventType, Payload]] = field(default_factory=list)
 
     def add(self, event_type: EventType, payload: Mapping[str, Any]) -> None:
-        self.items.append((event_type, {key: _json(value) for key, value in payload.items()}))
+        """Collect one event. A payload outside PAYLOAD_KEYS is a defect: raise at once."""
+        converted = {key: _json(value) for key, value in payload.items()}
+        if not admissible(event_type, converted):
+            raise ValueError(f"payload keys not allowed for {event_type.value}")
+        self.items.append((event_type, converted))
 
 
 def boards(project_id: uuid.UUID | None) -> list[str]:

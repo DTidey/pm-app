@@ -11,9 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -22,9 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from access_support import World, value
 from conftest import RUNTIME_ROLE
 from detail_support import new_task
-from outbox_support import HubProbe, outbox_after, running_hub
+from outbox_support import HubProbe, outbox_after, running_hub, tag_of, tagged
 from pm.live import hub as hub_module
-from pm.live.enums import Channel
+from pm.live import outbox as outbox_module
+from pm.live.enums import Channel, EventType
 from pm.live.hub import HubEvent, HubSignal
 
 INSERT = (
@@ -49,9 +54,8 @@ async def _insert(world: World, *numbers: int, notify: bool = True) -> list[uuid
     ids = [uuid.uuid7() for _ in numbers]
     async with world.engine.begin() as connection:
         for event_id, number in zip(ids, numbers, strict=True):
-            await connection.execute(
-                text(INSERT), {"id": event_id, "payload": f'{{"n": {number}}}'}
-            )
+            payload = json.dumps(tagged(number))
+            await connection.execute(text(INSERT), {"id": event_id, "payload": payload})
         if notify:
             await connection.execute(text("SELECT pg_notify('outbox', '')"))
     return ids
@@ -62,7 +66,8 @@ def _events(probe: HubProbe) -> list[HubEvent]:
 
 
 def _numbers(probe: HubProbe) -> list[int]:
-    return [int(event.payload["n"]) for event in _events(probe) if "n" in event.payload]
+    tags = [tag_of(event.payload) for event in _events(probe)]
+    return [int(tag) for tag in tags if tag is not None]
 
 
 # AC7 (RT-07): the hub starts at the highest committed pos. Earlier rows are not given. A
@@ -102,7 +107,8 @@ async def test_gap_skip(world: World, runtime: AsyncEngine) -> None:
     async with running_hub(runtime) as probe:
         async with world.engine.connect() as connection:
             transaction = await connection.begin()
-            await connection.execute(text(INSERT), {"id": uuid.uuid7(), "payload": '{"n": 0}'})
+            payload = json.dumps(tagged(0))
+            await connection.execute(text(INSERT), {"id": uuid.uuid7(), "payload": payload})
             await transaction.rollback()
         await _insert(world, 1)
         await _insert(world, 2)
@@ -169,3 +175,146 @@ async def test_no_pos_leaves_the_hub(world: World, runtime: AsyncEngine) -> None
     for event in _events(probe):
         assert "pos" not in event.payload
         assert not hasattr(event, "pos")
+
+
+# ---- Codex round 3, finding 2: a silent stall of the LISTEN connection (AC7) ----
+
+
+# AC7: the liveness query on the LISTEN connection never answers (a half-open socket). The hub
+# logs the loss, leaves `listening`, reconnects within the bound, and gives the event that
+# committed during the stall exactly once.
+async def test_stalled_listener_reconnects(
+    world: World,
+    runtime: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(hub_module, "LIVENESS_INTERVAL_SECONDS", 0.1)
+    monkeypatch.setattr(hub_module, "LIVENESS_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(hub_module, "FIRST_RETRY_SECONDS", 0.5)
+    original = hub_module._ping
+    stall, hanging = asyncio.Event(), asyncio.Event()
+    stalls: list[int] = []
+
+    async def ping(connection: Any) -> None:
+        if stall.is_set() and not stalls:
+            stalls.append(1)
+            hanging.set()
+            await asyncio.Event().wait()  # never answers, like a dead peer
+        await original(connection)
+
+    monkeypatch.setattr(hub_module, "_ping", ping)
+    caplog.set_level(logging.INFO, logger="pm.live.hub")
+    async with running_hub(runtime) as probe:
+        stall.set()
+        async with asyncio.timeout(5):
+            await hanging.wait()
+        await _insert(world, 1)  # commits while the hub waits on the stalled connection
+        await probe.until(lambda: not probe.hub.listening, timeout=5)
+        await probe.until(lambda: probe.hub.listening, timeout=5)
+        await probe.until(lambda: _numbers(probe) == [1], timeout=5)
+        await _insert(world, 2)
+        await probe.until(lambda: len(_numbers(probe)) >= 2, timeout=5)
+    assert _numbers(probe) == [1, 2]
+    lost = [r.getMessage() for r in caplog.records if "lost the database" in r.getMessage()]
+    assert lost == ["Live hub lost the database (ListenerStalledError). Retry in 0.5 s"]
+
+
+# AC7: the LISTEN connection asks libpq for TCP keepalives. The pooled engine does not change.
+async def test_listener_keepalives(runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+    connect = psycopg.AsyncConnection.connect
+
+    async def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        return await connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg.AsyncConnection, "connect", recording)
+    async with running_hub(runtime):
+        pass
+    assert seen and all(
+        seen[0][key] == value for key, value in hub_module.LISTEN_KEEPALIVES.items()
+    )
+    assert seen[0]["keepalives"] == 1
+    assert "keepalives" not in runtime.dialect.create_connect_args(runtime.url)[1]
+
+
+# ---- Codex round 3, finding 3: the hub boundary check (AC6, AC-27 rule 14) ----
+
+BAD_TITLE = "Never leaves the hub"
+
+
+async def _insert_raw(world: World, event_type: str, payload: dict[str, Any]) -> uuid.UUID:
+    event_id = uuid.uuid7()
+    statement = (
+        "INSERT INTO outbox (id, pos, event_type, payload)"
+        " VALUES (:id, nextval('outbox_pos'), :type, CAST(:payload AS jsonb))"
+    )
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text(statement), {"id": event_id, "type": event_type, "payload": json.dumps(payload)}
+        )
+        await connection.execute(text("SELECT pg_notify('outbox', '')"))
+    return event_id
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+# AC6: a payload with `pos` (top level or nested), an extra key, or an event type without a key
+# set is not given to receivers. The hub logs the event ID and type only, moves past it, and
+# still gives the next valid event.
+async def test_boundary_drops_bad_events(
+    world: World,
+    runtime: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.delitem(outbox_module.PAYLOAD_KEYS, EventType.TASK_LEFT_BOARD)
+    caplog.set_level(logging.INFO, logger="pm.live.hub")
+    async with running_hub(runtime) as probe:
+        bad = [
+            await _insert_raw(world, "task.changed", {**tagged(1), "pos": 7}),
+            await _insert_raw(world, "task.changed", {**tagged(2), "fields": [{"pos": 7}]}),
+            await _insert_raw(world, "task.changed", {**tagged(3), "title": BAD_TITLE}),
+            await _insert_raw(world, "task.left_board", {"task_id": str(uuid.uuid7())}),
+        ]
+        await _insert(world, 9)
+        await probe.until(lambda: _numbers(probe) == [9])
+        await asyncio.sleep(1.2)  # one more timed read: the cursor is past the bad rows
+    assert [m for m in probe.messages if isinstance(m, HubEvent)][0].payload["fields"] == ["tag:9"]
+    errors = _errors(caplog)
+    assert len(errors) == 4
+    for event_id, line in zip(bad, errors, strict=True):
+        assert str(event_id) in line
+    assert not any(BAD_TITLE in line for line in errors)
+
+
+# AC6: a malformed signal payload is not given to receivers. The next valid signals arrive.
+async def test_boundary_drops_bad_signals(
+    world: World, runtime: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    session_id = str(uuid.uuid7())
+    caplog.set_level(logging.INFO, logger="pm.live.hub")
+    async with running_hub(runtime) as probe:
+        async with world.engine.begin() as connection:
+            for channel, payload in [
+                ("disclosure_changed", "42"),
+                ("session_ended", "not-a-session-id"),
+                ("session_ended", ""),
+                ("disclosure_changed", ""),
+                ("session_ended", session_id),
+            ]:
+                await connection.execute(
+                    text("SELECT pg_notify(:c, :p)"), {"c": channel, "p": payload}
+                )
+        await probe.until(lambda: len(probe.messages) >= 2)
+        await asyncio.sleep(0.3)
+    assert probe.messages == [
+        HubSignal(Channel.DISCLOSURE_CHANGED, ""),
+        HubSignal(Channel.SESSION_ENDED, session_id),
+    ]
+    errors = _errors(caplog)
+    assert len(errors) == 3
+    assert not any("not-a-session-id" in line for line in errors)

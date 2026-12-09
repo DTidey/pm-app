@@ -17,7 +17,15 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from access_support import World, value
-from outbox_support import highest_pos, listener, outbox_after, received, running_hub
+from outbox_support import (
+    highest_pos,
+    listener,
+    outbox_after,
+    received,
+    running_hub,
+    tag_of,
+    tagged,
+)
 from pm.live import outbox as outbox_module
 from pm.live.enums import EventType
 from pm.live.hub import HubEvent
@@ -47,7 +55,7 @@ def _record(engine: AsyncEngine) -> list[str]:
 def _adds(*names: str) -> Any:
     async def work(_connection: AsyncConnection, authority: WriteAuthority) -> None:
         for name in names:
-            authority.events.add(EventType.TASK_CHANGED, {"name": name})
+            authority.events.add(EventType.TASK_CHANGED, tagged(name))
 
     return work
 
@@ -61,7 +69,7 @@ async def test_events_commit_in_order(
         await run_protected_write(runtime, world.users["owner"], {}, _adds("a", "b", "c"))
         assert await received(listening) == [("outbox", "")]
     rows = await outbox_after(world.engine, start)
-    assert [row["payload"]["name"] for row in rows] == ["a", "b", "c"]
+    assert [tag_of(row["payload"]) for row in rows] == ["a", "b", "c"]
     positions = [row["pos"] for row in rows]
     assert positions == sorted(positions) and len(set(positions)) == 3
 
@@ -128,7 +136,7 @@ async def test_retry_keeps_only_last_attempt(world: World, runtime: AsyncEngine)
 
         async def work(connection: AsyncConnection, authority: WriteAuthority) -> None:
             attempts.append(1)
-            authority.events.add(EventType.TASK_CHANGED, {"attempt": len(attempts)})
+            authority.events.add(EventType.TASK_CHANGED, tagged(f"attempt {len(attempts)}"))
             if len(attempts) == 1:
                 await connection.execute(text("SET LOCAL lock_timeout = '100ms'"))
             else:
@@ -139,7 +147,7 @@ async def test_retry_keeps_only_last_attempt(world: World, runtime: AsyncEngine)
     finally:
         await blocker.close()
     rows = await outbox_after(world.engine, start)
-    assert [row["payload"] for row in rows] == [{"attempt": 2}]
+    assert [tag_of(row["payload"]) for row in rows] == ["attempt 2"]
 
 
 # AC2: a held outbox lock gives lock_timeout (55P03) after 2 seconds. The write rolls back,
@@ -185,14 +193,14 @@ async def _wait_for_advisory_wait(world: World) -> None:
 
 
 def _hold_publisher_a(monkeypatch: pytest.MonkeyPatch, *, roll_back: bool) -> Any:
-    """Patch the commit step: publisher A (payload name "A") runs it, then waits with the outbox
+    """Patch the commit step: publisher A (payload tag "A") runs it, then waits with the outbox
     lock and its rows held, and commits or rolls back. Publisher B runs it unchanged."""
     original = outbox_module.publish
     arrived, release = asyncio.Event(), asyncio.Event()
 
     async def held(connection: AsyncConnection, events: OutboxEvents) -> None:
         await original(connection, events)
-        if events.items and events.items[0][1].get("name") == "A":
+        if events.items and tag_of(events.items[0][1]) == "A":
             arrived.set()
             async with asyncio.timeout(WAIT_SECONDS):
                 await release.wait()
@@ -232,15 +240,26 @@ async def test_concurrent_publishers(
         assert results[0] is None
     assert results[1] is None
     rows = await outbox_after(world.engine, start)
-    assert [row["payload"]["name"] for row in rows] == expected
+    assert [tag_of(row["payload"]) for row in rows] == expected
     positions = [row["pos"] for row in rows]
     assert positions == sorted(positions)
     assert _hub_names(probe) == expected
 
 
 def _hub_names(probe: Any) -> list[str]:
-    return [
-        str(m.payload["name"])
-        for m in probe.messages
-        if isinstance(m, HubEvent) and "name" in m.payload
-    ]
+    tags = [tag_of(m.payload) for m in probe.messages if isinstance(m, HubEvent)]
+    return [tag for tag in tags if tag is not None]
+
+
+# AC6 (Codex round 3, finding 3): the collector uses the same key list as the hub. A payload with
+# an extra key or with `pos` at any level is a defect and raises before any write.
+@pytest.mark.parametrize(
+    "payload",
+    [{"title": "x"}, {"pos": 1}, {"fields": [{"pos": 1}]}],
+    ids=["extra-key", "pos", "nested-pos"],
+)
+def test_collector_refuses_bad_payload(payload: dict[str, Any]) -> None:
+    events = OutboxEvents()
+    with pytest.raises(ValueError, match="payload keys not allowed for task.changed"):
+        events.add(EventType.TASK_CHANGED, {**tagged("x"), **payload})
+    assert events.items == []

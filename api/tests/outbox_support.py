@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -21,6 +22,27 @@ from pm.db.engine import driver_connect_args
 from pm.live.hub import HubMessage, LiveHub
 
 WAIT_SECONDS = 10.0
+TAG_PREFIX = "tag:"
+TEST_TEAM = uuid.UUID("00000000-0000-7000-8000-00000000ffff")
+
+
+def tagged(tag: object) -> dict[str, Any]:
+    """A valid `task.changed` payload (spec 026, "Event types") that carries a test tag in
+    `fields`, so the hub boundary check of round 3 gives it to the receivers."""
+    return {
+        "task_id": str(uuid.uuid7()),
+        "project_id": None,
+        "team_id": str(TEST_TEAM),
+        "change": "detail",
+        "fields": [f"{TAG_PREFIX}{tag}"],
+    }
+
+
+def tag_of(payload: Any) -> str | None:
+    fields = payload.get("fields") or []
+    if fields and str(fields[0]).startswith(TAG_PREFIX):
+        return str(fields[0])[len(TAG_PREFIX) :]
+    return None
 
 
 async def highest_pos(engine: AsyncEngine) -> int:
