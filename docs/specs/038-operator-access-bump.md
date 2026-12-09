@@ -183,7 +183,7 @@ dev-seed (one grant deleted before the run)      -> revision + 1, the grant is b
 - ARCHITECTURE.md 7.5: the "roles", "membership" and "grants" triggers now have an operator implementation. The test that enumerates every mutation of the list is not built yet.
 
 ## Decision log
-- 2026-12-09: the lock and the increment live in a new operator module, not in `bootstrap_administrator()`. `dev-seed` calls `bootstrap_administrator()` inside its own transaction. An increment inside the function would give two increments in one `dev-seed` run.
+- 2026-12-09: the lock and the increment live in a new operator module, not in `bootstrap_administrator()`. `dev-seed` calls `bootstrap_administrator()` inside its own transaction. With an increment inside the function, one `dev-seed` run gives two increments.
 - 2026-12-09: `lock_disclosure_revision()` comes out of `protected_write()`. The operator commands have no actor, so they cannot call `protected_write()`. The new helper keeps one lock statement for the row, not a second mechanism.
 - 2026-12-09: each operator transaction takes `FOR UPDATE` before it knows whether it changes access. It cannot take `FOR SHARE` first and upgrade later (DEC-29.4). The users service of packet 018 does the same for a request that changes nothing.
 - 2026-12-09: the membership and grant inserts use `RETURNING` to count new rows. The async `rowcount` is not reliable after `ON CONFLICT DO NOTHING` (packet 008 note in `_seed_teams`).
