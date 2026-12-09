@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from access_support import World, run
 from detail_support import INTRANET, PLATFORM
-from pm.modules.search.service import search_hits
+from pm.modules.search.service import search_branches, search_hits
 from pm.modules.search.terms import parse_term
 
 TASKS, PROJECTS, BASE = 20_000, 2_000, 1_000_000
@@ -94,10 +94,72 @@ async def test_prefixed_terms_use_the_unique_index(
         assert "Seq Scan on project" not in plan or index == "task_display_number_key", plan
 
 
-async def test_text_plans_recorded(world: World) -> None:
-    """Records the number-alone and text plans. PM-16 A accepts their sequential scan."""
+async def test_bare_number_uses_both_indexes(world: World) -> None:
+    """Round 3: a bare number has a display-ID branch per record type that uses the unique index,
+    and a text branch per type with a sequential scan (PM-16 A, David, 2026-12-08)."""
     await _seed(world)
-    for term in (str(BASE + 104), "seed task 104"):
-        page, total = await _plans(world, "contributor", term)
-        assert "Seq Scan on task" in page, page
-        assert "Seq Scan on task" in total, total
+    for actor_name in ("contributor", "admin"):
+        for plan in await _plans(world, actor_name, str(BASE + 104)):
+            assert "task_display_number_key" in plan, plan
+            assert "project_display_number_key" in plan, plan
+            assert "Seq Scan on task" in plan, plan  # the text branch
+
+
+def _has_id_predicate(sql: str) -> bool:
+    return "display_number =" in sql or "display_number BETWEEN" in sql
+
+
+# Round 3 generalising check: every query shape. Each branch with a display-ID predicate has no
+# text predicate (no LIKE), and its plan uses the unique index of its record type. A text branch
+# compares no display ID except the NOT that removes the rows of the display-ID branch.
+@pytest.mark.parametrize(
+    ("term", "id_branches", "text_branches"),
+    [
+        (f"T-{BASE + 104}", ["task"], []),
+        (f"P-{BASE + 104}", ["project"], []),
+        (str(BASE + 104), ["project", "task"], ["project", "task"]),
+        ("seed task 104", [], ["project", "task"]),
+        ("RI-3", [], ["project", "task"]),
+    ],
+)
+async def test_every_shape_keeps_id_and_text_apart(
+    world: World, term: str, id_branches: list[str], text_branches: list[str]
+) -> None:
+    await _seed(world)
+    actor = await world.actor("contributor")
+    seen_id: list[str] = []
+    seen_text: list[str] = []
+    for branch in search_branches(actor, parse_term(term)):
+        sql = str(branch.compile(dialect=world.engine.dialect))
+        kind = "task" if "FROM task" in sql else "project"
+        plan = await _plan(world.engine, branch)
+        if os.environ.get("SEARCH_PRINT_PLANS"):
+            print(f"\n=== branch q={term} {kind} ===\n{plan}")
+        if "LIKE" in sql:
+            seen_text.append(kind)
+            assert "NOT (" in sql or not _has_id_predicate(sql), sql
+        else:
+            seen_id.append(kind)
+            assert _has_id_predicate(sql), sql
+            assert f"{kind}_display_number_key" in plan, plan
+    assert seen_id == id_branches
+    assert seen_text == text_branches
+
+
+async def test_prefix_alone_lists_the_type(world: World) -> None:
+    """`T-` alone has one branch with no predicate on the display number: it lists every
+    readable task, so a scan of the authorised rows is the expected plan."""
+    await _seed(world)
+    branches = search_branches(await world.actor("contributor"), parse_term("T-"))
+    assert len(branches) == 1
+    sql = str(branches[0].compile(dialect=world.engine.dialect))
+    assert "LIKE" not in sql
+    assert not _has_id_predicate(sql)
+
+
+async def test_text_plans_recorded(world: World) -> None:
+    """Records the text plan. PM-16 A accepts its sequential scan."""
+    await _seed(world)
+    page, total = await _plans(world, "contributor", "seed task 104")
+    assert "Seq Scan on task" in page, page
+    assert "Seq Scan on task" in total, total

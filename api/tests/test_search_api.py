@@ -369,3 +369,40 @@ async def test_no_sequence_disclosure(app: FastAPI, world: World) -> None:
     assert set(body) == PAGE_KEYS
     assert body["total"] == len(body["items"]) == 4
     assert all(set(item) == TASK_KEYS for item in body["items"])
+
+
+async def _number_and_title_rows(world: World) -> list[str]:
+    """Records whose display number and title both match 900700, and one title-only match."""
+    await add_project(world, 900700, "Plan 900700")  # exact number and name
+    await add_task(world, 900700, "Fix 900700")  # exact number and title
+    await add_task(world, 9007001, "Also 900700")  # prefix number and title
+    await add_task(world, 900701, "Room 900700")  # title only
+    await add_project(world, 9007002, "Hall 900700", archived=True)  # archived: never
+    return ["P-900700", "T-900700", "T-9007001", "T-900701"]
+
+
+# AC3, round 3: a record that matches by number and by title appears once, in its number group.
+# The display-ID branch and the text branch never overlap, so the total counts each record once
+async def test_number_and_title_match_once(app: FastAPI, world: World) -> None:
+    expected = await _number_and_title_rows(world)
+    contributor = await world.browser(app, "contributor")
+    body = (await search(contributor, "900700", "limit=200")).json()
+    assert ids(body) == expected
+    assert body["total"] == 4
+
+
+# AC5, round 3: pages of one row each have no repeat and no gap for such a term
+async def test_number_and_title_paging(app: FastAPI, world: World) -> None:
+    expected = await _number_and_title_rows(world)
+    contributor = await world.browser(app, "contributor")
+    seen: list[str] = []
+    cursor = None
+    while True:
+        extra = "limit=1" + (f"&cursor={cursor}" if cursor else "")
+        body = (await search(contributor, "900700", extra)).json()
+        assert body["total"] == 4
+        seen += ids(body)
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert seen == expected

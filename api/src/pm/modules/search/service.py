@@ -21,6 +21,7 @@ from sqlalchemy import (
     Integer,
     Select,
     Subquery,
+    and_,
     case,
     func,
     literal,
@@ -55,79 +56,100 @@ GROUP_EXACT, GROUP_PREFIX, GROUP_TEXT = 0, 1, 2
 KIND_PROJECT, KIND_TASK = 0, 1
 
 
-def _match(
-    number: ColumnElement[int], label: ColumnElement[str], term: SearchTerm
+def _id_match(
+    number: ColumnElement[int], term: SearchTerm
 ) -> tuple[ColumnElement[bool], ColumnElement[int]] | None:
-    """The match condition and the group of a row, or None when nothing can match.
+    """The display-ID condition and group, or None when the term compares no display ID.
 
-    The prefix match uses number ranges, so the unique display-number index serves it."""
+    Only display-number predicates, so the unique display-number index serves the branch. The
+    prefix match uses number ranges (round 3: never joined by OR to a text predicate)."""
     if term.every_id:
         # `T-` or `P-` alone: every display ID of the type starts with it (FND-01).
         return true(), literal(GROUP_PREFIX, Integer)
-    conditions: list[ColumnElement[bool]] = []
-    groups: list[tuple[ColumnElement[bool], int]] = []
     found = number_match(term.digits) if term.digits is not None else None
-    if found is not None:
-        exact = number == found.exact
-        conditions.append(exact)
-        groups.append((exact, GROUP_EXACT))
-        if found.prefix_ranges:
-            prefix = or_(*(number.between(low, high) for low, high in found.prefix_ranges))
-            conditions.append(prefix)
-            groups.append((prefix, GROUP_PREFIX))
-    if term.text:
-        # Case-insensitive "contains", with `%`, `_` and `/` taken literally (KX-03 rule).
-        conditions.append(label.icontains(term.term, autoescape=True))
-    if not conditions:
+    if found is None:
         return None
-    group = case(*groups, else_=GROUP_TEXT) if groups else literal(GROUP_TEXT, Integer)
-    return or_(*conditions), group
+    exact = number == found.exact
+    if not found.prefix_ranges:
+        return exact, literal(GROUP_EXACT, Integer)
+    prefix = or_(*(number.between(low, high) for low, high in found.prefix_ranges))
+    return or_(exact, prefix), case((exact, GROUP_EXACT), else_=GROUP_PREFIX)
 
 
-def _projects(actor: Actor, term: SearchTerm) -> Select[Any] | None:
-    matched = _match(project.c.display_number, project.c.name, term) if term.projects else None
-    if matched is None:
+def _text_match(
+    label: ColumnElement[str], id_condition: ColumnElement[bool] | None, term: SearchTerm
+) -> ColumnElement[bool] | None:
+    """The name or title condition, or None when the term matches no text. A row that the
+    display-ID branch already returns is left out, so each record appears once, in its best
+    group. PM-16 A (David, 2026-12-08): this branch can use a sequential scan."""
+    if not term.text:
         return None
-    condition, group = matched
-    return (
-        visible_projects(actor)
-        .with_only_columns(
+    # Case-insensitive "contains", with `%`, `_` and `/` taken literally (KX-03 rule).
+    contains = label.icontains(term.term, autoescape=True)
+    return contains if id_condition is None else and_(contains, ~id_condition)
+
+
+def _branches(
+    base: Select[Any],
+    kind: int,
+    columns: tuple[ColumnElement[Any], ColumnElement[int], ColumnElement[str]],
+    term: SearchTerm,
+) -> list[Select[Any]]:
+    """The display-ID branch and the text branch of one record type, each on the same
+    authorised and unarchived statement. `columns` holds the ID, the display number and the
+    name or title."""
+    ident, number, label = columns
+
+    def branch(condition: ColumnElement[bool], group: ColumnElement[int]) -> Select[Any]:
+        return base.with_only_columns(
             group.label("grp"),
-            literal(KIND_PROJECT, Integer).label("kind"),
-            project.c.display_number.label("number"),
-            project.c.id.label("id"),
-            project.c.name.label("label"),
-        )
-        .where(project.c.archived.is_(False), condition)
-    )
+            literal(kind, Integer).label("kind"),
+            number.label("number"),
+            ident.label("id"),
+            label.label("label"),
+        ).where(condition)
+
+    branches: list[Select[Any]] = []
+    matched = _id_match(number, term)
+    if matched is not None:
+        branches.append(branch(*matched))
+    text = _text_match(label, matched[0] if matched is not None else None, term)
+    if text is not None:
+        branches.append(branch(text, literal(GROUP_TEXT, Integer)))
+    return branches
 
 
-def _tasks(actor: Actor, term: SearchTerm) -> Select[Any] | None:
-    matched = _match(task.c.display_number, task.c.title, term) if term.tasks else None
-    if matched is None:
-        return None
-    condition, group = matched
-    return (
-        visible_tasks(actor)
-        .with_only_columns(
-            group.label("grp"),
-            literal(KIND_TASK, Integer).label("kind"),
-            task.c.display_number.label("number"),
-            task.c.id.label("id"),
-            task.c.title.label("label"),
-        )
-        .where(
-            task.c.archived.is_(False),
-            task.c.project_id.is_(None) | project.c.archived.is_(False),
-            condition,
-        )
+def _projects(actor: Actor, term: SearchTerm) -> list[Select[Any]]:
+    if not term.projects:
+        return []
+    base = visible_projects(actor).where(project.c.archived.is_(False))
+    columns = (project.c.id, project.c.display_number, project.c.name)
+    return _branches(base, KIND_PROJECT, columns, term)
+
+
+def _tasks(actor: Actor, term: SearchTerm) -> list[Select[Any]]:
+    if not term.tasks:
+        return []
+    base = visible_tasks(actor).where(
+        task.c.archived.is_(False),
+        task.c.project_id.is_(None) | project.c.archived.is_(False),
     )
+    return _branches(base, KIND_TASK, (task.c.id, task.c.display_number, task.c.title), term)
+
+
+def search_branches(actor: Actor, term: SearchTerm) -> list[Select[Any]]:
+    """Round 3: the display-ID branch and the text branch of each record type, projects first.
+    Public for the query plan test, which explains each branch on its own."""
+    return _projects(actor, term) + _tasks(actor, term)
 
 
 def search_hits(actor: Actor, term: SearchTerm) -> Subquery | None:
     """The authorised matching rows (grp, kind, number, id, label), or None when the term can
-    match nothing. Public for the query plan test."""
-    branches = [b for b in (_projects(actor, term), _tasks(actor, term)) if b is not None]
+    match nothing. Public for the query plan test.
+
+    Round 3: the branches are joined by UNION ALL. They never overlap, so no record repeats and
+    the total stays exact."""
+    branches = search_branches(actor, term)
     if not branches:
         return None
     if len(branches) == 1:
