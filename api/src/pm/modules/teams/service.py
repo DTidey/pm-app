@@ -45,6 +45,7 @@ from pm.policy.actions import Action, TeamRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.selectors import visible_teams
+from pm.policy.snapshot import actor_snapshot
 from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 CURSOR_CONTEXT = "teams"
@@ -76,13 +77,13 @@ def _after(cursor: str) -> tuple[str, uuid.UUID]:
 async def list_teams(
     engine: AsyncEngine, actor: Actor, limit: int, cursor: str | None
 ) -> TeamPage | TeamViewerPage:
-    if not authorize(actor, Action.TEAM_LIST):
-        raise ForbiddenError()
-    visible = visible_teams(actor)
-    page = visible.order_by(team.c.name, team.c.id).limit(limit + 1)
-    if cursor is not None:
-        page = page.where(tuple_(team.c.name, team.c.id) > tuple_(*_after(cursor)))
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        if not authorize(actor, Action.TEAM_LIST):
+            raise ForbiddenError()
+        visible = visible_teams(actor)
+        page = visible.order_by(team.c.name, team.c.id).limit(limit + 1)
+        if cursor is not None:
+            page = page.where(tuple_(team.c.name, team.c.id) > tuple_(*_after(cursor)))
         total = await connection.scalar(select(func.count()).select_from(visible.subquery()))
         rows = (await connection.execute(page)).all()
     next_cursor = None
@@ -100,7 +101,7 @@ async def list_teams(
 async def get_team(
     engine: AsyncEngine, actor: Actor, team_id: uuid.UUID
 ) -> TeamView | TeamViewerView:
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         row = (
             await connection.execute(visible_teams(actor).where(team.c.id == team_id))
         ).one_or_none()

@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from pm.auth.bootstrap import api_operator_account, write_audit
 from pm.auth.models import user
 from pm.common.problems import MEMBERSHIP_EXISTS, TEAM_RETIRED, ConflictError
-from pm.db.engine import read_snapshot
 from pm.modules.teams.models import team_membership
 from pm.modules.teams.service import check_team, lock_team, team_row
 from pm.modules.users.schemas import UserPage, UserView
@@ -26,6 +25,7 @@ from pm.modules.users.service import read_user_page, user_columns, user_view
 from pm.policy.actions import Action
 from pm.policy.actor import Actor
 from pm.policy.errors import InvalidReferenceError, NotFoundError
+from pm.policy.snapshot import actor_snapshot
 from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 MEMBERSHIP_ADDED = "team.membership_added"
@@ -42,7 +42,7 @@ async def list_members(
 ) -> UserPage:
     """The members of a team, ordered by name and ID. 404 for a team that the actor cannot see,
     403 for every non-administrator."""
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         await team_row(connection, actor, team_id, Action.TEAM_MEMBERSHIP_MANAGE, lock=None)
         members = user_columns().join(team_membership, team_membership.c.user_id == user.c.id)
         members = members.where(team_membership.c.team_id == team_id)

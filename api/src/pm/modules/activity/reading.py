@@ -23,7 +23,6 @@ from pm.common.pagination import (
     key_parts,
     uuid_key,
 )
-from pm.db.engine import read_snapshot
 from pm.modules.activity.enums import ActivityAction, Audience
 from pm.modules.activity.models import activity
 from pm.modules.activity.schemas import ActivityPage, ProjectLabel, TeamLabel
@@ -35,6 +34,7 @@ from pm.modules.teams.models import team
 from pm.policy.actor import Actor
 from pm.policy.errors import NotFoundError
 from pm.policy.selectors import visible_projects, visible_tasks, visible_teams
+from pm.policy.snapshot import actor_snapshot
 
 HIDDEN_TEAM = TeamLabel(id=None, name=None)
 HIDDEN_PROJECT = ProjectLabel(id=None, display_id=None, name=None)
@@ -122,7 +122,7 @@ async def task_activity(
     engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, limit: int, cursor: str | None
 ) -> ActivityPage:
     context = cursor_context(task_id)
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         readable = visible_tasks(actor).where(task.c.id == task_id)
         if (await connection.execute(readable)).one_or_none() is None:
             raise NotFoundError()

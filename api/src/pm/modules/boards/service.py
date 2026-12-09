@@ -19,7 +19,6 @@ from sqlalchemy import ColumnElement, Select, func, select, true
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.sealing import CursorSealer
-from pm.db.engine import read_snapshot
 from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.boards.filters import check_references, filter_conditions
 from pm.modules.boards.paging import (
@@ -51,6 +50,7 @@ from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.selectors import eligible_project_people, visible_projects, visible_tasks
+from pm.policy.snapshot import actor_snapshot
 
 DONE_WINDOW = datetime.timedelta(days=30)  # KX-05: 30 elapsed days
 
@@ -164,8 +164,8 @@ async def project_board(
     board_filter: BoardFilter,
 ) -> ProjectBoard:
     cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
-    scope = _Scope(actor, project_id, board_filter)
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        scope = _Scope(actor, project_id, board_filter)
         row = await _board_project(connection, actor, project_id)
         await check_references(connection, actor, project_id, board_filter)
         totals, recent_done = await _column_totals(connection, scope, cutoff)
@@ -206,9 +206,9 @@ async def column_page(
 
     Packet 024 (DEC-40 with filters): the fingerprint covers the filtered loaded range and the
     filtered total. A change only to cards outside the filter keeps both, so it gives no 409."""
-    position = open_cursor(sealer, cursor, page) if cursor is not None else None
-    scope = _Scope(actor, project_id, page.board_filter)
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        position = open_cursor(sealer, cursor, page) if cursor is not None else None
+        scope = _Scope(actor, project_id, page.board_filter)
         await _board_project(connection, actor, project_id)
         await check_references(connection, actor, project_id, page.board_filter)
         now_cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
@@ -247,7 +247,7 @@ async def board_people(
     """Packet 024 (KX-03): the eligible people that the assignment filter offers, for a board
     reader. Names only, never email. The same people as the assignee candidates of a task of the
     project (TK-03.P)."""
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         await _board_project(connection, actor, project_id)
         statement = eligible_project_people(project_id)
         return await _candidate_page(
