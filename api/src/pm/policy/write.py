@@ -6,20 +6,26 @@ Every protected write uses this helper. In order, it:
    instead, and calls `bump_disclosure_revision()` when it changes access state
 2. re-reads the actor, so the check uses the committed state after that lock
 3. locks the named project rows in ID order, each once, in the mode that the caller needs.
-The caller then calls `authorize()` and writes in the same transaction.
+The caller then calls `authorize()` and writes in the same transaction. It adds its live events to
+`WriteAuthority.events`. Packet 026: `run_protected_write()` writes them to the outbox just before
+the commit (ARCHITECTURE.md 6.2, DEC-37.10).
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.live.channels import notify
+from pm.live.enums import Channel, EventType
+from pm.live.outbox import OutboxEvents, publish
 from pm.modules.projects.models import project
 from pm.policy.actions import ProjectRecord
 from pm.policy.actor import Actor, load_actor
@@ -39,10 +45,12 @@ class LockMode(StrEnum):
 
 @dataclass(frozen=True)
 class WriteAuthority:
-    """The fresh actor and the locked projects, read after the disclosure revision lock."""
+    """The fresh actor and the locked projects, read after the disclosure revision lock, and the
+    live events of the transaction (packet 026)."""
 
     actor: Actor
     projects: dict[uuid.UUID, ProjectRecord]
+    events: OutboxEvents = field(default_factory=OutboxEvents)
 
 
 async def protected_write(
@@ -94,15 +102,21 @@ async def lock_projects(
     return locked
 
 
-async def bump_disclosure_revision(connection: AsyncConnection) -> None:
+async def bump_disclosure_revision(
+    connection: AsyncConnection, events: OutboxEvents, change: Mapping[str, Any]
+) -> None:
     """Increment the disclosure revision (JOB-04, AC-25 rule 20) in the caller's transaction.
 
     Call it only inside a protected write with `access_change=True`, which already holds the row
-    FOR UPDATE, and only when the write changes access state.
+    FOR UPDATE, and only when the write changes access state. `change` names the change (`kind`)
+    and the IDs and states before and after it. It becomes the internal `access.changed` event
+    (ARCHITECTURE.md 6.4, AC-27 rule 14). `NOTIFY disclosure_changed` goes at commit (P, 6.4).
     """
     await connection.execute(
         update(disclosure_revision).values(value=disclosure_revision.c.value + 1)
     )
+    events.add(EventType.ACCESS_CHANGED, change)
+    await notify(connection, Channel.DISCLOSURE_CHANGED)
 
 
 def _retryable(error: DBAPIError) -> bool:
@@ -117,14 +131,21 @@ async def run_protected_write[T](
     *,
     access_change: bool = False,
 ) -> T:
-    """Run `work` in one transaction after protected_write(). Retry deadlocks and lock timeouts."""
+    """Run `work` in one transaction after protected_write(), then write its live events to the
+    outbox just before the commit. Retry deadlocks and lock timeouts, also of the outbox lock.
+
+    Each attempt has its own authority and so its own events. A rejected or rolled-back attempt
+    writes no outbox row.
+    """
     for _attempt in range(1 + MAX_RETRIES):
         try:
             async with engine.begin() as connection:
                 authority = await protected_write(
                     connection, user_id, projects, access_change=access_change
                 )
-                return await work(connection, authority)
+                result = await work(connection, authority)
+                await publish(connection, authority.events)
+                return result
         except DBAPIError as error:
             if not _retryable(error):
                 raise

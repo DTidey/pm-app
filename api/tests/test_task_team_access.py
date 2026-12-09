@@ -108,8 +108,8 @@ async def test_team_change_rollback_keeps_revision(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
-    async def bump_then_fail(connection: Any) -> None:
-        await bump_disclosure_revision(connection)
+    async def bump_then_fail(*args: Any) -> None:
+        await bump_disclosure_revision(*args)
         raise RuntimeError("after the increment")
 
     owner = await world.browser(app, "owner")
@@ -186,11 +186,14 @@ async def test_team_body_lock_order(app: FastAPI, world: World) -> None:
     locks = [i for i, s in enumerate(statements) if i >= revision and _is_lock(s)]
     assert locks[0] == revision
     project = next(i for i in locks if statements[i].endswith("FOR SHARE OF project"))
-    columns = [i for i in locks if "pg_advisory_xact_lock" in statements[i]]
     task_lock = next(i for i in locks if statements[i].endswith("FOR NO KEY UPDATE OF task"))
+    advisory = [i for i in locks if "pg_advisory_xact_lock" in statements[i]]
+    columns = [i for i in advisory if i < task_lock]
     bump = next(i for i, s in enumerate(statements) if s.startswith("UPDATE disclosure_revision"))
     assert len(columns) == 4
     assert revision < project < columns[0] and columns[-1] < task_lock < bump
+    # Packet 026: the outbox lock is the last lock, after the increment (DEC-37.10)
+    assert advisory[4:] == [advisory[-1]] and bump < advisory[-1]
 
 
 def _is_lock(statement: str) -> bool:

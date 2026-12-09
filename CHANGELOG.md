@@ -138,6 +138,13 @@ Release policy:
   - round 3: the search term, names and titles wrap on a phone
   - the search form in the user bar and the results page at `/search`. The term stays in page memory, never in the address
   - the README section "Search".
+- The outbox and the live hub core, API only (packet `026-outbox-hub`, DEC-45, ADR-0009):
+  - migration `0007`: the table `outbox` and the sequence `outbox_pos`. The runtime role gets `INSERT`, `SELECT` and `DELETE` on the table and `USAGE` on the sequence only
+  - `run_protected_write()` collects the live events of a write. Just before the commit, it takes the outbox advisory lock, inserts the events with `pos` from `outbox_pos` and sends `NOTIFY outbox`. A write with no events takes no lock. A rejected write writes no event
+  - task create, move, reorder, edit, team change and the assignee writes publish `column.changed`, `task.changed` and `notifications.changed`, with identifiers only
+  - every disclosure revision increment writes the internal `access.changed` event and sends `NOTIFY disclosure_changed`. Sign-out and a sign-in that replaces a session send `NOTIFY session_ended` with the session row ID
+  - the live hub in the API process: one `LISTEN` connection and an in-memory cursor. It reads in `pos` order, in batches of 500, skips gaps and reconnects with backoff. No client transport yet
+  - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

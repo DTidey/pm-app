@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from access_support import World, get, run, value
+from outbox_support import highest_pos, listener, outbox_after, received
 from pm.common.problems import WRITE_CONFLICT_RETRY
 from pm.operator.access_fixture import project_id
 from pm.policy.actions import Action, authorize
@@ -37,6 +38,7 @@ INTRANET = project_id("Intranet refresh")
 RESEARCH = project_id("Research pipeline")
 PRIVATE = project_id("Private budget")
 FIRST, SECOND = sorted([INTRANET, RESEARCH])
+CHANGE = {"kind": "test.change"}  # packet 026: the access.changed payload of a test increment
 
 
 @pytest.fixture
@@ -332,8 +334,8 @@ async def test_retry_exhausted_gives_503(app: FastAPI, world: World) -> None:
 async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
     statements = _record_statements(runtime)
     async with runtime.begin() as connection:
-        await protected_write(connection, world.users["admin"], {}, access_change=True)
-        await bump_disclosure_revision(connection)
+        authority = await protected_write(connection, world.users["admin"], {}, access_change=True)
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
     texts = [statement for statement, _ in statements]
     first = texts.index("SELECT disclosure_revision.value FROM disclosure_revision FOR UPDATE")
     actor = next(i for i, statement in enumerate(texts) if 'FROM "user"' in statement)
@@ -344,25 +346,32 @@ async def test_access_change_lock(world: World, runtime: AsyncEngine) -> None:
 
 
 # AC2: the increment commits with the write. A write that fails after the increment rolls it
-# back, so the value stays.
-async def test_bump_commits_or_rolls_back(world: World, runtime: AsyncEngine) -> None:
+# back, so the value stays. Packet 026 (Codex round 3, finding 4): the failed write also leaves no
+# access.changed row and sends no disclosure_changed and no outbox notification.
+async def test_bump_commits_or_rolls_back(
+    world: World, runtime: AsyncEngine, identity_urls: tuple[str, str]
+) -> None:
     start = await value(world.engine, "SELECT value FROM disclosure_revision")
 
-    async def bump(connection: AsyncConnection, _authority: WriteAuthority) -> None:
-        await bump_disclosure_revision(connection)
+    async def bump(connection: AsyncConnection, authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
 
     await run_protected_write(runtime, world.users["admin"], {}, bump, access_change=True)
     assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
 
-    async def bump_then_fail(connection: AsyncConnection, _authority: WriteAuthority) -> None:
-        await bump_disclosure_revision(connection)
+    async def bump_then_fail(connection: AsyncConnection, authority: WriteAuthority) -> None:
+        await bump_disclosure_revision(connection, authority.events, CHANGE)
         raise NotFoundError()
 
-    with pytest.raises(NotFoundError):
-        await run_protected_write(
-            runtime, world.users["admin"], {}, bump_then_fail, access_change=True
-        )
+    before = await highest_pos(world.engine)
+    async with listener(identity_urls[0], "disclosure_changed", "outbox") as listening:
+        with pytest.raises(NotFoundError):
+            await run_protected_write(
+                runtime, world.users["admin"], {}, bump_then_fail, access_change=True
+            )
+        assert await received(listening) == []
     assert await value(world.engine, "SELECT value FROM disclosure_revision") == start + 1
+    assert await outbox_after(world.engine, before) == []
 
 
 # AC2 (AC-28 rules 3 and 4): an access change waits for a protected write that holds the row FOR
