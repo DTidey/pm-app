@@ -343,3 +343,71 @@ async def test_edit_noop_bodies(
     start = await highest_pos(world.engine)
     assert (await patch_task(owner, created["id"], body, if_match=1)).status == status
     assert await _events(world, start) == []
+
+
+# ---- Codex round 3, finding 1: archived cards do not count in the comparison (AC3) ----
+
+
+async def _archive(world: World, task_id: str) -> None:
+    await run(world.engine, "UPDATE task SET archived = true WHERE id = :id", id=uuid.UUID(task_id))
+
+
+# AC3 adversarial: an archived card before the first visible card. The first visible card to the
+# top goes above the archived card, but no board shows a change.
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_past_archived_to_top(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (hidden, first, _last) = await _own_column(app, world, 3)
+    await _archive(world, hidden)
+    await _no_publish(world, identity_urls[0], admin, first, board, to="top")
+
+
+# AC3 adversarial: an archived card after the last visible card, and the last visible card to
+# the bottom
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_past_archived_to_bottom(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (_first, last, hidden) = await _own_column(app, world, 3)
+    await _archive(world, hidden)
+    await _no_publish(world, identity_urls[0], admin, last, board, to="bottom")
+
+
+# AC3 adversarial: a drop between the current visible neighbours, with an archived card between
+# them. The new key can land on the other side of the archived card.
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_between_visible_neighbours_past_archived(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (first, hidden, middle, last) = await _own_column(app, world, 4)
+    await _archive(world, hidden)
+    # Keys a0, a4, a5, a6: the new key of `middle` between a0 and a6 is a1, before the archived
+    # card, so the whole-column order changes while the visible order stays.
+    rank = "project_board_rank" if board == "project" else "team_board_rank"
+    for task_id, key in zip((first, hidden, middle, last), ("a0", "a4", "a5", "a6"), strict=True):
+        await run(
+            world.engine,
+            f"UPDATE task SET {rank} = :key WHERE id = :id",
+            key=key,
+            id=uuid.UUID(task_id),
+        )
+    await _no_publish(world, identity_urls[0], admin, middle, board, before_id=first, after_id=last)
+
+
+# AC3: a real visible reorder in a column with archived cards writes exactly one event
+@pytest.mark.parametrize("board", ["project", "team"])
+async def test_reorder_with_archived_real_change(
+    app: FastAPI, world: World, identity_urls: tuple[str, str], board: str
+) -> None:
+    admin, (first, hidden, last) = await _own_column(app, world, 3)
+    await _archive(world, hidden)
+    start = await highest_pos(world.engine)
+    async with listener(identity_urls[0], "outbox") as listening:
+        assert (await reorder(admin, last, board=board, to="top")).status == 200
+        assert await received(listening) == [("outbox", "")]
+    events = await _events(world, start)
+    assert [(kind, payload["change"], payload["boards"]) for kind, payload in events] == [
+        ("column.changed", "order", [board])
+    ]
+    assert first != last

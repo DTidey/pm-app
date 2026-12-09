@@ -3,8 +3,9 @@
 A narrow operation (CON-01): it changes only the rank of the named board. It never checks or
 changes `detail_revision`, `workflow_revision`, `scope_revision`, `updated_at` or `updated_by`. It
 writes no activity event (KX-10, ACT-01). Packet 026: it writes one `column.changed {order}` for
-the named board only, never a rank (AC-08 note 13), and only when the visible order of the column
-changed. A reorder to the place where the card already is publishes nothing.
+the named board only, never a rank (AC-08 note 13), and only when the non-archived order of the
+column changed. A reorder to the place where the card already is publishes nothing, also when it
+passes an archived card.
 
 Lock order (DEC-29.4): `disclosure_revision` FOR SHARE (the write helper), the project row FOR
 SHARE, the advisory lock of the named column, then the task rows FOR NO KEY UPDATE in ID order:
