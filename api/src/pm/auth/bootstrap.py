@@ -77,11 +77,29 @@ async def bootstrap_administrator(
     Return the outcome and the profile as it was before the role change.
 
     The caller checks the issuer against the configured issuer first (section 2.7, rule 3).
-    A suspended profile is refused and stays suspended (rule 7). No other profile changes.
     The caller holds `disclosure_revision` FOR UPDATE and increments it when
     `outcome.changes_access` (packet 038, `pm.operator.access_change`).
     """
     profile, created = await ensure_profile(connection, issuer, subject)
+    outcome = await promote_administrator(
+        connection, profile, created, issuer, subject, operator_account
+    )
+    return outcome, profile
+
+
+async def promote_administrator(
+    connection: AsyncConnection,
+    profile: Profile,
+    created: bool,
+    issuer: str,
+    subject: str,
+    operator_account: str,
+) -> BootstrapOutcome:
+    """The bootstrap rules for a profile that the caller already locked FOR UPDATE.
+
+    A suspended profile is refused and stays suspended (rule 7). No other profile changes.
+    `dev-seed` calls this after it locked every synthetic profile in ID order (packet 038).
+    """
     if profile.suspended:
         outcome = BootstrapOutcome.REFUSED_SUSPENDED
     elif created:
@@ -94,4 +112,4 @@ async def bootstrap_administrator(
         await set_role(connection, profile.id, Role.SERVICE_ADMINISTRATOR)
     details = {"outcome": outcome.value, "issuer": issuer, "subject": subject}
     await write_audit(connection, BOOTSTRAP_ACTION, operator_account, profile.id, details)
-    return outcome, profile
+    return outcome

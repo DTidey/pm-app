@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from pm.auth.bootstrap import bootstrap_administrator, write_audit
-from pm.auth.identity import ensure_profile, set_role
+from pm.auth.bootstrap import promote_administrator, write_audit
+from pm.auth.identity import insert_profile, lock_profiles, set_role
 from pm.auth.models import Role, user
 from pm.operator.access_fixture import seed_access_fixture
 from pm.operator.demo_fixture import seed_demo_fixture
@@ -69,19 +69,25 @@ async def seed_roles(
 ) -> tuple[dict[str, str], bool]:
     """Give each synthetic user of this Dex issuer its role. Return the result for each user,
     and True when a role changed (AC-25 rule 20). A new profile with the default role is not a
-    role change."""
+    role change.
+
+    DEC-29.4 step 5: first insert the missing profiles (no lock on an existing row), then lock
+    all synthetic profiles in one statement, in ID order, then write the roles (packet 038).
+    """
+    subjects = {name: dex_subject(user_id) for name, (user_id, _) in DEV_USERS.items()}
+    created = {name: await insert_profile(connection, issuer, s) for name, s in subjects.items()}
+    profiles = await lock_profiles(connection, issuer, list(subjects.values()))
     results = {}
     changed = False
-    for username, (user_id, role) in DEV_USERS.items():
-        subject = dex_subject(user_id)
+    for username, (_user_id, role) in DEV_USERS.items():
+        subject, profile = subjects[username], profiles[subjects[username]]
         if role is Role.SERVICE_ADMINISTRATOR:
-            outcome, _profile = await bootstrap_administrator(
-                connection, issuer, subject, operator_account
+            outcome = await promote_administrator(
+                connection, profile, created[username], issuer, subject, operator_account
             )
             results[username] = outcome.value
             changed |= outcome.changes_access
             continue
-        profile, _created = await ensure_profile(connection, issuer, subject)
         if profile.role is role:
             results[username] = "unchanged"
             continue
