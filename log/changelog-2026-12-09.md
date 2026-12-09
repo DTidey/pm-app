@@ -84,3 +84,21 @@ Packet: `docs/specs/034-at108-browser-cases.md`
 - A first-frame report reads the page in `requestAnimationFrame`, before the paint of that frame. So the browser painted the old session for one frame.
 - The `pageshow` handler of the app sets React state. React commits it in a later task, so the commit can come after the first frame. The packet 015 Back test has the same check and the same exposure.
 - The check stays strict, because AT-108 says "even briefly". The PR draft asks David about a small web fix. The run record keeps the failed run.
+
+# Packet 034, round 3: the restore paint and the screen 401 purge (PM-29 A)
+
+## Why `flushSync` in the restore and resume handlers
+- React gives a `pageshow` or `visibilitychange` update the default priority. It commits the update in a later task, so the browser can paint the old frame first. Round 2 saw this in 2 of 4 runs.
+- `flushSync` commits the hide in the event task, before the next rendering step. The content shows again only after `/me` answers, as before.
+- A Vitest test dispatches the event without `act()` and reads the page at once. It failed on `7ec58da`.
+
+## Why `onSignedOut()` calls `clearBrowserState()`
+- A screen 401 proves that the session ended. The `/me` path already purged before it rendered the signed-out page. The screen path now does the same.
+- `clearBrowserState()` now replaces the history state before its asynchronous Cache Storage step. The sign-out flow calls the purge twice: once in `onSignedOut()` with the current path, then with "/". Both history writes now run in this order.
+
+## Why `historyStep()` waits for the document
+- An exploratory run lost the page target: the next Back started while a Dex page still loaded. The step now waits until a page outside the application has a complete document.
+- `waitForLoadState("load")` was not usable. A page from the back-forward cache fires no load event, so the wait never ended.
+
+## Why the switch case seeds only the session storage
+- localStorage and the Cache Storage belong to the whole origin. A sign-in of B in a new tab purges nothing, because the new document has no earlier user. A shared seed therefore fails B's first view in that tab. The PR draft asks David about this.

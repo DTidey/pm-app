@@ -19,13 +19,14 @@
   4. an account switch to a second Dex user in the same browser
   5. session expiry, with a short idle limit for the e2e stack only.
 - Affected area:
-  - `e2e/tests/`: five new spec files, a shared module and a negative control
+  - `e2e/tests/`: six new spec files (the sixth in round 3), a shared module and a negative control
+  - round 3: `web/src/App.tsx`, `web/src/api.ts` and `web/src/App.test.tsx` (David, PM-29 A)
   - `e2e/playwright.config.ts`: one new project
   - `e2e/run_e2e.py`: the idle limit in the env file of the run
   - `tests/test_e2e_at108.py`, `tests/test_e2e_runner.py` and `tests/test_workflow_docs.py`
   - `README.md`, "Browser smoke test"
   - `CHANGELOG.md` and `log/changelog-2026-12-09.md`.
-- Expected outcome: `make e2e-dev` runs the five cases and passes. The live parts of AT-108 wait for packet 029.
+- Expected outcome: `make e2e-dev` runs the cases and passes. The live parts of AT-108 wait for packet 029.
 
 ## Requirements covered
 
@@ -50,12 +51,15 @@ In scope:
 - `PM_SESSION_IDLE_SECONDS=60` in the env file of each run. The Compose defaults do not change.
 - Unit tests of the idle limit, the project and the shared checks.
 - README, test plan, PR draft, `CHANGELOG.md` and the log.
+- Round 3 (David, PM-29 A, 2026-12-09): two small web client fixes in `web/src/App.tsx` and `web/src/api.ts`, with Vitest tests. Refer to "Web client changes".
+- Round 3: a sixth case, `at108-screen-signed-out.spec.ts`, for a screen 401 and the `/me` 401 in both orders.
 
 Out of scope / non-goals:
 - The live parts of AT-108, that is no queued refetch after sign-out. Packet 029 builds them. Refer to "Follow-ups".
 - Firefox and WebKit (OI-16).
 - A change of the `E2E` workflow, or a required `E2E` check (OI-16).
-- Any change to `web/src`, the API, the outbox or the hub. Packets 026 and 038 run in parallel.
+- Any change to the API, the outbox or the hub. Packets 026 and 038 run in parallel.
+- Any web client change beyond the two fixes of PM-29 A. The focus frame of PM-23 A waits for packet 029.
 - The requirement documents, ARCHITECTURE.md and the ADRs. Refer to "Follow-ups".
 - A new dependency. Playwright stays 1.65.2.
 
@@ -114,30 +118,43 @@ Out of scope / non-goals:
    - Each open tab then gets the focus and shows the sign-in link. The board return state and the seeded entries are gone.
    - The next action, "Sign in" in tab one, signs in `viewer` as user B. Back and Forward in tab one, and the restore of the task page in tab three, show only viewer.
 
+### Web client changes (round 3, David, PM-29 A, 2026-12-09)
+1. A restored page paints no frame of the old session.
+   - Problem: the `pageshow` handler and the `visibilitychange` resume of `App.tsx` set React state. React committed it after the first frame in some runs, so a restored page painted the board and the user bar of A once.
+   - Fix: both handlers commit the hide with `flushSync`, in the same event task, before the browser paints. The content shows again only after `/me` confirms the session.
+2. A screen 401 purges the browser state.
+   - Problem: `onSignedOut()` showed the sign-in link and dropped the pending `/me` read. It did not call `clearBrowserState()`. When a screen 401 answered before `/me`, the history state and the storage stayed.
+   - Fix: `onSignedOut()` calls `clearBrowserState(window.location.pathname)`, the same purge as the `/me` path.
+   - `clearBrowserState()` in `api.ts` now replaces the history state before its asynchronous Cache Storage step. The synchronous part of the purge is then complete when the call returns.
+- Vitest tests in `web/src/App.test.tsx`, written first. They failed on `7ec58da` and pass with the fixes:
+  - "a page restored from the back-forward cache hides the content before the first paint"
+  - "a resumed tab hides the content in the visibilitychange task, before the first paint"
+  - "a screen 401 that answers before /me purges the history state and the storage".
+
 ### Inputs / outputs
 - Inputs: the dev stack of `make e2e-dev`, the synthetic Dex users and the demo data of `dev-seed`.
 - Outputs: one result line for each test. Each case logs its restore path or its number of frames before the session check.
 
 ## Acceptance criteria
 - AC1: The two-tab case passes. After the sign-out in tab one, tab one renders no signed-in frame. Tab two shows the sign-in link at its next focus and after Back. The focus check passes for tab two. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
-- AC2: The Back and Forward case passes. Every Back and Forward step after the sign-out shows the signed-out shell. Every step of user B shows B and no data of A. Back reaches the task page entry and the list entry of A.
-- AC3: The restored-tab case passes. The board document comes from the back-forward cache, with no reason from Chromium. No frame after the restore shows data of A.
+- AC2: The Back and Forward case passes. Every Back and Forward step after the sign-out shows the signed-out shell. Every step of user B shows B and no data of A. Back reaches the task page entry and the list entry of A. Round 3: no first frame after a restore shows data of A, in every run (PM-29 A).
+- AC3: The restored-tab case passes. The board document comes from the back-forward cache, with no reason from Chromium. No frame after the restore shows data of A. Round 3: the first-frame report of that restore exists and shows no data of A, in every run (PM-29 A).
 - AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A. After the switch, Back and Forward and a restore from the back-forward cache show only B. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
-- AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The board return state and seeded storage entries are gone after the expiry. The next action after the expiry signs in again, as user B. Back and Forward and a restore from the back-forward cache then show only B. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
+- AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The board return state and seeded storage entries are gone after the expiry. The next action after the expiry signs in again, as user B. Back and Forward and a restore from the back-forward cache then show only B. Round 3: a screen 401 and the `/me` 401 purge the same state in both orders (PM-29 A). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC6: The project `at108` runs the five cases after `leak-check`, with the back-forward cache on. Its limit covers the expiry wait.
 - AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - AC8: README "Browser smoke test" names the cases and the idle limit.
 - AC9: `make e2e-dev` passes twice in a row on the developer host. The test plan records both runs and the containers of the Compose project `pm-app` before and after each run.
-- AC10: No file under `web/src`, `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
+- AC10: In `web/src`, only `App.tsx`, `api.ts` and `App.test.tsx` change, for PM-29 A. No file under `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
 
 ## Security considerations
-- Auth/authz impact: none on the product. The packet adds tests. The short idle limit applies only to the throwaway e2e stack.
+- Auth/authz impact: no server change. Round 3 changes the client purge only: a restored page hides its content until `/me` answers, and a screen 401 purges the browser state. Both make the client stricter. The short idle limit applies only to the throwaway e2e stack.
 - Input handling or injection risk: none. The tests use fixed synthetic values.
 - Secrets or credential handling:
   - The tests use the public development-only Dex passwords of `deploy/dex/config.dev.yaml`.
   - The env file of the run holds one more value, the idle limit. It holds no secret.
   - The failure artifact of the `E2E` workflow keeps its allowlist. Traces stay out.
-- Data exposure or privacy impact: none. The data is synthetic. The tests check that the client exposes no data of an ended session.
+- Data exposure or privacy impact: the round 3 fixes reduce exposure. No frame of an ended session paints after a restore, and a screen 401 no longer leaves history state or storage. The test data is synthetic.
 - File system access impact: none beyond the result folder of each run.
 - Network or external service impact: none. The browser reaches only the stack of the run.
 - Dependency or supply-chain impact: none. No version changes.
@@ -163,6 +180,7 @@ Out of scope / non-goals:
 - AC8 -> `tests/test_workflow_docs.py::test_readme_browser_smoke_test`
 - AC9 -> the run record in the test plan
 - AC10 -> `git diff --stat main`
+- AC2, AC3 and AC5, round 3 -> the three Vitest tests of "Web client changes" and `e2e/tests/at108-screen-signed-out.spec.ts`. Three `make e2e-dev` runs in a row have no failure
 
 Test plan: `docs/test-plans/034-at108-browser-cases.md`
 
@@ -175,6 +193,7 @@ Test plan: `docs/test-plans/034-at108-browser-cases.md`
 - The suspended tab of AT-108: headless Chromium cannot hide or freeze a page. The Vitest tests of `web/src/App.test.tsx` cover the resume path ("a resumed tab ..."). A headed browser run can add it later.
 
 ## Decision log
+- 2026-12-09, round 3: David decided PM-29 A. This packet fixes the restore paint and the screen 401 purge in the web client. `flushSync` is the smallest change that commits the hide before the paint. The API does not change.
 - 2026-12-09: David started packet 034 of the spec 025 build plan.
 - 2026-12-09: one Playwright project for the five cases, after `leak-check`. The cases use the recorder of `leaks.ts`, so its negative control runs first.
 - 2026-12-09: the back-forward cache is on for all five cases, as in the browser of a person. Two projects now drop the switch.

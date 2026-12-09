@@ -153,6 +153,10 @@ Release policy:
   - session expiry. The e2e stack sets the idle limit to 60 seconds, the minimum of the API. The Compose defaults do not change.
   - Each case checks every tab, the browser storage, the history state, the addresses and `Cache-Control: no-store`. The live parts of AT-108 wait for packet 029.
   - Round 2: the expiry case proves the purge with the board return state and seeded storage entries. Back and Forward and a restore from the back-forward cache run again after the account switch and after the expiry. The recorder reports form values. Addresses hold only known query keys. The focus frame before `/me` answers is a known gap until packet 029 (David, PM-23 A).
+  - Round 3, web client fixes (David, PM-29 A):
+    - A page restored from the back-forward cache, and a resumed tab, hide the signed-in content before the browser paints. Before this change, a restored page sometimes painted one frame of the old session.
+    - A screen 401 that answers before `/me` clears the history state and the browser storage, as the `/me` path does. Before this change, it cleared nothing.
+  - Round 3, tests: a case for a screen 401 and the `/me` 401 in both orders. The address check accepts only routes with full IDs. Every history write and the return state are checked.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

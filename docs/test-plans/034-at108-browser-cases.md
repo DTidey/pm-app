@@ -6,14 +6,27 @@ Spec: `docs/specs/034-at108-browser-cases.md`
 
 ## What changed
 - `e2e/tests/`:
-  - five new cases: `at108-two-tabs.spec.ts`, `at108-back-forward.spec.ts`, `at108-restored-tab.spec.ts`, `at108-account-switch.spec.ts` and `at108-session-expiry.spec.ts`
+  - six new cases: `at108-two-tabs.spec.ts`, `at108-back-forward.spec.ts`, `at108-restored-tab.spec.ts`, `at108-account-switch.spec.ts`, `at108-session-expiry.spec.ts` and, in round 3, `at108-screen-signed-out.spec.ts`
   - `browser-state.ts`: the shared checks of the cases
-  - `leaks.ts`: the recorder script is a separate function, `installRecorderScript()`. The behaviour of the recorder does not change
-  - `leak-check.spec.ts`: three negative control tests of the focus check.
+  - `leaks.ts`: the recorder script is a separate function, `installRecorderScript()`. Each report of the recorder holds:
+    - the page text and the values of the visible inputs, text areas and selects (round 2). Password fields and the Dex pages are left out
+    - a report at each change, at the first frame after `pageshow`, and at each `visibilitychange` with a first-frame report after it (round 2)
+    - a report when a field value changes with no event, from a check in each animation frame (round 3)
+  - `leak-check.spec.ts`: negative control tests of the focus check, the form values, the addresses, the return state and the history writes.
 - `e2e/playwright.config.ts`: the project `at108`.
 - `e2e/run_e2e.py`: `PM_SESSION_IDLE_SECONDS=60` in the env file of the run.
 - `README.md`, "Browser smoke test": the AT-108 cases and the idle limit.
-- No change to `web/src`, `api/`, `deploy/`, `.github/workflows/` or a dependency.
+- Round 3 (David, PM-29 A, 2026-12-09), web client changes:
+  - `web/src/App.tsx`: the `pageshow` handler of a restored page and the `visibilitychange` resume hide the content with `flushSync`, before the browser paints. `onSignedOut()` runs the purge of the `/me` path.
+  - `web/src/api.ts`: `clearBrowserState()` replaces the history state before its asynchronous Cache Storage step.
+  - `web/src/App.test.tsx`: three Vitest tests, written first. They failed on `7ec58da` and pass with the fixes.
+- No change to `api/`, `deploy/`, `.github/workflows/` or a dependency.
+- Round 3 (Codex findings 3-7):
+  - The two-tab case seeds storage in both tabs. It checks the session storage and the return state of each tab, and the shared storage before B's first view.
+  - The account switch filters the board by "page list" and team Platform, so task T-1 stays visible. The return from T-1 restores the filter for A. The same return as B shows no filter.
+  - The address check accepts only the routes of `web/src/route.ts` with full IDs, and no fragment. Every `pushState` and `replaceState` is recorded and checked, also the writes that a purge later replaces. A history state is null or the board return state with known keys and values.
+  - A restore proof needs the first-frame report of that restore.
+  - `historyStep()` waits for the load of a page outside the application, so the next history step cannot start during its navigation.
 - Round 2 (Codex findings 2-6, David PM-23 A):
   - The expiry case asserts the board return state in `history.state` before the expiry, and its removal after it. It seeds entries in `localStorage`, `sessionStorage` and the Cache Storage, which the purge of the app must remove.
   - After the account switch and after the expiry, user B uses Back and Forward, and a tab of A comes back from the back-forward cache.
@@ -31,15 +44,15 @@ Spec: `docs/specs/034-at108-browser-cases.md`
 | AC | Tests |
 |---|---|
 | AC1 | `e2e/tests/at108-two-tabs.spec.ts`. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
-| AC2 | `e2e/tests/at108-back-forward.spec.ts` |
-| AC3 | `e2e/tests/at108-restored-tab.spec.ts`. `tests/test_e2e_at108.py::test_restored_tab_records_from_before_the_sign_out` |
+| AC2 | `e2e/tests/at108-back-forward.spec.ts`. Round 3: `web/src/App.test.tsx`, the restore and resume tests |
+| AC3 | `e2e/tests/at108-restored-tab.spec.ts`. `tests/test_e2e_at108.py`: `test_restored_tab_records_from_before_the_sign_out`, `test_restore_needs_its_own_first_frame`. `web/src/App.test.tsx`: the restore test |
 | AC4 | `e2e/tests/at108-account-switch.spec.ts`. `tests/test_e2e_at108.py::test_back_forward_and_restore_after_the_transition`. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
-| AC5 | `e2e/tests/at108-session-expiry.spec.ts`. `tests/test_e2e_at108.py`: `test_expiry_proves_the_purge`, `test_back_forward_and_restore_after_the_transition`, `test_idle_limit_is_the_api_minimum`, `test_adversarial_expiry_values_detected` (4 cases), `test_short_idle_limit_only_in_the_e2e_env_file`. `tests/test_e2e_runner.py`: `test_env_file`, `test_e2e_compose_model`. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
+| AC5 | `e2e/tests/at108-session-expiry.spec.ts`. `tests/test_e2e_at108.py`: `test_expiry_proves_the_purge`, `test_back_forward_and_restore_after_the_transition`, `test_idle_limit_is_the_api_minimum`, `test_adversarial_expiry_values_detected` (4 cases), `test_short_idle_limit_only_in_the_e2e_env_file`. `tests/test_e2e_runner.py`: `test_env_file`, `test_e2e_compose_model`. Round 3: `e2e/tests/at108-screen-signed-out.spec.ts` (2 orders), `test_screen_401_case_runs_both_orders`, and the screen 401 test of `web/src/App.test.tsx`. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
 | AC6 | `tests/test_e2e_at108.py`: `test_at108_project`, `test_adversarial_at108_project_change_detected` (2 cases). `tests/test_e2e_runner.py`: `test_back_project_allows_the_back_forward_cache`, `test_playwright_projects` |
-| AC7 | `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching` (5 cases), `test_focus_check_only_for_focus_cases` (5 cases), `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_focus_gap_is_named`, `test_recorder_reports_fields_and_visibility`, `test_address_keys`, `test_address_value_accepts_known_values` (6 cases), `test_adversarial_address_value_with_data_detected` (6 cases), `test_adversarial_search_key_refused`. `e2e/tests/leak-check.spec.ts`: the focus check, field flash, snapshot and address tests. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
+| AC7 | `tests/test_e2e_at108.py`: `test_each_case_checks_frames_addresses_and_caching` (5 cases), `test_focus_check_only_for_focus_cases` (5 cases), `test_focus_check_has_a_negative_control`, `test_shared_checks`, `test_focus_gap_is_named`, `test_recorder_reports_fields_and_visibility`, `test_address_keys`, `test_address_value_accepts_known_values` (6 cases), `test_adversarial_address_value_with_data_detected` (6 cases), `test_adversarial_search_key_refused`. `test_round3_address_and_history_checks`, `test_each_case_checks_history_writes` (6 cases), `test_recorder_polls_field_values`, `test_seeds_and_return_state_in_sign_out_and_switch` (2 cases), `test_switch_return_from_the_known_task`. `e2e/tests/leak-check.spec.ts`: the focus check, field, snapshot, address, return state and history write tests. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09) |
 | AC8 | `tests/test_workflow_docs.py::test_readme_browser_smoke_test` |
 | AC9 | The run record below |
-| AC10 | `git diff --stat main`: no change under `web/`, `api/`, `deploy/` or `.github/workflows/`, and no change to `pyproject.toml`, `uv.lock` or a `package.json` |
+| AC10 | `git diff --stat main`: in `web/src`, only `App.tsx`, `api.ts` and `App.test.tsx`. No change under `api/`, `deploy/` or `.github/workflows/`, and no change to `pyproject.toml`, `uv.lock` or a `package.json` |
 
 ## Acceptance tests of 06
 AT-108 is an access test of `docs/requirements/03-access-control.md`. The index of `docs/requirements/06-delivery-and-acceptance.md` lists it in the row AT-100–AT-111. Each sentence of AT-108 and its evidence in this packet:
@@ -49,7 +62,7 @@ AT-108 is an access test of `docs/requirements/03-access-control.md`. The index 
 | User A with two tabs, cached board data and task detail pages in the browser history signs out in one tab | `at108-two-tabs.spec.ts`, `at108-back-forward.spec.ts` | Covered |
 | Both tabs clear history state, cached pages and stored query data before they render anything | Tab of the sign-out: strict check. Other tab: at its next focus, focus check. The push to the other tab is the live part | Covered, except the live part (packet 029) |
 | User B signs in in the same browser. B uses Back and Forward | `at108-back-forward.spec.ts`. Round 2: also after the account switch and after the expiry | Covered |
-| B opens a restored or suspended tab | Restored: `at108-restored-tab.spec.ts`, and round 2 after the account switch and after the expiry. Suspended: headless Chromium cannot hide or freeze a page. The Vitest resume tests of `web/src/App.test.tsx` cover the app part | Restored covered. Suspended: Vitest only |
+| B opens a restored or suspended tab | Restored: `at108-restored-tab.spec.ts`, and round 2 after the account switch and after the expiry. Round 3: no first frame shows A (PM-29 A). Suspended: headless Chromium cannot hide or freeze a page. The Vitest resume tests of `web/src/App.test.tsx` cover the app part | Restored covered. Suspended: Vitest only |
 | No data from A appears in any view, browser storage or cache, even briefly | Every case: frames of each tab with form values, storage, Cache Storage, form fields, `history.state`. Expiry: seeded entries and the board return state | Partial: the focus frame before `/me` answers is a known gap until packet 029 (David, PM-23 A, 2026-12-09) |
 | No URL or history entry holds a name, title or field value | `expectIdOnlyAddresses()` in every case | Covered |
 | Authenticated responses carry `Cache-Control: no-store` | `recordApiCaching()` in every case | Covered |
@@ -74,6 +87,16 @@ Beyond the spec edge cases:
 7. Round 2: a search field that shows an old term for one frame, then clears, fails the leak check. Its end state looks clean (`leak-check.spec.ts`).
 8. Round 2: a focus check over no report fails (`leak-check.spec.ts`). A strict check over no report also fails (`NO_REPORT` in `browser-state.ts`).
 9. Round 2: a `visibilitychange` snapshot alone is not a leak, but the frame after it is (`leak-check.spec.ts`).
+10. Round 3: a script sets an existing empty field to a term for three frames, then clears it, with no event. The frame check catches the term (`leak-check.spec.ts`).
+11. Round 3: `/projects/123`, an unknown path and a fragment fail the address check. A history state with an extra key, a display ID, an unknown query or a name fails the state check. A history write check over no write fails (`leak-check.spec.ts`).
+12. Round 3: each order of the screen 401 and the `/me` 401 runs for certain, because one answer waits for the other. The case checks the recorded order (`at108-screen-signed-out.spec.ts`).
+
+## Round 3 fail-first evidence (web client)
+- The three new Vitest tests ran on `7ec58da` first (commit `test(web): cover the restore paint and the screen 401 purge`). All three failed:
+  - the restored page still showed "A secret" right after `pageshow` ("expected true to be false")
+  - the resumed tab still showed "A secret" right after `visibilitychange`
+  - after a screen 401, `history.state` was still the board return state ("expected { ...(2) } to be null").
+- With the fix, Vitest passed: 25 files, 499 tests.
 
 ## Negative controls (app faults)
 Two local runs with faults in `web/src/App.tsx`. The editor restored the file after each run. `git diff web/` is empty.
@@ -155,11 +178,34 @@ Four runs on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the committed tip 
 - Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
 - Two exploratory runs came before the recorded runs. The first failed five tests on the `visibilitychange` snapshots (refer to `log/changelog-2026-12-09.md`). The second passed with 23 tests.
 
+## Round 3 run record of `make e2e-dev`
+Three runs in a row on 2026-12-09, with `UV_NO_SYNC=1 make e2e-dev`, on the committed tip of the round 3 tests and fixes. `record.sh` listed the containers of the Compose project `pm-app` and every e2e object before and after each run.
+
+| Run | Project | Result |
+|---|---|---|
+| 1 | `pm-app-e2e-3030aa77a860` | 29 passed (2.4 minutes) |
+| 2 | `pm-app-e2e-398e604f7174` | 29 passed (2.4 minutes) |
+| 3 | `pm-app-e2e-acf268b0082a` | 29 passed (2.4 minutes) |
+
+- No run failed. The restore flash of round 2 did not appear.
+- Logs of each run: account switch 0 and 0 frames before the switch check. Expiry 0 and 0 frames. Two tabs 0 frames. Restored tab: no reason from Chromium.
+- The screen 401 case passed in both orders in each run.
+- `docker ps --filter label=com.docker.compose.project=pm-app`, before and after each run (18:37:48 to 18:47:05 UTC): `b0c80d00197a pm-app-proxy-dev-1`, `ab07927ff61b pm-app-api-dev-1 (healthy)`, `9d47717187c9 pm-app-web-dev-1` and `f9e13f4a1c9a pm-app-dex-1`, each `Up 6 hours`. The same four containers stayed up.
+- Before and after each run, the listings of e2e containers, networks, volumes, image tags and temporary folders gave "none". Each run reported "no container, network, volume, image tag or folder of the run remains".
+- Three exploratory runs came first:
+  - Run 1: 28 passed. Playwright lost the page target during a Back step past a Dex page.
+  - Run 2: 26 passed. `waitForLoadState("load")` never ended for a page from the back-forward cache.
+  - Run 3: 29 passed, with the wait for a complete document.
+
 ## Known gaps
 - The focus frame (David, PM-23 A, 2026-12-09): a background tab learns of the session end only at its next focus. Its own focus refresh can render one frame before `/me` answers. In an account switch, this frame can show the refetched answer of B under the user bar of A. The focus check accepts it. Packet 029 closes the gap, and then the strict frame check replaces the focus check.
-- The purge after a screen 401 (round 2, refer to "Questions for David" in the PR draft): when the 401 of a screen refresh answers before `/me`, the app shows the sign-in link but keeps `history.state`, `localStorage`, `sessionStorage` and the Cache Storage. A temporary Vitest test proved it, and the file is restored. The expiry case asserts the purge, so it fails when this order happens. In the recorded runs, `/me` purged first.
-
-- The restore flash (round 2, refer to "Questions for David" in the PR draft): the first recorded round 2 run failed the restored-tab case. The first painted frame after the restore from the back-forward cache still showed the board and the user bar of owner. React commits the "loading" state of the `pageshow` handler after that frame in some runs. The check stays strict.
+- The purge after a screen 401: fixed in round 3 (David, PM-29 A).
+  - Round 2 found the gap. When a screen 401 answered before `/me`, the app showed the sign-in link. It kept `history.state`, `localStorage`, `sessionStorage` and the Cache Storage.
+  - `onSignedOut()` now runs the purge of the `/me` path. The screen 401 case checks both orders.
+- The restore flash: fixed in round 3 (David, PM-29 A).
+  - Round 2 found the gap in 2 of 4 runs. The first painted frame after a restore still showed the board and the user bar of owner.
+  - The handlers now commit the hide with `flushSync`. The checks stay strict.
+- A sign-in in a new tab does not purge the shared storage of the previous account. Refer to "Questions for David" in the PR draft.
 
 ## Not covered
 - The live parts of AT-108 (packet 029): a push to the other tabs at sign-out, and no queued refetch after the session end.
