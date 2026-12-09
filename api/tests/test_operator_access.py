@@ -27,9 +27,10 @@ import fake_issuer
 from identity_support import execute, scalar
 from pm.auth.models import Role
 from pm.live.outbox import OUTBOX_LOCK_KEY
+from pm.modules.tasks.ranks import task_columns
 from pm.operator.__main__ import main
-from pm.operator.access_fixture import project_id, team_id
-from pm.operator.demo_fixture import WAREHOUSE, demo_project_id
+from pm.operator.access_fixture import PROJECTS, TEAMS, project_id, team_id
+from pm.operator.demo_fixture import DEMO_PROJECTS, DEMO_TASKS, WAREHOUSE, demo_project_id
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER, dex_subject
 from pm.policy.write import bump_disclosure_revision, protected_write
 
@@ -336,9 +337,35 @@ def _assert_lock_order(locks: list[Lock]) -> None:
         assert keys == sorted(keys), (step, table, keys)
 
 
+# The 14 distinct column keys of the 10 demo tasks: 6 team board and 8 project board columns.
+DEMO_COLUMN_KEYS = {
+    column.lock_key
+    for fixture in DEMO_TASKS
+    for column in task_columns(
+        demo_project_id(fixture.project), team_id(fixture.team), {fixture.state}
+    )
+}
+FIXTURE_PROJECT_IDS = sorted([p.id for p in PROJECTS] + [p.id for p in DEMO_PROJECTS])
+FIXTURE_TEAM_IDS = sorted(t.id for t in TEAMS)
+_USER_LOCK = re.compile(r'FROM "user" WHERE .* ORDER BY "user"\.id FOR UPDATE$')
+
+
+def _keys(locks: list[Lock], step: int, table: str) -> list[Any]:
+    return [key for s, t, key in locks if (s, t) == (step, table)]
+
+
+def _assert_user_lock_statement(records: list[LockRecord]) -> None:
+    """The `user` rows come from one statement that sorts by ID before FOR UPDATE, so the lock
+    order does not depend on the replay alone."""
+    user_selects = [r[2] for r in records if r[1] == "user" and r[2].startswith("SELECT ")]
+    assert len(user_selects) == 1, user_selects
+    assert _USER_LOCK.search(user_selects[0]), user_selects[0]
+
+
 # AC3 (DEC-29.4): the explicit locks of each command only go forward through the steps, and
-# inside each step they follow ID or key order. The demo column locks (3) come before the `user`
-# row locks (5), and the outbox (6) comes last.
+# inside each step they follow ID or key order. On an empty database, dev-seed takes all 14
+# column locks (3) before the `user` row locks (5), and no project or team lock: no fixture row
+# exists yet. The outbox (6) comes last.
 @pytest.mark.parametrize(
     ("command", "expected"),
     [("admin-bootstrap", [1, 5, 6]), ("dev-seed", [1, 3, 5, 6])],
@@ -352,6 +379,60 @@ def test_operator_lock_order(
     locks = _first_locks(dev_env, lock_steps)
     _assert_lock_order(locks)
     assert sorted({step for step, _table, _key in locks}) == expected
+    _assert_user_lock_statement(lock_steps)
+    if command == "dev-seed":
+        assert len(DEMO_COLUMN_KEYS) == 14
+        assert _keys(locks, 3, "advisory") == sorted(DEMO_COLUMN_KEYS)
+        assert _keys(locks, 2, "project") == _keys(locks, 5, "team") == []
+
+
+def _damage_for_restore(engine: Engine) -> None:
+    """Delete rows that the next dev-seed restores against existing projects and teams."""
+    task = scalar(engine, "SELECT id FROM task WHERE title = 'Agree the page list'")
+    for sql, params in (
+        ("DELETE FROM team_membership WHERE team_id = :p", {"p": team_id("Data")}),
+        ("DELETE FROM project_access_grant WHERE user_id IS NOT NULL", {}),
+        (
+            "DELETE FROM project_access_grant WHERE project_id = :p",
+            {"p": demo_project_id(WAREHOUSE)},
+        ),
+        ("DELETE FROM activity WHERE task_id = :p", {"p": task}),
+        ("DELETE FROM task WHERE id = :p", {"p": task}),
+    ):
+        execute(engine, sql, **params)
+
+
+# AC3 (DEC-29.4, round 4): a restore run references existing projects and teams. It locks all 8
+# fixture projects at step 2 before every column lock, and the 3 fixture teams at step 5 after
+# the users and before the first restored row. Each set is in ID order.
+def test_dev_seed_restore_lock_order(
+    dev_env: Engine, lock_steps: list[LockRecord], statements: list[str]
+) -> None:
+    assert main(["dev-seed"]) == 0
+    _damage_for_restore(dev_env)
+    seeded_users = sorted(_dev_user(dev_env, name) for name in DEV_USERS)
+    before, pos = _revision(dev_env), _pos(dev_env)
+    lock_steps.clear()
+    statements.clear()
+    assert main(["dev-seed"]) == 0
+    locks = _first_locks(dev_env, lock_steps)
+    _assert_lock_order(locks)
+    assert len(FIXTURE_PROJECT_IDS) == 8 and len(FIXTURE_TEAM_IDS) == 3
+    assert _keys(locks, 2, "project") == FIXTURE_PROJECT_IDS
+    assert _keys(locks, 3, "advisory") == sorted(DEMO_COLUMN_KEYS)
+    assert _keys(locks, 5, "user") == seeded_users
+    assert _keys(locks, 5, "team") == FIXTURE_TEAM_IDS
+    user_lock = next(i for i, s in enumerate(statements) if _USER_LOCK.search(s))
+    team_lock = next(i for i, s in enumerate(statements) if "FROM team " in s and " FOR " in s)
+    restored = (
+        "INSERT INTO team_membership",
+        "INSERT INTO project_access_grant",
+        "INSERT INTO task ",
+    )
+    first_restore = next(i for i, s in enumerate(statements) if s.startswith(restored))
+    assert user_lock < team_lock < first_restore
+    assert _revision(dev_env) == before + 1
+    assert _access_events(dev_env, pos) == [{"kind": "dev_seed"}]
 
 
 def _make_dev_profiles_reversed(engine: Engine) -> dict[str, uuid.UUID]:
