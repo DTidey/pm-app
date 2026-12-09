@@ -1,0 +1,239 @@
+"""Every read route reads its actor in its snapshot -- packet 039 AC2 and AC5.
+
+Static part: only `pm.db.engine`, `pm.policy.snapshot` and the early write check `check_team()`
+name `read_snapshot`. A function that opens `actor_snapshot()` uses the request actor before it
+only as `actor.user_id`. Route part: every `GET /api/v1` route except `/me` opens
+`actor_snapshot()` and never `read_snapshot()` directly. A new GET route without an entry fails.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import pkgutil
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.routing import APIRoute, iter_route_contexts
+
+import pm
+import pm.modules
+from access_support import World, get
+from detail_support import PLATFORM, RESEARCH
+from pm.db.engine import read_snapshot
+from pm.policy import snapshot
+from pm.policy.dependencies import InteractiveActor
+from search_support import add_task
+
+SOURCE = Path(pm.__file__).parent
+# Module path -> functions that can name read_snapshot (None: the whole module).
+ALLOWED: dict[str, frozenset[str] | None] = {
+    "db/engine.py": None,
+    "policy/snapshot.py": None,
+    "modules/teams/service.py": frozenset({"check_team"}),  # the early check of 4 write routes
+}
+LEFT_OUT = {"/api/v1/me"}  # the session only: no actor and no snapshot
+
+
+def _parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
+    return {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+
+def _function_of(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str | None:
+    while node in parents:
+        node = parents[node]
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            return node.name
+    return None
+
+
+def raw_snapshot_uses(source: str, allowed: frozenset[str] | None = frozenset()) -> list[str]:
+    """The functions that name `read_snapshot` and are not allowed. Imports do not count."""
+    if allowed is None:
+        return []
+    tree = ast.parse(source)
+    parents = _parents(tree)
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "read_snapshot":
+            function = _function_of(node, parents) or "<module>"
+            if function not in allowed:
+                found.append(f"{function}:{node.lineno}")
+    return found
+
+
+def _opens_actor_snapshot(node: ast.AsyncWith) -> bool:
+    return any(
+        isinstance(item.context_expr, ast.Call)
+        and isinstance(item.context_expr.func, ast.Name)
+        and item.context_expr.func.id == "actor_snapshot"
+        for item in node.items
+    )
+
+
+def early_actor_uses(source: str) -> list[str]:
+    """Uses of the name `actor` before the first `actor_snapshot()` of a function, other than
+    `actor.user_id`."""
+    tree = ast.parse(source)
+    parents = _parents(tree)
+    found = []
+    for function in ast.walk(tree):
+        if not isinstance(function, ast.AsyncFunctionDef):
+            continue
+        opens = [n for n in ast.walk(function) if isinstance(n, ast.AsyncWith)]
+        starts = [(n.lineno, n.col_offset) for n in opens if _opens_actor_snapshot(n)]
+        if not starts:
+            continue
+        for node in ast.walk(function):
+            if not (isinstance(node, ast.Name) and node.id == "actor"):
+                continue
+            parent = parents[node]
+            if isinstance(parent, ast.Attribute) and parent.attr == "user_id":
+                continue
+            if isinstance(node.ctx, ast.Load) and (node.lineno, node.col_offset) < min(starts):
+                found.append(f"{function.name}:{node.lineno}")
+    return found
+
+
+def _modules() -> list[tuple[str, str]]:
+    return [
+        (path.relative_to(SOURCE).as_posix(), path.read_text(encoding="utf-8"))
+        for path in sorted(SOURCE.rglob("*.py"))
+        if "migrations" not in path.parts
+    ]
+
+
+# AC5: only the allowed places name read_snapshot
+def test_read_snapshot_only_in_allowed_places() -> None:
+    problems = {
+        name: found
+        for name, source in _modules()
+        if (found := raw_snapshot_uses(source, ALLOWED.get(name, frozenset())))
+    }
+    assert problems == {}
+
+
+# AC2, AC5: no read service decides with the request actor before its snapshot
+def test_no_request_actor_before_snapshot() -> None:
+    problems = {name: found for name, source in _modules() if (found := early_actor_uses(source))}
+    assert problems == {}
+    users = [name for name, source in _modules() if "actor_snapshot(" in source]
+    assert len(users) >= 9  # the read services of the route table, not a vacuous pass
+
+
+# AC5 adversarial: the static checks find a raw snapshot and an early decision
+def test_adversarial_static_checks_detect() -> None:
+    raw = "async def f(engine):\n    async with read_snapshot(engine) as c:\n        pass\n"
+    assert raw_snapshot_uses(raw) == ["f:2"]
+    early = (
+        "async def f(engine, actor):\n"
+        "    statement = visible(actor)\n"
+        "    async with actor_snapshot(engine, actor.user_id) as (c, actor):\n"
+        "        pass\n"
+    )
+    assert early_actor_uses(early) == ["f:2"]
+    fine = early.replace("visible(actor)", "key(actor.user_id)")
+    assert early_actor_uses(fine) == []
+
+
+Paths = Callable[[World, uuid.UUID], str]
+
+# Each GET route and a valid request for an administrator.
+REQUESTS: dict[str, Paths] = {
+    "/api/v1/projects": lambda w, t: "/api/v1/projects",
+    "/api/v1/projects/{project_id}": lambda w, t: f"/api/v1/projects/{RESEARCH}",
+    "/api/v1/projects/{project_id}/board": lambda w, t: f"/api/v1/projects/{RESEARCH}/board",
+    "/api/v1/projects/{project_id}/board/columns/{status}": lambda w, t: (
+        f"/api/v1/projects/{RESEARCH}/board/columns/todo"
+    ),
+    "/api/v1/projects/{project_id}/board/people": lambda w, t: (
+        f"/api/v1/projects/{RESEARCH}/board/people"
+    ),
+    "/api/v1/my-tasks": lambda w, t: "/api/v1/my-tasks",
+    "/api/v1/my-tasks/filter-options": lambda w, t: "/api/v1/my-tasks/filter-options",
+    "/api/v1/tasks/{task_id}": lambda w, t: f"/api/v1/tasks/{t}",
+    "/api/v1/tasks/{task_id}/assignee-candidates": lambda w, t: (
+        f"/api/v1/tasks/{t}/assignee-candidates"
+    ),
+    "/api/v1/tasks/{task_id}/activity": lambda w, t: f"/api/v1/tasks/{t}/activity",
+    "/api/v1/search": lambda w, t: "/api/v1/search?q=zephyr",
+    "/api/v1/teams": lambda w, t: "/api/v1/teams",
+    "/api/v1/teams/{team_id}": lambda w, t: f"/api/v1/teams/{PLATFORM}",
+    "/api/v1/teams/{team_id}/memberships": lambda w, t: f"/api/v1/teams/{PLATFORM}/memberships",
+    "/api/v1/users": lambda w, t: "/api/v1/users",
+}
+
+
+def _get_routes(app: FastAPI) -> set[str]:
+    found = set()
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        path = context.path or getattr(route, "path", "")
+        if isinstance(route, APIRoute) and path.startswith("/api/v1/") and "GET" in route.methods:
+            found.add(path)
+    return found
+
+
+def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
+    """Count the calls of `name` in every `pm.modules` module that imports it."""
+    calls: list[int] = []
+    original = getattr(snapshot, name) if name == "actor_snapshot" else read_snapshot
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    for module in pkgutil.walk_packages(pm.modules.__path__, "pm.modules."):
+        loaded = importlib.import_module(module.name)
+        if hasattr(loaded, name):
+            monkeypatch.setattr(loaded, name, counting)
+    return calls
+
+
+async def _unguarded(
+    app: FastAPI, world: World, requests: dict[str, Paths], monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """The routes whose valid request did not open actor_snapshot(), or opened read_snapshot()."""
+    task_id = await add_task(world, 900391, "Zephyr inventory", PLATFORM, RESEARCH)
+    guarded, raw = _spy(monkeypatch, "actor_snapshot"), _spy(monkeypatch, "read_snapshot")
+    browser = await world.browser(app, "admin")
+    unguarded = []
+    for route, make in requests.items():
+        before = (len(guarded), len(raw))
+        path, _, query = make(world, task_id).partition("?")
+        result = await get(browser, path, query)
+        assert result.status == 200, (route, result.body)
+        if len(guarded) == before[0] or len(raw) != before[1]:
+            unguarded.append(route)
+    return unguarded
+
+
+# AC2, AC5: the inventory holds every GET route, and each one reads in an actor snapshot
+async def test_every_read_route_uses_actor_snapshot(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _get_routes(app) == set(REQUESTS) | LEFT_OUT
+    assert await _unguarded(app, world, REQUESTS, monkeypatch) == []
+
+
+# AC5 adversarial: a GET route that opens read_snapshot() with the request actor is found
+async def test_adversarial_raw_read_route_detected(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pm.modules.teams.service as teams_service
+
+    router = APIRouter(prefix="/api/v1")
+
+    @router.get("/raw")
+    async def raw(request: Request, actor: InteractiveActor) -> dict[str, str]:
+        async with teams_service.read_snapshot(request.app.state.engine):
+            return {"user": str(actor.user_id)}
+
+    app.include_router(router)
+    assert "/api/v1/raw" in _get_routes(app) - set(REQUESTS)
+    requests: dict[str, Paths] = {"/api/v1/raw": lambda w, t: "/api/v1/raw"}
+    assert await _unguarded(app, world, requests, monkeypatch) == ["/api/v1/raw"]
