@@ -35,6 +35,11 @@ class BootstrapOutcome(StrEnum):
     UNCHANGED = "unchanged"
     REFUSED_SUSPENDED = "refused_suspended"
 
+    @property
+    def changes_access(self) -> bool:
+        """True when the run gave the administrator role (AC-25 rule 20, packet 038)."""
+        return self in (BootstrapOutcome.CREATED, BootstrapOutcome.PROMOTED)
+
 
 async def write_audit(
     connection: AsyncConnection,
@@ -72,6 +77,8 @@ async def bootstrap_administrator(
 
     The caller checks the issuer against the configured issuer first (section 2.7, rule 3).
     A suspended profile is refused and stays suspended (rule 7). No other profile changes.
+    The caller holds `disclosure_revision` FOR UPDATE and increments it when
+    `outcome.changes_access` (packet 038, `pm.operator.access_change`).
     """
     profile, created = await ensure_profile(connection, issuer, subject)
     if profile.suspended:
@@ -82,7 +89,7 @@ async def bootstrap_administrator(
         outcome = BootstrapOutcome.UNCHANGED
     else:
         outcome = BootstrapOutcome.PROMOTED
-    if outcome in (BootstrapOutcome.CREATED, BootstrapOutcome.PROMOTED):
+    if outcome.changes_access:
         await set_role(connection, profile.id, Role.SERVICE_ADMINISTRATOR)
     details = {"outcome": outcome.value, "issuer": issuer, "subject": subject}
     await write_audit(connection, BOOTSTRAP_ACTION, operator_account, profile.id, details)

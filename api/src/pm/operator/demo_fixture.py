@@ -92,8 +92,10 @@ async def _missing(
 
 async def _seed_projects(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
-) -> int:
+) -> tuple[int, int]:
+    """Return the counts of new projects and new grants."""
     missing = await _missing(connection, project.c.id, [p.id for p in DEMO_PROJECTS])
+    grants = 0
     for fixture in DEMO_PROJECTS:
         if fixture.id in missing:
             await connection.execute(
@@ -108,7 +110,7 @@ async def _seed_projects(
                 )
             )
         for index, team in enumerate(fixture.team_grants):
-            await connection.execute(
+            result = await connection.execute(
                 insert(project_access_grant)
                 .values(
                     id=_id(0x480 + (fixture.id.int & 0xF) * 0x10 + index),
@@ -117,8 +119,10 @@ async def _seed_projects(
                     created_by=actor,
                 )
                 .on_conflict_do_nothing()
+                .returning(project_access_grant.c.id)
             )
-    return len(missing)
+            grants += len(result.all())
+    return len(missing), grants
 
 
 async def _insert_task(connection: AsyncConnection, fixture: DemoTask, actor: uuid.UUID) -> None:
@@ -186,14 +190,15 @@ async def _record_history(
 
 async def seed_demo_fixture(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     """Write the demo projects and tasks after the access fixture. `actor` is `created_by`.
 
-    Return the counts of new projects and tasks. A rerun returns (0, 0) and changes nothing.
+    Return the counts of new projects, new tasks and new grants (AC-25 rule 20). A rerun
+    returns (0, 0, 0) and changes nothing.
     """
-    projects = await _seed_projects(connection, users, actor)
+    projects, grants = await _seed_projects(connection, users, actor)
     missing = await _missing(connection, task.c.id, [t.id for t in DEMO_TASKS])
     for fixture in DEMO_TASKS:
         if fixture.id in missing:
             await _insert_task(connection, fixture, actor)
-    return projects, len(missing)
+    return projects, len(missing), grants
