@@ -145,6 +145,13 @@ Release policy:
   - every disclosure revision increment writes the internal `access.changed` event and sends `NOTIFY disclosure_changed`. Sign-out and a sign-in that replaces a session send `NOTIFY session_ended` with the session row ID
   - the live hub in the API process: one `LISTEN` connection and an in-memory cursor. It reads in `pos` order, in batches of 500, skips gaps and reconnects with backoff. No client transport yet
   - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
+- The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs five new cases in Chromium:
+  - two tabs, with a sign-out in one tab
+  - Back and Forward after sign-out, and for the next user in the same tab
+  - a tab that the browser restores from the back-forward cache
+  - an account switch to a second Dex user in the same browser, with the search term and the filters of the first user
+  - session expiry. The e2e stack sets the idle limit to 60 seconds, the minimum of the API. The Compose defaults do not change.
+  - Each case checks every tab, the browser storage, the history state, the addresses and `Cache-Control: no-store`. The live parts of AT-108 wait for packet 029.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
