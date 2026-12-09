@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import {
   type Interaction,
@@ -115,6 +116,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
     appliedRead.current = sentReads.current;
     setResuming(false);
     setSearchMemory(null);
+    // Packet 034 round 3 (PM-29 A, AC-29 rule 7): the same purge as the /me path, also when the
+    // 401 of a screen answers before /me. The history state and the storage clear at once.
+    void clearBrowserState(window.location.pathname);
     setSession({ status: "signed-out" });
   }, []);
 
@@ -209,7 +213,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
     const resume = () => {
       wasHidden = false;
       boundary();
-      setResuming(true);
+      // Packet 034 round 3 (PM-29 A): commit the hide in this event task, before the next paint.
+      flushSync(() => setResuming(true));
       read("background");
     };
     const visibilityChanged = () => {
@@ -228,7 +233,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
         boundary();
-        setSession({ status: "loading" });
+        // Packet 034 round 3 (PM-29 A): a restored page paints its old frame otherwise. Commit
+        // the hide in the pageshow task, before the browser paints the restored page.
+        flushSync(() => setSession({ status: "loading" }));
         read("user");
       }
     };
