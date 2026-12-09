@@ -402,6 +402,30 @@ Do the steps after the task detail steps:
 4. Select "Clear filters". The board shows every card again.
 5. Select "My tasks" in the user bar. The page lists your open tasks. Check "Done" to add your Done tasks.
 
+### Search
+
+Packet 037 adds global search (FND-01). Every signed-in role can search. A Portfolio viewer finds projects only.
+
+| Route | What it does | Who can use it |
+|---|---|---|
+| `GET /api/v1/search` | The projects and tasks that you can see and that match `q`, with `limit` and `cursor` | Every signed-in user |
+
+- `q` is required, at most 200 characters after the server removes the outer spaces.
+- `T-104` finds task display IDs only, and `P-104` project display IDs only. The exact ID comes first, then the IDs that start with the term.
+- `T-` alone lists every task that you can see, and `P-` alone every project. `T-12a` finds nothing. A `T-` or `P-` term never finds names or titles.
+- A number alone, for example `104`, finds task and project display IDs and names or titles that contain the number.
+- Every other term finds names and titles that contain it. `RI-` is ordinary text.
+- The order is exact display IDs, then display-ID prefixes, then names and titles. In each group, projects come before tasks, then the display ID ascending.
+- Archived projects, archived tasks and the tasks of archived projects stay out.
+- A display ID that you cannot see gives the same answer as a display ID that does not exist.
+
+Do the steps after the My tasks steps:
+
+1. Type the display ID of a card, for example `T-1`, in the search box of the user bar. Select "Search". The results page shows the task first.
+2. Select the task title. The task page opens. Go back. The results page shows the same results.
+3. Search for a word of a project name. Select the project name. The project board opens.
+4. Reload the results page. The address holds no term, so the page asks for a term.
+
 ### Administration
 
 Packet 018 adds the administration routes and screens for user roles, suspension, teams and memberships (06-delivery-and-acceptance, section 2.3, Increment 2 row). Only service administrators can use them (AC-16). Every other caller gets `403`, or `404` for a team that the caller cannot see. Every unsafe method needs the CSRF token of `GET /api/v1/me` in `X-PM-CSRF-Token`.

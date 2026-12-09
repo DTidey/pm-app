@@ -197,9 +197,42 @@ td {
   margin: 0;
 }
 
-.my-tasks {
+.my-tasks,
+.search-results {
   list-style: none;
   padding: 0;
   display: grid;
   gap: 0.5rem;
+}
+
+/* Packet 037, round 3 (KX-09): the term, names and titles on the search page have no length
+   limit below 200 characters and can hold no space. They wrap, so a phone never scrolls
+   sideways. Other screens do not change. */
+.search-term,
+.search-results p {
+  overflow-wrap: anywhere;
+}
+
+/* Packet 037 (FND-01, KX-09): the search form in the user bar. It wraps, and on a narrow
+   screen the input takes the full width. */
+.search-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.search-form input {
+  font: inherit;
+  padding: 0.25rem;
+  width: 18rem;
+  max-width: 100%;
+}
+
+@media (max-width: 60rem) {
+  .search-form,
+  .search-form label,
+  .search-form input {
+    width: 100%;
+  }
 }

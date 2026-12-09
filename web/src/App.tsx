@@ -4,6 +4,7 @@ import {
   type Interaction,
   type Me,
   ROLE_LABELS,
+  type Role,
   SIGN_IN_PATH,
   canWrite,
   clearBrowserState,
@@ -18,17 +19,30 @@ import { Board, type TextMemory } from "./Board";
 import { Link } from "./Link";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
+import { Search } from "./Search";
+import { SearchForm } from "./SearchForm";
 import {
   ADMIN_USERS_PATH,
   MY_TASKS_PATH,
   type Navigate,
   PROJECTS_PATH,
   type Route,
+  SEARCH_PATH,
   isAdminRoute,
   useRoute,
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
+
+// Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
+// history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
+// a new page.
+interface SearchMemory {
+  userId: string;
+  role: Role;
+  term: string | null;
+  run: number;
+}
 
 type SessionState =
   | { status: "loading" }
@@ -83,6 +97,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // unmounts the admin screen with its pending writes and drafts, also when the re-check answers
   // in the same render.
   const [accessGeneration, setAccessGeneration] = useState(0);
+  const [searchMemory, setSearchMemory] = useState<SearchMemory | null>(null);
+  const searchRuns = useRef(0);
+  // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
+  const lastRole = useRef<Role | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -96,6 +114,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     generation.current += 1;
     appliedRead.current = sentReads.current;
     setResuming(false);
+    setSearchMemory(null);
     setSession({ status: "signed-out" });
   }, []);
 
@@ -128,7 +147,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (lastUser.current !== (me?.id ?? null)) {
           sessionEpoch.current += 1;
         }
+        // Packet 037, round 2: every applied change of the user or the role, and a session end,
+        // drops the search term and its results (DEC-29.5, AC-02, AC-29).
+        if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
+          setSearchMemory(null);
+        }
         lastUser.current = me?.id ?? null;
+        lastRole.current = me?.role ?? null;
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.
@@ -254,6 +279,23 @@ export function App({ navigate = replaceLocation }: AppProps) {
     [accessLost, signedOutFor],
   );
 
+  // Packet 037: a blank term opens the page with its prompt. A search from the results page
+  // replaces the shown results and adds no history entry.
+  const startSearch = (me: Me, term: string) => {
+    setSearchMemory({
+      userId: me.id,
+      role: me.role,
+      term: term === "" ? null : term,
+      run: ++searchRuns.current,
+    });
+    if (route.name !== "search") {
+      navigateRoute(SEARCH_PATH);
+    }
+  };
+  // The memory of another user or another role is never shown (DEC-29.5, AC-02).
+  const searchFor = (me: Me) =>
+    searchMemory?.userId === me.id && searchMemory.role === me.role ? searchMemory : null;
+
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
     const result = await signOut(me.csrf_token, {
@@ -294,6 +336,12 @@ export function App({ navigate = replaceLocation }: AppProps) {
             <Link to={PROJECTS_PATH} navigate={navigateRoute}>
               Projects
             </Link>
+            <SearchForm
+              key={`${session.me.id}:${session.me.role}`}
+              readsTasks={canWrite(session.me.role)}
+              initial={searchFor(session.me)?.term ?? ""}
+              onSearch={(term) => startSearch(session.me, term)}
+            />
             {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
             {adminAvailable(session.me, adminCheck) && (
               <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
@@ -325,6 +373,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               onSignedOut={screenSignedOut}
               onSessionChanged={accessLost}
               adminCheck={adminCheck}
+              search={searchFor(session.me)}
             />
           </MountInteraction.Provider>
         </div>
@@ -342,11 +391,12 @@ interface ScreenProps {
   onSignedOut: () => void;
   onSessionChanged: () => void;
   adminCheck: AdminCheck;
+  search: SearchMemory | null;
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen(props: ScreenProps) {
-  const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck } = props;
+  const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck, search } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -402,6 +452,19 @@ function Screen(props: ScreenProps) {
   }
   if (route.name === "projects" || route.name === "home") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
+  }
+  if (route.name === "search") {
+    // Packet 037 (FND-01): each search mounts a new results page.
+    return (
+      <Search
+        // Round 2: the role is in the key, so a role change drops pending and loaded results.
+        key={`${me.role}:${search?.run ?? 0}`}
+        term={search?.term ?? null}
+        readsTasks={canWrite(me.role)}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+      />
+    );
   }
   if (route.name === "task") {
     // Packet 019 (KX-07): the task detail page. The key drops the drafts of another task.

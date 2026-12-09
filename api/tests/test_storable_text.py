@@ -41,6 +41,8 @@ QUERY_STRINGS = {
     # Packet 024 (KX-03): the board text filter reaches the database as a bound LIKE parameter.
     # StorableText refuses a NUL with 422 (test_board_filters_api.py::test_text_limits).
     "q": "board filter text: StorableText, then a bound ILIKE parameter with escaped wildcards",
+    # Packet 037 (FND-01): the search term uses the same name and the same rule. StorableText
+    # refuses a NUL with 422 (test_search_api.py::test_term_validation).
 }
 
 

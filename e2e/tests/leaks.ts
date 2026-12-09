@@ -8,6 +8,7 @@ import {
   CREATE_PROJECT,
   CREATE_TASK,
   MY_TASKS,
+  SEARCH_PROJECTS,
   SIGN_OUT,
   SIGN_OUT_FAILED,
   SIGNED_IN_PREFIX,
@@ -46,6 +47,7 @@ export function signedInOnlyTexts(person: SyntheticUser): string[] {
     CREATE_TASK,
     ALL_PROJECTS,
     MY_TASKS,
+    SEARCH_PROJECTS,
   ];
 }
 
