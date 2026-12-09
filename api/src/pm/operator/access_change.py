@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from pm.auth.bootstrap import BOOTSTRAP_ACTION, BootstrapOutcome, bootstrap_administrator
 from pm.auth.models import Role
 from pm.live.outbox import OutboxEvents, publish
-from pm.operator.demo_fixture import lock_demo_columns
+from pm.operator.access_fixture import lock_fixture_teams
+from pm.operator.demo_fixture import lock_demo_columns, lock_fixture_projects
 from pm.operator.dev_seed import seed_demo, seed_fixture, seed_roles
 from pm.policy.write import bump_disclosure_revision, lock_disclosure_revision
 
@@ -52,14 +53,19 @@ async def dev_seed(
 ) -> dict[str, str]:
     """The `dev-seed` transaction: roles, then the access fixture, then the demo fixture.
 
-    Locks only go forward in DEC-29.4: the revision row (1), every demo column lock (3), the
-    `user` rows of seed_roles() (5), the outbox (6). One increment and one `access.changed`
-    in total when a role changed, or a membership or grant is new. Return the result for each
+    Locks only go forward in DEC-29.4: the revision row (1), the existing fixture projects (2),
+    every demo column lock (3), the `user` rows of seed_roles() and then the existing fixture
+    teams (5), the outbox (6). Each set is in ID or key order.
+
+    One increment and one `access.changed` in total when a role changed, or a membership or grant
+    is new. Return the result for each
     user, `fixture` and `demo`.
     """
     await lock_disclosure_revision(connection, exclusive=True)
+    await lock_fixture_projects(connection)
     await lock_demo_columns(connection)
     results, changed = await seed_roles(connection, issuer, operator_account)
+    await lock_fixture_teams(connection)
     results["fixture"], fixture_changed = await seed_fixture(connection, issuer)
     results["demo"], demo_changed = await seed_demo(connection, issuer)
     events = OutboxEvents()

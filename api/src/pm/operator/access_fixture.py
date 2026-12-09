@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from pm.modules.projects.enums import LifecycleStatus, Visibility
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.teams.models import team, team_membership
+from pm.operator.locks import lock_existing_rows
 
 
 def _id(number: int) -> uuid.UUID:
@@ -109,6 +110,12 @@ def team_id(name: str) -> uuid.UUID:
 def project_id(name: str) -> uuid.UUID:
     (found,) = [fixture.id for fixture in PROJECTS if fixture.name == name]
     return found
+
+
+async def lock_fixture_teams(connection: AsyncConnection) -> None:
+    """DEC-29.4 step 5: the existing fixture teams FOR KEY SHARE, in ID order, before any
+    membership, grant or task that references them (packet 038)."""
+    await lock_existing_rows(connection, team, [fixture.id for fixture in TEAMS])
 
 
 def _grant_id(project_number: uuid.UUID, index: int) -> uuid.UUID:

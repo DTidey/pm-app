@@ -29,7 +29,8 @@ from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task
 from pm.modules.tasks.ranks import Board, bottom_rank, lock_columns, task_columns
 from pm.modules.tasks.ranks import Column as RankColumn
-from pm.operator.access_fixture import team_id
+from pm.operator.access_fixture import PROJECTS, team_id
+from pm.operator.locks import lock_existing_rows
 
 
 def _id(number: int) -> uuid.UUID:
@@ -124,6 +125,14 @@ async def _seed_projects(
             )
             grants += len(result.all())
     return len(missing), grants
+
+
+async def lock_fixture_projects(connection: AsyncConnection) -> None:
+    """DEC-29.4 step 2: the existing projects of the access fixture and the demo fixture
+    FOR KEY SHARE, in ID order, in one statement. The caller takes them before the column locks
+    and before any grant, task or activity row that references them (packet 038)."""
+    ids = [fixture.id for fixture in PROJECTS] + [fixture.id for fixture in DEMO_PROJECTS]
+    await lock_existing_rows(connection, project, ids)
 
 
 def _columns(fixture: DemoTask) -> list[RankColumn]:
