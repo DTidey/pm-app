@@ -29,7 +29,9 @@ import {
   PROJECTS_PATH,
   type Route,
   SEARCH_PATH,
+  dropForeignEntry,
   isAdminRoute,
+  setHistoryAccount,
   useRoute,
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
@@ -112,14 +114,20 @@ export function App({ navigate = replaceLocation }: AppProps) {
     adminOpen.current = false;
     checking.current = false;
     sessionEpoch.current += 1;
-    generation.current += 1;
+    const change = ++generation.current;
     appliedRead.current = sentReads.current;
+    setHistoryAccount(null);
     setResuming(false);
     setSearchMemory(null);
-    // Packet 034 round 3 (PM-29 A, AC-29 rule 7): the same purge as the /me path, also when the
-    // 401 of a screen answers before /me. The history state and the storage clear at once.
-    void clearBrowserState(window.location.pathname);
-    setSession({ status: "signed-out" });
+    // Packet 034 rounds 3 and 4 (PM-29 A, PM-33 A, AC-29 rule 7): the same purge as the /me
+    // path, also when the 401 of a screen answers before /me. The content hides at once. The
+    // signed-out view shows only after the whole purge, and only when no newer change came.
+    setSession({ status: "loading" });
+    void clearBrowserState(window.location.pathname).then(() => {
+      if (generation.current === change) {
+        setSession({ status: "signed-out" });
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -158,6 +166,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
         }
         lastUser.current = me?.id ?? null;
         lastRole.current = me?.role ?? null;
+        // Round 4 (PM-33 A): the account that history writes name. A page that a Back loaded
+        // as a new document drops the query and state of an entry of another account.
+        setHistoryAccount(me?.id ?? null);
+        dropForeignEntry();
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.

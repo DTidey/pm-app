@@ -557,11 +557,13 @@ test("a 401 while the account switch clears the browser state stops the switch",
   await act(async () => {
     create.resolve(json({ type: "unauthenticated" }, 401));
   });
-  await screen.findByRole("link", { name: "Sign in" });
+  // Packet 034 round 4 (F1): the signed-out view waits for the purge, which waits for the keys.
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(screen.queryByText("Bea Byte")).toBeNull();
   await act(async () => {
     releaseKeys([]);
   });
-  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(screen.queryByText("A secret")).toBeNull();

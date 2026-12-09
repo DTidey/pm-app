@@ -101,6 +101,43 @@ export interface BoardReturn {
 
 export type Navigate = (path: string, state?: BoardReturn) => void;
 
+// Packet 034 round 4 (PM-33 A, AC-29): every history write that carries a filter or a board
+// return names the account that wrote it. After an account switch, an entry of another account
+// loses its query and its state before a screen reads them, so B never gets A's filters.
+let historyAccount: string | null = null;
+
+export function setHistoryAccount(account: string | null): void {
+  historyAccount = account;
+}
+
+function withAccount(state: unknown): unknown {
+  if (historyAccount === null) {
+    return state;
+  }
+  const base = typeof state === "object" && state !== null ? state : {};
+  return { ...base, account: historyAccount };
+}
+
+function entryAccount(): string | null {
+  const state: unknown = window.history.state;
+  if (typeof state !== "object" || state === null) {
+    return null;
+  }
+  const { account } = state as { account?: unknown };
+  return typeof account === "string" ? account : null;
+}
+
+// Drop the query and the state of the current entry when another account wrote it. Returns true
+// when it dropped them.
+export function dropForeignEntry(): boolean {
+  const owner = entryAccount();
+  if (historyAccount === null || owner === null || owner === historyAccount) {
+    return false;
+  }
+  window.history.replaceState(null, "", window.location.pathname);
+  return true;
+}
+
 // The board return of the current history entry, or null when the entry has none.
 export function boardReturn(): BoardReturn | null {
   const state: unknown = window.history.state;
@@ -114,14 +151,15 @@ export function boardReturn(): BoardReturn | null {
 // Packet 024: the board marks its own history entry before it opens a task, so the browser Back
 // button is a return (KX-07). The address does not change.
 export function markBoardEntry(state: BoardReturn): void {
-  window.history.replaceState(state, "", window.location.href);
+  window.history.replaceState(withAccount(state), "", window.location.href);
 }
 
 // Packet 017 (KX-11): the board keeps its sort in the query of the current address. The entry
 // is replaced, not added, so Back still leaves the board. The path stays the same.
 export function replaceQuery(query: string): void {
   const path = window.location.pathname;
-  window.history.replaceState(window.history.state, "", query === "" ? path : `${path}?${query}`);
+  const state = withAccount(window.history.state);
+  window.history.replaceState(state, "", query === "" ? path : `${path}?${query}`);
 }
 
 // The current route, and a navigate function that adds a history entry. Back and Forward
@@ -133,14 +171,17 @@ export function useRoute(): [Route, Navigate, number] {
   const [location, setLocation] = useState(() => ({ pathname: window.location.pathname, visit: 0 }));
 
   useEffect(() => {
-    const onPopState = () =>
+    const onPopState = () => {
+      // Round 4: before a screen reads the address, an entry of another account loses its query.
+      dropForeignEntry();
       setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const navigate = useCallback((path: string, state?: BoardReturn) => {
-    window.history.pushState(state ?? null, "", path);
+    window.history.pushState(withAccount(state ?? null), "", path);
     setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
   }, []);
 
