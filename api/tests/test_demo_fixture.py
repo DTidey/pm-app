@@ -15,6 +15,7 @@ from pm.operator.demo_fixture import (
     WAREHOUSE,
     WEBSITE,
     demo_project_id,
+    lock_demo_columns,
     seed_demo_fixture,
 )
 from task_support import STATES, board, column
@@ -31,16 +32,18 @@ _STATE = (
 )
 
 
-async def _seed(world: World) -> tuple[int, int]:
+async def _seed(world: World) -> tuple[int, int, int]:
     async with world.engine.begin() as connection:
+        await lock_demo_columns(connection)  # packet 038: the caller takes the column locks
         return await seed_demo_fixture(connection, world.users, world.users["admin"])
 
 
-# AC15: the first run writes 2 projects and 10 tasks. A rerun changes nothing.
+# AC15: the first run writes 2 projects, 10 tasks and (packet 038) 1 grant. A rerun changes
+# nothing.
 async def test_seed_is_idempotent(world: World) -> None:
-    assert await _seed(world) == (len(DEMO_PROJECTS), len(DEMO_TASKS)) == (2, 10)
+    assert await _seed(world) == (len(DEMO_PROJECTS), len(DEMO_TASKS), 1) == (2, 10, 1)
     before = await value(world.engine, _STATE)
-    assert await _seed(world) == (0, 0)
+    assert await _seed(world) == (0, 0, 0)
     assert await value(world.engine, _STATE) == before
 
 

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from pm.modules.projects.enums import LifecycleStatus, Visibility
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.teams.models import team, team_membership
+from pm.operator.locks import lock_existing_rows
 
 
 def _id(number: int) -> uuid.UUID:
@@ -111,14 +112,21 @@ def project_id(name: str) -> uuid.UUID:
     return found
 
 
+async def lock_fixture_teams(connection: AsyncConnection) -> None:
+    """DEC-29.4 step 5: the existing fixture teams FOR KEY SHARE, in ID order, before any
+    membership, grant or task that references them (packet 038)."""
+    await lock_existing_rows(connection, team, [fixture.id for fixture in TEAMS])
+
+
 def _grant_id(project_number: uuid.UUID, index: int) -> uuid.UUID:
     return _id(0x300 + (project_number.int & 0xFF) * 0x10 + index)
 
 
 async def _seed_teams(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
-) -> int:
-    created = 0
+) -> tuple[int, int]:
+    """Return the counts of new teams and new memberships."""
+    created = members = 0
     for fixture in TEAMS:
         values = {"name": fixture.name, "retired": fixture.retired}
         result = await connection.execute(
@@ -130,17 +138,20 @@ async def _seed_teams(
         # RETURNING gives a row only for a new team (rowcount is not reliable here).
         created += len(result.all())
         for member in fixture.members:
-            await connection.execute(
+            result = await connection.execute(
                 insert(team_membership)
                 .values(team_id=fixture.id, user_id=users[member], created_by=actor)
                 .on_conflict_do_nothing()
+                .returning(team_membership.c.user_id)
             )
-    return created
+            members += len(result.all())
+    return created, members
 
 
 async def _seed_projects(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
-) -> int:
+) -> tuple[int, int]:
+    """Return the counts of new projects and new grants."""
     existing = set(
         (
             await connection.execute(
@@ -148,7 +159,7 @@ async def _seed_projects(
             )
         ).scalars()
     )
-    created = 0
+    created = grants = 0
     for fixture in PROJECTS:
         if fixture.id not in existing:
             # A plain INSERT, so the display number comes from the sequence only for new rows.
@@ -165,8 +176,8 @@ async def _seed_projects(
                 )
             )
             created += 1
-        await _seed_grants(connection, fixture, users, actor)
-    return created
+        grants += await _seed_grants(connection, fixture, users, actor)
+    return created, grants
 
 
 async def _seed_grants(
@@ -174,11 +185,13 @@ async def _seed_grants(
     fixture: FixtureProject,
     users: Mapping[str, uuid.UUID],
     actor: uuid.UUID,
-) -> None:
+) -> int:
+    """Return the count of new grants."""
     grantees = [{"user_id": users[name]} for name in fixture.user_grants]
     grantees += [{"team_id": team_id(name)} for name in fixture.team_grants]
+    inserted = 0
     for index, grantee in enumerate(grantees):
-        await connection.execute(
+        result = await connection.execute(
             insert(project_access_grant)
             .values(
                 id=_grant_id(fixture.id, index),
@@ -187,17 +200,21 @@ async def _seed_grants(
                 **grantee,
             )
             .on_conflict_do_nothing()
+            .returning(project_access_grant.c.id)
         )
+        inserted += len(result.all())
+    return inserted
 
 
 async def seed_access_fixture(
     connection: AsyncConnection, users: Mapping[str, uuid.UUID], actor: uuid.UUID
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     """Write the fixture for the users `admin`, `owner`, `contributor` and `viewer`.
 
-    `actor` is the profile recorded in `created_by`. Return the counts of new teams and
-    projects. A rerun returns (0, 0) and changes nothing.
+    `actor` is the profile recorded in `created_by`. Return the counts of new teams, new
+    projects and new access rows (memberships and grants, AC-25 rule 20). A rerun returns
+    (0, 0, 0) and changes nothing.
     """
-    teams = await _seed_teams(connection, users, actor)
-    projects = await _seed_projects(connection, users, actor)
-    return teams, projects
+    teams, members = await _seed_teams(connection, users, actor)
+    projects, grants = await _seed_projects(connection, users, actor)
+    return teams, projects, members + grants

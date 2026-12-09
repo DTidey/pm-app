@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from pm.auth.bootstrap import bootstrap_administrator, write_audit
-from pm.auth.identity import ensure_profile, set_role
+from pm.auth.bootstrap import promote_administrator, write_audit
+from pm.auth.identity import insert_profile, lock_profiles, set_role
 from pm.auth.models import Role, user
 from pm.operator.access_fixture import seed_access_fixture
 from pm.operator.demo_fixture import seed_demo_fixture
@@ -66,16 +66,28 @@ def dex_subject(user_id: str, connector: str = DEX_CONNECTOR) -> str:
 
 async def seed_roles(
     connection: AsyncConnection, issuer: str, operator_account: str
-) -> dict[str, str]:
-    """Give each synthetic user of this Dex issuer its role. Return the result for each user."""
+) -> tuple[dict[str, str], bool]:
+    """Give each synthetic user of this Dex issuer its role. Return the result for each user,
+    and True when a role changed (AC-25 rule 20). A new profile with the default role is not a
+    role change.
+
+    DEC-29.4 step 5: first insert the missing profiles (no lock on an existing row), then lock
+    all synthetic profiles in one statement, in ID order, then write the roles (packet 038).
+    """
+    subjects = {name: dex_subject(user_id) for name, (user_id, _) in DEV_USERS.items()}
+    created = {name: await insert_profile(connection, issuer, s) for name, s in subjects.items()}
+    profiles = await lock_profiles(connection, issuer, list(subjects.values()))
     results = {}
-    for username, (user_id, role) in DEV_USERS.items():
-        subject = dex_subject(user_id)
+    changed = False
+    for username, (_user_id, role) in DEV_USERS.items():
+        subject, profile = subjects[username], profiles[subjects[username]]
         if role is Role.SERVICE_ADMINISTRATOR:
-            outcome = await bootstrap_administrator(connection, issuer, subject, operator_account)
+            outcome = await promote_administrator(
+                connection, profile, created[username], issuer, subject, operator_account
+            )
             results[username] = outcome.value
+            changed |= outcome.changes_access
             continue
-        profile, _created = await ensure_profile(connection, issuer, subject)
         if profile.role is role:
             results[username] = "unchanged"
             continue
@@ -83,7 +95,8 @@ async def seed_roles(
         details = {"role": role.value, "issuer": issuer, "subject": subject}
         await write_audit(connection, SEED_ACTION, operator_account, profile.id, details)
         results[username] = f"role {role.value}"
-    return results
+        changed = True
+    return results, changed
 
 
 async def _dev_user_ids(connection: AsyncConnection, issuer: str) -> dict[str, uuid.UUID]:
@@ -97,19 +110,25 @@ async def _dev_user_ids(connection: AsyncConnection, issuer: str) -> dict[str, u
     return {keys[(row.okta_issuer, row.okta_subject)]: row.id for row in rows}
 
 
-async def seed_fixture(connection: AsyncConnection, issuer: str) -> str:
-    """Write the access fixture after seed_roles(). The admin profile is `created_by`."""
+async def seed_fixture(connection: AsyncConnection, issuer: str) -> tuple[str, bool]:
+    """Write the access fixture after seed_roles(). The admin profile is `created_by`.
+
+    Return the result, and True when a membership or a grant is new (AC-25 rule 20).
+    """
     users = await _dev_user_ids(connection, issuer)
-    teams, projects = await seed_access_fixture(connection, users, users["admin"])
+    teams, projects, access = await seed_access_fixture(connection, users, users["admin"])
     if teams == projects == 0:
-        return "unchanged"
-    return f"created {teams} teams and {projects} projects"
+        return "unchanged", access > 0
+    return f"created {teams} teams and {projects} projects", access > 0
 
 
-async def seed_demo(connection: AsyncConnection, issuer: str) -> str:
-    """Write the demo fixture after seed_fixture(). The admin profile is `created_by`."""
+async def seed_demo(connection: AsyncConnection, issuer: str) -> tuple[str, bool]:
+    """Write the demo fixture after seed_fixture(). The admin profile is `created_by`.
+
+    Return the result, and True when a grant is new (AC-25 rule 20).
+    """
     users = await _dev_user_ids(connection, issuer)
-    projects, tasks = await seed_demo_fixture(connection, users, users["admin"])
+    projects, tasks, grants = await seed_demo_fixture(connection, users, users["admin"])
     if projects == tasks == 0:
-        return "unchanged"
-    return f"created {projects} projects and {tasks} tasks"
+        return "unchanged", grants > 0
+    return f"created {projects} projects and {tasks} tasks", grants > 0
