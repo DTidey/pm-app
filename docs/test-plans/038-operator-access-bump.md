@@ -86,6 +86,9 @@ Spec: `docs/specs/038-operator-access-bump.md`
 
 - Round 3: on `71a9e68`, `test_dev_seed_user_locks_in_id_order` failed. `seed_roles()` locked the 4 `user` rows in fixture order, so the IDs went down. It passes with `lock_profiles()`.
 
+- Round 4: on `d0fb078`, `test_dev_seed_restore_lock_order` failed. The step 2 project locks were missing, because only the foreign key checks locked those rows. The stronger `test_operator_lock_order` passed there, because the column and `user` locks were already complete.
+- Round 4: the harness replays each `SELECT ... FOR` after the command. So it also saw fixture projects that the same run inserted later. `_existing_rows()` now counts a project or team row only if it existed before the command.
+
 ## Adversarial cases
 Beyond the edge cases of the spec:
 1. `test_bootstrap_rollback_no_bump` and `test_dev_seed_rollback_no_bump`: the increment and the outbox row are visible inside the transaction. A failure after them rolls back the increment, the outbox row, the profiles and the fixture rows together.

@@ -32,7 +32,7 @@
 - The first statement of each command is the `disclosure_revision` lock. The command holds no other lock while it waits, so it cannot take part in a deadlock.
 
 ## Why the concurrency tests hold after the increment
-- `test_write_waits_for_operator` and `test_operators_never_overlap` patch `bump_disclosure_revision` in `access_change.py` to wait after it runs. At that point the command holds the row `FOR UPDATE`, and all its writes are done. This makes the order of the two transactions certain.
+- `test_write_waits_for_operator` and `test_operators_never_overlap` patch `bump_disclosure_revision` in `access_change.py` to wait after it runs. At that point the command holds the row `FOR UPDATE`, and it finished all its writes. This makes the order of the two transactions certain.
 - `main()` runs its own event loop with `asyncio.run()`, so the tests run it in a thread. The hold uses `threading.Event`.
 
 ## Round 2: the merge of packet 026
@@ -73,3 +73,16 @@
 
 ## Round 3: commit order
 - The round 2 code commit came before the spec commit that brought the outbox into scope. The two commits touched different files. A rebase onto the merge commit swapped them without a conflict, and the final tree did not change.
+
+## Round 4: explicit project and team locks
+- The review found that a restored grant, membership or demo task took `FOR KEY SHARE` on an existing project or team row. The foreign key check of the insert took the lock at step 5, after the column locks. DEC-29.4 puts project rows at step 2 and allows no step back.
+- The round 3 spec explained that the exclusive revision lock made these locks safe. The review did not accept that as an exception, and DEC-29.4 has none.
+- `dev-seed` now locks the existing fixture projects at step 2 and the existing fixture teams at step 5. The later foreign key checks find the rows held and take no new lock.
+- `FOR KEY SHARE` is the mode that the foreign key checks need. No operator statement updates or deletes these rows, so the mode needs no upgrade.
+- `lock_existing_rows()` takes the table as an argument. So `pm/operator/locks.py` imports no table module, and the import-linter contract needs no new exception. The fixture modules, which already hold the reviewed table imports, call it with their fixed IDs.
+- The `user` rows keep `lock_profiles()`. It finds the rows by issuer and subject, because the IDs are not known before the lookup.
+- Every referenced `user` row is a synthetic profile, and `lock_profiles()` holds it `FOR UPDATE` before the fixtures run.
+
+## Round 4: the lock harness and rows that the run inserts
+- The harness replays each `SELECT ... FOR` after the command to see the locked IDs. On an empty database, the replay also found the fixture projects that the same run inserted later.
+- The test now records the existing project and team IDs before the command. A row that did not exist then cannot be in the lock.

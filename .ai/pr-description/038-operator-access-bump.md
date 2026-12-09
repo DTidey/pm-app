@@ -24,19 +24,27 @@
   - The lock test checks the order inside each step. The seed tests assert the literal `{"kind": "dev_seed"}`.
   - The spec lists the implicit `FOR KEY SHARE` locks of the foreign keys.
   - The spec and test plan commit now comes before the code commit of round 2.
+- Round 4:
+  - `dev-seed` locks the existing fixture projects `FOR KEY SHARE` at step 2, before the column locks. It locks the existing fixture teams at step 5, after the users and before any restored row (review blocker).
+  - Before, the foreign key checks of restored grants, memberships and tasks took these locks at step 5, after the column locks.
+  - One new helper, `lock_existing_rows()`, takes each set in one statement, in ID order.
+  - The lock test asserts the full sets: 14 column keys, 8 projects, 3 teams and 4 users, and the `ORDER BY` of the `user` lock statement.
+  - The spec lists every foreign key reference of the operator writes, with its explicit lock, and names the real functions.
 
 ## Lock list
 `admin-bootstrap` (DEC-29.4 step, then the order inside the step):
 1. `disclosure_revision` `FOR UPDATE` (step 1, one row)
-2. the `user` row: inserted when missing, then `FOR UPDATE` (step 5, one row). The role update and the audit row take no new lock on a held row.
+2. the `user` row: inserted when missing (`insert_profile()`), then `FOR UPDATE` (`lock_profiles()`) (step 5, one row). The role update and the audit row take no new lock on a held row.
 3. the outbox advisory lock in `publish()`, only with an event (step 6, one key).
 
 `dev-seed`:
 1. `disclosure_revision` `FOR UPDATE` (step 1, one row)
-2. the 14 demo board column locks (step 3, key order)
-3. the 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE`, after the inserts of missing profiles (step 5, ID order)
-4. new fixture rows only, and implicit `FOR KEY SHARE` locks of the foreign keys (refer to the spec)
-5. the outbox advisory lock in `publish()`, only with an event (step 6, one key).
+2. the existing rows among the 8 fixture projects, `FOR KEY SHARE` in one statement (`lock_fixture_projects()`) (step 2, ID order)
+3. the 14 demo board column locks (`lock_demo_columns()`) (step 3, key order)
+4. the 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE` (`lock_profiles()`), after the inserts of missing profiles (step 5, ID order)
+5. the existing rows among the 3 fixture teams, `FOR KEY SHARE` in one statement (`lock_fixture_teams()`) (step 5, ID order)
+6. new fixture rows only. Their foreign key checks find every referenced existing row already held. The spec lists each reference.
+7. the outbox advisory lock in `publish()`, only with an event (step 6, one key).
 
 ## Spec
 - Spec: `docs/specs/038-operator-access-bump.md`
@@ -85,14 +93,14 @@
   - An operator command holds the revision row exclusively for its whole transaction. `admin-bootstrap` is short. `dev-seed` runs only in development. ARCHITECTURE.md 4.5 accepts this wait for access changes (DEC-37.15).
 
 ## Validation
-- Round 3, on the merged branch:
+- Round 4, on the merged branch:
   - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
-  - `make test`: pytest 2790 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers.
+  - `make test`: pytest 2791 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers.
   - `make test`, web: Vitest passed 25 files and 496 tests. The web build and `check:no-eval` passed.
   - `make security` passed. Bandit is clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
   - `make precommit` passed (ruff and ruff-format).
-- The packet adds 29 cases in `api/tests/test_operator_access.py`. `api/tests/test_demo_fixture.py::test_seed_is_idempotent` checks the new grant count and takes the column locks first. The packet 007 operator tests did not change and pass.
-- Test first: on `68e1719`, 16 of the first 24 new cases failed. In round 2, `test_operator_lock_order` failed for `dev-seed` with the old lock order. In round 3, `test_dev_seed_user_locks_in_id_order` failed on `71a9e68`. The test plan lists them.
+- The packet adds 30 cases in `api/tests/test_operator_access.py`. `api/tests/test_demo_fixture.py::test_seed_is_idempotent` checks the new grant count and takes the column locks first. The packet 007 operator tests did not change and pass.
+- Test first: on `68e1719`, 16 of the first 24 new cases failed. In round 2, `test_operator_lock_order` failed for `dev-seed` with the old lock order. In round 3, `test_dev_seed_user_locks_in_id_order` failed on `71a9e68`. In round 4, `test_dev_seed_restore_lock_order` failed on `d0fb078`. The test plan lists them.
 - `make e2e-dev` did not run. The brief excluded it, and the packet changes no web code.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `03b68ce` (`main` after packet 026) as the base.
 - The tests ran with `UV_NO_SYNC=1` and `PYTHONPATH` on the worktree `api/src`, and a worktree `web/node_modules`. The shared `.venv` did not change.
@@ -122,7 +130,9 @@
 - Packet 028: handle `access.changed {kind: dev_seed}` with no ID as an organisation-wide change.
 - Send the off-host audit entry after the commit, for every caller of `write_audit()`.
 
+- ARCHITECTURE.md 7.5: the "roles", "membership" and "grants" triggers now have an operator implementation.
+
 ## Review
 - `29d09c8` (Codex): changes requested. The `dev-seed` lock order and the acceptance mapping. Fixed in round 2.
 - `71a9e68` (Codex): changes requested. The `user` lock ID order, the literal payload, the lock inventory and the commit order. Fixed in round 3. Codex judged the audit entry before the commit a follow-up for all of `main`.
-- ARCHITECTURE.md 7.5: the "roles", "membership" and "grants" triggers now have an operator implementation.
+- `d0fb078` (Codex): changes requested. The project and team locks before the columns, stronger lock-order assertions and stale function names. Fixed in round 4. The audit entry before the commit stays a follow-up for all of `main`.
