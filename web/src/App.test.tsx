@@ -1343,3 +1343,62 @@ test("a screen 401 that answers before /me purges the history state and the stor
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(window.history.state).toBeNull();
 });
+
+// Packet 034 round 4 (PM-33 A, F1): a screen 401 hides the signed-in content, waits for the
+// whole purge (the Cache Storage delete too), and only then shows the signed-out view.
+test("a screen 401 shows the sign-in link only after the Cache Storage purge ends", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pendingDelete = deferred();
+  vi.stubGlobal("caches", {
+    keys: async () => ["pm-cache"],
+    delete: () => pendingDelete.promise.then(() => true),
+  });
+  const focusMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  focus();
+  await waitFor(() => expect(shown("A secret")).toBe(false));
+  expect(shown("Ada Lovelace")).toBe(false);
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  await act(async () => {
+    pendingDelete.resolve(json({}));
+  });
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(shown("A secret")).toBe(false);
+});
+
+// Packet 034 round 4 (PM-33 A, F2): Back to an entry that user A made does not apply A's filter
+// for user B. The address of A's entry keeps no filter query.
+test("after an account switch, Back to a filtered My tasks entry of A shows no filter for B", async () => {
+  window.history.replaceState(null, "", "/my-tasks");
+  const done = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+  const open = { id: "0190c000-0000-7000-8000-000000000001", display_id: "T-1", title: "Open task",
+    status: "todo", team: { id: "0190b000-0000-7000-8000-000000000001", name: "Platform" }, project: null };
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [MY_TASKS]: () => json({ items: [open], total: 1, next_cursor: null }),
+    [done]: () => json({ items: [open], total: 1, next_cursor: null }),
+    [MY_OPTIONS]: () => json({ teams: [], projects: [] }),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Open task" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await waitFor(() => expect(window.location.search).toContain("state=done"));
+  fireEvent.click(screen.getByRole("link", { name: "Projects" }));
+  await screen.findByRole("link", { name: "Website relaunch" });
+  focus();
+  await screen.findByText("Bea Byte");
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole("heading", { name: "My tasks" });
+  await screen.findByRole("link", { name: "Open task" });
+  expect(window.location.pathname + window.location.search).toBe("/my-tasks");
+  expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(false);
+  expect(callsTo(mock, done)).toHaveLength(1);
+});
