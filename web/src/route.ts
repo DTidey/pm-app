@@ -104,14 +104,15 @@ export type Navigate = (path: string, state?: BoardReturn) => void;
 // Packet 034 round 4 (PM-33 A, AC-29): every history write that carries a filter or a board
 // return names the account that wrote it. After an account switch, an entry of another account
 // loses its query and its state before a screen reads them, so B never gets A's filters.
-let historyAccount: string | null = null;
+// Round 5 (PM-37 A): undefined until the first confirmed session answer, null when signed out.
+let historyAccount: string | null | undefined = undefined;
 
 export function setHistoryAccount(account: string | null): void {
   historyAccount = account;
 }
 
 function withAccount(state: unknown): unknown {
-  if (historyAccount === null) {
+  if (typeof historyAccount !== "string") {
     return state;
   }
   const base = typeof state === "object" && state !== null ? state : {};
@@ -127,11 +128,12 @@ function entryAccount(): string | null {
   return typeof account === "string" ? account : null;
 }
 
-// Drop the query and the state of the current entry when another account wrote it. Returns true
-// when it dropped them.
+// Drop the query and the state of the current entry when another account wrote it, or when an
+// account wrote it and the session is confirmed signed out (round 5). Before the first confirmed
+// answer, nothing is known, so nothing drops. Returns true when it dropped them.
 export function dropForeignEntry(): boolean {
   const owner = entryAccount();
-  if (historyAccount === null || owner === null || owner === historyAccount) {
+  if (historyAccount === undefined || owner === null || owner === historyAccount) {
     return false;
   }
   window.history.replaceState(null, "", window.location.pathname);
