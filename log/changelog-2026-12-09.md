@@ -101,7 +101,8 @@
 
 ## Why the service rebinds `actor`
 - `async with actor_snapshot(engine, actor.user_id) as (connection, actor)` puts the request actor out of scope for the rest of the function.
-- Statements that the services built from the actor before the snapshot (the project list scope, the search hits, the board scope, the My tasks options) and the role checks before the snapshot (`GET /users`, `GET /teams`, My tasks) moved inside.
+- Some services built statements from the actor before the snapshot. Examples are the project list scope, the search hits, the board scope and the My tasks options. These moved inside.
+- Some role checks ran before the snapshot: `GET /users`, `GET /teams` and My tasks. These moved inside too.
 - The static inventory test allows only `actor.user_id` before the snapshot. The user ID never changes, so a cursor context with it is safe.
 
 ## Why a user suspended in the window gets `401`
@@ -119,3 +120,19 @@
 ## Why the suspension test drops `expires` from the cookie
 - Starlette clears a cookie with `Max-Age=0` and an `expires` value of the current time. The first full `make test` run failed once, because the two requests fell in different seconds.
 - The test compares the `Set-Cookie` header without `expires`. `Max-Age=0` stays in the comparison and shows that the cookie is cleared.
+
+## Round 2: why the cursor moved inside the snapshot block
+- Codex found that 3 services decoded the cursor before `actor_snapshot()`. A user suspended in the window with a bad cursor got `400` and kept the session cookie.
+- The `401` of a suspended user must come first, so each service now decodes its cursor as the first step inside the block.
+- The decode stays before the visibility checks. So the order of `400` and `404` for each route is the same as on `5dcd4b0`.
+- The other read services already decoded their inputs inside the block. FastAPI checks query types and the router dependencies before the service runs. These checks do not depend on the actor, so they stay out of scope.
+
+## Round 2: why the inventory spy counts entries
+- A call of `actor_snapshot()` only creates the context. The snapshot and the actor read start at `__aenter__`.
+- So the spy wraps the context and counts on entry. A route that creates the context and never enters it now fails the route test.
+- The static scan now also finds `module.read_snapshot` and aliased imports. It stays a best-effort scan. The route test is the real control.
+
+## Round 2: how the first statement is proved
+- `test_actor_query_is_traced_first` records the statements of the snapshot connection with the SQLAlchemy `before_cursor_execute` event.
+- psycopg sends `BEGIN` with the isolation level and read only itself, so SQLAlchemy does not trace it. The test checks the transaction settings in its second statement.
+- A local change that sent `SELECT 1` before `load_actor()` failed this test. The round 1 test still passed with that change.

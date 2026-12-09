@@ -1,6 +1,17 @@
+## Round 2 (Codex review of `2052140`)
+- F1: the project list, search and the board column now decode the cursor as the first step inside `actor_snapshot()`.
+  - Before, a user suspended in the window with a bad cursor got `400` and kept the cookie. Now the user gets `401`.
+  - The order of the cursor error and the `404` or `403` of each route stays as on `5dcd4b0`.
+  - The spec lists every request input that a read service checks. FastAPI query checks before the service are out of scope.
+- F2: the static inventory also finds a qualified `module.read_snapshot` and an aliased import of either snapshot helper. The route spy counts entries into the context, not calls.
+  - The static checks are best effort. The route test is the real control.
+- F3: a statement trace shows that the actor query is the first statement of the snapshot transaction.
+- F4: the spec, the test plan and this draft split every sentence of more than 25 words. AC4 and AC5 are the same in the spec and in this draft.
+- Failing first: 8 new cases failed on `2052140` with the tests only (`32ce37e`). They pass with the fixes (`f01844c`). The test plan lists them.
+
 ## Summary
 - Implements David's answer PM-19 A of 2026-12-09: every read route decides visibility with an actor that it reads in its own read snapshot.
-- Codex found the problem in the packet 037 round 3 review (F1). The FastAPI dependency read the actor on its own connection. The route then opened `read_snapshot()`. An access change could commit between the two, so one answer used the old access with the new data.
+- Codex found the problem in the packet 037 round 3 review (F1). The FastAPI dependency read the actor on its own connection. The route then opened `read_snapshot()`. An access change can commit between the two. Then one answer used the old access with the new data.
 - The new helper `actor_snapshot(engine, user_id)` (`api/src/pm/policy/snapshot.py`):
   1. opens `read_snapshot()` (REPEATABLE READ, read only)
   2. runs `load_actor()` as the first statement, which fixes the snapshot
@@ -38,9 +49,12 @@
 ## Acceptance Criteria
 - [x] AC1: `actor_snapshot()` runs `load_actor()` as the first statement of the `read_snapshot()` transaction and yields that actor with the connection. A missing or suspended user raises `UnauthenticatedError(clear_cookie=True)`.
 - [x] AC2: Every read route in the "Read routes" table decides visibility, role checks and view choice with the snapshot actor. No route uses the dependency actor for a decision, except the authentication gate.
-- [x] AC3: An access change that commits after the dependency read and before the first statement of the snapshot does not give a mixed response. The tests show this for the project board, My tasks, the task detail, the project list and search. Each test fails on `5dcd4b0`.
-- [x] AC4: A user that is suspended in that window gets the same `401` body and the same cleared cookie as a suspended user today, on every read route in the table. The test fails on `5dcd4b0`.
-- [x] AC5: The inventory tests fail when a module names `read_snapshot` outside the allowed places, when a function uses the request actor before `actor_snapshot()`, or when a `GET /api/v1` route reads without `actor_snapshot()`.
+- [x] AC3: An access change that commits between the dependency read and the first statement of the snapshot does not give a mixed response. The tests show this for the project board, My tasks, the task detail, the project list and search. Each test fails on `5dcd4b0`.
+- [x] AC4: A user that is suspended in that window gets the `401` of a suspended user today. The body and the cleared cookie are the same. This applies on every read route in the table, also with a bad cursor. The tests fail on `5dcd4b0`, and the bad cursor tests fail on `2052140`.
+- [x] AC5: The inventory tests fail in each of these cases:
+  - A module names `read_snapshot` outside the allowed places, also as a qualified name or under an import alias.
+  - A function uses the request actor before `actor_snapshot()`.
+  - A `GET /api/v1` route reads without entering `actor_snapshot()`.
 - [x] AC6: The existing API tests pass without change. No write route, no migration, no dependency and no web code changes.
 - [x] AC7: `CHANGELOG.md`, `log/changelog-2026-12-09.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -58,6 +72,16 @@
   - No new input, field, route or dependency. One more short SELECT on the snapshot connection for each read request.
 
 ## Validation
+Round 2:
+- `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
+- `make test`, pytest: 2842 passed and 0 skipped. So every Docker test ran on PostgreSQL 17 in testcontainers. Round 2 adds 18 cases.
+- `make test`, web: Vitest passed 25 files and 496 tests. The web build and `check:no-eval` passed. No rerun was necessary.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `.github/scripts/validate_pr.py` passed on this draft, with `5dcd4b0` as the base.
+- `make e2e-dev` did not run. The brief excluded it.
+
+Round 1:
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test`, pytest: 2824 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers.
 - `make test`, web: the first run had 1 failure in `web/src/adminAccess.test.tsx` ("an account switch held behind clearBrowserState() does not reopen after a loss"). This packet changes no web code. That test waits on a timer and failed before on other branches. A rerun of the web steps passed: Vitest 25 files and 496 tests, the web build, and `check:no-eval`.
@@ -96,4 +120,4 @@
 - None.
 
 ## Review
-- Not reviewed yet.
+- `2052140` (Codex): changes requested. The cursor order before the actor check, the inventory gaps, the first-statement proof and long sentences. Fixed in round 2.

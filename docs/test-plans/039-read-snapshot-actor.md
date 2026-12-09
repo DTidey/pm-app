@@ -26,11 +26,11 @@ Spec: `docs/specs/039-read-snapshot-actor.md`
 ## Acceptance criteria and tests
 | AC | Tests |
 |---|---|
-| AC1 | `test_actor_snapshot.py::test_actor_is_first_statement`, `::test_missing_or_suspended_user_is_unauthenticated` (2 cases) |
+| AC1 | `test_actor_snapshot.py::test_actor_is_first_statement`, `::test_actor_query_is_traced_first`, `::test_missing_or_suspended_user_is_unauthenticated` (2 cases) |
 | AC2 | `test_read_snapshot_inventory.py::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, and the race tests |
 | AC3 | `test_read_snapshot_race.py::test_board_after_membership_loss`, `::test_my_tasks_after_membership_loss`, `::test_task_detail_after_membership_loss`, `::test_project_list_after_membership_loss`, `::test_search_after_membership_loss` |
-| AC4 | `test_read_snapshot_race.py::test_suspended_in_window` (15 cases, one for each read route) |
-| AC5 | `test_read_snapshot_inventory.py::test_read_snapshot_only_in_allowed_places`, `::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, `::test_adversarial_static_checks_detect`, `::test_adversarial_raw_read_route_detected` |
+| AC4 | `test_read_snapshot_race.py::test_suspended_in_window` (15 cases, one for each read route), `::test_suspended_in_window_bad_cursor` (10 cases, one for each cursor route), `::test_bad_cursor_order_kept` (2 cases) |
+| AC5 | `test_read_snapshot_inventory.py::test_read_snapshot_only_in_allowed_places`, `::test_no_request_actor_before_snapshot`, `::test_every_read_route_uses_actor_snapshot`, `::test_adversarial_static_checks_detect`, `::test_adversarial_raw_read_route_detected`, `::test_adversarial_qualified_and_aliased_detected` (3 cases), `::test_adversarial_early_use_before_qualified_snapshot`, `::test_adversarial_unentered_actor_snapshot_detected` |
 | AC6 | `make test`: every existing API test passes without change |
 | AC7 | Review of `CHANGELOG.md`, `log/changelog-2026-12-09.md`, this plan and the PR draft |
 
@@ -56,7 +56,34 @@ Spec: `docs/specs/039-read-snapshot-actor.md`
 - `test_team_list_after_demotion`: the view choice of `GET /teams` uses the snapshot actor. The demoted administrator gets the viewer keys and no retired team.
 - `test_board_after_demotion`: the demoted administrator still owns "Board pack", so the project stays visible. The board gives `403` (AC-02).
 - `test_snapshot_is_read_only`: a write inside `actor_snapshot()` fails with SQLSTATE `25006`.
-- `test_adversarial_static_checks_detect` and `test_adversarial_raw_read_route_detected`: the inventory finds a raw `read_snapshot()` in a function, an early use of the request actor, and a new `GET` route that reads without `actor_snapshot()`.
+- `test_adversarial_static_checks_detect` and `test_adversarial_raw_read_route_detected`: the inventory finds these cases:
+  - a raw `read_snapshot()` in a function
+  - an early use of the request actor
+  - a new `GET` route that reads without `actor_snapshot()`.
+
+## Round 2
+Codex reviewed tip `2052140` and asked for these fixes.
+
+- F1: the project list, search and the board column decoded the cursor before `actor_snapshot()`. A user suspended in the window with a bad cursor got `400` and kept the cookie.
+  - Fix: each service decodes its cursor as the first step inside the block.
+  - `test_suspended_in_window_bad_cursor` covers all 10 read routes that take a cursor.
+  - `test_bad_cursor_order_kept` shows that the order of `400` and `404` stays as on `5dcd4b0`. The column checks the cursor first. The people list checks the project first.
+  - The spec lists every request input that a read service checks, and where the check runs.
+- F2: the static inventory matched only a plain name. The route spy counted a call, not an entry into the context.
+  - Fix: the static check also finds `module.read_snapshot` and an aliased import of either snapshot helper. The early-use check also accepts `snapshot.actor_snapshot()`.
+  - Fix: the spy wraps the context and counts `__aenter__` only.
+  - The static checks are best effort. The route test is the real control.
+- F3: `test_actor_query_is_traced_first` traces the statements of the snapshot connection with the SQLAlchemy `before_cursor_execute` event.
+  - The actor query must be the first statement. The second statement must show `repeatable read` and read only.
+  - psycopg sends `BEGIN` with the isolation level itself, so the trace does not show it.
+- F4: the documents now split each sentence of more than 25 words.
+
+Failing-first evidence for round 2, on `2052140` with the new tests only (commit `32ce37e`):
+- 3 cases of `test_suspended_in_window_bad_cursor` failed: the project list, the board column and search gave `400`. The other 7 cursor routes already gave `401`.
+- The 3 cases of `test_adversarial_qualified_and_aliased_detected` and `test_adversarial_early_use_before_qualified_snapshot` failed.
+- `test_adversarial_unentered_actor_snapshot_detected` failed: the old spy counted the unentered call as a guarded read.
+- `test_actor_query_is_traced_first` passed, because the code was already correct. A local change that sent `SELECT 1` before `load_actor()` made it fail. `test_actor_is_first_statement` still passed with that change. The change was then removed.
+- With the fixes (commit `f01844c`), all 51 cases of the three packet test files pass.
 
 ## Commands
 ```bash

@@ -50,7 +50,7 @@ Out of scope / non-goals:
 - Edits to `docs/requirements/`, `docs/ARCHITECTURE.md` and `docs/adr/`. Refer to "Follow-ups".
 
 ## Assumptions
-- PostgreSQL 17 docs, section 13.2.2: a REPEATABLE READ transaction sees a snapshot "as of the start of the first non-transaction-control statement in the transaction". So the first SELECT of `read_snapshot()` fixes the snapshot. `BEGIN` does not.
+- PostgreSQL 17 docs, section 13.2.2: a REPEATABLE READ transaction sees one snapshot. The snapshot is "as of the start of the first non-transaction-control statement in the transaction". So the first SELECT of `read_snapshot()` fixes the snapshot. `BEGIN` does not.
 - The session check (SES-01 item 2) stays the authentication gate. It refuses a session of a suspended user with `401`. The `401` clears the session cookie.
 - A session revocation alone is not an access change. AC-25 rule 20 does not list it. This packet does not re-check the session inside the snapshot.
 - The `disclosure_revision` value of the actor is read in the same statement as the role and the memberships. No read route reports this value to the client today.
@@ -75,6 +75,28 @@ async with actor_snapshot(engine, actor.user_id) as (connection, actor):
 ```
 
 So the request actor is out of scope after that line. No response uses two actors. The user ID never changes, so a use of `actor.user_id` before the snapshot (for example in a cursor context) is safe.
+
+Round 2: a read service decodes and checks its request inputs inside the `actor_snapshot()` block, after the actor check. So a user that is suspended in the window gets `401`, never `400` or `422`. The service keeps the order of its input errors relative to its `404` and `403` checks.
+
+### Request input checks
+Every request input that a read service checks, and where the check runs after round 2.
+
+| Input | Service function | Error | Where it runs |
+|---|---|---|---|
+| `cursor` of the project list | `projects.service.list_projects` | `400` | First step inside the block. Before round 2: before the block |
+| `cursor` of search | `search.service.search` | `400` | First step inside the block. Before round 2: before the block |
+| `cursor` of a board column | `boards.service.column_page` | `400` | First step inside the block, before the `404` and `403` of the project. Before round 2: before the block |
+| `cursor` of the board people, assignee candidates, members and users lists | `_candidate_page()`, `read_user_page()` | `400` | Inside the block, after the visibility checks, as on `5dcd4b0` |
+| `cursor` of My tasks | `my_tasks.service.my_tasks` | `400` | Inside the block, after the AC-21 role check, as on `5dcd4b0` |
+| `cursor` of the task activity and the teams list | `activity.reading.task_activity`, `teams.service.list_teams` | `400` | Inside the block, as on `5dcd4b0` |
+| `team` and `project` filter values of My tasks and the board | `_check_references()`, `check_references()` | `422` | Inside the block, after the visibility checks, as on `5dcd4b0` |
+| The search term | `search.terms.parse_term` | None. A term that can match nothing gives an empty page | Inside the block |
+
+FastAPI checks some inputs before the service runs, and these checks are out of scope:
+- the query parameter types and bounds, for example `limit`, `state`, `origin`, `done` and the path IDs
+- the router dependencies `board_order()`, `board_filter()`, `my_task_filter()` and `search_term()`.
+
+These checks do not depend on the actor.
 
 ### Read routes
 Every `GET /api/v1` route that reads business data, and how it gets its actor.
@@ -106,8 +128,11 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
 
 ### Inventory
 - A static test parses every module of `pm` with `ast`. Only `pm.db.engine` (the definition), `pm.policy.snapshot` and `check_team()` can name `read_snapshot`.
-- In each function that opens `actor_snapshot()`, the code before the `async with` uses the name `actor` only as `actor.user_id`.
-- A route test calls every `GET /api/v1` route with a valid request. Each route except `/me` opens `actor_snapshot()` at least once and never calls `read_snapshot()` directly. A new `GET` route with no entry fails the test.
+- Round 2: the static test also finds a qualified name, for example `db_engine.read_snapshot`. An import of `read_snapshot` or `actor_snapshot` under another name is always a finding.
+- In each function that opens `actor_snapshot()`, the code before the `async with` uses the name `actor` only as `actor.user_id`. This also applies to a qualified `snapshot.actor_snapshot()`.
+- A route test calls every `GET /api/v1` route with a valid request. Each route except `/me` must enter `actor_snapshot()` at least once. It must never enter `read_snapshot()` directly. A new `GET` route with no entry fails the test.
+- Round 2: the route test counts each entry into the context. A call that creates the context and never enters it does not count.
+- The static checks are best effort. The route test is the real control.
 
 ### Inputs / outputs
 - Inputs: no change.
@@ -117,14 +142,17 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
 ## Acceptance criteria
 - AC1: `actor_snapshot()` runs `load_actor()` as the first statement of the `read_snapshot()` transaction and yields that actor with the connection. A missing or suspended user raises `UnauthenticatedError(clear_cookie=True)`.
 - AC2: Every read route in the "Read routes" table decides visibility, role checks and view choice with the snapshot actor. No route uses the dependency actor for a decision, except the authentication gate.
-- AC3: An access change that commits after the dependency read and before the first statement of the snapshot does not give a mixed response. The tests show this for the project board, My tasks, the task detail, the project list and search. Each test fails on `5dcd4b0`.
-- AC4: A user that is suspended in that window gets the same `401` body and the same cleared cookie as a suspended user today, on every read route in the table. The test fails on `5dcd4b0`.
-- AC5: The inventory tests fail when a module names `read_snapshot` outside the allowed places, when a function uses the request actor before `actor_snapshot()`, or when a `GET /api/v1` route reads without `actor_snapshot()`.
+- AC3: An access change that commits between the dependency read and the first statement of the snapshot does not give a mixed response. The tests show this for the project board, My tasks, the task detail, the project list and search. Each test fails on `5dcd4b0`.
+- AC4: A user that is suspended in that window gets the `401` of a suspended user today. The body and the cleared cookie are the same. This applies on every read route in the table, also with a bad cursor. The tests fail on `5dcd4b0`, and the bad cursor tests fail on `2052140`.
+- AC5: The inventory tests fail in each of these cases:
+  - A module names `read_snapshot` outside the allowed places, also as a qualified name or under an import alias.
+  - A function uses the request actor before `actor_snapshot()`.
+  - A `GET /api/v1` route reads without entering `actor_snapshot()`.
 - AC6: The existing API tests pass without change. No write route, no migration, no dependency and no web code changes.
 - AC7: `CHANGELOG.md`, `log/changelog-2026-12-09.md`, the test plan and the PR draft describe the change and the follow-ups.
 
 ## Security considerations
-- Auth/authz impact: the change closes a window where a read used the old access with new data. For example, a removed member could read a project of the team grant, or a demoted administrator could read every project. After this packet, the access and the data come from one snapshot. The authentication gate does not change.
+- Auth/authz impact: the change closes a window where a read used the old access with new data. For example, a removed member read a project of the team grant, and a demoted administrator read every project. After this packet, the access and the data come from one snapshot. The authentication gate does not change.
 - Input handling or injection risk: none. No new input. The statements use SQLAlchemy Core with bound values.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: less exposure in the race. No new field and no new route.
@@ -142,10 +170,10 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
 - An administrator is demoted to Portfolio viewer in the window. `GET /users` gives `403`, and `GET /teams` gives the viewer view.
 
 ## Test guidance
-- AC1 -> `test_actor_snapshot.py::test_actor_is_first_statement`, `test_actor_snapshot.py::test_missing_or_suspended_user_is_unauthenticated`
+- AC1 -> `test_actor_snapshot.py::test_actor_is_first_statement`, `::test_actor_query_is_traced_first`, `test_actor_snapshot.py::test_missing_or_suspended_user_is_unauthenticated`
 - AC2 -> `test_read_snapshot_inventory.py`, `test_read_snapshot_race.py`
 - AC3 -> `test_read_snapshot_race.py::test_board_after_membership_loss`, `::test_my_tasks_after_membership_loss`, `::test_task_detail_after_membership_loss`, `::test_project_list_after_membership_loss`, `::test_search_after_membership_loss`
-- AC4 -> `test_read_snapshot_race.py::test_suspended_in_window`
+- AC4 -> `test_read_snapshot_race.py::test_suspended_in_window`, `::test_suspended_in_window_bad_cursor`, `::test_bad_cursor_order_kept`
 - AC5 -> `test_read_snapshot_inventory.py`
 - AC6 -> `make test`
 - AC7 -> review of the documents
@@ -159,3 +187,5 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
 - 2026-12-09: re-read the actor inside the snapshot, and keep the dependency as the gate. Reason: the smallest change. No route signature, no write route and no route-protection test changes. The other option was a new read dependency that returns only the user ID. That changes every read route signature and the route inventory.
 - 2026-12-09: the service rebinds the name `actor` to the snapshot actor. Reason: the request actor is then out of scope inside the service, so a later edit cannot use it by mistake. The inventory test checks the code before the snapshot.
 - 2026-12-09: `actor_snapshot()` lives in `pm.policy`, not in `pm.db`. Reason: `pm.db` must not depend on the policy package.
+- 2026-12-09, round 2 (Codex F1): a read service decodes its cursor inside the snapshot block. Reason: the `401` of a suspended user must come before any input error of the service.
+- 2026-12-09, round 2 (Codex F2): the static inventory stays a simple best-effort scan. Reason: the route test, which counts entries into the context, is the real control.
