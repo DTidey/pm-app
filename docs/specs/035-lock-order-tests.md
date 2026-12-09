@@ -1,0 +1,201 @@
+# Lock-order tests for board column and task rows (N-002)
+
+**Spec file:** `docs/specs/035-lock-order-tests.md`  
+**Spec slug:** lock-order-tests  
+**Status:** Done  
+**Owner:** Hermes (for David Tidey)  
+**Date:** 2026-12-09
+
+## Problem statement
+- N-002 is a High finding of the review re-check. DEC-30.1 (C) puts it in GATE-I2. DEC-29.4 (C) decides it: one lock order and no lock upgrades.
+- The order (ARCHITECTURE.md 4.5, C):
+  1. the `disclosure_revision` row
+  2. project rows, in ID order
+  3. board column locks, in key order
+  4. task rows, in ID order
+  5. other rows, in ID order within each table
+  6. the outbox lock.
+- DEC-37.13 (C, revised by DEC-45) deferred the N-002 evidence for column and task rows. Main had no column or task locks then. The replacement gate is Increment 2 acceptance, for the lock-order tests for column and task rows.
+- Packet 017 added the column and task row locks. Packet 036 made a responsible-team change an access change (spec 025, section d3). Packet 026 added the outbox lock.
+- The existing lock-order tests cover the helper (`test_protected_write.py`, packet 008) and the operator commands (`test_operator_access.py`, packet 038). No test records the locks of the task writes.
+- Goal: tests on real PostgreSQL for every write that locks a board column or a task row. They prove the DEC-29.4 order and the absence of upgrades.
+- Expected outcome: the N-002 Increment 2 evidence. No application code changes.
+
+## Requirements covered
+
+| ID | Status (C/P/O) | Document | What this packet does |
+|---|---|---|---|
+| N-002 | C (DEC-30.1) | 06-delivery-and-acceptance.md, GATE-I2 | The Increment 2 evidence: lock-order tests for board column and task rows |
+| DEC-29.4 | C | 07-decision-register.md, ARCHITECTURE.md 4.5 | Tests prove the order of every listed write path and the absence of lock upgrades |
+| DEC-37.13 (N-002 row) | C, revised by DEC-45 | 07-decision-register.md | Delivers the replacement gate "the lock-order tests for column and task rows" |
+| DEC-45.15 | C | 07-decision-register.md, spec 025 Decision 15 | The AT-106 scenarios stay with the increments of their features |
+| AC-28 | C (DEC-37.3) | 03-access-control.md, section 2.8 | Tests prove that a team change and a move of the same task are ordered in both orders |
+| AC-25 rule 20 (team change) | C | 03-access-control.md, section 2.4 | Tests prove the lock order of the team change of packet 036. The behaviour does not change |
+| DEC-45.16 | C | 07-decision-register.md | The team change takes `disclosure_revision` `FOR UPDATE` first. The tests check it |
+
+AT mapping:
+- AT-106 (C, AC-28): this packet adds the lock-order evidence only. By DEC-45.15, each AT-106 scenario is a gate of the increment that delivers its feature:
+  - the project-link move: no increment yet (AC-15 has no packet)
+  - the bulk team change (BK-01): Increment 3 acceptance
+  - the owner-only RAG change: Increment 4 acceptance.
+
+## Scope
+In scope:
+- A lock recorder on real PostgreSQL that reports the locks of each transaction in order, with their modes.
+- One test for each write path that locks a board column or a task row. Each test compares the recorded locks with the exact list in "Write paths".
+- Tests for the team change of spec 025, section d3.
+- Concurrency tests with barriers or holds, not sleeps. Two writes run in opposite request order on the same column and task.
+- Adversarial tests that prove the recorder fails on a wrong order, on an upgrade and on a statement with no fixed lock order.
+- An inventory test of every statement in `api/src/pm` that locks a column or a task row.
+- Move `_assert_lock_order` from `test_operator_access.py` into the new support module, so both tests use one helper.
+
+Out of scope / non-goals:
+- Application code changes. A test that finds a break reports it under "Questions for David".
+- Migrations, the live hub, the outbox, web code.
+- The AT-106 scenarios (DEC-45.15).
+- Documents under `docs/requirements/`, `docs/ARCHITECTURE.md` and `docs/adr/`. "Follow-ups" lists them.
+
+## Assumptions
+- The tests run on PostgreSQL 17 in testcontainers, like the other database tests.
+- The `postgres:17.12` test image has the contrib extension `pgrowlocks`. The container superuser can create it.
+- A write path is a protected write through `run_protected_write()`, or an operator command. The packet 018 inventory test proves that every unsafe route uses the helper.
+
+## Write paths
+Every write path that locks a board column or a task row. "Step" is the DEC-29.4 step. FOR KEY SHARE locks come from foreign key checks. The outbox lock comes last in every path with an event.
+
+| Path | Entry function | Locks in order | Tests |
+|---|---|---|---|
+| Create | `create_task()` in `tasks/service.py` | 1. `disclosure_revision` `FOR SHARE`<br>2. the project `FOR SHARE` (project task only)<br>3. the To Do column of the team board and of the project board, in key order<br>4. none: the new task row is a new row<br>5. the team and the actor `user` row, `FOR KEY SHARE`<br>6. the outbox lock | `test_create_project_task`, `test_create_operational_task` |
+| Move | `move_task()` in `tasks/service.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>3. the old and the new column on both boards, in key order (4 locks for a project task)<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor `user` row `FOR KEY SHARE`<br>6. the outbox lock | `test_move`, `test_opposite_moves_across_two_columns`, `test_move_against_team_change` |
+| Move out of Done | `move_task()` | As "Move", and at step 5 the team row `FOR SHARE` before the `user` row (packet 023) | `test_move_out_of_done` |
+| Reorder | `reorder_task()` in `tasks/reorder.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>3. the named column of the named board<br>4. the moved task and every task of the named column, `FOR NO KEY UPDATE`, in one statement with `ORDER BY id`<br>6. the outbox lock | `test_reorder` (both boards), `test_reorder_against_move_on_one_column` |
+| Text edit | `update_task()` in `tasks/edit.py`, no other team | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor `user` row<br>6. the outbox lock | `test_text_edit` |
+| Team change | `update_task()`, another team | First attempt: 1. `FOR SHARE`, then a rollback before any other lock.<br>Second attempt:<br>1. `FOR UPDATE`<br>2. the project `FOR SHARE` (project task only)<br>3. the four columns of the new team board, in key order<br>4. the task `FOR NO KEY UPDATE`<br>5. the new team and the actor `user` row, `FOR KEY SHARE`<br>6. the outbox lock.<br>The increment of `disclosure_revision` takes no new lock. | `test_team_change` (project and operational task), `test_move_against_team_change` |
+| Assignee add | `add_assignee()` in `tasks/assignees.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor and the assignee `user` rows, `FOR KEY SHARE`, in one statement (see "Questions for David")<br>6. the outbox lock | `test_assignee_add` |
+| Assignee remove | `remove_assignee()` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the `task_assignment` row (the DELETE), then the actor `user` row<br>6. the outbox lock | `test_assignee_remove` |
+| `dev-seed` | `dev_seed()` in `operator/access_change.py` | Spec 038, "Lock order (DEC-29.4)". The demo column locks and the demo task inserts | Packet 038: `test_operator_lock_order`, `test_dev_seed_restore_lock_order` |
+
+Paths left out, and why:
+- `dev-seed`: packet 038 tests already record its locks with the same step rules. This packet lists it and does not test it again.
+- Team retirement (`teams/service.py`): it counts the outstanding tasks of the team. It locks no task row and no column.
+- Project, team, membership and user writes: they lock no task row and no column.
+- Reads (boards, task detail, My tasks, search): they take no row lock and no column lock.
+- The purges of the outbox, the sessions and the notifications: they lock no task row and no column. A DELETE of a row that references a task takes no lock on the task row.
+
+## Proposed behavior / API
+### Public interface
+- No application interface changes.
+- New test support module `api/tests/lock_support.py`:
+  - `LockRecorder` and `recording(observer, *engines)`: record the locks of each transaction of the watched engines.
+  - `Transaction`: the locks of one transaction in order, the upgrades, the statements with no fixed lock order, and the end (`commit` or `rollback`).
+  - `assert_lock_order(locks)`: moved from `test_operator_access.py`, unchanged.
+  - `assert_dec_29_4(transaction)`: the order, no upgrade, and no statement with no fixed order.
+- New tests:
+  - `api/tests/test_lock_order_board.py`: one test for each write path, and the recorder adversarial tests.
+  - `api/tests/test_lock_order_concurrency.py`: the opposing writes.
+  - `api/tests/test_lock_inventory.py`: the inventory of lock statements.
+
+### How the recorder works
+- It listens to the SQLAlchemy events `begin`, `after_cursor_execute`, `commit` and `rollback` of the watched engine.
+- After each statement, a second connection (the container superuser) runs `pgrowlocks` on every table of the schema. It keeps the row locks of the backend of the statement, with their modes.
+- A row lock that is new, or stronger than before, is a lock of that statement. A stronger mode on a held row is an upgrade.
+- The strength order is `For Key Share`, `For Share`, `For No Key Update` (and `No Key Update`), `For Update` (and `Update`).
+- The column and outbox locks are `pg_advisory_xact_lock(key)` statements. The recorder takes their keys from the bound parameters. The outbox key is step 6. Every other key is step 3.
+- One statement can lock several rows. PostgreSQL locks them in the order of `ORDER BY`. The recorder reports a statement as having no fixed order when it newly locks either of these:
+  - two or more rows of one table without `ORDER BY <table>.id`
+  - rows at two or more steps.
+- Implicit locks count. An UPDATE locks its row. A foreign key check locks the referenced row `FOR KEY SHARE`.
+- The second connection cannot see a row that the transaction inserted. The recorder does not report locks on such a row. No other transaction can see that row, so none can wait for it.
+- `pgrowlocks` exists only while a test that needs it runs. The fixture creates the extension and drops it after the test.
+
+### Concurrency tests
+- `run_protected_write()` retries a deadlock (SQLSTATE `40P01`) and a lock timeout silently. A spy on its retry check records the SQLSTATE of every database error. Each test asserts an empty list.
+- A barrier (`asyncio.Barrier`) or a hold (`asyncio.Event`) makes the two writes overlap. There are no sleeps. `_wait_for_any_lock_wait()` reads `pg_stat_activity` to see that the second write waits for a lock.
+- Each test runs in both request orders. The final state must be the serial result of one order.
+
+### Inventory test
+- The test parses every module of `api/src/pm` with `ast` and lists each call that takes a column or task row lock. It uses no text match on source lines.
+- It finds these calls:
+  - `pg_advisory*` functions, and SQL text arguments that name one
+  - `.with_for_update()`, on any table
+  - `task.update()`, `task.insert()` and `task.delete()`, also in the form `update(task)`
+  - calls of the helpers `lock_columns()`, `lock_task_rows()` and `_lock_task()`
+  - inserts into a table with a foreign key to `task`. The test reads these tables from the metadata.
+- Each site must be in the list `SITES`, with its write paths. Each path names its tests, and the test checks that they exist.
+- A docstring that names a lock function is not a site.
+- Limits:
+  - The list holds the direct call sites, not every caller of a caller. The runtime tests cover the callers.
+  - The insert check finds `insert(name)` and `name.insert()` where `name` is the table name. Every table module of `api/src/pm` uses this convention.
+  - A new site that only changes a name also fails the test. This is intended: a reviewer then checks the spec table.
+
+## Acceptance criteria
+- AC1: This spec lists every write path that locks a board column or a task row, with its locks in order and its tests. It names every path that it leaves out, with the reason.
+- AC2: For each write path in "Write paths", a test on PostgreSQL 17 records the locks of the write transaction. The locks equal the list of the spec, in order. They follow the DEC-29.4 steps, with ID or key order inside each step and table. No row is locked again in a stronger mode. Every statement that locks several rows has a fixed order, except the one statement of "Questions for David".
+- AC3: The team change rolls back its shared attempt after the `disclosure_revision` `FOR SHARE` lock alone. Its second attempt takes `disclosure_revision` `FOR UPDATE` first. Then it takes the project, the four columns of the new team board and the task row, in that order. The increment takes no new lock and upgrades nothing.
+- AC4: The recorder fails a transaction with a project row after a task row. It fails task rows in falling ID order and a column lock after a task row. It fails `FOR SHARE` followed by an UPDATE of the same row, on `disclosure_revision` and on `task`. It fails one statement that locks two task rows without `ORDER BY id`.
+- AC5: At least two concurrency tests with barriers run two writes in both request orders on the same column and task rows. One test runs two moves in opposite directions across the same two columns. One test runs a reorder and a move on the same column. Each write finishes, no database error reaches the retry check, and the final board columns equal the serial result. An adversarial test proves that the same barrier with two column locks in opposite order gives a deadlock error.
+- AC6: A move and a team change of the same task run in both orders. The first write holds its locks up to the task row. The second waits for a lock, then runs. No database error reaches the retry check. Team change first: the move gets a revision conflict, and the task stays in To Do on the new team. Move first: both succeed.
+- AC7: An inventory test lists every statement in `api/src/pm` that locks a board column or a task row, with its write paths and tests. A new site fails the test. An adversarial test proves that the scan finds a new FOR clause and an advisory lock in SQL text. It also finds a task delete and an insert of a task child.
+- AC8: No application code, migration or web file changes. `CHANGELOG.md`, `log/changelog-2026-12-09.md`, the test plan and the PR draft describe the packet. The PR draft states where the AT-106 scenarios go and lists the docs sync under "Follow-ups".
+
+## Security considerations
+- Auth/authz impact: none. No application code changes. The tests check the order that protects AC-28 authority.
+- Input handling or injection risk: none. The recorder builds its query from table and column names that PostgreSQL returns, quoted with `quote_ident`. It runs in tests only.
+- Secrets or credential handling: none. The tests use the throwaway container credentials of `conftest.py`.
+- Data exposure or privacy impact: none. The tests use synthetic data in a throwaway container.
+- File system access impact: none.
+- Network or external service impact: none. The tests use the testcontainers PostgreSQL only.
+- Dependency or supply-chain impact: none. `pgrowlocks` is a contrib extension of the pinned PostgreSQL test image. No new package.
+- Security notes for reviewers/testers: the `pgrowlocks` extension needs superuser rights. Only the test container superuser creates it, and the fixture drops it after each test. The application never uses it.
+
+## Edge cases
+- A transaction that locks a row again in the same mode or a weaker mode takes no new lock. The recorder reports nothing.
+- An UPDATE of a row held `FOR UPDATE` or `FOR NO KEY UPDATE` is not an upgrade. The `disclosure_revision` increment of an access change is this case.
+- A foreign key check on a row that the transaction already holds in a stronger mode takes no new lock.
+- A row that the transaction inserted is not visible to the recorder (see "How the recorder works").
+- The team change of an operational task has no project lock. The test runs both kinds.
+- The reorder locks every task row of the named column, also rows that the actor cannot read. The test counts every row of the column.
+
+## Test guidance
+- AC1 -> review of "Write paths", `test_every_path_has_tests`
+- AC2 -> `test_create_project_task`, `test_create_operational_task`, `test_move`, `test_move_out_of_done`, `test_reorder` (2 boards), `test_text_edit`, `test_assignee_add`, `test_assignee_remove`
+- AC3 -> `test_team_change` (project and operational task)
+- AC4 -> `test_recorder_fails_on_project_after_task`, `test_recorder_fails_on_key_order`, `test_recorder_fails_on_upgrade` (2 cases), `test_recorder_fails_on_unordered_statement`
+- AC5 -> `test_opposite_moves_across_two_columns` (2 orders), `test_reorder_against_move_on_one_column` (2 orders), `test_adversarial_opposite_column_order_deadlocks`
+- AC6 -> `test_move_against_team_change` (2 orders)
+- AC7 -> `test_every_lock_site_is_listed`, `test_every_path_has_tests`, `test_adversarial_new_sites_found`
+- AC8 -> review of the diff, `CHANGELOG.md`, the log entry and the PR draft
+
+## Questions for David
+1. Assignee add locks two `user` rows outside ID order (DEC-29.4, step 5).
+   - Evidence: `test_assignee_add`. The `INSERT INTO task_assignment` checks two foreign keys to `user`: `user_id` (the assignee) and `created_by` (the actor). PostgreSQL runs the checks in constraint trigger order. Each check takes `FOR KEY SHARE` on its row. So the two `user` rows are not locked in ID order. ARCHITECTURE.md 4.5 (C) says "in ID order within each table" for step 5.
+   - Risk today: low. `FOR KEY SHARE` conflicts only with `FOR UPDATE`, a key change and a DELETE. No code deletes a `user` row.
+   - Only `lock_profiles()` takes `user` rows `FOR UPDATE`. Only the operator commands call it, and they hold `disclosure_revision` `FOR UPDATE` first. So they never run beside an assignee add.
+   - The sign-in upsert, the role change and the suspension change no key column. They take `FOR NO KEY UPDATE`, which does not conflict with `FOR KEY SHARE`. So no deadlock can occur today.
+   - Smallest fix: before the insert, lock the actor and the assignee `user` rows `FOR KEY SHARE` in one statement with `ORDER BY id`. `lock_existing_rows()` of packet 038 does this for the operator commands.
+   - Options:
+     - A: a small fix packet now. The test then drops its one known exception.
+     - B: accept it. Record in ARCHITECTURE.md 4.5 that a foreign key check of step 5 can lock rows in constraint order. The condition: only the access changes lock those rows `FOR UPDATE`.
+   - We recommend A: the step 5 rule is C, and the fix is one statement.
+   - This packet does not change the application. The test accepts exactly this one statement and fails on any other.
+
+## Open risks
+- The recorder sees the locks after each statement. It cannot see the order inside one statement. It reports a statement with no fixed order instead.
+- The concurrency tests prove the absence of a deadlock for their interleavings only. The lock order is the general argument. The per-path tests prove it.
+- The inventory finds direct call sites only. A new caller of an existing helper does not fail it. The runtime tests of each path cover the callers.
+
+## Follow-ups
+- Next docs sync: record the N-002 Increment 2 evidence in 06-delivery-and-acceptance (GATE-I2 evidence) and in 07-decision-register (DEC-37.13, N-002 row). Also update `docs/reviews/gate-i2-evidence.md`.
+- The AT-106 scenarios stay with their features (DEC-45.15):
+  - the project-link move: no increment yet
+  - the bulk team change (BK-01): Increment 3
+  - the owner-only RAG change: Increment 4.
+- Question 1: a fix packet for the `user` rows of the assignee add, or a P note in ARCHITECTURE.md 4.5.
+- ARCHITECTURE.md 4.5: possibly name the foreign key checks as step 5 locks.
+
+## Decision log
+- 2026-12-09: the recorder reads row locks from PostgreSQL (`pgrowlocks`) after each statement, not from the SQL text. Reason: it also sees implicit locks (UPDATE and foreign key checks) and the real modes, so it can report upgrades. The packet 038 replay of the statement cannot.
+- 2026-12-09: the tests call the services directly on the runtime role. Reason: the HTTP layer adds session transactions with no column or task lock. The packet 018 inventory proves that every unsafe route uses the write helper.
+- 2026-12-09: the inventory uses the syntax tree, not a text match. Reason: a text match also finds comments and docstrings. Renamed functions still fail the test, which is intended.
+- 2026-12-09: `_assert_lock_order` moves to `lock_support.py`. Reason: two test files need it. The hold and lock-wait helpers stay where they are. Other test files already import them from there.
+- 2026-12-09: the assignee add order gap goes to "Questions for David". Reason: the brief allows no application change. The risk today is low.
