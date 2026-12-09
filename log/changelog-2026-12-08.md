@@ -86,3 +86,19 @@
 
 ## Packet 037 round 2: why a viewer's project result has no link
 - AC-02: a Portfolio viewer gets no project board. `ProjectList` shows a viewer's project names as text. The results page now does the same.
+
+## Packet 037 round 3 (2026-12-09): why the display-ID match has its own branch
+- Rounds 1 and 2 joined the number predicates and the name or title `LIKE` with one `OR` for a bare number. PostgreSQL cannot use the display-number index for such an `OR`. The recorded plan showed a Seq Scan on `task` and on `project`.
+- PM-16 A keeps display-ID lookups indexed. So each record type now has a display-ID branch and a text branch, joined by `UNION ALL`.
+- The display-ID branch holds only the exact number and the prefix ranges. The plan uses bitmap index scans on the unique index, about 0.1 ms each.
+
+## Packet 037 round 3: why the text branch uses `NOT` and no `GROUP BY`
+- A record can match by number and by title. The text branch leaves out the rows of the display-ID branch with `NOT` of its condition.
+- So the branches never overlap. Each record appears once, in its best group. The total, the keyset key and the cursor stay the same as before.
+- A `GROUP BY` with `min(grp)` gives the same result. But it adds an aggregate over all branches, and the plans become harder to read.
+- The text branch reads the authorised rows with a sequential scan anyway, so the extra `NOT` costs nothing that an index can save.
+
+## Packet 037 round 3: why the search page wraps text
+- A valid 200-character term with no space, or a long project or team name, overflowed a phone. Only `.card-title` wrapped.
+- The rule `overflow-wrap: anywhere` now covers the term line and every result paragraph. The selectors are scoped to the search page, so other screens do not change.
+- jsdom applies no stylesheet, and Vitest gives an empty string for a CSS import. So a repo test checks the rule in `styles.css`, and a Vitest test checks the classes on the elements.

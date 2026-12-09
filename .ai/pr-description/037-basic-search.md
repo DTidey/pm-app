@@ -1,3 +1,14 @@
+## Round 3 (review of 45b8777)
+- The round 2 review of tip `45b8777` gave CHANGES REQUESTED: bare-number index use, narrow-view wrapping.
+- Finding 1, `api/src/pm/modules/search/service.py` (`_id_match`, `_text_match`, `_branches`, `search_branches`, `search_hits`):
+  - Each record type now has a display-ID branch and a text branch, joined by `UNION ALL`. Both use the same selector and archive filter.
+  - The display-ID branch holds only the exact number and the prefix ranges. So the unique index serves it, also for a bare number.
+  - The text branch leaves out the display-ID rows. So a record appears once, in its best group. Totals, the sort and the cursor rules do not change.
+- Finding 2, `web/src/Search.tsx` (the term line) and `web/src/styles.css` (`.search-term`, `.search-results p`): the term and every result paragraph use `overflow-wrap: anywhere`. Other screens do not change.
+- Generalising checks:
+  - `test_every_shape_keeps_id_and_text_apart` explains each branch of every query shape. No display-ID predicate shares a branch with a text predicate. The test plan lists each shape and its plan.
+  - Every element of `Search.tsx` that shows a term, a name, a title or a team name now wraps. `SearchForm.tsx` shows the term only inside the input, which scrolls its own text.
+
 ## Round 2 (review findings and PM-16 A)
 - Finding 1, `web/src/App.tsx` (search memory and the results page key): the memory holds the role. The role is in the key of the results page. A change to Portfolio viewer drops pending and loaded task results.
 - Finding 2, `api/src/pm/modules/search/terms.py` (`parse_term`): every `T-` and `P-` term is scoped to display IDs. `T-` alone lists every readable ID of the type. `T-12a` matches nothing. Neither searches text.
@@ -32,11 +43,14 @@
 - No migration, no extension, no dependency change. No change to `run_protected_write()`, the outbox or the live hub.
 
 ## Indexes and query plans
-- `T-` and `P-` terms use the existing unique indexes `task_display_number_key` and `project_display_number_key`.
+- `T-` and `P-` terms, and the display-ID branches of a bare number, use the existing unique indexes `task_display_number_key` and `project_display_number_key`.
+- Round 3: the display-ID match and the text match are separate branches per record type, joined by `UNION ALL`.
 - The prefix match is a set of number ranges `[v * 10^k, (v + 1) * 10^k - 1]`, so PostgreSQL 17 uses a BitmapOr of index scans.
 - At 20,000 tasks and 2,000 projects, `EXPLAIN ANALYZE` gives these times:
-  - `T-` and `P-` terms: 0.13 ms to 0.29 ms
-  - a number alone or a text term: about 11 ms, with a sequential scan of both tables.
+  - `T-` and `P-` terms: 0.12 ms to 0.24 ms
+  - a number alone: about 9 ms to 15 ms. The display-ID branches take about 0.1 ms each, and the task text branch takes the rest
+  - a text term: about 11 ms, with a sequential scan of both tables (PM-16 A)
+  - the `T-` branch alone, with all 20,000 tasks: about 107 ms.
 - The test plan records the plans. `api/tests/test_search_plans.py` checks the index use.
 
 ## Migrations of the parallel packets
@@ -72,8 +86,8 @@
 - [x] AC5: Within each group, projects come before tasks, then display ID ascending. Pages follow this one order with no repeat and no gap. The total counts every authorised match before pagination. A cursor of another term or another list gives `400 invalid_cursor`.
 - [x] AC6: A Portfolio viewer gets projects only. A Contributor gets the projects and tasks that the selectors allow. An administrator gets every unarchived project and task. Hidden records are absent from the items and the total. Hidden records are restricted projects without a grant, their tasks, and operational tasks of other teams or of a retired team. A missing display ID and an unreadable display ID give the same body.
 - [x] AC7: Search returns unarchived records only (D-06). An archived project, an archived task and a task of an archived project are absent. There is no archive switch.
-- [x] AC8: A `T-` term and a `P-` term use the unique display-number index in the PostgreSQL 17 query plan. The test plan records the plans. The packet adds no migration and no extension.
-- [x] AC9: The header has a search form for every role. The results page lists results with links to the task page and, except for Portfolio viewers, the project board. A change of the user or the role, and a session end, drop the term and the results. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. The term is never in the page address or the history state.
+- [x] AC8: In the PostgreSQL 17 plan, the unique display-number index serves `T-` terms, `P-` terms and the display-ID branches of a number alone. No display-ID predicate shares a branch with a text predicate. The test plan records the plans of every query shape. The packet adds no migration and no extension.
+- [x] AC9: The header has a search form for every role. The results page lists results with links to the task page and, except for Portfolio viewers, the project board. A change of the user or the role, and a session end, drop the term and the results. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. In the narrow view, the term, names and titles wrap, also with no space. The term is never in the page address or the history state.
 - [x] AC10: `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change, the deferred FND-01 parts and the follow-ups.
 
 ## Security Review
@@ -93,16 +107,17 @@
 ## Validation
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test` passed:
-  - pytest: 2651 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers
-  - Vitest: 25 files and 495 tests passed
+  - pytest: 2662 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers
+  - Vitest: 25 files and 496 tests passed
   - the web build and `check:no-eval` passed.
 - `make security` passed: Bandit 0 issues, pip-audit found no known vulnerabilities, npm audit found 0 vulnerabilities in `web/` and `e2e/`.
 - `make precommit` passed (ruff and ruff-format).
-- The checks above ran again after the round 2 commits.
-- New tests: 53 cases in `api/tests/test_search_api.py`, 31 in `api/tests/test_search_terms.py`, 7 in `api/tests/test_search_plans.py`, 17 in `web/src/Search.test.tsx` and 1 in `web/src/route.test.ts`.
+- The checks above ran again after the round 3 commits.
+- New tests: 55 cases in `api/tests/test_search_api.py`, 31 in `api/tests/test_search_terms.py`, 14 in `api/tests/test_search_plans.py`, 18 in `web/src/Search.test.tsx`, 1 in `web/src/route.test.ts` and 2 in `tests/test_web_config.py`.
 - Changed inventory tests: `test_route_protection.py`, `test_viewer_team_exposure.py` (the walk now sends a query string), `test_cursor_keys.py`, `test_storable_text.py`, `tests/test_e2e_runner.py`, `tests/test_workflow_docs.py` and `web/src/adminRequests.test.tsx`.
 - Round 1: the tests came after the code. Three mutation checks show that the tests catch an archive leak, a wrong group order and a search memory of another user.
 - Round 2: 6 new API cases and 5 new web tests failed against the round 1 code, then passed with the fixes. The test plan lists them.
+- Round 3: `test_bare_number_uses_both_indexes` failed against the round 2 `service.py`. The new wrap test failed against the round 2 `Search.tsx`. Both pass with the fixes.
 - `make e2e-dev` did not run. The brief excludes it. The e2e leak check forbids one more text, "Search projects".
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `3896e0b` as the base.
 - The tests ran with `UV_NO_SYNC=1` and `PYTHONPATH` on the worktree `api/src`, and a worktree `web/node_modules`. The shared `.venv` did not change.
@@ -120,6 +135,7 @@
 
 ## Open Risks
 - Name, title and bare-number text matching uses a sequential scan (David, PM-16 A, 2026-12-08). At 20,000 tasks it takes about 11 ms. A much larger data set costs more until a `pg_trgm` index exists.
+- `T-` or `P-` alone lists every readable row of the type, so no index narrows it. The whole `T-` branch takes about 107 ms at 20,000 tasks. Packet 033 measures it.
 - The plan test depends on the PostgreSQL 17 planner with fresh statistics. A planner change can turn the bitmap scans into another index scan form. The test then fails and needs a review, not a silent pass.
 - The e2e smoke test did not run. Only the leak-check list changed there.
 - The archive switch of FND-01 is missing until Increment 4.

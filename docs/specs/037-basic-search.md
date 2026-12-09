@@ -148,11 +148,27 @@ For a digit string `d` with value `v`:
 - No migration. The search uses these existing indexes:
   - `task_display_number_key` (unique, `task.display_number`)
   - `project_display_number_key` (unique, `project.display_number`).
-- A `T-` or `P-` term uses a bitmap index scan of the unique index. The test plan records the plans from PostgreSQL 17.
-- A number alone and a text term match names and titles with `lower(...) LIKE '%term%'`. No btree index serves an infix match. So these queries use a sequential scan of the authorised rows. David, PM-16 A, 2026-12-08, accepts this until OI-12 confirms `pg_trgm`.
+- Round 3: each record type has up to two branches, joined by `UNION ALL`. Both use the same selector and the same archive filter.
+  - The display-ID branch holds only the display-number predicates: the exact number and the prefix ranges. No `OR` joins it to a text predicate. So the unique index serves it.
+  - The text branch holds the name or title `LIKE`. It leaves out the rows that the display-ID branch returns (`NOT` of its condition).
+  - The branches never overlap. So each record appears once, in its best group, and the total counts each record once.
+- The query shapes:
+
+| Term | Branches | Plan of each branch |
+|---|---|---|
+| `T-<digits>` | Task display ID | Bitmap index scans on `task_display_number_key` |
+| `P-<digits>` | Project display ID | Bitmap index scans on `project_display_number_key` |
+| `<digits>` alone | Project display ID, project text, task display ID, task text | The two display-ID branches use their unique index. The two text branches use a sequential scan |
+| Other text, for example `RI-3` | Project text, task text | Sequential scan |
+| `T-` or `P-` alone | Every display ID of the type | A scan of every authorised row of the type. Every row matches, so no index narrows it |
+
+- No btree index serves an infix `LIKE`. So the text branches use a sequential scan of the authorised rows. David, PM-16 A, 2026-12-08, accepts this until OI-12 confirms `pg_trgm`.
 - Measured with `EXPLAIN ANALYZE` at 20,000 tasks and 2,000 projects:
-  - `T-` and `P-` terms: 0.13 ms to 0.29 ms
-  - a number alone or a text term: about 11 ms.
+  - `T-` and `P-` terms: 0.12 ms to 0.24 ms
+  - a number alone: about 9 ms to 15 ms. The display-ID branches take about 0.1 ms each. The task text branch takes the rest
+  - a text term: about 11 ms
+  - the `T-` branch alone, with every one of the 20,000 tasks: about 107 ms.
+- The test plan records the plans.
 
 ### Web
 - The user bar holds a search form for every role:
@@ -169,6 +185,7 @@ For a digit string `d` with value `v`:
   - shows "N of M shown" and Load more
   - has distinct states: no term, loading, no match, failure with Try again, and invalid term.
 - The narrow view wraps the user bar and the form. The results use the card list styles of My tasks.
+- Round 3: the term line and every result paragraph use `overflow-wrap: anywhere`. A 200-character term with no space, or a long project or team name, then wraps on a phone. Other screens do not change.
 
 ### Examples
 ```text
@@ -189,8 +206,8 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - AC5: Within each group, projects come before tasks, then display ID ascending. Pages follow this one order with no repeat and no gap. The total counts every authorised match before pagination. A cursor of another term or another list gives `400 invalid_cursor`.
 - AC6: A Portfolio viewer gets projects only. A Contributor gets the projects and tasks that the selectors allow. An administrator gets every unarchived project and task. Hidden records are absent from the items and the total. Hidden records are restricted projects without a grant, their tasks, and operational tasks of other teams or of a retired team. A missing display ID and an unreadable display ID give the same body.
 - AC7: Search returns unarchived records only (D-06). An archived project, an archived task and a task of an archived project are absent. There is no archive switch.
-- AC8: A `T-` term and a `P-` term use the unique display-number index in the PostgreSQL 17 query plan. The test plan records the plans. The packet adds no migration and no extension.
-- AC9: The header has a search form for every role. The results page lists results with links to the task page and, except for Portfolio viewers, the project board. A change of the user or the role, and a session end, drop the term and the results. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. The term is never in the page address or the history state.
+- AC8: In the PostgreSQL 17 plan, the unique display-number index serves `T-` terms, `P-` terms and the display-ID branches of a number alone. No display-ID predicate shares a branch with a text predicate. The test plan records the plans of every query shape. The packet adds no migration and no extension.
+- AC9: The header has a search form for every role. The results page lists results with links to the task page and, except for Portfolio viewers, the project board. A change of the user or the role, and a session end, drop the term and the results. It has distinct no-term, loading, no-match, failure and invalid states, Load more, keyboard access and the narrow view. In the narrow view, the term, names and titles wrap, also with no space. The term is never in the page address or the history state.
 - AC10: `CHANGELOG.md`, `log/changelog-2026-12-08.md`, the test plan and the PR draft describe the change, the deferred FND-01 parts and the follow-ups.
 
 ## Security considerations
@@ -226,13 +243,13 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 ## Test guidance
 - AC1 -> `test_search_api.py::test_roles_and_session`, `test_term_validation`, `test_term_limit`
 - AC2 -> `test_search_api.py::test_task_prefix_scope`, `test_project_prefix_scope`, `test_empty_suffix_lists_the_type`, `test_invalid_suffix_matches_nothing`, `test_search_terms.py`
-- AC3 -> `test_search_api.py::test_number_alone_order`
+- AC3 -> `test_search_api.py::test_number_alone_order`, `test_number_and_title_match_once`, `test_number_and_title_paging`
 - AC4 -> `test_search_api.py::test_text_and_ri_terms`, `test_canonical_id_not_a_term`, `test_like_characters_literal`
 - AC5 -> `test_search_api.py::test_paging_no_repeat_no_gap`, `test_cursor_bound_to_term`
 - AC6 -> `test_search_api.py::test_viewer_projects_only`, `test_contributor_scope`, `test_missing_and_hidden_same_body`, `test_retired_team_and_suspended`
 - AC7 -> `test_search_api.py::test_archived_records_absent`
-- AC8 -> `test_search_plans.py`
-- AC9 -> `web/src/Search.test.tsx`, `web/src/route.test.ts`
+- AC8 -> `test_search_plans.py`: `test_prefixed_terms_use_the_unique_index`, `test_bare_number_uses_both_indexes`, `test_every_shape_keeps_id_and_text_apart`, `test_prefix_alone_lists_the_type`
+- AC9 -> `web/src/Search.test.tsx`, `web/src/route.test.ts`, `tests/test_web_config.py::test_search_page_text_wraps`
 - AC10 -> review of the documents
 
 ## Follow-ups
@@ -252,3 +269,4 @@ GET /api/v1/search?q=T-99999 -> {"items": [], "total": 0, "next_cursor": null}, 
 - 2026-12-08: The term stays in app memory, not in the address. DEC-44.3 and DEC-29.5 apply the same rule to the board text term.
 - 2026-12-08: David, PM-16 A: defer indexed text matching until OI-12 confirms `pg_trgm`. Name, title and bare-number text matching can use a sequential scan. Display-ID lookups stay indexed. No migration and no extension in this packet.
 - 2026-12-08, round 2: every `T-` and `P-` term is a display-ID term (FND-01). A suffix that is not digits matches nothing. A viewer's project result has no board link. A user, role or session change drops the search.
+- 2026-12-09, round 3: a display-ID branch and a text branch per record type, joined by `UNION ALL`. The text branch leaves out the display-ID rows, so no `GROUP BY` is necessary. The search page text wraps on a phone.

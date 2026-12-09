@@ -155,6 +155,8 @@ async def test_prefix_alone_lists_the_type(world: World) -> None:
     sql = str(branches[0].compile(dialect=world.engine.dialect))
     assert "LIKE" not in sql
     assert not _has_id_predicate(sql)
+    if os.environ.get("SEARCH_PRINT_PLANS"):
+        print(f"\n=== branch q=T- task ===\n{await _plan(world.engine, branches[0])}")
 
 
 async def test_text_plans_recorded(world: World) -> None:

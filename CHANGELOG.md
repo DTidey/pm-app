@@ -134,6 +134,8 @@ Release policy:
   - `T-` and `P-` terms use the existing unique display-number indexes. No migration. Name, title and bare-number text matching uses a sequential scan until OI-12 confirms `pg_trgm` (David, PM-16 A, 2026-12-08)
   - round 2: every `T-` or `P-` term searches display IDs only. `T-` alone lists every readable task. `T-12a` matches nothing
   - round 2: a change of the user or the role, and a session end, drop the search. A Portfolio viewer's project results have no board link
+  - round 3: a bare number keeps its display-ID match on the unique indexes. The display-ID match and the text match are separate branches, and each record appears once
+  - round 3: the search term, names and titles wrap on a phone
   - the search form in the user bar and the results page at `/search`. The term stays in page memory, never in the address
   - the README section "Search".
 
