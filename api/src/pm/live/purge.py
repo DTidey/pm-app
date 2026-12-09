@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
 
-from sqlalchemy import Interval, delete, func, literal
+from sqlalchemy import Interval, delete, func, literal_column
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -19,13 +18,15 @@ from pm.live.models import outbox
 
 logger = logging.getLogger(__name__)
 
-RETENTION = timedelta(hours=24)  # C (DEC-45.10)
+# C (DEC-45.10). Exactly 24 hours: a timedelta reaches PostgreSQL as "1 day", which is 23 or 25
+# hours across a daylight-saving change in the session time zone (round 4, finding 4).
+RETENTION = literal_column("interval '24 hours'", Interval())
 PURGE_INTERVAL_SECONDS = 3600.0  # C (DEC-45.17): every hour
 
 
 async def purge_outbox(connection: AsyncConnection) -> int:
     """Delete the rows whose `created_at` is more than 24 hours before `now()`. Return the count."""
-    cutoff = func.now() - literal(RETENTION, Interval())
+    cutoff = func.now() - RETENTION
     deleted = await connection.execute(delete(outbox).where(outbox.c.created_at < cutoff))
     return deleted.rowcount
 

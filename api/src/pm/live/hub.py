@@ -100,20 +100,26 @@ class LiveHub:
         self._receivers.append(receiver)
 
     async def run(self) -> None:
-        """Listen and read until cancelled. Reconnect after a database or network failure."""
+        """Listen and read until cancelled. Reconnect after a database or network failure.
+
+        A stopped hub never reports that it listens (round 4, finding 3).
+        """
         delay = FIRST_RETRY_SECONDS
-        while True:
-            try:
-                await self._session()
-            except CONNECTION_ERRORS as error:
-                if self._listening:  # a working connection was lost: start the backoff again
-                    delay = FIRST_RETRY_SECONDS
-                self._listening = False
-                logger.warning(
-                    "Live hub lost the database (%s). Retry in %s s", _kind(error), delay
-                )
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, MAX_RETRY_SECONDS)
+        try:
+            while True:
+                try:
+                    await self._session()
+                except CONNECTION_ERRORS as error:
+                    if self._listening:  # a working connection was lost: restart the backoff
+                        delay = FIRST_RETRY_SECONDS
+                    self._listening = False
+                    logger.warning(
+                        "Live hub lost the database (%s). Retry in %s s", _kind(error), delay
+                    )
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, MAX_RETRY_SECONDS)
+        finally:
+            self._listening = False
 
     async def _session(self) -> None:
         """One `LISTEN` connection. `close()` only frees the socket, so a stalled peer cannot hold
@@ -191,18 +197,22 @@ async def _ping(connection: psycopg.AsyncConnection[Any]) -> None:
 async def _check_alive(connection: psycopg.AsyncConnection[Any]) -> None:
     """Raise ListenerStalledError when the liveness query gets no answer within the bound.
 
-    The query runs as its own task. On a stall the hub closes the connection first, so the
-    cancelled query fails at once instead of waiting on psycopg's own cancel request.
+    The query runs as its own task. On a stall, and when the hub stops during the query, the hub
+    closes the connection first, so the cancelled query ends at once instead of waiting on
+    psycopg's own cancel request. No probe task outlives this call (round 4, finding 3).
     """
     ping = asyncio.ensure_future(_ping(connection))
-    done, _pending = await asyncio.wait({ping}, timeout=LIVENESS_TIMEOUT_SECONDS)
-    if ping in done:
-        ping.result()  # a database error takes the reconnect path
-        return
-    await connection.close()
-    ping.cancel()
-    await asyncio.gather(ping, return_exceptions=True)
-    raise ListenerStalledError()
+    try:
+        done, _pending = await asyncio.wait({ping}, timeout=LIVENESS_TIMEOUT_SECONDS)
+        if ping in done:
+            ping.result()  # a database error takes the reconnect path
+            return
+        raise ListenerStalledError()
+    finally:
+        if not ping.done():
+            await connection.close()
+            ping.cancel()
+            await asyncio.gather(ping, return_exceptions=True)
 
 
 def _signal_shape_ok(channel: Channel, payload: str) -> bool:

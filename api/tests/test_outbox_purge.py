@@ -10,6 +10,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -110,3 +111,37 @@ async def test_failed_run_keeps_timer(
     failed = [r.message for r in caplog.records if "failed" in r.message]
     assert failed == ["Outbox purge failed (OperationalError). Next run in 1 hour"]
     assert not any("secret detail" in r.getMessage() for r in caplog.records)
+
+
+# ---- Round 4, finding 4: an exact 24-hour cutoff across a daylight-saving change (AC8) ----
+
+
+def _zone_with_dst_start(now_utc: datetime) -> str:
+    """A POSIX time zone (PostgreSQL appendix B.5): standard time UTC+0, and summer time (one
+    hour ahead) starting 12 to 13 hours before `now_utc`. `Jn` days never count 29 February."""
+    start = (now_utc - timedelta(hours=12)).replace(minute=0, second=0, microsecond=0)
+    day = start.timetuple().tm_yday
+    leap = start.year % 4 == 0 and (start.year % 100 != 0 or start.year % 400 == 0)
+    if leap and start.month > 2:
+        day -= 1
+    end = (day + 149) % 365 + 1
+    return f"AAA0BBB,J{day}/{start.hour},J{end}/2"
+
+
+# AC8 (DEC-45.10): "24 hours" is an exact interval. In a session time zone whose summer time
+# began within the last day, "1 day" would be 23 hours. A row 23.5 hours old stays, and a row
+# 24.5 hours old goes.
+async def test_purge_exact_hours_across_dst(world: World, runtime: AsyncEngine) -> None:
+    await _empty(world)
+    young = await _row(world, "23 hours 30 minutes")
+    old = await _row(world, "24 hours 30 minutes")
+    async with runtime.begin() as connection:
+        now_utc = await connection.scalar(text("SELECT now()"))
+        assert isinstance(now_utc, datetime)
+        zone = _zone_with_dst_start(now_utc.astimezone(UTC))
+        await connection.execute(text(f"SET LOCAL TIME ZONE '{zone}'"))
+        span = await connection.scalar(text("SELECT now() - (now() - interval '1 day')"))
+        assert span == timedelta(hours=23)  # the zone really moves "1 day" to 23 hours
+        assert await purge_outbox(connection) == 1
+    assert await _exists(world, young)
+    assert not await _exists(world, old)

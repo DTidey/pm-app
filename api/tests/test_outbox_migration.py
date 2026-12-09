@@ -43,9 +43,20 @@ def _insert(engine: Engine, event_type: str = "task.changed", payload: str = "{}
     execute(engine, INSERT, id=uuid.uuid7(), type=event_type, payload=payload)
 
 
-# AC1 (OI-12): exactly INSERT, SELECT, DELETE on the table and USAGE on the sequence
+def _table_granted(engine: Engine) -> set[str]:
+    """`_granted()` plus PostgreSQL 17 `MAINTAIN` (round 4, finding 5)."""
+    maintain = scalar(
+        engine,
+        "SELECT has_table_privilege(:role, 'outbox', 'MAINTAIN')",
+        role=RUNTIME_ROLE,
+    )
+    return _granted(engine, "outbox") | ({"MAINTAIN"} if maintain else set())
+
+
+# AC1 (OI-12): exactly INSERT, SELECT, DELETE on the table and USAGE on the sequence. No
+# MAINTAIN (PostgreSQL 17: VACUUM, ANALYZE, CLUSTER, REINDEX, REFRESH and LOCK TABLE).
 def test_runtime_role_outbox_privileges(owner_engine: Engine) -> None:
-    assert _granted(owner_engine, "outbox") == {"SELECT", "INSERT", "DELETE"}
+    assert _table_granted(owner_engine) == {"SELECT", "INSERT", "DELETE"}
     assert _sequence_granted(owner_engine) == {"USAGE"}
 
 
@@ -129,7 +140,7 @@ def test_downgrade_removes_outbox(owner_url: str, monkeypatch: pytest.MonkeyPatc
         assert scalar(engine, objects) == 0
         command.upgrade(config, "head")
         assert scalar(engine, objects) == 2
-        assert _granted(engine, "outbox") == {"SELECT", "INSERT", "DELETE"}
+        assert _table_granted(engine) == {"SELECT", "INSERT", "DELETE"}
         assert _sequence_granted(engine) == {"USAGE"}
     finally:
         engine.dispose()

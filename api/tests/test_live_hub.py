@@ -318,3 +318,32 @@ async def test_boundary_drops_bad_signals(
     errors = _errors(caplog)
     assert len(errors) == 3
     assert not any("not-a-session-id" in line for line in errors)
+
+
+# ---- Round 4, finding 3: shut-down during a liveness probe (AC7, AC9) ----
+
+
+# AC7: the hub stops while its liveness probe waits. No probe task is left, and the hub no
+# longer reports that it listens.
+async def test_stop_during_probe(runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hub_module, "LIVENESS_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(hub_module, "LIVENESS_TIMEOUT_SECONDS", 60.0)
+    probing = asyncio.Event()
+    probes: list[asyncio.Task[Any]] = []
+
+    async def ping(_connection: Any) -> None:
+        current = asyncio.current_task()
+        assert current is not None
+        probes.append(current)
+        probing.set()
+        await asyncio.Event().wait()  # the probe is still running when the hub stops
+
+    monkeypatch.setattr(hub_module, "_ping", ping)
+    probe = HubProbe(runtime)
+    await probe.start()
+    async with asyncio.timeout(5):
+        await probing.wait()
+    await probe.stop()
+    await asyncio.sleep(0)  # give a cancelled task one turn to finish
+    assert probes and all(task.done() for task in probes)
+    assert not probe.hub.listening
