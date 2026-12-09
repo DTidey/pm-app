@@ -65,6 +65,12 @@
   - Network: one more long-lived database connection for `LISTEN`, with the same TLS rules as the pool (DEC-31.5, OI-13).
   - Input: the channel names are constants, and the statements use bound values.
 
+## Round 5 (Hermes, David's PM-21 A)
+- Finding 1: `PM_RUNTIME_DATABASE_ROLE` now refuses the reserved role names `public`, `none`, `current_role`, `current_user` and `session_user`, and the `pg_` prefix (`api/src/pm/config.py`, `runtime_role_allowed()`). Migrations 0002 to 0007 grant to this role, so a `GRANT ... TO public` is no longer possible.
+- Finding 2: `test_logout_without_session_sends_nothing` now sends the CSRF token of the unknown cookie. That sign-out reaches the route and answers `204`. The sign-out without a cookie answers `403` from the CSRF check.
+- Test first: the reserved-name cases of `test_adversarial_runtime_role_name_refused` failed at `5c74706` and pass now.
+- Findings 3, 4 and 5 are open risks (David, PM-21 A). Finding 6 needs no change (PM-20 A).
+
 ## Round 4
 - David answered PM-20 A on 2026-12-09. Findings 1, 2 and 6 do not change code. "Open Risks" records findings 1 and 2.
 - Finding 3: a stopped hub ends its liveness probe and clears `listening`. Refer to `api/src/pm/live/hub.py:121` (`run()`) and `api/src/pm/live/hub.py:211` (`_check_alive()`).
@@ -126,6 +132,9 @@
 - Hub stall detection (David, PM-20 A, 2026-12-09). Stall detection is best effort in this packet.
   - The hub can still stall while it sets up `LISTEN`, or while it reads the outbox through the pool.
   - The liveness probe can delay the 1-second outbox read for up to 5 seconds.
+- A test database URL with `connect_timeout` stops the hub with a duplicate-keyword error (`hub.py:128`). Production URLs are not affected unless they set it (David, PM-21 A, 2026-12-09).
+- The daylight-saving purge test picks a wrong time zone change only when it runs on 29 February (David, PM-21 A, 2026-12-09).
+- The move example in the spec has no expected revisions, so the request as written gets a `422`. The example is wrong, not the route (David, PM-21 A, 2026-12-09).
 - OI-13 stays open. Production needs one direct or session-pooled `LISTEN` connection to the central instance. The API now needs the pool plus one connection.
 - The outbox lock serialises the last step of every write with events. DEC-37.10 requires a measurement on the central instance before the Increment 2 live acceptance (packet 033).
 - The development stack (`api-dev`) now opens the `LISTEN` connection at start-up and runs the hourly purge on its database. A database without migration `0007` gives a logged hub error and a retry loop until the migration runs.

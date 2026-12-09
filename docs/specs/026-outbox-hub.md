@@ -272,6 +272,9 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - Hub stall detection (David, PM-20 A, 2026-12-09). Stall detection is best effort in this packet.
   - The hub can still stall while it sets up `LISTEN`, or while it reads the outbox through the pool.
   - The liveness probe can delay the 1-second outbox read for up to 5 seconds.
+- A test database URL with `connect_timeout` stops the hub with a duplicate-keyword error (`hub.py:128`). Production URLs are not affected unless they set it (David, PM-21 A, 2026-12-09).
+- The daylight-saving purge test picks a wrong time zone change only when it runs on 29 February (David, PM-21 A, 2026-12-09).
+- The move example in the spec has no expected revisions, so the request as written gets a `422`. The example is wrong, not the route (David, PM-21 A, 2026-12-09).
 
 ## Follow-ups
 - ARCHITECTURE.md 6.2: record the outbox order key, the event payload keys of this spec and the `boards` key.
@@ -284,6 +287,7 @@ POST /auth/logout -> 204, NOTIFY session_ended '<session id>'
 - Packet 035: the lock-order tests can include the outbox lock as the last lock.
 
 ## Decision log
+- 2026-12-09, round 5 (David, PM-21 A): the runtime role name refuses the PostgreSQL reserved role names and the `pg_` prefix, because the migrations grant to it.
 - 2026-12-08: the collector lives on `WriteAuthority`. Every work function already receives the authority, so no new argument reaches the route layer.
 - 2026-12-08: `bump_disclosure_revision()` writes `access.changed` and the signal itself. A caller cannot increment the revision without the event (ARCHITECTURE.md 6.4: every increment publishes `access.changed`).
 - 2026-12-08: `delete_session()` sends `session_ended`. Both `logout()` and `callback()` call it, so one place covers both.

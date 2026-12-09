@@ -16,7 +16,7 @@ from identity_support import Browser, scalar, sign_in
 from outbox_support import listener, received
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.sessions import delete_session
-from pm.auth.tokens import session_token_hash
+from pm.auth.tokens import csrf_token, session_token_hash
 
 CHANNEL = "session_ended"
 
@@ -63,7 +63,8 @@ async def test_sign_in_replacing_session(
         assert await received(listening) == [(CHANNEL, first)]
 
 
-# AC5 adversarial: a sign-out with an unknown token, or without a cookie, sends nothing
+# AC5 adversarial: a sign-out with an unknown token, or without a cookie, sends nothing.
+# Round 5 (PM-21 A): the unknown-token sign-out passes the CSRF check and reaches the route
 async def test_logout_without_session_sends_nothing(
     app: FastAPI, issuer: FakeIssuer, clean_identity: Engine, identity_urls: tuple[str, str]
 ) -> None:
@@ -72,9 +73,10 @@ async def test_logout_without_session_sends_nothing(
     csrf = await _csrf(browser)
     async with listener(identity_urls[0], CHANNEL) as listening:
         browser.cookies[SESSION_COOKIE] = "not-a-session-token"
-        await browser.logout(csrf)
+        assert (await browser.logout(csrf_token("not-a-session-token"))).status == 204
         browser.cookies.pop(SESSION_COOKIE, None)
-        await browser.logout(csrf)
+        # Without a cookie the CSRF check refuses the request before the route runs
+        assert (await browser.logout(csrf)).status == 403
         assert await received(listening) == []
     assert scalar(clean_identity, "SELECT count(*) FROM session") == 1
 
