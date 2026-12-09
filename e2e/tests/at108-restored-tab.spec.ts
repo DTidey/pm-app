@@ -10,12 +10,14 @@ import {
   expectRestoredFromCache,
   expectSignedInAs,
   firstUserTexts,
+  historyWriteProblems,
   loginOnDex,
   onlyFirst,
   project,
   recordAddresses,
   recordApiCaching,
   recordCacheNotUsed,
+  recordHistoryWrites,
   recordTabs,
   visibleData,
 } from "./browser-state";
@@ -31,6 +33,7 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   context,
 }) => {
   const caching = recordApiCaching(context);
+  const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
   const one = await context.newPage();
   const two = await context.newPage();
@@ -72,7 +75,9 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   ];
 
   const reports = tabs.reportsOf(two);
+  let restoreFrom = 0;
   await test.step("tab two goes Back: the board document comes from the cache and shows B", async () => {
+    restoreFrom = reports.mark();
     await two.goBack({ waitUntil: "commit" });
     expect(new URL(two.url()).pathname).toBe(boardPath);
     await expectSignedInAs(two, second, forbidden);
@@ -82,11 +87,12 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
 
   await test.step("prove the restore from the cache, then check every frame", async () => {
     console.log(`restored tab: reasons ${JSON.stringify(cacheNotUsed)}`);
-    expectRestoredFromCache(reports.reports, boardPath, cacheNotUsed);
+    expectRestoredFromCache(reports.reports, boardPath, cacheNotUsed, restoreFrom);
     // Tab one clears before it renders, from the sign-out on. Tab two shows only B.
     const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...reports.leaks(0, forbidden)];
     expect(leaks, "frames with data of A after the sign-out of A").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
+    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

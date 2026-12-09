@@ -13,24 +13,33 @@ import {
   firstUserTexts,
   focusTab,
   historyStep,
+  historyWriteProblems,
   loginOnDex,
   onlyFirst,
   project,
   recordAddresses,
   recordApiCaching,
   recordCacheNotUsed,
+  recordHistoryWrites,
   recordTabs,
+  returnState,
+  seedBrowserStorage,
   shownText,
   staleFrames,
+  storedSeeds,
   visibleData,
 } from "./browser-state";
-import { MY_TASKS, PROJECTS, USERS, column, signIn, signedInText } from "./support";
+import { MY_TASKS, PROJECTS, USERS, card, column, signIn, signedInText } from "./support";
 
 const first = USERS.owner;
 const second = USERS.contributor;
-// A project that only A can read (README "Synthetic users"), and a board filter term of A.
+// A project that only A can read (README "Synthetic users").
 const SEARCH_TERM = "Private budget";
-const FILTER_TERM = "at108 owner filter";
+// Round 3: a board filter of A that keeps one known task visible: T-1 "Agree the page list" of
+// Website relaunch, team Platform (the demo fixture). B can read this task too, so the term is
+// not a forbidden text. The checks read the filter summary and the field instead.
+const TEXT_TERM = "page list";
+const KNOWN_TASK = "Agree the page list";
 const SEARCH_LABEL = "Search projects and tasks";
 // Any document outside the application. Leaving a page by a normal navigation puts its document
 // in the back-forward cache.
@@ -40,6 +49,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   context,
 }) => {
   const caching = recordApiCaching(context);
+  const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
   const [one, two, three] = [
     await context.newPage(),
@@ -67,17 +77,38 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(one.getByRole("button", { name: "Clear filters" })).toBeVisible();
   });
 
+  const website = project(firstData, "Website relaunch");
   await test.step("tab two: a board with a text filter and a team filter of A", async () => {
     await focusTab(context, two);
     await two.goto("/projects");
     await two.getByRole("link", { name: "Website relaunch" }).click();
     await expect(column(two, "To Do")).toBeVisible();
     await two.getByRole("button", { name: "Show filters" }).click();
-    await two.getByLabel("Title or ID").fill(FILTER_TERM);
+    await two.getByLabel("Title or ID").fill(TEXT_TERM);
     await two.getByRole("button", { name: "Apply" }).click();
-    await expect(two.getByText(`title or ID contains "${FILTER_TERM}"`)).toBeVisible();
+    await expect(two.getByText(`title or ID contains "${TEXT_TERM}"`)).toBeVisible();
     await two.getByRole("checkbox", { name: "Platform" }).check();
     await expect(two).toHaveURL(/\?team=[0-9a-f-]{36}$/);
+    await expect(card(column(two, "To Do"), KNOWN_TASK)).toBeVisible();
+  });
+
+  await test.step("tab two: the return from the known task restores the filter for A", async () => {
+    await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
+    await expect(two).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    await two.getByRole("link", { name: "Back to board" }).click();
+    await expect(two.getByText(`title or ID contains "${TEXT_TERM}"`)).toBeVisible();
+    await expect(card(column(two, "To Do"), KNOWN_TASK)).toBeVisible();
+    // Open the task again: tab two waits on the task page, with the board return state of A.
+    await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
+    await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
+    expect((await returnState(two))?.projectId, "the board return state of A").toBe(website.id);
+  });
+
+  await test.step("seed the session storage of tabs one and two", async () => {
+    for (const page of [one, two]) {
+      await seedBrowserStorage(page, false);
+      expect(await storedSeeds(page)).toEqual(["sessionStorage"]);
+    }
   });
 
   // Round 2: tab three keeps the board of Private budget of A in the back-forward cache.
@@ -101,8 +132,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   const forbidden = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     SEARCH_TERM,
-    FILTER_TERM,
   ];
+  // The text filter is never in an address or a history state (KX-07).
+  const notInAddresses = [...forbidden, TEXT_TERM];
   await expectSignedInAs(three, second, forbidden);
 
   await test.step("tab one gets the focus: B on My tasks with the default filters", async () => {
@@ -113,6 +145,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(one.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
     await expect(one.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
     await expect(one.getByRole("searchbox", { name: SEARCH_LABEL })).toHaveValue("");
+    expect(await storedSeeds(one), "the session storage of tab one").toEqual([]);
   });
 
   await test.step("tab one goes Back to the search entry of A: the prompt, no results", async () => {
@@ -130,15 +163,23 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expectSignedInAs(one, second, forbidden);
   });
 
-  await test.step("tab two gets the focus: B on the board with no filter", async () => {
+  await test.step("tab two gets the focus: B on the task page, with no return state of A", async () => {
     await focusTab(context, two);
     await expectSignedInAs(two, second, forbidden);
+    await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
+    expect(await returnState(two), "the board return state of A").toBeNull();
+    expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
+  });
+
+  await test.step("B returns to the board from the task: the filter stays empty", async () => {
+    await two.getByRole("link", { name: "Back to board" }).click();
     await expect(column(two, "To Do")).toBeVisible();
     expect(new URL(two.url()).search, "the filter of A in the address").toBe("");
     await expect(two.getByText("No filters.")).toBeVisible();
     await two.getByRole("button", { name: "Show filters" }).click();
     await expect(two.getByLabel("Title or ID")).toHaveValue("");
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
+    await expectSignedInAs(two, second, forbidden);
   });
 
   await test.step("tab three: the project list of B", async () => {
@@ -150,8 +191,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
 
   await test.step("tab three: Back to the board of A from the cache, then Forward, as B", async () => {
     const check = () => expectSignedInAs(three, second, forbidden);
+    const from = tabs.reportsOf(three).mark();
     await backAndForward(three, privatePath, 6, check, async () => {
-      expectRestoredFromCache(tabs.reportsOf(three).reports, privatePath, cacheNotUsed);
+      expectRestoredFromCache(tabs.reportsOf(three).reports, privatePath, cacheNotUsed, from);
       // B cannot read Private budget, so the board shows the answer for a missing project.
       await expect(three.getByRole("alert")).toHaveText("This project was not found.");
     });
@@ -170,7 +212,8 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     console.log(`account switch: frames of tabs one and two before the switch check: ${stale}`);
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with data of A after the switch").toEqual([]);
-    expectIdOnlyAddresses(addresses.flat(), forbidden);
+    expectIdOnlyAddresses(addresses.flat(), notInAddresses);
+    expect(historyWriteProblems(historyWrites, notInAddresses), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

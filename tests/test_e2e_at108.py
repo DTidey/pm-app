@@ -28,6 +28,7 @@ CASES = {
     "at108-restored-tab.spec.ts": "a restored tab",
     "at108-account-switch.spec.ts": "an account switch",
     "at108-session-expiry.spec.ts": "session expiry",
+    "at108-screen-signed-out.spec.ts": "a screen 401 in both orders (round 3)",
 }
 BFCACHE_SWITCH = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
 
@@ -163,6 +164,7 @@ FOCUS_CASES = {
     "at108-two-tabs.spec.ts",
     "at108-account-switch.spec.ts",
     "at108-session-expiry.spec.ts",
+    "at108-screen-signed-out.spec.ts",
 }
 
 
@@ -316,3 +318,78 @@ def test_adversarial_address_value_with_data_detected(key: str, value: str) -> N
 
 def test_adversarial_search_key_refused() -> None:
     assert "q" not in _address_query()
+
+
+# Round 3 (PM-29 A): the route paths, the fragment, the history writes and the return state
+def test_round3_address_and_history_checks() -> None:
+    shared = (TESTS / "browser-state.ts").read_text("utf-8")
+    for text in (
+        "export const ADDRESS_PATHS: RegExp[] = [",
+        "new RegExp(`^/tasks/${UUID}$`),",
+        "unexpected fragment",
+        "export function returnStateProblems(",
+        'if (keys.join(",") !== "projectId,query") {',
+        "export async function recordHistoryWrites(",
+        'for (const method of ["pushState", "replaceState"] as const) {',
+        'const problems = shown.length === 0 ? ["no history write recorded"] : [];',
+    ):
+        assert text in shared, text
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_each_case_checks_history_writes(name: str) -> None:
+    spec = (TESTS / name).read_text("utf-8")
+    assert "await recordHistoryWrites(context)" in spec
+    assert "historyWriteProblems(historyWrites," in spec
+
+
+# Round 3: a restore proof needs the first-frame report of that restore, after a mark
+def test_restore_needs_its_own_first_frame() -> None:
+    shared = (TESTS / "browser-state.ts").read_text("utf-8")
+    assert 'report.event === "first-frame" && report.persisted && report.path === path' in shared
+    for name in (
+        "at108-restored-tab.spec.ts",
+        "at108-account-switch.spec.ts",
+        "at108-session-expiry.spec.ts",
+    ):
+        spec = (TESTS / name).read_text("utf-8")
+        assert re.search(r"expectRestoredFromCache\([^;]*, (from|restoreFrom)\);", spec), name
+
+
+# Round 3: the recorder polls the field values each frame, and its negative control sets and
+# clears an existing field value with no event
+def test_recorder_polls_field_values() -> None:
+    leaks = (TESTS / "leaks.ts").read_text("utf-8")
+    assert "requestAnimationFrame(pollFields);" in leaks
+    control = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    assert '"/field-set-clear"' in control
+    assert "a script that sets and clears a field value across frames fails" in control
+
+
+# Round 3: the screen 401 case runs both orders and requires the same purge
+def test_screen_401_case_runs_both_orders() -> None:
+    spec = (TESTS / "at108-screen-signed-out.spec.ts").read_text("utf-8")
+    assert '{ name: "the screen 401 before the /me 401", first: SCREEN, held: ME },' in spec
+    assert '{ name: "the /me 401 before the screen 401", first: ME, held: SCREEN },' in spec
+    assert (
+        'expect(answers, "the order of the 401 answers").toEqual([order.first, order.held]);'
+        in spec
+    )
+    assert 'expect(await returnState(page), "the board return state").toBeNull();' in spec
+    assert 'expect(await storedSeeds(page), "seeded entries after the 401").toEqual([]);' in spec
+
+
+# Round 3: the two-tab and account-switch cases seed storage and check the return state
+@pytest.mark.parametrize("name", ["at108-two-tabs.spec.ts", "at108-account-switch.spec.ts"])
+def test_seeds_and_return_state_in_sign_out_and_switch(name: str) -> None:
+    spec = (TESTS / name).read_text("utf-8")
+    assert "await seedBrowserStorage(page" in spec
+    assert "expect(await returnState(two)" in spec and ").toBeNull();" in spec
+
+
+# Round 3: the account switch returns from a known task, for A with the filter, for B without
+def test_switch_return_from_the_known_task() -> None:
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    assert 'const KNOWN_TASK = "Agree the page list";' in spec
+    assert "the return from the known task restores the filter for A" in spec
+    assert "B returns to the board from the task: the filter stays empty" in spec

@@ -16,12 +16,14 @@ import {
   focusLeaks,
   focusTab,
   historyStep,
+  historyWriteProblems,
   loginOnDex,
   onlyFirst,
   project,
   recordAddresses,
   recordApiCaching,
   recordCacheNotUsed,
+  recordHistoryWrites,
   recordTabs,
   seedBrowserStorage,
   shownText,
@@ -55,6 +57,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
   context,
 }) => {
   const caching = recordApiCaching(context);
+  const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
   const [one, two, three] = [
     await context.newPage(),
@@ -165,10 +168,11 @@ test("an expired session shows no signed-in data, and the next action signs in a
 
   await test.step("tab three goes Back: the task page of A comes from the cache and shows B", async () => {
     await focusTab(context, three);
+    const from = tabs.reportsOf(three).mark();
     expect(await historyStep(three, "back"), "a Back entry").toBe(true);
     expect(new URL(three.url()).pathname).toBe(taskPath);
     await expectSignedInAs(three, second, forbiddenForSecond);
-    expectRestoredFromCache(tabs.reportsOf(three).reports, taskPath, cacheNotUsed);
+    expectRestoredFromCache(tabs.reportsOf(three).reports, taskPath, cacheNotUsed, from);
   });
 
   await test.step("no frame after the expiry showed data of A", async () => {
@@ -187,6 +191,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the expiry").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
+    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

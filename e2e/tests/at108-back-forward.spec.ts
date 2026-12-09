@@ -10,11 +10,13 @@ import {
   expectSignedOut,
   firstUserTexts,
   historyStep,
+  historyWriteProblems,
   isApplicationAddress,
   onlyFirst,
   project,
   recordAddresses,
   recordApiCaching,
+  recordHistoryWrites,
   recordTabs,
   visibleData,
 } from "./browser-state";
@@ -39,6 +41,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   context,
 }) => {
   const caching = recordApiCaching(context);
+  const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
   const addresses = recordAddresses(page);
   const reports = tabs.reportsOf(page);
@@ -143,6 +146,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     // During and after the sign-in of B, B's own user bar is allowed, but not A's.
     expect(reports.leaks(signInFrom, forbiddenForSecond), "frames of B").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
+    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

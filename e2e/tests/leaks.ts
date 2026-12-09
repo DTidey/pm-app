@@ -137,6 +137,18 @@ export async function installRecorderScript(context: BrowserContext): Promise<vo
       attributes: true,
       attributeFilter: ["value", "hidden"],
     });
+    // Round 3: a script can set `input.value` with no mutation and no event. A check in each
+    // animation frame reports a change of the visible field values.
+    let shownValues = "";
+    const pollFields = () => {
+      const values = fieldValues().join("\n");
+      if (values !== shownValues) {
+        shownValues = values;
+        send("change");
+      }
+      requestAnimationFrame(pollFields);
+    };
+    requestAnimationFrame(pollFields);
     document.addEventListener("visibilitychange", () => {
       send("visibilitychange");
       if (document.visibilityState === "visible") {

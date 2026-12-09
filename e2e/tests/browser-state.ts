@@ -29,14 +29,34 @@ export const ADDRESS_QUERY: Record<string, RegExp> = {
   origin: /^(?:project|operational)$/,
 };
 
-// The problems of one application address: a forbidden text in it, an unknown query key, or a
-// value that its key does not allow.
+// Round 3: the routes of web/src/route.ts. A route ID is a full UUID. Any other path fails.
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+export const ADDRESS_PATHS: RegExp[] = [
+  /^\/$/,
+  /^\/projects$/,
+  new RegExp(`^/projects/${UUID}$`),
+  new RegExp(`^/tasks/${UUID}$`),
+  /^\/my-tasks$/,
+  /^\/search$/,
+  /^\/admin\/users$/,
+  /^\/admin\/teams$/,
+  new RegExp(`^/admin/teams/${UUID}$`),
+];
+
+// The problems of one application address: a forbidden text in it, a path that is not a route
+// with a full ID, a fragment, an unknown query key, or a value that its key does not allow.
 export function addressProblems(address: string, forbidden: string[]): string[] {
   const url = new URL(address);
   const decoded = decodeURIComponent(url.pathname + url.search + url.hash);
   const problems = forbidden
     .filter((text) => decoded.includes(text))
     .map((text) => `${address} holds "${text}"`);
+  if (!ADDRESS_PATHS.some((path) => path.test(url.pathname))) {
+    problems.push(`${address}: the path is not a route with a full ID`);
+  }
+  if (url.hash !== "") {
+    problems.push(`${address}: unexpected fragment ${url.hash}`);
+  }
   for (const [key, value] of url.searchParams) {
     const allowed = Object.hasOwn(ADDRESS_QUERY, key) ? ADDRESS_QUERY[key] : undefined;
     if (allowed === undefined) {
@@ -44,6 +64,73 @@ export function addressProblems(address: string, forbidden: string[]): string[] 
     } else if (!allowed.test(value)) {
       problems.push(`${address}: query ${key} has the value "${value}"`);
     }
+  }
+  return problems;
+}
+
+// Round 3: the history state that the app writes is null or the board return state
+// (web/src/route.ts, BoardReturn): exactly `projectId`, a full ID, and `query`, a page query of
+// known keys and values.
+export function returnStateProblems(state: unknown, forbidden: string[]): string[] {
+  if (state === null || state === undefined) {
+    return [];
+  }
+  const text = JSON.stringify(state);
+  const problems = forbidden.filter((item) => text.includes(item)).map((item) => `holds "${item}"`);
+  if (typeof state !== "object" || Array.isArray(state)) {
+    return [...problems, `not an object: ${text}`];
+  }
+  const record = state as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  if (keys.join(",") !== "projectId,query") {
+    problems.push(`keys ${keys.join(",")}`);
+  }
+  if (typeof record.projectId !== "string" || !ID.test(record.projectId)) {
+    problems.push(`projectId ${String(record.projectId)}`);
+  }
+  if (typeof record.query !== "string") {
+    problems.push(`query ${String(record.query)}`);
+  } else {
+    const project = typeof record.projectId === "string" ? record.projectId : "x";
+    const address = `https://pm.localhost/projects/${project}?${record.query}`;
+    problems.push(...addressProblems(address, forbidden).map((item) => `query: ${item}`));
+  }
+  return problems;
+}
+
+// Round 3: every pushState and replaceState of every document of the context, from its start,
+// also the writes that a later purge replaces.
+export interface HistoryWrite {
+  method: string;
+  url: string;
+  state: unknown;
+}
+
+export async function recordHistoryWrites(context: BrowserContext): Promise<HistoryWrite[]> {
+  const writes: HistoryWrite[] = [];
+  await context.exposeBinding("pmE2eHistory", (_source, write: HistoryWrite) => {
+    writes.push(write);
+  });
+  await context.addInitScript(() => {
+    const target = window as unknown as { pmE2eHistory?: (write: unknown) => Promise<void> };
+    for (const method of ["pushState", "replaceState"] as const) {
+      const original = history[method].bind(history);
+      history[method] = (state: unknown, unused: string, url?: string | URL | null) => {
+        original(state, unused, url);
+        void target.pmE2eHistory?.({ method, url: location.href, state: structuredClone(state) });
+      };
+    }
+  });
+  return writes;
+}
+
+// The problems of the recorded history writes of the application: each address and each state.
+export function historyWriteProblems(writes: HistoryWrite[], forbidden: string[]): string[] {
+  const shown = writes.filter((write) => isApplicationAddress(write.url));
+  const problems = shown.length === 0 ? ["no history write recorded"] : [];
+  for (const write of shown) {
+    problems.push(...addressProblems(write.url, forbidden));
+    problems.push(...returnStateProblems(write.state, forbidden).map((item) => `${write.url}: ${item}`));
   }
   return problems;
 }
@@ -236,6 +323,12 @@ export async function historyStep(page: Page, step: "back" | "forward"): Promise
   const before = page.url();
   const options = { waitUntil: "commit" as const };
   await (step === "back" ? page.goBack(options) : page.goForward(options));
+  // Round 3: a page outside the application (Dex) gets no check, so wait until its document is
+  // complete. Otherwise the next step can start during its navigation, and Chromium detaches the
+  // target. A page from the back-forward cache fires no load event, but it is already complete.
+  if (!isApplicationAddress(page.url())) {
+    await page.waitForFunction(() => document.readyState === "complete");
+  }
   return page.url() !== before;
 }
 
@@ -283,13 +376,25 @@ export async function recordCacheNotUsed(context: BrowserContext, page: Page): P
 }
 
 // The tab came back from the back-forward cache: a pageshow report with persisted true for the
-// path, and no reason from Chromium.
-export function expectRestoredFromCache(reports: Report[], path: string, reasons: string[]): void {
+// path, after the mark `from` that the caller takes before the history step, and no reason from
+// Chromium. Round 3: a first-frame report of that restore must follow the pageshow, so the
+// frame check reads the first painted frame of this navigation.
+export function expectRestoredFromCache(
+  reports: Report[],
+  path: string,
+  reasons: string[],
+  from = 0,
+): void {
   expect(reasons, "reasons why Back did not use the back-forward cache").toEqual([]);
-  const restored = reports.some(
+  const after = reports.slice(from);
+  const shown = after.findIndex(
     (report) => report.event === "pageshow" && report.persisted && report.path === path,
   );
-  expect(restored, `pageshow with persisted true for ${path}`).toBe(true);
+  expect(shown, `pageshow with persisted true for ${path}`).toBeGreaterThanOrEqual(0);
+  const frame = after
+    .slice(shown + 1)
+    .some((report) => report.event === "first-frame" && report.persisted && report.path === path);
+  expect(frame, `first-frame report of the restore of ${path}`).toBe(true);
 }
 
 // Round 2: entries that the app must purge at a session end (clearBrowserState() in
@@ -297,13 +402,25 @@ export function expectRestoredFromCache(reports: Report[], path: string, reasons
 // itself stores nothing there, so a test seeds them. A skipped purge leaves them.
 export const SEED = "pm-e2e-034-seed";
 
-export async function seedBrowserStorage(page: Page): Promise<void> {
-  await page.evaluate(async (seed) => {
-    localStorage.setItem(seed, seed);
-    sessionStorage.setItem(seed, seed);
-    const cache = await caches.open(seed);
-    await cache.put(`/${seed}`, new Response(seed));
-  }, SEED);
+// `shared: false` seeds only the session storage of the tab. localStorage and the Cache Storage
+// belong to the whole origin, so every tab of the browser sees them.
+export async function seedBrowserStorage(page: Page, shared = true): Promise<void> {
+  await page.evaluate(
+    async ({ seed, all }) => {
+      sessionStorage.setItem(seed, seed);
+      if (all) {
+        localStorage.setItem(seed, seed);
+        const cache = await caches.open(seed);
+        await cache.put(`/${seed}`, new Response(seed));
+      }
+    },
+    { seed: SEED, all: shared },
+  );
+}
+
+// The board return state of the current history entry, or null.
+export async function returnState(page: Page): Promise<{ projectId?: string } | null> {
+  return page.evaluate(() => window.history.state as { projectId?: string } | null);
 }
 
 export async function storedSeeds(page: Page): Promise<string[]> {
@@ -364,6 +481,7 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
       .filter((field) => field.type !== "password")
       .map((field) => field.value),
     history: JSON.stringify(window.history.state) ?? "",
+    historyState: window.history.state as unknown,
     storage: [localStorage.length, sessionStorage.length],
     caches: "caches" in window ? (await caches.keys()).length : 0,
   }));
@@ -372,6 +490,7 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
     expect(state.fields.join("\n"), `a form field holds "${text}"`).not.toContain(text);
     expect(state.history, `history state holds "${text}"`).not.toContain(text);
   }
+  expect(returnStateProblems(state.historyState, forbidden), "history state").toEqual([]);
   expect(state.storage, "localStorage and sessionStorage").toEqual([0, 0]);
   expect(state.caches, "Cache Storage").toBe(0);
 }

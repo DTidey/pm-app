@@ -4,7 +4,13 @@
 // frame later, and that the signed-out shell passes.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { addressProblems, focusLeaks } from "./browser-state";
+import {
+  type HistoryWrite,
+  addressProblems,
+  focusLeaks,
+  historyWriteProblems,
+  returnStateProblems,
+} from "./browser-state";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
 import { SIGN_OUT, SIGNED_IN_PREFIX, USERS } from "./support";
 
@@ -34,7 +40,20 @@ const FIELD_FLASH_SCRIPT =
   'document.getElementsByTagName("input")[0].value = "";' +
   "}));</script>";
 
+// Round 3: an existing empty field that a script fills for a few frames, then clears. Only the
+// value property changes: no attribute, no node and no event.
+const SCRIPT_TERM = "term set by a script";
+const FIELD_SET_CLEAR_SCRIPT =
+  "<script>const field = document.getElementsByTagName(\"input\")[0];" +
+  "requestAnimationFrame(() => requestAnimationFrame(() => {" +
+  `field.value = ${JSON.stringify(SCRIPT_TERM)};` +
+  "requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {" +
+  'field.value = "";' +
+  "})));" +
+  "}));</script>";
+
 const PAGES: Record<string, string> = {
+  "/field-set-clear": `<main><label>Search <input type="search" value=""></label></main>${FIELD_SET_CLEAR_SCRIPT}`,
   "/field-flash": `<main><label>Search <input type="search" value="${OLD_TERM}"></label></main>${FIELD_FLASH_SCRIPT}`,
   "/user-bar": `<main>${USER_BAR}</main>`,
   "/user-bar-flash": `<main>${USER_BAR}</main>${FLASH_SCRIPT}`,
@@ -156,6 +175,10 @@ test("a search term, a name or an unknown value in an address fails the address 
     "https://pm.localhost/projects?assignment=anyone",
     `https://pm.localhost/projects/${ID}?sort=title&dir=sideways`,
     "https://pm.localhost/tasks/Private%20budget",
+    // Round 3: a route ID that is not a full ID, an unknown path and a fragment.
+    "https://pm.localhost/projects/123",
+    "https://pm.localhost/unknown",
+    `https://pm.localhost/projects/${ID}#Private`,
   ]) {
     expect(addressProblems(address, ["Private budget"]), address).not.toEqual([]);
   }
@@ -166,4 +189,44 @@ test("a visibilitychange snapshot is not a leak, but the frame after it is", () 
   const after: Report = { event: "first-frame", persisted: false, path: "/x", text: userBar };
   expect(leakingReports([before], focusForbidden)).toEqual([]);
   expect(leakingReports([before, after], focusForbidden)).not.toEqual([]);
+});
+
+test("a script that sets and clears a field value across frames fails the leak check", async ({
+  page,
+  context,
+}) => {
+  const reports = await record(page, context, "/field-set-clear");
+  await expect.poll(() => reports.some((report) => report.text.includes(SCRIPT_TERM))).toBe(true);
+  await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+  const leaks = leakingReports(reports, forbiddenTexts(person, [SCRIPT_TERM]));
+  expect(leaks.flatMap((leak) => leak.found)).toContain(SCRIPT_TERM);
+});
+
+// Round 3: the history state of the app is null or the board return state with known keys.
+test("a board return state with a full ID and a known query passes the state check", () => {
+  expect(returnStateProblems(null, ["Private budget"])).toEqual([]);
+  const state = { projectId: ID, query: `team=${ID}&sort=title&dir=asc` };
+  expect(returnStateProblems(state, ["Private budget"])).toEqual([]);
+});
+
+test("a history state with data, an extra key or an unknown query fails the state check", () => {
+  for (const state of [
+    { projectId: ID, query: "", title: "Private budget" },
+    { projectId: "P-12", query: "" },
+    { projectId: ID, query: "q=confidential" },
+    { projectId: ID },
+    "Private budget",
+  ]) {
+    expect(returnStateProblems(state, ["Private budget"]), JSON.stringify(state)).not.toEqual([]);
+  }
+});
+
+test("a history write check over no write fails, and a write with data fails", () => {
+  expect(historyWriteProblems([], [])).not.toEqual([]);
+  const write: HistoryWrite = {
+    method: "pushState",
+    url: `https://pm.localhost/projects/${ID}`,
+    state: { projectId: ID, query: "q=Private%20budget" },
+  };
+  expect(historyWriteProblems([write], ["Private budget"])).not.toEqual([]);
 });
