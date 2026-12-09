@@ -167,8 +167,25 @@ def test_runtime_role_name_accepted(role: str) -> None:
     assert settings.runtime_database_role == role
 
 
+# Round 5 (David, PM-21 A): a GRANT to a reserved role name reaches other roles. PUBLIC reaches
+# every role, so the reserved names and the reserved `pg_` prefix are refused too
 @pytest.mark.parametrize(
-    "role", ["PM", "pm runtime", "pm;drop", 'pm"x', "1pm", "a" * 64, "pm-runtime"]
+    "role",
+    [
+        "PM",
+        "pm runtime",
+        "pm;drop",
+        'pm"x',
+        "1pm",
+        "a" * 64,
+        "pm-runtime",
+        "public",
+        "none",
+        "current_role",
+        "current_user",
+        "session_user",
+        "pg_monitor",
+    ],
 )
 def test_adversarial_runtime_role_name_refused(role: str) -> None:
     with pytest.raises(ValidationError, match="PM_RUNTIME_DATABASE_ROLE"):

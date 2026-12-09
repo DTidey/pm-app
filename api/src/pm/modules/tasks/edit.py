@@ -9,17 +9,24 @@ Packet 036 (AC-25 rule 20, Decision 16 A): a team change is an access change. Ev
 starts with `disclosure_revision` FOR SHARE. When the body names another team, that transaction
 rolls back and the update restarts once as an access change: `disclosure_revision` FOR UPDATE
 first, then the same locks, and the increment in the same transaction. No lock is upgraded.
+
+Packet 026 (spec 025, sections c and d3): a text change adds `column.changed {detail}` and
+`task.changed {detail}`. A team change adds `column.changed {scope}` and `task.changed {scope}`
+with the old team, and the increment adds `access.changed` with the old and new team.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.live.enums import Change
+from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import edited_details, record_task_activity, team_details
 from pm.modules.tasks.detail import read_detail
@@ -75,6 +82,7 @@ async def _apply(
     locked: Any,
     body: TaskUpdate,
     new_team: uuid.UUID | None,
+    events: OutboxEvents,
 ) -> None:
     """Write the changed values and one event for each kind of change (ACT-01)."""
     fields = _changed_fields(body, locked)
@@ -103,6 +111,41 @@ async def _apply(
         await record_task_activity(
             connection, action=ActivityAction.TASK_TEAM_CHANGED, details=details, **event
         )
+    _live_events(events, locked, fields, new_team)
+
+
+def _live_events(
+    events: OutboxEvents, locked: Any, fields: list[str], new_team: uuid.UUID | None
+) -> None:
+    """Spec 025, section c: the detail events, then the scope events with the old team."""
+    column = locked.workflow_state
+    if fields:
+        column_changed(events, locked, column, Change.DETAIL)
+        task_changed(events, locked, Change.DETAIL, fields)
+    if new_team is not None:
+        moved = _Scope(locked.id, locked.project_id, new_team)
+        column_changed(events, moved, column, Change.SCOPE, old_team_id=locked.team_id)
+        task_changed(events, moved, Change.SCOPE, ["team_id"], old_team_id=locked.team_id)
+
+
+@dataclass(frozen=True)
+class _Scope:
+    """The task after a team change, for the event payloads."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID | None
+    team_id: uuid.UUID
+
+
+def _team_change(locked: Any, new_team: uuid.UUID) -> dict[str, Any]:
+    """The `access.changed` payload: the hub reads the old and the new team (spec 025, d3)."""
+    return {
+        "kind": ActivityAction.TASK_TEAM_CHANGED.value,
+        "task_id": locked.id,
+        "project_id": locked.project_id,
+        "from_team_id": locked.team_id,
+        "to_team_id": new_team,
+    }
 
 
 class _AccessChangeNeeded(Exception):
@@ -116,6 +159,7 @@ async def _update(
     expected: int,
     body: TaskUpdate,
     access_change: bool,
+    events: OutboxEvents,
 ) -> TaskDetail:
     """One attempt of the update, after the `disclosure_revision` lock of `run_protected_write()`.
 
@@ -140,9 +184,10 @@ async def _update(
         raise ForbiddenError()
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
-    await _apply(connection, actor, locked, body, new_team)
+    await _apply(connection, actor, locked, body, new_team, events)
     if new_team is not None:
-        await bump_disclosure_revision(connection)  # AC-25 rule 20: old-team access ends
+        # AC-25 rule 20: old-team access ends
+        await bump_disclosure_revision(connection, events, _team_change(locked, new_team))
     return await read_detail(connection, actor, task_id)
 
 
@@ -159,7 +204,13 @@ async def update_task(
     def attempt(access_change: bool) -> Work:
         async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskDetail:
             return await _update(
-                connection, authority.actor, task_id, expected, body, access_change
+                connection,
+                authority.actor,
+                task_id,
+                expected,
+                body,
+                access_change,
+                authority.events,
             )
 
         return work

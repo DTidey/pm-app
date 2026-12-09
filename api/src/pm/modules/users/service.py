@@ -5,6 +5,9 @@ Every write is an access change (AC-25 rule 20). It runs in `run_protected_write
 `access_change=True`, so two access changes never overlap and the actor is re-read after the
 exclusive `disclosure_revision` lock (AC-28, DEC-29.4). Then the target `user` row is locked
 (step 5 of the lock order). A request that changes nothing writes nothing.
+
+Packet 026: the increment also writes the internal `access.changed` event with the user ID, and
+for a role change the old and new role (spec 025, section d).
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ CURSOR_CONTEXT = "users"
 ROLE_CHANGED = "user.role_changed"
 SUSPENDED = "user.suspended"
 REACTIVATED = "user.reactivated"
+ROLE_KEYS = ("from_role", "to_role")  # the audit details that `access.changed` also carries
 
 # The audit action and details of a change, or None when the request changes nothing.
 Change = tuple[str, dict[str, Any]] | None
@@ -113,8 +117,10 @@ async def _write(engine: AsyncEngine, actor: Actor, user_id: uuid.UUID, apply: A
             raise NotFoundError()
         change = await apply(connection, row)
         if change is not None:
-            await bump_disclosure_revision(connection)
             action, details = change
+            access = {"kind": action, "user_id": user_id}
+            access.update({key: details[key] for key in ROLE_KEYS if key in details})
+            await bump_disclosure_revision(connection, authority.events, access)
             await write_audit(
                 connection, action, api_operator_account(fresh.user_id), user_id, details
             )

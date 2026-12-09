@@ -117,7 +117,7 @@ source_modules = [
     "pm.modules.*.schemas",
     "pm.modules.*.enums",
 ]
-forbidden_modules = ["pm.modules.*.models", "pm.policy.models"]
+forbidden_modules = ["pm.modules.*.models", "pm.policy.models", "pm.live.models"]
 allow_indirect_imports = true
 # Reviewed exceptions (POL-01): the development fixtures write the tables directly, and the
 # migration table registry imports every table module so that Alembic sees all tables.
@@ -126,6 +126,7 @@ ignore_imports = [
     "pm.operator.demo_fixture -> pm.modules.*.models",
     "pm.db.tables -> pm.modules.*.models",
     "pm.db.tables -> pm.policy.models",
+    "pm.db.tables -> pm.live.models",
 ]
 
 [[tool.importlinter.contracts]]

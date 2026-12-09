@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role, login_request, session, user
 from pm.auth.tokens import new_token, session_token_hash
+from pm.live.channels import notify
+from pm.live.enums import Channel
 
 # SES-01 item 6: one activity write per 30 seconds at most, so the idle deadline adds 30 seconds.
 # DEC-09 approves this tolerance.
@@ -113,9 +115,19 @@ async def refresh_activity(
     return result.rowcount == 1
 
 
-async def delete_session(connection: AsyncConnection, token_hash: bytes) -> None:
-    """Sign-out deletes the session row (ARCHITECTURE.md 4.1)."""
-    await connection.execute(delete(session).where(session.c.token_hash == token_hash))
+async def delete_session(connection: AsyncConnection, token_hash: bytes) -> uuid.UUID | None:
+    """Sign-out deletes the session row (ARCHITECTURE.md 4.1). Return its ID, or None.
+
+    Packet 026 (DEC-45.8, spec 025 section d): a deleted row also sends `NOTIFY session_ended`
+    with the session row ID, never the token or its hash. Sign-out and a sign-in that replaces
+    an earlier session both call this function.
+    """
+    deleted = await connection.scalar(
+        delete(session).where(session.c.token_hash == token_hash).returning(session.c.id)
+    )
+    if deleted is not None:
+        await notify(connection, Channel.SESSION_ENDED, str(deleted))
+    return deleted
 
 
 async def suspend_user(connection: AsyncConnection, user_id: uuid.UUID) -> int:

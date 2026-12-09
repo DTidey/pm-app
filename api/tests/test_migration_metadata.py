@@ -40,6 +40,8 @@ EXPECTED_TABLES = {
     # Packet 019: assignees and notification records (revision 0006).
     "task_assignment",
     "notification",
+    # Packet 026: the live outbox (revision 0007).
+    "outbox",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the

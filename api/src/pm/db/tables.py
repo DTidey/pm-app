@@ -11,6 +11,7 @@ query, so the import-linter contract lists it as a reviewed exception (POL-01, A
 
 from __future__ import annotations
 
+import pm.live.models
 import pm.modules.activity.models
 import pm.modules.notifications.models
 import pm.modules.projects.models
@@ -22,6 +23,7 @@ from pm.auth.models import metadata
 # Every table module. A test compares this tuple with every `pm.**.models` module.
 TABLE_MODULES = (
     "pm.auth.models",
+    pm.live.models.__name__,
     pm.modules.activity.models.__name__,
     pm.modules.notifications.models.__name__,
     pm.modules.projects.models.__name__,

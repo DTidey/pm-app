@@ -131,6 +131,21 @@ async def previous_rank(
     return found
 
 
+async def column_order(connection: AsyncConnection, column: Column) -> list[uuid.UUID]:
+    """The non-archived task IDs of the column in (rank, id) order. Packet 026: a reorder compares
+    it before and after its write, so a respace or a repair that keeps the order counts as no
+    change.
+
+    Archived tasks stay in every rank calculation, but no board shows them, so they are not part
+    of the comparison (Codex round 3). Tasks that some actors cannot read stay in it: the order
+    that a reader with access sees can change.
+    """
+    rank, _scope = _rank_and_scope(column.board)
+    shown = _in_column(column) & task.c.archived.is_(False)
+    statement = select(task.c.id).where(shown).order_by(rank, task.c.id)
+    return list((await connection.scalars(statement)).all())
+
+
 async def lock_task_rows(
     connection: AsyncConnection, column: Column | None, moved: uuid.UUID
 ) -> list[uuid.UUID]:

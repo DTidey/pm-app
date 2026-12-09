@@ -131,8 +131,11 @@ class MigrationSettings(_DatabaseSettings):
     def _validate(self) -> Self:
         self._check_url("PM_MIGRATION_DATABASE_URL", self.migration_database_url)
         role = self.runtime_database_role
-        if role is not None and not ROLE_NAME.fullmatch(role):
-            raise ValueError("PM_RUNTIME_DATABASE_ROLE must match [a-z_][a-z0-9_]{0,62}")
+        if role is not None and not runtime_role_allowed(role):
+            raise ValueError(
+                "PM_RUNTIME_DATABASE_ROLE must match [a-z_][a-z0-9_]{0,62} and must not be"
+                " a reserved role name"
+            )
         return self
 
 
@@ -142,6 +145,19 @@ def _empty_as_none(value: object) -> object:
 
 # A plain PostgreSQL identifier that needs no quoting. It goes into a GRANT statement.
 ROLE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+# PostgreSQL reserves these role names and the `pg_` prefix. A GRANT to PUBLIC reaches every
+# role (packet 026 round 5, David, PM-21 A).
+RESERVED_ROLE_NAMES = frozenset({"public", "none", "current_role", "current_user", "session_user"})
+
+
+def runtime_role_allowed(role: str) -> bool:
+    """A plain identifier that is not a reserved role name and has no `pg_` prefix."""
+    return (
+        ROLE_NAME.fullmatch(role) is not None
+        and role not in RESERVED_ROLE_NAMES
+        and not role.startswith("pg_")
+    )
+
 
 # Known development values (LOCAL-01): the Dex values in deploy/dex/config.dev.yaml. A test keeps
 # these lists equal to that file.
