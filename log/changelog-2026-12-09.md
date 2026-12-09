@@ -54,3 +54,22 @@
 ## Round 2: acceptance mapping
 - DEC-45.15 moves each AT-106 scenario to the increment of its feature. No scenario uses an operator command. So the operator concurrency tests are mechanism evidence only.
 - The lock-order test adds evidence next to the N-002 gate (packet 035, Increment 2). It does not replace that gate.
+
+## Round 3: why `dev-seed` locks the `user` rows in one statement
+- The review found that `seed_roles()` locked each synthetic `user` row in fixture order. A profile from an earlier sign-in has a random UUIDv7 ID, so the fixture order is not the ID order. ARCHITECTURE.md 4.5 asks for ID order within each table.
+- `insert_profile()` now inserts the missing profiles first. `ON CONFLICT DO NOTHING` takes no lock on an existing row. Then `lock_profiles()` locks all 4 rows in one `SELECT ... ORDER BY id FOR UPDATE`.
+- PostgreSQL applies `FOR UPDATE` after the sort, so it locks the rows in `id` order.
+- `ensure_profile()` keeps its behaviour through the two new functions. So `admin-bootstrap` and `dev-seed` use one lock statement for `user` rows.
+- `seed_roles()` must not lock the administrator row a second time through `bootstrap_administrator()`. So `promote_administrator()` holds the bootstrap rules for a profile that the caller already locked. `bootstrap_administrator()` calls it too.
+
+## Round 3: how the lock test sees the order inside a step
+- The SQLAlchemy event gives the statement and its parameters, but not the rows that a `SELECT ... FOR` locks.
+- After the command, the test runs each such `SELECT` again without its `FOR` clause. The rows come back in the order of the statement, which is the lock order. The synthetic profiles do not change after the command, so the result is the same.
+- A second statement on a held row, for example the role update, takes no new lock. The test keeps only the first lock of each key.
+
+## Round 3: the implicit locks of the foreign keys
+- A restored grant or demo task checks its foreign key to an existing project. The check takes `FOR KEY SHARE` on the project row. Memberships, grants and tasks take it on team rows too.
+- No application statement takes a project or team row `FOR UPDATE`. Even so, the first exclusive revision lock orders these locks. Every transaction that locks a project or team row is a protected write, and it holds the revision row `FOR SHARE` first.
+
+## Round 3: commit order
+- The round 2 code commit came before the spec commit that brought the outbox into scope. The two commits touched different files. A rebase onto the merge commit swapped them without a conflict, and the final tree did not change.

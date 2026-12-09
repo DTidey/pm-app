@@ -18,6 +18,25 @@
   - fixes the `dev-seed` lock order (review blocker): the demo column locks now come before the `user` row locks
   - adds an administrator-only restore case and outbox checks to the tests
   - maps the tests to the DEC-45.15 gates.
+- Round 3:
+  - `dev-seed` locks the 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE`, after it inserts the missing profiles. Before, it locked them in fixture order (review blocker).
+  - `ensure_profile()` splits into `insert_profile()` and `lock_profiles()`. `promote_administrator()` holds the bootstrap rules for a locked profile. `admin-bootstrap` keeps its behaviour.
+  - The lock test checks the order inside each step. The seed tests assert the literal `{"kind": "dev_seed"}`.
+  - The spec lists the implicit `FOR KEY SHARE` locks of the foreign keys.
+  - The spec and test plan commit now comes before the code commit of round 2.
+
+## Lock list
+`admin-bootstrap` (DEC-29.4 step, then the order inside the step):
+1. `disclosure_revision` `FOR UPDATE` (step 1, one row)
+2. the `user` row: inserted when missing, then `FOR UPDATE` (step 5, one row). The role update and the audit row take no new lock on a held row.
+3. the outbox advisory lock in `publish()`, only with an event (step 6, one key).
+
+`dev-seed`:
+1. `disclosure_revision` `FOR UPDATE` (step 1, one row)
+2. the 14 demo board column locks (step 3, key order)
+3. the 4 synthetic `user` rows in one `SELECT ... ORDER BY id FOR UPDATE`, after the inserts of missing profiles (step 5, ID order)
+4. new fixture rows only, and implicit `FOR KEY SHARE` locks of the foreign keys (refer to the spec)
+5. the outbox advisory lock in `publish()`, only with an event (step 6, one key).
 
 ## Spec
 - Spec: `docs/specs/038-operator-access-bump.md`
@@ -66,14 +85,14 @@
   - An operator command holds the revision row exclusively for its whole transaction. `admin-bootstrap` is short. `dev-seed` runs only in development. ARCHITECTURE.md 4.5 accepts this wait for access changes (DEC-37.15).
 
 ## Validation
-- Round 2, on the merged branch:
+- Round 3, on the merged branch:
   - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
-  - `make test`: pytest 2789 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers.
+  - `make test`: pytest 2790 passed and 0 skipped, so every Docker test ran on PostgreSQL 17 in testcontainers.
   - `make test`, web: Vitest passed 25 files and 496 tests. The web build and `check:no-eval` passed.
   - `make security` passed. Bandit is clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
   - `make precommit` passed (ruff and ruff-format).
-- The packet adds 28 cases in `api/tests/test_operator_access.py`. `api/tests/test_demo_fixture.py::test_seed_is_idempotent` checks the new grant count and takes the column locks first. The packet 007 operator tests did not change and pass.
-- Test first: on `68e1719`, 16 of the first 24 new cases failed. In round 2, `test_operator_lock_order` failed for `dev-seed` with the old lock order. The test plan lists them.
+- The packet adds 29 cases in `api/tests/test_operator_access.py`. `api/tests/test_demo_fixture.py::test_seed_is_idempotent` checks the new grant count and takes the column locks first. The packet 007 operator tests did not change and pass.
+- Test first: on `68e1719`, 16 of the first 24 new cases failed. In round 2, `test_operator_lock_order` failed for `dev-seed` with the old lock order. In round 3, `test_dev_seed_user_locks_in_id_order` failed on `71a9e68`. The test plan lists them.
 - `make e2e-dev` did not run. The brief excluded it, and the packet changes no web code.
 - `.github/scripts/validate_pr.py` passed on this draft, with the branch diff from `03b68ce` (`main` after packet 026) as the base.
 - The tests ran with `UV_NO_SYNC=1` and `PYTHONPATH` on the worktree `api/src`, and a worktree `web/node_modules`. The shared `.venv` did not change.
@@ -90,6 +109,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- `write_audit()` (`api/src/pm/auth/bootstrap.py:70`) sends the off-host audit entry before the commit. A failure later, for example in `publish()`, can leave an entry for a change that rolled back. Operator and API writes share this pattern.
 - An operator command waits without a limit for a long protected write. The operator engine sets no lock timeout, as on `main`.
 - `publish()` sets a 2-second `lock_timeout` for the outbox lock. The operator commands do not retry. On a timeout, the command rolls back as a whole and fails, and the operator runs it again.
 - `access.changed {kind: dev_seed}` names no ID. Packet 028 (hub) must treat it as an organisation-wide change.
@@ -100,4 +120,9 @@
 - ARCHITECTURE.md 4.5: record that the operator commands take `disclosure_revision` `FOR UPDATE` first, and that `dev-seed` takes the demo column locks before the `user` rows.
 - ARCHITECTURE.md 6.4 and spec 026, "Publishing writes": add the operator rows and the `dev_seed` payload.
 - Packet 028: handle `access.changed {kind: dev_seed}` with no ID as an organisation-wide change.
+- Send the off-host audit entry after the commit, for every caller of `write_audit()`.
+
+## Review
+- `29d09c8` (Codex): changes requested. The `dev-seed` lock order and the acceptance mapping. Fixed in round 2.
+- `71a9e68` (Codex): changes requested. The `user` lock ID order, the literal payload, the lock inventory and the commit order. Fixed in round 3. Codex judged the audit entry before the commit a follow-up for all of `main`.
 - ARCHITECTURE.md 7.5: the "roles", "membership" and "grants" triggers now have an operator implementation.
