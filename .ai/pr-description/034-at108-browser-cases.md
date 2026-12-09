@@ -1,3 +1,13 @@
+## Round 4 (Codex review of 48a60df, David's PM-33 A and PM-34 A)
+- Merge of `origin/main` (`9994d1d`: packets 038 and the docs sync of 036 and 037). Only `log/changelog-2026-12-09.md` conflicted. Main's entries come first, then packet 034's entries.
+- F1, `web/src/App.tsx` (`onSignedOut()`): the content hides at once. The signed-out view shows only after the whole purge, and only when no newer change came.
+- F2, `web/src/route.ts`: each history write with a filter or a board return names its account. After an account switch, an entry of another account loses its query and state. This runs on `popstate` and at the first `/me` answer of a new document.
+- F3 (PM-34 A): accepted. A sign-in in a new tab still purges no shared storage. AC4 and AC7 keep this evidence open.
+- F5, `e2e/tests/at108-two-tabs.spec.ts`: tab one signs out from a task page. The purge clears the return state of that entry at its own address.
+- F6, `e2e/tests/at108-back-forward.spec.ts`: each restore from the cache needs its own first-frame report.
+- F7: the spec, the test plan and this draft describe the web client changes of rounds 3 and 4 and six cases.
+- The screen 401 case holds the Cache Storage delete of the purge. The account switch goes Back as B to the board entry that A filtered.
+
 ## Round 3 (Codex review of 7ec58da, David's PM-29 A)
 - Findings 1 and 2: two small web client fixes. Refer to "Web client changes".
 - Finding 3, `e2e/tests/at108-two-tabs.spec.ts`: both tabs get seeded storage before the sign-out. Each tab must lose its own session storage and its return state, and tab two's return state must become `null`. The shared storage is empty before B's first view. The account switch seeds the session storage of tabs one and two.
@@ -8,7 +18,7 @@
   - `returnStateProblems()` accepts only null or the board return state with exactly `projectId` and `query`.
 - Finding 6: `expectRestoredFromCache()` needs the first-frame report of that restore, after a mark. The recorder checks the field values in each animation frame. A new negative control sets and clears an existing field value across frames.
 - Finding 7: the test plan describes the recorder directly, the 401 text is split, and every new Markdown sentence has 25 words or fewer.
-- New case `e2e/tests/at108-screen-signed-out.spec.ts`: it holds `/me` or the screen request until the other 401 has arrived. Both orders must purge the same state.
+- New case `e2e/tests/at108-screen-signed-out.spec.ts`: it holds `/me` or the screen request until the other 401 arrives. Both orders must purge the same state.
 - `historyStep()` waits for the load of a page outside the application. An exploratory run lost the page target when the next Back started during a Dex navigation.
 
 ## Web client changes
@@ -17,6 +27,10 @@
   - `onSignedOut()` calls `clearBrowserState(window.location.pathname)`, the purge of the `/me` path. A screen 401 that answers before `/me` now clears the history state and the storage.
 - `web/src/api.ts`: `clearBrowserState()` replaces the history state before its asynchronous Cache Storage step.
 - `web/src/App.test.tsx`: three Vitest tests, written first. All three failed on `7ec58da` and pass with the fixes.
+- Round 4 (PM-33 A):
+  - `web/src/App.tsx`: `onSignedOut()` hides the content, waits for the whole purge, checks the sign-in generation, then shows the signed-out view.
+  - `web/src/route.ts`: history writes with a filter or a board return name their account (`account`, the user ID). An entry of another account loses its query and state before a screen reads it.
+  - `web/src/App.test.tsx`: two Vitest tests, written first. Both failed on `48a60df` and pass with the fixes. The older test of a 401 during a switch now expects the sign-in link after the held purge.
 - No API change. The focus frame of PM-23 A does not change. It waits for packet 029.
 
 ## Round 2 (Codex review of 471372e, David's PM-23 A)
@@ -36,7 +50,7 @@
 
 ## Summary
 - Packet 034 of the spec 025 build plan: the non-live browser cases of AT-108 in the Playwright harness of `e2e/` (DEC-37.13, N-017, DEC-45.15, DEC-38). David started it on 2026-12-09.
-- `make e2e-dev` runs five new cases in Chromium, in the new project `at108`:
+- `make e2e-dev` runs six new cases in Chromium, in the new project `at108`. The sixth came in round 3:
   1. Two tabs: owner signs out in tab one. Tab one clears before it renders. Tab two shows the sign-in link at its next focus and after Back.
   2. Back and Forward after the sign-out of owner. Then viewer signs in in the same tab and goes through the list, board and task page entries of owner.
   3. Restored tab: a board of owner comes back from the back-forward cache after owner signed out and viewer signed in in another tab. The page shows viewer and no data of owner, also in the first frame.
@@ -63,28 +77,47 @@
 - [x] AC1: The two-tab case passes. After the sign-out in tab one, tab one renders no signed-in frame. Tab two shows the sign-in link at its next focus and after Back. The focus check passes for tab two. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - [x] AC2: The Back and Forward case passes. Every Back and Forward step after the sign-out shows the signed-out shell. Every step of user B shows B and no data of A. Back reaches the task page entry and the list entry of A. Round 3: no first frame after a restore shows data of A, in every run (PM-29 A).
 - [x] AC3: The restored-tab case passes. The board document comes from the back-forward cache, with no reason from Chromium. No frame after the restore shows data of A. Round 3: the first-frame report of that restore exists and shows no data of A, in every run (PM-29 A).
-- [x] AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A. After the switch, Back and Forward and a restore from the back-forward cache show only B. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
+- [x] AC4: The account-switch case passes. No tab shows the search term, the My tasks filter, the board filter or other data of A after the switch. The addresses after the switch have no filter query of A. After the switch, Back and Forward and a restore from the back-forward cache show only B. Round 4: Back to a filtered entry of A shows no filter for B. Open: the shared storage after a sign-in in a new tab (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - [x] AC5: The session expiry case passes. The e2e stack uses `PM_SESSION_IDLE_SECONDS=60`. The Compose defaults stay 1800 and 28800. The board return state and seeded storage entries are gone after the expiry. The next action after the expiry signs in again, as user B. Back and Forward and a restore from the back-forward cache then show only B. Round 3: a screen 401 and the `/me` 401 purge the same state in both orders (PM-29 A). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
-- [x] AC6: The project `at108` runs the five cases after `leak-check`, with the back-forward cache on. Its limit covers the expiry wait.
-- [x] AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
+- [x] AC6: The project `at108` runs the six cases after `leak-check`, with the back-forward cache on. Its limit covers the expiry wait.
+- [x] AC7: Every case checks the frames of each tab, the storage, the history state, the addresses and `Cache-Control: no-store`. Only the three focus cases use the focus check, and its negative control fails as expected. The recorder reports visible form values and visibility changes. A frame check over no report fails. Each address holds only known query keys with their allowed values. Open: the shared storage evidence after a sign-in in a new tab (David, PM-34 A, 2026-12-09). Partial: the strict frame check waits for packet 029 (David, PM-23 A, 2026-12-09).
 - [x] AC8: README "Browser smoke test" names the cases and the idle limit.
 - [x] AC9: `make e2e-dev` passes twice in a row on the developer host. The test plan records both runs and the containers of the Compose project `pm-app` before and after each run.
 - [x] AC10: In `web/src`, only `App.tsx`, `api.ts` and `App.test.tsx` change, for PM-29 A. No file under `api/`, `deploy/` or `.github/workflows/` changes. No dependency changes.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
-- [x] No meaningful security impact
+- [ ] No meaningful security impact
 - [ ] Auth/authz behavior changed
 - [ ] Secrets or credential handling changed
-- [ ] Input validation, data exposure, file access, network access, or dependencies changed
+- [x] Input validation, data exposure, file access, network access, or dependencies changed
 
 - Disposition:
-  - Tests and the e2e harness only. No product code changes.
+  - Rounds 3 and 4 change the purge of the web client. They reduce exposure:
+    - no frame of an ended session paints after a restore
+    - a screen 401 purges before the signed-out view
+    - B never gets A's filters after Back.
+  - The history state can hold the user ID of its writer (`account`). AC-29 rule 10 allows record IDs. It holds no name, title or field value.
+  - No server, API or authorisation change.
   - The short idle limit applies only to the throwaway stack of `make e2e-dev`. The Compose defaults do not change.
   - The cases use the public development-only Dex passwords. The env file of the run gets one more value with no secret.
   - The failure artifact of the `E2E` workflow keeps its allowlist. Playwright traces stay out.
 
 ## Validation
+- Round 4, `make e2e-dev`: three recorded runs in a row on the developer host (2026-12-09), after the merge of main, each with 31 passed:
+  - run 1: `pm-app-e2e-9be2ee40ccb1` (2.6 minutes)
+  - run 2: `pm-app-e2e-e431055bd291` (2.4 minutes)
+  - run 3: `pm-app-e2e-da8de307f90f` (2.4 minutes).
+- No round 4 run failed. The Back and Forward case counted 13 restores from the cache in each run, each with its first frame.
+- The four containers of the Compose project `pm-app` kept their IDs and stayed up before and after each run. After each run, no e2e object remained.
+- Round 4 Vitest tests, written first: both failed on `48a60df`, and both pass with the fixes.
+- Round 4 checks:
+  - `make lint` passed: Ruff, `ruff format --check` (410 files), mypy strict (217 files), import-linter (4 contracts kept), `tsc` and ESLint.
+  - `make test` passed: pytest 2851 passed and 0 skipped, so every Docker test ran. Vitest: 25 files and 501 tests. The web build and `check:no-eval` passed.
+  - `make security` passed: Bandit found no issue, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+  - `make precommit` passed.
+  - Tests: 60 cases in `tests/test_e2e_at108.py`, and the negative controls in `e2e/tests/leak-check.spec.ts`.
+- Earlier rounds:
 - Round 3, `make e2e-dev`: three recorded runs in a row on the developer host (2026-12-09), each with 29 passed in 2.4 minutes:
   - run 1: `pm-app-e2e-3030aa77a860`
   - run 2: `pm-app-e2e-398e604f7174`
@@ -135,23 +168,17 @@
 - The focus frame is a known gap until packet 029 (David, PM-23 A, 2026-12-09). A background tab learns of a session end only at its next focus. Until `/me` answers, its own focus refresh can render its open view once more. The runs showed 0 or 1 such frame. The check accepts this frame only when it shows no data of A that was not already on the screen.
 - In the account switch, that refresh runs with the session cookie of B. It can render B's answer under the user bar and filter of A for one frame (David, PM-23 A, 2026-12-09).
 - `flushSync` commits the hide before the paint in Chromium. A frame that the browser keeps from before the cache is outside the page, so no test can see it.
-- The shared storage after a sign-in in a new tab (refer to "Questions for David").
+- The shared storage after a sign-in in a new tab (David, PM-34 A, 2026-12-09). localStorage and the Cache Storage of A stay until a tab of A learns of the switch. The app stores nothing there today.
+- The account stamp in the history state depends on the user ID of `/me`. An entry with no stamp keeps its query, for example an entry from before this change.
 - In an ordinary tab switch, headless Chromium fires no `visibilitychange`. A person who switches tabs gets the resume path, which hides the content until `/me` answers. The cases drive the plain focus path, the harder case. Vitest covers the resume path.
 - The cases select tabs with real focus events through `Emulation.setFocusEmulationEnabled`, a DevTools protocol command of Chromium. A later Playwright or Chromium version can change it. The cases then fail, and do not pass silently.
 - `make e2e-dev` takes about 2 minutes longer, because the expiry case waits for the server to end the session.
 
 ## Questions for David
-- Round 1 question 1 (the focus frame) is decided: PM-23 A, 2026-12-09.
-- Round 2 questions 1 (the screen 401 purge) and 2 (the restore flash) are decided: PM-29 A, 2026-12-09. This packet fixes both.
-1. A sign-in in a new tab does not purge the shared storage of the previous account (new in round 3).
-   - Code: the first `/me` answer of a new document has no earlier user, so `apply()` in `web/src/App.tsx` purges nothing.
-   - Effect: user B signs in in a new tab. `localStorage` and the Cache Storage of A then stay until a tab of A learns of the switch. The app stores nothing there today, so no data of A is exposed now.
-   - The account-switch case therefore seeds only the session storage of each tab. A shared seed fails B's first view in the new tab.
-   - Options:
-     - A. Accept until the app stores data in the browser. Then the purge at the first `/me` answer of a document becomes a requirement of that packet (recommended).
-     - B. A small web fix now: the first `/me` answer of a document clears `localStorage`, `sessionStorage` and the Cache Storage.
+- None. The questions of rounds 1-3 are decided: PM-23 A, PM-29 A, PM-33 A and PM-34 A (2026-12-09).
 
 ## Follow-ups
+- PM-34 A: the first packet that stores data in the browser must add the purge of localStorage and the Cache Storage on sign-in.
 - Packet 029: the live parts of AT-108, and possibly one case with a live connection.
 - Packet 029: replace the focus check with the strict frame check in the two-tab, account-switch and session expiry cases. Then AC1, AC4, AC5 and AC7 are complete (David, PM-23 A, 2026-12-09).
 - OI-16: Firefox and WebKit, and whether `E2E` becomes a required check.

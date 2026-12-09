@@ -191,3 +191,22 @@ Packet: `docs/specs/034-at108-browser-cases.md`
 
 ## Why the switch case seeds only the session storage
 - localStorage and the Cache Storage belong to the whole origin. A sign-in of B in a new tab purges nothing, because the new document has no earlier user. A shared seed therefore fails B's first view in that tab. The PR draft asks David about this.
+
+# Packet 034, round 4: the awaited purge and foreign history entries (PM-33 A)
+
+## Why `onSignedOut()` shows "Loading." first
+- Round 3 started the purge and showed the sign-in link at once. The `/me` path waits for the purge. The two paths now behave the same.
+- The content hides at once. The signed-out view shows after the purge, and only when the sign-in generation did not change meanwhile.
+- The older Vitest test "a 401 while the account switch clears the browser state stops the switch" held `caches.keys()`. It expected the sign-in link while the keys waited. That is the old behaviour, so the test now expects the link after the release.
+
+## Why history writes name their account
+- The board and My tasks keep their filters in the address (KX-07, KX-11), and an address of an older entry cannot change. Only its state can say who wrote it.
+- `replaceQuery()`, `navigate()` and `markBoardEntry()` add `account`, the user ID, to the state. AC-29 rule 10 allows record IDs in history state.
+- On `popstate`, an entry of another account loses its query and its state before the screen reads the address. A Back that loads a new document gets the same check at the first `/me` answer.
+- A stamp only on these writes keeps a purged entry at `null`, as the earlier tests and AT-108 expect.
+
+## Why the e2e holds the Cache Storage delete
+- The case replaces `caches.delete` in the page with a version that waits for a release from the test. The page sets a flag when the delete waits, so the test needs no fixed wait.
+
+## Merge of main
+- `origin/main` was at `9994d1d`, after packet 038 (PR #68) and the docs sync of packets 036 and 037 (PR #69). Only this log conflicted. Main's entries come first.
