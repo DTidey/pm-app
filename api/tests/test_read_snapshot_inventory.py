@@ -23,6 +23,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 import pm
 import pm.db.engine as db_engine
 import pm.modules
+import pm.modules.projects.service as projects_service
 from access_support import World, get
 from detail_support import PLATFORM, RESEARCH
 from pm.db.engine import read_snapshot
@@ -240,3 +241,47 @@ async def test_adversarial_raw_read_route_detected(
     assert "/api/v1/raw" in _get_routes(app) - set(REQUESTS)
     requests: dict[str, Paths] = {"/api/v1/raw": lambda w, t: "/api/v1/raw"}
     assert await _unguarded(app, world, requests, monkeypatch) == ["/api/v1/raw"]
+
+
+# AC5 round 2 (Codex F2): a qualified call and an aliased import are found by the static check
+@pytest.mark.parametrize(
+    "source",
+    [
+        "async def f(e):\n    async with db_engine.read_snapshot(e) as c:\n        pass\n",
+        "from pm.db.engine import read_snapshot as rs\n"
+        "async def f(e):\n    async with rs(e) as c:\n        pass\n",
+        "from pm.policy.snapshot import actor_snapshot as snap\n"
+        "async def f(e, actor):\n    async with snap(e, actor.user_id) as (c, actor):\n"
+        "        pass\n",
+    ],
+)
+def test_adversarial_qualified_and_aliased_detected(source: str) -> None:
+    assert raw_snapshot_uses(source) != []
+
+
+# AC5 round 2 (Codex F2): an early decision before a qualified actor_snapshot() is found
+def test_adversarial_early_use_before_qualified_snapshot() -> None:
+    early = (
+        "async def f(engine, actor):\n"
+        "    statement = visible(actor)\n"
+        "    async with snapshot.actor_snapshot(engine, actor.user_id) as (c, actor):\n"
+        "        pass\n"
+    )
+    assert early_actor_uses(early) == ["f:2"]
+
+
+# AC5 round 2 (Codex F2): a route that creates actor_snapshot() but never enters it is found
+async def test_adversarial_unentered_actor_snapshot_detected(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    router = APIRouter(prefix="/api/v1")
+
+    @router.get("/unentered")
+    async def unentered(request: Request, actor: InteractiveActor) -> dict[str, str]:
+        # The reference in a service module, which the spy replaces. Created, never entered.
+        vars(projects_service)["actor_snapshot"](request.app.state.engine, actor.user_id)
+        return {"user": str(actor.user_id)}
+
+    app.include_router(router)
+    requests: dict[str, Paths] = {"/api/v1/unentered": lambda w, t: "/api/v1/unentered"}
+    assert await _unguarded(app, world, requests, monkeypatch) == ["/api/v1/unentered"]

@@ -8,10 +8,11 @@ the transaction see one state (POL-03).
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError
 
 from access_support import World, run
@@ -20,6 +21,9 @@ from pm.auth.dependencies import UnauthenticatedError
 from pm.policy.snapshot import actor_snapshot
 
 MEMBERSHIP = "SELECT count(*) FROM team_membership WHERE team_id = :team AND user_id = :user"
+SETTINGS = (
+    "SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')"
+)
 LEAVE = "DELETE FROM team_membership WHERE team_id = :team AND user_id = :user"
 
 
@@ -36,6 +40,28 @@ async def test_actor_is_first_statement(app: FastAPI, world: World) -> None:
         assert PLATFORM not in actor.team_ids
         found = await connection.scalar(text(MEMBERSHIP), {"team": PLATFORM, "user": user})
         assert found == 0
+
+
+# AC1, round 2 (Codex F3): the actor query is the first statement that SQLAlchemy sends in the
+# snapshot transaction. psycopg sends BEGIN with the isolation level and read only itself
+async def test_actor_query_is_traced_first(app: FastAPI, world: World) -> None:
+    engine = app.state.engine.sync_engine
+    traced: list[tuple[Any, str]] = []
+
+    def trace(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        traced.append((conn, statement))
+
+    event.listen(engine, "before_cursor_execute", trace)
+    try:
+        async with actor_snapshot(app.state.engine, world.users["contributor"]) as (connection, _):
+            settings = await connection.execute(text(SETTINGS))
+            assert tuple(settings.one()) == ("repeatable read", "on")
+            mine = [s for conn, s in traced if conn is connection.sync_connection]
+    finally:
+        event.remove(engine, "before_cursor_execute", trace)
+    assert len(mine) == 2, mine
+    assert "team_membership" in mine[0] and "disclosure_revision" in mine[0]
+    assert mine[1] == SETTINGS
 
 
 # AC1: a suspended or unknown user gets the 401 that clears the cookie, before any yield

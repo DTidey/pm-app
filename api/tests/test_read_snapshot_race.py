@@ -18,12 +18,12 @@ from fastapi import FastAPI
 import pm.policy.dependencies as dependencies
 from access_support import World, get, names, run
 from asgi_client import Result
-from detail_support import DATA, PLATFORM, RESEARCH
+from detail_support import DATA, FINANCE, PLATFORM, RESEARCH
 from identity_support import Browser
 from pm.operator.access_fixture import project_id
 from pm.policy.actor import load_actor
 from search_support import add_task, found
-from task_support import FORBIDDEN, NOT_FOUND
+from task_support import FORBIDDEN, INVALID_CURSOR, NOT_FOUND
 from test_teams_api import VIEWER_KEYS
 
 UNAUTHENTICATED = {"type": "unauthenticated", "title": "Sign-in required.", "status": 401}
@@ -186,6 +186,41 @@ async def test_suspended_in_window(
     ran = _after_dependency(monkeypatch, world, SUSPEND, user=world.users["contributor"])
     assert _answer(await _send(browser, path)) == expected, path
     assert ran == [1]
+
+
+# The read routes that take a cursor. Round 2 (Codex F1): projects, search and the board column
+# decoded the cursor before the snapshot, so a bad cursor gave 400 with the cookie kept.
+CURSOR_PATHS = [0, 3, 4, 5, 8, 9, 10, 11, 13, 14]
+BAD_CURSOR = "cursor=not-a-cursor"
+
+
+# AC4, round 2: a suspended user with a bad cursor gets 401, not 400, on every cursor route
+@pytest.mark.parametrize("index", CURSOR_PATHS)
+async def test_suspended_in_window_bad_cursor(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, index: int
+) -> None:
+    path = (await _read_paths(world))[index]
+    path += ("&" if "?" in path else "?") + BAD_CURSOR
+    expected = _answer(await _send(await world.browser(app, "suspended"), path))
+    assert expected[:2] == (401, UNAUTHENTICATED)
+    browser = await world.browser(app, "contributor")
+    ran = _after_dependency(monkeypatch, world, SUSPEND, user=world.users["contributor"])
+    assert _answer(await _send(browser, path)) == expected, path
+    assert ran == [1]
+
+
+# Round 2: a bad cursor and a project that the actor cannot see keep the order of 5dcd4b0. The
+# column checks the cursor first (400). The people list checks the project first (404)
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [("board/columns/todo", (400, INVALID_CURSOR)), ("board/people", (404, NOT_FOUND))],
+)
+async def test_bad_cursor_order_kept(
+    app: FastAPI, world: World, suffix: str, expected: tuple[int, Any]
+) -> None:
+    browser = await world.browser(app, "contributor")
+    result = await get(browser, f"/api/v1/projects/{FINANCE}/{suffix}", BAD_CURSOR)
+    assert (result.status, result.json()) == expected
 
 
 # Adversarial: access gained in the window shows at once. Data has a team grant on "Board pack"
