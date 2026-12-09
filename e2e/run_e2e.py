@@ -80,6 +80,9 @@ STEP_TIMEOUT = 600
 PINNED_REFERENCE = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 READY_TIMEOUT = 300
 PLAYWRIGHT_TIMEOUT = 1800
+# Packet 034 (AT-108 session expiry): the shortest idle limit that the API accepts
+# (MIN_IDLE_SECONDS in api/src/pm/config.py). Only the e2e stack uses it.
+SESSION_IDLE_SECONDS = 60
 
 
 class E2EError(Exception):
@@ -225,6 +228,7 @@ def env_values(run: Run, passwords: Mapping[str, str], network_prefix: str) -> d
         "PM_E2E_DIR": str(run.folder),
         "PM_E2E_POSTGRES_IMAGE": postgres_image(),
         "PM_E2E_POSTGRES_PASSWORD": passwords["owner"],
+        "PM_SESSION_IDLE_SECONDS": str(SESSION_IDLE_SECONDS),
     }
 
 

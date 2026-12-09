@@ -84,6 +84,12 @@ export async function installRecorder(
       reports.push(report);
     }
   });
+  await installRecorderScript(context);
+}
+
+// The recorder script alone. The caller exposes the binding `pmE2eReport` first (packet 034:
+// browser-state.ts binds each report to the tab that sent it).
+export async function installRecorderScript(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
     const target = window as unknown as { pmE2eReport?: (report: unknown) => Promise<void> };
     const send = (event: string, persisted = false) =>

@@ -4,6 +4,7 @@
 // frame later, and that the signed-out shell passes.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
+import { focusLeaks } from "./browser-state";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
 import { SIGN_OUT, SIGNED_IN_PREFIX, USERS } from "./support";
 
@@ -75,4 +76,37 @@ test("the signed-out shell passes the leak check", async ({ page, context }) => 
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   expect(reports.length).toBeGreaterThan(0);
   expect(leakingReports(reports, forbidden)).toEqual([]);
+});
+
+// Packet 034: the negative control of the frame check of a tab that learns of a session end at
+// its next focus (focusLeaks in browser-state.ts). Synthetic reports, no browser.
+const userBar = `${SIGNED_IN_PREFIX} ${person.username} (${person.role})`;
+const shownBefore = `pm-app\n${userBar}\nSign out\nData warehouse\nMap the source tables`;
+const focusForbidden = forbiddenTexts(person, [
+  "Data warehouse",
+  "Map the source tables",
+  "Fix the date parsing",
+]);
+
+function report(text: string): Report {
+  return { event: "change", persisted: false, path: "/tasks/x", text };
+}
+
+test("a focus refresh that renders the view already shown passes the focus check", () => {
+  const reports = [report(shownBefore), report("pm-app\nLoading."), report("pm-app\nSign in")];
+  expect(focusLeaks(reports, focusForbidden, userBar, shownBefore)).toEqual([]);
+});
+
+test("a focus refresh that renders new data of A fails the focus check", () => {
+  const reports = [report(`${shownBefore}\nFix the date parsing`), report("pm-app\nSign in")];
+  const leaks = focusLeaks(reports, focusForbidden, userBar, shownBefore);
+  const found = leaks.flatMap((leak) => leak.found);
+  expect(found).toEqual(["Fix the date parsing"]);
+});
+
+test("any text of A after the first frame without the user bar fails the focus check", () => {
+  const reports = [report("pm-app\nLoading."), report("pm-app\nSign in\nData warehouse")];
+  const leaks = focusLeaks(reports, focusForbidden, userBar, shownBefore);
+  const found = leaks.flatMap((leak) => leak.found);
+  expect(found).toEqual(["Data warehouse"]);
 });

@@ -655,6 +655,10 @@ def test_readme_browser_smoke_test() -> None:
         "`admin`, `owner`, `contributor` and `viewer`",
         '"Demo walk-through"',
         "Back after sign-out (N-017)",
+        # Packet 034 AC8: the AT-108 cases and the short idle limit of the e2e stack
+        "The browser state cases of AT-108 (packet 034).",
+        "an account switch to a second Dex user in the same browser",
+        "the idle limit of its stack to 60 seconds, the minimum of the API",
         "`make test` and the `CI` workflow do not run it.",
         # Packet 016 AC9: the E2E workflow, its triggers and the failure artifact
         "The `E2E` workflow runs `make e2e-dev` on every push to `main`",

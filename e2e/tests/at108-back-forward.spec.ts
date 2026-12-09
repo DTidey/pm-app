@@ -1,0 +1,158 @@
+// Packet 034 AC2 (AT-108, AC-29, DEC-29.5): Back and Forward after sign-out show no signed-in
+// data. Then user B signs in in the same tab and uses Back and Forward through the history
+// entries of user A. No view shows data of A. The entries are full page loads, so the browser
+// can restore them from the back-forward cache (this project keeps the cache on).
+import { type Page, expect, test } from "@playwright/test";
+
+import {
+  expectIdOnlyAddresses,
+  expectSignedInAs,
+  expectSignedOut,
+  firstUserTexts,
+  isApplicationAddress,
+  onlyFirst,
+  project,
+  recordAddresses,
+  recordApiCaching,
+  recordTabs,
+  visibleData,
+} from "./browser-state";
+import { forbiddenTexts } from "./leaks";
+import {
+  CREATE_TASK,
+  MY_TASKS,
+  PROJECTS,
+  USERS,
+  signIn,
+  signOut,
+  signedInText,
+} from "./support";
+
+const first = USERS.owner;
+const second = USERS.viewer;
+// At most this many steps in one direction. The history holds the Dex pages of each sign-in.
+const MAX_STEPS = 8;
+
+type Step = "back" | "forward";
+
+// One history step that waits for the commit only: a page from the back-forward cache fires no
+// load event. Returns false when the history has no entry in that direction.
+async function go(page: Page, step: Step): Promise<boolean> {
+  const before = page.url();
+  const options = { waitUntil: "commit" as const };
+  await (step === "back" ? page.goBack(options) : page.goForward(options));
+  return page.url() !== before;
+}
+
+test("Back and Forward after sign-out, and for the next user, show no data of A (AT-108)", async ({
+  page,
+  context,
+}) => {
+  const caching = recordApiCaching(context);
+  const tabs = await recordTabs(context);
+  const addresses = recordAddresses(page);
+  const reports = tabs.reportsOf(page);
+
+  const firstData = await test.step("A signs in", async () => {
+    await signIn(page, first);
+    await page.goto("/projects");
+    return visibleData(page);
+  });
+  const forbidden = forbiddenTexts(first, [
+    ...firstData.projects.map((item) => item.name),
+    ...firstData.titles,
+  ]);
+
+  await test.step("A opens the list, a board and a task page as full page loads, then the list", async () => {
+    const warehouse = project(firstData, "Data warehouse");
+    const task = firstData.tasks.find((item) => item.projectId === warehouse.id);
+    expect(task, "a task of Data warehouse").toBeDefined();
+    await page.goto(`/projects/${warehouse.id}`);
+    await expect(page.getByRole("region", { name: /^To Do \(\d+\)$/ })).toBeVisible();
+    await page.goto(`/tasks/${task?.id}`);
+    await expect(page.getByRole("heading", { level: 2, name: /\(T-\d+\)$/ })).toBeVisible();
+    // Sign-out replaces the current history entry (web/src/api.ts), so the task page entry stays
+    // in the history only when the user leaves it first. The link uses client routing.
+    await page.getByRole("link", { name: PROJECTS, exact: true }).click();
+    await expect(page.getByRole("link", { name: "Data warehouse" })).toBeVisible();
+  });
+
+  await test.step("A signs out", async () => {
+    tabs.arm();
+    await signOut(page);
+  });
+
+  let backSteps = 0;
+  await test.step("Back after sign-out: the signed-out shell on every page of A", async () => {
+    const seenAfterSignOut: string[] = [];
+    while (backSteps < MAX_STEPS && new URL(page.url()).pathname !== "/projects") {
+      expect(await go(page, "back"), "a Back entry").toBe(true);
+      backSteps += 1;
+      expect(isApplicationAddress(page.url()), page.url()).toBe(true);
+      seenAfterSignOut.push(new URL(page.url()).pathname);
+      await expectSignedOut(page, forbidden);
+    }
+    expect(seenAfterSignOut.some((path) => path.startsWith("/tasks/")), "the task page").toBe(true);
+    expect(new URL(page.url()).pathname, "Back reaches the list entry of A").toBe("/projects");
+  });
+
+  await test.step("Forward after sign-out: the signed-out shell, then the signed-out page", async () => {
+    for (let step = 0; step < backSteps; step += 1) {
+      expect(await go(page, "forward"), "a Forward entry").toBe(true);
+      if (isApplicationAddress(page.url())) {
+        await expectSignedOut(page, forbidden);
+      }
+    }
+    expect(new URL(page.url()).pathname).toBe("/auth/signed-out");
+  });
+
+  const signInFrom = reports.mark();
+  const secondData = await test.step("B signs in in the same tab", async () => {
+    await signIn(page, second);
+    return visibleData(page);
+  });
+  // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
+  // gets ("My tasks", "Create task", the search label of a Contributor).
+  const forbiddenForSecond = [
+    ...firstUserTexts(first, onlyFirst(firstData, secondData)),
+    MY_TASKS,
+    CREATE_TASK,
+    "Search projects and tasks",
+  ];
+
+  const seen: string[] = [];
+  await test.step("B uses Back through the entries of A: no data of A", async () => {
+    let steps = 0;
+    while (steps < MAX_STEPS && new URL(page.url()).pathname !== "/projects") {
+      expect(await go(page, "back"), "a Back entry").toBe(true);
+      steps += 1;
+      if (isApplicationAddress(page.url())) {
+        seen.push(new URL(page.url()).pathname);
+        await expectSignedInAs(page, second, forbiddenForSecond);
+      }
+    }
+    expect(new URL(page.url()).pathname, "Back reaches the list entry of A").toBe("/projects");
+    expect(seen.some((path) => path.startsWith("/tasks/")), "the task page entry").toBe(true);
+    backSteps = steps;
+  });
+
+  await test.step("B uses Forward back to the newest entry: no data of A", async () => {
+    for (let step = 0; step < backSteps; step += 1) {
+      expect(await go(page, "forward"), "a Forward entry").toBe(true);
+      if (isApplicationAddress(page.url())) {
+        await expectSignedInAs(page, second, forbiddenForSecond);
+      }
+    }
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(page.getByText(signedInText(second))).toBeVisible();
+  });
+
+  await test.step("no frame showed data of A, and every address holds IDs only", async () => {
+    console.log(`Back and Forward: pages of B ${JSON.stringify(seen)}`);
+    expect(reports.leaks(0, forbidden, signInFrom), "frames before B signs in").toEqual([]);
+    // During and after the sign-in of B, B's own user bar is allowed, but not A's.
+    expect(reports.leaks(signInFrom, forbiddenForSecond), "frames of B").toEqual([]);
+    expectIdOnlyAddresses(addresses, forbidden);
+    expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
+  });
+});
