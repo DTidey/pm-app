@@ -123,3 +123,36 @@
 
 ## Why the packet 034 text changed
 - Packet 034 runs only the non-live browser cases of AT-108. Its spec lists its own gaps. "Packet 034 covers it" claimed more than that.
+
+# Packet 031: notification inbox (read side)
+
+## Why the refresh counts rows from the top
+- DEC-45 build-plan condition 1: `created_at` is the start time of the writing transaction. A late commit can sort below the newest loaded row, or below the oldest loaded row.
+- A "newer than the top" read misses the first case. A range read from the old bottom misses the second case, also when the inbox shows every row.
+- The refresh therefore reads from the top, with no cursor, until it holds at least as many rows as the inbox shows. It replaces the list, keyed by ID.
+- A row below the refreshed range stays reachable through the new `next_cursor`. No row is lost, and no row shows twice.
+- A commit-ordered key exists only in the outbox (`pos`), and `pos` never leaves the server (AC-27 rule 14). So the refresh does not try to use one.
+
+## Why the purge event holds the user ID only
+- AC-27 rule 13: a notification event names only the recipient's own inbox. The client reloads the whole inbox and the count, so a task ID adds nothing.
+- A task ID also needs a task check for each frame in packet 028.
+
+## Why the purge filters by access and locks `disclosure_revision` first
+- Condition 2 asks for access-filtered invalidations. A recipient whose deleted rows all belong to unreadable tasks saw no row and no count change (NT-02). An event only tells that recipient that hidden rows existed.
+- The filter reads the access of each recipient. Without the `disclosure_revision` lock, an access change can commit between the filter and the commit. The filter then uses access that is no longer current. FOR SHARE is step 1 of the DEC-29.4 order, as for every protected write.
+
+## Why 2,160 hours and not "90 days"
+- The packet 026 outbox purge uses "24 hours" because "1 day" follows the session time zone and moves across a daylight-saving change. The same reason applies to 90 days.
+
+## Why Mark read and Mark all read publish an event
+- The packet brief allows it only as one call through the existing event collector. `WriteAuthority.events.add()` is that call. A mark that changes nothing publishes nothing, so it takes no outbox lock.
+
+## Why the plan test checks a large inbox with fixed data
+- With random data, a small inbox let the planner choose `uq_notification_recipient_event` (also led by `recipient_id`) and a sort. That is fine for 100 rows. The case that the index must serve is a large inbox, where a sort of every row is expensive. That plan is an "Index Scan Backward" on `ix_notification_recipient` with no sort.
+
+## Why the 0006 migration test changed
+- It asserted the head grants of `notification` as SELECT and INSERT only, and that UPDATE and DELETE fail. Migration `0008` grants `UPDATE (read_at)` and `DELETE` on purpose. The 0006 test now asserts its own part, and `test_inbox_migration.py` asserts the head state.
+
+## Why the README grant check changed
+- `tests/test_workflow_docs.py` compares the README grant list with the `RUNTIME_GRANTS` of every revision. Its pattern accepted upper-case privilege names only, so `UPDATE (read_at)` did not match.
+- The pattern now accepts a column list in brackets. Migration `0008` keeps the one-string form of the other revisions, so the comparison still splits privileges on commas.
