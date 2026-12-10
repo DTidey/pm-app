@@ -62,14 +62,19 @@ function adminRequests(fetchMock: FetchMock): string[] {
 }
 
 // Nothing of the admin screens is usable: no link, no admin heading, no form, no button.
+// Packet 040, round 3: "Team" is the member screen while it loads or after a refused read,
+// "Team <name>" its loaded title. The admin nav, Reactivate and the retire panel count too.
 function expectAdminClosed() {
   expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
-  for (const name of ["Users", "Teams", /^Team /]) {
+  expect(screen.queryByRole("navigation", { name: "Administration" })).toBeNull();
+  for (const name of ["Users", "Teams", "Team", /^Team /, /^Retire team /]) {
     expect(screen.queryByRole("heading", { name })).toBeNull();
   }
   expect(screen.queryByRole("form")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Save|Suspend|Retire|Edit|Create team|Remove/ })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /Save|Suspend|Reactivate|Retire|Edit|Create team|Remove/ }),
+  ).toBeNull();
 }
 
 async function openUsersWithForbiddenList(me: Handler) {
@@ -398,9 +403,14 @@ test("an account switch held behind clearBrowserState() does not reopen after a 
   // Packet 040: the switch has reached the clearing and its hide has rendered. The screen of
   // user A is gone, so the "Loading." is the one of the App. One waitFor, because the clearing
   // starts before React commits the hide.
+  // Round 3: the user bar and the data of user A are gone from the DOM too, not only hidden.
   await waitFor(() => {
     expect(firstClear).toBe(false);
     expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+    expect(screen.queryByText(/Signed in as/)).toBeNull();
+    expect(screen.queryByText("Ada Admin")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign out", hidden: true })).toBeNull();
+    expect(screen.queryByText("Grace Hopper")).toBeNull();
     expect(screen.getByText("Loading.")).toBeTruthy();
   });
   // The list reload of user A answers 403 during the clearing: a loss. It sends the re-check.
