@@ -15,7 +15,8 @@ from collections.abc import AsyncIterator, Awaitable
 from typing import Any
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 import pm.auth.identity as identity
 import pm.modules.tasks.assignees as assignees
@@ -26,9 +27,8 @@ from pm.modules.tasks.assignees import add_assignee
 from pm.modules.tasks.schemas import TaskCreate
 from pm.modules.tasks.service import create_task
 from pm.operator.access_change import admin_bootstrap
-from test_admin_concurrency import _wait_for_any_lock_wait
 from test_lock_order_concurrency import Write, _in_order, _Overlap, _spy_on_retries
-from test_task_team_access import HOLD_SECONDS, Hold, _hold_after
+from test_task_team_access import HOLD_SECONDS, Hold
 
 
 @pytest.fixture
@@ -99,13 +99,56 @@ async def _bootstrap(world: World) -> BootstrapOutcome:
         return await admin_bootstrap(connection, TEST_ISSUER, "contributor", "ops-alice")
 
 
-async def _ordered(world: World, hold: Hold, first: Awaitable[Any], second: Awaitable[Any]) -> Any:
-    """`first` runs to its hold. `second` starts and must wait for a lock. Then `first` commits."""
+class _PidHold(Hold):
+    """A hold that also records the backend PID of the holding transaction (round 2, Codex
+    finding 2), so the test can wait for a backend that this one blocks."""
+
+    pid: int | None = None
+
+
+def _hold_after_with_pid(monkeypatch: pytest.MonkeyPatch, module: Any, name: str) -> _PidHold:
+    """Patch `module.name(connection, ...)` to run, record the PID, then wait for `release`."""
+    hold = _PidHold()
+    original = getattr(module, name)
+
+    async def run_then_hold(connection: AsyncConnection, *args: Any) -> Any:
+        result = await original(connection, *args)
+        driver = (await connection.get_raw_connection()).driver_connection
+        assert driver is not None
+        hold.pid = int(driver.info.backend_pid)
+        hold.arrived.set()
+        async with asyncio.timeout(HOLD_SECONDS):
+            await hold.release.wait()
+        return result
+
+    monkeypatch.setattr(module, name, run_then_hold)
+    return hold
+
+
+BLOCKED_BY = "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+
+
+async def _wait_until_blocked_by(engine: AsyncEngine, pid: int) -> None:
+    """Wait until some backend waits for a lock that the backend `pid` holds, at most 10 s."""
+    for _ in range(200):
+        async with engine.connect() as connection:
+            if await connection.scalar(text(BLOCKED_BY), {"pid": pid}):
+                return
+        await asyncio.sleep(0.05)  # a poll interval, not an ordering sleep
+    raise AssertionError(f"no backend waited for a lock of backend {pid}")
+
+
+async def _ordered(
+    world: World, hold: _PidHold, first: Awaitable[Any], second: Awaitable[Any]
+) -> Any:
+    """`first` runs to its hold. `second` starts and must wait for a lock of `first`. Then
+    `first` commits."""
     holding = asyncio.ensure_future(first)
     async with asyncio.timeout(HOLD_SECONDS):
         await hold.arrived.wait()
+    assert hold.pid is not None
     waiting = asyncio.ensure_future(second)
-    await _wait_for_any_lock_wait(world.engine)
+    await _wait_until_blocked_by(world.engine, hold.pid)
     assert not waiting.done()
     hold.release.set()
     return await asyncio.gather(holding, waiting)
@@ -127,10 +170,10 @@ async def test_assignee_add_against_bootstrap(
     owner = await world.actor("owner")
     add = add_assignee(runtime, owner, task_id, contributor)
     if first == "add":
-        hold = _hold_after(monkeypatch, assignees, "_insert")
+        hold = _hold_after_with_pid(monkeypatch, assignees, "_insert")
         (_detail, added), outcome = await _ordered(world, hold, add, _bootstrap(world))
     else:
-        hold = _hold_after(monkeypatch, identity, "lock_profiles")
+        hold = _hold_after_with_pid(monkeypatch, identity, "lock_profiles")
         outcome, (_detail, added) = await _ordered(world, hold, _bootstrap(world), add)
     assert retries == []
     assert added
