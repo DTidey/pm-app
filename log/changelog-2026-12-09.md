@@ -87,6 +87,67 @@
 - The harness replays each `SELECT ... FOR` after the command to see the locked IDs. On an empty database, the replay also found the fixture projects that the same run inserted later.
 - The test now records the existing project and team IDs before the command. A row that did not exist then cannot be in the lock.
 
+# Packet 039: read the actor inside the read snapshot
+
+## Why the dependency still reads the actor
+- The FastAPI dependency stays the authentication and suspension gate of every route, read and write. Write routes must not change.
+- A second option was a new read-only dependency that returns the user ID only. It changes 15 route signatures and the route protection tests, for no gain in the answer.
+- So a read request reads the actor twice. Only the snapshot actor decides the answer. The dependency actor gives only the `401` gate.
+
+## Why `load_actor()` is the first statement
+- PostgreSQL fixes a REPEATABLE READ snapshot at the first statement of the transaction, not at `BEGIN` (PostgreSQL 17 docs, section 13.2.2).
+- `read_snapshot()` sets the isolation level and read only before `begin()`. So the actor statement is the statement that fixes the snapshot. The actor and every later read see one state.
+- `test_actor_is_first_statement` commits a change after the actor read and shows that a later read in the same snapshot does not see it.
+
+## Why the service rebinds `actor`
+- `async with actor_snapshot(engine, actor.user_id) as (connection, actor)` puts the request actor out of scope for the rest of the function.
+- Some services built statements from the actor before the snapshot. Examples are the project list scope, the search hits, the board scope and the My tasks options. These moved inside.
+- Some role checks ran before the snapshot: `GET /users`, `GET /teams` and My tasks. These moved inside too.
+- The static inventory test allows only `actor.user_id` before the snapshot. The user ID never changes, so a cursor context with it is safe.
+
+## Why a user suspended in the window gets `401`
+- Today the session check refuses a suspended user with `401` and a cleared cookie (`UnauthenticatedError(clear_cookie=True)`).
+- `actor_snapshot()` raises the same error for a suspended or missing user in the snapshot. The session dependency skips the activity refresh after an exception. The test compares status, body and `Set-Cookie` with the fixture user `suspended`.
+
+## Why `check_team()` keeps `read_snapshot()`
+- It is the early check of 4 write routes (team update, team retire, membership add and remove). It is not a read route.
+- The write re-reads the actor in `run_protected_write()` and checks again (AC-28). The brief keeps write routes unchanged. The inventory allows this one function by name.
+
+## Why the race tests hook `load_actor` of the dependency
+- The hook commits the change right after the dependency read, before the route code runs. The order comes from the code path, so the tests need no sleep and no lock wait.
+- `actor_snapshot()` imports `load_actor` from `pm.policy.actor`. The hook replaces only the name in `pm.policy.dependencies`, so the snapshot read stays real.
+
+## Why the suspension test drops `expires` from the cookie
+- Starlette clears a cookie with `Max-Age=0` and an `expires` value of the current time. The first full `make test` run failed once, because the two requests fell in different seconds.
+- The test compares the `Set-Cookie` header without `expires`. `Max-Age=0` stays in the comparison and shows that the cookie is cleared.
+
+## Round 2: why the cursor moved inside the snapshot block
+- Codex found that 3 services decoded the cursor before `actor_snapshot()`. A user suspended in the window with a bad cursor got `400` and kept the session cookie.
+- The `401` of a suspended user must come first, so each service now decodes its cursor as the first step inside the block.
+- The decode stays before the visibility checks. So the order of `400` and `404` for each route is the same as on `5dcd4b0`.
+- The other read services already decoded their inputs inside the block. FastAPI checks query types and the router dependencies before the service runs. These checks do not depend on the actor, so they stay out of scope.
+
+## Round 2: why the inventory spy counts entries
+- A call of `actor_snapshot()` only creates the context. The snapshot and the actor read start at `__aenter__`.
+- So the spy wraps the context and counts on entry. A route that creates the context and never enters it now fails the route test.
+- The static scan now also finds `module.read_snapshot` and aliased imports. It stays a best-effort scan. The route test is the real control.
+
+## Round 2: how the first statement is proved
+- `test_actor_query_is_traced_first` records the statements of the snapshot connection with the SQLAlchemy `before_cursor_execute` event.
+- psycopg sends `BEGIN` with the isolation level and read only itself, so SQLAlchemy does not trace it. The test checks the transaction settings in its second statement.
+- A local change that sent `SELECT 1` before `load_actor()` failed this test. The round 1 test still passed with that change.
+
+## Round 3: why one target rule
+- Codex showed a gap. A block could bind the snapshot actor to another name, then decide with the request actor inside the block. The inventory and the race tests passed.
+- A list of bad patterns never ends. So the inventory checks one rule: each `async with actor_snapshot(...)` binds exactly `(connection, actor)`.
+- Python then has only one `actor` name after the block opens. It holds the snapshot actor for the rest of the function.
+- With the rule that only `actor.user_id` comes before the block, the request actor cannot decide anything.
+- The static inventory stays best effort. The real controls are the runtime route spy and the race tests on real PostgreSQL.
+
+## Round 3: why the spy patches the canonical helper
+- A route can call `snapshot.actor_snapshot(...)` through the module. The old spy patched only the names that modules imported, so this call looked unguarded.
+- The spy now also patches `pm.policy.snapshot.actor_snapshot`. Each wrapper calls the real function, so one entry counts once.
+
 # Packet 034: the browser state cases of AT-108 in Playwright
 
 Packet: `docs/specs/034-at108-browser-cases.md`

@@ -29,7 +29,6 @@ from pm.common.pagination import (
     key_parts,
     uuid_key,
 )
-from pm.db.engine import read_snapshot
 from pm.live.enums import Change, EventType
 from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
@@ -45,6 +44,7 @@ from pm.policy.actions import Action, ProjectRecord, TaskRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, InvalidReferenceError
 from pm.policy.selectors import eligible_assignees, visible_projects
+from pm.policy.snapshot import actor_snapshot
 from pm.policy.write import LockMode, WriteAuthority, lock_projects, run_protected_write
 
 
@@ -232,7 +232,7 @@ async def assignee_candidates(
 ) -> CandidatePage:
     """The people who can become a new assignee now (01-work-management, section 6.2), for an
     actor who can assign on the task. Names only, never email."""
-    async with read_snapshot(engine) as connection:
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         row = await _read_row(connection, actor, task_id)
         if not authorize(
             actor, Action.TASK_ASSIGN, await _candidate_record(connection, actor, row)
