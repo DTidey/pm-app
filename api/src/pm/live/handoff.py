@@ -39,7 +39,8 @@ class Outcome(StrEnum):
     STOPPED = "stopped"  # the connection is closing: the rest of the batch stays unsent
     SESSION_ENDED = "session_ended"  # the session step found no valid session
     GUARD = "guard"  # the session deadline passed during the send phase
-    STALLED = "stalled"  # the send deadline passed
+    STALLED = "stalled"  # the send deadline passed while a frame waited for the socket
+    LATE = "late"  # the send deadline passed without a wait on the socket: retry in a new one
     DISCONNECTED = "disconnected"  # the socket closed during a send
     FAILED = "failed"  # PostgreSQL failed, also at the commit (DEC-37.14)
 
@@ -60,6 +61,10 @@ def batch(frames: Sequence[str], sizes: Sequence[int]) -> int:
     return min(count, len(frames))
 
 
+async def _no_wait() -> None:
+    """The default `ready`: a socket that can always take bytes."""
+
+
 async def hand_off(
     engine: AsyncEngine,
     session_id: uuid.UUID,
@@ -67,8 +72,14 @@ async def hand_off(
     frames: Sequence[str],
     send: Callable[[str], Awaitable[None]],
     stopping: Callable[[], bool],
+    *,
+    ready: Callable[[], Awaitable[None]] = _no_wait,
 ) -> Result:
-    """Run one hand-off transaction for `frames` (one batch). Never raise for a database error."""
+    """Run one hand-off transaction for `frames` (one batch). Never raise for a database error.
+
+    `ready` waits until the socket can take bytes. `send` must then write without a yield, so no
+    frame reaches the transport after the checks that follow `ready` (round 2, finding 1).
+    """
     loop = asyncio.get_running_loop()
     try:
         async with engine.connect() as connection:
@@ -76,15 +87,17 @@ async def hand_off(
             transaction = await connection.begin()
             await connection.execute(text(SET_BACKSTOP))
             await lock_disclosure_revision(connection, exclusive=False)
-            # The guard clock starts before the session step, so it ends no later than the real
-            # deadline that the database measured during the step.
+            # The guard clock and the send deadline start before the session step. The guard
+            # then ends no later than the real deadline that the database measured during the
+            # step, and an event loop stall after the step uses up the send budget.
             started = loop.time()
             left = await lock_session(connection, session_id, limits)
             if left is None:
                 await transaction.rollback()
                 return Result(Outcome.SESSION_ENDED, 0)
-            result = await _send(loop, frames, send, stopping, guard=started + left)
-            if result.outcome in (Outcome.SENT, Outcome.STOPPED):
+            deadlines = Deadlines(started + SEND_DEADLINE_SECONDS, started + left)
+            result = await _send(loop, frames, send, ready, stopping, deadlines)
+            if result.outcome in (Outcome.SENT, Outcome.STOPPED, Outcome.LATE):
                 return await _commit(connection, result)
             await transaction.rollback()
             return result
@@ -101,27 +114,47 @@ async def _commit(connection: AsyncConnection, result: Result) -> Result:
     return result
 
 
+@dataclass(frozen=True)
+class Deadlines:
+    send: float  # the end of the send budget, on the loop clock
+    guard: float  # the earlier session deadline, on the loop clock
+
+    def passed(self, now: float) -> Outcome | None:
+        """GUARD or LATE when a deadline has passed, else None. The session deadline first."""
+        if now >= self.guard:
+            return Outcome.GUARD
+        if now >= self.send:
+            return Outcome.LATE
+        return None
+
+
 async def _send(
     loop: asyncio.AbstractEventLoop,
     frames: Sequence[str],
     send: Callable[[str], Awaitable[None]],
+    ready: Callable[[], Awaitable[None]],
     stopping: Callable[[], bool],
-    *,
-    guard: float,
+    deadlines: Deadlines,
 ) -> Result:
-    """The send phase: each frame only before the guard, all of them within the send deadline."""
+    """The send phase. Before each frame: wait until the socket can take bytes, bounded by both
+    deadlines, then check both deadlines again, then write without a yield."""
     sent = 0
-    try:
-        async with asyncio.timeout_at(min(loop.time() + SEND_DEADLINE_SECONDS, guard)):
-            for frame in frames:
-                if stopping():
-                    return Result(Outcome.STOPPED, sent)
-                if loop.time() >= guard:
-                    return Result(Outcome.GUARD, sent)
+    for frame in frames:
+        if stopping():
+            return Result(Outcome.STOPPED, sent)
+        if (passed := deadlines.passed(loop.time())) is not None:
+            return Result(passed, sent)
+        try:
+            async with asyncio.timeout_at(min(deadlines.send, deadlines.guard)):
+                await ready()
+                if (passed := deadlines.passed(loop.time())) is not None:
+                    return Result(passed, sent)
                 await send(frame)
-                sent += 1
-    except TimeoutError:
-        return Result(Outcome.GUARD if loop.time() >= guard else Outcome.STALLED, sent)
-    except WebSocketDisconnect:
-        return Result(Outcome.DISCONNECTED, sent)
+        except TimeoutError:
+            # The wait on the socket used up the budget: a slow client, unless the session ended.
+            stalled = deadlines.passed(loop.time()) is Outcome.LATE
+            return Result(Outcome.STALLED if stalled else Outcome.GUARD, sent)
+        except WebSocketDisconnect:
+            return Result(Outcome.DISCONNECTED, sent)
+        sent += 1
     return Result(Outcome.SENT, sent)

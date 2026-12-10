@@ -11,9 +11,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from typing import Any
 
 import uvicorn
@@ -38,10 +39,12 @@ WAIT_SECONDS = 10.0
 
 
 @contextlib.asynccontextmanager
-async def serve(app: FastAPI) -> AsyncIterator[str]:
-    """Run `app` in Uvicorn on a free local port. Yield the `ws://` URL of the live endpoint."""
+async def serve(app: FastAPI, log_level: str = "warning") -> AsyncIterator[str]:
+    """Run `app` in Uvicorn on a free local port. Yield the `ws://` URL of the live endpoint.
+
+    Uvicorn applies its default logging configuration, as with the deployed command."""
     config = uvicorn.Config(
-        app, host="127.0.0.1", port=0, lifespan="off", log_level="warning", access_log=False
+        app, host="127.0.0.1", port=0, lifespan="off", log_level=log_level, access_log=False
     )
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
@@ -52,6 +55,27 @@ async def serve(app: FastAPI) -> AsyncIterator[str]:
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, WAIT_SECONDS)
+
+
+@contextlib.contextmanager
+def records_of(*names: str) -> Iterator[list[logging.LogRecord]]:
+    """Every record that reaches a handler of the named loggers, after their filters. Uvicorn's
+    loggers do not propagate to the root logger, so pytest's caplog does not see them."""
+    records: list[logging.LogRecord] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = Keep(level=logging.DEBUG)
+    loggers = [logging.getLogger(name) for name in names]
+    for logger in loggers:
+        logger.addHandler(handler)
+    try:
+        yield records
+    finally:
+        for logger in loggers:
+            logger.removeHandler(handler)
 
 
 async def until(condition: Callable[[], bool], timeout: float = WAIT_SECONDS) -> None:
@@ -178,14 +202,14 @@ def spy_sends(monkeypatch: Any) -> list[float]:
     times: list[float] = []
     real: HandOff = hand_off
 
-    async def spying(*args: Any) -> Result:
+    async def spying(*args: Any, **kwargs: Any) -> Result:
         *head, send, stopping = args
 
         async def recorded(frame: str) -> None:
             times.append(time.time())
             await send(frame)
 
-        return await real(*head, recorded, stopping)
+        return await real(*head, recorded, stopping, **kwargs)
 
     monkeypatch.setattr(connection_module, "hand_off", spying)
     return times

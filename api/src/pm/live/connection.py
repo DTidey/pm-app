@@ -14,7 +14,7 @@ import contextlib
 import logging
 import uuid
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -42,20 +42,43 @@ OUTCOME_REASONS: Mapping[Outcome, CloseReason] = {
 }
 
 
+def _uvicorn_protocol(websocket: WebSocket) -> Any:
+    """The Uvicorn protocol of the connection, or None. The `receive` callable of the Uvicorn
+    WebSocket protocols is a bound method of the protocol object."""
+    receive: Any = getattr(websocket, "_receive", None)
+    return getattr(receive, "__self__", None)
+
+
 def abort_transport(websocket: WebSocket) -> bool:
     """Close the socket at once, without a closing handshake (spec 025 section d2 item 3).
 
     ASGI has no abort message, and a graceful close waits until a stalled client reads the
-    buffered data. The `receive` callable of the Uvicorn protocol is a bound method of the
-    protocol, which holds the asyncio transport. Return False when it is not reachable: the
-    application then returns, and the server closes the transport itself.
+    buffered data. The Uvicorn protocol holds the asyncio transport. Return False when it is not
+    reachable: the application then returns, and the server closes the transport itself.
     """
-    receive: Any = getattr(websocket, "_receive", None)
-    transport = getattr(getattr(receive, "__self__", None), "transport", None)
+    transport = getattr(_uvicorn_protocol(websocket), "transport", None)
     if isinstance(transport, asyncio.WriteTransport):
         transport.abort()
         return True
     return False
+
+
+def socket_ready(websocket: WebSocket) -> Callable[[], Awaitable[Any]]:
+    """Wait until the socket can take bytes (round 2, finding 1).
+
+    Uvicorn's sans-I/O protocol (websockets 17.4) yields in `send()` only at
+    `await self.writable.wait()`, before it writes. When the hand-off waits for that event
+    itself, under its deadlines, the `send()` that follows writes without a yield. Without the
+    Uvicorn protocol, the hand-off still bounds each send with its deadlines.
+    """
+    writable = getattr(_uvicorn_protocol(websocket), "writable", None)
+    if isinstance(writable, asyncio.Event):
+        return writable.wait
+    return _no_wait
+
+
+async def _no_wait() -> None:
+    """A socket without a writable signal."""
 
 
 async def send_close(websocket: WebSocket, reason: CloseReason) -> None:
@@ -72,8 +95,13 @@ async def send_close(websocket: WebSocket, reason: CloseReason) -> None:
         pass  # the socket is already closed
 
 
+Hello = Callable[[], Coroutine[Any, Any, CloseReason | None]]
+
+
 class LiveConnection:
-    """A connection after a valid `hello`. `run()` returns when the connection has closed."""
+    """An upgraded connection. The registry holds it from the upgrade, so the session limit and
+    the closure rules apply during the `hello` wait too (round 2, finding 2). `run()` returns
+    when the connection has closed."""
 
     def __init__(
         self,
@@ -92,10 +120,12 @@ class LiveConnection:
         self._engine = engine
         self._limits = limits
         self._stats = stats
-        self._gate = gate
+        self.gate = gate
+        self._ready = socket_ready(websocket)
         self._queue: deque[tuple[str, int]] = deque()
         self._queued_bytes = 0
         self._wakeup = asyncio.Event()
+        self._close_requested = asyncio.Event()
         self._close_reason: CloseReason | None = None
         self._finishing = False
 
@@ -126,18 +156,38 @@ class LiveConnection:
         if self._close_reason is None or reason is CloseReason.SLOW_CLIENT:
             self._close_reason = reason
         self._wakeup.set()
+        self._close_requested.set()
 
-    async def run(self) -> CloseReason:
-        tasks = [
-            asyncio.create_task(self._watch_deadline(), name=f"live-deadline-{self.id}"),
-            asyncio.create_task(self._read(), name=f"live-reader-{self.id}"),
-        ]
+    async def run(self, hello: Hello) -> CloseReason:
+        """The deadline timer runs from the upgrade. The writer and the reader start only after a
+        valid `hello`. A close request during the `hello` wait ends the wait at once."""
+        tasks = [asyncio.create_task(self._watch_deadline(), name=f"live-deadline-{self.id}")]
         try:
+            refusal = await self._await_hello(hello)
+            if refusal is not None:
+                self.request_close(refusal)
+            elif self._close_reason is None:
+                tasks.append(asyncio.create_task(self._read(), name=f"live-reader-{self.id}"))
             return await self._write()
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _await_hello(self, hello: Hello) -> CloseReason | None:
+        """The `hello` result, or None when a close request came first."""
+        checking = asyncio.create_task(hello())
+        closing = asyncio.create_task(self._close_requested.wait())
+        try:
+            await asyncio.wait({checking, closing}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (checking, closing):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(checking, closing, return_exceptions=True)
+        if self._close_reason is not None or checking.cancelled():
+            return None
+        return checking.result()
 
     async def _write(self) -> CloseReason:
         loop = asyncio.get_running_loop()
@@ -167,6 +217,7 @@ class LiveConnection:
             frames[:count],
             self._websocket.send_text,
             lambda: self._close_reason is not None,
+            ready=self._ready,
         )
         self._stats.handoffs += 1
         self._stats.frames_sent += result.sent
@@ -198,7 +249,7 @@ class LiveConnection:
         if message["type"] == "websocket.disconnect":
             self.request_close(CloseReason.DISCONNECTED)
             return
-        self.request_close(self._gate.refusal(message, loop.time()) or CloseReason.PROTOCOL)
+        self.request_close(self.gate.refusal(message, loop.time()) or CloseReason.PROTOCOL)
 
     async def _watch_deadline(self) -> None:
         """Close at the earlier deadline. Re-read the session with database time first, because

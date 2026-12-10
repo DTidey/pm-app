@@ -21,7 +21,7 @@ from pm.auth.csrf import origin_allowed
 from pm.auth.dependencies import ActivityClass
 from pm.auth.sessions import ActiveSession, check_session
 from pm.auth.tokens import csrf_token, same, session_token_hash
-from pm.live.connection import LiveConnection, send_close
+from pm.live.connection import LiveConnection
 from pm.live.protocol import HELLO_SECONDS, SUBPROTOCOL, CloseReason, MessageGate, hello_token
 from pm.live.registry import LiveRegistry
 
@@ -72,8 +72,10 @@ async def _hello(websocket: WebSocket, expected: str, gate: MessageGate) -> Clos
     return None
 
 
-async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection | None:
-    """The handshake and `hello`. Return the connection, or None after a refusal or a close."""
+async def _open(websocket: WebSocket, registry: LiveRegistry) -> tuple[LiveConnection, str] | None:
+    """The handshake. After the upgrade the connection is in the registry at once, so the session
+    limit and the closure rules cover the `hello` wait (round 2, finding 2). Return the connection
+    and the expected CSRF token, or None after a refusal."""
     with registry.waiting() as place:
         if not place:
             logger.info("Live handshake refused (capacity)")
@@ -86,35 +88,37 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
             await websocket.close()  # before the upgrade: 403 with an empty body
             return None
         await websocket.accept(subprotocol=SUBPROTOCOL)
-        gate = MessageGate()
-        refusal = await _hello(websocket, admission.csrf_token, gate)
-        if refusal is not None:
-            logger.info("Live hello refused (%s) for user %s", refusal, admission.session.user_id)
-            registry.stats.closures[refusal.value] += 1
-            await send_close(websocket, refusal)
-            return None
-    session = admission.session
-    return LiveConnection(
-        websocket,
-        registry.engine,
-        registry.limits,
-        session.session_id,
-        session.user_id,
-        registry.stats,
-        gate,
-    )
+        session = admission.session
+        connection = LiveConnection(
+            websocket,
+            registry.engine,
+            registry.limits,
+            session.session_id,
+            session.user_id,
+            registry.stats,
+            MessageGate(),
+        )
+        registry.add(connection)  # before the place is free, so the process count never drops
+    return connection, admission.csrf_token
 
 
 @router.websocket("/live")
 async def live(websocket: WebSocket) -> None:
     registry: LiveRegistry = websocket.app.state.live_registry
-    connection = await _open(websocket, registry)
-    if connection is None:
+    opened = await _open(websocket, registry)
+    if opened is None:
         return
-    registry.add(connection)
+    connection, expected = opened
     logger.info("Live connection %s opened for user %s", connection.id, connection.user_id)
+
+    async def hello() -> CloseReason | None:
+        refusal = await _hello(websocket, expected, connection.gate)
+        if refusal is not None:
+            logger.info("Live hello refused (%s) for user %s", refusal, connection.user_id)
+        return refusal
+
     try:
-        reason = await connection.run()
+        reason = await connection.run(hello)
     finally:
         registry.remove(connection)
     logger.info(

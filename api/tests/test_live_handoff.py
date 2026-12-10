@@ -69,14 +69,14 @@ def _gate_sends(
 
     real: HandOff = hand_off
 
-    async def gated(*args: Any) -> Result:
+    async def gated(*args: Any, **kwargs: Any) -> Result:
         *head, send, stopping = args
 
         async def slow(text_frame: str) -> None:
             await before_send()
             await send(text_frame)
 
-        return await real(*head, slow, stopping)
+        return await real(*head, slow, stopping, **kwargs)
 
     monkeypatch.setattr(connection_module, "hand_off", gated)
 
