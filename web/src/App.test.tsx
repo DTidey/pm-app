@@ -1567,6 +1567,53 @@ test("a role change drops the rows of the open inbox before the new answer", asy
   await waitFor(() => expect(callsTo(mock, UNREAD_COUNT).length).toBeGreaterThan(countReads + 1));
 });
 
+// Round 4 (SES-01, AC-29, PM-50 A): a 403 on Mark read starts the /me re-check. While /me is
+// pending, the denial stays, the badge shows no count, and no inbox read and no request with the
+// activity marker goes out. After /me answers, the screen follows the new role.
+test("a 403 on Mark read keeps the denial and sends no inbox read until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const row = {
+    id: "0190e000-0000-7000-8000-000000000003",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000003", display_id: "T-3", title: "Task 3" },
+  };
+  const recheck = deferred();
+  let meReads = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    [UNREAD_COUNT]: () => json({ unread: 4 }),
+    [INBOX_LIST]: () => json({ items: [row], total: 1, next_cursor: null }),
+    [`POST /api/v1/me/notifications/${row.id}/read`]: () => json({ type: "forbidden" }, 403),
+  });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Inbox (4 unread)" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Mark read: T-3 Task 3" }));
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  // Let every effect run while /me stays pending.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByText("Task 3")).toBeNull();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  expect(later.filter((call) => headersOf(call)["X-PM-Interaction"] !== undefined)).toEqual([]);
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+  // /me answers: the user is a Portfolio viewer now, so the inbox and its link are gone.
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Inbox/ })).toBeNull();
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+});
+
 test("a 401 from the count read shows the sign-in link", async () => {
   signedIn({ [UNREAD_COUNT]: () => json({ type: "unauthenticated" }, 401) });
   render(<App />);
