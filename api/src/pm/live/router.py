@@ -21,7 +21,7 @@ from pm.auth.csrf import origin_allowed
 from pm.auth.dependencies import ActivityClass
 from pm.auth.sessions import ActiveSession, check_session
 from pm.auth.tokens import csrf_token, same, session_token_hash
-from pm.live.connection import LiveConnection
+from pm.live.connection import LiveConnection, transport_closed
 from pm.live.protocol import HELLO_SECONDS, SUBPROTOCOL, CloseReason, MessageGate, hello_token
 from pm.live.registry import LiveRegistry
 
@@ -98,6 +98,7 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
             registry.stats,
             MessageGate(),
             admission.csrf_token,
+            registry.cleanup,
         )
         registry.add(connection)  # before the place is free, so the process count never drops
     return connection
@@ -119,6 +120,8 @@ async def live(websocket: WebSocket) -> None:
 
     try:
         reason = await connection.run(hello)
+        # Round 4, finding 3: the process limit counts the connection until the transport closes
+        await transport_closed(websocket)
     finally:
         registry.remove(connection)
     logger.info(

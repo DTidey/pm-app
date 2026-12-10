@@ -76,7 +76,7 @@ async def test_sign_out_keeps_other_sessions(app: FastAPI, world: World, url: st
         await until(lambda: len(app.state.live_registry) == 2)
         await first.logout(csrf_token(first.session_token))
         assert await close_of(closed) == (4001, "session_ended")
-        assert len(app.state.live_registry) == 1
+        await until(lambda: len(app.state.live_registry) == 1)  # after the transport closes
         assert kept.close_code is None
 
 
@@ -141,4 +141,4 @@ async def test_valid_session_survives(
             lambda: app.state.live_registry.stats.last_runs["reconciliation"][0] > time_before
         )
         assert client.close_code is None
-        assert len(app.state.live_registry) == 1
+        await until(lambda: len(app.state.live_registry) == 1)  # after the transport closes
