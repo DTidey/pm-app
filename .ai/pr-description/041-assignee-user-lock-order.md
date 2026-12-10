@@ -65,6 +65,9 @@
   - The fix makes the add follow the DEC-29.4 order that protects AC-28 authority.
 
 ## Validation
+Round 3:
+- ROUND3_RESULTS
+
 Round 2:
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test`, pytest: 2957 passed, 0 skipped and 0 xfailed. So every Docker test ran on PostgreSQL 17 in testcontainers. Round 2 adds 3 cases.
@@ -125,3 +128,8 @@ Round 1:
   - Finding 2 (docs): the test plan cited AT-42, the report counting test. It now cites AT-05 with the packet 019 assignee tests.
   - Codex finding 1 (code, the recorder has no lock attribution): not a fix. David: the recorder is best effort. It is an open risk.
   - Codex finding 2 (code, any lock wait counted): fixed in the test file. The wait checks `pg_blocking_pids()` against the PID of the first write.
+- `aeac427` (Codex): approved with nits. David chose PM-48 A: merge `main`, fix the nits and rerun the checks. Round 3:
+  - Merge of `main` at `62180cc` (packet 040). `CHANGELOG.md` and `log/changelog-2026-12-10.md` had conflicts. Main's entries come first.
+  - Nit 1: the concurrency helpers use an `asyncio.TaskGroup`, so a failure cancels and joins every started write.
+  - Nit 2: the test plan says only what the recorder proves for AC1 and for the self case.
+  - Nit 3: the spec names the request body field `AssigneeAdd.user_id` as the source of the assignee ID.

@@ -25,6 +25,10 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
   - every statement that newly locks two rows of one table ends with `ORDER BY <table>.id FOR ...`
   - the list of (step, table, key, first mode) equals the expected list.
 - `test_assignee_add` asserts that `owner` has a lower ID than `contributor`. So the case names "actor-lower-id" and "actor-higher-id" describe a real order.
+- What the recorder proves for AC1 (round 3, Codex nit 2):
+  - It proves the recorded `user` locks, their modes, their place at step 5 and their ascending ID order.
+  - It does not prove that one statement takes both locks. Two separate statements in ascending ID order also pass. The spec lists this as an open risk.
+  - A new lock of a row that the transaction holds in the same mode or stronger leaves the record unchanged.
 - The `dev-seed` tests call `dev_seed()` in one transaction of the owner async engine. `main()` creates its own engine, which the recorder cannot attach to. The packet 038 tests already cover `main()`.
 - The restore test applies the damage of the packet 038 restore test. It also sets `admin` to Contributor and `owner` to Portfolio viewer, so the run writes two roles on rows that it holds `FOR UPDATE`.
 - Concurrency:
@@ -54,6 +58,14 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
 - AT-05 (C, one responsible team, equal assignees): `test_add_assignee` and `test_cards_show_assignees` in `api/tests/test_task_assignees_api.py` (packet 019) pass without change. The add keeps its rules and answers. Packet 019 maps the same tests to AT-05.
 - Round 2 (Codex finding 2 of the docs review): round 1 cited AT-42, the report counting test. No test of this packet exercises reports.
 
+## Round 3
+- Merge of `main` at `62180cc` (packet 040). Only `CHANGELOG.md` and `log/changelog-2026-12-10.md` had conflicts. Main's entries come first. No code or test file had a conflict.
+- Codex nit 1: `_ordered()` and `_in_order()` in `test_lock_order_assignees.py` run the writes in an `asyncio.TaskGroup` with write factories. A failed wait or assertion cancels and joins every started write.
+  - A mutation check (not committed) made the lock wait fail. Both bootstrap cases failed with no teardown error and no hang.
+  - The packet 041 tests in `test_lock_order_board.py` start no asyncio task.
+- Codex nit 2: "How the tests run" and "Test-first evidence" now say only what the recorder proves for AC1 and for the self case.
+- Codex nit 3: the spec names the request body field `AssigneeAdd.user_id`, not a path parameter.
+
 ## Test-first evidence
 - The tests ran on `bc9727c` with the new tests only (`5bf7509`) and `PYTHONPATH` on the worktree `api/src`. Result: 3 failed and 35 passed in the three lock test files.
 - The 3 failures:
@@ -61,7 +73,8 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
   - `test_every_lock_site_is_listed`: the list holds the new site `_lock_users`, which did not exist yet.
 - With the fix (`6936896`), all 38 cases pass.
 - These cases passed before and after the fix:
-  - `test_assignee_add[self]`: one `user` row has no order to fix. It guards against a second lock statement.
+  - `test_assignee_add[self]`: one `user` row has no order to fix. It checks the one recorded row lock and its mode.
+    - Round 3 (Codex nit 2): it does not detect a second statement that locks the same row in the same mode. The record does not change then.
   - `test_assignee_add_without_insert_locks_no_user`: it guards the place of the new lock.
   - The concurrency tests: `FOR KEY SHARE` locks do not conflict with each other, so the old code had no deadlock in these interleavings. They guard the fix against a stronger mode.
   - The `dev-seed` tests: the packet 038 code already takes the modes of the spec and upgrades no lock. No `dev-seed` code changes.

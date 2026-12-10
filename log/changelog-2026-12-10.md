@@ -167,3 +167,14 @@
 ## Why the lock wait check changed and the recorder did not
 - Codex finding 2: the bootstrap test accepted any backend that waited for any lock. The hold now records the backend PID of the first write. The test waits until another backend lists that PID in `pg_blocking_pids()`. The change stays in the test file.
 - Codex finding 1: the recorder does not attribute each lock to a statement. David's rule: the recorder is best effort, and a further pattern is not a blocker. So `lock_support.py` does not change, and the spec lists an open risk.
+
+# Packet 041, round 3: merge of main and the Codex nits (PM-48 A)
+
+## Why a local `_in_order()`
+- Codex nit 1: the overlap helpers joined the writes only on success. A failure left an open transaction for the fixture teardown.
+- Both helpers now use an `asyncio.TaskGroup`. A task group needs coroutines, so the tests pass write factories.
+- The packet 035 `_in_order()` has the same pattern. Packet 041 does not change packet 035 tests, so it uses a local copy.
+
+## Why the test plan claims less
+- Codex nit 2: the recorder keeps the first lock of each row in each mode. A second lock statement in the same mode leaves no trace.
+- So the self case and AC1 prove the recorded locks, modes and order. They do not prove the number of statements. The open risk on attribution stays.

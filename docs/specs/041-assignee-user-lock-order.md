@@ -112,7 +112,7 @@ Out of scope / non-goals:
 
 ## Security considerations
 - Auth/authz impact: none. The authorization and eligibility checks run before the new lock, as before. The fix makes the add follow the DEC-29.4 order that protects AC-28 authority.
-- Input handling or injection risk: none. The new statement is a SQLAlchemy Core `SELECT` with bound parameters. The IDs are the actor ID and a checked path parameter.
+- Input handling or injection risk: none. The new statement is a SQLAlchemy Core `SELECT` with bound parameters. The IDs are the actor ID and the assignee ID. The assignee ID comes from the request body field `AssigneeAdd.user_id`. The schema checks that it is a UUID (round 3, Codex nit 3).
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: none. The statement returns only IDs, and the code discards them.
 - File system access impact: none.
