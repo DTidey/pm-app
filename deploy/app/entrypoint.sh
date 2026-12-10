@@ -23,7 +23,8 @@ require_api_environment() {
 
 serve() {
     exec uvicorn --factory pm.main:create_app --host 0.0.0.0 --port 8000 \
-        --proxy-headers --forwarded-allow-ips "$PM_FORWARDED_ALLOW_IPS" --no-access-log "$@"
+        --proxy-headers --forwarded-allow-ips "$PM_FORWARDED_ALLOW_IPS" --no-access-log \
+        --ws-max-size 16384 "$@"
 }
 
 COMMANDS="api, api-dev, migrate, admin-bootstrap, sessions-purge, dev-seed"
