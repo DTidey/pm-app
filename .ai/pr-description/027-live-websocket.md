@@ -71,6 +71,26 @@
   - finding 5, an abort that does nothing: `test_stalled_client` fails.
 - The back-pressure test passed three runs in a row.
 
+## Round 3 (Codex review of `ee4e3ef`)
+- Finding 1 (`connection.py`): a close request cancels a running hand-off, also in a wait for the pool or a row lock. psycopg cancels the query, and SQLAlchemy discards the connection, so no transaction or lock stays. The writer counts each frame when the socket takes it.
+- Finding 2 (`handoff.py`): after the wait on the socket, the writer checks for a close request with the deadlines. The code from that check to the transport write is synchronous. The spec records this boundary, and Uvicorn is not patched.
+- Finding 3 (`api/src/pm/common/app_logging.py`): `create_app()` sets the `pm` logger to INFO and adds one stderr handler when no handler exists. The summary line and the connection records now reach the output of the deployed command.
+- Finding 4 (`hub.py`, `registry.py`): the listen hooks run before the catch-up read. The reconciliation runs every 5 seconds from the start of each run. The spec states the bound: the cadence plus one query.
+- Finding 5: a close frame that times out records `slow_client` in the log and the summary.
+- Finding 6: only the connection keeps the expected CSRF token, and it hands the token to the `hello` check. No reference stays after the exchange.
+- Finding 7: the socket tests run at the deployed `--ws-max-size 16384`. At that limit the client gets 1009 with `frame exceeds limit of 16384 bytes`. The spec close table and AC3 say so.
+- Generalising check: the deadline timer read now has a 1-second bound, then `unavailable`. The spec lists every wait of a connection and how a close request ends it. Every live logger is under `pm`, so it reaches the deployed output at INFO.
+- Not changed: one frame of more than 256 KiB still goes alone in one transaction. David decides this (Codex finding 5).
+- Test first (finding 9): each round 3 test failed against `ee4e3ef` before its fix and passes after it:
+  - finding 1: `test_close_cancels_a_lock_wait` and `test_close_cancels_a_pool_wait` failed (no close while the database waited)
+  - generalising check: `test_timer_read_is_bounded` failed (no close while the pool was held)
+  - finding 2: `test_close_during_socket_wait` failed (one frame written)
+  - finding 3: `test_live_records_reach_deployed_output` failed (no summary line on stderr)
+  - finding 4: `test_listen_hook_before_catch_up` failed (the hook ran after 3,000 events), `test_fixed_cadence` failed (gaps of 1.4 seconds)
+  - finding 5: `test_close_frame_timeout_is_slow_client` failed (`session_ended`)
+  - finding 6: `test_token_dropped_after_hello` (2 cases) failed
+  - finding 7: `test_hello_too_big` failed at the deployed limit with the library reason. The test and the spec now state it, with no code change.
+
 ## Round 2 (Codex review of `e6c25f2`)
 - Finding 1, the send budget (`api/src/pm/live/handoff.py`):
   - The send deadline now starts at the clock reading before the session step, the same reading as the guard.
@@ -104,6 +124,8 @@
 ## Open Risks
 - The abort and the wait on the socket use internal attributes of the Uvicorn protocol (`transport` and `writable`). A Uvicorn update can break them. The back-pressure and send-deadline tests find this.
 - A session step that always takes more than 1 second gives one new transaction after another, with no frame sent. No frame leaves late. Packet 033 measures the waits.
+- A pool that stays full for more than 1 second closes connections with `unavailable` at their next timer read. The client reconnects.
+- One frame of more than 256 KiB goes alone in one transaction. David decides this rule (Codex round 3, finding 5).
 - `connection.closed` as a close frame is a New reading of spec 025. Packet 029 reads the close code.
 - Uvicorn sends its own WebSocket pings every 20 seconds. They carry no data and do not pass through the writer.
 

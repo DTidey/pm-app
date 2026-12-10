@@ -205,3 +205,29 @@
   - The message gate encodes with `surrogatepass`, so no text raises.
   - `canonical_origin()` raises `ValueError` for a broken IPv6 literal or an invalid port, and `_origin_matches()` catches it. New tests confirm the `403` form.
   - The session cookie comes from a header that Uvicorn decodes as Latin-1, so its hash never raises.
+
+# Packet 027, round 3 (Codex review of `ee4e3ef`)
+
+## How a cancel ends a hand-off that waits in PostgreSQL
+- psycopg 3.3 (`connection_async.py`, `wait()`): on `CancelledError` with a query running, it sends a cancel request. It waits up to 5 seconds for the query to end, then raises the cancel. When the server does not answer, it closes the connection.
+- SQLAlchemy 2.1 (`util/concurrency.py`, `engine/base.py`): a cancel is an exit exception. The connection then counts as a disconnect and is discarded, not returned to the pool.
+- So a cancelled hand-off ends its transaction, and PostgreSQL frees its locks. `test_close_cancels_a_lock_wait` checks `pg_stat_activity` for this.
+
+## Why the frames are counted as they leave
+- A cancelled hand-off returns no result. A counter in the send function keeps the number of frames that the socket took, so the queue and the summary stay correct.
+
+## Why the timer read has a bound
+- The generalising check found the same delay as finding 1 in the deadline timer. With a full pool, its session read waited, and the closure at the deadline came late.
+- A read now has 1 second. After that the connection closes with `unavailable`. The guard already stops every frame, so only the closure time changes.
+
+## Why `create_app()` configures the `pm` logger
+- Uvicorn's default configuration has no root logger entry. The root logger keeps WARNING and no handler, so INFO records of `pm.live` were lost with the deployed command.
+- The handler goes on `pm` only when neither `pm` nor the root logger has one. pytest adds handlers to the root logger, so the tests see the records once.
+
+## Why the listen hooks run before the catch-up read
+- The hooks only start the reconciliation. Packet 027 sends no event frames, so the order of event delivery does not change.
+- With a backlog of 3,000 rows, the old order delayed the re-examination until the whole backlog was read.
+
+## What the client gets at the deployed message limit
+- `--ws-max-size 16384` makes the `websockets` protocol in Uvicorn close an oversized message with 1009 and the reason `frame exceeds limit of 16384 bytes`. The application never sees that message.
+- A message of exactly 16 KiB passes the server limit, so the two limits agree.

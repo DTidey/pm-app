@@ -15,6 +15,8 @@ Spec: `docs/specs/027-live-websocket.md`
 
 ## How the tests run
 - The API tests run on PostgreSQL 17 in testcontainers. They use the access fixture of packet 008. The application runs as the runtime role.
+- `live_support.py` (round 3): `serve()` uses the deployed `--ws-max-size 16384` unless a test names another limit.
+- `test_live_deployed_logs.py` starts the real `uvicorn` command line in a child process, with the deployed arguments and default logging. Only the summary interval is shorter. The test reads the stderr of the process and stops it at the end.
 - `live_support.py`:
   - `serve()` runs the application in a real Uvicorn server in the test event loop, on a free local port. Uvicorn selects the `websockets` sans-I/O protocol.
   - `dial()` and `live_client()` connect with a real `websockets` client. The session cookie travels in the `Cookie` header.
@@ -34,14 +36,32 @@ Spec: `docs/specs/027-live-websocket.md`
 | AC1 | `api/tests/test_live_dependency.py`: `test_websockets_pinned_and_selected`, `test_lock_entry`. `tests/test_repo_config.py`: `test_pyproject_tooling` (the pin registry accepts the two-part pin on line 17), `test_adversarial_python_pin_drift_detected` (3 new `websockets` cases), `test_consistent_python_patch_bump_passes`. `make security` (pip-audit) |
 | AC2 | `api/tests/test_live_handshake.py`: `test_valid_handshake`, `test_subprotocol_among_others`, `test_refused_handshake` (6 cases), `test_two_origin_headers_refused`, `test_refused_session` (5 cases), `test_process_limit`, `test_waiting_connection_counts`, `test_bad_hello` (7 cases), `test_hello_strict`, `test_hello_timeout`, `test_message_after_hello`, `test_nothing_left_after_refusals`. Round 2: `test_hostile_hello` (5 cases), `test_refused_handshake` (2 new origin cases). `api/tests/test_live_protocol.py`: `test_hello_token` (9 cases), `test_binary_message_refused`, `test_close_codes`. Round 2: `test_hello_token_deep_nesting`, `test_hello_token_alphabet` (6 cases) |
 | AC3 | `api/tests/test_live_protocol.py`: `test_message_size_limit`, `test_message_rate_limit`, `test_frames`, `test_queue_frame_limit`, `test_queue_byte_limit`, `test_close_reason_precedence`, `test_session_limit`, `test_process_limit`. `api/tests/test_live_limits.py::test_oldest_connection_closes`. Round 2: `api/tests/test_live_hello_wait.py::test_session_limit_counts_waiting_sockets`. `api/tests/test_live_handshake.py::test_hello_too_big`, `test_valid_handshake` (heartbeats). `tests/test_access_log.py::test_entrypoint_limits_websocket_messages`, `tests/test_entrypoint.py` (`test_api_command` and `test_api_dev_command` expect the flag) |
-| AC4 | `api/tests/test_live_handoff.py`: `test_statement_order`, `test_batch_budget` (2 cases), `test_session_step_failure`, `test_failed_commit_closes`, `test_guard_between_frames`, `test_ended_session_sends_nothing`. `api/tests/test_live_protocol.py::test_batch_budget` (6 cases). `api/tests/test_lock_inventory.py::test_every_lock_site_is_listed` (the session row `FOR SHARE` is an "other table" site) |
+| AC4 | Round 3: `api/tests/test_live_cancel.py` (lock wait, pool wait, socket wait). `api/tests/test_live_handoff.py`: `test_statement_order`, `test_batch_budget` (2 cases), `test_session_step_failure`, `test_failed_commit_closes`, `test_guard_between_frames`, `test_ended_session_sends_nothing`. `api/tests/test_live_protocol.py::test_batch_budget` (6 cases). `api/tests/test_lock_inventory.py::test_every_lock_site_is_listed` (the session row `FOR SHARE` is an "other table" site) |
 | AC5 | `api/tests/test_live_backpressure.py::test_stalled_client`. Round 2: the test also waits for the Uvicorn protocol to lose its transport while the client reads nothing |
 | AC6 | `api/tests/test_live_handoff.py`: `test_sign_out_commits_first`, `test_hand_off_holds_lock_first` |
 | AC7 | `api/tests/test_live_deadlines.py`: `test_idle_deadline`, `test_absolute_deadline`, `test_other_tab_extends`, `test_deadline_passed_during_hello`. Round 2: `api/tests/test_live_send_deadline.py` (5 tests), `api/tests/test_live_hello_wait.py::test_deadline_during_hello_wait` |
-| AC8 | `api/tests/test_live_session_end.py`: `test_sign_out_closes`, `test_sign_out_keeps_other_sessions`, `test_suspension_closes`, `test_lost_notify_reconciliation`, `test_lost_notify_listen_reconnect`, `test_valid_session_survives`. Round 2: `api/tests/test_live_hello_wait.py::test_sign_out_during_hello_wait` |
+| AC8 | Round 3: `api/tests/test_live_reconcile.py` (2 tests), `test_live_cancel.py::test_close_cancels_a_pool_wait`. `api/tests/test_live_session_end.py`: `test_sign_out_closes`, `test_sign_out_keeps_other_sessions`, `test_suspension_closes`, `test_lost_notify_reconciliation`, `test_lost_notify_listen_reconnect`, `test_valid_session_survives`. Round 2: `api/tests/test_live_hello_wait.py::test_sign_out_during_hello_wait` |
 | AC9 | `api/tests/test_live_activity.py::test_live_traffic_is_not_activity`. `api/tests/test_route_protection.py`: `test_every_api_route_is_protected` (the `/api/v1/live` entry), `test_adversarial_websocket_route_detected`. `api/tests/test_viewer_team_exposure.py::test_route_inventory` (`WEBSOCKET_ROUTES`) |
 | AC10 | `api/tests/test_session_purge.py`: `test_purge_ended_sessions`, `test_timer_runs_session_purge`, `test_failed_session_purge_keeps_timer`. `api/tests/test_outbox_purge.py` (the new `run_purges()` arguments) |
-| AC11 | `api/tests/test_live_logs.py`: `test_live_log_lines`, `test_summary_line`. Round 2: `test_handshake_records_hold_no_query_string`. Review of `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this test plan and the PR draft |
+| AC11 | Round 3: `api/tests/test_live_deployed_logs.py`, `test_live_cancel.py::test_close_frame_timeout_is_slow_client`. `api/tests/test_live_logs.py`: `test_live_log_lines`, `test_summary_line`. Round 2: `test_handshake_records_hold_no_query_string`. Review of `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this test plan and the PR draft |
+
+## Round 3 tests (test first)
+Each test was written first and ran against the round 2 tip (`ee4e3ef`), where it failed. Then the code changed, and the test passed.
+
+| Finding | Test | Before the fix | After the fix |
+|---|---|---|---|
+| 1 | `test_live_cancel.py::test_close_cancels_a_lock_wait` | Failed: the socket stayed open while the access change held `disclosure_revision` | Passes: close 4001 while the lock is held, no frame, no writer transaction |
+| 1 | `test_live_cancel.py::test_close_cancels_a_pool_wait` | Failed: no close while the test held the only pool connection | Passes: close 4001 within 2 seconds of the sign-out |
+| Generalising check | `test_live_cancel.py::test_timer_read_is_bounded` | Failed: the timer waited for the held pool | Passes: close 4002 within 3.5 seconds |
+| 2 | `test_live_cancel.py::test_close_during_socket_wait` | Failed: outcome `sent`, one frame written | Passes: outcome `stopped`, nothing written |
+| 5 | `test_live_cancel.py::test_close_frame_timeout_is_slow_client` | Failed: `session_ended` | Passes: `slow_client` in the result and the summary count |
+| 6 | `test_live_cancel.py::test_token_dropped_after_hello` (2 cases) | Failed: the connection had no place that dropped the token | Passes: no reference stays after a valid or a refused `hello` |
+| 4 | `test_live_reconcile.py::test_listen_hook_before_catch_up` | Failed: the hook ran after all 3,000 backlog events | Passes: the hook runs first |
+| 4 | `test_live_reconcile.py::test_fixed_cadence` | Failed: runs started 1.4 seconds apart with a 1-second cadence | Passes: 1-second gaps, and the closure within the cadence plus one query |
+| 3 | `test_live_deployed_logs.py::test_live_records_reach_deployed_output` | Failed: no summary line on stderr | Passes: the summary and the connection records appear, with no token or marker |
+| 7 | `test_live_handshake.py::test_hello_too_big` at the deployed limit | Failed: Uvicorn sent 1009 with `frame exceeds limit of 16384 bytes` | Passes after the test and the spec state that reason. Finding 7 changes no code |
+
+Finding 7 also adds `test_message_at_the_limit` (exactly 16 KiB reaches the application) and `test_hello_too_big_app_check` (a higher server limit, `message_too_big`).
 
 ## Adversarial cases beyond the spec edge cases
 - `test_two_origin_headers_refused`: a correct and a wrong `Origin` together.

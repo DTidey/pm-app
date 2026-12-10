@@ -159,6 +159,11 @@ Release policy:
     - A socket that waits for `hello` counts toward the session limit, and session end and the deadlines close it.
     - Uvicorn's WebSocket handshake log records hold no query string.
     - Deep JSON nesting and a token outside the base64url alphabet in `hello` close with `protocol`, not with an error.
+  - Round 3 (Codex review):
+    - A close request cancels a hand-off that waits for the pool, a row lock or the socket. No transaction or lock stays.
+    - The live summary line and the connection records reach the output of the deployed command.
+    - The listen hooks run before the catch-up read, and the reconciliation keeps a fixed 5-second cadence.
+    - A close frame that times out records `slow_client`. The deadline timer read has a 1-second bound.
 - The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs six new cases in Chromium. The packet also fixes the browser purge of the web client:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab
