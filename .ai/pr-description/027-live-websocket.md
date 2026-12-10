@@ -54,13 +54,14 @@
 
 ## Validation
 - All commands ran with a private environment: `UV_PROJECT_ENVIRONMENT=/dev/shm/p027/venv uv sync --locked`, then `uv run --no-sync` for every Python tool. The shared `.venv` did not change.
-- Round 2 results, on the tip of this branch:
-  - `make lint` commands: ruff check, ruff format check, mypy (246 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
-  - pytest: 3,053 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
+- Round 3 results, on the tip of this branch:
+  - `make lint` commands: ruff check, ruff format check, mypy (250 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+  - pytest: 3,065 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
   - Vitest: 506 passed in 25 files. The web build and the no-eval check pass.
-  - `make security` commands: Bandit, pip-audit (no known vulnerabilities, with `websockets` 17.4), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+  - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
   - `make precommit` commands: the ruff and ruff-format hooks pass.
   - `.github/scripts/validate_pr.py` passes on this PR draft.
+- Round 2 results: 3,053 passed, 1 xfailed, 0 skipped, and every other check passed.
 - Round 1 note: one full run had a planner flake in `test_search_plans.py`. It did not come back in round 2.
 - Baseline check (round 1, not a fault check): the new test files ran against the code of `main` (`62180cc`) in a `git archive` copy. Ten files stopped at collection with `ImportError`, and three tests failed. This shows only that the tests need the new code.
 - Fault checks (round 2): each fault of findings 1 to 5 went into the working tree, and the matching tests failed. Then the file came back from a copy, and `git status` was clean. The test plan, "Test-first evidence", lists each fault and each failing test:
