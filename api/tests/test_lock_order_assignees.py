@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from typing import Any
 
 import pytest
@@ -27,8 +27,12 @@ from pm.modules.tasks.assignees import add_assignee
 from pm.modules.tasks.schemas import TaskCreate
 from pm.modules.tasks.service import create_task
 from pm.operator.access_change import admin_bootstrap
-from test_lock_order_concurrency import Write, _in_order, _Overlap, _spy_on_retries
+from task_support import OVERLAP_TIMEOUT_SECONDS
+from test_lock_order_concurrency import _Overlap, _spy_on_retries
 from test_task_team_access import HOLD_SECONDS, Hold
+
+# A write factory: a task group needs a coroutine, and each call makes a new one.
+Write = Callable[[], Coroutine[Any, Any, Any]]
 
 
 @pytest.fixture
@@ -66,6 +70,18 @@ def _barrier_before_insert(monkeypatch: pytest.MonkeyPatch) -> _Overlap:
 
     monkeypatch.setattr(assignees, "_insert", insert_after_barrier)
     return overlap
+
+
+async def _in_order(order: list[str], writes: Mapping[str, Write], overlap: _Overlap) -> list[Any]:
+    """The packet 035 `_in_order()` in a task group (round 3, Codex nit 1). Start the first write,
+    wait until it waits at the barrier, then start the second. A failure cancels and joins both."""
+    async with asyncio.timeout(2 * OVERLAP_TIMEOUT_SECONDS), asyncio.TaskGroup() as group:
+        first = group.create_task(writes[order[0]]())
+        await overlap.first_waits.wait()
+        assert overlap.arrived == [first]
+        second = group.create_task(writes[order[1]]())
+    assert overlap.arrived == [first, second]
+    return [first.result(), second.result()]
 
 
 # AC3: A (owner, the lower ID) adds the contributor to task 1. B (contributor, the higher ID) adds
@@ -138,20 +154,20 @@ async def _wait_until_blocked_by(engine: AsyncEngine, pid: int) -> None:
     raise AssertionError(f"no backend waited for a lock of backend {pid}")
 
 
-async def _ordered(
-    world: World, hold: _PidHold, first: Awaitable[Any], second: Awaitable[Any]
-) -> Any:
+async def _ordered(world: World, hold: _PidHold, first: Write, second: Write) -> list[Any]:
     """`first` runs to its hold. `second` starts and must wait for a lock of `first`. Then
-    `first` commits."""
-    holding = asyncio.ensure_future(first)
-    async with asyncio.timeout(HOLD_SECONDS):
-        await hold.arrived.wait()
-    assert hold.pid is not None
-    waiting = asyncio.ensure_future(second)
-    await _wait_until_blocked_by(world.engine, hold.pid)
-    assert not waiting.done()
-    hold.release.set()
-    return await asyncio.gather(holding, waiting)
+    `first` commits. Round 3 (Codex nit 1): the task group cancels and joins both writes on every
+    exit, so a failed wait or assertion leaves no open transaction for the fixture teardown."""
+    async with asyncio.TaskGroup() as group:
+        holding = group.create_task(first())
+        async with asyncio.timeout(HOLD_SECONDS):
+            await hold.arrived.wait()
+        assert hold.pid is not None
+        waiting = group.create_task(second())
+        await _wait_until_blocked_by(world.engine, hold.pid)
+        assert not waiting.done()
+        hold.release.set()
+    return [holding.result(), waiting.result()]
 
 
 # AC3: an assignee add and `admin-bootstrap` of the assignee, in both orders. Add first: the add
@@ -168,13 +184,19 @@ async def test_assignee_add_against_bootstrap(
     revision = await value(world.engine, "SELECT value FROM disclosure_revision")
     retries = _spy_on_retries(monkeypatch)
     owner = await world.actor("owner")
-    add = add_assignee(runtime, owner, task_id, contributor)
+
+    def add() -> Coroutine[Any, Any, Any]:
+        return add_assignee(runtime, owner, task_id, contributor)
+
+    def bootstrap() -> Coroutine[Any, Any, Any]:
+        return _bootstrap(world)
+
     if first == "add":
         hold = _hold_after_with_pid(monkeypatch, assignees, "_insert")
-        (_detail, added), outcome = await _ordered(world, hold, add, _bootstrap(world))
+        (_detail, added), outcome = await _ordered(world, hold, add, bootstrap)
     else:
         hold = _hold_after_with_pid(monkeypatch, identity, "lock_profiles")
-        outcome, (_detail, added) = await _ordered(world, hold, _bootstrap(world), add)
+        outcome, (_detail, added) = await _ordered(world, hold, bootstrap, add)
     assert retries == []
     assert added
     assert outcome is BootstrapOutcome.PROMOTED
