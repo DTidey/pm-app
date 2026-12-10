@@ -17,11 +17,11 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from typing import Any
 
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from pm.auth.sessions import SessionLimits, session_time_left
+from pm.live.cleanup import Cleanup
 from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, Result, batch, hand_off
 from pm.live.protocol import CLOSE_CODES, HEARTBEAT, CloseReason, MessageGate
 from pm.live.stats import LiveStats
@@ -99,9 +99,25 @@ async def send_close(websocket: WebSocket, reason: CloseReason) -> CloseReason:
     return reason
 
 
+async def transport_closed(websocket: WebSocket) -> None:
+    """Wait until the Uvicorn transport of the connection is really closed (round 4, finding 3).
+
+    After the close frame, Uvicorn waits up to 10 seconds for the acknowledgement of the client
+    before it closes the transport. The process limit counts the connection until then. Without
+    the Uvicorn protocol, return at once."""
+    protocol = _uvicorn_protocol(websocket)
+    if not isinstance(getattr(protocol, "disconnected", None), bool):
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(TRANSPORT_CLOSE_SECONDS):
+            while not protocol.disconnected:
+                await asyncio.sleep(0.05)
+
+
 # The `hello` check gets the expected CSRF token as its argument.
 Hello = Callable[[str], Coroutine[Any, Any, CloseReason | None]]
 TIMER_READ_SECONDS = 1.0  # round 3: a session read of the timer may not wait without a bound
+TRANSPORT_CLOSE_SECONDS = 15.0  # Uvicorn waits up to 10 seconds for the close acknowledgement
 
 
 class LiveConnection:
@@ -119,8 +135,11 @@ class LiveConnection:
         stats: LiveStats,
         gate: MessageGate,
         hello_token: str | None = None,
+        cleanup: Cleanup | None = None,
     ) -> None:
         self.id = uuid.uuid7()
+        # Round 4, finding 2: cancelled database work ends here, after the socket closed
+        self._cleanup = cleanup if cleanup is not None else Cleanup()
         # The expected CSRF token, only until the `hello` exchange starts (round 3, finding 6)
         self._hello_token = hello_token
         self.session_id = session_id
@@ -179,9 +198,8 @@ class LiveConnection:
                 tasks.append(asyncio.create_task(self._read(), name=f"live-reader-{self.id}"))
             return await self._write()
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            for task in tasks:  # the timer can wait in a query: do not wait for its cancel
+                self._cleanup.adopt(task)
 
     async def _await_hello(self, hello: Hello) -> CloseReason | None:
         """The `hello` result, or None when a close request came first. The connection drops its
@@ -256,16 +274,19 @@ class LiveConnection:
             self.request_close(reason)
 
     async def _unless_closed(self, running: asyncio.Task[Result]) -> Result | None:
-        """The result of `running`, or None when a close request came first and cancelled it."""
+        """The result of `running`, or None when a close request came first and cancelled it.
+
+        Round 4, finding 2: the writer does not wait for the cancel. psycopg can need up to 10
+        seconds to end the query, so the cancelled hand-off goes to the supervised cleanup, and the
+        writer closes the socket at once. After `cancel()` the hand-off sends no more frames."""
         closing = asyncio.create_task(self._close_requested.wait())
         try:
             await asyncio.wait({running, closing}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for task in (running, closing):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(running, closing, return_exceptions=True)
-        if running.cancelled():
+            closing.cancel()
+            if not running.done():
+                self._cleanup.adopt(running)
+        if running.cancelled() or not running.done():
             return None
         return running.result()
 
@@ -292,19 +313,27 @@ class LiveConnection:
             return
         self.request_close(self.gate.refusal(message, loop.time()) or CloseReason.PROTOCOL)
 
+    async def _time_left(self) -> float | None:
+        async with self._engine.connect() as connection:
+            return await session_time_left(connection, self.session_id, self._limits)
+
     async def _watch_deadline(self) -> None:
         """Close at the earlier deadline. Re-read the session with database time first, because
         another tab can extend the idle clock (SES-01 item 7). A valid session re-arms."""
         loop = asyncio.get_running_loop()
         while True:
             started = loop.time()  # before the read, so the timer never fires late
+            reading = asyncio.create_task(self._time_left())
             try:
-                async with asyncio.timeout(TIMER_READ_SECONDS):
-                    async with self._engine.connect() as connection:
-                        left = await session_time_left(connection, self.session_id, self._limits)
-            except SQLAlchemyError, OSError, TimeoutError:
+                # Round 4, finding 2: a bound that does not wait for the query cancel
+                await asyncio.wait({reading}, timeout=TIMER_READ_SECONDS)
+            finally:
+                if not reading.done():
+                    self._cleanup.adopt(reading)
+            if reading.cancelled() or not reading.done() or reading.exception() is not None:
                 self.request_close(CloseReason.UNAVAILABLE)
                 return
+            left = reading.result()
             if left is None:
                 self.request_close(CloseReason.SESSION_ENDED)
                 return
