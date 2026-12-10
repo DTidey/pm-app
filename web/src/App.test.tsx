@@ -1467,11 +1467,26 @@ test.each(["contributor", "service_administrator"])(
   },
 );
 
-test("zero unread, and a failed count read, show the plain Inbox link", async () => {
-  let reads = 0;
-  signedIn({ [UNREAD_COUNT]: () => (++reads === 1 ? json({ unread: 0 }) : json({}, 500)) });
+test("zero unread shows the plain Inbox link", async () => {
+  signedIn({ [UNREAD_COUNT]: () => json({ unread: 0 }) });
   render(<App />);
   expect(await screen.findByRole("link", { name: "Inbox" })).toBeTruthy();
+});
+
+// Round 2: a count read that fails after a nonzero count takes the link back to plain "Inbox".
+// Opening the inbox triggers the second read.
+test("a failed count read after a nonzero count shows the plain Inbox link", async () => {
+  let reads = 0;
+  const mock = signedIn({
+    [UNREAD_COUNT]: () => (++reads === 1 ? json({ unread: 3 }) : json({}, 500)),
+    [INBOX_LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("link", { name: "Inbox (3 unread)" }));
+  await waitFor(() => expect(callsTo(mock, UNREAD_COUNT).length).toBeGreaterThan(1));
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Inbox (3 unread)" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a Portfolio viewer has no inbox link and reads no count", async () => {
@@ -1517,6 +1532,39 @@ test("opening the inbox and Mark read refresh the count", async () => {
   expect(callsTo(mock, UNREAD_COUNT).every((call) => headersOf(call)["X-PM-Interaction"] === undefined)).toBe(
     true,
   );
+});
+
+// Round 2 (NT-02, AC-29, DEC-29.5): a role change drops the open inbox at once. The row of a task
+// that only administrators read is gone before the new list answers, and the count is read again.
+test("a role change drops the rows of the open inbox before the new answer", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const adminRow = {
+    id: "0190e000-0000-7000-8000-000000000002",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000002", display_id: "T-2", title: "Private budget task" },
+  };
+  const pending = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(
+      () => json({ ...ME, role: "service_administrator" }),
+      () => json({ ...ME, role: "contributor" }),
+    ),
+    [INBOX_LIST]: sequence(
+      () => json({ items: [adminRow], total: 1, next_cursor: null }),
+      () => pending.promise,
+    ),
+  });
+  render(<App />);
+  expect(await screen.findByText("Private budget task")).toBeTruthy();
+  const countReads = callsTo(mock, UNREAD_COUNT).length;
+  focus();
+  await waitFor(() => expect(screen.queryByText("Private budget task")).toBeNull());
+  expect(screen.queryByText("Grace Hopper")).toBeNull();
+  await waitFor(() => expect(callsTo(mock, INBOX_LIST)).toHaveLength(2));
+  await waitFor(() => expect(callsTo(mock, UNREAD_COUNT).length).toBeGreaterThan(countReads + 1));
 });
 
 test("a 401 from the count read shows the sign-in link", async () => {

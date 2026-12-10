@@ -358,10 +358,11 @@ export function App({ navigate = replaceLocation }: AppProps) {
               </Link>
             )}
             {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
-                session, so an account switch drops the count (DEC-29.5). */}
+                session and the role, so an account switch or a role change reads the count again
+                (DEC-29.5, round 2). */}
             {canWrite(session.me.role) && (
               <InboxLink
-                key={`${session.me.id}:${session.epoch}`}
+                key={`${session.me.id}:${session.me.role}:${session.epoch}`}
                 refresh={inboxRefresh}
                 navigate={navigateRoute}
                 onSignedOut={screenSignedOut}
@@ -490,7 +491,15 @@ function Screen(props: ScreenProps) {
   // Packet 031 (NT-03, AC-21): the inbox for Contributors and administrators only.
   if (route.name === "inbox") {
     return canWrite(me.role) ? (
-      <Inbox me={me} navigate={navigate} onSignedOut={onSignedOut} onCountChanged={onInboxChanged} />
+      // Round 2 (NT-02, AC-29): the role is in the key, as for Search (packet 037), so a role
+      // change drops the rows and labels loaded under the old role.
+      <Inbox
+        key={`${me.id}:${me.role}`}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onCountChanged={onInboxChanged}
+      />
     ) : (
       <NotFound navigate={navigate} />
     );

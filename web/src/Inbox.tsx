@@ -87,7 +87,8 @@ function InboxList(props: InboxListProps) {
     );
   }
   const { items, total, next_cursor: next } = result.data;
-  if (items.length === 0) {
+  // Round 2: an empty page with a next cursor still offers Load more.
+  if (items.length === 0 && next === null) {
     return <p>{state === "unread" ? "No unread notifications." : "No notifications."}</p>;
   }
   return (

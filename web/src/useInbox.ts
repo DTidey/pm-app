@@ -204,6 +204,11 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       } else if (answer.kind === "not-found") {
         // NT-02: the row is gone or its task is not readable now. It leaves the list.
         edit((items) => items.filter((item) => item.id !== id), -1);
+        // Round 2 (NT-03): the next cursor can anchor on the removed row, which now gives 400.
+        // With more rows to read, read again from the top for a fresh cursor and the next rows.
+        if (shown.current?.page.next_cursor != null) {
+          void reload();
+        }
       } else if (answer.kind !== "signed-out") {
         setMarkFailed(true);
       }
@@ -211,7 +216,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         latest.current.callbacks.onCountChanged();
       }
     },
-    [request, edit],
+    [request, edit, reload],
   );
 
   const markAll = useCallback(async () => {

@@ -151,6 +151,31 @@ test("Mark read of a row that is gone drops the row", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+// Round 2 (NT-03): a 404 that removes the last shown row while more rows exist does not show the
+// empty state. The inbox reads again from the top, without the cursor of the removed row, so the
+// next rows show and stay reachable.
+test("a 404 on the last shown row reads again from the top and shows the next rows", async () => {
+  let reads = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => (++reads === 1 ? json(page([note(2)], "c+2", 2)) : json(page([note(1)], null, 1))),
+    [readPath(2)]: () => json({ type: "not_found" }, 404),
+  });
+  renderInbox();
+  fireEvent.click(await screen.findByRole("button", { name: "Mark read: T-2 Task 2" }));
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  expect(screen.queryByText("No notifications.")).toBeNull();
+  expect(callsTo(fetchMock, `${ALL}&cursor=c%2B2`)).toHaveLength(0);
+  expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual({});
+});
+
+// Round 2 (NT-03): the empty state shows only when no next page exists
+test("an empty page with a next cursor shows Load more, not the empty state", async () => {
+  stubApi({ [ALL]: () => json(page([], "c+9", 4)) });
+  renderInbox();
+  expect(await screen.findByRole("button", { name: "Load more" })).toBeTruthy();
+  expect(screen.queryByText("No notifications.")).toBeNull();
+});
+
 test("a failed Mark read shows an alert and keeps the row unread", async () => {
   stubApi({ [ALL]: () => json(page([note(2)])), [readPath(2)]: () => json({}, 500) });
   renderInbox();
