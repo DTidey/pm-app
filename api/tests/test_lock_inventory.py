@@ -19,6 +19,7 @@ import ast
 from pathlib import Path
 
 import pm
+import test_lock_order_assignees
 import test_lock_order_board
 import test_lock_order_concurrency
 import test_operator_access
@@ -52,11 +53,16 @@ PATHS: dict[str, list[str]] = {
     "reorder, stale column": ["test_reorder_stale_column"],
     "text edit": ["test_text_edit"],
     "team change": ["test_team_change", "test_move_against_team_change"],
-    # The fix packet of PM-40 A owns the order criterion (David, PM-44 A, 2026-12-10).
-    # test_assignee_add is xfail(strict=True) until then.
-    "assignee add": ["test_assignee_add", "test_assignee_add_known_gap"],
+    # Packet 041 (PM-40 A) closes the step 5 order gap of packet 035.
+    "assignee add": ["test_assignee_add", "test_opposite_assignee_adds"],
     "assignee remove": ["test_assignee_remove"],
-    "dev-seed": ["test_operator_lock_order", "test_dev_seed_restore_lock_order"],
+    "dev-seed": [
+        "test_operator_lock_order",
+        "test_dev_seed_restore_lock_order",
+        # Packet 041: the recorder, with modes and the upgrade check (Codex finding 3, round 4).
+        "test_dev_seed_seed_lock_modes",
+        "test_dev_seed_restore_lock_modes",
+    ],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
@@ -128,6 +134,8 @@ SITES: dict[Site, list[str]] = {
         "record_assignment_notification",
         "insert notification",
     ): ["assignee add"],
+    # Step 5 after the task row: the actor and assignee `user` rows before the insert (packet 041)
+    ("pm.modules.tasks.assignees", "_lock_users", "for"): ["assignee add"],
     # Step 5 after the task row: the team row FOR SHARE of a move out of Done (packet 023)
     ("pm.modules.tasks.service", "_refuse_retired_reopen", "for"): ["move out of Done"],
     # Step 6: the outbox lock, the last lock of every path with an event
@@ -222,7 +230,12 @@ def test_every_lock_site_is_listed() -> None:
 
 # AC7: each listed path exists in PATHS and names tests that exist
 def test_every_path_has_tests() -> None:
-    modules = (test_lock_order_board, test_lock_order_concurrency, test_operator_access)
+    modules = (
+        test_lock_order_board,
+        test_lock_order_concurrency,
+        test_lock_order_assignees,
+        test_operator_access,
+    )
     for paths in SITES.values():
         assert set(paths) <= set(PATHS), paths
     for path, tests in PATHS.items():
