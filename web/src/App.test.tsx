@@ -1327,10 +1327,16 @@ test("a screen 401 that answers before /me purges the history state and the stor
   expect(window.history.state).toBeNull();
   expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
-  // The later /me 401 of the same focus changes nothing.
+  // The later /me 401 of the same focus changes nothing. Packet 042: new values after the first
+  // purge, so a second purge fails the test.
+  window.localStorage.setItem("after", "kept");
+  window.sessionStorage.setItem("after", "kept");
+  window.history.replaceState({ probe: "kept" }, "", `/projects/${PROJECT_ID}`);
   await answerWithoutBody(() => focusMe.resolve(json({ type: "unauthenticated" }, 401)));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-  expect(window.history.state).toBeNull();
+  expect(window.localStorage.getItem("after")).toBe("kept");
+  expect(window.sessionStorage.getItem("after")).toBe("kept");
+  expect(window.history.state).toEqual({ probe: "kept" });
 });
 
 // Packet 034 round 4 (PM-33 A, F1): a screen 401 hides the signed-in content, waits for the
