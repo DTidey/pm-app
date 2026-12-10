@@ -54,7 +54,14 @@
 
 ## Validation
 - All commands ran with a private environment: `UV_PROJECT_ENVIRONMENT=/dev/shm/p027/venv uv sync --locked`, then `uv run --no-sync` for every Python tool. The shared `.venv` did not change.
-- Results: refer to the summary of the Hermes run. The commands are those of `make lint`, `make test`, `make security` and `make precommit`.
+- `make lint` commands: ruff check, ruff format check, mypy (243 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+- `make test` commands:
+  - pytest: 3,029 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
+  - One failure in the last full run: `test_search_plans.py::test_prefixed_terms_use_the_unique_index[P-1000104-...-contributor]`. The PostgreSQL planner chose another plan once. This packet does not touch search. The file passed 3 runs alone, and the test passed in the earlier full run.
+  - Vitest: 506 passed in 25 files. The web build and the no-eval check pass.
+- `make security` commands: Bandit, pip-audit (no known vulnerabilities, with `websockets` 17.4), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+- `make precommit` commands: ruff and ruff-format hooks pass.
+- `.github/scripts/validate_pr.py` passes on this PR draft.
 - Test first: the new test files ran against the code of `main` (`62180cc`) in a `git archive` copy. Ten files stop at collection with `ImportError` (`pm.live.connection`, `pm.live.registry` and the other new modules). `test_live_dependency.py` (2 tests) and `test_entrypoint_limits_websocket_messages` fail. No new test passes on `main`.
 - The back-pressure test passed three runs in a row.
 
