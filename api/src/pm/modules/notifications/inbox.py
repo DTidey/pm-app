@@ -115,14 +115,18 @@ def cursor_context(state: InboxState) -> str:
 async def _after(
     connection: AsyncConnection, actor: Actor, cursor: str, context: str
 ) -> tuple[Any, Any]:
-    """The position of the cursor row. The row is one of the actor's own rows in any state, so a
-    row that was marked read during paging of the unread filter still anchors the next page."""
+    """The position of the cursor row. The row is one of the actor's own rows in any read state,
+    so a row that was marked read during paging of the unread filter still anchors the next page.
+
+    Round 2 (NT-02, AC-21): the anchor must also belong to a task that the actor can read now. A
+    revoked anchor then gives the same 400 as a missing one, so the cursor does not disclose that
+    a hidden notification still exists."""
     (key,) = key_parts(decode_cursor(cursor, context), 1)
+    readable = own_visible(actor).where(notification.c.id == uuid_key(key)).subquery()
     anchor = (
         await connection.execute(
             select(notification.c.created_at, notification.c.id).where(
-                notification.c.id == uuid_key(key),
-                notification.c.recipient_id == actor.user_id,
+                notification.c.id.in_(select(readable.c.id))
             )
         )
     ).one_or_none()
@@ -131,18 +135,26 @@ async def _after(
     return anchor.created_at, anchor.id
 
 
+def page_statement(
+    actor: Actor, state: InboxState, limit: int, after: tuple[Any, Any] | None
+) -> Select[tuple[object, ...]]:
+    """One page plus one row, newest first, after the anchor position (created_at, id)."""
+    page = inbox_rows(actor, state).order_by(*NEWEST_FIRST).limit(limit + 1)
+    if after is not None:
+        position = tuple_(notification.c.created_at, notification.c.id)
+        page = page.where(position < tuple_(*after))
+    return page
+
+
 async def inbox_page(
     engine: AsyncEngine, actor: Actor, state: InboxState, limit: int, cursor: str | None
 ) -> NotificationPage:
     context = cursor_context(state)
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         authorize_inbox(actor)
-        rows_of_filter = inbox_rows(actor, state)
-        page = rows_of_filter.order_by(*NEWEST_FIRST).limit(limit + 1)
-        if cursor is not None:
-            position = tuple_(notification.c.created_at, notification.c.id)
-            page = page.where(position < tuple_(*await _after(connection, actor, cursor, context)))
-        counted = select(func.count()).select_from(rows_of_filter.subquery())
+        after = None if cursor is None else await _after(connection, actor, cursor, context)
+        page = page_statement(actor, state, limit, after)
+        counted = select(func.count()).select_from(inbox_rows(actor, state).subquery())
         total = int(await connection.scalar(counted) or 0)
         rows = (await connection.execute(page)).all()
     shown = rows[:limit]

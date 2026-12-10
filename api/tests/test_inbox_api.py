@@ -323,3 +323,22 @@ async def test_only_assignment_notifies(app: FastAPI, world: World) -> None:
     assert (await assign(owner, card["id"], world.users["contributor"])).status == 201
     assert titles(await inbox(contributor)) == ["Edited 2"]
     assert titles(await inbox(owner)) == []
+
+
+# AC3 adversarial (round 2, NT-02, AC-21): a cursor whose anchor row belongs to a task that the
+# actor can no longer read gives the same 400 as a forged cursor, so it does not disclose that
+# the hidden notification still exists
+async def test_adversarial_revoked_cursor_anchor(app: FastAPI, world: World) -> None:
+    await notify(world, "contributor", "Intranet", age="2 hours")
+    await notify(world, "contributor", "Research", project=RESEARCH, age="1 hour")
+    contributor = await world.browser(app, "contributor")
+    first = await inbox(contributor, "limit=1")
+    assert titles(first) == ["Research"]
+    cursor = first.json()["next_cursor"]
+    await leave_platform(world, "contributor")
+    revoked = await inbox(contributor, f"limit=1&cursor={cursor}")
+    forged = await inbox(
+        contributor, f"limit=1&cursor={_cursor('notifications:all', [str(uuid.uuid7())])}"
+    )
+    assert (forged.status, forged.json()) == (400, INVALID_CURSOR)
+    assert (revoked.status, revoked.json()) == (forged.status, forged.json())
