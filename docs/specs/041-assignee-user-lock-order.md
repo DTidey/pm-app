@@ -134,10 +134,14 @@ Out of scope / non-goals:
 - AC4 -> `test_dev_seed_seed_lock_modes`, `test_dev_seed_restore_lock_modes`
 - AC5 -> the existing assignee tests (`test_task_assignees_api.py` and the notification and live tests), review of the diff
 - AC6 -> `test_every_lock_site_is_listed`, `test_every_path_has_tests`, review of the documents
+- Adversarial cases beyond the edge cases and the criteria (round 2, Codex finding 1): `test_assignee_add_operational_task`, `test_assignee_add_forbidden_actor_locks_no_user`, `test_assignee_add_failure_after_insert_releases_user_locks`. The test plan describes them
 
 ## Open risks
 - The concurrency tests prove the absence of a deadlock for their interleavings only. The per-path order test is the general argument.
 - The opposite adds took no conflicting locks before the fix either. `FOR KEY SHARE` locks do not conflict with each other. So the concurrency tests pass on `bc9727c` too. The recorder test is the evidence that fails before the fix.
+- The recorder does not attribute each lock to a statement (Codex finding 1, round 2). So the test does not prove that one statement takes both `user` locks.
+  - The `actor-higher-id` case catches a fix that locks only the actor.
+  - The lock recorder is best effort. A further recorder pattern is not a blocker (David).
 - These packet 035 open risks stay open:
   - the recorder suffix check
   - the concurrency hold
@@ -155,3 +159,6 @@ Out of scope / non-goals:
 - 2026-12-10: the mode is `FOR KEY SHARE`. Reason: the foreign key checks take this mode. A stronger mode conflicts with the role and suspension writes for no benefit.
 - 2026-12-10: the helper stays in `assignees.py`. Reason: `pm.operator.locks.lock_existing_rows()` does the same, but a module service must not import the operator package.
 - 2026-12-10: the `dev-seed` tests call `dev_seed()` in one transaction of the owner role. Reason: `main()` creates its own engine, which the recorder cannot attach to. The packet 038 tests already cover `main()`.
+- 2026-12-10, round 2: three adversarial tests go beyond the edge cases (Codex finding 1). The edge cases stay as they are, so the two lists do not repeat each other.
+- 2026-12-10, round 2: the bootstrap concurrency test waits for a backend that the first write blocks, through `pg_blocking_pids()` (Codex finding 2). Reason: the change is small and stays in the test file.
+- 2026-12-10, round 2: `lock_support.py` does not change. The missing lock attribution is an open risk (Codex finding 1, David: the recorder is best effort).

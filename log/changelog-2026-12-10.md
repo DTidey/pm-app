@@ -90,3 +90,22 @@
 - The recorder shows the exact modes of the spec for the first seed and for a restore run with two role writes.
 - No row lock is upgraded, and every multi-row lock statement sorts by ID. So the packet 035 open risk is closed without app code changes.
 - The tests call `dev_seed()` in one transaction of the owner role. `main()` makes its own engine, which the recorder cannot attach to.
+
+# Packet 041, round 2: Codex review of `3f9b11b`
+
+## Why three new adversarial tests
+- AGENTS.md asks for at least 3 adversarial cases beyond the spec edge cases. The round 1 list only repeated the edge cases and the AC2, AC3 and AC4 scenarios.
+- The new tests check paths that the criteria do not name:
+  - an operational task, with no project lock before the task row
+  - an actor who reads the task but has no assign right, so the add stops before any `user` lock
+  - a failure after the insert, so the rollback must release the ordered `user` locks.
+- The forbidden actor is a Contributor on an archived task. A Portfolio viewer reads no task record (AC-02), so a viewer gets `404` before the task row lock.
+- The release check uses `FOR UPDATE NOWAIT` in a second transaction. A lock that stayed gives an error at once, so the test needs no wait.
+
+## Why AT-05 and not AT-42
+- AT-42 is the report counting test. No test of this packet reads a report.
+- AT-05 is "one responsible team, equal assignees". Packet 019 maps `test_add_assignee` and `test_cards_show_assignees` to it, and they pass without change.
+
+## Why the lock wait check changed and the recorder did not
+- Codex finding 2: the bootstrap test accepted any backend that waited for any lock. The hold now records the backend PID of the first write. The test waits until another backend lists that PID in `pg_blocking_pids()`. The change stays in the test file.
+- Codex finding 1: the recorder does not attribute each lock to a statement. David's rule: the recorder is best effort, and a further pattern is not a blocker. So `lock_support.py` does not change, and the spec lists an open risk.

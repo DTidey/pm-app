@@ -43,9 +43,13 @@
   - `test_assignee_add_known_gap` is removed. It stated the old behaviour.
   - `test_assignee_add_without_insert_locks_no_user`: ineligible, unknown and existing. No `user` lock.
   - `test_dev_seed_seed_lock_modes` and `test_dev_seed_restore_lock_modes`: the exact records of `dev-seed` with modes.
+  - Round 2 adversarial tests (Codex finding 1):
+    - `test_assignee_add_operational_task`: no project lock, and the `user` rows at step 5 in ID order.
+    - `test_assignee_add_forbidden_actor_locks_no_user`: an archived task gives `403` before any `user` lock.
+    - `test_assignee_add_failure_after_insert_releases_user_locks`: a failure after the insert rolls back, and both `user` rows are free for `FOR UPDATE NOWAIT`.
 - `api/tests/test_lock_order_assignees.py` (new):
   - `test_opposite_assignee_adds` (2 orders): a barrier before the `user` locks.
-  - `test_assignee_add_against_bootstrap` (2 orders): a hold, then a lock wait.
+  - `test_assignee_add_against_bootstrap` (2 orders): a hold, then a wait for a backend that the first write blocks (`pg_blocking_pids()`, round 2, Codex finding 2).
 - `api/tests/test_lock_inventory.py`: the new site `_lock_users` and the new test names.
 
 ## Security Review
@@ -61,6 +65,17 @@
   - The fix makes the add follow the DEC-29.4 order that protects AC-28 authority.
 
 ## Validation
+Round 2:
+- `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
+- `make test`, pytest: 2957 passed, 0 skipped and 0 xfailed. So every Docker test ran on PostgreSQL 17 in testcontainers. Round 2 adds 3 cases.
+- `make test`, web: Vitest passed 25 files and 503 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- Test first: on the `bc9727c` app code with the round 2 tests, `test_assignee_add_operational_task` and `test_assignee_add_failure_after_insert_releases_user_locks` failed. `test_assignee_add_forbidden_actor_locks_no_user` passed. It guards the place of the lock.
+- The concurrency file passed 5 runs in a row (4 cases each) with the new lock wait check.
+- `.github/scripts/validate_pr.py` passed on this draft, with `bc9727c` as the base.
+
+Round 1:
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test`, pytest: 2954 passed, 0 skipped and 0 xfailed. So every Docker test ran on PostgreSQL 17 in testcontainers. The packet 035 strict xfail is gone.
 - `make test`, web: Vitest passed 25 files and 503 tests. The web build and `check:no-eval` passed.
@@ -86,6 +101,9 @@
 ## Open Risks
 - The concurrency tests prove the absence of a deadlock for their interleavings only. The per-path order test is the general argument.
 - The concurrency tests also pass on `bc9727c`. Two `FOR KEY SHARE` locks do not conflict, so the old code had no deadlock there. The recorder test is the evidence that fails before the fix.
+- The recorder does not attribute each lock to a statement (Codex finding 1, round 2). So the test does not prove that one statement takes both `user` locks.
+  - The `actor-higher-id` case catches a fix that locks only the actor.
+  - The lock recorder is best effort. A further recorder pattern is not a blocker (David).
 - These packet 035 open risks stay open:
   - the recorder suffix check
   - the concurrency hold
@@ -100,3 +118,10 @@
 
 ## Questions for David
 - None. The `dev-seed` recorder tests found no app problem.
+
+## Review
+- `3f9b11b` (Codex): changes requested. Round 2 fixes:
+  - Finding 1 (docs): the test plan listed no adversarial case beyond the spec. Round 2 adds three tests on PostgreSQL through the lock recorder. Round 1 cases moved to the AC table.
+  - Finding 2 (docs): the test plan cited AT-42, the report counting test. It now cites AT-05 with the packet 019 assignee tests.
+  - Codex finding 1 (code, the recorder has no lock attribution): not a fix. David: the recorder is best effort. It is an open risk.
+  - Codex finding 2 (code, any lock wait counted): fixed in the test file. The wait checks `pg_blocking_pids()` against the PID of the first write.

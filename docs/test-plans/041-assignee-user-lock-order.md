@@ -10,7 +10,9 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
   - `test_assignee_add` loses its `xfail(strict=True)` mark and has 3 cases.
   - `test_assignee_add_known_gap` is removed. It stated the old behaviour, which is gone.
   - New: `test_assignee_add_without_insert_locks_no_user`, `test_dev_seed_seed_lock_modes` and `test_dev_seed_restore_lock_modes`.
+  - Round 2 (Codex finding 1): the adversarial tests `test_assignee_add_operational_task`, `test_assignee_add_forbidden_actor_locks_no_user` and `test_assignee_add_failure_after_insert_releases_user_locks`.
 - `api/tests/test_lock_order_assignees.py` (new): the concurrency tests.
+  - Round 2 (Codex finding 2): the hold records the backend PID of the first write. The test waits for a backend that this PID blocks.
 - `api/tests/test_lock_inventory.py`: the new lock site `_lock_users` and the new test names.
 - No route, answer, event, notification, migration or web change.
 
@@ -27,9 +29,13 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
 - The restore test applies the damage of the packet 038 restore test. It also sets `admin` to Contributor and `owner` to Portfolio viewer, so the run writes two roles on rows that it holds `FOR UPDATE`.
 - Concurrency:
   - `_barrier_before_insert()` patches `assignees._insert` with the `_Overlap` barrier of packet 035. Each add then holds the revision, the project and its task row, and has no `user` lock yet. The test starts the second add only after the first one waits at the barrier, and asserts the arrival order.
-  - `test_assignee_add_against_bootstrap` uses the `_hold_after()` hold of packet 036. It holds the add after `_insert()`, or the bootstrap after `lock_profiles()`. Then it starts the other write and waits until a backend waits for a lock (`pg_stat_activity`). Then it releases the hold.
+  - `test_assignee_add_against_bootstrap` uses `_hold_after_with_pid()`. It holds the add after `_insert()`, or the bootstrap after `lock_profiles()`. It records the backend PID of the holding transaction.
+  - Then the test starts the other write. `_wait_until_blocked_by()` waits until a backend lists that PID in `pg_blocking_pids()`. Then the test releases the hold.
+  - Round 2 (Codex finding 2): before, the test accepted any backend that waited for any lock.
   - `_spy_on_retries()` (packet 035) records the SQLSTATE of every database error that reaches the retry check of `run_protected_write()`. Each test asserts an empty list.
 - No test uses a sleep to order the writes. The lock wait check polls `pg_stat_activity`, as in packet 035.
+- `test_assignee_add_failure_after_insert_releases_user_locks` patches `record_task_activity` in `assignees.py` to raise. That step runs after the insert. A second transaction of the owner role then takes both `user` rows `FOR UPDATE NOWAIT`. A lock that stayed gives an error at once.
+- `test_assignee_add_forbidden_actor_locks_no_user` archives the task with SQL first. A Portfolio viewer reads no task record (AC-02), so a viewer gets `404` before the task lock. The archived task gives `403` after it.
 
 ## Acceptance criteria and tests
 
@@ -43,9 +49,10 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
 | AC6 | `api/tests/test_lock_inventory.py`: `test_every_lock_site_is_listed`, `test_every_path_has_tests`. Review of the documents |
 
 ## Mapping to the acceptance tests in 06
-- AT-106 (C, AC-28): `test_opposite_assignee_adds` and `test_assignee_add_against_bootstrap` are mechanism evidence only. By DEC-45.15, each AT-106 scenario is a gate of the increment that delivers its feature. No AT-106 scenario uses the assignee add.
+- AT-106 (C, AC-28, 03-access-control.md, section 5.5, listed in the 06 index): `test_opposite_assignee_adds` and `test_assignee_add_against_bootstrap` are mechanism evidence only. By DEC-45.15, each AT-106 scenario is a gate of the increment that delivers its feature. No AT-106 scenario uses the assignee add.
 - N-002 (DEC-30.1, GATE-I2): `test_assignee_add` closes the one gap of the packet 035 lock-order evidence.
-- AT-42 (C, TK-03): the existing assignee tests pass without change. The add keeps its rules and answers.
+- AT-05 (C, one responsible team, equal assignees): `test_add_assignee` and `test_cards_show_assignees` in `api/tests/test_task_assignees_api.py` (packet 019) pass without change. The add keeps its rules and answers. Packet 019 maps the same tests to AT-05.
+- Round 2 (Codex finding 2 of the docs review): round 1 cited AT-42, the report counting test. No test of this packet exercises reports.
 
 ## Test-first evidence
 - The tests ran on `bc9727c` with the new tests only (`5bf7509`) and `PYTHONPATH` on the worktree `api/src`. Result: 3 failed and 35 passed in the three lock test files.
@@ -60,12 +67,16 @@ Spec: `docs/specs/041-assignee-user-lock-order.md`
   - The `dev-seed` tests: the packet 038 code already takes the modes of the spec and upgrades no lock. No `dev-seed` code changes.
 
 ## Adversarial cases
-Beyond the edge cases of the spec:
-1. `test_assignee_add_without_insert_locks_no_user[unknown]`: a random user ID that does not exist. The add answers `422` and locks no `user` row.
-2. `test_assignee_add_without_insert_locks_no_user[ineligible]`: an existing Portfolio viewer. If the lock came before the eligibility check, it locks this row and the exact list fails.
-3. `test_assignee_add_without_insert_locks_no_user[existing]`: a second add of the same person commits with no `user` lock and no outbox lock.
-4. `test_assignee_add_against_bootstrap[bootstrap]`: the bootstrap holds the assignee row `FOR UPDATE`, a mode that conflicts with `FOR KEY SHARE`. The add waits at step 1 and never reaches the `user` row while the bootstrap holds it.
-5. `test_dev_seed_restore_lock_modes`: two role writes on rows held `FOR UPDATE`. An upgrade or a missed lock fails the exact list.
+Beyond the edge cases and the acceptance criteria of the spec (round 2, Codex finding 1). Each test runs on PostgreSQL 17 through the lock recorder:
+1. `test_assignee_add_operational_task`: an operational task has no project. The contributor, with the higher ID, assigns the owner. The exact records have no step 2. The two `user` rows come at step 5, in ascending ID order.
+2. `test_assignee_add_forbidden_actor_locks_no_user`: the owner can read the archived task but has no assign right. The add answers `403` after the task row lock, takes no `user` lock and rolls back.
+3. `test_assignee_add_failure_after_insert_releases_user_locks`: the step after the insert raises. The transaction rolls back after the ordered `user` locks. No assignment row stays. A second transaction takes both `user` rows `FOR UPDATE NOWAIT`.
+
+Round 1 listed the cases of AC2, AC3 and AC4 here. The AC table holds them now.
+
+Test-first for the round 2 cases, on the `bc9727c` app code with the round 2 tests:
+- `test_assignee_add_operational_task` and `test_assignee_add_failure_after_insert_releases_user_locks` fail. The recorder reports the `task_assignment` insert as a statement with no fixed lock order.
+- `test_assignee_add_forbidden_actor_locks_no_user` passes. It guards the place of the new lock.
 
 ## Commands
 ```bash
