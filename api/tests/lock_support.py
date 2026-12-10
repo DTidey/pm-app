@@ -87,13 +87,12 @@ class Transaction:
     def order(self) -> list[Lock]:
         return [(lock.step, lock.table, lock.key) for lock in self.locks]
 
+    def records(self) -> list[tuple[int, str, Any, str]]:
+        """The locks in order with their first mode (round 3, Codex finding 4)."""
+        return [(lock.step, lock.table, lock.key, lock.mode) for lock in self.locks]
+
     def keys(self, step: int, table: str) -> list[Any]:
         return [lock.key for lock in self.locks if (lock.step, lock.table) == (step, table)]
-
-    def mode(self, table: str, key: Any) -> str:
-        """The first mode of the row or key."""
-        (found,) = [lock.mode for lock in self.locks if (lock.table, lock.key) == (table, key)]
-        return found
 
 
 def assert_dec_29_4(transaction: Transaction) -> None:

@@ -44,10 +44,12 @@ PATHS: dict[str, list[str]] = {
     # Round 2 (Codex finding 4): the rank writes of the respace and the repair, each with an
     # unreadable card in the team column.
     "reorder respace": ["test_reorder_respace"],
+    # Round 3 (Codex finding 2): an operational task on the project board, a 409 and a rollback.
+    "reorder, operational task on the project board": ["test_reorder_operational_on_project_board"],
     "reorder repair": ["test_reorder_repair"],
     "text edit": ["test_text_edit"],
     "team change": ["test_team_change", "test_move_against_team_change"],
-    # AC2 stays open here (David, PM-40 A): test_assignee_add is xfail(strict=True).
+    # AC9 moves to the fix packet (David, PM-43 A): test_assignee_add is xfail(strict=True).
     "assignee add": ["test_assignee_add", "test_assignee_add_known_gap"],
     "assignee remove": ["test_assignee_remove"],
     "dev-seed": ["test_operator_lock_order", "test_dev_seed_restore_lock_order"],
@@ -88,8 +90,12 @@ SITES: dict[Site, list[str]] = {
         "reorder",
         "reorder respace",
         "reorder repair",
+        "reorder, operational task on the project board",
     ],
-    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): ["reorder"],
+    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): [
+        "reorder",
+        "reorder, operational task on the project board",
+    ],
     # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
     ("pm.operator.demo_fixture", "_insert_task", "task.insert"): ["dev-seed"],

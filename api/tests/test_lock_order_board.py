@@ -20,6 +20,7 @@ from access_support import World
 from detail_support import DATA, FINANCE, INTRANET, PLATFORM
 from lock_support import (
     ADVISORY,
+    EXCLUSIVE,
     LockRecorder,
     Transaction,
     assert_dec_29_4,
@@ -30,6 +31,7 @@ from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.modules.tasks.assignees import add_assignee, remove_assignee
 from pm.modules.tasks.edit import update_task
 from pm.modules.tasks.enums import Board, WorkflowState
+from pm.modules.tasks.errors import ReorderConflictError
 from pm.modules.tasks.ranks import RANK_REPAIR_LENGTH, Column, task_columns
 from pm.modules.tasks.reorder import reorder_task
 from pm.modules.tasks.schemas import (
@@ -45,6 +47,9 @@ from task_support import board_order, insert_task, task_row
 
 TODO, IN_PROGRESS, DONE = WorkflowState.TODO, WorkflowState.IN_PROGRESS, WorkflowState.DONE
 REVISION = "disclosure_revision"
+# The first modes that pgrowlocks reports, and the advisory locks.
+SHARE, UPDATE, KEY_SHARE = "For Share", "For Update", "For Key Share"
+NO_KEY_UPDATE = "For No Key Update"
 # The one statement with a known step 5 order gap (David, PM-40 A, 2026-12-10).
 ASSIGNMENT_INSERT = "INSERT INTO task_assignment"
 
@@ -87,7 +92,7 @@ async def _new(
 def _columns(project: uuid.UUID | None, team: uuid.UUID, *states: WorkflowState) -> list[Any]:
     """The step 3 locks of these columns, in key order."""
     keys = sorted({column.lock_key for column in task_columns(project, team, set(states))})
-    return [(3, ADVISORY, key) for key in keys]
+    return [(3, ADVISORY, key, EXCLUSIVE) for key in keys]
 
 
 def _only_write(recorder: LockRecorder) -> Transaction:
@@ -96,19 +101,18 @@ def _only_write(recorder: LockRecorder) -> Transaction:
     return write
 
 
-def _start() -> list[Any]:
-    return [(1, REVISION, "row")]
+def _start(mode: str = SHARE) -> list[Any]:
+    return [(1, REVISION, "row", mode)]
 
 
-OUTBOX = [(6, ADVISORY, OUTBOX_LOCK_KEY)]
+OUTBOX = [(6, ADVISORY, OUTBOX_LOCK_KEY, EXCLUSIVE)]
 
 
-def _check(write: Transaction, expected: list[Any], modes: dict[tuple[str, Any], str]) -> None:
-    """The exact lock list, the DEC-29.4 checks and the first mode of the named rows."""
+def _check(write: Transaction, expected: list[Any]) -> None:
+    """The DEC-29.4 checks, then the exact lock records: step, table, key and the first mode of
+    every lock (round 3, Codex finding 4)."""
     assert_dec_29_4(write)
-    assert write.order() == expected
-    for (table, key), mode in modes.items():
-        assert write.mode(table, key) == mode, (table, key)
+    assert write.records() == expected
 
 
 # AC2 (create, project task): revision FOR SHARE, the project FOR SHARE, the To Do column of
@@ -120,18 +124,13 @@ async def test_create_project_task(
     owner = world.users["owner"]
     expected = [
         *_start(),
-        (2, "project", INTRANET),
+        (2, "project", INTRANET, SHARE),
         *_columns(INTRANET, PLATFORM, TODO),
-        (5, "team", PLATFORM),
-        (5, "user", owner),
+        (5, "team", PLATFORM, KEY_SHARE),
+        (5, "user", owner, KEY_SHARE),
         *OUTBOX,
     ]
-    modes = {
-        (REVISION, "row"): "For Share",
-        ("project", INTRANET): "For Share",
-        ("team", PLATFORM): "For Key Share",
-    }
-    _check(_only_write(recorder), expected, modes)
+    _check(_only_write(recorder), expected)
 
 
 # AC2 (create, operational task): no project row, the To Do column of the team board only
@@ -142,11 +141,11 @@ async def test_create_operational_task(
     expected = [
         *_start(),
         *_columns(None, PLATFORM, TODO),
-        (5, "team", PLATFORM),
-        (5, "user", world.users["admin"]),
+        (5, "team", PLATFORM, KEY_SHARE),
+        (5, "user", world.users["admin"], KEY_SHARE),
         *OUTBOX,
     ]
-    _check(_only_write(recorder), expected, {(REVISION, "row"): "For Share"})
+    _check(_only_write(recorder), expected)
 
 
 async def _move(
@@ -164,14 +163,14 @@ async def test_move(world: World, runtime: AsyncEngine, recorder: LockRecorder) 
     await _move(runtime, world, created, IN_PROGRESS)
     expected = [
         *_start(),
-        (2, "project", INTRANET),
+        (2, "project", INTRANET, SHARE),
         *_columns(INTRANET, PLATFORM, TODO, IN_PROGRESS),
-        (4, "task", created.id),
-        (5, "user", world.users["owner"]),
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "user", world.users["owner"], KEY_SHARE),
         *OUTBOX,
     ]
     assert len(_columns(INTRANET, PLATFORM, TODO, IN_PROGRESS)) == 4
-    _check(_only_write(recorder), expected, {("task", created.id): "For No Key Update"})
+    _check(_only_write(recorder), expected)
 
 
 # AC2 (move out of Done, packet 023): the team row FOR SHARE comes after the task row (step 5)
@@ -182,14 +181,14 @@ async def test_move_out_of_done(world: World, runtime: AsyncEngine, recorder: Lo
     await _move(runtime, world, created, TODO, done.workflow_revision)
     expected = [
         *_start(),
-        (2, "project", INTRANET),
+        (2, "project", INTRANET, SHARE),
         *_columns(INTRANET, PLATFORM, TODO, DONE),
-        (4, "task", created.id),
-        (5, "team", PLATFORM),
-        (5, "user", world.users["owner"]),
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "team", PLATFORM, SHARE),
+        (5, "user", world.users["owner"], KEY_SHARE),
         *OUTBOX,
     ]
-    _check(_only_write(recorder), expected, {("team", PLATFORM): "For Share"})
+    _check(_only_write(recorder), expected)
 
 
 async def _reorder(runtime: AsyncEngine, world: World, task: Any, board: Board) -> None:
@@ -209,12 +208,28 @@ async def test_reorder(
     scope = INTRANET if board is Board.PROJECT else PLATFORM
     expected = [
         *_start(),
-        (2, "project", INTRANET),
-        (3, ADVISORY, Column(board, scope, TODO).lock_key),
-        *[(4, "task", task.id) for task in sorted(made, key=lambda task: task.id)],
+        (2, "project", INTRANET, SHARE),
+        (3, ADVISORY, Column(board, scope, TODO).lock_key, EXCLUSIVE),
+        *[(4, "task", task.id, NO_KEY_UPDATE) for task in sorted(made, key=lambda task: task.id)],
         *OUTBOX,
     ]
-    _check(_only_write(recorder), expected, {("task", made[0].id): "For No Key Update"})
+    _check(_only_write(recorder), expected)
+
+
+# AC2 (reorder of an operational task on the project board, round 3, Codex finding 2): the task is
+# on no project board, so the reorder takes no project and no column lock. It takes the revision
+# FOR SHARE and the task row FOR NO KEY UPDATE, then answers 409 and rolls back.
+async def test_reorder_operational_on_project_board(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    created = await _new(runtime, world, "Operational", project=None)
+    recorder.clear()
+    body = TaskReorder(board=Board.PROJECT, column=TODO, to=ReorderEdge.TOP)
+    with pytest.raises(ReorderConflictError):
+        await reorder_task(runtime, await world.actor("admin"), created.id, body)
+    (write,) = recorder.writes()
+    assert write.end == "rollback"
+    _check(write, [*_start(), (4, "task", created.id, NO_KEY_UPDATE)])
 
 
 async def _team_column(runtime: AsyncEngine, world: World, ranks: list[str]) -> list[uuid.UUID]:
@@ -241,9 +256,9 @@ async def _team_column(runtime: AsyncEngine, world: World, ranks: list[str]) -> 
 def _reorder_locks(project: uuid.UUID, column: Column, rows: list[uuid.UUID]) -> list[Any]:
     return [
         *_start(),
-        (2, "project", project),
-        (3, ADVISORY, column.lock_key),
-        *[(4, "task", row) for row in sorted(rows)],
+        (2, "project", project, SHARE),
+        (3, ADVISORY, column.lock_key, EXCLUSIVE),
+        *[(4, "task", row, NO_KEY_UPDATE) for row in sorted(rows)],
         *OUTBOX,
     ]
 
@@ -259,7 +274,7 @@ async def test_reorder_respace(world: World, runtime: AsyncEngine, recorder: Loc
     await reorder_task(runtime, owner, moved, body)
     column = Column(Board.TEAM, PLATFORM, TODO)
     expected = _reorder_locks(INTRANET, column, [moved, neighbour, hidden])
-    _check(_only_write(recorder), expected, {("task", hidden): "For No Key Update"})
+    _check(_only_write(recorder), expected)
     assert (await task_row(world.engine, neighbour))["team_board_rank"] == "a1"
     assert (await task_row(world.engine, hidden))["team_board_rank"] != "a1"  # respaced
 
@@ -275,7 +290,7 @@ async def test_reorder_repair(world: World, runtime: AsyncEngine, recorder: Lock
     await reorder_task(runtime, await world.actor("owner"), moved, body)
     column = Column(Board.TEAM, PLATFORM, TODO)
     expected = _reorder_locks(INTRANET, column, [moved, readable, hidden])
-    _check(_only_write(recorder), expected, {("task", hidden): "For No Key Update"})
+    _check(_only_write(recorder), expected)
     repaired = (await task_row(world.engine, hidden))["team_board_rank"]
     assert repaired != long_key and len(repaired) <= RANK_REPAIR_LENGTH  # repaired
     order = await board_order(world.engine, "team", PLATFORM, TODO.value)
@@ -289,12 +304,12 @@ async def test_text_edit(world: World, runtime: AsyncEngine, recorder: LockRecor
     await update_task(runtime, await world.actor("owner"), created.id, 1, TaskUpdate(title="New"))
     expected = [
         *_start(),
-        (2, "project", INTRANET),
-        (4, "task", created.id),
-        (5, "user", world.users["owner"]),
+        (2, "project", INTRANET, SHARE),
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "user", world.users["owner"], KEY_SHARE),
         *OUTBOX,
     ]
-    _check(_only_write(recorder), expected, {(REVISION, "row"): "For Share"})
+    _check(_only_write(recorder), expected)
 
 
 # AC3 (team change, spec 025 section d3): the shared attempt takes only the revision FOR SHARE
@@ -311,20 +326,19 @@ async def test_team_change(
     await update_task(runtime, actor, created.id, 1, TaskUpdate(team_id=DATA))
     shared, change = recorder.writes()
     assert shared.end == "rollback"
-    assert shared.order() == _start()
-    assert shared.mode(REVISION, "row") == "For Share"
+    assert shared.records() == _start(SHARE)
     new_columns = sorted(Column(Board.TEAM, DATA, state).lock_key for state in WorkflowState)
     expected = [
-        *_start(),
-        *([(2, "project", project)] if project is not None else []),
-        *[(3, ADVISORY, key) for key in new_columns],
-        (4, "task", created.id),
-        (5, "team", DATA),
-        (5, "user", actor.user_id),
+        *_start(UPDATE),
+        *([(2, "project", project, SHARE)] if project is not None else []),
+        *[(3, ADVISORY, key, EXCLUSIVE) for key in new_columns],
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "team", DATA, KEY_SHARE),
+        (5, "user", actor.user_id, KEY_SHARE),
         *OUTBOX,
     ]
     assert change.end == "commit"
-    _check(change, expected, {(REVISION, "row"): "For Update", ("team", DATA): "For Key Share"})
+    _check(change, expected)
 
 
 async def _assign(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> Transaction:
@@ -332,11 +346,13 @@ async def _assign(world: World, runtime: AsyncEngine, recorder: LockRecorder) ->
     recorder.clear()
     await add_assignee(runtime, await world.actor("owner"), created.id, world.users["contributor"])
     write = _only_write(recorder)
-    assert write.order()[:3] == [*_start(), (2, "project", INTRANET), (4, "task", created.id)]
+    first = [*_start(), (2, "project", INTRANET, SHARE), (4, "task", created.id, NO_KEY_UPDATE)]
+    assert write.records()[:3] == first
     return write
 
 
-# AC2 stays OPEN for this path (David, PM-40 A, 2026-12-10). The full DEC-29.4 check fails today:
+# AC9, not delivered by packet 035 (David, PM-40 A and PM-43 A, 2026-12-10). AC2 leaves this path
+# out. The full DEC-29.4 check fails today:
 # the INSERT INTO task_assignment checks two `user` foreign keys in constraint order, not in ID
 # order (ARCHITECTURE.md 4.5, step 5). A separate fix packet locks both rows first. Strict: the
 # test fails as soon as the fix lands, so the mark comes off with it.
@@ -354,7 +370,8 @@ async def test_assignee_add_known_gap(
     write = await _assign(world, runtime, recorder)
     assert set(write.keys(5, "user")) == {world.users["owner"], world.users["contributor"]}
     assert [lock.table for lock in write.locks[3:]] == ["user", "user", ADVISORY]
-    assert write.order()[-1] == OUTBOX[0]
+    assert write.records()[-1] == OUTBOX[0]
+    assert {lock.mode for lock in write.locks if lock.table == "user"} == {KEY_SHARE}
     assert write.upgrades == []
     (gap,) = write.unordered
     assert gap.startswith("2 user rows: " + ASSIGNMENT_INSERT), gap
@@ -367,18 +384,15 @@ async def test_assignee_remove(world: World, runtime: AsyncEngine, recorder: Loc
     await add_assignee(runtime, await world.actor("owner"), created.id, contributor)
     recorder.clear()
     await remove_assignee(runtime, await world.actor("owner"), created.id, contributor)
-    write = _only_write(recorder)
-    assert [lock.table for lock in write.locks] == [
-        REVISION,
-        "project",
-        "task",
-        "task_assignment",
-        "user",
-        ADVISORY,
+    expected = [
+        *_start(),
+        (2, "project", INTRANET, SHARE),
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "task_assignment", f"({created.id},{contributor})", "Update"),  # the DELETE
+        (5, "user", owner, KEY_SHARE),
+        *OUTBOX,
     ]
-    assert write.keys(5, "user") == [owner]
-    assert write.mode("task", created.id) == "For No Key Update"
-    assert_dec_29_4(write)
+    _check(_only_write(recorder), expected)
 
 
 # ---- AC4: the recorder itself fails on a wrong order, an upgrade and an unordered statement ----
