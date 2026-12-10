@@ -228,3 +228,24 @@
 
 ## Why the plan test asserts the row comparison
 - With real anchor values, PostgreSQL 17 puts `ROW(created_at, id) < ROW(...)` into the index condition of `ix_notification_recipient`. That is the full cursor seek, so the test asserts exactly it.
+
+# Packet 031, round 3: Codex review of `3685f2a`
+
+## Why a test compares the operator commands with the entry point
+- The operator test called Python directly, so it did not see that the image rejected `notifications-purge`.
+- The new test reads the subcommands from `_parser()`. A later operator command without a dispatch entry then fails at once.
+
+## Why a 404 always reads the active filter again
+- A filter change can start a load before the Mark read answers. That older load can still hold the revoked row.
+- `reload()` starts a new load generation, so every pending read is dropped. It reads the active filter, not the filter of the shown page.
+
+## Why a 403 clears the rows at once
+- A `403` on a mark means that the role changed, for example to Portfolio viewer. The shown rows belong to the old role (AC-29).
+- The inbox clears them in the same render and calls the existing shell re-check, as the admin screens do on a `403`.
+
+## Why the purge command exits 1 on a failure
+- The command has no exit code for a failure. Code 1 already means "not done", and code 2 means invalid input or settings.
+- `sessions-purge` keeps its traceback. It is older than this packet, so it is a follow-up.
+
+## Why the merge keeps packet 041 first
+- Packet 041 merged into `main` first (PR #74). Its sections come before the packet 031 sections, in merge order.

@@ -185,6 +185,7 @@ Release policy:
   - the API deletes notifications older than 90 days at start-up and every hour, with the outbox purge. The operator command `notifications-purge` runs the same purge. Each affected inbox gets `notifications.changed` through the outbox (DEC-45 build-plan condition 2)
   - migration `0008`: the runtime role gets `UPDATE (read_at)` and `DELETE` on `notification`
   - review round 2: a cursor of a row whose task became unreadable gives `400`, as a forged cursor does. A role change drops the open inbox. A `404` on the last shown row reads the inbox again from the top.
+  - review round 3: the image entry point dispatches `notifications-purge`. A failed purge command prints the error class only. A `404` or `403` on a mark drops stale inbox reads.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

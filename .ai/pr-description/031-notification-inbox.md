@@ -26,6 +26,19 @@
   - nothing after a rollback.
 - The end-to-end check on a connected browser inbox is a follow-up of packets 028 and 032.
 
+## Review round 3
+Codex reviewed `3685f2a`. Hermes judged six findings valid. The test plan lists the red-to-green result of each test:
+1. The image entry point now dispatches `notifications-purge`. A test compares every subcommand of `pm.operator` with the dispatch.
+2. A `404` on Mark read now drops every pending read and reads the active filter again. A `403` on a mark clears the rows and asks the shell to check `/me`.
+3. A database failure of `notifications-purge` now prints the error class only and exits 1 (OPS-04).
+4. A merge commit brings in `origin/main` (packet 041). The 2026-12-10 log keeps both packets' sections.
+5. The refresh fixture is newest first, and a new full-page case follows the refreshed cursor.
+6. The race test runs the list and the unread count each on its own.
+
+Findings judged not valid:
+- the lock order of Mark all read against the purge. PostgreSQL detects the deadlock, and both recover.
+- the INFO log level. It is older than this packet, so it is a follow-up.
+
 ## Review round 2
 Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red first, except finding 5 (refer to the test plan):
 1. A cursor whose anchor task became unreadable gave `200`. The anchor now uses `own_visible()`, so it gives the same `400` as a forged cursor.
@@ -49,9 +62,9 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
 - [x] AC5: Mark all read marks every unread row of the actor whose task the actor can read now, and no other row. A row that commits after the statement starts stays unread.
 - [x] AC6: Build-plan condition 1: the inbox refresh reads from the top until it holds at least the shown number of rows. It keys rows by ID. A notification that commits below the top cutoff or below the bottom cutoff appears once after the refresh, or stays reachable through `next_cursor`.
 - [x] AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
-- [x] AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows.
+- [x] AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows. The image entry point dispatches `notifications-purge`. A database failure of the command prints the error class only and exits 1.
 - [x] AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist.
+- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once.
 - [x] AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - [x] AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -71,7 +84,7 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
 - `make security`: passed. Bandit, pip-audit and npm audit in `web/` and `e2e/` found no issue.
 - `make precommit`: passed.
 - `.github/scripts/validate_pr.py`: passed, with this draft as the PR body, on base `62180cc`.
-- The numbers above are from round 2, on the round 2 code.
+- The numbers above are from round 3, on the merged branch.
 
 ## Open risks
 - Mark all read and the purge can lock the same old rows in different orders. PostgreSQL then ends one with a deadlock. `run_protected_write()` retries the mark, and the purge runs again in one hour.
@@ -85,6 +98,9 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
   - C. Keep the current behaviour. The focus reload removes the data that the user can no longer read.
 
 ## Follow-ups
+- `sessions-purge` still prints a traceback on a database failure. A later packet can give it the round 3 rule of `notifications-purge`.
+- The API log level, a follow-up. Proposed wording for a later packet:
+  - "Configure the API log level so INFO lines of `pm.*` loggers reach the container log, and test the purge count lines under the deployed settings."
 - Packets 028 and 032: the end-to-end check of condition 2 on a connected browser inbox.
 - Packet 032: call `reload()` on each poll and when the live connection returns. Reload the count on `notifications.changed`.
 - ARCHITECTURE.md 4.3 item 4 and 10.2, proposed wording: "The notification routes are under `/api/v1/me/notifications`. The list, Mark read and Mark all read are `interactive`. The unread count is `background` (DEC-45.11)."

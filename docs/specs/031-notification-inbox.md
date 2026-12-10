@@ -136,6 +136,8 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - Trigger (DEC-45.17): `run_purges()` in `api/src/pm/live/purge.py` calls `run_notification_purge(engine)` once in each cycle, after the outbox purge. So it runs at API start-up and every hour.
 - `run_notification_purge()` uses its own transaction. It logs `Notification purge deleted <n> rows and published <m> inbox events`. A failed run logs the error class only, and the timer goes on.
 - The operator command `notifications-purge` runs the same function on the migration role. It prints the two numbers.
+- The image entry point `deploy/app/entrypoint.sh` dispatches `notifications-purge` to `python -m pm.operator` (round 3).
+- A database or network failure of the command prints `notifications-purge: failed (<error class>)` and exits 1. No driver text reaches the output (OPS-04, round 3).
 - Owner: the development team, which operates the whole service (04-non-functional-and-operations).
 
 ### Migration `0008`
@@ -152,8 +154,9 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - "Load more" shows when the page has a `next_cursor`.
 - Empty states: "No notifications." and "No unread notifications.".
 - Errors: "Your notifications could not be loaded." with "Try again". A `403` shows "The inbox is not available for your role.". A failed mark shows "The notification could not be marked read. Try again.".
-- A `404` on Mark read removes the row from the list. When more rows exist, the inbox then reads again from the top, without the cursor of the removed row (round 2).
+- A `404` on Mark read removes the row from the list. The inbox then reads the active filter again from the top, without the cursor of the removed row (rounds 2 and 3).
 - The empty state shows only when the page has no rows and no `next_cursor` (round 2).
+- A `403` on Mark read or Mark all read clears the rows and labels at once. The inbox shows "The inbox is not available for your role.", and the app shell checks `/me` again (round 3, AC-29).
 - The inbox and the count link are keyed by the user and the role. A role change drops the rows and labels of the old role (round 2, AC-29).
 - The user bar shows the link "Inbox" for Contributors and administrators. With unread rows, its text is "Inbox (N unread)".
 - No live part (spec 025, build plan 031). The count loads with the user bar, when the inbox opens, and after Mark read and Mark all read. A failed count read shows "Inbox".
@@ -168,9 +171,9 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - AC5: Mark all read marks every unread row of the actor whose task the actor can read now, and no other row. A row that commits after the statement starts stays unread.
 - AC6: Build-plan condition 1: the inbox refresh reads from the top until it holds at least the shown number of rows. It keys rows by ID. A notification that commits below the top cutoff or below the bottom cutoff appears once after the refresh, or stays reachable through `next_cursor`.
 - AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
-- AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows.
+- AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows. The image entry point dispatches `notifications-purge`. A database failure of the command prints the error class only and exits 1.
 - AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist.
+- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once.
 - AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -214,6 +217,10 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - AC12 -> review
 
 ## Follow-ups
+- `sessions-purge` still prints a traceback on a database failure. A later packet can give it the round 3 rule of `notifications-purge`.
+- The API log level, a follow-up. Proposed wording for a later packet:
+  - "Configure the API log level so INFO lines of `pm.*` loggers reach the container log, and test the purge count lines under the deployed settings."
+  - Reason: the API has no log configuration. So the purge count lines of packets 026 and 031 do not reach the log at the default level.
 - Packets 028 and 032: the end-to-end check of condition 2 on a connected browser inbox. A purge commits, the `user:{id}` subscription receives `notifications.changed`, and the open inbox reloads without the deleted rows.
 - Packet 032: call `reload()` of `useInbox` on each poll and when the live connection returns. Reload the count on `notifications.changed`.
 - Packet 027 merges in parallel. It also edits the hourly timer in `api/src/pm/live/purge.py`. The packet that merges second keeps both calls.
@@ -235,7 +242,32 @@ Generalising check of finding 1: every query of `api/src/pm/modules/notification
 
 Generalising check of finding 2: `MyTasks`, `TaskDetail` and `Board` in `web/src/App.tsx` are not keyed by the role. Their keys are the visit, the task ID and the project ID. No test covers a role change on them. They reload on window focus, but they show the old data until the reload answers. This gap is older than packet 031. A role in the shared Screen key also drops drafts and board text, which RT-03 protects. So this packet does not change it. "Questions for David" in the PR draft asks for a decision.
 
+## Review round 3
+Codex reviewed `3685f2a`. Hermes judged six findings valid:
+1. The image entry point rejected `notifications-purge`. It now dispatches it. A test compares the subcommands of `pm.operator` with the dispatch.
+2. Two stale-data paths in `web/src/useInbox.ts`. A `404` on Mark read now always starts a new load generation and reads the active filter again. A `403` on a mark clears the rows and asks the app shell to check `/me`.
+3. A database failure of `notifications-purge` printed a traceback. It now prints the error class only and exits 1.
+4. The branch conflicted with `origin/main` (packet 041). A merge commit keeps the log sections of both packets.
+5. The refresh fixture had an older row ahead of a newer one. The pages are now newest first, and a new case covers a full page.
+6. The race test now runs each inbox read route on its own.
+
+Generalising check of finding 1: the test `test_every_operator_command_is_dispatched` compares the subcommands of `_parser()` with the usage text and the dispatch of the entry point.
+
+Generalising check of finding 2, every answer path of `useInbox.ts`:
+
+| Path | Rule |
+|---|---|
+| `load()` | Drops an answer when a newer load started |
+| `reload()` | Starts a new load generation. Drops each page answer when a newer load started |
+| `loadMore()` | Drops an answer when the load of its page is not the newest load |
+| `markOne()`, `200` | Marks the shown row read. It adds no row and no label |
+| `markOne()`, `404` | Removes the row, then `reload()` starts a new generation |
+| `markOne()` and `markAll()`, `403` | `denied()` starts a new generation, clears the rows and calls `onAccessLost` |
+| `markAll()`, other answers | `reload()` starts a new generation |
+
 ## Decision log
+- 2026-12-10, round 3: the 403 of a mark calls the existing shell re-check (`onSessionChanged` in `App.tsx`), as the admin screens do. The shell then reads `/me` as background traffic.
+- 2026-12-10, round 3: a failed `notifications-purge` exits 1. The command has no exit code for a failure, and 1 already means "not done".
 - 2026-12-10, round 2: after a `404` removes a row, the inbox reads again from the top, not with Load more. The old cursor can anchor on the removed row, which gives `400` after the finding 1 fix.
 - 2026-12-10: the refresh of condition 1 is count-based from the top, not range-based. A range read from the old bottom misses a late row below that bottom, also when the inbox shows every row.
 - 2026-12-10: the purge event holds `user_id` only. A task ID needs a task check for each frame. The client reloads the whole inbox in any case.
