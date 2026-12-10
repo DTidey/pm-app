@@ -16,6 +16,7 @@ from pm.auth.csrf import CsrfMiddleware
 from pm.auth.dependencies import UnauthenticatedError
 from pm.auth.oidc import OidcClient
 from pm.auth.sessions import SessionLimits
+from pm.common import app_logging
 from pm.common.no_store import NoStoreMiddleware
 from pm.common.pagination import InvalidCursorError
 from pm.common.problems import (
@@ -132,6 +133,7 @@ def create_app(
     """
     settings = settings if settings is not None else RuntimeSettings()
     identity = identity if identity is not None else IdentitySettings()
+    app_logging.install()  # packet 027, round 3: pm INFO records reach the deployed output
     log_redaction.install()
     handshake_log.install()  # packet 027, round 2: no query string in handshake records
     engine = create_runtime_engine(settings)
