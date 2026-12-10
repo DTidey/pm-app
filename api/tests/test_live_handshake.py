@@ -24,8 +24,10 @@ from live_support import (
     hello,
     live_client,
     only_connection,
+    records_of,
     serve,
     set_absolute_deadline,
+    until,
 )
 from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import connection as connection_module
@@ -174,7 +176,7 @@ async def _closed_after(url: str, token: str, *messages: str | bytes) -> tuple[A
 async def test_bad_hello(app: FastAPI, world: World, url: str, message: str | bytes) -> None:
     token = await _token(app, world)
     assert await _closed_after(url, token, message) == (1008, "protocol")
-    assert len(app.state.live_registry) == 0
+    await until(lambda: len(app.state.live_registry) == 0)
 
 
 # AC2 adversarial: the right token with an extra key is refused; the CSRF token of another
@@ -221,5 +223,27 @@ async def test_nothing_left_after_refusals(app: FastAPI, world: World, url: str)
     async with dial(url, token) as client:
         await client.send("nope")
         await frames_until_close(client)
-    assert len(app.state.live_registry) == 0
+    await until(lambda: len(app.state.live_registry) == 0)
     assert app.state.live_registry._waiting == 0
+
+
+# Round 2, finding 4 (AC2): deep nesting within 16 KiB and a token with an unpaired surrogate
+# (a JSON escape) close with protocol. Nothing ends abnormally and no traceback is logged.
+@pytest.mark.parametrize(
+    "message",
+    [
+        "[" * 8000 + "]" * 8000,
+        '{"type": "hello", "csrf_token": "' + "[" * 4000 + '"}',
+        '{"type": "hello", "csrf_token": "\\ud800"}',
+        '{"type": "hello", "csrf_token": "caf\u00e9"}',
+        '{"type": "hello", "csrf_token": "a b"}',
+    ],
+    ids=["deep nesting", "brackets in token", "unpaired surrogate", "non-ASCII", "space"],
+)
+async def test_hostile_hello(app: FastAPI, world: World, url: str, message: str) -> None:
+    token = await _token(app, world)
+    with records_of("uvicorn.error", "pm.live") as records:
+        assert await _closed_after(url, token, message) == (1008, "protocol")
+        await until(lambda: len(app.state.live_registry) == 0)
+    assert not [record for record in records if record.exc_info]
+    assert not [record for record in records if "Exception in ASGI" in record.getMessage()]

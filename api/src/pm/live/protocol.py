@@ -8,6 +8,7 @@ code and reason text carry the reason, and it holds no data (spec 027, "Frames a
 from __future__ import annotations
 
 import json
+import re
 from collections import deque
 from collections.abc import Mapping
 from enum import StrEnum
@@ -51,16 +52,26 @@ def frame(frame_type: str, **fields: Any) -> str:
 HEARTBEAT = frame("heartbeat")
 
 
+# A CSRF token is URL-safe base64 (pm.auth.tokens.csrf_token): 44 ASCII characters. Anything else
+# never reaches the constant-time comparison, which cannot encode an unpaired surrogate.
+TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}={0,2}")
+
+
 def hello_token(text: str) -> str | None:
-    """The CSRF token of a `{"type": "hello", "csrf_token": "..."}` message, else None."""
+    """The CSRF token of a `{"type": "hello", "csrf_token": "..."}` message, else None.
+
+    Round 2, finding 4: `json.loads` raises ValueError for malformed text and RecursionError for
+    deep nesting within 16 KiB. Both are protocol errors, as is a token outside the alphabet."""
     try:
         message = json.loads(text)
-    except ValueError:
+    except ValueError, RecursionError:
         return None
     if not isinstance(message, dict) or set(message) != {"type", "csrf_token"}:
         return None
     token = message["csrf_token"]
     if message["type"] != "hello" or not isinstance(token, str):
+        return None
+    if TOKEN_PATTERN.fullmatch(token) is None:
         return None
     return token
 
