@@ -213,10 +213,31 @@ async def test_message_after_hello(app: FastAPI, world: World, url: str) -> None
 
 
 # AC3: a hello of more than 16 KiB closes with message_too_big (1009)
+# Round 3 finding 7: at the deployed --ws-max-size 16384, Uvicorn's websockets protocol closes the
+# connection itself, with 1009 and the library's reason, before the application sees the message.
 async def test_hello_too_big(app: FastAPI, world: World, url: str) -> None:
     token = await _token(app, world)
     big = json.dumps({"type": "hello", "csrf_token": "x" * (16 * 1024)})
-    assert await _closed_after(url, token, big) == (1009, "message_too_big")
+    assert await _closed_after(url, token, big) == (1009, "frame exceeds limit of 16384 bytes")
+    await until(lambda: len(app.state.live_registry) == 0)
+
+
+# Round 3 finding 7: a message of exactly 16 KiB passes the deployed server limit and reaches the
+# application, so both limits agree at the boundary
+async def test_message_at_the_limit(app: FastAPI, world: World, url: str) -> None:
+    token = await _token(app, world)
+    head, tail = '{"type": "hello", "csrf_token": "', '"}'
+    exact = head + "x" * (16 * 1024 - len(head) - len(tail)) + tail
+    assert len(exact.encode()) == 16 * 1024
+    assert await _closed_after(url, token, exact) == (1008, "protocol")
+
+
+# AC3: with a higher server limit, the application check closes with message_too_big
+async def test_hello_too_big_app_check(app: FastAPI, world: World) -> None:
+    token = await _token(app, world)
+    big = json.dumps({"type": "hello", "csrf_token": "x" * (16 * 1024)})
+    async with serve(app, ws_max_size=1 << 24) as wide:
+        assert await _closed_after(wide, token, big) == (1009, "message_too_big")
 
 
 # AC2: a refused handshake and a refused hello leave no connection behind

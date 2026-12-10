@@ -36,15 +36,25 @@ from pm.live.registry import LiveRegistry
 
 ORIGIN = fake_issuer.ORIGIN
 WAIT_SECONDS = 10.0
+DEPLOYED_WS_MAX_SIZE = 16384  # deploy/app/entrypoint.sh
 
 
 @contextlib.asynccontextmanager
-async def serve(app: FastAPI, log_level: str = "warning") -> AsyncIterator[str]:
+async def serve(
+    app: FastAPI, log_level: str = "warning", ws_max_size: int = DEPLOYED_WS_MAX_SIZE
+) -> AsyncIterator[str]:
     """Run `app` in Uvicorn on a free local port. Yield the `ws://` URL of the live endpoint.
 
-    Uvicorn applies its default logging configuration, as with the deployed command."""
+    Uvicorn applies its default logging configuration and the message limit of the deployed
+    command (`--ws-max-size 16384`, round 3 finding 7)."""
     config = uvicorn.Config(
-        app, host="127.0.0.1", port=0, lifespan="off", log_level=log_level, access_log=False
+        app,
+        host="127.0.0.1",
+        port=0,
+        lifespan="off",
+        log_level=log_level,
+        access_log=False,
+        ws_max_size=ws_max_size,
     )
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
