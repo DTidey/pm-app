@@ -1,3 +1,8 @@
+## Hand fix (Codex review of `933d644`, David, PM-46 A, 2026-12-10)
+- Finding 1: `expectAdminClosed()` now also checks the Add member heading and button, and the named admin regions.
+- Finding 2: the clearing check finds a leftover Sign out button with a text query. A hidden button has no accessible name, so the role query missed it.
+- Two new tests prove that the helpers find a single leftover control. Both failed on `933d644` and pass now.
+
 ## Round 3 (Codex review of `5c589aa`, approve with nits)
 - F1: the account switch test checks, in the `waitFor` of the clearing, that the DOM holds no user bar of user A. It checks "Signed in as", "Ada Admin", the Sign out button and the list row "Grace Hopper" (`web/src/adminAccess.test.tsx`, the round 3 lines of the `waitFor`).
   - Mutation 6: the switch hides the view of user A with the `hidden` attribute and does not unmount it. The test fails at the "Signed in as" check. The heading check alone passes.

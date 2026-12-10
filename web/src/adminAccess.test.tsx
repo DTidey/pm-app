@@ -67,14 +67,48 @@ function adminRequests(fetchMock: FetchMock): string[] {
 function expectAdminClosed() {
   expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Administration" })).toBeNull();
-  for (const name of ["Users", "Teams", "Team", /^Team /, /^Retire team /]) {
+  for (const name of ["Users", "Teams", "Team", /^Team /, /^Retire team /, "Add member"]) {
     expect(screen.queryByRole("heading", { name })).toBeNull();
+    expect(screen.queryByRole("region", { name })).toBeNull();
   }
   expect(screen.queryByRole("form")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(
-    screen.queryByRole("button", { name: /Save|Suspend|Reactivate|Retire|Edit|Create team|Remove/ }),
+    screen.queryByRole("button", { name: /Save|Suspend|Reactivate|Retire|Edit|Create team|Remove|Add member/ }),
   ).toBeNull();
+}
+
+// Hand fix, David, PM-46 A: the helpers catch a single leftover admin control.
+test("expectAdminClosed() fails on a single leftover Add member control", () => {
+  const { unmount } = render(<button type="button">Add member</button>);
+  expect(() => expectAdminClosed()).toThrow();
+  unmount();
+  const heading = render(<h3>Add member</h3>);
+  expect(() => expectAdminClosed()).toThrow();
+  heading.unmount();
+  const region = render(
+    <section aria-labelledby="h">
+      <h2 id="h">Teams</h2>
+    </section>,
+  );
+  expect(() => expectAdminClosed()).toThrow();
+  region.unmount();
+});
+
+test("an explicitly hidden Sign out button is still found in the DOM", () => {
+  const { unmount } = render(
+    <button type="button" hidden>
+      Sign out
+    </button>,
+  );
+  expect(signOutInDom()).not.toBeNull();
+  unmount();
+});
+
+// The Sign out button in the DOM, also when it is hidden. A hidden button has no accessible
+// name, so a role query with `hidden: true` does not find it by name.
+function signOutInDom(): HTMLElement | null {
+  return screen.queryByText("Sign out", { selector: "button" });
 }
 
 async function openUsersWithForbiddenList(me: Handler) {
@@ -409,7 +443,7 @@ test("an account switch held behind clearBrowserState() does not reopen after a 
     expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
     expect(screen.queryByText(/Signed in as/)).toBeNull();
     expect(screen.queryByText("Ada Admin")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Sign out", hidden: true })).toBeNull();
+    expect(signOutInDom()).toBeNull();
     expect(screen.queryByText("Grace Hopper")).toBeNull();
     expect(screen.getByText("Loading.")).toBeTruthy();
   });

@@ -118,3 +118,4 @@ Out of scope / non-goals:
 - 2026-12-10: the 50 ms wait of "a 403 with a slow /me" stays. It checks that no admin request starts until the `/me` answer arrives. The test has no open request to wait for, so it cannot fail at random.
 - 2026-12-10, round 2 (Codex review of `7341c2d`): fixes for the early `/me` test, the outdated-list test, the AT-108 mapping and STE. The PR draft lists them.
 - 2026-12-10, round 3 (Codex review of `5c589aa`): the user bar check, the wider `expectAdminClosed()`, the packet 034 gaps and one passive form. The PR draft lists them.
+- 2026-12-10, David, PM-46 A: Hermes fixed the two round 3 review findings by hand. `expectAdminClosed()` also checks Add member and the admin regions. The clearing check finds a hidden Sign out button by its text.
