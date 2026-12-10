@@ -21,7 +21,7 @@
   - A passed send deadline rolls back, then aborts the transport as `slow_client`.
 - The session rules:
   - A deadline timer for each connection re-reads `session_time_left()` and closes at the idle deadline (with the 30-second tolerance) or the absolute deadline (no tolerance).
-  - `session_ended` closes the connections of that session. `disclosure_changed` and each `LISTEN` connect start the reconciliation at once. The reconciliation also runs every 5 seconds.
+  - `session_ended` closes the connections of that session. `disclosure_changed` and each `LISTEN` connect start the reconciliation at once. The reconciliation also runs every 3 seconds, and its query has 1 second.
 - `purge_ended_sessions()` in `pm.auth.sessions` deletes revoked sessions, sessions of suspended users and sessions past either deadline. `run_purges()` calls it once each hour, after the outbox purge.
 - A summary log line every 60 seconds. It holds connections, hand-offs, frames and closures, the hub state, the outbox lag, the outbox lock wait and the last periodic runs.
 - `pm.auth.dependencies`: WebSocket routes under `/api/v1` must declare `background`. `/api/v1/live` is in the inventory.
@@ -47,7 +47,7 @@
 - [x] AC5: With a real Uvicorn server and a client that stops reading, `logout()` and `bump_disclosure_revision()` each commit within 2 seconds. The connection aborts as `slow_client`. `pg_locks` then shows no lock of the writer.
 - [x] AC6: A concurrent sign-out and hand-off are ordered in both orders, and the connection closes with `session_ended`.
 - [x] AC7: No frame, also no heartbeat, leaves after the idle or the absolute deadline. The connection closes at the deadline. Activity in another tab re-arms the timer.
-- [x] AC8: Sign-out and suspension close the connections. A lost `session_ended` closes through the reconciliation within 5 seconds, and at once through a `LISTEN` reconnect.
+- [x] AC8: Sign-out and suspension close the connections. A lost `session_ended` closes through the reconciliation within 5 seconds. A `LISTEN` reconnect starts the reconciliation at once.
 - [x] AC9: Live traffic never changes `last_user_activity_at`, also with the marker on the handshake. The inventory registers `/api/v1/live` as `background` and finds a WebSocket route without that class.
 - [x] AC10: `purge_ended_sessions()` deletes ended sessions and keeps valid ones, as the runtime role. `run_purges()` runs it at start-up and every hour. A failed run does not stop the timer.
 - [x] AC11: The live log lines hold no cookie, session token or CSRF token. The summary line has its fields. `CHANGELOG.md`, the log entry, the test plan and this PR draft describe the change.
@@ -78,6 +78,9 @@
   - finding 4, the round 1 parser: the surrogate case of `test_hostile_hello`, the direct deep-nesting test and 5 of 6 alphabet cases fail
   - finding 5, an abort that does nothing: `test_stalled_client` fails.
 - The back-pressure test passed three runs in a row.
+
+## Hand fix after round 4 (David PM-54 A)
+- Codex review of `3e817c1`, finding 1: AC8 in the spec now says that a `LISTEN` reconnect starts the reconciliation. It no longer says that the closure comes before the catch-up read. This summary now gives the 3-second cadence. Only docs changed.
 
 ## Round 4 (Codex review of `ac338e0`, David PM-52 A, last round)
 - Merge: `chore: merge origin/main into packet 027` brings in packets 040 and 041. The log of 2026-12-10 conflicted. It keeps main's entries first, then packet 027's, each once. No other file conflicted. Before the fixes, the full suite passed on the merged branch: 3,079 tests, 0 skipped.
@@ -149,13 +152,15 @@
 - One frame of more than 256 KiB goes alone in one transaction. David decides this rule (Codex round 3, finding 5).
 - `connection.closed` as a close frame is a New reading of spec 025. Packet 029 reads the close code.
 - Uvicorn sends its own WebSocket pings every 20 seconds. They carry no data and do not pass through the writer.
-
 - Total closure timing under load is measured by packet 033. The 5 s session check, the deadline checks after the socket-ready wait and the fail-closed rule are the controls.
 - Codex round 4, finding 4: no deadline check follows the step in which Uvicorn encodes the frame. This is best effort. The check after the socket-ready wait is the real control, and the encode step is synchronous.
 - Codex round 4, finding 9: `api/tests/test_live_handoff.py:148` orders the hand-off first with a gate in `send()`. It does not wait for the lock of the session step itself.
 - Codex round 4, finding 10: `api/src/pm/live/runtime.py:38`, the summary line waits for the outbox lag query. A slow query delays the line only.
 - A failed or slow session query closes every covered connection with `unavailable`. Clients reconnect, and the handshake checks the session again.
+- Codex round 4 review, finding 2: when the 15-second wait for the transport close runs out, the route releases the process slot. Uvicorn can still hold the socket for a short time.
+
 ## Follow-ups
+- Codex round 4 review, finding 3: the suspension test can pass on the periodic check alone. A stronger test blocks the periodic check and proves that the suspension signal closes the connection.
 - Packet 028: after a `LISTEN` reconnect, wait for the session query and the close requests before the backlog read. Test a real reconnect with an ended session and a backlog that waits.
 - ARCHITECTURE.md 6.1, 6.4 and 6.8: the wording in spec 027, "Follow-ups".
 - Packet 028: subscriptions, the check before send inside `hand_off()`, the subscription limit and the fail-closed rule.
