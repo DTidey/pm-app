@@ -277,7 +277,7 @@
 
 ## Why `create_app()` configures the `pm` logger
 - Uvicorn's default configuration has no root logger entry. The root logger keeps WARNING and no handler, so INFO records of `pm.live` were lost with the deployed command.
-- The handler goes on `pm` only when neither `pm` nor the root logger has one. pytest adds handlers to the root logger, so the tests see the records once.
+- The handler goes on `pm` only when neither `pm` nor the root logger has one. The pytest runner adds handlers to the root logger, so the tests see the records once.
 
 ## Why the listen hooks run before the catch-up read
 - The hooks only start the reconciliation. Packet 027 sends no event frames, so the order of event delivery does not change.
@@ -286,3 +286,25 @@
 ## What the client gets at the deployed message limit
 - `--ws-max-size 16384` makes the `websockets` protocol in Uvicorn close an oversized message with 1009 and the reason `frame exceeds limit of 16384 bytes`. The application never sees that message.
 - A message of exactly 16 KiB passes the server limit, so the two limits agree.
+
+# Packet 027, round 4 (Codex review of `ac338e0`, David PM-52 A)
+
+## The merge of main
+- `origin/main` held packets 040 and 041. Only this log conflicted. It keeps main's entries first, then the packet 027 entries, each once.
+
+## How the session check keeps 5 seconds
+- ADR-0009 says that a lost sign-out closes within 5 seconds. With a 5-second cadence, the next run alone took 5 seconds, so the query and the close came on top.
+- The worst case is a session end just after a snapshot: one cadence, one query and one close frame. So the cadence is 3 seconds, the query limit 1 second and the close frame 1 second.
+- When the query does not answer in time, the check fails closed (David, PM-52 A). Every connection that it covers closes with `unavailable`, and clients reconnect.
+
+## Why the socket closes before the cleanup
+- psycopg 3.3 (`connection_async.py`, `wait()`) handles a cancel with a cancel request of up to 5 seconds and another wait of up to 5 seconds. A writer that waited for the cancelled task closed the socket up to 10 seconds late.
+- `pm.live.cleanup.Cleanup` now holds the cancelled task and logs an unexpected error class. The writer, the timer and the session check go on at once. The API lifespan waits for the cleanup at shutdown, at most 11 seconds.
+- `task.cancel()` throws the cancel into the hand-off at its current wait. So no frame leaves after the cancel, and the frame count stays correct.
+
+## Why the slot waits for the transport
+- After the close frame, Uvicorn (`websockets_sansio_impl.py`) keeps the transport until the client acknowledges, or for 10 seconds (`close_timeout`). Its `disconnected` flag turns true in `connection_lost()`.
+- The route now waits for that flag before it removes the connection from the registry. So the process limit counts every open transport.
+
+## What packet 028 must order
+- The listen hook only sets an event, and the session check runs in its own task. So the check can run after the catch-up read starts. Packet 027 sends no event frames, so nothing leaves early now.

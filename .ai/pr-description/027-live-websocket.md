@@ -72,11 +72,24 @@
   - finding 5, an abort that does nothing: `test_stalled_client` fails.
 - The back-pressure test passed three runs in a row.
 
+## Round 4 (Codex review of `ac338e0`, David PM-52 A, last round)
+- Merge: `chore: merge origin/main into packet 027` brings in packets 040 and 041. The log of 2026-12-10 conflicted. It keeps main's entries first, then packet 027's, each once. No other file conflicted. Before the fixes, the full suite passed on the merged branch: 3,079 tests, 0 skipped.
+- Finding 1 (`registry.py`, PM-52 A): the session check runs every 3 seconds, and its query has 1 second. With the 1-second close frame, a lost sign-out closes within 5 seconds (ADR-0009). A query that does not answer in time, or fails, closes every covered connection with `unavailable`.
+- Finding 2 (`connection.py`, `cleanup.py`): the socket closes first. A cancelled hand-off or session read goes to a supervised cleanup, which ends the query and discards the database connection afterwards. The timer bound does not wait for the cancel.
+- Finding 3 (`router.py`): the route keeps the connection in the registry until the Uvicorn transport closes, up to Uvicorn's 10-second wait for the acknowledgement.
+- Codex finding 2 (the hook order, wording only): the spec no longer says that the session check runs first. A Follow-up asks packet 028 to order it.
+- STE: the PR draft sentence of 36 words is split.
+- Not changed, recorded under "Open Risks": Codex findings 4, 9 and 10, and the total closure timing under load. Finding 5 is not valid. Finding 6 stays a question for David.
+- Test first (Codex finding 11): each round 4 test failed on the merged branch before its fix and passes after it:
+  - finding 1: the lost sign-out closed after 5.47 seconds. The unanswered session query closed nothing.
+  - finding 2: the socket closed 6.0, 7.0 and about 7 seconds after the deadline, because it waited for the query cancel.
+  - finding 3: a second client got in while the first transport was still open.
+
 ## Round 3 (Codex review of `ee4e3ef`)
-- Finding 1 (`connection.py`): a close request cancels a running hand-off, also in a wait for the pool or a row lock. psycopg cancels the query, and SQLAlchemy discards the connection, so no transaction or lock stays. The writer counts each frame when the socket takes it.
+- Finding 1 (`connection.py`): a close request cancels a running hand-off, also in a wait for the pool or a row lock. Then psycopg cancels the query, and SQLAlchemy discards the connection. So no transaction or lock stays. The writer counts each frame when the socket takes it.
 - Finding 2 (`handoff.py`): after the wait on the socket, the writer checks for a close request with the deadlines. The code from that check to the transport write is synchronous. The spec records this boundary, and Uvicorn is not patched.
 - Finding 3 (`api/src/pm/common/app_logging.py`): `create_app()` sets the `pm` logger to INFO and adds one stderr handler when no handler exists. The summary line and the connection records now reach the output of the deployed command.
-- Finding 4 (`hub.py`, `registry.py`): the listen hooks run before the catch-up read. The reconciliation runs every 5 seconds from the start of each run. The spec states the bound: the cadence plus one query.
+- Finding 4 (`hub.py`, `registry.py`): the listen hooks run before the catch-up read. The reconciliation runs every 5 seconds from the start of each run. The spec states the bound: the cadence plus one query. Round 4 replaces this bound with 5 seconds.
 - Finding 5: a close frame that times out records `slow_client` in the log and the summary.
 - Finding 6: only the connection keeps the expected CSRF token, and it hands the token to the `hello` check. No reference stays after the exchange.
 - Finding 7: the socket tests run at the deployed `--ws-max-size 16384`. At that limit the client gets 1009 with `frame exceeds limit of 16384 bytes`. The spec close table and AC3 say so.
@@ -130,7 +143,13 @@
 - `connection.closed` as a close frame is a New reading of spec 025. Packet 029 reads the close code.
 - Uvicorn sends its own WebSocket pings every 20 seconds. They carry no data and do not pass through the writer.
 
+- Total closure timing under load is measured by packet 033. The 5 s session check, the deadline checks after the socket-ready wait and the fail-closed rule are the controls.
+- Codex round 4, finding 4: no deadline check follows the step in which Uvicorn encodes the frame. This is best effort. The check after the socket-ready wait is the real control, and the encode step is synchronous.
+- Codex round 4, finding 9: `api/tests/test_live_handoff.py:148` orders the hand-off first with a gate in `send()`. It does not wait for the lock of the session step itself.
+- Codex round 4, finding 10: `api/src/pm/live/runtime.py:38`, the summary line waits for the outbox lag query. A slow query delays the line only.
+- A failed or slow session query closes every covered connection with `unavailable`. Clients reconnect, and the handshake checks the session again.
 ## Follow-ups
+- Packet 028: after a `LISTEN` reconnect, wait for the session query and the close requests before the backlog read. Test a real reconnect with an ended session and a backlog that waits.
 - ARCHITECTURE.md 6.1, 6.4 and 6.8: the wording in spec 027, "Follow-ups".
 - Packet 028: subscriptions, the check before send inside `hand_off()`, the subscription limit and the fail-closed rule.
 - Packet 029: the client reads the close code and calls `GET /api/v1/me` after `403` or 4001.

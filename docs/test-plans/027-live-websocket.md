@@ -45,6 +45,22 @@ Spec: `docs/specs/027-live-websocket.md`
 | AC10 | `api/tests/test_session_purge.py`: `test_purge_ended_sessions`, `test_timer_runs_session_purge`, `test_failed_session_purge_keeps_timer`. `api/tests/test_outbox_purge.py` (the new `run_purges()` arguments) |
 | AC11 | Round 3: `api/tests/test_live_deployed_logs.py`, `test_live_cancel.py::test_close_frame_timeout_is_slow_client`. `api/tests/test_live_logs.py`: `test_live_log_lines`, `test_summary_line`. Round 2: `test_handshake_records_hold_no_query_string`. Review of `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this test plan and the PR draft |
 
+## Round 4 tests (test first)
+Before the fixes, the branch merged `origin/main` (packets 040 and 041). On the merged branch, before any fix, the full suite passed: 3,079 tests, 0 skipped.
+
+Each test was written first and ran against the merged branch (`7983549`), where it failed. Then the code changed, and the test passed.
+
+| Finding | Test | Before the fix | After the fix |
+|---|---|---|---|
+| 1 | `test_live_reconcile.py::test_lost_sign_out_closes_within_five_seconds` | Failed: closed 5.47 seconds after the sign-out | Passes: within 5 seconds |
+| 1 | `test_live_reconcile.py::test_unanswered_session_query_fails_closed` | Failed: no close while the query did not answer | Passes: both connections close with 4002 within 2.5 seconds |
+| 2 | `test_live_close_first.py::test_socket_closes_before_query_cancel` | Failed: closed 6.0 seconds after the deadline | Passes: within 1.5 seconds, while the cleanup still runs |
+| 2 | `test_live_close_first.py::test_socket_closes_under_pool_contention` | Failed: closed 7.0 seconds after the deadline | Passes: 4002 within 2.5 seconds, while the cleanup still runs |
+| 2 | `test_live_close_first.py::test_timer_bound_does_not_wait_for_cancel` | Failed: closed about 7 seconds after the deadline | Passes: 4002 within 2.5 seconds |
+| 3 | `test_live_close_first.py::test_slot_held_until_transport_closes` | Failed: a second client got in while the first transport was open | Passes: `503` until the transport closes, then the place is free |
+
+The tests make the server answer a query cancel only after 6 seconds (`psycopg.AsyncConnection._try_cancel`), so a wait for the cancel shows. `test_sign_out_keeps_other_sessions` now waits until the closed transport leaves the registry.
+
 ## Round 3 tests (test first)
 Each test was written first and ran against the round 2 tip (`ee4e3ef`), where it failed. Then the code changed, and the test passed.
 
@@ -57,7 +73,7 @@ Each test was written first and ran against the round 2 tip (`ee4e3ef`), where i
 | 5 | `test_live_cancel.py::test_close_frame_timeout_is_slow_client` | Failed: `session_ended` | Passes: `slow_client` in the result and the summary count |
 | 6 | `test_live_cancel.py::test_token_dropped_after_hello` (2 cases) | Failed: the connection had no place that dropped the token | Passes: no reference stays after a valid or a refused `hello` |
 | 4 | `test_live_reconcile.py::test_listen_hook_before_catch_up` | Failed: the hook ran after all 3,000 backlog events | Passes: the hook runs first |
-| 4 | `test_live_reconcile.py::test_fixed_cadence` | Failed: runs started 1.4 seconds apart with a 1-second cadence | Passes: 1-second gaps, and the closure within the cadence plus one query |
+| 4 | `test_live_reconcile.py::test_fixed_cadence` | Failed: runs started 1.4 seconds apart with a 1-second cadence | Passes: 1-second gaps, and the closure within the cadence plus one query. Round 4 replaces this bound with 5 seconds |
 | 3 | `test_live_deployed_logs.py::test_live_records_reach_deployed_output` | Failed: no summary line on stderr | Passes: the summary and the connection records appear, with no token or marker |
 | 7 | `test_live_handshake.py::test_hello_too_big` at the deployed limit | Failed: Uvicorn sent 1009 with `frame exceeds limit of 16384 bytes` | Passes after the test and the spec state that reason. Finding 7 changes no code |
 

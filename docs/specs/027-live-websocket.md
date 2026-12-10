@@ -145,7 +145,7 @@ After step 4, the server accepts the connection with the subprotocol `pm.live.v1
 | Limit | Value | When exceeded |
 |---|---|---|
 | Connections per session | 10 | The oldest connection of the session closes with `connection_limit`. Connections that wait for `hello` count |
-| Connections per API process | 1,000 | `503` with `Retry-After: 1`. Connections that wait for `hello` count |
+| Connections per API process | 1,000 | `503` with `Retry-After: 1`. Connections that wait for `hello` count. A closed connection counts until its transport closes (round 4) |
 | Incoming message size | 16 KiB | Uvicorn has `--ws-max-size 16384` and closes first, with 1009 and the reason of the `websockets` library. A message of exactly 16 KiB passes. The application check (`message_too_big`) applies to a server with a higher limit (round 3, finding 7) |
 | Incoming message rate | 20 per second | Close with `rate_limit` |
 | Outbound queue | 500 frames or 1 MiB | The connection aborts as `slow_client` |
@@ -180,6 +180,9 @@ Cancellation (round 3, finding 1). A close request cancels a running hand-off, i
 - psycopg then sends a cancel request for the running query and raises the cancel. SQLAlchemy treats it as an exit exception and discards the database connection.
 - So the transaction ends, PostgreSQL frees its locks, and no connection goes back to the pool in a transaction.
 - The writer counts each frame when the socket takes it. A cancel therefore keeps the count of the frames that left.
+- The socket closes first (round 4, finding 2). The psycopg driver can need up to 10 seconds to end a cancelled query. It sends a cancel request (up to 5 seconds), then it waits again (up to 5 seconds).
+- So the writer does not wait for the cancelled hand-off. A supervised cleanup (`pm.live.cleanup`) keeps the task until psycopg and SQLAlchemy end it, and the writer sends the close frame at once.
+- After `cancel()`, the hand-off sends no more frames. The API lifespan waits for the cleanup at shutdown, at most 11 seconds.
 
 Outcomes:
 - The send deadline passes during a wait on the socket: the writer rolls back, which releases both locks. Then it aborts the transport without a close frame. The log reason is `slow_client`.
@@ -204,9 +207,13 @@ Queue: the outbound queue holds at most 500 frames or 1 MiB. A frame that does n
 ### Session end signals (spec 025 section d2, DEC-45.8)
 - `session_ended` with a session ID: the registry closes every connection of that session with `session_ended`.
 - `disclosure_changed`: the registry runs the reconciliation at once. A suspension revokes the sessions in the same transaction, so the reconciliation closes the user's connections.
-- After every `LISTEN` connect and reconnect, the hub calls its listen hooks as soon as `LISTEN` succeeds (round 3, finding 4). This comes before the catch-up read of the outbox. The registry runs the reconciliation at once. Packet 027 sends no event frames, so this changes no delivery order.
-- The reconciliation runs every 5 seconds, measured from the start of each run. A signal or a listen hook starts a run at once. It is one `SELECT` of the valid session IDs among the sessions of the open connections. It closes the connections of each other session with `session_ended`.
-- The bound for a lost `session_ended`: 5 seconds plus the time of one reconciliation query.
+- After every `LISTEN` connect and reconnect, the hub calls its listen hooks as soon as `LISTEN` succeeds (round 3, finding 4). The hooks come before the catch-up read of the outbox.
+- A hook only sets an event. The reconciliation runs in another task, so its query can run after the catch-up read starts (round 4, correction of the round 3 text).
+- Packet 027 sends no event frames, so no frame can leave before the check. Packet 028 must order this: refer to "Follow-ups".
+- The reconciliation runs every 3 seconds, measured from the start of each run (round 4, finding 1, David, PM-52 A). A signal or a listen hook starts a run at once. It is one `SELECT` of the valid session IDs among the sessions of the open connections. It closes the connections of each other session with `session_ended`.
+- The query of the reconciliation has a limit of 1 second. When it does not answer in time, or fails, the check fails closed. Every connection that it covers closes with `unavailable`.
+- The cancelled query ends in the supervised cleanup. The check does not wait for it.
+- The bound for a lost `session_ended` is 5 seconds (ADR-0009): one cadence (3 seconds), one query limit (1 second) and one close frame (1 second).
 - A failed session step at hand-off closes the connection (refer to the hand-off steps).
 
 ### Purge of ended sessions (DEC-45.17, AT-133 session part)
@@ -233,15 +240,16 @@ Waits of a connection and their end (round 3, generalising check):
 
 | Wait | How a close request or a limit ends it |
 |---|---|
-| The pool, the row locks and the commit of a hand-off | The close request cancels the hand-off |
+| The pool, the row locks and the commit of a hand-off | The close request cancels the hand-off. The socket closes at once, and the supervised cleanup ends the query (round 4) |
 | The socket during a hand-off | The close request cancels it. The send deadline and the guard also bound it |
 | The writer between hand-offs | The close request wakes it |
 | The `hello` message | The close request ends the wait. A limit of 5 seconds also applies |
-| A session read of the deadline timer | A bound of 1 second, then `unavailable` |
+| A session read of the deadline timer | A bound of 1 second, then `unavailable`. The bound does not wait for the query cancel (round 4) |
 | The close frame | A bound of 1 second, then an abort |
 | The reader | The end of the connection cancels it |
 | The session check of the handshake | No close request can exist before the upgrade. The first timer read after the upgrade closes an ended session |
-| The reconciliation query | It is the source of a close request, not a wait of the connection. Its query has no own bound. The fail-closed rule is packet 028 |
+| The reconciliation query | A limit of 1 second, then every covered connection closes with `unavailable` (round 4, PM-52 A) |
+| The transport after the close frame | Uvicorn waits up to 10 seconds for the acknowledgement. The process limit counts the connection until the transport closes (round 4, finding 3) |
 
 ### Examples
 ```text
@@ -264,12 +272,12 @@ GET /api/v1/live  Origin: https://evil.example                         -> 403, e
   - the incoming message limits (16 KiB, 20 per second) and the outbound queue limit (500 frames or 1 MiB)
   - the per-session limit (10, the oldest closes) and the per-process limit (1,000).
 
-  Connections that wait for `hello` count toward both limits. At the deployed `--ws-max-size 16384`, a message of more than 16 KiB gets 1009 from Uvicorn with the reason of the `websockets` library.
+  Connections that wait for `hello` count toward both limits. The process limit also counts a closed connection until its transport closes. At the deployed `--ws-max-size 16384`, a message of more than 16 KiB gets 1009 from Uvicorn with the reason of the `websockets` library.
 - AC4: Each hand-off runs in one READ COMMITTED transaction. It sets `idle_in_transaction_session_timeout` to 2 seconds, locks `disclosure_revision` `FOR SHARE`, then the session row `FOR SHARE OF session` with the `_valid()` conditions. It sends at most 50 frames or 256 KiB within a send deadline of 1 second from the clock reading before the session step. After a stall past the send deadline or the session deadline, no frame reaches the transport. A failed session step closes the connection with `session_ended`. A failed commit closes it with `unavailable`.
 - AC5: With a real Uvicorn server and a client that stops reading, the server fills the socket buffers. `logout()` and `bump_disclosure_revision()` then each commit within 2 seconds. The connection aborts as `slow_client`. After the abort, `pg_locks` shows no lock of the writer, and the server transport is gone while the client still reads nothing.
 - AC6: A concurrent sign-out and hand-off are ordered in both orders. When the sign-out commits first, the hand-off sends no frame and the connection closes with `session_ended`. When the hand-off holds the lock first, the sign-out waits until the hand-off commits, and the connection then closes with `session_ended`.
 - AC7: No frame, also no heartbeat, leaves after the idle deadline or after the absolute deadline. The connection closes with `session_ended` at the deadline, without the next event. The absolute case uses no tolerance. Activity in another tab before the idle deadline re-arms the timer, and the connection stays open.
-- AC8: Sign-out closes the connections of the session through `session_ended`. A suspension closes the connections of the user. A lost `session_ended` notification closes the connection through the reconciliation within 5 seconds plus one query. A `LISTEN` reconnect closes it at once, before the catch-up read. A close request also ends a hand-off that waits for the pool or a row lock. A sign-out or a deadline during the `hello` wait closes the socket with `session_ended`, and no frame leaves.
+- AC8: Sign-out closes the connections of the session through `session_ended`. A suspension closes the connections of the user. A lost `session_ended` notification closes the connection through the reconciliation within 5 seconds. A reconciliation query that does not answer within 1 second closes every covered connection with `unavailable`. A `LISTEN` reconnect closes it at once, before the catch-up read. A close request also ends a hand-off that waits for the pool or a row lock. The socket closes without a wait for the query cancel. A sign-out or a deadline during the `hello` wait closes the socket with `session_ended`, and no frame leaves.
 - AC9: Live traffic never changes `last_user_activity_at`: not the handshake (also with the user-action marker), not `hello`, not heartbeats. The inventory registers `/api/v1/live` as `background`, and a WebSocket route under `/api/v1` without that class is found.
 - AC10: `purge_ended_sessions()` deletes revoked sessions, sessions of suspended users and sessions past either deadline, and keeps valid sessions, as the runtime role. `run_purges()` runs it at start-up and every hour, and a failed run does not stop the timer.
 - AC11: The live log lines hold connection IDs, user IDs and reasons only, never the cookie, the session token or the CSRF token. Uvicorn's handshake records hold no query string at the deployed log level. With the deployed command and its default logging, the summary line and the connection records reach stderr. The summary line appears every 60 seconds with the fields of "Logs and the summary line". `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change.
@@ -312,19 +320,23 @@ GET /api/v1/live  Origin: https://evil.example                         -> 403, e
 ## Test guidance
 - AC1 -> `api/tests/test_live_dependency.py`, `make security`
 - AC2 -> `api/tests/test_live_handshake.py`, `api/tests/test_live_protocol.py`
-- AC3 -> `api/tests/test_live_limits.py`, `api/tests/test_live_protocol.py`, `api/tests/test_live_hello_wait.py`
+- AC3 -> `api/tests/test_live_close_first.py` (the process slot), `api/tests/test_live_limits.py`, `api/tests/test_live_protocol.py`, `api/tests/test_live_hello_wait.py`
 - AC4 -> `api/tests/test_live_handoff.py`, `api/tests/test_live_send_deadline.py`, `api/tests/test_live_cancel.py`
 - AC5 -> `api/tests/test_live_backpressure.py`
 - AC6 -> `api/tests/test_live_handoff.py`
 - AC7 -> `api/tests/test_live_deadlines.py`, `api/tests/test_live_send_deadline.py`, `api/tests/test_live_hello_wait.py`
-- AC8 -> `api/tests/test_live_session_end.py`, `api/tests/test_live_hello_wait.py`, `api/tests/test_live_cancel.py`, `api/tests/test_live_reconcile.py`
+- AC8 -> `api/tests/test_live_session_end.py`, `api/tests/test_live_hello_wait.py`, `api/tests/test_live_cancel.py`, `api/tests/test_live_reconcile.py`, `api/tests/test_live_close_first.py`
 - AC9 -> `api/tests/test_live_activity.py`, `api/tests/test_route_protection.py`, `api/tests/test_viewer_team_exposure.py`
 - AC10 -> `api/tests/test_session_purge.py`, `api/tests/test_outbox_purge.py`
 - AC11 -> `api/tests/test_live_logs.py`, `api/tests/test_live_deployed_logs.py`, `api/tests/test_live_cancel.py`, `tests/test_access_log.py` and review of the documents
 
 ## Risks and open items
+- Total closure timing under load is measured by packet 033. The 5 s session check, the deadline checks after the socket-ready wait and the fail-closed rule are the controls.
+- Codex round 4, finding 4: no deadline check follows the step in which Uvicorn encodes the frame. This is best effort. The check after the socket-ready wait is the real control, and the encode step is synchronous, so no other task runs there.
+- Codex round 4, finding 9 (non-blocking): `api/tests/test_live_handoff.py:148`, `test_hand_off_holds_lock_first`, orders the hand-off first with a gate in `send()`. The test does not wait for the lock of the session step itself.
+- Codex round 4, finding 10 (non-blocking): `api/src/pm/live/runtime.py:38`, the summary line waits for the outbox lag query. A slow query delays the line, not a connection.
+- Open question for David: one frame of more than 256 KiB goes alone in one transaction (Codex round 3, finding 5, round 4, finding 6).
 - A pool that stays full for more than 1 second closes connections with `unavailable` at their next timer read. The client reconnects, and the handshake checks the session again.
-- One frame of more than 256 KiB goes alone in one transaction (Codex round 3, finding 5). David decides this rule.
 - `connection.closed` as a close frame (New): spec 025 lists it among the control frames. It also says that the guard stops every control frame after a deadline. A close frame meets both statements. Packet 029 reads the close code.
 - The abort reaches the Uvicorn transport through an internal attribute. A Uvicorn update can remove it. The test with a real Uvicorn server finds this.
 - Uvicorn sends its own WebSocket pings every 20 seconds (`--ws-ping-interval`). They carry no data and do not pass through the writer.
@@ -333,6 +345,7 @@ GET /api/v1/live  Origin: https://evil.example                         -> 403, e
 - The writer reads the `writable` event of the Uvicorn protocol, an internal attribute. A Uvicorn update can remove it. The deadlines then still bound each send, but a frame can reach the transport just after a deadline. The send-deadline tests find this.
 
 ## Follow-ups
+- Packet 028 (Codex round 4, finding 2): after a `LISTEN` reconnect, the hub must wait for the session query and the close requests. Only then does it read a backlog. Packet 028 tests a real reconnect with an ended session and a backlog that waits.
 - ARCHITECTURE.md 6.1: "`connection.closed {reason}` is the WebSocket close frame. The close codes are 4001 `session_ended`, 4002 `unavailable` and 4003 `connection_limit`. Protocol errors use 1008 and 1009."
 - ARCHITECTURE.md 6.8: "A full process refuses the upgrade with `503` and `Retry-After: 1`. A full outbound queue aborts the connection without a close frame."
 - ARCHITECTURE.md 6.4: "`disclosure_changed` and each `LISTEN` reconnect also start the session reconciliation at once."
@@ -341,6 +354,10 @@ GET /api/v1/live  Origin: https://evil.example                         -> 403, e
 - Packet 029: the client reads the close code. It calls `GET /api/v1/me` after `403` or 4001.
 
 ## Decision log
+- 2026-12-10, round 4 (finding 1, David, PM-52 A): the session check runs every 3 seconds with a 1-second query limit and fails closed. Reason: ADR-0009 keeps 5 seconds for a lost sign-out, including the close frame.
+- 2026-12-10, round 4 (finding 2): the socket closes before the database cleanup. Reason: psycopg can need 10 seconds to end a cancelled query.
+- 2026-12-10, round 4 (finding 3): the route keeps the connection in the registry until the transport closes. Reason: Uvicorn keeps the transport up to 10 seconds after the close frame.
+- 2026-12-10, round 4 (finding 5 of Codex): no change. Reason: a guard that stops a few milliseconds early is on the safe side.
 - 2026-12-10, round 3 (finding 1): a close request cancels the hand-off task. Reason: a wait on the pool or a row lock must not delay a closure. psycopg and SQLAlchemy end the transaction on a cancel.
 - 2026-12-10, round 3 (finding 2): no deadline check after Uvicorn encodes the frame. Reason: that code is synchronous, so no task can run there, and the guard clock starts before the session step.
 - 2026-12-10, round 3 (finding 3): `create_app()` configures the `pm` logger. Reason: the deployed command keeps Uvicorn's default logging, which drops INFO records outside the `uvicorn` loggers.

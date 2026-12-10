@@ -164,6 +164,10 @@ Release policy:
     - The live summary line and the connection records reach the output of the deployed command.
     - The listen hooks run before the catch-up read, and the reconciliation keeps a fixed 5-second cadence.
     - A close frame that times out records `slow_client`. The deadline timer read has a 1-second bound.
+  - Round 4 (Codex review, David PM-52 A):
+    - A lost sign-out closes within 5 seconds: the session check runs every 3 seconds with a 1-second query limit, and it fails closed with `unavailable`.
+    - The socket closes before the database cleanup of a cancelled query.
+    - The process limit counts a closed connection until its transport closes.
 - The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs six new cases in Chromium. The packet also fixes the browser purge of the web client:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab
