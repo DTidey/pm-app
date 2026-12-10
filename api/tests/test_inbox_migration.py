@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import Engine, Select, create_engine, func, text, tuple_
+from sqlalchemy import Engine, Select, create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -25,8 +25,7 @@ from conftest import ALEMBIC_INI, RUNTIME_ROLE, with_database
 from identity_support import execute, scalar
 from inbox_support import mark_read, notify, read_at
 from pm.modules.notifications.enums import InboxState
-from pm.modules.notifications.inbox import NEWEST_FIRST, inbox_rows
-from pm.modules.notifications.models import notification
+from pm.modules.notifications.inbox import page_statement
 from test_access_migration import _granted
 
 COLUMNS = ("id", "recipient_id", "task_id", "activity_id", "created_at", "read_at")
@@ -157,19 +156,42 @@ async def _plan(engine: AsyncEngine, statement: Select[Any]) -> str:
         return "\n".join(row[0] for row in result.all())
 
 
-# AC7: for a recipient with about 19,900 rows, the first page and a cursor page read
-# `ix_notification_recipient`. The plans have no sequential scan of `notification`.
+async def _deep_anchor(world: World, user_id: uuid.UUID) -> tuple[Any, Any]:
+    """The position of the 10,000th newest row of the recipient, as a cursor anchor."""
+    async with world.engine.connect() as connection:
+        row = (
+            await connection.execute(
+                text(
+                    "SELECT created_at, id FROM notification WHERE recipient_id = :r"
+                    " ORDER BY created_at DESC, id DESC OFFSET 10000 LIMIT 1"
+                ),
+                {"r": user_id},
+            )
+        ).one()
+    return row.created_at, row.id
+
+
+# AC7 (round 2): for a recipient with about 19,900 rows, the production page statement of
+# `inbox_page()` reads `ix_notification_recipient`. On a deep cursor page the index condition
+# holds the whole cursor seek, `ROW(created_at, id) < ROW(<anchor>)`. No plan has a
+# sort or a sequential scan of `notification`.
 @pytest.mark.parametrize("state", list(InboxState))
 async def test_page_uses_the_recipient_index(world: World, state: InboxState) -> None:
     _, task_id = await notify(world, "owner", "Seed")
     await _seed(world, task_id)
     actor = await world.actor("owner")
-    first = inbox_rows(actor, state).order_by(*NEWEST_FIRST).limit(51)
-    position = tuple_(notification.c.created_at, notification.c.id)
-    later = first.where(position < tuple_(func.now(), notification.c.id))
-    for name, statement in (("first page", first), ("cursor page", later)):
+    anchor = await _deep_anchor(world, actor.user_id)
+    first = page_statement(actor, state, 50, None)
+    deep = page_statement(actor, state, 50, anchor)
+    for name, statement in (("first page", first), ("cursor page", deep)):
         plan = await _plan(world.engine, statement)
         if PRINT:
             print(f"\n=== {state.value} {name} ===\n{plan}")
-        assert "ix_notification_recipient" in plan, plan
+        assert "Index Scan Backward using ix_notification_recipient" in plan, plan
+        assert "Sort" not in plan, plan
         assert "Seq Scan on notification" not in plan, plan
+    lines = (await _plan(world.engine, deep)).splitlines()
+    scan = next(i for i, line in enumerate(lines) if "using ix_notification_recipient" in line)
+    condition = lines[scan + 1]
+    assert "Index Cond" in condition and "recipient_id =" in condition, lines
+    assert "ROW(created_at, id) < ROW(" in condition, lines
