@@ -147,6 +147,10 @@ async def _send(
         try:
             async with asyncio.timeout_at(min(deadlines.send, deadlines.guard)):
                 await ready()
+                # Round 3, finding 2: a close request during the wait stops the frame too. From
+                # here to the transport write, the code is synchronous, so no task can run between.
+                if stopping():
+                    return Result(Outcome.STOPPED, sent)
                 if (passed := deadlines.passed(loop.time())) is not None:
                     return Result(passed, sent)
                 await send(frame)

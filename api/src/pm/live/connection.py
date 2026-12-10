@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from pm.auth.sessions import SessionLimits, session_time_left
-from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, batch, hand_off
+from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, Result, batch, hand_off
 from pm.live.protocol import CLOSE_CODES, HEARTBEAT, CloseReason, MessageGate
 from pm.live.stats import LiveStats
 
@@ -81,21 +81,27 @@ async def _no_wait() -> None:
     """A socket without a writable signal."""
 
 
-async def send_close(websocket: WebSocket, reason: CloseReason) -> None:
+async def send_close(websocket: WebSocket, reason: CloseReason) -> CloseReason:
     """Send the close frame of `reason` (`connection.closed {reason}`). It has the send deadline
-    of a hand-off: a stalled socket is aborted. A reason without a close code sends nothing."""
+    of a hand-off: a stalled socket is aborted. A reason without a close code sends nothing.
+
+    Return the reason that really applies: `slow_client` after an abort (round 3, finding 5)."""
     if reason not in CLOSE_CODES:
-        return
+        return reason
     try:
         async with asyncio.timeout(SEND_DEADLINE_SECONDS):
             await websocket.close(CLOSE_CODES[reason], reason.value)
     except TimeoutError:
         abort_transport(websocket)
+        return CloseReason.SLOW_CLIENT
     except WebSocketDisconnect, RuntimeError, OSError:
         pass  # the socket is already closed
+    return reason
 
 
-Hello = Callable[[], Coroutine[Any, Any, CloseReason | None]]
+# The `hello` check gets the expected CSRF token as its argument.
+Hello = Callable[[str], Coroutine[Any, Any, CloseReason | None]]
+TIMER_READ_SECONDS = 1.0  # round 3: a session read of the timer may not wait without a bound
 
 
 class LiveConnection:
@@ -112,8 +118,11 @@ class LiveConnection:
         user_id: uuid.UUID,
         stats: LiveStats,
         gate: MessageGate,
+        hello_token: str | None = None,
     ) -> None:
         self.id = uuid.uuid7()
+        # The expected CSRF token, only until the `hello` exchange starts (round 3, finding 6)
+        self._hello_token = hello_token
         self.session_id = session_id
         self.user_id = user_id
         self._websocket = websocket
@@ -175,8 +184,12 @@ class LiveConnection:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _await_hello(self, hello: Hello) -> CloseReason | None:
-        """The `hello` result, or None when a close request came first."""
-        checking = asyncio.create_task(hello())
+        """The `hello` result, or None when a close request came first. The connection drops its
+        reference to the expected token here. The check task holds the only other one, and that
+        ends with the `hello` exchange."""
+        token, self._hello_token = self._hello_token or "", None
+        checking = asyncio.create_task(hello(token))
+        del token
         closing = asyncio.create_task(self._close_requested.wait())
         try:
             await asyncio.wait({checking, closing}, return_when=asyncio.FIRST_COMPLETED)
@@ -208,25 +221,53 @@ class LiveConnection:
         return await self._finish()
 
     async def _hand_off_once(self) -> None:
+        """One hand-off. A close request cancels it, also while it waits for a pool connection or
+        a row lock (round 3, finding 1). psycopg then cancels the query, and SQLAlchemy discards
+        the connection, so the transaction ends and its locks go. The frames that reached the
+        socket are counted as they leave."""
         frames = [frame for frame, _size in self._queue]
         count = batch(frames, [size for _frame, size in self._queue])
-        result = await hand_off(
-            self._engine,
-            self.session_id,
-            self._limits,
-            frames[:count],
-            self._websocket.send_text,
-            lambda: self._close_reason is not None,
-            ready=self._ready,
+        sent = 0
+
+        async def send(frame: str) -> None:
+            nonlocal sent
+            await self._websocket.send_text(frame)
+            sent += 1
+
+        running = asyncio.create_task(
+            hand_off(
+                self._engine,
+                self.session_id,
+                self._limits,
+                frames[:count],
+                send,
+                lambda: self._close_reason is not None,
+                ready=self._ready,
+            )
         )
+        result = await self._unless_closed(running)
         self._stats.handoffs += 1
-        self._stats.frames_sent += result.sent
-        for _ in range(result.sent):
+        self._stats.frames_sent += sent
+        for _ in range(sent):
             _frame, size = self._queue.popleft()
             self._queued_bytes -= size
-        reason = OUTCOME_REASONS.get(result.outcome)
+        reason = OUTCOME_REASONS.get(result.outcome) if result is not None else None
         if reason is not None:
             self.request_close(reason)
+
+    async def _unless_closed(self, running: asyncio.Task[Result]) -> Result | None:
+        """The result of `running`, or None when a close request came first and cancelled it."""
+        closing = asyncio.create_task(self._close_requested.wait())
+        try:
+            await asyncio.wait({running, closing}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (running, closing):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(running, closing, return_exceptions=True)
+        if running.cancelled():
+            return None
+        return running.result()
 
     async def _finish(self) -> CloseReason:
         """Drop the queued frames, then send the close frame or abort."""
@@ -238,7 +279,7 @@ class LiveConnection:
         if reason is CloseReason.SLOW_CLIENT:
             abort_transport(self._websocket)
         else:
-            await send_close(self._websocket, reason)
+            reason = await send_close(self._websocket, reason)
         self._stats.closures[reason.value] += 1
         return reason
 
@@ -258,9 +299,10 @@ class LiveConnection:
         while True:
             started = loop.time()  # before the read, so the timer never fires late
             try:
-                async with self._engine.connect() as connection:
-                    left = await session_time_left(connection, self.session_id, self._limits)
-            except SQLAlchemyError, OSError:
+                async with asyncio.timeout(TIMER_READ_SECONDS):
+                    async with self._engine.connect() as connection:
+                        left = await session_time_left(connection, self.session_id, self._limits)
+            except SQLAlchemyError, OSError, TimeoutError:
                 self.request_close(CloseReason.UNAVAILABLE)
                 return
             if left is None:

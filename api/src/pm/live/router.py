@@ -72,10 +72,10 @@ async def _hello(websocket: WebSocket, expected: str, gate: MessageGate) -> Clos
     return None
 
 
-async def _open(websocket: WebSocket, registry: LiveRegistry) -> tuple[LiveConnection, str] | None:
+async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection | None:
     """The handshake. After the upgrade the connection is in the registry at once, so the session
-    limit and the closure rules cover the `hello` wait (round 2, finding 2). Return the connection
-    and the expected CSRF token, or None after a refusal."""
+    limit and the closure rules cover the `hello` wait (round 2, finding 2). Return the connection,
+    or None after a refusal. Only the connection keeps the expected CSRF token, until `hello`."""
     with registry.waiting() as place:
         if not place:
             logger.info("Live handshake refused (capacity)")
@@ -97,21 +97,21 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> tuple[LiveConne
             session.user_id,
             registry.stats,
             MessageGate(),
+            admission.csrf_token,
         )
         registry.add(connection)  # before the place is free, so the process count never drops
-    return connection, admission.csrf_token
+    return connection
 
 
 @router.websocket("/live")
 async def live(websocket: WebSocket) -> None:
     registry: LiveRegistry = websocket.app.state.live_registry
-    opened = await _open(websocket, registry)
-    if opened is None:
+    connection = await _open(websocket, registry)
+    if connection is None:
         return
-    connection, expected = opened
     logger.info("Live connection %s opened for user %s", connection.id, connection.user_id)
 
-    async def hello() -> CloseReason | None:
+    async def hello(expected: str) -> CloseReason | None:
         refusal = await _hello(websocket, expected, connection.gate)
         if refusal is not None:
             logger.info("Live hello refused (%s) for user %s", refusal, connection.user_id)
