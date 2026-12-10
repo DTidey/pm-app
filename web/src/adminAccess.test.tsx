@@ -19,6 +19,7 @@ import {
   stubApi,
 } from "./testSupport";
 
+const ME = "GET /api/v1/me";
 const USERS = "GET /api/v1/users?limit=200";
 const TEAMS = "GET /api/v1/teams?limit=200";
 const SELF = adminUser(1, "Ada Admin", { id: ADMIN.id, role: "service_administrator" });
@@ -36,6 +37,22 @@ afterEach(() => {
 function meAnswers(...answers: Handler[]): Handler {
   let call = 0;
   return (init) => answers[Math.min(call++, answers.length - 1)](init);
+}
+
+// Packet 040: the app code has no timers, so one macrotask runs every pending promise chain that
+// needs no I/O. React work queued meanwhile renders before act() returns.
+function settle() {
+  return act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
+// Packet 040: a body read goes through the Fetch body stream, which can take several macrotasks
+// under load. `read` settles when the App has the body.
+function watchBody(response: Response) {
+  const original = response.json.bind(response);
+  let done = () => undefined as void;
+  const read = new Promise<void>((resolve) => (done = resolve));
+  response.json = () => original().finally(done);
+  return { response, read };
 }
 
 function adminRequests(fetchMock: FetchMock): string[] {
@@ -98,6 +115,8 @@ test("a 403 with a failed /me keeps the screens closed, shows a retry, and reope
   expect(await screen.findByRole("heading", { name: "Users" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Administration" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+  // Packet 040: the heading renders before the screen's first-load effect sends the list read.
+  expect(await screen.findByText("Grace Hopper")).toBeTruthy();
   expect(adminRequests(fetchMock)).toHaveLength(before + 1);
 });
 
@@ -173,7 +192,8 @@ test("a /me answer sent before the loss does not reopen the screens", async () =
     [TEAMS]: () => (teamsForbidden ? json({ type: "forbidden" }, 403) : json(page([TEAM]))),
   });
   render(<App />);
-  await screen.findByRole("heading", { name: "Teams" });
+  // Packet 040: wait for the first list load, so the focus reload is the only list read left.
+  await screen.findByRole("button", { name: "Edit Data" });
   teamsForbidden = true;
   // The focus sends /me (early) and reloads the team list, which answers 403.
   await act(async () => window.dispatchEvent(new Event("focus")));
@@ -214,8 +234,13 @@ test("a pending team save is not re-enabled after the screens reopen", async () 
   expect(screen.queryByRole("form")).toBeNull();
   expect((screen.getByRole("button", { name: "Edit Data" }) as HTMLButtonElement).disabled).toBe(false);
   const listReads = callsTo(fetchMock, TEAMS).length;
-  await act(async () => save.resolve(json({ ...TEAM, name: "Data draft" })));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  // Packet 040: wait for the body read of the late save answer, then for its promise chains.
+  const late = watchBody(json({ ...TEAM, name: "Data draft" }));
+  await act(async () => {
+    save.resolve(late.response);
+    await late.read;
+  });
+  await settle();
   expect(screen.queryByText("Team Data draft saved.")).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();
   expect(callsTo(fetchMock, TEAMS)).toHaveLength(listReads);
@@ -254,7 +279,8 @@ test("an outdated list answer with 403 still closes the screens", async () => {
     },
   });
   render(<App />);
-  await screen.findByRole("heading", { name: "Users" });
+  // Packet 040: wait for load 1 to answer, so the two focus events send reloads 2 and 3.
+  await screen.findByText("Grace Hopper");
   // Reload 2 stays open. Reload 3 answers, so reload 2 is outdated for the data.
   await act(async () => window.dispatchEvent(new Event("focus")));
   await act(async () => window.dispatchEvent(new Event("focus")));
@@ -290,7 +316,7 @@ test("a second loss cancels the pending /me of the first loss", async () => {
   const stalledUsers = deferred();
   let teamCalls = 0;
   let userCalls = 0;
-  stubApi({
+  const fetchMock = stubApi({
     "GET /api/v1/me": meAnswers(
       () => json(ADMIN),
       () => firstCheck.promise,
@@ -306,8 +332,14 @@ test("a second loss cancels the pending /me of the first loss", async () => {
   render(<App />);
   await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
   await act(async () => stalledUsers.resolve(json({ type: "forbidden" }, 403)));
-  await act(async () => firstCheck.resolve(json(ADMIN)));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  // Packet 040: loss 2 has started its own /me before the /me of loss 1 answers.
+  await waitFor(() => expect(callsTo(fetchMock, ME)).toHaveLength(3));
+  const late = watchBody(json(ADMIN));
+  await act(async () => {
+    firstCheck.resolve(late.response);
+    await late.read;
+  });
+  await settle();
   expect(screen.getByText("Checking your access.")).toBeTruthy();
   expectAdminClosed();
   await act(async () => secondCheck.resolve(json(ADMIN)));
@@ -333,23 +365,33 @@ test("an account switch held behind clearBrowserState() does not reopen after a 
   const recheck = deferred();
   const reload = deferred();
   let listCall = 0;
-  stubApi({
+  const fetchMock = stubApi({
     // Page load: user A. Focus: user B (an account switch). After the loss: the re-check.
-    "GET /api/v1/me": meAnswers(() => json(ADMIN), () => json(OTHER), () => recheck.promise),
+    [ME]: meAnswers(() => json(ADMIN), () => json(OTHER), () => recheck.promise),
     [USERS]: () => {
       listCall += 1;
       return listCall === 2 ? reload.promise : json(page([SELF, GRACE]));
     },
   });
   render(<App />);
-  await screen.findByRole("heading", { name: "Users" });
+  // Packet 040: wait for the first list load of user A. The Users heading renders before the
+  // first-load effect runs. A switch before that effect closes the gate, so the effect sends no
+  // read and the 403 below reaches the screen of user B instead.
+  await screen.findByText("Grace Hopper");
   // The focus sends /me (user B) and reloads the list. The switch now waits on the clearing.
   await act(async () => window.dispatchEvent(new Event("focus")));
-  await waitFor(() => expect(screen.getByText("Loading.")).toBeTruthy());
-  // The list reload of user A answers 403 during the clearing: a loss.
+  await waitFor(() => expect(listCall).toBe(2));
+  // Packet 040: the switch has reached the clearing. The screen of user A is gone, so the
+  // "Loading." below is the one of the App.
+  await waitFor(() => expect(firstClear).toBe(false));
+  expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+  expect(screen.getByText("Loading.")).toBeTruthy();
+  // The list reload of user A answers 403 during the clearing: a loss. It sends the re-check.
   await act(async () => reload.resolve(json({ type: "forbidden" }, 403)));
+  await waitFor(() => expect(callsTo(fetchMock, ME)).toHaveLength(3));
   await act(async () => clearing.resolve(new Response()));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  // Packet 040: the rest of the clearing and the held switch need no I/O.
+  await settle();
   expectAdminClosed();
   expect(screen.queryByText(/Bea Admin/)).toBeNull();
   // The re-check of the loss decides: user B, an administrator.
