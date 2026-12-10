@@ -5,7 +5,7 @@
 - The team change of spec 025, section d3, rolls back its shared attempt after `FOR SHARE` alone. Then it takes `disclosure_revision` `FOR UPDATE` first, and then the project, the four new team columns and the task row.
 - Concurrency tests run opposing writes in both request orders on the same column and task, with barriers or holds and no sleeps. No deadlock reaches the silent retry of the write helper, and each result is a serial result.
 - An inventory test lists every statement in `api/src/pm` that locks a column or a task row, from the syntax tree. It is best effort.
-- No application code changes. The assignee add has a known step 5 gap. The fix packet of PM-40 A owns its criterion (David, PM-44 A, 2026-12-10).
+- No application code changes. The assignee add has a known step 5 gap. The fix packet of PM-40 A owns its criterion (David, PM-44 A, 2026-12-10). Packet 041 closes the gap.
 
 ## Round 4
 - Codex reviewed `b8e2aad` and requested changes. David decided PM-44 A on 2026-12-10.
@@ -117,12 +117,13 @@ Left out: team retirement, project, team, membership and user writes, the reads 
 - Known gap (David, PM-40 A, 2026-12-10): the assignee add locks two `user` rows outside ID order, against ARCHITECTURE.md 4.5, step 5.
   - The `INSERT INTO task_assignment` checks the foreign keys `user_id` and `created_by` in constraint trigger order. Each check takes `FOR KEY SHARE` on its `user` row.
   - The fix packet of PM-40 A owns its criterion (David, PM-44 A, 2026-12-10).
+  - Packet 041 closes the gap (`docs/specs/041-assignee-user-lock-order.md`).
   - The risk today is low. Only the operator commands take `user` rows `FOR UPDATE`, and they hold `disclosure_revision` `FOR UPDATE` first. The other `user` writes take `FOR NO KEY UPDATE`, which does not conflict.
 - The static inventory is best effort (David, PM-40 A, 2026-12-10). It misses two patterns:
   - a second lock call of the same kind in a function that the list already holds
   - a row lock in SQL text, for example `text("SELECT ... FOR UPDATE")`.
 - The recorder sees locks after each statement, not inside it. It reports a statement with no fixed order instead.
-- The `dev-seed` lock tests of packet 038 keep only the first lock of each row. They assert no modes (Codex finding 3, round 4). So an upgrade on an existing fixture row can pass them (David, PM-44 A, 2026-12-10).
+- The `dev-seed` lock tests of packet 038 keep only the first lock of each row. They assert no modes (Codex finding 3, round 4). So an upgrade on an existing fixture row can pass them (David, PM-44 A, 2026-12-10). Packet 041 closes it with recorder tests.
 - The suffix check of the recorder is best effort (Codex finding 3, round 3, and finding 4, round 4, David, PM-44 A, 2026-12-10). A trailing SQL comment with `ORDER BY <table>.id FOR ...` can fool it. No statement of `api/src/pm` has such a comment.
 - The service concurrency tests release both writes at the barrier before the first contested lock. Source: Codex finding 5, rounds 3 and 4 (David, PM-44 A, 2026-12-10). So a run can pass without real contention at the column lock. The per-path order tests and the adversarial deadlock test remain.
 - The concurrency tests prove no deadlock for their interleavings only. The per-path order tests are the general proof.
@@ -139,7 +140,8 @@ Left out: team retirement, project, team, membership and user writes, the reads 
   - Decision: David, PM-44 A, 2026-12-10.
   - Before the `task_assignment` insert, the fix locks the actor and the assignee `user` rows `FOR KEY SHARE` in one statement with `ORDER BY id`.
   - It removes the `xfail` mark of `test_assignee_add`.
-- The same fix packet runs the `dev-seed` lock order through `LockRecorder`, with the modes and the upgrade check. Source: Codex finding 3, round 4 (David, PM-44 A, 2026-12-10).
+  - Done in packet 041.
+- The same fix packet runs the `dev-seed` lock order through `LockRecorder`, with the modes and the upgrade check. Source: Codex finding 3, round 4 (David, PM-44 A, 2026-12-10). Done in packet 041.
 - Next docs sync: record the N-002 Increment 2 evidence in 06-delivery-and-acceptance (GATE-I2) and in 07-decision-register (DEC-37.13, N-002 row). Also update `docs/reviews/gate-i2-evidence.md`. Record PM-40 A, PM-43 A and PM-44 A in 07.
 - The AT-106 scenarios:
   - the project-link move: when its packet lands

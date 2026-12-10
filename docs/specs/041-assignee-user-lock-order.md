@@ -138,7 +138,11 @@ Out of scope / non-goals:
 ## Open risks
 - The concurrency tests prove the absence of a deadlock for their interleavings only. The per-path order test is the general argument.
 - The opposite adds took no conflicting locks before the fix either. `FOR KEY SHARE` locks do not conflict with each other. So the concurrency tests pass on `bc9727c` too. The recorder test is the evidence that fails before the fix.
-- The other packet 035 open risks stay open: the recorder suffix check, the concurrency hold, the static inventory limits, and round 4 findings 1, 3, 4 and 5.
+- These packet 035 open risks stay open:
+  - the recorder suffix check
+  - the concurrency hold
+  - the static inventory limits
+  - round 4 findings 1, 3, 4 and 5.
 
 ## Follow-ups
 - Next docs sync:

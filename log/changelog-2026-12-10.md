@@ -65,3 +65,28 @@
 ## Why the `dev-seed` lock tests stay as they are
 - Codex finding 3: the packet 038 tests keep only the first lock of each row and assert no modes. An upgrade on an existing fixture row can pass them.
 - David decided that this is an open risk (PM-44 A). The fix packet can run `dev-seed` through `LockRecorder`, which reports modes and upgrades.
+
+# Packet 041: the assignee add `user` locks in ID order (PM-40 A, PM-44 A)
+
+## Why the lock goes into `_insert()`
+- Only an add that inserts a `task_assignment` row runs the foreign key checks on `user`.
+- So the lock comes right before the insert. A `422` or an existing assignee takes no `user` lock, as before.
+- The authorization and eligibility checks keep their place. The answer, the events and the notification do not change.
+
+## Why `FOR KEY SHARE`
+- The foreign key checks take `FOR KEY SHARE`. The explicit lock takes the same mode, so the checks find the rows held and take no new lock.
+- A stronger mode conflicts with the role and suspension writes (`FOR NO KEY UPDATE`) for no benefit.
+
+## Why the helper stays in `assignees.py`
+- `pm.operator.locks.lock_existing_rows()` runs the same statement for the operator commands.
+- A module service must not depend on the operator package, so the add has its own small helper.
+
+## Why the concurrency tests also pass on `bc9727c`
+- Two `FOR KEY SHARE` locks do not conflict. So the two opposite adds did not deadlock before the fix either.
+- The only `user` lock that conflicts with `FOR KEY SHARE` is `lock_profiles()` (`FOR UPDATE`). The operator commands take it after `disclosure_revision` `FOR UPDATE`, so they are ordered with every add at step 1.
+- The recorder test is the evidence that fails before the fix. The concurrency tests guard the fix against a later stronger mode or a new conflict.
+
+## Why `dev-seed` needs no change
+- The recorder shows the exact modes of the spec for the first seed and for a restore run with two role writes.
+- No row lock is upgraded, and every multi-row lock statement sorts by ID. So the packet 035 open risk is closed without app code changes.
+- The tests call `dev_seed()` in one transaction of the owner role. `main()` makes its own engine, which the recorder cannot attach to.
