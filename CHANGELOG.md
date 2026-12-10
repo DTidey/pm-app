@@ -183,7 +183,8 @@ Release policy:
   - the inbox screen at `/inbox` and the link "Inbox (N unread)" in the user bar, for Contributors and administrators. The count refreshes on load, on opening the inbox and after a mark
   - the inbox refresh reads again from the top and keys rows by ID, so a notification that commits late still shows (DEC-45 build-plan condition 1)
   - the API deletes notifications older than 90 days at start-up and every hour, with the outbox purge. The operator command `notifications-purge` runs the same purge. Each affected inbox gets `notifications.changed` through the outbox (DEC-45 build-plan condition 2)
-  - migration `0008`: the runtime role gets `UPDATE (read_at)` and `DELETE` on `notification`.
+  - migration `0008`: the runtime role gets `UPDATE (read_at)` and `DELETE` on `notification`
+  - review round 2: a cursor of a row whose task became unreadable gives `400`, as a forged cursor does. A role change drops the open inbox. A `404` on the last shown row reads the inbox again from the top.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

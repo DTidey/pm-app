@@ -29,14 +29,14 @@ Spec: `docs/specs/031-notification-inbox.md`
 |---|---|
 | AC1 | `test_inbox_api.py::test_list_newest_first`, `::test_labels_are_current`, `::test_unread_and_all_filters`, `::test_paging`, `::test_adversarial_cursors`, `::test_unread_paging_after_mark` |
 | AC2 | `test_inbox_api.py::test_unread_count` |
-| AC3 | `test_inbox_api.py::test_unreadable_task_hidden`, `::test_adversarial_task_became_unreadable`, `::test_viewer_and_signed_out`, `::test_administrator_reads_own_rows_only`, `test_read_snapshot_race.py::test_inbox_after_membership_loss`, `::test_suspended_in_window` (2 new cases), `::test_suspended_in_window_bad_cursor` (1 new case) |
+| AC3 | `test_inbox_api.py::test_unreadable_task_hidden`, `::test_adversarial_task_became_unreadable`, `::test_viewer_and_signed_out`, `::test_administrator_reads_own_rows_only`, `test_read_snapshot_race.py::test_inbox_after_membership_loss`, `::test_suspended_in_window` (2 new cases), `::test_suspended_in_window_bad_cursor` (1 new case), `test_inbox_api.py::test_adversarial_revoked_cursor_anchor` |
 | AC4 | `test_inbox_api.py::test_mark_read`, `::test_adversarial_mark_read_not_found`, `::test_mark_read_needs_csrf`, `::test_mark_read_event` |
 | AC5 | `test_inbox_api.py::test_mark_all_read`, `::test_adversarial_mark_all_read_races_new_row`, `::test_adversarial_concurrent_mark_all_read` |
 | AC6 | `test_inbox_late_commit.py::test_late_commit_below_the_top_cutoff`, `::test_late_commit_below_the_bottom_cutoff`, `web/src/Inbox.test.tsx` "Mark all read reloads from the top and shows a late commit below the cutoff", "the reload reads pages until it holds the shown count" |
 | AC7 | `test_database.py::test_alembic_upgrade_and_downgrade` (head is `0008`), `tests/test_workflow_docs.py::test_readme_grants_match_migrations` (the README grant list accepts the column grant), `test_inbox_migration.py::test_runtime_role_notification_privileges`, `::test_mark_read_as_runtime_role`, `::test_adversarial_other_columns_refused` (5 cases), `::test_downgrade_revokes`, `::test_page_uses_the_recipient_index` (2 cases), `test_task_detail_migration.py` (updated for revision 0008) |
 | AC8 | `test_notification_purge.py::test_purge_boundary_as_runtime_role`, `::test_purge_exact_cutoff`, `::test_timer_runs_with_the_outbox_purge`, `::test_failed_run_logs_class_only`, `::test_operator_command`, `::test_purge_waits_for_an_access_change` |
 | AC9 | `test_notification_purge.py::test_purge_publishes_one_event_per_recipient`, `::test_adversarial_unreadable_rows_publish_nothing`, `::test_adversarial_rolled_back_purge`, `::test_adversarial_suspended_recipient` |
-| AC10 | `web/src/Inbox.test.tsx` (list, filters, empty states, errors, Load more, Mark read, Mark all read, request order), `web/src/App.test.tsx` (the count link, the viewer cases, the refresh on opening, the 401), `web/src/route.test.ts` ("/inbox is the inbox") |
+| AC10 | `web/src/Inbox.test.tsx` (list, filters, empty states, errors, Load more, Mark read, Mark all read, request order), `web/src/App.test.tsx` (the count link, the viewer cases, the refresh on opening, the 401), `web/src/route.test.ts` ("/inbox is the inbox"), round 2: `App.test.tsx` "a role change drops the rows of the open inbox before the new answer" and "a failed count read after a nonzero count shows the plain Inbox link", `Inbox.test.tsx` "a 404 on the last shown row reads again from the top and shows the next rows" and "an empty page with a next cursor shows Load more, not the empty state" |
 | AC11 | `test_route_protection.py::test_every_api_route_is_protected`, `test_read_snapshot_inventory.py::test_every_read_route_uses_actor_snapshot`, `test_write_inventory.py::test_every_write_uses_the_helper`, `test_viewer_team_exposure.py`, `test_cursor_keys.py`, `test_authorize.py::test_inbox_use`, `test_inbox_api.py::test_only_assignment_notifies` |
 | AC12 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this plan and the PR draft |
 
@@ -70,13 +70,32 @@ Limit  (cost=16.92..243.06 rows=51 width=168)
 - The first full `make test` run failed 3 tests. `test_database.py` expected head `0007`. The README grant check of `tests/test_workflow_docs.py` did not parse the column grant `UPDATE (read_at)`. Both tests now know revision `0008`.
 - The first plan test used random data. Observed: it failed once and passed on the next run. A small inbox lets the planner use the other recipient index `uq_notification_recipient_event` with a sort. The test now seeds fixed data and checks a large inbox, which is the case that the index must serve.
 
+## Round 2: red to green
+Each new test ran on `f9e3083` before its fix:
+- Finding 1, `test_adversarial_revoked_cursor_anchor`: red, the revoked anchor gave `200` and the forged cursor `400`. Green after `_after()` uses `own_visible()`.
+- Finding 2, `App.test.tsx`, "a role change drops the rows of the open inbox before the new answer":
+  - red: the task link of the old role stayed after the `/me` answer
+  - green: the role joined the keys of `<Inbox>` and `<InboxLink>`.
+- Finding 3, "a 404 on the last shown row reads again from the top and shows the next rows": red, the list stayed empty. Green after the reload from the top.
+- Finding 3, "an empty page with a next cursor shows Load more, not the empty state": red, the empty state showed. Green after the empty state checks `next_cursor`.
+- Finding 4, `test_page_uses_the_recipient_index`: red at import, because `page_statement()` did not exist. Green after `inbox_page()` builds its page through it. The deep cursor plan has `ROW(created_at, id) < ROW(<anchor>)` in the index condition of `ix_notification_recipient`, and no sort.
+- Finding 5, `App.test.tsx`, "a failed count read after a nonzero count shows the plain Inbox link":
+  - green on `f9e3083`: the code was right, and only the old test checked nothing.
+  - red with a temporary mutation that keeps the old count on a failure. The mutation was then removed.
+
 ## Adversarial cases
 Beyond the spec edge cases (AGENTS.md rule 4):
 - `test_adversarial_mark_read_not_found`: another user's notification ID, a missing ID and the ID of a row whose task became unreadable. All give the same `404` and change nothing.
 - `test_adversarial_task_became_unreadable`: a membership loss hides the row and its count.
 - `test_adversarial_mark_all_read_races_new_row`: Mark all read runs while a new notification is not committed. The new row stays unread.
 - `test_adversarial_concurrent_mark_all_read`: two calls at the same time. Each row changes once, and one event goes out.
-- `test_adversarial_cursors`: five bad cursors. They are a cursor of the other filter, a forged ID, another user's row ID, a number in place of an ID and a malformed cursor.
+- `test_adversarial_revoked_cursor_anchor` (round 2): the anchor task becomes unreadable between two pages. The answer equals the answer of a forged cursor.
+- `test_adversarial_cursors`: five bad cursors:
+  - a cursor of the other filter
+  - a forged ID
+  - another user's row ID
+  - a number in place of an ID
+  - a malformed cursor.
 - `test_adversarial_unreadable_rows_publish_nothing`, `test_adversarial_suspended_recipient` and `test_adversarial_rolled_back_purge`: the purge publishes no event for a recipient who saw no change, and none after a rollback.
 - `test_adversarial_other_columns_refused`: the runtime role cannot update any other column, also together with `read_at`, and cannot truncate.
 - Web, four cases:

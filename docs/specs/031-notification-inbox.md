@@ -86,6 +86,7 @@ Out of scope / non-goals:
 - The list is newest first, by `created_at` and then `id`, both descending (NT-03).
 - `total` is the number of rows of the filter before paging. It comes from the same snapshot as the page (POL-03).
 - A cursor holds the ID of the last row of the page. Its context names the filter, so a cursor of the other filter gives `400`. The anchor is one of the actor's own rows in any state. So a row that the user marks read while the unread filter pages still anchors the next page.
+- Round 2 (NT-02, AC-21): the anchor must also belong to a task that the actor can read now. A revoked anchor gives the same `400` as a missing one.
 - The two POST routes need the CSRF header, as every unsafe route (packet 007).
 
 ### Access rules
@@ -93,7 +94,10 @@ Out of scope / non-goals:
 - C (NT-02): the task title, the display ID and the actor name come from the current rows. No notification row copies a label.
 - C (AC-21): each route reads only the rows whose `recipient_id` is the actor. The new action `inbox.use` allows Contributors and administrators. A Portfolio viewer gets the normal `403 forbidden` on all four routes.
 - An administrator also reads only the own rows.
-- Mark read gives one `404` for three causes: a missing row, another person's row and a row of a task that the actor cannot read now.
+- Mark read gives one `404` for these three causes:
+  - a missing row
+  - another person's row
+  - a row of a task that the actor cannot read now.
 - Packet 039: the two read routes open `actor_snapshot()`. The two POST routes run `run_protected_write()`, which reloads the actor after the `disclosure_revision` lock.
 
 ### Mark read and Mark all read
@@ -148,7 +152,9 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - "Load more" shows when the page has a `next_cursor`.
 - Empty states: "No notifications." and "No unread notifications.".
 - Errors: "Your notifications could not be loaded." with "Try again". A `403` shows "The inbox is not available for your role.". A failed mark shows "The notification could not be marked read. Try again.".
-- A `404` on Mark read removes the row from the list.
+- A `404` on Mark read removes the row from the list. When more rows exist, the inbox then reads again from the top, without the cursor of the removed row (round 2).
+- The empty state shows only when the page has no rows and no `next_cursor` (round 2).
+- The inbox and the count link are keyed by the user and the role. A role change drops the rows and labels of the old role (round 2, AC-29).
 - The user bar shows the link "Inbox" for Contributors and administrators. With unread rows, its text is "Inbox (N unread)".
 - No live part (spec 025, build plan 031). The count loads with the user bar, when the inbox opens, and after Mark read and Mark all read. A failed count read shows "Inbox".
 - The count is kept for each session. An account switch drops it (DEC-29.5).
@@ -157,14 +163,14 @@ Condition 2, purge invalidation (NT-03, RT-04):
 ## Acceptance criteria
 - AC1: `GET /api/v1/me/notifications` returns the actor's own rows newest first, with the exact item keys. It has the unread and all filters, the total and cursor paging. Labels are the current task title and actor name. A cursor of the other filter, of another user's row or of a missing row gives `400 invalid_cursor`.
 - AC2: `GET /api/v1/me/notifications/unread-count` returns the number of the actor's unread rows whose task the actor can read now.
-- AC3: Every row and the count join `visible_tasks()` of the actor. A row of a task that the actor cannot read, also after an access change in the read window, shows nothing and counts nothing. A Portfolio viewer gets `403` on all four routes. No user reads another person's rows.
+- AC3: Every row and the count join `visible_tasks()` of the actor. A row of a task that the actor cannot read, also after an access change in the read window, shows nothing and counts nothing. A Portfolio viewer gets `403` on all four routes. No user reads another person's rows. A cursor whose anchor belongs to a task that the actor can no longer read gives the same `400` as a forged cursor.
 - AC4: Mark read sets `read_at` once and answers `204`. A missing row, another person's row and a row of an unreadable task give the same `404` and change nothing. A mark that changes a row publishes one `notifications.changed {user_id}`. A mark that changes nothing publishes nothing.
 - AC5: Mark all read marks every unread row of the actor whose task the actor can read now, and no other row. A row that commits after the statement starts stays unread.
 - AC6: Build-plan condition 1: the inbox refresh reads from the top until it holds at least the shown number of rows. It keys rows by ID. A notification that commits below the top cutoff or below the bottom cutoff appears once after the refresh, or stays reachable through `next_cursor`.
 - AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
 - AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows.
 - AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer.
+- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist.
 - AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -188,7 +194,7 @@ Condition 2, purge invalidation (NT-03, RT-04):
 
 ## Edge cases
 - The unread filter pages while the user marks rows read. The cursor anchor is found in any state.
-- The purge deletes a cursor anchor. The next Load more gives `400 invalid_cursor`, and the screen shows the error state with "Try again".
+- The purge deletes a cursor anchor, or the anchor task becomes unreadable. The next Load more gives `400 invalid_cursor`, and the screen shows the error state with "Try again".
 - Two Mark all read calls at the same time. Each row changes once, and one event goes out.
 - An access change between the request actor and the snapshot (packet 039). The snapshot actor decides.
 - A notification of a task that becomes readable again shows again, with its old read state.
@@ -196,14 +202,14 @@ Condition 2, purge invalidation (NT-03, RT-04):
 ## Test guidance
 - AC1 -> `test_inbox_api.py::test_list_newest_first`, `::test_labels_are_current`, `::test_unread_and_all_filters`, `::test_paging`, `::test_adversarial_cursors`, `::test_unread_paging_after_mark`
 - AC2 -> `test_inbox_api.py::test_unread_count`
-- AC3 -> `test_inbox_api.py::test_unreadable_task_hidden`, `::test_adversarial_task_became_unreadable`, `::test_viewer_and_signed_out`, `::test_administrator_reads_own_rows_only`, `test_read_snapshot_race.py::test_inbox_after_membership_loss`
+- AC3 -> `test_inbox_api.py::test_unreadable_task_hidden`, `::test_adversarial_task_became_unreadable`, `::test_viewer_and_signed_out`, `::test_administrator_reads_own_rows_only`, `test_read_snapshot_race.py::test_inbox_after_membership_loss`, `test_inbox_api.py::test_adversarial_revoked_cursor_anchor`
 - AC4 -> `test_inbox_api.py::test_mark_read`, `::test_adversarial_mark_read_not_found`, `::test_mark_read_needs_csrf`, `::test_mark_read_event`
 - AC5 -> `test_inbox_api.py::test_mark_all_read`, `::test_adversarial_mark_all_read_races_new_row`, `::test_adversarial_concurrent_mark_all_read`
 - AC6 -> `test_inbox_late_commit.py`, `web/src/Inbox.test.tsx` (the reload cases)
 - AC7 -> `test_inbox_migration.py`, `test_task_detail_migration.py`
 - AC8 -> `test_notification_purge.py` (boundary, cutoff, timer, failure, operator command, lock order)
 - AC9 -> `test_notification_purge.py::test_purge_publishes_one_event_per_recipient` and the adversarial purge cases
-- AC10 -> `web/src/Inbox.test.tsx`, `web/src/App.test.tsx`, `web/src/route.test.ts`
+- AC10 -> `web/src/Inbox.test.tsx`, `web/src/App.test.tsx`, `web/src/route.test.ts`. Round 2 adds four web tests. Refer to the test plan.
 - AC11 -> `test_route_protection.py`, `test_read_snapshot_inventory.py`, `test_write_inventory.py`, `test_viewer_team_exposure.py`, `test_cursor_keys.py`, `test_authorize.py::test_inbox_use`, `test_inbox_api.py::test_only_assignment_notifies`
 - AC12 -> review
 
@@ -216,7 +222,21 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - ADR-0008 "Context": the notification purge runs in the API until the worker exists (DEC-45.17). The spec 025 follow-up already names this change.
 - `CLAUDE.md` lists the operator commands `admin-bootstrap`, `sessions-purge` and `dev-seed`. A later docs packet can add `notifications-purge`.
 
+## Review round 2
+Codex reviewed `f9e3083`. Hermes judged six findings valid:
+1. The cursor anchor checked only the recipient. It now uses `own_visible()`. A revoked anchor gives the same `400` as a forged cursor.
+2. `<Inbox>` had no key. It is now keyed by the user and the role, and the count link by the role too.
+3. A `404` that removed the last shown row showed the empty state and hid Load more. The inbox now reads again from the top when more rows exist.
+4. The plan test did not test the production cursor seek. It now runs `EXPLAIN` on `page_statement()`, the statement of `inbox_page()`.
+5. The failed-count test never triggered its failing read. It now starts from a nonzero count and opens the inbox.
+6. Two sentences had more than 25 words.
+
+Generalising check of finding 1: every query of `api/src/pm/modules/notifications/` that reads a `notification` or `task` row applies `visible_tasks()` of the actor. The list joins it. The count, Mark read, Mark all read and the cursor anchor use `own_visible()`. The purge filter uses `visible_tasks()` of each recipient.
+
+Generalising check of finding 2: `MyTasks`, `TaskDetail` and `Board` in `web/src/App.tsx` are not keyed by the role. Their keys are the visit, the task ID and the project ID. No test covers a role change on them. They reload on window focus, but they show the old data until the reload answers. This gap is older than packet 031. A role in the shared Screen key also drops drafts and board text, which RT-03 protects. So this packet does not change it. "Questions for David" in the PR draft asks for a decision.
+
 ## Decision log
+- 2026-12-10, round 2: after a `404` removes a row, the inbox reads again from the top, not with Load more. The old cursor can anchor on the removed row, which gives `400` after the finding 1 fix.
 - 2026-12-10: the refresh of condition 1 is count-based from the top, not range-based. A range read from the old bottom misses a late row below that bottom, also when the inbox shows every row.
 - 2026-12-10: the purge event holds `user_id` only. A task ID needs a task check for each frame. The client reloads the whole inbox in any case.
 - 2026-12-10: the purge takes `disclosure_revision` FOR SHARE first, so its access filter uses committed access and orders against access changes.

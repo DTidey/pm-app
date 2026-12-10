@@ -156,3 +156,20 @@
 ## Why the README grant check changed
 - `tests/test_workflow_docs.py` compares the README grant list with the `RUNTIME_GRANTS` of every revision. Its pattern accepted upper-case privilege names only, so `UPDATE (read_at)` did not match.
 - The pattern now accepts a column list in brackets. Migration `0008` keeps the one-string form of the other revisions, so the comparison still splits privileges on commas.
+
+# Packet 031, round 2: Codex review of `f9e3083`
+
+## Why the cursor anchor uses `own_visible()`
+- A cursor of a revoked row gave `200`, and a cursor of a missing row gave `400`. The difference tells the user that a hidden notification still exists (NT-02, AC-21).
+- With `own_visible()`, both give the same `400`. The anchor still works in any read state, so the unread filter still pages after a Mark read.
+
+## Why a `404` on Mark read reads again from the top
+- The next cursor of the page can anchor on the removed row. After the anchor fix, that cursor gives `400`. So Load more alone is not enough.
+- The reload of condition 1 reads from the top without a cursor. It returns the next rows and a fresh cursor of a readable row.
+
+## Why the other screens keep their keys
+- `MyTasks`, `TaskDetail` and `Board` also show data of the old role until their focus reload answers. The gap is older than packet 031.
+- A role in the shared Screen key drops drafts and board text. RT-03 forbids the loss of unsaved text. So the PR draft asks David for a decision.
+
+## Why the plan test asserts the row comparison
+- With real anchor values, PostgreSQL 17 puts `ROW(created_at, id) < ROW(...)` into the index condition of `ix_notification_recipient`. That is the full cursor seek, so the test asserts exactly it.

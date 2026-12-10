@@ -26,6 +26,15 @@
   - nothing after a rollback.
 - The end-to-end check on a connected browser inbox is a follow-up of packets 028 and 032.
 
+## Review round 2
+Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red first, except finding 5 (refer to the test plan):
+1. A cursor whose anchor task became unreadable gave `200`. The anchor now uses `own_visible()`, so it gives the same `400` as a forged cursor.
+2. The open inbox kept the rows of the old role after a role change. `<Inbox>` and `<InboxLink>` are now keyed by the user and the role.
+3. A `404` on the last shown row hid Load more. The inbox now reads again from the top when more rows exist. The empty state needs no `next_cursor`.
+4. The plan test now runs `EXPLAIN` on the production statement `page_statement()`, with a deep cursor anchor.
+5. The failed-count test now starts from a nonzero count and triggers the failing read.
+6. Two documentation sentences had more than 25 words.
+
 ## Spec
 - Spec: `docs/specs/031-notification-inbox.md`
 - Test plan: `docs/test-plans/031-notification-inbox.md`
@@ -35,14 +44,14 @@
 ## Acceptance Criteria
 - [x] AC1: `GET /api/v1/me/notifications` returns the actor's own rows newest first, with the exact item keys. It has the unread and all filters, the total and cursor paging. Labels are the current task title and actor name. A cursor of the other filter, of another user's row or of a missing row gives `400 invalid_cursor`.
 - [x] AC2: `GET /api/v1/me/notifications/unread-count` returns the number of the actor's unread rows whose task the actor can read now.
-- [x] AC3: Every row and the count join `visible_tasks()` of the actor. A row of a task that the actor cannot read, also after an access change in the read window, shows nothing and counts nothing. A Portfolio viewer gets `403` on all four routes. No user reads another person's rows.
+- [x] AC3: Every row and the count join `visible_tasks()` of the actor. A row of a task that the actor cannot read, also after an access change in the read window, shows nothing and counts nothing. A Portfolio viewer gets `403` on all four routes. No user reads another person's rows. A cursor whose anchor belongs to a task that the actor can no longer read gives the same `400` as a forged cursor.
 - [x] AC4: Mark read sets `read_at` once and answers `204`. A missing row, another person's row and a row of an unreadable task give the same `404` and change nothing. A mark that changes a row publishes one `notifications.changed {user_id}`. A mark that changes nothing publishes nothing.
 - [x] AC5: Mark all read marks every unread row of the actor whose task the actor can read now, and no other row. A row that commits after the statement starts stays unread.
 - [x] AC6: Build-plan condition 1: the inbox refresh reads from the top until it holds at least the shown number of rows. It keys rows by ID. A notification that commits below the top cutoff or below the bottom cutoff appears once after the refresh, or stays reachable through `next_cursor`.
 - [x] AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
 - [x] AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows.
 - [x] AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer.
+- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist.
 - [x] AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - [x] AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -56,17 +65,24 @@
 
 ## Validation
 - `make lint`: passed. Ruff, the format check, mypy (237 files), import-linter (4 contracts kept), tsc and ESLint.
-- `make test`: passed. pytest 2993 passed and 1 xfailed, the strict expected failure of packet 035. No test was skipped. Docker was available, so every testcontainers test ran.
-- Vitest 532 passed. The web build and the no-eval check passed.
+- `make test`: passed. pytest 2994 passed and 1 xfailed, the strict expected failure of packet 035. No test was skipped. Docker was available, so every testcontainers test ran.
+- Vitest 536 passed. The web build and the no-eval check passed.
 - The first full run failed 3 tests. The Alembic head test expected `0007`, and the README grant check did not parse `UPDATE (read_at)`. Both tests now know revision `0008`.
 - `make security`: passed. Bandit, pip-audit and npm audit in `web/` and `e2e/` found no issue.
 - `make precommit`: passed.
 - `.github/scripts/validate_pr.py`: passed, with this draft as the PR body, on base `62180cc`.
+- The numbers above are from round 2, on the round 2 code.
 
 ## Open risks
 - Mark all read and the purge can lock the same old rows in different orders. PostgreSQL then ends one with a deadlock. `run_protected_write()` retries the mark, and the purge runs again in one hour.
 - Packet 027 also edits the hourly timer in `api/src/pm/live/purge.py`. The packet that merges second keeps both calls.
 - The `total` of a page counts every row of the filter, as My tasks does. A very large inbox makes each page count all its rows.
+
+## Questions for David
+- Generalising check of finding 2: `MyTasks`, `TaskDetail` and `Board` are not keyed by the role, and no test covers a role change on them. After a role change they show the old data until their focus reload answers. A role in the shared Screen key fixes this, but it also drops drafts and board text, which RT-03 protects. Options:
+  - A. A small follow-up packet keys each of these screens by the role and keeps the drafts of a readable task (recommended).
+  - B. Add the role to the shared Screen key, and accept the lost drafts on a role change.
+  - C. Keep the current behaviour. The focus reload removes the data that the user can no longer read.
 
 ## Follow-ups
 - Packets 028 and 032: the end-to-end check of condition 2 on a connected browser inbox.
