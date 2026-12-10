@@ -47,3 +47,21 @@
 ## Why two Codex findings stay open risks
 - Finding 3: a trailing SQL comment that ends with `ORDER BY <table>.id FOR ...` can fool the suffix check. The recorder is best effort, and no statement of `api/src/pm` has such a comment.
 - Finding 5: the barrier releases both writes before the first contested lock. So the column lock can see no contention in a run. A follow-up adds a hold at the first contested lock.
+
+# Packet 035, round 4: Codex review of `b8e2aad` and David's PM-44 A
+
+## Why AC9 leaves the spec
+- David decided PM-44 A on 2026-12-10. The assignee add order is not an acceptance criterion of packet 035.
+- The text moves to "Follow-ups": the fix packet for the assignee add (PM-40 A) owns this criterion.
+- The validator stays as it is. With no AC9 line, every criterion of the spec is checked, and `validate_pr.py` passes.
+- The strict xfail `test_assignee_add`, the test `test_assignee_add_known_gap` and the open risk stay.
+
+## Why the stale column reorder is a path
+- Codex finding 2: a reorder request can name a valid column that the target card already left.
+- The reorder reads the card without a lock and locks the named column. Then it locks the target and every card of that column in one ordered statement. Only then does it see the stale column and answer `409`.
+- So the path locks task rows, and the target is one of them. The test checks every lock with its mode, the order and the rollback.
+- The test passed on the first run, so the app locks the target. Nothing needs a question for David.
+
+## Why the `dev-seed` lock tests stay as they are
+- Codex finding 3: the packet 038 tests keep only the first lock of each row and assert no modes. An upgrade on an existing fixture row can pass them.
+- David decided that this is an open risk (PM-44 A). The fix packet can run `dev-seed` through `LockRecorder`, which reports modes and upgrades.

@@ -17,10 +17,14 @@ Spec: `docs/specs/035-lock-order-tests.md`
   - `test_lock_order_concurrency.py`: `_Overlap` records which write arrives at the barrier. The second write starts only after the first one waits there (finding 5).
   - `test_lock_inventory.py`: the paths "reorder respace" and "reorder repair", and the known-gap test of the assignee add.
 - Round 3 (Codex review of `0509e32`, David's PM-43 A of 2026-12-10):
-  - AC2 leaves out the assignee add. The new AC9 holds it and moves to the fix packet of PM-40 A.
+  - AC2 leaves out the assignee add. Round 3 added AC9 for it. Round 4 removed AC9 again.
   - `lock_support.py`: `Transaction.records()` gives each lock with its first mode. `Transaction.mode()` is gone.
   - `test_lock_order_board.py`: every per-path test compares the full lock records, with the mode of every lock (finding 4). `test_reorder_operational_on_project_board` is new (finding 2).
   - `test_lock_inventory.py`: the path "reorder, operational task on the project board".
+- Round 4 (Codex review of `b8e2aad`, David's PM-44 A of 2026-12-10):
+  - AC9 leaves the acceptance criteria. "Assignee add order" below names it for the fix packet.
+  - `test_lock_order_board.py`: `test_reorder_stale_column` is new (finding 2). The request names To Do after the target card moved to In Progress.
+  - `test_lock_inventory.py`: the path "reorder, stale column".
 
 ## How the tests run
 - The tests run on PostgreSQL 17 in testcontainers (`make test`), in the identity database of the packet 007 tests.
@@ -47,14 +51,20 @@ Spec: `docs/specs/035-lock-order-tests.md`
 | AC | Tests |
 |---|---|
 | AC1 | Review of "Write paths" in the spec. `test_lock_inventory.py::test_every_path_has_tests` |
-| AC2 | `test_lock_order_board.py`: `test_create_project_task`, `test_create_operational_task`, `test_move`, `test_move_out_of_done`, `test_reorder` (project board, team board), `test_reorder_operational_on_project_board`, `test_reorder_respace`, `test_reorder_repair`, `test_text_edit`, `test_assignee_remove`. Each test compares the full lock records: step, table, key and first mode |
+| AC2 | `test_lock_order_board.py`: `test_create_project_task`, `test_create_operational_task`, `test_move`, `test_move_out_of_done`, `test_reorder` (project board, team board), `test_reorder_operational_on_project_board`, `test_reorder_stale_column`, `test_reorder_respace`, `test_reorder_repair`, `test_text_edit`, `test_assignee_remove`. Each test compares the full lock records: step, table, key and first mode |
 | AC3 | `test_lock_order_board.py::test_team_change` (project task, operational task) |
 | AC4 | `test_lock_order_board.py`: `test_recorder_fails_on_project_after_task`, `test_recorder_fails_on_key_order`, `test_recorder_fails_on_upgrade` (`disclosure_revision`, `task`), `test_recorder_requires_ascending_id_sort` (no sort, `DESC`, another leading key, subquery sort, and the good ascending form) |
 | AC5 | `test_lock_order_concurrency.py`, with the arrival order asserted: `test_opposite_moves_across_two_columns` (2 orders), `test_reorder_against_move_on_one_column` (2 orders), `test_adversarial_opposite_column_order_deadlocks` |
 | AC6 | `test_lock_order_concurrency.py::test_move_against_team_change` (move first, team change first) |
 | AC7 | `test_lock_inventory.py`: `test_every_lock_site_is_listed`, `test_every_path_has_tests`, `test_adversarial_new_sites_found`. Only the call forms that the scan detects. A second call in a listed function and row locks in SQL text are outside AC7 |
 | AC8 | Review of the diff, `CHANGELOG.md`, `log/changelog-2026-12-09.md`, `log/changelog-2026-12-10.md` and the PR draft |
-| AC9 | Not delivered by packet 035 (David, PM-43 A, 2026-12-10). The fix packet delivers it. Here, `test_assignee_add` is `xfail(strict=True)`, and `test_assignee_add_known_gap` states the current behaviour |
+
+## Assignee add order
+- Not an acceptance criterion of packet 035 (David, PM-44 A, 2026-12-10).
+- The fix packet for the assignee add (PM-40 A) owns this criterion. The assignee add locks the actor and assignee `user` rows in ascending ID order.
+- Packet 035 keeps two tests:
+  - `test_assignee_add`, the full check, as `xfail(strict=True)`
+  - `test_assignee_add_known_gap`, which states the current behaviour.
 
 ## Mutation evidence
 The tests describe behaviour that is already on `main`, so they pass on it. To prove that they detect a break, each mutation below changed the application for one run only. The code was then restored, and `git diff api/src` was empty.
