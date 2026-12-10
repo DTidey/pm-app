@@ -36,8 +36,11 @@ from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine, driver_connect_args
+from pm.live import router as live_router
 from pm.live.hub import LiveHub
+from pm.live.registry import LiveRegistry
 from pm.live.runtime import live_tasks
+from pm.live.stats import LiveStats
 from pm.modules.activity import router as activity_router
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
@@ -132,22 +135,27 @@ def create_app(
     engine = create_runtime_engine(settings)
     # Packet 026 (DEC-45.3): the live hub, on its own LISTEN connection with the engine's TLS rules.
     hub = LiveHub(engine, driver_connect_args(tls_required=settings.tls_required))
+    session_limits = SessionLimits(identity.session_idle_seconds, identity.session_absolute_seconds)
+    # Packet 027: the open live connections and their session rules.
+    registry = LiveRegistry(engine, session_limits, LiveStats())
+    hub.add_receiver(registry.receive)
+    hub.add_listen_hook(registry.listening)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        async with live_tasks(engine, hub):
+        async with live_tasks(registry, hub):
             yield
         await engine.dispose()
 
     app = FastAPI(title="pm-app API", lifespan=lifespan)
     app.state.engine = engine
     app.state.live_hub = hub
+    app.state.live_registry = registry
+    app.state.allowed_origin = identity.allowed_origin
     # Packet 017: the key of the sealed board cursors, random for each process (DEC-28.6).
     app.state.cursor_sealer = CursorSealer.random()
     app.state.oidc = OidcClient(identity)
-    app.state.session_limits = SessionLimits(
-        identity.session_idle_seconds, identity.session_absolute_seconds
-    )
+    app.state.session_limits = session_limits
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
     for error in _POLICY_PROBLEMS:
         app.add_exception_handler(error, _policy_problem)
@@ -169,4 +177,5 @@ def create_app(
     app.include_router(activity_router.router)
     app.include_router(my_tasks_router.router)
     app.include_router(search_router.router)
+    app.include_router(live_router.router)
     return app

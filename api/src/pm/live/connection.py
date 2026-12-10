@@ -1,0 +1,218 @@
+"""One live connection: the queue, the writer, the reader and the deadline timer (packet 027).
+
+ARCHITECTURE.md 6.3: each connection has one writer task, and the bounded outbound queue sits in
+front of it. The writer is the only task that sends, also the heartbeat and the close frame, so
+every send has the same limits (spec 025 section d2 item 5). The deadline timer closes the
+connection at the earlier session deadline without waiting for the next frame (AC-27 rule 21).
+Nothing here calls `refresh_activity()`: live traffic is never user activity (RT-05).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import uuid
+from collections import deque
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from pm.auth.sessions import SessionLimits, session_time_left
+from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, batch, hand_off
+from pm.live.protocol import CLOSE_CODES, HEARTBEAT, CloseReason, MessageGate
+from pm.live.stats import LiveStats
+
+logger = logging.getLogger(__name__)
+
+HEARTBEAT_SECONDS = 25.0  # P (ARCHITECTURE.md 6.1)
+QUEUE_FRAMES = 500  # P (ARCHITECTURE.md 6.8)
+QUEUE_BYTES = 1024 * 1024
+
+# The close reason of each hand-off outcome that ends the connection.
+OUTCOME_REASONS: Mapping[Outcome, CloseReason] = {
+    Outcome.SESSION_ENDED: CloseReason.SESSION_ENDED,
+    Outcome.GUARD: CloseReason.SESSION_ENDED,
+    Outcome.STALLED: CloseReason.SLOW_CLIENT,
+    Outcome.DISCONNECTED: CloseReason.DISCONNECTED,
+    Outcome.FAILED: CloseReason.UNAVAILABLE,
+}
+
+
+def abort_transport(websocket: WebSocket) -> bool:
+    """Close the socket at once, without a closing handshake (spec 025 section d2 item 3).
+
+    ASGI has no abort message, and a graceful close waits until a stalled client reads the
+    buffered data. The `receive` callable of the Uvicorn protocol is a bound method of the
+    protocol, which holds the asyncio transport. Return False when it is not reachable: the
+    application then returns, and the server closes the transport itself.
+    """
+    receive: Any = getattr(websocket, "_receive", None)
+    transport = getattr(getattr(receive, "__self__", None), "transport", None)
+    if isinstance(transport, asyncio.WriteTransport):
+        transport.abort()
+        return True
+    return False
+
+
+async def send_close(websocket: WebSocket, reason: CloseReason) -> None:
+    """Send the close frame of `reason` (`connection.closed {reason}`). It has the send deadline
+    of a hand-off: a stalled socket is aborted. A reason without a close code sends nothing."""
+    if reason not in CLOSE_CODES:
+        return
+    try:
+        async with asyncio.timeout(SEND_DEADLINE_SECONDS):
+            await websocket.close(CLOSE_CODES[reason], reason.value)
+    except TimeoutError:
+        abort_transport(websocket)
+    except WebSocketDisconnect, RuntimeError, OSError:
+        pass  # the socket is already closed
+
+
+class LiveConnection:
+    """A connection after a valid `hello`. `run()` returns when the connection has closed."""
+
+    def __init__(
+        self,
+        websocket: WebSocket,
+        engine: AsyncEngine,
+        limits: SessionLimits,
+        session_id: uuid.UUID,
+        user_id: uuid.UUID,
+        stats: LiveStats,
+        gate: MessageGate,
+    ) -> None:
+        self.id = uuid.uuid7()
+        self.session_id = session_id
+        self.user_id = user_id
+        self._websocket = websocket
+        self._engine = engine
+        self._limits = limits
+        self._stats = stats
+        self._gate = gate
+        self._queue: deque[tuple[str, int]] = deque()
+        self._queued_bytes = 0
+        self._wakeup = asyncio.Event()
+        self._close_reason: CloseReason | None = None
+        self._finishing = False
+
+    @property
+    def closing(self) -> bool:
+        return self._close_reason is not None
+
+    def enqueue(self, frame: str) -> bool:
+        """Queue one frame for the writer. A full queue aborts the connection as a slow client.
+
+        The interface for the hub of packet 028 and for the tests. Return True when queued."""
+        if self._close_reason is not None:
+            return False
+        size = len(frame.encode("utf-8"))
+        if len(self._queue) >= QUEUE_FRAMES or self._queued_bytes + size > QUEUE_BYTES:
+            self.request_close(CloseReason.SLOW_CLIENT)
+            return False
+        self._queue.append((frame, size))
+        self._queued_bytes += size
+        self._wakeup.set()
+        return True
+
+    def request_close(self, reason: CloseReason) -> None:
+        """Ask the writer to close. The first reason wins. A slow client wins over a reason whose
+        close frame the writer has not started: a stalled socket cannot take a close frame."""
+        if self._finishing:
+            return
+        if self._close_reason is None or reason is CloseReason.SLOW_CLIENT:
+            self._close_reason = reason
+        self._wakeup.set()
+
+    async def run(self) -> CloseReason:
+        tasks = [
+            asyncio.create_task(self._watch_deadline(), name=f"live-deadline-{self.id}"),
+            asyncio.create_task(self._read(), name=f"live-reader-{self.id}"),
+        ]
+        try:
+            return await self._write()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _write(self) -> CloseReason:
+        loop = asyncio.get_running_loop()
+        next_heartbeat = loop.time() + HEARTBEAT_SECONDS
+        while self._close_reason is None:
+            if self._queue:
+                await self._hand_off_once()
+                continue
+            wait = next_heartbeat - loop.time()
+            if wait <= 0:
+                self.enqueue(HEARTBEAT)
+                next_heartbeat = loop.time() + HEARTBEAT_SECONDS
+                continue
+            self._wakeup.clear()
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(wait):
+                    await self._wakeup.wait()
+        return await self._finish()
+
+    async def _hand_off_once(self) -> None:
+        frames = [frame for frame, _size in self._queue]
+        count = batch(frames, [size for _frame, size in self._queue])
+        result = await hand_off(
+            self._engine,
+            self.session_id,
+            self._limits,
+            frames[:count],
+            self._websocket.send_text,
+            lambda: self._close_reason is not None,
+        )
+        self._stats.handoffs += 1
+        self._stats.frames_sent += result.sent
+        for _ in range(result.sent):
+            _frame, size = self._queue.popleft()
+            self._queued_bytes -= size
+        reason = OUTCOME_REASONS.get(result.outcome)
+        if reason is not None:
+            self.request_close(reason)
+
+    async def _finish(self) -> CloseReason:
+        """Drop the queued frames, then send the close frame or abort."""
+        self._finishing = True
+        reason = self._close_reason or CloseReason.DISCONNECTED
+        self._stats.frames_dropped += len(self._queue)
+        self._queue.clear()
+        self._queued_bytes = 0
+        if reason is CloseReason.SLOW_CLIENT:
+            abort_transport(self._websocket)
+        else:
+            await send_close(self._websocket, reason)
+        self._stats.closures[reason.value] += 1
+        return reason
+
+    async def _read(self) -> None:
+        """Packet 027 knows no message after `hello`: the next message closes the connection."""
+        loop = asyncio.get_running_loop()
+        message = await self._websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            self.request_close(CloseReason.DISCONNECTED)
+            return
+        self.request_close(self._gate.refusal(message, loop.time()) or CloseReason.PROTOCOL)
+
+    async def _watch_deadline(self) -> None:
+        """Close at the earlier deadline. Re-read the session with database time first, because
+        another tab can extend the idle clock (SES-01 item 7). A valid session re-arms."""
+        loop = asyncio.get_running_loop()
+        while True:
+            started = loop.time()  # before the read, so the timer never fires late
+            try:
+                async with self._engine.connect() as connection:
+                    left = await session_time_left(connection, self.session_id, self._limits)
+            except SQLAlchemyError, OSError:
+                self.request_close(CloseReason.UNAVAILABLE)
+                return
+            if left is None:
+                self.request_close(CloseReason.SESSION_ENDED)
+                return
+            await asyncio.sleep(max(0.0, started + left - loop.time()))

@@ -244,7 +244,7 @@ GET /api/v1/live  Origin: https://evil.example                         -> 403, e
   - Every connection holds memory for its queue (at most 1 MiB). The process limit caps the count.
 
 ## Edge cases
-- A second `Origin` header, or an `Origin` of `null`: refused.
+- An `Origin` of `null`: refused with the `403` form. A second `Origin` header: the `websockets` server protocol refuses it with `400` before the application runs.
 - The subprotocol offered with another value first, for example `x, pm.live.v1`: accepted with `pm.live.v1`.
 - A `hello` with extra keys, a non-string token or a binary frame: closed with `protocol`.
 - A session that ends while the connection waits for `hello`: the connection closes at the first timer read after `hello`.

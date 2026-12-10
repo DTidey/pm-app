@@ -16,7 +16,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pm.auth.cookies import SESSION_COOKIE
@@ -102,19 +102,40 @@ def _api_routes(app: FastAPI) -> Iterator[tuple[str, APIRoute, Dependant]]:
             yield context.path or route.path, route, dependant
 
 
+def _websocket_routes(app: FastAPI) -> Iterator[tuple[str, ActivityClass | None]]:
+    """Packet 027: every WebSocket route with its full path and its declared activity class. A
+    WebSocket route checks its session in the handshake, so it declares the class on its
+    endpoint (`pm_activity_class`)."""
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if isinstance(route, APIWebSocketRoute):
+            yield context.path or route.path, getattr(route.endpoint, "pm_activity_class", None)
+
+
 def unprotected_api_routes(app: FastAPI) -> list[str]:
-    """API routes without exactly one activity class, that is, without the session dependency."""
+    """API routes without exactly one activity class, that is, without the session dependency.
+
+    A WebSocket route under the API prefix must be `background` (SES-01 item 4)."""
     problems = []
     for path, route, dependant in _api_routes(app):
         if path.startswith(API_PREFIX) and len(_activity_classes(dependant)) != 1:
             problems.append(f"{sorted(route.methods or ())} {path}")
+    for path, activity in _websocket_routes(app):
+        if path.startswith(API_PREFIX) and activity is not ActivityClass.BACKGROUND:
+            problems.append(f"['WEBSOCKET'] {path}")
     return problems
 
 
 def activity_class(app: FastAPI, path: str) -> ActivityClass:
-    (activity,) = [
+    found = [
         ActivityClass(next(iter(_activity_classes(dependant))))
         for route_path, _route, dependant in _api_routes(app)
         if route_path == path
     ]
+    found += [
+        activity
+        for route_path, activity in _websocket_routes(app)
+        if route_path == path and activity is not None
+    ]
+    (activity,) = found
     return activity

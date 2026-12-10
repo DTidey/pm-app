@@ -1,0 +1,125 @@
+"""The live endpoint `/api/v1/live` and its handshake (DEC-45.1, DEC-45.5, packet 027).
+
+Spec 025 section a. Before the upgrade the server checks, in order, the process limit, the
+`Origin`, the subprotocol `pm.live.v1` and the session cookie (AC-27 rule 1). The last three have
+one refused form: `403` with an empty body. After the upgrade, the first message must be `hello`
+with the CSRF token of the session within 5 seconds. The endpoint is `background` (SES-01 item 4):
+nothing here refreshes the idle clock (RT-05). No log line holds a token or the cookie (OPS-04).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+
+from fastapi import APIRouter, WebSocket
+from starlette.responses import Response
+
+from pm.auth.cookies import SESSION_COOKIE
+from pm.auth.csrf import origin_allowed
+from pm.auth.dependencies import ActivityClass
+from pm.auth.sessions import ActiveSession, check_session
+from pm.auth.tokens import csrf_token, same, session_token_hash
+from pm.live.connection import LiveConnection, send_close
+from pm.live.protocol import HELLO_SECONDS, SUBPROTOCOL, CloseReason, MessageGate, hello_token
+from pm.live.registry import LiveRegistry
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/v1", tags=["live"])
+
+RETRY_AFTER_SECONDS = "1"
+
+
+@dataclass(frozen=True)
+class Admission:
+    session: ActiveSession
+    csrf_token: str = field(repr=False)
+
+
+async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | str:
+    """The admission of a valid handshake, or the name of the failed step (for the log only)."""
+    if not origin_allowed(websocket.headers, websocket.app.state.allowed_origin):
+        return "origin"
+    if SUBPROTOCOL not in websocket.scope.get("subprotocols", []):
+        return "subprotocol"
+    token = websocket.cookies.get(SESSION_COOKIE)
+    if not token:
+        return "session"
+    async with registry.engine.begin() as connection:
+        active = await check_session(connection, session_token_hash(token), registry.limits)
+    if active is None:
+        return "session"
+    return Admission(active, csrf_token(token))
+
+
+async def _hello(websocket: WebSocket, expected: str, gate: MessageGate) -> CloseReason | None:
+    """None for a valid `hello` within 5 seconds, else the close reason."""
+    try:
+        async with asyncio.timeout(HELLO_SECONDS):
+            message = await websocket.receive()
+    except TimeoutError:
+        return CloseReason.PROTOCOL
+    if message["type"] == "websocket.disconnect":
+        return CloseReason.DISCONNECTED
+    refusal = gate.refusal(message, asyncio.get_running_loop().time())
+    if refusal is not None:
+        return refusal
+    token = hello_token(message["text"])
+    if token is None or not same(token, expected):
+        return CloseReason.PROTOCOL
+    return None
+
+
+async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection | None:
+    """The handshake and `hello`. Return the connection, or None after a refusal or a close."""
+    with registry.waiting() as place:
+        if not place:
+            logger.info("Live handshake refused (capacity)")
+            headers = {"Retry-After": RETRY_AFTER_SECONDS}
+            await websocket.send_denial_response(Response(status_code=503, headers=headers))
+            return None
+        admission = await _admit(websocket, registry)
+        if isinstance(admission, str):
+            logger.info("Live handshake refused (%s)", admission)
+            await websocket.close()  # before the upgrade: 403 with an empty body
+            return None
+        await websocket.accept(subprotocol=SUBPROTOCOL)
+        gate = MessageGate()
+        refusal = await _hello(websocket, admission.csrf_token, gate)
+        if refusal is not None:
+            logger.info("Live hello refused (%s) for user %s", refusal, admission.session.user_id)
+            registry.stats.closures[refusal.value] += 1
+            await send_close(websocket, refusal)
+            return None
+    session = admission.session
+    return LiveConnection(
+        websocket,
+        registry.engine,
+        registry.limits,
+        session.session_id,
+        session.user_id,
+        registry.stats,
+        gate,
+    )
+
+
+@router.websocket("/live")
+async def live(websocket: WebSocket) -> None:
+    registry: LiveRegistry = websocket.app.state.live_registry
+    connection = await _open(websocket, registry)
+    if connection is None:
+        return
+    registry.add(connection)
+    logger.info("Live connection %s opened for user %s", connection.id, connection.user_id)
+    try:
+        reason = await connection.run()
+    finally:
+        registry.remove(connection)
+    logger.info(
+        "Live connection %s closed (%s) for user %s", connection.id, reason, connection.user_id
+    )
+
+
+live.pm_activity_class = ActivityClass.BACKGROUND  # type: ignore[attr-defined]

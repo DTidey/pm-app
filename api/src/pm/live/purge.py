@@ -1,20 +1,23 @@
-"""The outbox purge (DEC-45.10, DEC-45.17, AT-133 outbox part, packet 026).
+"""The hourly purges of the API process (DEC-45.10, DEC-45.17, AT-133, packets 026 and 027).
 
-The API process deletes outbox rows older than 24 hours, at start-up and then every hour. The
-hub cursor is in memory and far ahead of a 24-hour-old row, so the purge never removes an event
-that the hub still has to read.
+The API process deletes outbox rows older than 24 hours, and the ended sessions (packet 027), at
+start-up and then every hour. The hub cursor is in memory and far ahead of a 24-hour-old row, so
+the purge never removes an event that the hub still has to read.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy import Interval, delete, func, literal_column
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.auth.sessions import SessionLimits, purge_ended_sessions
 from pm.live.models import outbox
+from pm.live.stats import LiveStats
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +34,32 @@ async def purge_outbox(connection: AsyncConnection) -> int:
     return deleted.rowcount
 
 
-async def run_purges(engine: AsyncEngine) -> None:
+async def _run_purge(
+    engine: AsyncEngine,
+    stats: LiveStats,
+    name: str,
+    purge: Callable[[AsyncConnection], Awaitable[int]],
+) -> None:
+    """One purge in its own transaction. A failure is logged and does not stop the other purges."""
+    key = name.lower().replace(" ", "_").replace("-", "_")  # the summary line key
+    try:
+        async with engine.begin() as connection:
+            count = await purge(connection)
+    except (SQLAlchemyError, OSError) as error:
+        stats.record_run(key, None)
+        logger.warning("%s failed (%s). Next run in 1 hour", name, type(error).__name__)
+        return
+    stats.record_run(key, count)
+    logger.info("%s deleted %d rows", name, count)
+
+
+async def run_purges(engine: AsyncEngine, limits: SessionLimits, stats: LiveStats) -> None:
     """Purge at start-up, then every hour, until cancelled. A failed run waits for the next."""
+
+    async def ended_sessions(connection: AsyncConnection) -> int:
+        return await purge_ended_sessions(connection, limits)
+
     while True:
-        try:
-            async with engine.begin() as connection:
-                count = await purge_outbox(connection)
-            logger.info("Outbox purge deleted %d rows", count)
-        except (SQLAlchemyError, OSError) as error:
-            logger.warning("Outbox purge failed (%s). Next run in 1 hour", type(error).__name__)
+        await _run_purge(engine, stats, "Outbox purge", purge_outbox)
+        await _run_purge(engine, stats, "Ended-session purge", ended_sessions)  # packet 027
         await asyncio.sleep(PURGE_INTERVAL_SECONDS)
