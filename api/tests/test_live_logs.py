@@ -22,6 +22,7 @@ from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import runtime as runtime_module
 from pm.live.hub import LiveHub
 from pm.live.runtime import run_summary
+from pm.live.stats import OUTBOX_LOCK_WAITS
 
 
 async def _session_life(app: FastAPI, world: World, url: str) -> list[str]:
@@ -71,6 +72,7 @@ async def test_summary_line(
     caplog.set_level(logging.INFO, logger="pm.live.runtime")
     registry = app.state.live_registry
     registry.stats.record_run("outbox_purge", 3)
+    OUTBOX_LOCK_WAITS.take()  # the process-wide counter also holds the waits of earlier tests
     await new_task(await world.browser(app, "owner"))  # one outbox lock wait
     token = (await world.browser(app, "contributor")).session_token
     assert token is not None

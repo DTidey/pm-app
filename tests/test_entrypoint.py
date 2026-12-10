@@ -26,6 +26,8 @@ SERVE = [
     "--forwarded-allow-ips",
     "172.30.103.10",
     "--no-access-log",
+    "--ws-max-size",  # packet 027: the 16 KiB live message limit
+    "16384",
 ]
 API_ENV = {"PM_FORWARDED_ALLOW_IPS": "172.30.103.10", "PM_DATABASE_URL": "placeholder"}
 
