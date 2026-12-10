@@ -212,3 +212,13 @@
 ## Why the history changed
 - Codex finding 1: the test code commit came before the spec commit. The branch was not pushed, so its commits were rebuilt in spec-first order.
 - `git rebase -i` is not available to Hermes. A soft reset to `4841254` and new commits give the same result.
+
+# Packet 042, round 3 (Codex review of `ef5d2ec`)
+
+## Why the screen 401 test sets new values
+- The first purge empties the storage and the history state. A second purge by the late `/me` 401 left the same empty values, so the old checks could not fail.
+- The test now sets new values after the first purge and checks that they survive. Without the stale-read check of `App.tsx`, the late 401 purges again and the test fails.
+- The other "changes nothing" tests check a value that a wrong late answer changes, for example a name, a notice, an alert or a request count. They need no new value.
+
+## Why AT-01 and AT-06 are in the PR draft now
+- Codex finding 1 asked for the same acceptance test mapping in the spec, the test plan and the PR draft. The PR draft named only AT-108. It now also names AT-01 and AT-06, as the other two documents do.

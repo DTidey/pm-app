@@ -33,6 +33,7 @@
 - [x] AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
 - [x] AC6: In `App.test.tsx`, each check that a late answer changes nothing runs after the App handles that answer. For a JSON answer, the test first waits for the body read. Then one macrotask runs.
 - [x] AC7: The changed `/me` tests still prove their rule. Without the check of `App.tsx` that drops an older `/me` answer, at least one of them fails.
+- [x] AC8: A "changes nothing" check after a late answer can fail. Where the late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
 
 ## Security Review
 - Security impact: none. Only test code changes.
@@ -41,6 +42,17 @@
   - without the closed-board checks of `request` in `useBoard.ts`: the move test fails with 2 board reads
   - round 2, without the check of `App.tsx` that drops an older `/me` answer: 9 `/me` tests fail.
 - `make security` passed.
+
+## Round 3 (Codex review of `ef5d2ec`, approve with nits)
+- Finding 1: the test plan maps the account switch and session expiry tests to AT-108 (C), part. It lists 9 tests.
+  - Generalising check: the spec, the test plan and this draft now name the same acceptance tests with the same status. They are AT-01 (C), AT-06 (C) and AT-108 (C). This draft did not list AT-01 and AT-06 before.
+- Finding 2: "a screen 401 that answers before /me purges the history state and the storage" sets new values after the first purge. They are a local storage entry, a session storage entry and a history state. The test checks that all three survive the late `/me` 401.
+  - Mutation 4: without `id <= appliedRead.current` in `App.tsx`, the late 401 purges again. The new test fails with `expected null to be 'kept'`. The round 2 form of the test passes with the same mutation.
+  - Hermes restored `App.tsx`. Then `git diff -- 'web/src/*.ts' 'web/src/*.tsx'` showed only `App.test.tsx`.
+  - Generalising check: in every other "changes nothing" test, a wrong late answer changes a checked value. The test plan lists the reasons. No other test changes.
+  - New AC8 records this rule.
+- Finding 3: `CHANGELOG.md`, the log, the spec and this draft describe the two causes separately. The create test clicked a list row too early. The move test checked before the body read of the late answer.
+- Finding 4: the long DEC-29.5 sentence of the spec is now two sentences. The spec decision log uses "Refer to" in place of "See".
 
 ## Round 2 (Codex review of `7eb2f9b`, changes requested)
 - Finding 1: the history is spec-first now. `e5b824d` adds the spec and the test plan. `f41dde1` adds the test code. A third commit adds this draft, `CHANGELOG.md` and the log.
@@ -69,7 +81,10 @@
 - Before the fix (`4841254`): 170 runs of the file, 4 loops at the same time, 1 failure.
   - The failure was at `App.test.tsx:206`: no row link "Website relaunch". The DOM showed "Loading.".
   - No run failed at the list read count.
-- Round 2 test code (`f41dde1`, no test code change after it):
+- Round 3 test code (`9f58726`, no test code change after it):
+  - 240 runs of the file, 4 parallel loops of 60 runs, 0 failures. The load average was about 10 to 11 on 4 cores.
+  - Full web suite (`npx vitest run`): 5 runs, each 25 files and 506 tests passed. The load average was about 10.
+- Round 2 test code (`f41dde1`):
   - 240 runs of the file, 4 parallel loops of 60 runs, 0 failures.
   - Full web suite (`npx vitest run`): 5 runs, each 25 files and 506 tests passed. The load average was about 7 on 4 cores.
 - Round 1 test code (`4c0d8b2`, now part of `f41dde1`): 240 runs of the file, 0 failures. Full web suite: 10 runs. In 2 runs under a load average of about 9, `scripts/eslint-config.test.mjs` failed. Refer to Open Risks.
@@ -93,7 +108,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
-- `scripts/eslint-config.test.mjs` failed 2 of 10 full suite runs under heavy machine load. It lints all of `src` and `scripts` in one test. It takes about 1.2 seconds on an idle machine. The Vitest default timeout is 5 seconds. Hermes did not keep those logs, so the timeout cause is not confirmed. It did not fail in the 5 round 2 runs. This packet does not change that file.
+- `scripts/eslint-config.test.mjs` failed 2 of 10 full suite runs under heavy machine load. It lints all of `src` and `scripts` in one test. It takes about 1.2 seconds on an idle machine. The Vitest default timeout is 5 seconds. Hermes did not keep those logs, so the timeout cause is not confirmed. It did not fail in the 5 round 2 runs or the 5 round 3 runs. This packet does not change that file.
 - `adminAccess.test.tsx` keeps its own copies of `settle()` and `watchBody()`. A later packet can import them from `testSupport.ts`.
 
 ## Questions for David
