@@ -1,0 +1,250 @@
+// Packet 031: the data and the requests of the inbox page (NT-03, AC-21).
+//
+// The request rule of My tasks (packet 024): a request starts only while the page is open, and
+// its answer changes nothing after the page closed. A late 401 still reaches the app shell. The
+// newest load wins: an answer of an older load, and a Load more of an older load, change nothing.
+// Rows are keyed by notification ID, so no row shows twice.
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { ApiResult, Interaction } from "./api";
+import {
+  type InboxItem,
+  type InboxPage,
+  type InboxState,
+  getInboxPage,
+  markAllRead,
+  markRead,
+} from "./notificationsApi";
+import { MountInteraction } from "./useApiData";
+
+interface Shown {
+  page: InboxPage;
+  state: InboxState;
+  load: number;
+}
+
+export interface InboxData {
+  result: ApiResult<InboxPage> | null;
+  busy: boolean;
+  pending: ReadonlySet<string>;
+  markFailed: boolean;
+  load: (interaction: Interaction) => Promise<void>;
+  reload: () => Promise<void>;
+  loadMore: () => Promise<void>;
+  markOne: (id: string) => Promise<void>;
+  markAll: () => Promise<void>;
+}
+
+export interface InboxCallbacks {
+  onSignedOut: () => void;
+  // The unread count can have changed: the indicator reads it again.
+  onCountChanged: () => void;
+}
+
+// Append `more` to `items`, without a second copy of an ID.
+export function mergeById(items: InboxItem[], more: InboxItem[]): InboxItem[] {
+  const seen = new Set(items.map((item) => item.id));
+  const merged = [...items];
+  for (const item of more) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxCallbacks): InboxData {
+  const mountInteraction = useContext(MountInteraction);
+  const [result, setResult] = useState<ApiResult<InboxPage> | null>(null);
+  const [busyShown, setBusyShown] = useState(false);
+  // A load, reload or Load more in flight. Load more waits for it.
+  const busy = useRef(false);
+  const markBusy = useCallback((on: boolean) => {
+    busy.current = on;
+    setBusyShown(on);
+  }, []);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [markFailed, setMarkFailed] = useState(false);
+  const open = useRef(false);
+  const loads = useRef(0);
+  const shown = useRef<Shown | null>(null);
+  const marking = useRef(new Set<string>());
+  const latest = useRef({ state, csrfToken, callbacks });
+  useLayoutEffect(() => {
+    latest.current = { state, csrfToken, callbacks };
+  });
+
+  const request = useCallback(async <T,>(call: () => Promise<ApiResult<T>>) => {
+    if (!open.current) {
+      return null;
+    }
+    const answer = await call();
+    if (answer.kind === "signed-out") {
+      latest.current.callbacks.onSignedOut(); // the app shell checks the session of the 401
+    }
+    return open.current ? answer : null;
+  }, []);
+
+  const show = useCallback((next: ApiResult<InboxPage>, from: InboxState, load: number) => {
+    shown.current = next.kind === "ok" ? { page: next.data, state: from, load } : null;
+    setResult(next);
+  }, []);
+
+  // A new first page of the chosen filter. The newest load wins.
+  const load = useCallback(
+    async (interaction: Interaction) => {
+      const current = ++loads.current;
+      const from = latest.current.state;
+      markBusy(true);
+      const answer = await request(() => getInboxPage(from, null, interaction));
+      if (answer === null || current !== loads.current) {
+        return;
+      }
+      markBusy(false);
+      show(answer, from, current);
+    },
+    [request, show],
+  );
+
+  // Build-plan condition 1 of DEC-45 (AT-64): `created_at` is the transaction start time, so a
+  // late commit can sort below the old top row or below the old bottom row. A "newer than the
+  // top" read misses it. This refresh never filters by time: it reads again from the top until
+  // it holds at least as many rows as the list shows, then replaces the list. The late row then
+  // shows, or it stays reachable through the new next_cursor. A refetch is background traffic
+  // (SES-01 item 3). Packet 032 calls it on a poll.
+  const reload = useCallback(async () => {
+    const current = ++loads.current;
+    const from = latest.current.state;
+    const wanted = Math.max(shown.current?.page.items.length ?? 0, 1);
+    markBusy(true);
+    let items: InboxItem[] = [];
+    let cursor: string | null = null;
+    let last: ApiResult<InboxPage> | null = null;
+    do {
+      const after: string | null = cursor;
+      const answer: ApiResult<InboxPage> | null = await request(() =>
+        getInboxPage(from, after, "background"),
+      );
+      if (answer === null || current !== loads.current) {
+        return;
+      }
+      if (answer.kind !== "ok") {
+        last = answer;
+        break;
+      }
+      items = mergeById(items, answer.data.items);
+      cursor = answer.data.next_cursor;
+      last = { kind: "ok", data: { ...answer.data, items } };
+    } while (cursor !== null && items.length < wanted);
+    markBusy(false);
+    show(last, from, current);
+  }, [request, show]);
+
+  const loadMore = useCallback(async () => {
+    const from = shown.current;
+    if (from === null || from.page.next_cursor === null || from.load !== loads.current || busy.current) {
+      return;
+    }
+    const cursor = from.page.next_cursor;
+    markBusy(true);
+    const answer = await request(() => getInboxPage(from.state, cursor, "user"));
+    // Only for the same load: a newer load or a reload makes this answer stale. A Mark read in
+    // between changed the shown rows, so the answer appends to the rows shown now.
+    if (answer === null || from.load !== loads.current) {
+      return;
+    }
+    markBusy(false);
+    if (answer.kind !== "ok") {
+      show(answer, from.state, from.load);
+      return;
+    }
+    const items = mergeById(shown.current?.page.items ?? from.page.items, answer.data.items);
+    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load);
+  }, [request, show]);
+
+  // Change the shown rows in place. A row that is not shown any more changes nothing.
+  const edit = useCallback(
+    (change: (items: InboxItem[]) => InboxItem[], totalDelta = 0) => {
+      const from = shown.current;
+      if (from === null) {
+        return;
+      }
+      const items = change(from.page.items);
+      const page = { ...from.page, items, total: Math.max(from.page.total + totalDelta, 0) };
+      show({ kind: "ok", data: page }, from.state, from.load);
+    },
+    [show],
+  );
+
+  const setMarking = (id: string, on: boolean) => {
+    if (on) {
+      marking.current.add(id);
+    } else {
+      marking.current.delete(id);
+    }
+    setPending(new Set(marking.current));
+  };
+
+  // One request per row at a time: a second click while the first is pending sends nothing.
+  const markOne = useCallback(
+    async (id: string) => {
+      if (marking.current.has(id)) {
+        return;
+      }
+      setMarking(id, true);
+      setMarkFailed(false);
+      const answer = await request(() => markRead(id, latest.current.csrfToken));
+      setMarking(id, false);
+      if (answer === null) {
+        return;
+      }
+      if (answer.kind === "ok") {
+        edit((items) => items.map((item) => (item.id === id ? { ...item, read: true } : item)));
+      } else if (answer.kind === "not-found") {
+        // NT-02: the row is gone or its task is not readable now. It leaves the list.
+        edit((items) => items.filter((item) => item.id !== id), -1);
+      } else if (answer.kind !== "signed-out") {
+        setMarkFailed(true);
+      }
+      if (answer.kind !== "signed-out") {
+        latest.current.callbacks.onCountChanged();
+      }
+    },
+    [request, edit],
+  );
+
+  const markAll = useCallback(async () => {
+    setMarkFailed(false);
+    const answer = await request(() => markAllRead(latest.current.csrfToken));
+    if (answer === null || answer.kind === "signed-out") {
+      return;
+    }
+    if (answer.kind !== "ok") {
+      setMarkFailed(true);
+    }
+    latest.current.callbacks.onCountChanged();
+    await reload();
+  }, [request, reload]);
+
+  useLayoutEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      loads.current += 1;
+    };
+  }, []);
+
+  // NT-03: opening the inbox refreshes the count. Each filter change starts a new load.
+  const first = useRef(true);
+  useEffect(() => {
+    const interaction = first.current ? mountInteraction() : "user";
+    if (first.current) {
+      latest.current.callbacks.onCountChanged();
+    }
+    first.current = false;
+    void load(interaction);
+  }, [state, load, mountInteraction]);
+
+  return { result, busy: busyShown, pending, markFailed, load, reload, loadMore, markOne, markAll };
+}

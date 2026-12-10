@@ -17,6 +17,8 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board, type TextMemory } from "./Board";
+import { Inbox } from "./Inbox";
+import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
@@ -102,6 +104,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [accessGeneration, setAccessGeneration] = useState(0);
   const [searchMemory, setSearchMemory] = useState<SearchMemory | null>(null);
   const searchRuns = useRef(0);
+  // Packet 031 (NT-03): each change adds 1, and the unread count indicator reads the count again.
+  const [inboxRefresh, setInboxRefresh] = useState(0);
+  const refreshInbox = useCallback(() => setInboxRefresh((current) => current + 1), []);
   // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
   const lastRole = useRef<Role | null>(null);
 
@@ -352,6 +357,16 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 My tasks
               </Link>
             )}
+            {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
+                session, so an account switch drops the count (DEC-29.5). */}
+            {canWrite(session.me.role) && (
+              <InboxLink
+                key={`${session.me.id}:${session.epoch}`}
+                refresh={inboxRefresh}
+                navigate={navigateRoute}
+                onSignedOut={screenSignedOut}
+              />
+            )}
             <Link to={PROJECTS_PATH} navigate={navigateRoute}>
               Projects
             </Link>
@@ -393,6 +408,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               onSessionChanged={accessLost}
               adminCheck={adminCheck}
               search={searchFor(session.me)}
+              onInboxChanged={refreshInbox}
             />
           </MountInteraction.Provider>
         </div>
@@ -411,11 +427,13 @@ interface ScreenProps {
   onSessionChanged: () => void;
   adminCheck: AdminCheck;
   search: SearchMemory | null;
+  onInboxChanged: () => void;
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen(props: ScreenProps) {
   const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck, search } = props;
+  const { onInboxChanged } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -465,6 +483,14 @@ function Screen(props: ScreenProps) {
       // Review round 2: a new visit reads the filters of the address again, also for "My tasks"
       // from a filtered My tasks address and for Back and Forward between its entries.
       <MyTasks key={visit} navigate={navigate} onSignedOut={onSignedOut} />
+    ) : (
+      <NotFound navigate={navigate} />
+    );
+  }
+  // Packet 031 (NT-03, AC-21): the inbox for Contributors and administrators only.
+  if (route.name === "inbox") {
+    return canWrite(me.role) ? (
+      <Inbox me={me} navigate={navigate} onSignedOut={onSignedOut} onCountChanged={onInboxChanged} />
     ) : (
       <NotFound navigate={navigate} />
     );
