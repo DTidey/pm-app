@@ -502,6 +502,13 @@ A port change of the `dev` profile needs a fresh database:
 - The clean-checkout sign-in of `docs/reviews/gate-i2-evidence.md`, section 6.1, steps 5-9. The test signs in as `admin`, `owner`, `contributor` and `viewer` through Dex. It reads the name and the role on the page and compares the lists with "Access fixture" and "Demo slice". Then it signs out.
 - The "Demo walk-through" as `contributor`, and the limits of `viewer`.
 - Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
+- The browser state cases of AT-108 (packet 034). Each case checks every tab, the browser storage, the history state and the addresses for the data of the old session:
+  - two tabs, with a sign-out in one tab
+  - Back and Forward after sign-out, and for the next user in the same tab
+  - a tab that the browser restores from the back-forward cache
+  - an account switch to a second Dex user in the same browser, with a search term and filters of the first user
+  - session expiry. The run sets the idle limit of its stack to 60 seconds, the minimum of the API. The case waits up to 150 seconds for the server to end the session.
+  - a screen 401 and the `/me` 401 in both orders, with the same purge of the history state and the browser storage
 
 `make test` and the `CI` workflow do not run it. The `E2E` workflow runs `make e2e-dev` on every push to `main`, and on a manual start in the Actions tab. It does not run on pull requests, and it is not a required check. After a failure, the workflow run has the artifact `e2e-failure-<run id>-<attempt>` for 7 days. It holds `run.log`, `stack.log` and the screenshots. The Playwright traces stay out of the artifact, because they hold cookies. To read a trace, run `make e2e-dev` locally.
 

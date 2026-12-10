@@ -50,5 +50,16 @@ export default defineConfig({
       // back-forward cache, as in a browser of a person. Only this project drops the switch.
       use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
     },
+    // Packet 034: the browser state cases of AT-108 (spec 025, build plan 034). They use the
+    // recorder of the leak check, so they run after its negative control. The back-forward cache
+    // stays on, as in a browser of a person. The session expiry case waits for the idle limit
+    // of the e2e stack (60 seconds plus the server tolerance), so this project has a longer limit.
+    {
+      name: "at108",
+      testMatch: /at108-[a-z-]+\.spec\.ts$/,
+      dependencies: ["leak-check"],
+      timeout: 240_000,
+      use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
+    },
   ],
 });
