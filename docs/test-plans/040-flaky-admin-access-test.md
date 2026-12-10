@@ -19,7 +19,7 @@ Spec: `docs/specs/040-flaky-admin-access-test.md`
   - 5 failures: the retry test, `adminAccess.test.tsx:101`, 1 list read where the test expected 2.
 - 160 runs of a temporary copy of the Bea Admin test with request logs, 8 workers: 15 failed.
   - Each failed run showed the same order. At the focus, only one list read had gone out. The second list read went out after the clearing, from the screen of user B.
-  - The copy was deleted after the runs.
+  - Hermes deleted the copy after the runs.
 
 ## Acceptance criteria and tests
 | AC | Tests |
@@ -34,7 +34,7 @@ Spec: `docs/specs/040-flaky-admin-access-test.md`
 - Mutation 1: remove the generation check after the clearing in `App.tsx`. The Bea Admin test fails at `expectAdminClosed()`.
 - Mutation 2: remove the cancel of older `/me` reads in the re-check. "a /me answer sent before the loss" and "a second loss" fail.
 - Load: 8 parallel runs of the file. Before the fix, this load gave the failure of CI.
-- The mutations were restored with the Edit tool. `git status` showed only the test file as changed.
+- Hermes restored each mutation with the Edit tool. `git status` showed only the test file as changed.
 
 ## Mapping to the acceptance tests in 06
 - No acceptance test in 06 covers the client-side fail-closed rule of the admin screens. The tests are mechanism evidence for packet 018, AC13.

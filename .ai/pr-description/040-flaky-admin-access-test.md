@@ -1,0 +1,65 @@
+## Summary
+- `web/src/adminAccess.test.tsx` failed at random. CI failed on it on 2026-12-09, in the run of Dependabot PR #64.
+- Root cause: a test bug. The app behaves correctly in each observed order.
+  - `AdminUsers` renders its heading before its first-load effect sends the list read. Under load, the tests went on after the heading and before that read.
+  - Bea Admin test: a focus came before the first load. The account switch closed the request gate, so the delayed first load sent nothing. The 403 meant for user A then reached the screen of user B after the clearing. User B was signed in, so the name of user B showed. That is correct.
+  - The wait for "Loading." matched the text of the list screen, not the text of the held switch.
+  - Retry test: it counted the list reads before the reopened screen sent its read.
+- Fix: only `web/src/adminAccess.test.tsx` changes.
+  - The tests wait for the loaded list, for each request, for `caches.keys()` of the switch and for each body read.
+  - `settle()` (one macrotask) and `watchBody()` replace the fixed 30 ms and 50 ms waits that ordered app steps.
+- No app, API, e2e or dependency change.
+
+## Spec
+- Spec: `docs/specs/040-flaky-admin-access-test.md`
+- Test plan: `docs/test-plans/040-flaky-admin-access-test.md`
+- PR draft path: `.ai/pr-description/040-flaky-admin-access-test.md`
+- Requirements covered:
+  - AC-16 (C) and DEC-29.5, AC-29 (C): no change. The tests check the fail-closed rule of packet 018, AC13.
+
+## Acceptance Criteria
+- [x] AC1: The Bea Admin test checks the intended order. The 403 of user A is reported, and the re-check `/me` is sent, before the clearing ends. The test fails when `App.tsx` drops its generation check after the clearing.
+- [x] AC2: The retry test counts the list reads only after the reopened screen shows its list.
+- [x] AC3: The tests that depend on the first list load wait for the list, not for the heading. No test in the file uses a fixed wait to order app steps.
+- [x] AC4: The file passes 240 runs under load (8 parallel runs) with 0 failures. The full web suite passes 5 runs.
+- [x] AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
+
+## Security Review
+- Security impact: none. Only a test file changes.
+- The tests still prove the fail-closed rule of the admin screens. Two mutations of `App.tsx` make them fail:
+  - without the generation check after the clearing: the Bea Admin test fails
+  - without the cancel of older `/me` reads in the re-check: two tests fail.
+- `make security` passed.
+
+## Validation
+- Before the fix: 80 runs of the file, 8 parallel workers, 6 failures.
+  - 1 failure at `adminAccess.test.tsx:354`, the CI assertion.
+  - 5 failures at `adminAccess.test.tsx:101`, the retry test.
+- Probe: 160 runs of a copy of the Bea Admin test with request logs, 15 failures, all in the order above. Hermes deleted the copy.
+- After the fix: 240 runs of the file, 8 parallel workers, 0 failures.
+- Full web suite (`npx vitest run`): 5 runs, each 25 files and 503 tests passed.
+- `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
+- `make test` passed: pytest 2909 passed on PostgreSQL 17 in testcontainers, Vitest 25 files and 503 tests, the web build and `check:no-eval`.
+- `make security` passed. Bandit is clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `.github/scripts/validate_pr.py` passed on this draft, with `013dcae` as the base.
+- `make e2e-dev` did not run. The brief excluded it.
+- The Python tools ran with `UV_NO_SYNC=1` and `PYTHONPATH` on the worktree `api/src`. The shared `.venv` did not change.
+
+## GitHub Checks
+- Required checks for `main` (unchanged):
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+
+## Changelog
+- [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
+
+## Open Risks
+- The 50 ms wait of "a 403 with a slow /me" stays. It checks that nothing starts while `/me` is pending. It cannot fail at random. A slow machine only gives it less proof.
+- Other Vitest files can have the same heading-before-load pattern. This packet checked only `adminAccess.test.tsx`. The 5 full-suite runs passed.
+
+## Questions for David
+- None.
