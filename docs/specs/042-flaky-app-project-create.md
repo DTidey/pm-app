@@ -17,7 +17,7 @@ This is a test bug. The app behaves correctly in each observed order.
 - The test waited for the "Create project" button and then clicked the "Website relaunch" row link at once. Under load, the list body read was not done. So the link did not exist, and the test failed at line 206.
 - After Back, the test waited for the heading only. Then it took the list read count as a baseline. The test did not check that the newer list had its answer, or how many reads went out.
 - The late create answer went through `act()` without a wait for its body read. On a slow run, the App read the body after the checks. The test then passed without proof.
-- The test "a move that answers after navigation changes nothing and reads no board" has the same gap for the late move answer.
+- The move test "a move that answers after navigation changes nothing and reads no board" has a different gap. It clicked no list row. It checked for side effects before the App read the body of the late move answer.
 - Round 2 (Codex review of `7eb2f9b`): more tests of the file have this gap. Each resolves a held answer and then checks that something does not change.
   - A late answer with a JSON body needs a wait for its body read and one macrotask.
   - A late answer without a body read needs one macrotask. Examples are a 401, a 500, a network error and a Cache Storage step.
@@ -29,11 +29,11 @@ This is a test bug. The app behaves correctly in each observed order.
 |---|---|---|---|
 | PR-01 | C | 01-work-management.md, section 2 | No change. The create test checks that a late create answer adds no list read and no notice to the newer list |
 | KX-08 | C | 01-work-management.md, section 9.2 | No change. The move test checks that a late move answer reads no board after the board is gone |
-| DEC-29.5, AC-29 | C | 07-decision-register.md, 03-access-control.md | No change. Round 2: the late `/me`, board, 401 and sign-out answer tests check that a late answer brings back no user and no data of user A |
+| DEC-29.5, AC-29 | C | 07-decision-register.md, 03-access-control.md | No change. Round 2 covers the late `/me`, board, 401 and sign-out answer tests. They check that a late answer brings back no user and no data of user A |
 
 AT mapping:
 - No acceptance test in 06 checks a late answer after navigation. These tests are mechanism evidence for the packet 013 rule.
-- AT-108 (C), the account switch case, part: round 2 does not change what these tests prove. It only makes each check run after the late answer. Packets 034 and 040 record the mapping and its gaps.
+- AT-108 (C), the account switch and session expiry cases, part: round 2 does not change what these tests prove. It only makes each check run after the late answer. Packets 034 and 040 record the mapping and its gaps. The test plan lists the account switch tests.
 - AT-01 (C), screen part, and AT-06 (C), screen part, do not change. Packet 013 maps them.
 
 ## Scope
@@ -78,6 +78,7 @@ Out of scope / non-goals:
 - AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
 - AC6: In `App.test.tsx`, each check that a late answer changes nothing runs after the App handles that answer. For a JSON answer, the test first waits for the body read. Then one macrotask runs.
 - AC7: The changed `/me` tests still prove their rule. Without the check of `App.tsx` that drops an older `/me` answer, at least one of them fails.
+- AC8: A "changes nothing" check after a late answer can fail. Where the late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
 
 ## Security considerations
 - Auth/authz impact: none. Only tests change.
@@ -101,9 +102,15 @@ Out of scope / non-goals:
 - AC5 -> `git diff --stat main`, and the make targets
 - AC6 -> the round 2 list of tests in the test plan
 - AC7 -> the `/me` mutation run in the test plan
+- AC8 -> "a screen 401 that answers before /me purges the history state and the storage", with mutation 4 in the test plan
 
 ## Decision log
-- 2026-12-10: test bug, not app bug. The failed run showed "Loading." at the row click. See `log/changelog-2026-12-10.md`.
+- 2026-12-10: test bug, not app bug. The failed run showed "Loading." at the row click. Refer to `log/changelog-2026-12-10.md`.
 - 2026-12-10: the list read count is a fixed 2, not a baseline. A fixed count also fails when the newer list sends an extra read.
 - 2026-12-10: the helpers move to `testSupport.ts` for this file. `adminAccess.test.tsx` is out of scope, so it keeps its copies.
 - 2026-12-10, round 2 (Codex review of `7eb2f9b`): the same waits for every late answer in `App.test.tsx` that comes before a check that nothing changes. The spec and the test plan change before the test code.
+- 2026-12-10, round 3 (Codex review of `ef5d2ec`, approve with nits):
+  - The test plan maps the account switch tests to AT-108 (C), part, the same as this spec and the PR draft.
+  - "a screen 401 that answers before /me purges the history state and the storage" seeds new storage entries and a new history state after the first purge. It checks that they survive the late `/me` 401. A second purge cannot then pass the test.
+  - The other "changes nothing" tests check a value that a wrong late answer changes. They need no new seed. The test plan lists them.
+  - `CHANGELOG.md` and this spec describe the causes of the create test and the move test separately.

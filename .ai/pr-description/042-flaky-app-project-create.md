@@ -5,7 +5,7 @@
   - Under load, the list was still "Loading.". The click at `App.test.tsx:206` found no row link.
   - After Back, the test took a list read baseline after the heading only. It did not check that the newer list had its answer.
   - The late create answer went through `act()` without a wait for its body read. On a slow run, the checks passed before the App had the answer.
-- The move test "a move that answers after navigation changes nothing and reads no board" had the same body read gap.
+- The move test "a move that answers after navigation changes nothing and reads no board" had a different gap. It clicked no list row. It checked for side effects before the App read the body of the late move answer.
 - Fix: test code only.
   - The create test waits for the list row before it opens the form and again after Back. It checks exactly 2 list reads, one for each mount of the list.
   - Both tests answer the late request with `watchBody()`, wait for its body read and run `settle()` before the checks.
@@ -22,7 +22,8 @@
   - KX-08 (C): no change. The move test checks that a late move answer reads no board after the board is gone.
   - DEC-29.5, AC-29 (C): no change. Round 2 covers the late `/me`, board, 401 and sign-out answer tests. They check that a late answer brings back no user and no data of user A.
   - No acceptance test in 06 checks a late answer after navigation. The tests are mechanism evidence for the packet 013 rule.
-  - AT-108 (C), the account switch case, part: round 2 does not change what the tests prove. Each check now runs after the late answer.
+  - AT-108 (C), the account switch and session expiry cases, part: round 2 does not change what the tests prove. Each check now runs after the late answer. The test plan lists the account switch tests.
+  - AT-01 (C), screen part, and AT-06 (C), screen part, do not change. Packet 013 maps them.
 
 ## Acceptance Criteria
 - [x] AC1: The create test clicks a list row only after the list read answered. It counts the list reads only after the newer list shows its row.

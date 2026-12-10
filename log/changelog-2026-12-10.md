@@ -192,7 +192,7 @@
 - The list mounts twice: at the start and after Back. Each mount sends one read. The test waits for the row of the newer list, so both reads have answered.
 
 ## Why the move test changes too
-- The move test had the same gap: its checks ran without a wait for the body read of the late answer. On a slow run they passed before the App had the answer.
+- The move test clicked no list row. Its gap was different: its checks ran without a wait for the body read of the late move answer. On a slow run they passed before the App had the answer.
 - With `watchBody()` and `settle()`, a mutation without the closed-board guard of `useBoard.ts` makes the test fail.
 
 ## Why the helpers are copies
