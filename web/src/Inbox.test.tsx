@@ -296,12 +296,15 @@ test("Mark all read reloads from the top and shows a late commit below the cutof
 // Build-plan condition 1: the reload reads pages from the top until it holds at least as many
 // rows as the list showed, and takes the cursor of the last page that it read.
 test("the reload reads pages until it holds the shown count", async () => {
+  // Round 3: every page is newest first. The late row (09:00) sorts below T-3 (10:03).
   const late = note(1, { created_at: "2026-12-10T09:00:00Z" });
+  const oldest = note(9, { created_at: "2026-12-10T08:00:00Z" });
   let firstPages = 0;
   const fetchMock = stubApi({
     [ALL]: () => (++firstPages === 1 ? json(page([note(5), note(4)], "a1")) : json(page([note(5), note(4)], "r1"))),
     [`${ALL}&cursor=a1`]: () => json(page([note(3)])),
-    [`${ALL}&cursor=r1`]: () => json(page([late, note(3)], "r2", 6)),
+    [`${ALL}&cursor=r1`]: () => json(page([note(3), late], "r2", 5)),
+    [`${ALL}&cursor=r2`]: () => json(page([oldest], null, 5)),
     [READ_ALL]: () => new Response(null, { status: 204 }),
   });
   renderInbox();
@@ -309,10 +312,43 @@ test("the reload reads pages until it holds the shown count", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
   fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-1", "T-3"]));
+  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3", "T-1"]));
   expect(callsTo(fetchMock, `${ALL}&cursor=r1`)).toHaveLength(1);
   expect(callsTo(fetchMock, `${ALL}&cursor=r2`)).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+  // The refreshed cursor reaches the rest. No row repeats.
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3", "T-1", "T-9"]));
+  expect(callsTo(fetchMock, `${ALL}&cursor=r2`)).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+});
+
+// Round 3 (condition 1): a full first page, then a notification commits below its bottom cutoff.
+// The refresh reads one page from the top and takes the new cursor. Load more then shows the late
+// row exactly once, and no row repeats.
+test("a late commit below a full page shows once after the refresh and Load more", async () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 11, 10, 12, 0) - minutes * 60_000).toISOString();
+  const full = Array.from({ length: 50 }, (_, index) => note(100 + index, { created_at: at(index) }));
+  const late = note(1, { created_at: at(60) });
+  const older = note(2, { created_at: at(90) });
+  let firstPages = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => (++firstPages === 1 ? json(page(full, "a1", 51)) : json(page(full, "r1", 52))),
+    [`${ALL}&cursor=a1`]: () => json(page([older], null, 51)),
+    [`${ALL}&cursor=r1`]: () => json(page([late, older], null, 52)),
+    [READ_ALL]: () => new Response(null, { status: 204 }),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toHaveLength(50));
+  fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+  await waitFor(() => expect(callsTo(fetchMock, ALL)).toHaveLength(2));
+  await waitFor(() => expect(screen.getByText("50 of 52 shown")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(rows()).toHaveLength(52));
+  const shown = rows();
+  expect(new Set(shown).size).toBe(52);
+  expect(shown.filter((id) => id === "T-1")).toHaveLength(1);
+  expect(shown.slice(-2)).toEqual(["T-1", "T-2"]);
+  expect(callsTo(fetchMock, `${ALL}&cursor=a1`)).toHaveLength(0);
 });
 
 // Adversarial: an older load that answers after a newer filter change changes nothing
