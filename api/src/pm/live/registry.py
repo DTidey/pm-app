@@ -16,10 +16,10 @@ import logging
 import uuid
 from collections.abc import Iterator
 
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pm.auth.sessions import SessionLimits, valid_session_ids
+from pm.live.cleanup import Cleanup
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel
 from pm.live.hub import HubMessage, HubSignal
@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 
 MAX_CONNECTIONS = 1000  # P (ARCHITECTURE.md 6.8): connections per API process
 MAX_SESSION_CONNECTIONS = 10  # P: connections per session. The oldest closes
-RECONCILE_SECONDS = 5.0  # New (spec 025 section d2): matches the P closure deadline
+# Round 4, finding 1 (David, PM-52 A): a lost `session_ended` closes within 5 seconds (ADR-0009).
+# The worst case is one cadence, one query limit and one close frame (1 second): 3 + 1 + 1 = 5.
+RECONCILE_SECONDS = 3.0
+RECONCILE_QUERY_SECONDS = 1.0
 
 
 class LiveRegistry:
@@ -41,6 +44,7 @@ class LiveRegistry:
         self._sessions: dict[uuid.UUID, list[LiveConnection]] = {}
         self._waiting = 0  # accepted connections that wait for `hello`
         self._reconcile_now = asyncio.Event()
+        self.cleanup = Cleanup()  # cancelled database work of the connections and the check
 
     def __len__(self) -> int:
         return sum(len(connections) for connections in self._sessions.values())
@@ -91,24 +95,42 @@ class LiveRegistry:
         """The hub listen hook: a `NOTIFY` can be lost while `LISTEN` was down (DEC-45.8)."""
         self._reconcile_now.set()
 
-    def _close_session(self, session_id: uuid.UUID) -> None:
+    def _close_session(
+        self, session_id: uuid.UUID, reason: CloseReason = CloseReason.SESSION_ENDED
+    ) -> None:
         for connection in self._sessions.get(session_id, []):
-            connection.request_close(CloseReason.SESSION_ENDED)
+            connection.request_close(reason)
 
-    async def reconcile(self) -> None:
-        """Close the connections whose session is no longer valid. One SELECT, no lock."""
+    async def _valid(self, session_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+        async with self.engine.connect() as connection:
+            return await valid_session_ids(connection, session_ids, self.limits)
+
+    async def reconcile(self) -> bool:
+        """Close the connections whose session is no longer valid. One SELECT, no lock.
+
+        The query has RECONCILE_QUERY_SECONDS. When it does not answer in time, or fails, the
+        check fails closed: every connection that it covers closes with `unavailable` (round 4,
+        PM-52 A). The cancelled query ends in the supervised cleanup. Return False then."""
         session_ids = set(self._sessions)
         if not session_ids:
-            return
-        async with self.engine.connect() as connection:
-            valid = await valid_session_ids(connection, session_ids, self.limits)
-        for session_id in session_ids - valid:
-            self._close_session(session_id)
+            return True
+        query = asyncio.create_task(self._valid(session_ids))
+        try:
+            await asyncio.wait({query}, timeout=RECONCILE_QUERY_SECONDS)
+        finally:
+            if not query.done():
+                self.cleanup.adopt(query)
+        if query.done() and not query.cancelled() and query.exception() is None:
+            for session_id in session_ids - query.result():
+                self._close_session(session_id)
+            return True
+        for session_id in session_ids:
+            self._close_session(session_id, CloseReason.UNAVAILABLE)
+        return False
 
     async def run_reconciliation(self) -> None:
-        """Reconcile at once, then every 5 seconds from the start of each run, and at once after a
-        signal or a `LISTEN` connect. The cadence does not drift by the query time (round 3), so a
-        lost `session_ended` closes within 5 seconds plus one query."""
+        """Reconcile at once, then every RECONCILE_SECONDS from the start of each run, and at once
+        after a signal or a `LISTEN` connect. The cadence does not drift by the query time."""
         loop = asyncio.get_running_loop()
         next_run = loop.time()
         while True:
@@ -117,9 +139,8 @@ class LiveRegistry:
                     await self._reconcile_now.wait()
             self._reconcile_now.clear()
             next_run = loop.time() + RECONCILE_SECONDS
-            try:
-                await self.reconcile()
+            if await self.reconcile():
                 self.stats.record_run("reconciliation", len(self))
-            except (SQLAlchemyError, OSError) as error:
+            else:
                 self.stats.record_run("reconciliation", None)
-                logger.warning("Live reconciliation failed (%s)", type(error).__name__)
+                logger.warning("Live reconciliation failed closed: connections close")

@@ -13,10 +13,11 @@ import asyncio
 import time
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from access_support import World, run
 from conftest import RUNTIME_ROLE
@@ -101,3 +102,77 @@ async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.Mon
     gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
     assert gaps and all(gap < 1.15 for gap in gaps), gaps
     assert closed_at - ended_at[0] < 1.0 + 0.4 + 0.3
+
+
+# Round 4, finding 1 (AC8, ADR-0009): with the real cadence and query limit, a sign-out that
+# commits just after a snapshot, with a lost session_ended, closes the socket within 5 seconds.
+# The snapshot query takes 0.5 seconds here.
+async def test_lost_sign_out_closes_within_five_seconds(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = (await world.browser(app, "contributor")).session_token
+    assert token is not None
+    ended: list[float] = []
+
+    async def snapshot(*args: Any) -> set[Any]:
+        found = await valid_session_ids(*args)
+        if not ended:
+            await run(
+                world.engine,
+                "DELETE FROM session WHERE token_hash = :h",
+                h=session_token_hash(token),
+            )
+            ended.append(time.monotonic())
+        await asyncio.sleep(0.5)
+        return found
+
+    monkeypatch.setattr(registry_module, "valid_session_ids", snapshot)
+    registry = app.state.live_registry
+    async with serve(app) as url, live_client(url, token) as client:
+        await only_connection(app)
+        task = asyncio.create_task(registry.run_reconciliation())
+        try:
+            assert await close_of(client) == (4001, "session_ended")
+            closed_at = time.monotonic()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert closed_at - ended[0] < 5.0, closed_at - ended[0]
+
+
+# Round 4, finding 1 (PM-52 A): a session query that does not answer within its limit closes every
+# connection that the check covers with unavailable. It does not wait for the query cancel.
+async def test_unanswered_session_query_fails_closed(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_cancel = psycopg.AsyncConnection._try_cancel
+
+    async def slow_cancel(self: Any, *, timeout: float = 5.0) -> None:
+        await asyncio.sleep(6.0)
+        await real_cancel(self, timeout=timeout)
+
+    monkeypatch.setattr(psycopg.AsyncConnection, "_try_cancel", slow_cancel)
+
+    async def unanswered(connection: AsyncConnection, *args: Any) -> set[Any]:
+        await connection.execute(text("SELECT pg_sleep(30)"))
+        return await valid_session_ids(connection, *args)
+
+    monkeypatch.setattr(registry_module, "valid_session_ids", unanswered)
+    first = (await world.browser(app, "contributor")).session_token
+    second = (await world.browser(app, "owner")).session_token
+    assert first is not None and second is not None
+    registry = app.state.live_registry
+    async with serve(app) as url, live_client(url, first) as one, live_client(url, second) as two:
+        await asyncio.sleep(0.3)
+        started = time.monotonic()
+        task = asyncio.create_task(registry.run_reconciliation())
+        try:
+            assert await close_of(one) == (4002, "unavailable")
+            assert await close_of(two) == (4002, "unavailable")
+            assert time.monotonic() - started < 2.5
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    async with asyncio.timeout(20):
+        while len(registry.cleanup):
+            await asyncio.sleep(0.1)

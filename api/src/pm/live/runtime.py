@@ -21,6 +21,7 @@ from pm.live.registry import LiveRegistry
 logger = logging.getLogger(__name__)
 
 SUMMARY_SECONDS = 60.0  # C (DEC-45.13): one summary line every 60 seconds
+CLEANUP_DRAIN_SECONDS = 11.0  # psycopg needs up to 10 seconds to end a cancelled query
 
 
 def _report_failure(task: asyncio.Task[None]) -> None:
@@ -59,3 +60,4 @@ async def live_tasks(registry: LiveRegistry, hub: LiveHub) -> AsyncIterator[None
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await registry.cleanup.drain(CLEANUP_DRAIN_SECONDS)
