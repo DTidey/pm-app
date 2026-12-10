@@ -2,6 +2,8 @@
 
   admin-bootstrap --issuer ISSUER --subject SUBJECT   create or restore an administrator (AC-16)
   sessions-purge                                      delete every session (SES-01 item 9)
+  notifications-purge                                 delete notifications older than 90 days
+                                                      (NT-03), the same run as the API timer
   dev-seed                                            development only: synthetic user roles,
                                                       the access fixture and the demo fixture
 
@@ -22,6 +24,7 @@ from pydantic import ValidationError
 from pm.auth.bootstrap import BootstrapOutcome
 from pm.auth.sessions import purge_sessions
 from pm.config import Environment, OperatorSettings
+from pm.modules.notifications.purge import purge_notifications
 from pm.operator.access_change import admin_bootstrap, dev_seed
 from pm.operator.database import operator_engine
 from pm.operator.dev_seed import is_dex_issuer
@@ -38,6 +41,9 @@ def _parser() -> argparse.ArgumentParser:
     bootstrap.add_argument("--issuer", required=True)
     bootstrap.add_argument("--subject", required=True)
     commands.add_parser("sessions-purge", help="delete every session")
+    commands.add_parser(
+        "notifications-purge", help="delete notifications older than 90 days (NT-03)"
+    )
     commands.add_parser(
         "dev-seed",
         help="development only: roles of the synthetic Dex users, access and demo fixtures",
@@ -85,6 +91,18 @@ async def _purge(settings: OperatorSettings) -> int:
     return EXIT_OK
 
 
+async def _purge_notifications(settings: OperatorSettings) -> int:
+    """Packet 031 (DEC-45.17): a manual run of the hourly notification purge."""
+    engine = operator_engine(settings)
+    try:
+        async with engine.begin() as connection:
+            count, events = await purge_notifications(connection)
+    finally:
+        await engine.dispose()
+    print(f"notifications-purge: deleted {count} notifications, published {events} inbox events")
+    return EXIT_OK
+
+
 async def _dev_seed(settings: OperatorSettings) -> int:
     # Packet 015: the Dex issuer of any port of the dev profile (PM_DEV_HTTPS_PORT).
     issuer = settings.oidc_issuer
@@ -115,6 +133,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_bootstrap(settings, arguments.issuer, arguments.subject))
     if arguments.command == "sessions-purge":
         return asyncio.run(_purge(settings))
+    if arguments.command == "notifications-purge":
+        return asyncio.run(_purge_notifications(settings))
     return asyncio.run(_dev_seed(settings))
 
 

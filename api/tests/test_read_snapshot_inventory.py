@@ -222,6 +222,9 @@ REQUESTS: dict[str, Paths] = {
     "/api/v1/teams/{team_id}": lambda w, t: f"/api/v1/teams/{PLATFORM}",
     "/api/v1/teams/{team_id}/memberships": lambda w, t: f"/api/v1/teams/{PLATFORM}/memberships",
     "/api/v1/users": lambda w, t: "/api/v1/users",
+    # Packet 031: the inbox list and the unread count.
+    "/api/v1/me/notifications": lambda w, t: "/api/v1/me/notifications",
+    "/api/v1/me/notifications/unread-count": lambda w, t: "/api/v1/me/notifications/unread-count",
 }
 
 

@@ -42,22 +42,25 @@ def _operational_task(engine: Engine) -> tuple[uuid.UUID, uuid.UUID]:
     return creator, _task(engine, creator, _team(engine, creator), None)
 
 
-# AC1 (OI-12): the runtime role adds and removes assignees and writes notification records
+# AC1 (OI-12): the runtime role adds and removes assignees and writes notification records.
+# Packet 031 (revision 0008) adds DELETE and UPDATE (read_at) on `notification`, so the head
+# state of that table is in test_inbox_migration.py.
 def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "task_assignment") == {"SELECT", "INSERT", "DELETE"}
-    assert _granted(owner_engine, "notification") == {"SELECT", "INSERT"}
+    assert {"SELECT", "INSERT"} <= _granted(owner_engine, "notification")
 
 
-# AC1 adversarial: the runtime role cannot change notification records or rewrite assignments
+# AC1 adversarial: the runtime role cannot change notification records or rewrite assignments.
+# Packet 031: `read_at` and DELETE are allowed at head, so the notification case names another
+# column.
 @pytest.mark.parametrize(
     "statement",
     [
-        "UPDATE notification SET read_at = now()",
-        "DELETE FROM notification",
+        "UPDATE notification SET recipient_id = recipient_id",
         "UPDATE task_assignment SET created_at = now()",
         "TRUNCATE task_assignment",
     ],
-    ids=["update-notification", "delete-notification", "update-assignment", "truncate"],
+    ids=["update-notification", "update-assignment", "truncate"],
 )
 def test_adversarial_runtime_role_limits(identity_urls: tuple[str, str], statement: str) -> None:
     engine = create_engine(identity_urls[1])
