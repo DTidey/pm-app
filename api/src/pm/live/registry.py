@@ -106,12 +106,17 @@ class LiveRegistry:
             self._close_session(session_id)
 
     async def run_reconciliation(self) -> None:
-        """Reconcile every 5 seconds, and at once after a signal or a `LISTEN` connect."""
+        """Reconcile at once, then every 5 seconds from the start of each run, and at once after a
+        signal or a `LISTEN` connect. The cadence does not drift by the query time (round 3), so a
+        lost `session_ended` closes within 5 seconds plus one query."""
+        loop = asyncio.get_running_loop()
+        next_run = loop.time()
         while True:
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(RECONCILE_SECONDS):
+                async with asyncio.timeout_at(next_run):
                     await self._reconcile_now.wait()
             self._reconcile_now.clear()
+            next_run = loop.time() + RECONCILE_SECONDS
             try:
                 await self.reconcile()
                 self.stats.record_run("reconciliation", len(self))

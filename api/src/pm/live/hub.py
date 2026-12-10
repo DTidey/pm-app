@@ -102,8 +102,8 @@ class LiveHub:
         self._receivers.append(receiver)
 
     def add_listen_hook(self, hook: ListenHook) -> None:
-        """Packet 027: call `hook` after every `LISTEN` connect and reconnect, once the catch-up
-        read is done. A notification can be lost while `LISTEN` was down (DEC-45.8). A hook must
+        """Packet 027: call `hook` after every `LISTEN` connect and reconnect, before the catch-up
+        read (round 3). A notification can be lost while `LISTEN` was down (DEC-45.8). A hook must
         not block and must not raise."""
         self._listen_hooks.append(hook)
 
@@ -155,13 +155,16 @@ class LiveHub:
         """Listen first, then read, so no commit falls between. Then wait, read and check."""
         for channel in Channel:
             await connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel.value)))
+        # Packet 027, round 3: the hooks run as soon as LISTEN succeeds, before the catch-up
+        # read, so a large backlog does not delay the session re-examination. The hooks send no
+        # event frame, so the delivery order of events does not change.
+        for hook in self._listen_hooks:
+            hook()
         if self._cursor is None:
             self._cursor = await self._highest_pos()
         await self._read()  # the range after the cursor, after a reconnect
         self._listening = True
         logger.info("Live hub listening")
-        for hook in self._listen_hooks:
-            hook()
         loop = asyncio.get_running_loop()
         next_check = loop.time() + LIVENESS_INTERVAL_SECONDS
         while True:
