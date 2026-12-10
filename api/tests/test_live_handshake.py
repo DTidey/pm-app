@@ -80,6 +80,9 @@ REFUSALS: dict[str, dict[str, Any]] = {
     "wrong origin": {"origin": "https://evil.example"},
     "origin with a path": {"origin": "https://pm.test.invalid/x"},
     "null origin": {"origin": "null"},
+    # Round 2 generalising check: urlsplit raises ValueError for a broken IPv6 literal
+    "broken IPv6 origin": {"origin": "https://[::1"},
+    "bad port origin": {"origin": "https://pm.test.invalid:99999"},
     "no origin": {"origin": None},
     "no subprotocol": {"subprotocols": None},
     "other subprotocol": {"subprotocols": ("pm.live.v2",)},

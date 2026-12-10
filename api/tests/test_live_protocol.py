@@ -67,6 +67,19 @@ def test_hello_token(text: str, expected: str | None) -> None:
     assert hello_token(text) == expected
 
 
+# Round 2, finding 4 (AC2): a parser RecursionError is a protocol error. On Python 3.14.10,
+# nesting that fits in 16 KiB parses without one, so this calls the parser past the size limit.
+def test_hello_token_deep_nesting() -> None:
+    assert hello_token("[" * 100_000 + "]" * 100_000) is None
+
+
+# Round 2, finding 4 (AC2): only a URL-safe base64 token reaches the constant-time comparison
+@pytest.mark.parametrize("token", ["\ud800", "café", "a b", "a" * 129, "", "abc=="])
+def test_hello_token_alphabet(token: str) -> None:
+    expected = token if token == "abc==" else None
+    assert hello_token(json.dumps({"type": "hello", "csrf_token": token})) == expected
+
+
 # AC3: the size limit is 16 KiB of UTF-8, inclusive
 def test_message_size_limit() -> None:
     assert MAX_MESSAGE_BYTES == 16 * 1024
