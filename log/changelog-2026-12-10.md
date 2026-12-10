@@ -259,3 +259,13 @@
 ## Why the shell holds the denial
 - The `403` starts the shell re-check, which remounts the screen. A state inside the inbox is lost, and the new inbox reads the list under the cached role.
 - The shell state `inboxDenied` survives the remount. It holds the denial and a count-free link, and it mounts no inbox reader until a `/me` answer applies.
+
+# Packet 031, round 5: Codex review of `eb062db` and David's PM-51 B
+
+## Why one 403 rule
+- A list `403` cleared the rows but kept the count. A count `403` cleared the count but kept the rows and task labels.
+- Every `useInbox` request passes through `request()`, so the rule lives there. `InboxLink` has its own one read, so it reports its `403` itself.
+- The shell denial of round 4 already clears both parts and waits for `/me`. One path is simpler to check than six.
+
+## Why the count test answers the newest read
+- Opening the inbox reads the count a second time. `InboxLink` ignores a read that a newer read replaced. A newer read gets the same `403` from the server, so it reports the denial.

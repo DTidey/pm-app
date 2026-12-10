@@ -175,7 +175,7 @@ Condition 2, purge invalidation (NT-03, RT-04):
 - AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
 - AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows. The image entry point dispatches `notifications-purge`. A database failure of the command prints the error class only and exits 1.
 - AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once. A successful mark reads the active filter again without the marker. After a `403`, the denial stays and no inbox read goes out until `/me` answers.
+- AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once. A successful mark reads the active filter again without the marker. After a `403`, the denial stays and no inbox read goes out until `/me` answers. Every inbox `403`, from any request, goes to the shell denial.
 - AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
@@ -264,7 +264,7 @@ Generalising check of finding 2, every answer path of `useInbox.ts`:
 | `loadMore()` | Drops an answer when the load of its page is not the newest load |
 | `markOne()`, `200` | Marks the shown row read, then `reload()` starts a new generation (round 4) |
 | `markOne()`, `404` | Removes the row, then `reload()` starts a new generation |
-| `markOne()` and `markAll()`, `403` | `denied()` starts a new generation, clears the rows and calls `onAccessLost` |
+| Every inbox request, `403` (round 5) | `request()` calls `denied()`. It starts a new generation, clears the rows and calls `onAccessLost` |
 | `markAll()`, other answers | `reload()` starts a new generation |
 
 ## Review round 4 (PM-50 A)
@@ -284,7 +284,24 @@ Generalising check of both findings, every place that starts an inbox read:
 | `InboxLink` count read, on mount and on each count change | No (`background` route) | The newest count read wins |
 | App shell while `inboxDenied` holds | No read: neither `Inbox` nor `InboxLink` mounts | Not applicable |
 
+## Review round 5 (PM-51 B)
+David chose PM-51 B on 2026-12-10: one narrowed round for one finding. A `403` cleared only the inbox part that got it. Now one rule covers every inbox request.
+
+Generalising check, the `403` of every inbox request:
+
+| Request | Where the `403` goes |
+|---|---|
+| List, first load and filter change (`load()`) | `request()` calls `denied()`, which calls `onAccessLost` |
+| Load more (`loadMore()`) | The same, through `request()` |
+| Refresh (`reload()`) | The same, through `request()` |
+| Mark read (`markOne()`) | The same, through `request()` |
+| Mark all read (`markAll()`) | The same, through `request()` |
+| Unread count (`InboxLink`) | `InboxLink` calls `onAccessLost` |
+
+`onAccessLost` is `inboxAccessLost()` in `App.tsx`. It sets `inboxDenied` and starts the `/me` re-check. The shell then unmounts the inbox and the count link, so the rows and the count clear together.
+
 ## Decision log
+- 2026-12-10, round 5: the `403` rule lives in `request()`, the one wrapper of every `useInbox` request. So the per-path `403` branches of `markOne()` and `markAll()` are gone.
 - 2026-12-10, round 4: the denial state lives in the app shell, not in the inbox. The shell re-check remounts the screen, so the inbox cannot keep it.
 - 2026-12-10, round 3: the 403 of a mark calls the existing shell re-check (`onSessionChanged` in `App.tsx`), as the admin screens do. The shell then reads `/me` as background traffic.
 - 2026-12-10, round 3: a failed `notifications-purge` exits 1. The command has no exit code for a failure, and 1 already means "not done".

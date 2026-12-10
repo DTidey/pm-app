@@ -26,6 +26,11 @@
   - nothing after a rollback.
 - The end-to-end check on a connected browser inbox is a follow-up of packets 028 and 032.
 
+## Round 5 (PM-51 B)
+David chose PM-51 B on 2026-12-10: fix the one new finding of the Codex review of `eb062db`.
+- Every inbox `403`, from the list, Load more, refresh, count, Mark read or Mark all read, now goes to the shell denial.
+- The shell clears the rows and the count together, keeps the denial and sends no inbox request until `/me` answers.
+
 ## Round 4 (PM-50 A)
 David chose PM-50 A on 2026-12-10: fix findings 2 and 3 of the Codex review of `f4c3581` only.
 - A successful Mark read now reads the active filter again without the activity marker. In the Unread view the row leaves the list, and an older filter answer changes nothing.
@@ -70,7 +75,7 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
 - [x] AC7: Migration `0008` gives the runtime role exactly SELECT, INSERT and DELETE on `notification` and UPDATE on `read_at` only. Mark read runs as the runtime role. An update of another column fails. The downgrade revokes the grants. The newest-first page uses `ix_notification_recipient`.
 - [x] AC8: The 90-day purge, run as the runtime role, deletes a row 91 days old and keeps a row 89 days old. Task activity stays. It runs at start-up and every hour in the timer of packet 026, and through `notifications-purge`. The log line holds the number of deleted rows. The image entry point dispatches `notifications-purge`. A database failure of the command prints the error class only and exits 1.
 - [x] AC9: Build-plan condition 2: the purge publishes `notifications.changed {user_id}` through the outbox in its transaction. A connected hub listener receives exactly one event for each recipient whose inbox showed a deleted row, and none for other users. A rolled-back purge publishes nothing.
-- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once. A successful mark reads the active filter again without the marker. After a `403`, the denial stays and no inbox read goes out until `/me` answers.
+- [x] AC10: The web app has the inbox screen at `/inbox` and the unread count link for Contributors and administrators. The screen has keyboard access, empty, loading and error states and the narrow view. A Portfolio viewer sees neither. The count refreshes on load, on opening the inbox and after a mark. It has no timer. A role change drops the rows of the open inbox and reads the count again. A `404` that removes the last shown row reads again from the top when more rows exist. A `404` on Mark read drops every pending read and reads the active filter again. A `403` on a mark clears the rows at once. A successful mark reads the active filter again without the marker. After a `403`, the denial stays and no inbox read goes out until `/me` answers. Every inbox `403`, from any request, goes to the shell denial.
 - [x] AC11: The route inventories register the four routes: the list, Mark read and Mark all read are `interactive`, and the count is `background`. The two read routes open `actor_snapshot()`, and the two writes use `run_protected_write()`. AT-80 still holds: only a new assignee other than the actor gets a notification.
 - [x] AC12: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the change and the follow-ups.
 
