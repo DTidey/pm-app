@@ -212,6 +212,10 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       if (answer.kind === "ok") {
         edit((items) => items.map((item) => (item.id === id ? { ...item, read: true } : item)));
+        // Round 4 (NT-03, PM-50 A): a pending filter load can still hold the row as unread, and
+        // the Unread view must lose the row. reload() starts a new load generation and reads the
+        // active filter again, as background traffic without the marker (SES-01 item 3).
+        void reload();
       } else if (answer.kind === "not-found") {
         // NT-02: the row is gone or its task is not readable now. It leaves the list.
         edit((items) => items.filter((item) => item.id !== id), -1);

@@ -129,8 +129,10 @@ test("a row repeated on the next page shows once", async () => {
 
 // NT-03: Mark read is a user action with the CSRF token. The row shows read, the count refreshes
 test("Mark read marks the row and refreshes the count", async () => {
+  // Round 4: the mark reads the list again. The server then lists the row as read.
+  let reads = 0;
   const fetchMock = stubApi({
-    [ALL]: () => json(page([note(2)])),
+    [ALL]: () => (++reads === 1 ? json(page([note(2)])) : json(page([note(2, { read: true })]))),
     [readPath(2)]: () => new Response(null, { status: 204 }),
   });
   const { onCountChanged } = renderInbox();
@@ -243,6 +245,64 @@ test("a 403 on Mark all read clears the rows", async () => {
   expect(onAccessLost).toHaveBeenCalledTimes(1);
 });
 
+// Round 4 (NT-03, PM-50 A): in the Unread view a successful Mark read reads the active filter
+// again. The row leaves the list and the total drops.
+test("Mark read in the Unread view removes the row and lowers the total", async () => {
+  let reads = 0;
+  stubApi({
+    [ALL]: () => json(page([note(2), note(1)])),
+    [UNREAD]: () => (++reads === 1 ? json(page([note(2), note(1)])) : json(page([note(1)]))),
+    [readPath(2)]: () => new Response(null, { status: 204 }),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "unread" } });
+  await waitFor(() => expect(screen.getByText("2 of 2 shown")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Mark read: T-2 Task 2" }));
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  expect(screen.getByText("1 of 1 shown")).toBeTruthy();
+});
+
+// Round 4 (PM-50 A): a filter load that started before a successful Mark read answers later with
+// the row still unread. The old answer changes nothing, because the mark starts a new generation.
+test("a filter load that answers after a successful Mark read changes nothing", async () => {
+  const oldLoad = deferred();
+  let unreadReads = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(2), note(1)])),
+    [UNREAD]: () => (++unreadReads === 1 ? oldLoad.promise : json(page([note(1)]))),
+    [readPath(2)]: () => new Response(null, { status: 204 }),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "unread" } });
+  await waitFor(() => expect(callsTo(fetchMock, UNREAD)).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Mark read: T-2 Task 2" }));
+  await waitFor(() => expect(callsTo(fetchMock, UNREAD)).toHaveLength(2));
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  await act(async () => {
+    oldLoad.resolve(json(page([note(2), note(1)])));
+  });
+  expect(rows()).toEqual(["T-1"]);
+  expect(screen.queryByRole("button", { name: "Mark read: T-2 Task 2" })).toBeNull();
+});
+
+// Round 4 (SES-01 item 3): the read after a mark is automatic, so it carries no activity marker.
+// The mark itself is a user action and carries it.
+test("the read after a successful Mark read carries no activity marker", async () => {
+  let reads = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => (++reads === 1 ? json(page([note(2)])) : json(page([note(2, { read: true })]))),
+    [readPath(2)]: () => new Response(null, { status: 204 }),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2"]));
+  fireEvent.click(screen.getByRole("button", { name: "Mark read: T-2 Task 2" }));
+  await waitFor(() => expect(callsTo(fetchMock, ALL)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, ALL)[1])["X-PM-Interaction"]).toBeUndefined();
+  expect(headersOf(callsTo(fetchMock, readPath(2))[0])["X-PM-Interaction"]).toBe("user");
+});
+
 test("a failed Mark read shows an alert and keeps the row unread", async () => {
   stubApi({ [ALL]: () => json(page([note(2)])), [readPath(2)]: () => json({}, 500) });
   renderInbox();
@@ -254,7 +314,11 @@ test("a failed Mark read shows an alert and keeps the row unread", async () => {
 // Adversarial: a second click while the first Mark read is pending sends no second request
 test("a double click on Mark read sends one request", async () => {
   const held = deferred();
-  const fetchMock = stubApi({ [ALL]: () => json(page([note(2)])), [readPath(2)]: () => held.promise });
+  let reads = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => (++reads === 1 ? json(page([note(2)])) : json(page([note(2, { read: true })]))),
+    [readPath(2)]: () => held.promise,
+  });
   renderInbox();
   const button = await screen.findByRole("button", { name: "Mark read: T-2 Task 2" });
   fireEvent.click(button);
