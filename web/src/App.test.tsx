@@ -1614,6 +1614,83 @@ test("a 403 on Mark read keeps the denial and sends no inbox read until /me answ
   expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
 });
 
+// Round 5 (SES-01, AC-29, PM-51 B): one rule for every inbox 403. A list 403 clears the rows AND
+// the count, keeps the denial, and sends no inbox request until /me answers.
+test("a list 403 clears the rows and the count until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const recheck = deferred();
+  let meReads = 0;
+  let lists = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    [UNREAD_COUNT]: () => json({ unread: 4 }),
+    [INBOX_LIST]: () => (++lists === 1 ? json({ type: "forbidden" }, 403) : json({ items: [], total: 0, next_cursor: null })),
+  });
+  render(<App />);
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /unread/ })).toBeNull();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+});
+
+// Round 5 (PM-51 B): a count 403 clears the count AND the open inbox rows and labels, keeps the
+// denial, and sends no inbox request until /me answers.
+test("a count 403 clears the count and the open inbox rows until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const row = {
+    id: "0190e000-0000-7000-8000-000000000004",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000004", display_id: "T-4", title: "Task 4" },
+  };
+  const recheck = deferred();
+  const countAnswer = deferred();
+  let meReads = 0;
+  let counts = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    // The bar reads the count on mount, and opening the inbox reads it again. The second read is
+    // the newest one, and it answers 403.
+    [UNREAD_COUNT]: () => (++counts === 2 ? countAnswer.promise : json({ unread: 1 })),
+    [INBOX_LIST]: () => json({ items: [row], total: 1, next_cursor: null }),
+  });
+  render(<App />);
+  expect(await screen.findByText("Task 4")).toBeTruthy();
+  await waitFor(() => expect(counts).toBe(2));
+  await act(async () => {
+    countAnswer.resolve(json({ type: "forbidden" }, 403));
+  });
+  await waitFor(() => expect(screen.queryByText("Task 4")).toBeNull());
+  expect(screen.queryByText("Grace Hopper", { exact: false })).toBeNull();
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+});
+
 test("a 401 from the count read shows the sign-in link", async () => {
   signedIn({ [UNREAD_COUNT]: () => json({ type: "unauthenticated" }, 401) });
   render(<App />);

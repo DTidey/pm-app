@@ -77,6 +77,8 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     latest.current = { state, csrfToken, callbacks };
   });
 
+  // Set below, once `denied()` exists. `request()` reads it at answer time.
+  const deniedRef = useRef<() => void>(() => undefined);
   const request = useCallback(async <T,>(call: () => Promise<ApiResult<T>>) => {
     if (!open.current) {
       return null;
@@ -84,6 +86,12 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     const answer = await call();
     if (answer.kind === "signed-out") {
       latest.current.callbacks.onSignedOut(); // the app shell checks the session of the 401
+    }
+    // Round 5 (PM-51 B): one rule for every inbox request. A 403 goes to the shell denial, and
+    // the caller sees no answer.
+    if (answer.kind === "forbidden" && open.current) {
+      deniedRef.current();
+      return null;
     }
     return open.current ? answer : null;
   }, []);
@@ -173,6 +181,9 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     show({ kind: "forbidden" }, latest.current.state, loads.current);
     latest.current.callbacks.onAccessLost?.();
   }, [markBusy, show]);
+  useLayoutEffect(() => {
+    deniedRef.current = denied;
+  });
 
   // Change the shown rows in place. A row that is not shown any more changes nothing.
   const edit = useCallback(
@@ -223,8 +234,6 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         // Round 3 (AC-29): an older pending load can still hold the row. reload() starts a new
         // load generation, so every pending read is dropped, and reads the active filter again.
         void reload();
-      } else if (answer.kind === "forbidden") {
-        denied();
       } else if (answer.kind !== "signed-out") {
         setMarkFailed(true);
       }
@@ -232,7 +241,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         latest.current.callbacks.onCountChanged();
       }
     },
-    [request, edit, reload, denied],
+    [request, edit, reload],
   );
 
   const markAll = useCallback(async () => {
@@ -241,16 +250,12 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     if (answer === null || answer.kind === "signed-out") {
       return;
     }
-    if (answer.kind === "forbidden") {
-      denied();
-      return;
-    }
     if (answer.kind !== "ok") {
       setMarkFailed(true);
     }
     latest.current.callbacks.onCountChanged();
     await reload();
-  }, [request, reload, denied]);
+  }, [request, reload]);
 
   useLayoutEffect(() => {
     open.current = true;

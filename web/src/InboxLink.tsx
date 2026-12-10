@@ -12,18 +12,22 @@ interface InboxLinkProps {
   refresh: number;
   navigate: Navigate;
   onSignedOut: () => void;
+  // Round 5 (PM-51 B): a count 403 goes to the shell denial, as every inbox 403 does.
+  onAccessLost?: () => void;
 }
 
 export function inboxLabel(unread: number | null): string {
   return unread === null || unread === 0 ? "Inbox" : `Inbox (${unread} unread)`;
 }
 
-export function InboxLink({ refresh, navigate, onSignedOut }: InboxLinkProps) {
+export function InboxLink({ refresh, navigate, onSignedOut, onAccessLost }: InboxLinkProps) {
   const [unread, setUnread] = useState<number | null>(null);
   const requests = useRef(0);
   const signedOut = useRef(onSignedOut);
+  const accessLost = useRef(onAccessLost);
   useLayoutEffect(() => {
     signedOut.current = onSignedOut;
+    accessLost.current = onAccessLost;
   });
 
   useEffect(() => {
@@ -32,6 +36,10 @@ export function InboxLink({ refresh, navigate, onSignedOut }: InboxLinkProps) {
     void getUnreadCount().then((answer) => {
       if (answer.kind === "signed-out") {
         signedOut.current();
+      }
+      if (answer.kind === "forbidden" && active) {
+        accessLost.current?.();
+        return;
       }
       // The newest read wins. A failed read shows the plain label.
       if (!active || request !== requests.current) {

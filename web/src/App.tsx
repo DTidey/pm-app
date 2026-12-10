@@ -380,6 +380,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 refresh={inboxRefresh}
                 navigate={navigateRoute}
                 onSignedOut={screenSignedOut}
+                onAccessLost={inboxAccessLost}
               />
             )}
             <Link to={PROJECTS_PATH} navigate={navigateRoute}>
