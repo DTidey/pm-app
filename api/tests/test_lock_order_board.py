@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+import pm.modules.tasks.assignees as assignees_module
 from access_support import World
 from detail_support import DATA, FINANCE, INTRANET, PLATFORM
 from identity_support import execute, scalar
@@ -47,7 +48,7 @@ from pm.modules.tasks.schemas import (
 from pm.modules.tasks.service import create_task, move_task
 from pm.operator.access_change import dev_seed
 from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER
-from pm.policy.errors import InvalidReferenceError
+from pm.policy.errors import ForbiddenError, InvalidReferenceError
 from task_support import board_order, insert_task, task_row
 from test_operator_access import (
     DEMO_COLUMN_KEYS,
@@ -440,6 +441,79 @@ async def test_assignee_add_without_insert_locks_no_user(
     (write,) = recorder.writes()
     assert write.end == ("commit" if case == "existing" else "rollback")
     _check(write, _assign_start(created.id))
+
+
+# Packet 041 adversarial: an operational task (no project). The add skips step 2, and the `user`
+# rows still come at step 5 in ascending ID order. The actor (contributor) has the higher ID.
+async def test_assignee_add_operational_task(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    created = await _new(runtime, world, "Operational", project=None)
+    owner, contributor = world.users["owner"], world.users["contributor"]
+    actor = await world.actor("contributor")
+    recorder.clear()
+    _detail, added = await add_assignee(runtime, actor, created.id, owner)
+    assert added
+    expected = [
+        *_start(),
+        (4, "task", created.id, NO_KEY_UPDATE),
+        *[(5, "user", user_id, KEY_SHARE) for user_id in sorted([owner, contributor])],
+        *OUTBOX,
+    ]
+    _check(_only_write(recorder), expected)
+
+
+# Packet 041 adversarial: the actor can read the task but has no assign right, because the task is
+# archived (AC-08, LIF-01). The add answers 403 after the task row lock and before any `user`
+# lock, and rolls back. (A Portfolio viewer reads no task record, so the add answers 404 first.)
+async def test_assignee_add_forbidden_actor_locks_no_user(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    created = await _new(runtime, world, "Forbidden")
+    async with world.engine.begin() as connection:
+        archive = text("UPDATE task SET archived = true WHERE id = :t")
+        await connection.execute(archive, {"t": created.id})
+    owner = await world.actor("owner")
+    recorder.clear()
+    with pytest.raises(ForbiddenError):
+        await add_assignee(runtime, owner, created.id, world.users["contributor"])
+    (write,) = recorder.writes()
+    assert write.end == "rollback"
+    _check(write, _assign_start(created.id))
+
+
+class _AfterInsert(Exception):
+    """Raised by a patched step after the `task_assignment` insert."""
+
+
+# Packet 041 adversarial: a failure after the insert (the activity row raises). The transaction
+# rolls back after the ordered `user` locks. No assignment row stays, and the locks are gone: a
+# second transaction takes both `user` rows FOR UPDATE NOWAIT.
+async def test_assignee_add_failure_after_insert_releases_user_locks(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = await _new(runtime, world, "Fails")
+    owner, contributor = world.users["owner"], world.users["contributor"]
+
+    async def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise _AfterInsert
+
+    monkeypatch.setattr(assignees_module, "record_task_activity", fail)
+    recorder.clear()
+    with pytest.raises(_AfterInsert):
+        await add_assignee(runtime, await world.actor("owner"), created.id, contributor)
+    (write,) = recorder.writes()
+    assert write.end == "rollback"
+    users = [(5, "user", user_id, KEY_SHARE) for user_id in sorted([owner, contributor])]
+    _check(write, [*_assign_start(created.id), *users])
+    async with world.engine.begin() as connection:
+        rows = await connection.execute(
+            text('SELECT id FROM "user" WHERE id IN (:a, :b) ORDER BY id FOR UPDATE NOWAIT'),
+            {"a": owner, "b": contributor},
+        )
+        assert [row.id for row in rows] == sorted([owner, contributor])
+        count = text("SELECT count(*) FROM task_assignment WHERE task_id = :t")
+        assert await connection.scalar(count, {"t": created.id}) == 0
 
 
 # AC2 (assignee remove): the DELETE locks the assignment row at step 5
