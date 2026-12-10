@@ -77,14 +77,14 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
 - Logs: counts and error classes only (OPS-04).
 
 ## Validation
-- `make lint`: passed. Ruff, the format check, mypy (237 files), import-linter (4 contracts kept), tsc and ESLint.
-- `make test`: passed. pytest 2994 passed and 1 xfailed, the strict expected failure of packet 035. No test was skipped. Docker was available, so every testcontainers test ran.
-- Vitest 536 passed. The web build and the no-eval check passed.
-- The first full run failed 3 tests. The Alembic head test expected `0007`, and the README grant check did not parse `UPDATE (read_at)`. Both tests now know revision `0008`.
+Round 3, on the merged branch (`origin/main` at `4841254`):
+- `make lint`: passed. Ruff, the format check, mypy (238 files), import-linter (4 contracts kept), tsc and ESLint.
+- `make test`, pytest: 3012 passed, none skipped and no expected failure. Packet 041 removed the old strict expected failure. Docker was available, so every testcontainers test ran.
+- `make test`, web steps: two runs at a load average of about 10 on 4 cores failed one test. `scripts/eslint-config.test.mjs` timed out at 5 seconds during its full lint run.
+- At a load average of 3.8, the web steps passed: Vitest 540 passed in 26 files, and the build and the no-eval check passed. This packet does not change that test.
 - `make security`: passed. Bandit, pip-audit and npm audit in `web/` and `e2e/` found no issue.
 - `make precommit`: passed.
 - `.github/scripts/validate_pr.py`: passed, with this draft as the PR body, on base `62180cc`.
-- The numbers above are from round 3, on the merged branch.
 
 ## Open risks
 - Mark all read and the purge can lock the same old rows in different orders. PostgreSQL then ends one with a deadlock. `run_protected_write()` retries the mark, and the purge runs again in one hour.
