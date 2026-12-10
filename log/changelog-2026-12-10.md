@@ -40,4 +40,18 @@
 
 ## Why AT-108 is in the mapping
 - AT-108 (C) repeats its browser-state case "with an account switch instead of sign-out". The App must clear the browser state before it renders anything.
-- The Bea Admin test holds the clearing and checks that the App shows only "Loading.". That is part of AT-108. The full test needs a browser (packet 034).
+- The Bea Admin test holds the clearing and checks that the App shows only "Loading.". That is part of AT-108.
+- The full AT-108 needs a browser. Packet 034 is partial browser evidence. Its gaps are the live parts (packet 029), the focus frame (PM-23 A), hidden tabs and other browsers.
+
+# Packet 040, round 3 (Codex review of `5c589aa`)
+
+## Why the switch test checks the DOM, not only roles
+- Role queries skip elements with the `hidden` attribute. A switch that only hides the view of user A passed the heading check.
+- DEC-29.5 requires the clearing before any render of user B. The data of user A must not stay in the DOM either. Text queries find hidden elements, so the test uses them for the user bar and the list row.
+
+## Why `expectAdminClosed()` lists more forms
+- The member screen renders the bare heading "Team" while it loads and after a refused read. The old list matched only "Team <name>".
+- The admin navigation, the Reactivate button and the "Retire team" panel are also parts of the admin screens. A mutation that kept the member screen mounted passed the old checks.
+
+## Why the packet 034 text changed
+- Packet 034 runs only the non-live browser cases of AT-108. Its spec lists its own gaps. "Packet 034 covers it" claimed more than that.

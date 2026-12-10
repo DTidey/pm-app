@@ -1,3 +1,22 @@
+## Round 3 (Codex review of `5c589aa`, approve with nits)
+- F1: the account switch test checks, in the `waitFor` of the clearing, that the DOM holds no user bar of user A. It checks "Signed in as", "Ada Admin", the Sign out button and the list row "Grace Hopper" (`web/src/adminAccess.test.tsx`, the round 3 lines of the `waitFor`).
+  - Mutation 6: the switch hides the view of user A with the `hidden` attribute and does not unmount it. The test fails at the "Signed in as" check. The heading check alone passes.
+- F2: `expectAdminClosed()` checks the bare "Team" heading of the member screen. Generalising check: it also checks the "Retire team" heading, the admin navigation and the Reactivate button.
+  - Mutation 7: the App keeps the member screen mounted while the admin screens are closed. Two tests fail at the new checks. With the round 2 form of the helper, all tests pass.
+  - All 13 tests pass with the wider helper. No test depended on the gap.
+- F3: the spec and the test plan name packet 034 as partial browser evidence. They list its gaps:
+  - the live parts, which wait for packet 029
+  - the focus frame before `/me` answers (PM-23 A)
+  - hidden or suspended tabs, because headless Chromium never fires `visibilitychange`
+  - Firefox and WebKit (OI-16).
+- F4: the spec uses the active form "the App sends the list reload of user A". Generalising check: no other passive form and no other claim that another packet covers this work.
+- New AC7 records the rule of this round.
+- `git diff -- web/src/App.tsx` was empty after the mutation runs.
+- Round 3 runs:
+  - 240 runs of the file, 8 parallel workers: 0 failures.
+  - Full web suite: 5 runs, each 25 files and 503 tests passed.
+  - `make lint`, `make test`, `make security` and `make precommit` passed. `validate_pr.py` passed.
+
 ## Round 2 (Codex review of `7341c2d`, approve with nits)
 - F1: "a /me answer sent before the loss" now waits for the re-check `/me`, the body read of the early answer and `settle()`. Only then does it check the screens.
   - Mutation runs with a 30 ms delay in the body read:
@@ -7,7 +26,7 @@
     - the round 1 form of the test with the same mutation: it passes. So the round 1 form gave no proof when the body read was slow.
   - `git diff -- web/src/App.tsx` was empty after the runs.
 - F2: reload 3 of "an outdated list answer" adds the row "Hedy Lamarr". The test waits for that row before reload 2 answers 403.
-- F3: AT-108 (C, 03-access-control.md, section 5.5) covers part of AC1. Its account switch case requires the clearing before any render. The spec and the test plan map AC1 to AT-108 as partial evidence.
+- F3: AC1 is partial evidence for AT-108 (C, 03-access-control.md, section 5.5). Its account switch case requires the clearing before any render. The spec and the test plan map AC1 to AT-108 as partial evidence.
 - F4: the spec splits the long line on the first list load into two sentences.
 - STE: the spec, the test plan, this draft, the log and `CHANGELOG.md` use simple tenses and no "is pending".
 - Generalising check: the Bea Admin test now checks the clearing and the rendered hide in one `waitFor`. Before, a poll between the `caches.keys()` call and the React commit was possible. No other check in the file runs before its cause.
@@ -35,7 +54,7 @@
 - PR draft path: `.ai/pr-description/040-flaky-admin-access-test.md`
 - Requirements covered:
   - AC-16 (C) and DEC-29.5, AC-29 (C): no change. The tests check the fail-closed rule of packet 018, AC13.
-  - AT-108 (C), the account switch case, part: the Bea Admin test checks that the App withholds the signed-in view while the clearing waits.
+  - AT-108 (C), the account switch case, part. While the clearing waits, the Bea Admin test checks that the DOM holds no user bar and no data of user A.
 
 ## Acceptance Criteria
 - [x] AC1: The Bea Admin test checks the intended order. The App gets the 403 of user A and sends the re-check `/me` before the clearing ends. The test fails when `App.tsx` drops its generation check after the clearing.
@@ -44,6 +63,7 @@
 - [x] AC4: The file passes 240 runs under load (8 parallel runs) with 0 failures. The full web suite passes 5 runs.
 - [x] AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
 - [x] AC6: Each check that a screen stays closed, or that a name does not show, runs after the event that can cause the wrong result. That event is a request, a body read or a state change.
+- [x] AC7: `expectAdminClosed()` matches each heading, landmark and control of the admin screens, in the loading, error and loaded states. The account switch test checks that the DOM holds no user bar of user A during the clearing.
 
 ## Security Review
 - Security impact: none. Only a test file changes.
