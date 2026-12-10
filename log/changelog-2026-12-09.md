@@ -286,3 +286,39 @@ Packet: `docs/specs/034-at108-browser-cases.md`
 ## Why a failed purge stays open
 - `clearBrowserState()` can reject when the browser refuses a storage or Cache Storage delete. The page then stays on "Loading." and shows no content. This fails closed.
 - The `/me` path has the same behaviour. David decided PM-37 A: a later web packet handles it.
+
+# Packet 035: lock-order tests for board column and task rows
+
+## Why the recorder asks PostgreSQL, not the SQL text
+- The packet 038 recorder classifies each statement by its text and replays a `SELECT ... FOR` after the command to find the keys. It sees explicit lock statements only.
+- An UPDATE and a foreign key check also lock rows. The text does not show these locks, and the replay cannot show the mode.
+- `pgrowlocks` reports the rows that one backend holds now, with the mode. A second connection reads it after each statement. A new row lock, or a stronger mode on a held row, is a lock of that statement.
+- So the recorder sees the implicit locks and can report a lock upgrade. Without the mode, an upgrade looks like a repeated lock.
+
+## Why the recorder ignores rows that the transaction inserted
+- The second connection cannot see an uncommitted row, so it cannot name its key.
+- No other transaction can see that row either. So no transaction can wait for its lock, and it cannot take part in a deadlock.
+
+## Why one statement can have "no fixed order"
+- The recorder sees the locks after each statement, not inside it.
+- `SELECT ... ORDER BY id FOR ...` locks its rows in the sort order. Any other statement that newly locks two rows of one table, or rows at two steps, has an order that the recorder cannot prove. So it reports the statement.
+- The foreign key checks of one INSERT run in constraint trigger order. This is how the test found the `task_assignment` insert.
+
+## Why the assignee add gap is a question, not a fix
+- The brief allows no application change, and asks for a stop with evidence when a test finds a real break.
+- The break is in step 5 (`user` rows), not in the column or task order of N-002. Its risk today is low: only the access changes lock `user` rows `FOR UPDATE`, and they hold `disclosure_revision` exclusively first.
+- So the packet finishes its scope, and the test accepts exactly this one statement. A fix packet changes the test to the strict check.
+
+## Why the concurrency tests spy on the retry check
+- `run_protected_write()` retries a deadlock up to 3 times. A deadlock in a test therefore ends in success, and nobody sees it.
+- The spy on `_retryable()` records the SQLSTATE of every database error of a write. Each test asserts an empty list.
+- The first version of the barrier waited again on the retry. A mutation that took the task row before the columns then failed as a barrier timeout. The barrier now lets a retry pass, so the same mutation fails with `['40P01']`.
+
+## Why the move and team change test uses a hold, not a barrier
+- A team change takes `disclosure_revision` `FOR UPDATE`, and a move takes it `FOR SHARE`. The two never run their column and task steps at the same time.
+- So a barrier before the column locks never releases. The hold makes the first write keep every lock up to its task row. The second write then waits for a lock, as `pg_stat_activity` shows.
+
+## Why the inventory reads the syntax tree
+- A text match also finds comments and docstrings, and misses a call that spans lines.
+- The `ast` scan finds calls only. The tables with a foreign key to `task` come from the metadata, so a new child table joins the scan by itself.
+- The scan lists direct sites, not every caller of a helper. The runtime tests cover the callers.
