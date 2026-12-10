@@ -39,6 +39,8 @@ export interface InboxCallbacks {
   onSignedOut: () => void;
   // The unread count can have changed: the indicator reads it again.
   onCountChanged: () => void;
+  // Round 3 (AC-29): a 403 on a mark. The app shell checks the session and the role again.
+  onAccessLost?: () => void;
 }
 
 // Append `more` to `items`, without a second copy of an ID.
@@ -163,6 +165,15 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load);
   }, [request, show]);
 
+  // Round 3 (NT-02, AC-29): a 403 on a mark means the role changed. Drop every pending read, clear
+  // the rows and labels at once, and let the app shell check the session again.
+  const denied = useCallback(() => {
+    loads.current += 1;
+    markBusy(false);
+    show({ kind: "forbidden" }, latest.current.state, loads.current);
+    latest.current.callbacks.onAccessLost?.();
+  }, [markBusy, show]);
+
   // Change the shown rows in place. A row that is not shown any more changes nothing.
   const edit = useCallback(
     (change: (items: InboxItem[]) => InboxItem[], totalDelta = 0) => {
@@ -205,10 +216,11 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         // NT-02: the row is gone or its task is not readable now. It leaves the list.
         edit((items) => items.filter((item) => item.id !== id), -1);
         // Round 2 (NT-03): the next cursor can anchor on the removed row, which now gives 400.
-        // With more rows to read, read again from the top for a fresh cursor and the next rows.
-        if (shown.current?.page.next_cursor != null) {
-          void reload();
-        }
+        // Round 3 (AC-29): an older pending load can still hold the row. reload() starts a new
+        // load generation, so every pending read is dropped, and reads the active filter again.
+        void reload();
+      } else if (answer.kind === "forbidden") {
+        denied();
       } else if (answer.kind !== "signed-out") {
         setMarkFailed(true);
       }
@@ -216,7 +228,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         latest.current.callbacks.onCountChanged();
       }
     },
-    [request, edit, reload],
+    [request, edit, reload, denied],
   );
 
   const markAll = useCallback(async () => {
@@ -225,12 +237,16 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     if (answer === null || answer.kind === "signed-out") {
       return;
     }
+    if (answer.kind === "forbidden") {
+      denied();
+      return;
+    }
     if (answer.kind !== "ok") {
       setMarkFailed(true);
     }
     latest.current.callbacks.onCountChanged();
     await reload();
-  }, [request, reload]);
+  }, [request, reload, denied]);
 
   useLayoutEffect(() => {
     open.current = true;

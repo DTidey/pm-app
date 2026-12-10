@@ -35,10 +35,17 @@ function renderInbox() {
   const navigate = vi.fn();
   const onSignedOut = vi.fn<() => void>();
   const onCountChanged = vi.fn<() => void>();
+  const onAccessLost = vi.fn<() => void>();
   const view = render(
-    <Inbox me={CONTRIBUTOR} navigate={navigate} onSignedOut={onSignedOut} onCountChanged={onCountChanged} />,
+    <Inbox
+      me={CONTRIBUTOR}
+      navigate={navigate}
+      onSignedOut={onSignedOut}
+      onCountChanged={onCountChanged}
+      onAccessLost={onAccessLost}
+    />,
   );
-  return { navigate, onSignedOut, onCountChanged, unmount: view.unmount };
+  return { navigate, onSignedOut, onCountChanged, onAccessLost, unmount: view.unmount };
 }
 
 function states(): string[] {
@@ -139,8 +146,10 @@ test("Mark read marks the row and refreshes the count", async () => {
 
 // NT-02: a 404 means the row is gone or its task is not readable now. The row leaves the list.
 test("Mark read of a row that is gone drops the row", async () => {
+  // Round 3: the 404 reads the list again. The server no longer lists the row.
+  let reads = 0;
   stubApi({
-    [ALL]: () => json(page([note(2), note(1)])),
+    [ALL]: () => (++reads === 1 ? json(page([note(2), note(1)])) : json(page([note(1)]))),
     [readPath(2)]: () => json({ type: "not_found" }, 404),
   });
   const { onCountChanged } = renderInbox();
@@ -174,6 +183,64 @@ test("an empty page with a next cursor shows Load more, not the empty state", as
   renderInbox();
   expect(await screen.findByRole("button", { name: "Load more" })).toBeTruthy();
   expect(screen.queryByText("No notifications.")).toBeNull();
+});
+
+// Round 3 (NT-02, AC-29): a 404 on Mark read invalidates every pending read, also on a page with
+// no next cursor. An older filter-change load that answers later with the revoked row does not
+// bring it back. The inbox reads the active filter again.
+test("a 404 drops a pending filter load, so the revoked row does not come back", async () => {
+  const oldLoad = deferred();
+  let unreadReads = 0;
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(2)])),
+    [UNREAD]: () => (++unreadReads === 1 ? oldLoad.promise : json(page([]))),
+    [readPath(2)]: () => json({ type: "not_found" }, 404),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2"]));
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "unread" } });
+  await waitFor(() => expect(callsTo(fetchMock, UNREAD)).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Mark read: T-2 Task 2" }));
+  await waitFor(() => expect(rows()).toEqual([]));
+  await act(async () => {
+    oldLoad.resolve(json(page([note(2)])));
+  });
+  expect(screen.queryByText("Task 2")).toBeNull();
+  expect(rows()).toEqual([]);
+  expect(await screen.findByText("No unread notifications.")).toBeTruthy();
+  expect(callsTo(fetchMock, UNREAD)).toHaveLength(2);
+});
+
+// Round 3 (NT-02, AC-29): a 403 on Mark read (the role changed) clears the rows and labels at
+// once, drops pending reads and asks the app shell to check the session again.
+test("a 403 on Mark read clears the rows before any new answer", async () => {
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(2), note(1)])),
+    [readPath(2)]: () => json({ type: "forbidden" }, 403),
+  });
+  const { onAccessLost } = renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
+  fireEvent.click(screen.getByRole("button", { name: "Mark read: T-2 Task 2" }));
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(rows()).toEqual([]);
+  expect(screen.queryByText("Task 1")).toBeNull();
+  expect(screen.queryByText("Grace Hopper", { exact: false })).toBeNull();
+  expect(onAccessLost).toHaveBeenCalledTimes(1);
+  expect(callsTo(fetchMock, ALL)).toHaveLength(1);
+});
+
+// Round 3: a 403 on Mark all read clears the rows in the same way
+test("a 403 on Mark all read clears the rows", async () => {
+  stubApi({
+    [ALL]: () => json(page([note(2)])),
+    [READ_ALL]: () => json({ type: "forbidden" }, 403),
+  });
+  const { onAccessLost } = renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-2"]));
+  fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(rows()).toEqual([]);
+  expect(onAccessLost).toHaveBeenCalledTimes(1);
 });
 
 test("a failed Mark read shows an alert and keeps the row unread", async () => {

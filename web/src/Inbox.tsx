@@ -16,13 +16,16 @@ interface InboxProps {
   navigate: Navigate;
   onSignedOut: () => void;
   onCountChanged: () => void;
+  // Round 3: a 403 on a mark. The app shell checks the session again.
+  onAccessLost?: () => void;
 }
 
 const STATE_LABELS: Record<InboxState, string> = { all: "All", unread: "Unread" };
 
-export function Inbox({ me, navigate, onSignedOut, onCountChanged }: InboxProps) {
+export function Inbox(props: InboxProps) {
+  const { me, navigate, onSignedOut, onCountChanged, onAccessLost } = props;
   const [state, setState] = useState<InboxState>("all");
-  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged });
+  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost });
   return (
     <section aria-labelledby="inbox-heading">
       <h2 id="inbox-heading">Inbox</h2>

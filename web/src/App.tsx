@@ -499,6 +499,7 @@ function Screen(props: ScreenProps) {
         navigate={navigate}
         onSignedOut={onSignedOut}
         onCountChanged={onInboxChanged}
+        onAccessLost={onSessionChanged}
       />
     ) : (
       <NotFound navigate={navigate} />
