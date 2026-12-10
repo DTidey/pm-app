@@ -213,6 +213,12 @@ Paths left out, and why:
 - The `dev-seed` lock tests of packet 038 keep only the first lock of each row. They assert no modes (Codex finding 3, round 4). So an upgrade on an existing fixture row can pass them (David, PM-44 A, 2026-12-10).
 - The suffix check and the concurrency hold stay open risks, as above (Codex findings 4 and 5, round 4, David, PM-44 A, 2026-12-10).
 
+- Round 4 review findings 1, 3, 4 and 5 are open risks (David, PM-45 A, 2026-12-10):
+  - Finding 1: the inventory does not list the operational move and the move to the current state. Their lock sequences have no recorder test.
+  - Finding 3: `writes()` drops a transaction whose first lock is not in step 1. A separate preflight transaction would not be checked.
+  - Finding 4: the reorder tests compare a flat lock list. They do not prove that one statement locks the target and the column rows.
+  - Finding 5: the inventory misses a module-qualified helper call such as `ranks.lock_columns(...)`.
+
 ## Follow-ups
 - Next docs sync: record the N-002 Increment 2 evidence in 06-delivery-and-acceptance (GATE-I2 evidence) and in 07-decision-register (DEC-37.13, N-002 row). Also update `docs/reviews/gate-i2-evidence.md`.
 - The AT-106 scenarios stay with their features (DEC-45.15):

@@ -128,6 +128,12 @@ Left out: team retirement, project, team, membership and user writes, the reads 
 - The concurrency tests prove no deadlock for their interleavings only. The per-path order tests are the general proof.
 - The inventory lists direct lock sites, not every caller of a helper. The per-path tests cover the callers.
 
+- Round 4 review findings 1, 3, 4 and 5 are open risks (David, PM-45 A, 2026-12-10):
+  - Finding 1: the inventory does not list the operational move and the move to the current state. Their lock sequences have no recorder test.
+  - Finding 3: `writes()` drops a transaction whose first lock is not in step 1. A separate preflight transaction would not be checked.
+  - Finding 4: the reorder tests compare a flat lock list. They do not prove that one statement locks the target and the column rows.
+  - Finding 5: the inventory misses a module-qualified helper call such as `ranks.lock_columns(...)`.
+
 ## Follow-ups
 - The fix packet for the assignee add (PM-40 A) owns this criterion. The assignee add locks the actor and assignee `user` rows in ascending ID order.
   - Decision: David, PM-44 A, 2026-12-10.
@@ -146,3 +152,4 @@ Left out: team retirement, project, team, membership and user writes, the reads 
 - `75164d9` (Codex): changes requested. Findings 1 to 5. Round 2 fixes findings 2, 4 and 5. Findings 1 and 3 follow David's PM-40 A.
 - `0509e32` (Codex): changes requested. Round 3 fixes findings 2, 4 and 6. Findings 3 and 5 are open risks. The AC2/AC9 split follows David's PM-43 A.
 - `b8e2aad` (Codex): changes requested. Round 4 moves AC9 to "Follow-ups" and fixes finding 2. Findings 3, 4 and 5 are open risks. Both follow David's PM-44 A.
+- `a2302a2` (Codex): changes requested. Hermes fixed finding 2 by hand (David, PM-45 A, 2026-12-10). The expected column keys now come from the fixture, not from `task_columns()`. Findings 1, 3, 4 and 5 are open risks.

@@ -32,7 +32,7 @@ from pm.modules.tasks.assignees import add_assignee, remove_assignee
 from pm.modules.tasks.edit import update_task
 from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.errors import ReorderConflictError
-from pm.modules.tasks.ranks import RANK_REPAIR_LENGTH, Column, task_columns
+from pm.modules.tasks.ranks import RANK_REPAIR_LENGTH, Column
 from pm.modules.tasks.reorder import reorder_task
 from pm.modules.tasks.schemas import (
     ReorderEdge,
@@ -90,8 +90,16 @@ async def _new(
 
 
 def _columns(project: uuid.UUID | None, team: uuid.UUID, *states: WorkflowState) -> list[Any]:
-    """The step 3 locks of these columns, in key order."""
-    keys = sorted({column.lock_key for column in task_columns(project, team, set(states))})
+    """The step 3 locks of these columns, in key order.
+
+    The expected columns come from the fixture's boards, scopes and states. They do not come
+    from `task_columns()`, the helper that the application uses to choose its locks. So a
+    helper bug, for example the team ID as the project board scope, fails the test.
+    """
+    columns = {Column(Board.TEAM, team, state) for state in states}
+    if project is not None:
+        columns |= {Column(Board.PROJECT, project, state) for state in states}
+    keys = sorted({column.lock_key for column in columns})
     return [(3, ADVISORY, key, EXCLUSIVE) for key in keys]
 
 
