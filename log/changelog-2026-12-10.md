@@ -27,3 +27,23 @@
 ## Why the inventory stays as it is
 - Codex finding 3: the scan keeps one entry for each function and lock kind. So a second call of the same kind in a listed function is not new. The scan also does not read `FOR` clauses in SQL text.
 - David decided that the static inventory is best effort (PM-40 A). The runtime tests of each path are the real control. The two patterns are open risks.
+
+# Packet 035, round 3: Codex review of `0509e32` and David's PM-43 A
+
+## Why AC2 splits into AC2 and AC9
+- David decided PM-43 A on 2026-12-10. AC2 covers every listed path except the assignee add. The tests prove it, so AC2 is checked.
+- AC9 holds the assignee add: "the assignee add locks the actor and assignee `user` rows in ascending ID order". The fix packet of PM-40 A delivers it.
+- `validate_pr.py` reads every `- ACn:` line of the spec and needs `- [x] ACn` in the PR body and the draft. It has no form for a criterion that a later packet delivers.
+- A checked AC9 claims work that this packet does not do. A malformed AC9 line slips past the pattern. Both hide the gap, so neither is used. The PR draft asks David instead.
+
+## Why every per-path test compares the full lock records
+- Codex finding 4: the reopen test checked the mode of the team row only. A wrong mode on another row, for example the project `FOR UPDATE`, passed.
+- `Transaction.records()` gives each lock with its first mode. Each per-path test compares the whole list, so the project `FOR SHARE` and every other mode are checked.
+
+## Why the operational reorder on the project board is a path
+- Codex finding 2: an operational task is on no project board. A reorder request for that board still locks the revision and the task row before it answers `409`.
+- So it is a write path that locks a task row. The new test checks the two locks, their modes and the rollback.
+
+## Why two Codex findings stay open risks
+- Finding 3: a trailing SQL comment that ends with `ORDER BY <table>.id FOR ...` can fool the suffix check. The recorder is best effort, and no statement of `api/src/pm` has such a comment.
+- Finding 5: the barrier releases both writes before the first contested lock. So the column lock can see no contention in a run. A follow-up adds a hold at the first contested lock.

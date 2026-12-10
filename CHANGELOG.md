@@ -153,6 +153,7 @@ Release policy:
   - an inventory test of every statement in `api/src/pm` that locks a column or a task row. It is best effort
   - no application change. Known gap: the assignee add locks two `user` rows in foreign key order, not in ID order. Its full check is a strict expected failure, and a separate packet fixes it (David, PM-40 A, 2026-12-10)
   - review round 2: a multi-row lock counts as ordered only with a top-level ascending ID sort. The barrier tests assert which write arrives first.
+  - review round 3: each per-path test checks the mode of every lock. A reorder of an operational task on the project board is a listed path. The assignee add order is AC9, which moves to the fix packet (David, PM-43 A, 2026-12-10).
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
