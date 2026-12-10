@@ -17,7 +17,15 @@ from websockets.exceptions import InvalidStatus
 
 from access_support import World
 from detail_support import new_task
-from live_support import close_of, dial, live_client, only_connection, serve, until
+from live_support import (
+    close_of,
+    dial,
+    live_client,
+    only_connection,
+    records_of,
+    serve,
+    until,
+)
 from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import runtime as runtime_module
 from pm.live.hub import LiveHub
@@ -98,3 +106,24 @@ async def test_summary_line(
         "outbox_purge=3@",
     ):
         assert field in line, field
+
+
+# Round 2, finding 3 (AC11, OPS-04): Uvicorn logs each WebSocket handshake through uvicorn.error at
+# INFO, with the path. At the deployed log level, an accepted and a refused handshake with a
+# marker in the query string leave no record with the marker.
+async def test_handshake_records_hold_no_query_string(app: FastAPI, world: World) -> None:
+    token = (await world.browser(app, "contributor")).session_token
+    assert token is not None
+    marker = "q-marker-7f3a"
+    # Uvicorn configures its loggers when the server starts, which removes earlier handlers.
+    async with serve(app, log_level="info") as url:
+        with records_of("uvicorn.error") as records:
+            async with live_client(f"{url}?token={marker}", token):
+                await only_connection(app)
+            with pytest.raises(InvalidStatus):
+                async with dial(f"{url}?token={marker}", token, origin="https://evil.example"):
+                    pass
+    messages = [record.getMessage() for record in records]
+    assert any('"WebSocket /api/v1/live" [accepted]' in text for text in messages), messages
+    assert any('"WebSocket /api/v1/live" 403' in text for text in messages), messages
+    assert not [text for text in messages if marker in text]

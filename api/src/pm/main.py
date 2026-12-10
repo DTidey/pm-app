@@ -36,6 +36,7 @@ from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine, driver_connect_args
+from pm.live import handshake_log
 from pm.live import router as live_router
 from pm.live.hub import LiveHub
 from pm.live.registry import LiveRegistry
@@ -132,6 +133,7 @@ def create_app(
     settings = settings if settings is not None else RuntimeSettings()
     identity = identity if identity is not None else IdentitySettings()
     log_redaction.install()
+    handshake_log.install()  # packet 027, round 2: no query string in handshake records
     engine = create_runtime_engine(settings)
     # Packet 026 (DEC-45.3): the live hub, on its own LISTEN connection with the engine's TLS rules.
     hub = LiveHub(engine, driver_connect_args(tls_required=settings.tls_required))
