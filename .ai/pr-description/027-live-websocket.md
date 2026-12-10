@@ -54,7 +54,14 @@
 
 ## Validation
 - All commands ran with a private environment: `UV_PROJECT_ENVIRONMENT=/dev/shm/p027/venv uv sync --locked`, then `uv run --no-sync` for every Python tool. The shared `.venv` did not change.
-- Round 3 results, on the tip of this branch:
+- Round 4 results, on the tip of this branch (after the merge of `origin/main`):
+  - `make lint` commands: ruff check, ruff format check, mypy (253 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+  - pytest: 3,085 passed, 0 skipped, no xfail. Packet 041 closed the gap that was the xfail. Docker ran every testcontainers test.
+  - Vitest: 506 passed in 25 files. The web build and the no-eval check pass.
+  - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+  - `make precommit` commands: the ruff and ruff-format hooks pass.
+  - `.github/scripts/validate_pr.py` passes on this PR draft.
+- Round 3 results:
   - `make lint` commands: ruff check, ruff format check, mypy (250 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
   - pytest: 3,065 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
   - Vitest: 506 passed in 25 files. The web build and the no-eval check pass.
