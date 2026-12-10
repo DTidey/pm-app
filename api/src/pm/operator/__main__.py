@@ -7,7 +7,8 @@
   dev-seed                                            development only: synthetic user roles,
                                                       the access fixture and the demo fixture
 
-Exit status: 0 done, 1 refused, 2 invalid input or settings.
+Exit status: 0 done, 1 refused (or, for notifications-purge, a database failure), 2 invalid input
+or settings.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import sys
 from collections.abc import Sequence
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from pm.auth.bootstrap import BootstrapOutcome
 from pm.auth.sessions import purge_sessions
@@ -92,11 +94,17 @@ async def _purge(settings: OperatorSettings) -> int:
 
 
 async def _purge_notifications(settings: OperatorSettings) -> int:
-    """Packet 031 (DEC-45.17): a manual run of the hourly notification purge."""
+    """Packet 031 (DEC-45.17): a manual run of the hourly notification purge.
+
+    Round 3 (OPS-04): a database or network failure prints the error class only. Its text can
+    hold driver diagnostics, so it never reaches the output."""
     engine = operator_engine(settings)
     try:
         async with engine.begin() as connection:
             count, events = await purge_notifications(connection)
+    except (SQLAlchemyError, OSError) as error:
+        print(f"notifications-purge: failed ({type(error).__name__})", file=sys.stderr)
+        return EXIT_REFUSED
     finally:
         await engine.dispose()
     print(f"notifications-purge: deleted {count} notifications, published {events} inbox events")

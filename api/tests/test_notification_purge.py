@@ -32,6 +32,7 @@ from pm.live import purge as live_purge
 from pm.live.hub import HubEvent
 from pm.modules.notifications import purge as purge_module
 from pm.modules.notifications.purge import purge_notifications, run_notification_purge
+from pm.operator import __main__ as operator_main
 from pm.operator.__main__ import main
 
 OLD, YOUNG = "91 days", "89 days"
@@ -210,3 +211,24 @@ async def test_purge_waits_for_an_access_change(
         assert not purge.done()
         await transaction.commit()
     assert await asyncio.wait_for(purge, 10) == (1, 1)
+
+
+# AC8 adversarial (round 3, OPS-04): a database failure of the operator command prints the error
+# class only and exits nonzero. The driver text, with its marker, never reaches the output.
+async def test_operator_command_failure_prints_class_only(
+    identity_urls: tuple[str, str], monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    marker = "secret-diagnostic-7f3a"
+
+    async def broken(_connection: AsyncConnection) -> tuple[int, int]:
+        raise OperationalError("DELETE FROM notification", {}, Exception(marker))
+
+    monkeypatch.setattr(operator_main, "purge_notifications", broken)
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", identity_urls[0])
+    monkeypatch.setenv("PM_OIDC_ISSUER", "https://issuer.test.invalid")
+    monkeypatch.setenv("PM_ENVIRONMENT", "test")
+    code = await asyncio.to_thread(main, ["notifications-purge"])
+    out, err = capsys.readouterr()
+    assert code == operator_main.EXIT_REFUSED
+    assert marker not in out + err
+    assert err == "notifications-purge: failed (OperationalError)\n"
