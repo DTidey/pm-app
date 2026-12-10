@@ -55,11 +55,13 @@
 - Logs: counts and error classes only (OPS-04).
 
 ## Validation
-- `make lint`: to record.
-- `make test`: to record.
-- `make security`: to record.
-- `make precommit`: to record.
-- `.github/scripts/validate_pr.py`: to record.
+- `make lint`: passed. Ruff, the format check, mypy (237 files), import-linter (4 contracts kept), tsc and ESLint.
+- `make test`: passed. pytest 2993 passed and 1 xfailed, the strict expected failure of packet 035. No test was skipped. Docker was available, so every testcontainers test ran.
+- Vitest 532 passed. The web build and the no-eval check passed.
+- The first full run failed 3 tests. The Alembic head test expected `0007`, and the README grant check did not parse `UPDATE (read_at)`. Both tests now know revision `0008`.
+- `make security`: passed. Bandit, pip-audit and npm audit in `web/` and `e2e/` found no issue.
+- `make precommit`: passed.
+- `.github/scripts/validate_pr.py`: passed, with this draft as the PR body, on base `62180cc`.
 
 ## Open risks
 - Mark all read and the purge can lock the same old rows in different orders. PostgreSQL then ends one with a deadlock. `run_protected_write()` retries the mark, and the purge runs again in one hour.
