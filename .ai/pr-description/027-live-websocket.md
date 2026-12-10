@@ -54,14 +54,14 @@
 
 ## Validation
 - All commands ran with a private environment: `UV_PROJECT_ENVIRONMENT=/dev/shm/p027/venv uv sync --locked`, then `uv run --no-sync` for every Python tool. The shared `.venv` did not change.
-- `make lint` commands: ruff check, ruff format check, mypy (243 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
-- `make test` commands:
-  - pytest: 3,029 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
-  - One failure in the last full run: `test_search_plans.py::test_prefixed_terms_use_the_unique_index[P-1000104-...-contributor]`. The PostgreSQL planner chose another plan once. This packet does not touch search. The file passed 3 runs alone, and the test passed in the earlier full run.
+- Round 2 results, on the tip of this branch:
+  - `make lint` commands: ruff check, ruff format check, mypy (246 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+  - pytest: 3,053 passed, 1 xfailed (the known packet 035 gap), 0 skipped. Docker ran every testcontainers test.
   - Vitest: 506 passed in 25 files. The web build and the no-eval check pass.
-- `make security` commands: Bandit, pip-audit (no known vulnerabilities, with `websockets` 17.4), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
-- `make precommit` commands: ruff and ruff-format hooks pass.
-- `.github/scripts/validate_pr.py` passes on this PR draft.
+  - `make security` commands: Bandit, pip-audit (no known vulnerabilities, with `websockets` 17.4), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+  - `make precommit` commands: the ruff and ruff-format hooks pass.
+  - `.github/scripts/validate_pr.py` passes on this PR draft.
+- Round 1 note: one full run had a planner flake in `test_search_plans.py`. It did not come back in round 2.
 - Baseline check (round 1, not a fault check): the new test files ran against the code of `main` (`62180cc`) in a `git archive` copy. Ten files stopped at collection with `ImportError`, and three tests failed. This shows only that the tests need the new code.
 - Fault checks (round 2): each fault of findings 1 to 5 went into the working tree, and the matching tests failed. Then the file came back from a copy, and `git status` was clean. The test plan, "Test-first evidence", lists each fault and each failing test:
   - finding 1, the round 1 send budget: 2 of the 5 send-deadline tests fail. With no deadline check before the write: 3 of 5 fail
