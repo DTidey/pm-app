@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 
@@ -99,6 +99,33 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/search",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
+        # Packet 027 AC9: the live WebSocket endpoint is always background (SES-01 item 4).
+        assert activity_class(app, "/api/v1/live") is ActivityClass.BACKGROUND
+    finally:
+        await app.state.engine.dispose()
+
+
+# Packet 027 AC9 adversarial: a WebSocket route under /api/v1 without the background class is
+# found, also one that declares the interactive class
+async def test_adversarial_websocket_route_detected() -> None:
+    app = _app()
+    router = APIRouter(prefix="/api/v1")
+
+    @router.websocket("/socket-without-class")
+    async def plain(websocket: WebSocket) -> None:
+        await websocket.close()
+
+    @router.websocket("/socket-interactive")
+    async def interactive(websocket: WebSocket) -> None:
+        await websocket.close()
+
+    interactive.pm_activity_class = ActivityClass.INTERACTIVE  # type: ignore[attr-defined]
+    app.include_router(router)
+    try:
+        assert unprotected_api_routes(app) == [
+            "['WEBSOCKET'] /api/v1/socket-without-class",
+            "['WEBSOCKET'] /api/v1/socket-interactive",
+        ]
     finally:
         await app.state.engine.dispose()
 
