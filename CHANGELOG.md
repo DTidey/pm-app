@@ -154,6 +154,11 @@ Release policy:
   - sign-out, suspension, a lost `session_ended` and a `LISTEN` reconnect close the connection, with a 5-second reconciliation. `connection.closed` is the WebSocket close frame with code 4001 `session_ended`
   - the hourly timer also purges ended sessions. A summary log line every 60 seconds
   - Uvicorn starts with `--ws-max-size 16384`.
+  - Round 2 (Codex review):
+    - The send budget starts before the session step. After an event loop stall past either deadline, no frame reaches the transport.
+    - A socket that waits for `hello` counts toward the session limit, and session end and the deadlines close it.
+    - Uvicorn's WebSocket handshake log records hold no query string.
+    - Deep JSON nesting and a token outside the base64url alphabet in `hello` close with `protocol`, not with an error.
 - The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs six new cases in Chromium. The packet also fixes the browser purge of the web client:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab

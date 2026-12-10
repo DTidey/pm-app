@@ -20,6 +20,9 @@ Spec: `docs/specs/027-live-websocket.md`
   - `dial()` and `live_client()` connect with a real `websockets` client. The session cookie travels in the `Cookie` header.
   - `set_idle_deadline()` and `set_absolute_deadline()` move the session clocks on the owner role. `deadline_epoch()` reads the earlier deadline from the database.
   - `spy_sends()` records the wall time of every frame just before the socket, in the server.
+- `records_of()` attaches a handler to named loggers. Uvicorn's loggers do not propagate to pytest's handler, and Uvicorn removes earlier handlers when the server starts.
+- `serve(app, log_level="info")` runs Uvicorn at the deployed log level, with its default logging configuration.
+- Round 2: `record_writes()` in `test_live_send_deadline.py` records every write to the asyncio transport of the Uvicorn protocol. The client turns compression off, so the test marker stays readable in the bytes.
 - The `app` fixture has no lifespan. A test that needs the hub, the purges or the reconciliation enters `app.router.lifespan_context(app)`.
 - Some tests lower a timing constant with `monkeypatch`, for example the heartbeat interval or a limit. Each test names the constant.
 - The back-pressure test uses a raw socket with a 4 KiB receive buffer. The `websockets` sans-I/O `ClientProtocol` does the handshake and `hello`. Then the socket never reads again.
@@ -29,16 +32,16 @@ Spec: `docs/specs/027-live-websocket.md`
 | AC | Tests |
 |---|---|
 | AC1 | `api/tests/test_live_dependency.py`: `test_websockets_pinned_and_selected`, `test_lock_entry`. `tests/test_repo_config.py`: `test_pyproject_tooling` (the pin registry accepts the two-part pin on line 17), `test_adversarial_python_pin_drift_detected` (3 new `websockets` cases), `test_consistent_python_patch_bump_passes`. `make security` (pip-audit) |
-| AC2 | `api/tests/test_live_handshake.py`: `test_valid_handshake`, `test_subprotocol_among_others`, `test_refused_handshake` (6 cases), `test_two_origin_headers_refused`, `test_refused_session` (5 cases), `test_process_limit`, `test_waiting_connection_counts`, `test_bad_hello` (7 cases), `test_hello_strict`, `test_hello_timeout`, `test_message_after_hello`, `test_nothing_left_after_refusals`. `api/tests/test_live_protocol.py`: `test_hello_token` (9 cases), `test_binary_message_refused`, `test_close_codes` |
-| AC3 | `api/tests/test_live_protocol.py`: `test_message_size_limit`, `test_message_rate_limit`, `test_frames`, `test_queue_frame_limit`, `test_queue_byte_limit`, `test_close_reason_precedence`, `test_session_limit`, `test_process_limit`. `api/tests/test_live_limits.py::test_oldest_connection_closes`. `api/tests/test_live_handshake.py::test_hello_too_big`, `test_valid_handshake` (heartbeats). `tests/test_access_log.py::test_entrypoint_limits_websocket_messages`, `tests/test_entrypoint.py` (`test_api_command` and `test_api_dev_command` expect the flag) |
+| AC2 | `api/tests/test_live_handshake.py`: `test_valid_handshake`, `test_subprotocol_among_others`, `test_refused_handshake` (6 cases), `test_two_origin_headers_refused`, `test_refused_session` (5 cases), `test_process_limit`, `test_waiting_connection_counts`, `test_bad_hello` (7 cases), `test_hello_strict`, `test_hello_timeout`, `test_message_after_hello`, `test_nothing_left_after_refusals`. Round 2: `test_hostile_hello` (5 cases), `test_refused_handshake` (2 new origin cases). `api/tests/test_live_protocol.py`: `test_hello_token` (9 cases), `test_binary_message_refused`, `test_close_codes`. Round 2: `test_hello_token_deep_nesting`, `test_hello_token_alphabet` (6 cases) |
+| AC3 | `api/tests/test_live_protocol.py`: `test_message_size_limit`, `test_message_rate_limit`, `test_frames`, `test_queue_frame_limit`, `test_queue_byte_limit`, `test_close_reason_precedence`, `test_session_limit`, `test_process_limit`. `api/tests/test_live_limits.py::test_oldest_connection_closes`. Round 2: `api/tests/test_live_hello_wait.py::test_session_limit_counts_waiting_sockets`. `api/tests/test_live_handshake.py::test_hello_too_big`, `test_valid_handshake` (heartbeats). `tests/test_access_log.py::test_entrypoint_limits_websocket_messages`, `tests/test_entrypoint.py` (`test_api_command` and `test_api_dev_command` expect the flag) |
 | AC4 | `api/tests/test_live_handoff.py`: `test_statement_order`, `test_batch_budget` (2 cases), `test_session_step_failure`, `test_failed_commit_closes`, `test_guard_between_frames`, `test_ended_session_sends_nothing`. `api/tests/test_live_protocol.py::test_batch_budget` (6 cases). `api/tests/test_lock_inventory.py::test_every_lock_site_is_listed` (the session row `FOR SHARE` is an "other table" site) |
-| AC5 | `api/tests/test_live_backpressure.py::test_stalled_client` |
+| AC5 | `api/tests/test_live_backpressure.py::test_stalled_client`. Round 2: the test also waits for the Uvicorn protocol to lose its transport while the client reads nothing |
 | AC6 | `api/tests/test_live_handoff.py`: `test_sign_out_commits_first`, `test_hand_off_holds_lock_first` |
-| AC7 | `api/tests/test_live_deadlines.py`: `test_idle_deadline`, `test_absolute_deadline`, `test_other_tab_extends`, `test_deadline_passed_during_hello` |
-| AC8 | `api/tests/test_live_session_end.py`: `test_sign_out_closes`, `test_sign_out_keeps_other_sessions`, `test_suspension_closes`, `test_lost_notify_reconciliation`, `test_lost_notify_listen_reconnect`, `test_valid_session_survives` |
+| AC7 | `api/tests/test_live_deadlines.py`: `test_idle_deadline`, `test_absolute_deadline`, `test_other_tab_extends`, `test_deadline_passed_during_hello`. Round 2: `api/tests/test_live_send_deadline.py` (5 tests), `api/tests/test_live_hello_wait.py::test_deadline_during_hello_wait` |
+| AC8 | `api/tests/test_live_session_end.py`: `test_sign_out_closes`, `test_sign_out_keeps_other_sessions`, `test_suspension_closes`, `test_lost_notify_reconciliation`, `test_lost_notify_listen_reconnect`, `test_valid_session_survives`. Round 2: `api/tests/test_live_hello_wait.py::test_sign_out_during_hello_wait` |
 | AC9 | `api/tests/test_live_activity.py::test_live_traffic_is_not_activity`. `api/tests/test_route_protection.py`: `test_every_api_route_is_protected` (the `/api/v1/live` entry), `test_adversarial_websocket_route_detected`. `api/tests/test_viewer_team_exposure.py::test_route_inventory` (`WEBSOCKET_ROUTES`) |
 | AC10 | `api/tests/test_session_purge.py`: `test_purge_ended_sessions`, `test_timer_runs_session_purge`, `test_failed_session_purge_keeps_timer`. `api/tests/test_outbox_purge.py` (the new `run_purges()` arguments) |
-| AC11 | `api/tests/test_live_logs.py`: `test_live_log_lines`, `test_summary_line`. Review of `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this test plan and the PR draft |
+| AC11 | `api/tests/test_live_logs.py`: `test_live_log_lines`, `test_summary_line`. Round 2: `test_handshake_records_hold_no_query_string`. Review of `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this test plan and the PR draft |
 
 ## Adversarial cases beyond the spec edge cases
 - `test_two_origin_headers_refused`: a correct and a wrong `Origin` together.
@@ -51,6 +54,8 @@ Spec: `docs/specs/027-live-websocket.md`
 - `test_valid_session_survives`: the reconciliation keeps a valid session.
 - `test_purge_ended_sessions` (`near_deadline`): a session inside the 30-second idle tolerance stays.
 - `test_adversarial_websocket_route_detected`: a WebSocket route without a class, and one with the interactive class.
+- Round 2: `test_stall_past_backstop_then_sign_out`, a stall that outlasts the database backstop while a sign-out commits.
+- Round 2: `test_refused_handshake` with a broken IPv6 literal and an invalid port in `Origin`.
 
 ## Mapping to the acceptance tests in 06
 - AT-89 (C): `test_idle_deadline`, `test_absolute_deadline`, `test_sign_out_closes`, `test_suspension_closes`, and the concurrent sign-out cases `test_sign_out_commits_first` and `test_hand_off_holds_lock_first`. Events are heartbeats in this packet. The absolute case uses no tolerance.
@@ -62,4 +67,17 @@ Spec: `docs/specs/027-live-websocket.md`
 
 ## Test-first evidence
 - This packet wrote the code first and the tests after it, in the same session.
-- Run on 2026-12-10: the new test files ran against the code of `main` (`62180cc`), in a `git archive` copy. Refer to the PR draft, "Validation", for the result.
+- Baseline check, round 1: the new test files ran against the code of `main` (`62180cc`), in a `git archive` copy. Ten files stopped at collection with `ImportError`, and three tests failed. This shows only that the tests need the new code. It does not show that each assertion finds its fault.
+- Fault checks, round 2. Each fault went into the working tree, the named tests ran, and the file came back from a copy. `git status` showed a clean tree after each restore.
+
+| Fault | Tests that failed |
+|---|---|
+| Finding 1: the send budget starts after the session step, and no check follows the wait on the socket (the round 1 code) | `test_stall_past_send_deadline`, `test_stall_past_backstop_then_sign_out` (2 of 5) |
+| Finding 1: no deadline check before the write | the same two and `test_stall_past_session_deadline` (3 of 5) |
+| Finding 2: the registry and the deadline timer start only after `hello` (the round 1 code) | all 3 tests of `test_live_hello_wait.py` |
+| Finding 3: no handshake log filter | `test_handshake_records_hold_no_query_string` |
+| Finding 4: the round 1 parser (`ValueError` only, no alphabet check) | `test_hostile_hello[unpaired surrogate]` (1 of 5, with "Exception in ASGI application" in the log), `test_hello_token_deep_nesting`, `test_hello_token_alphabet` (5 of 6, all but the valid token) |
+| Finding 5: `abort_transport()` does nothing | `test_stalled_client` |
+
+- Finding 4 note: on Python 3.14.10, nesting that fits in 16 KiB parses without a `RecursionError`. So the round 1 parser passes the deep nesting case of `test_hostile_hello`. `test_hello_token_deep_nesting` calls the parser directly, past the size limit.
+- `test_unwritable_socket_is_stalled` and `test_writable_after_guard` pass against both finding 1 faults. They cover the bound of the wait on the socket, which round 1 already had.

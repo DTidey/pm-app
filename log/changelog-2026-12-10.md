@@ -159,3 +159,49 @@
 ## Test notes
 - The `websockets` asyncio client kept reading although `max_queue` was 1, so the socket buffers never filled. The back-pressure test uses a raw socket with a 4 KiB receive buffer. The sans-I/O `ClientProtocol` does the handshake, then the socket never reads.
 - The `websockets` server protocol refuses a repeated `Origin` header with `400` before the application runs. The test records this.
+
+# Packet 027, round 2 (Codex review of `e6c25f2`)
+
+## Why the send budget starts before the session step
+- Round 1 started the 1-second budget after `lock_session()` returned. An event loop stall after the step then gave the frames a new budget.
+- With a stall of more than 2 seconds, PostgreSQL ends the transaction and frees the locks. A sign-out can then commit, and the frames still went out.
+- The budget now starts at the clock reading before the session step, the same reading as the guard.
+
+## What the Uvicorn send path does
+- Uvicorn 0.55 selects `WebSocketsSansIOProtocol` when `websockets` is installed (`uvicorn/protocols/websockets/auto.py`).
+- Its `send()` first runs `await self.writable.wait()`. Then it writes to the transport at once. There is no drain step, no lock and no other yield.
+- Starlette's `WebSocket.send()`, the exception middleware and the project middleware add no yield.
+- A deadline check before `send()` is therefore not enough: the wait on `writable` can end after a deadline. So the writer waits on that event itself, under both deadlines, checks both again and then calls `send()`. The write then follows without a yield.
+
+## Why a passed budget without a socket wait retries
+- After a stall in the event loop, the client is not slow. An abort as `slow_client` names the wrong cause.
+- The transaction commits the frames that went out in time. The next transaction takes the rest, with a new session step.
+
+## Why the registry holds the connection from the upgrade
+- Round 1 registered the connection after `hello`. For up to 5 seconds, one session could hold many upgraded sockets, and no session end reached them.
+- The connection now enters the registry at the upgrade, and its deadline timer starts there. A close request ends the `hello` wait at once.
+
+## How the handshake log filter stays in place
+- Uvicorn configures logging in `Config.__init__()`, before it calls the application factory.
+- `dictConfig` removes the handlers of a logger, but it keeps its filters (`logging/config.py`, `common_logger_config()`). So the filter that `create_app()` adds stays.
+- A test that attaches its own handler must do it after the server starts, because the server start removes it.
+
+## Why the `hello` token gets an alphabet check
+- `same()` encodes both values to UTF-8. A JSON escape such as `\ud800` gives an unpaired surrogate, and the encoding raises.
+- On Python 3.14.10, `json.loads()` parses 8,192 levels of nesting without a `RecursionError`. It raises only far past 16 KiB, which the message gate refuses first. The catch stays as a safeguard.
+
+## Generalising check
+- Every `await` of the writer, the hand-off and the `hello` path:
+  - The pool checkout, the backstop and the `disclosure_revision` lock come before the clock reading, so they cannot extend the budget.
+  - A lock wait in the session step moves the measured time left later, so the guard ends earlier, not later.
+  - The wait on `writable` is the only yield before a write, and both deadlines bound it.
+  - The commit comes after the sends. A failed commit closes the connection.
+  - The close frame has its own 1-second bound and holds no data.
+  - The deadline timer re-reads the session after each sleep.
+  - Similar case found: a sign-out between the handshake session check and the upgrade. Its signal can reach the registry before the connection. The first timer read after the upgrade closes the connection, and only the `101` answer goes out. No change.
+  - Similar case found and fixed with finding 2: the deadline timer did not run during the `hello` wait.
+- Every parser of client input:
+  - `hello_token()`: fixed (finding 4).
+  - The message gate encodes with `surrogatepass`, so no text raises.
+  - `canonical_origin()` raises `ValueError` for a broken IPv6 literal or an invalid port, and `_origin_matches()` catches it. New tests confirm the `403` form.
+  - The session cookie comes from a header that Uvicorn decodes as Latin-1, so its hash never raises.

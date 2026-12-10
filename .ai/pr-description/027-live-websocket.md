@@ -23,7 +23,7 @@
   - A deadline timer for each connection re-reads `session_time_left()` and closes at the idle deadline (with the 30-second tolerance) or the absolute deadline (no tolerance).
   - `session_ended` closes the connections of that session. `disclosure_changed` and each `LISTEN` connect start the reconciliation at once. The reconciliation also runs every 5 seconds.
 - `purge_ended_sessions()` in `pm.auth.sessions` deletes revoked sessions, sessions of suspended users and sessions past either deadline. `run_purges()` calls it once each hour, after the outbox purge.
-- A summary log line every 60 seconds: connections, hand-offs, frames, closures, the hub state, the outbox lag, the outbox lock wait and the last periodic runs.
+- A summary log line every 60 seconds. It holds connections, hand-offs, frames and closures, the hub state, the outbox lag, the outbox lock wait and the last periodic runs.
 - `pm.auth.dependencies`: WebSocket routes under `/api/v1` must declare `background`. `/api/v1/live` is in the inventory.
 - `deploy/app/entrypoint.sh`: Uvicorn starts with `--ws-max-size 16384`.
 - No migration. `FOR SHARE` uses the existing UPDATE grants.
@@ -43,7 +43,7 @@
 - [x] AC1: `websockets==17.4` is pinned as a runtime dependency. The lock adds only `websockets` 17.4. Uvicorn selects the sans-I/O protocol. `make security` passes.
 - [x] AC2: Wrong or missing `Origin`, missing or other subprotocol, no or invalid cookie, expired session and suspended user get `403` with an empty body. A full process gets `503` with `Retry-After`. A valid handshake gets `101` with `pm.live.v1`. A bad, late or other first message closes with `protocol`.
 - [x] AC3: Heartbeats every 25 seconds through the writer. The message limits, the queue limit, the per-session limit and the per-process limit apply.
-- [x] AC4: One READ COMMITTED hand-off sets the backstop, locks `disclosure_revision` then the session row, and sends at most 50 frames or 256 KiB within 1 second. A failed session step closes with `session_ended`. A failed commit closes with `unavailable`.
+- [x] AC4: One READ COMMITTED hand-off sets the backstop and locks `disclosure_revision`, then the session row. It sends at most 50 frames or 256 KiB within the send deadline. After a stall past either deadline, no frame reaches the transport. A failed session step closes with `session_ended`. A failed commit closes with `unavailable`.
 - [x] AC5: With a real Uvicorn server and a client that stops reading, `logout()` and `bump_disclosure_revision()` each commit within 2 seconds. The connection aborts as `slow_client`. `pg_locks` then shows no lock of the writer.
 - [x] AC6: A concurrent sign-out and hand-off are ordered in both orders, and the connection closes with `session_ended`.
 - [x] AC7: No frame, also no heartbeat, leaves after the idle or the absolute deadline. The connection closes at the deadline. Activity in another tab re-arms the timer.
@@ -62,8 +62,27 @@
 - `make security` commands: Bandit, pip-audit (no known vulnerabilities, with `websockets` 17.4), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
 - `make precommit` commands: ruff and ruff-format hooks pass.
 - `.github/scripts/validate_pr.py` passes on this PR draft.
-- Test first: the new test files ran against the code of `main` (`62180cc`) in a `git archive` copy. Ten files stop at collection with `ImportError` (`pm.live.connection`, `pm.live.registry` and the other new modules). `test_live_dependency.py` (2 tests) and `test_entrypoint_limits_websocket_messages` fail. No new test passes on `main`.
+- Baseline check (round 1, not a fault check): the new test files ran against the code of `main` (`62180cc`) in a `git archive` copy. Ten files stopped at collection with `ImportError`, and three tests failed. This shows only that the tests need the new code.
+- Fault checks (round 2): each fault of findings 1 to 5 went into the working tree, and the matching tests failed. Then the file came back from a copy, and `git status` was clean. The test plan, "Test-first evidence", lists each fault and each failing test:
+  - finding 1, the round 1 send budget: 2 of the 5 send-deadline tests fail. With no deadline check before the write: 3 of 5 fail
+  - finding 2, registry and timer after `hello`: all 3 hello-wait tests fail
+  - finding 3, no log filter: the handshake log test fails
+  - finding 4, the round 1 parser: the surrogate case of `test_hostile_hello`, the direct deep-nesting test and 5 of 6 alphabet cases fail
+  - finding 5, an abort that does nothing: `test_stalled_client` fails.
 - The back-pressure test passed three runs in a row.
+
+## Round 2 (Codex review of `e6c25f2`)
+- Finding 1, the send budget (`api/src/pm/live/handoff.py`):
+  - The send deadline now starts at the clock reading before the session step, the same reading as the guard.
+  - For each frame: check both deadlines, wait for Uvicorn's `writable` event under both deadlines, check both again, then write.
+  - Uvicorn's sans-I/O `send()` yields only at `writable.wait()`, before the write, and Starlette adds no yield. So no frame reaches the transport after a deadline.
+  - A deadline that passes with no wait on the socket commits the frames that went out and retries the rest in a new transaction.
+- Finding 2, the `hello` wait (`router.py`, `connection.py`): the registry holds the connection from the upgrade, and the deadline timer starts there. A close request ends the `hello` wait.
+- Finding 3, handshake log records (`api/src/pm/live/handshake_log.py`): a filter on `uvicorn.error`, installed by `create_app()`, cuts the path argument at the first `?`.
+- Finding 4, hostile `hello` input (`protocol.py`): `RecursionError` from the parser and a token outside the base64url alphabet are protocol errors.
+- Finding 5: `test_stalled_client` also waits for the Uvicorn protocol to lose its transport while the client reads nothing.
+- Finding 6: "Validation" now separates the baseline check from the fault checks.
+- Generalising check: refer to the Hermes summary and the log entry of 2026-12-10.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -83,7 +102,8 @@
   - Availability: the bounded hand-off limits the lock time of one stalled client. The total writer wait under contention stays the packet 033 measurement (DEC-37.15).
 
 ## Open Risks
-- The abort uses an internal attribute of the Uvicorn protocol to reach the transport. A Uvicorn update can break it. The back-pressure test finds this.
+- The abort and the wait on the socket use internal attributes of the Uvicorn protocol (`transport` and `writable`). A Uvicorn update can break them. The back-pressure and send-deadline tests find this.
+- A session step that always takes more than 1 second gives one new transaction after another, with no frame sent. No frame leaves late. Packet 033 measures the waits.
 - `connection.closed` as a close frame is a New reading of spec 025. Packet 029 reads the close code.
 - Uvicorn sends its own WebSocket pings every 20 seconds. They carry no data and do not pass through the writer.
 
