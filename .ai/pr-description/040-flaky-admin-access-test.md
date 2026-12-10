@@ -2,6 +2,10 @@
 - Finding 1: `expectAdminClosed()` now also checks the Add member heading and button, and the named admin regions.
 - Finding 2: the clearing check finds a leftover Sign out button with a text query. A hidden button has no accessible name, so the role query missed it.
 - Two new tests prove that the helpers find a single leftover control. Both failed on `933d644` and pass now.
+- Delta review of `5696011` (David, PM-47 A): the region self-check is now its own test. Its fixture has no heading, so only the region check catches it. With the region check removed, the test fails.
+- Runs for the hand fixes (`5696011` and the PM-47 A commit):
+  - `5696011`: 50 runs of the file in a row and 30 runs with 3 in parallel, 0 failures. Full web suite: 3 runs, 505 tests passed each.
+  - PM-47 A commit: 30 runs of the file with 3 in parallel, 0 failures. Full web suite: 2 runs, 506 tests passed each. With the region check removed, the new region test fails.
 
 ## Round 3 (Codex review of `5c589aa`, approve with nits)
 - F1: the account switch test checks, in the `waitFor` of the clearing, that the DOM holds no user bar of user A. It checks "Signed in as", "Ada Admin", the Sign out button and the list row "Grace Hopper" (`web/src/adminAccess.test.tsx`, the round 3 lines of the `waitFor`).
@@ -82,8 +86,8 @@
   - 1 failure at `adminAccess.test.tsx:354`, the CI assertion.
   - 5 failures at `adminAccess.test.tsx:101`, the retry test.
 - Probe: 160 runs of a copy of the Bea Admin test with request logs, 15 failures, all in the order above. Hermes deleted the copy.
-- After the fix: 240 runs of the file, 8 parallel workers, 0 failures.
-- Full web suite (`npx vitest run`): 5 runs, each 25 files and 503 tests passed.
+- After the fix (`933d644`): 240 runs of the file, 8 parallel workers, 0 failures.
+- Full web suite (`npx vitest run`, `933d644`): 5 runs, each 25 files and 503 tests passed.
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
 - `make test` passed: pytest 2909 passed on PostgreSQL 17 in testcontainers, Vitest 25 files and 503 tests, the web build and `check:no-eval`.
 - `make security` passed. Bandit is clean, pip-audit found no known vulnerabilities, and npm audit found 0 vulnerabilities in `web/` and `e2e/`.

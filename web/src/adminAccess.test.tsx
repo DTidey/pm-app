@@ -86,13 +86,13 @@ test("expectAdminClosed() fails on a single leftover Add member control", () => 
   const heading = render(<h3>Add member</h3>);
   expect(() => expectAdminClosed()).toThrow();
   heading.unmount();
-  const region = render(
-    <section aria-labelledby="h">
-      <h2 id="h">Teams</h2>
-    </section>,
-  );
+});
+
+// PM-47 A: a region with no heading inside, so only the region check can catch it.
+test("expectAdminClosed() fails on a single leftover admin region", () => {
+  const { unmount } = render(<section aria-label="Teams" />);
   expect(() => expectAdminClosed()).toThrow();
-  region.unmount();
+  unmount();
 });
 
 test("an explicitly hidden Sign out button is still found in the DOM", () => {
