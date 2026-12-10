@@ -1,0 +1,249 @@
+"""Inventory of the statements that lock a board column or a task row -- packet 035 AC7.
+
+N-002 (DEC-37.13), DEC-29.4 (C). The test reads the syntax tree of every module in `api/src/pm`
+(no text match on source lines) and lists each call that takes one of these locks:
+- a board column or outbox lock: a `pg_advisory*` function, or SQL text that names one
+- a FOR clause: `.with_for_update()`, on any table
+- a task row: `task.update()`, `task.insert()` or `task.delete()`, or a call of the lock helpers
+  `lock_columns()`, `lock_task_rows()` and `_lock_task()`
+- an implicit FOR KEY SHARE on a task row: an insert into a table with a foreign key to `task`.
+  The tables come from the metadata, so a new one joins the scan by itself.
+
+Each site must be in `SITES`, with the write paths of the spec 035 table. Each path names the
+tests that record its locks. A new site fails the test until the spec and this list cover it.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pm
+import test_lock_order_board
+import test_lock_order_concurrency
+import test_operator_access
+from pm.db.tables import metadata
+
+SOURCE = Path(pm.__file__).parent
+HELPERS = {"lock_columns", "lock_task_rows", "_lock_task"}
+WRITES = {"update", "insert", "delete"}
+# The tables whose insert checks a foreign key to `task`: activity, notification, task_assignment.
+TASK_CHILDREN = frozenset(
+    table.name
+    for table in metadata.tables.values()
+    if any(key.column.table.name == "task" for key in table.foreign_keys)
+)
+Site = tuple[str, str, str]  # (module, function, lock)
+
+# The tests that record the locks of each write path (spec 035, "Write paths").
+PATHS: dict[str, list[str]] = {
+    "create": ["test_create_project_task", "test_create_operational_task"],
+    "move": ["test_move", "test_opposite_moves_across_two_columns"],
+    "move out of Done": ["test_move_out_of_done"],
+    "reorder": ["test_reorder", "test_reorder_against_move_on_one_column"],
+    # Round 2 (Codex finding 4): the rank writes of the respace and the repair, each with an
+    # unreadable card in the team column.
+    "reorder respace": ["test_reorder_respace"],
+    # Round 3 (Codex finding 2): an operational task on the project board, a 409 and a rollback.
+    "reorder, operational task on the project board": ["test_reorder_operational_on_project_board"],
+    "reorder repair": ["test_reorder_repair"],
+    # Round 4 (Codex finding 2): a valid named column that the target card left. A 409 and a
+    # rollback, after the column lock and the task row locks (David, PM-44 A, 2026-12-10).
+    "reorder, stale column": ["test_reorder_stale_column"],
+    "text edit": ["test_text_edit"],
+    "team change": ["test_team_change", "test_move_against_team_change"],
+    # The fix packet of PM-40 A owns the order criterion (David, PM-44 A, 2026-12-10).
+    # test_assignee_add is xfail(strict=True) until then.
+    "assignee add": ["test_assignee_add", "test_assignee_add_known_gap"],
+    "assignee remove": ["test_assignee_remove"],
+    "dev-seed": ["test_operator_lock_order", "test_dev_seed_restore_lock_order"],
+    # Not a column or task lock. The tests of the packet that added each one cover it.
+    "other table": [],
+}
+TASK_PATHS = ["create", "move", "text edit", "team change", "assignee add", "assignee remove"]
+
+SITES: dict[Site, list[str]] = {
+    # Step 3: the board column locks, and their callers
+    ("pm.modules.tasks.ranks", "lock_columns", "advisory"): [
+        "create",
+        "move",
+        "reorder",
+        "reorder, stale column",
+        "team change",
+        "dev-seed",
+    ],
+    ("pm.modules.tasks.service", "_insert_task", "lock_columns"): ["create"],
+    ("pm.modules.tasks.service", "move_task.work", "lock_columns"): ["move"],
+    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_columns"): [
+        "reorder",
+        "reorder, stale column",
+    ],
+    ("pm.modules.tasks.edit", "_new_team_columns", "lock_columns"): ["team change"],
+    ("pm.operator.demo_fixture", "lock_demo_columns", "lock_columns"): ["dev-seed"],
+    # Step 4: the task row locks, and their callers
+    ("pm.modules.tasks.service", "_lock_task", "for"): [
+        "move",
+        "text edit",
+        "team change",
+        "assignee add",
+        "assignee remove",
+    ],
+    ("pm.modules.tasks.service", "move_task.work", "_lock_task"): ["move"],
+    ("pm.modules.tasks.edit", "_update", "_lock_task"): ["text edit", "team change"],
+    ("pm.modules.tasks.assignees", "_locked_record", "_lock_task"): [
+        "assignee add",
+        "assignee remove",
+    ],
+    ("pm.modules.tasks.ranks", "lock_task_rows", "for"): [
+        "reorder",
+        "reorder respace",
+        "reorder repair",
+        "reorder, operational task on the project board",
+        "reorder, stale column",
+    ],
+    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): [
+        "reorder",
+        "reorder, operational task on the project board",
+        "reorder, stale column",
+    ],
+    # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
+    ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
+    ("pm.operator.demo_fixture", "_insert_task", "task.insert"): ["dev-seed"],
+    ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move"],
+    ("pm.modules.tasks.edit", "_apply", "task.update"): ["text edit", "team change"],
+    ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
+    ("pm.modules.tasks.reorder", "_write_rank", "task.update"): ["reorder", "reorder repair"],
+    ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): [
+        "reorder respace",
+        "reorder repair",
+    ],
+    # Inserts that take FOR KEY SHARE on a task row (foreign key checks)
+    ("pm.modules.activity.service", "record_task_activity", "insert activity"): [
+        *TASK_PATHS,
+        "dev-seed",
+    ],
+    ("pm.modules.tasks.assignees", "_insert", "insert task_assignment"): ["assignee add"],
+    (
+        "pm.modules.notifications.service",
+        "record_assignment_notification",
+        "insert notification",
+    ): ["assignee add"],
+    # Step 5 after the task row: the team row FOR SHARE of a move out of Done (packet 023)
+    ("pm.modules.tasks.service", "_refuse_retired_reopen", "for"): ["move out of Done"],
+    # Step 6: the outbox lock, the last lock of every path with an event
+    ("pm.live.outbox", "publish", "advisory"): [*TASK_PATHS, "reorder", "dev-seed"],
+    # FOR clauses on other tables: no column or task row
+    ("pm.policy.write", "lock_disclosure_revision", "for"): ["other table"],
+    ("pm.policy.write", "lock_projects", "for"): ["other table"],
+    ("pm.auth.identity", "lock_profiles", "for"): ["other table"],
+    ("pm.operator.locks", "lock_existing_rows", "for"): ["other table"],
+    ("pm.modules.memberships.service", "add_member.work", "for"): ["other table"],
+    ("pm.modules.teams.service", "team_row", "for"): ["other table"],
+    ("pm.modules.users.service", "_write.work", "for"): ["other table"],
+}
+
+
+def _names_sql_lock(node: ast.Call) -> bool:
+    return any(
+        isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "pg_advisory" in arg.value
+        for arg in node.args
+    )
+
+
+def _table_call(func: ast.expr, args: list[ast.expr]) -> tuple[str, str] | None:
+    """(table, verb) for `table.insert()` style and `insert(table)` style calls."""
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        if func.attr in WRITES:
+            return func.value.id, func.attr
+    if isinstance(func, ast.Name) and func.id in WRITES and args:
+        if isinstance(args[0], ast.Name):
+            return args[0].id, func.id
+    return None
+
+
+def _lock(node: ast.AST) -> str | None:
+    """The lock that one call takes, or None."""
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    if _names_sql_lock(node):
+        return "advisory"
+    if isinstance(func, ast.Attribute) and func.attr == "with_for_update":
+        return "for"
+    if isinstance(func, ast.Attribute) and func.attr.startswith("pg_advisory"):
+        return "advisory"
+    if isinstance(func, ast.Name) and func.id in HELPERS:
+        return func.id
+    found = _table_call(func, node.args)
+    if found is not None:
+        table, verb = found
+        if table == "task":
+            return f"task.{verb}"
+        if table in TASK_CHILDREN and verb == "insert":
+            return f"insert {table}"
+    return None
+
+
+def lock_sites(module: str, source: str) -> set[Site]:
+    """Every lock call of one module, with the function (and nested function) around it."""
+    sites: set[Site] = set()
+
+    def visit(node: ast.AST, names: list[str]) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = names
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                inner = [*names, child.name]
+            lock = _lock(child)
+            if lock is not None:
+                sites.add((module, ".".join(names) or "<module>", lock))
+            visit(child, inner)
+
+    visit(ast.parse(source), [])
+    return sites
+
+
+def _all_sites() -> set[Site]:
+    found: set[Site] = set()
+    for path in sorted(SOURCE.rglob("*.py")):
+        module = ".".join(path.relative_to(SOURCE.parent).with_suffix("").parts)
+        found |= lock_sites(module.removesuffix(".__init__"), path.read_text(encoding="utf-8"))
+    return found
+
+
+# AC7: every lock site in api/src/pm is in the list, and the list has no stale entry
+def test_every_lock_site_is_listed() -> None:
+    assert TASK_CHILDREN == {"activity", "notification", "task_assignment"}
+    found = _all_sites()
+    assert found - set(SITES) == set(), "new lock site: add it to spec 035 and to SITES"
+    assert set(SITES) - found == set(), "stale entry in SITES"
+
+
+# AC7: each listed path exists in PATHS and names tests that exist
+def test_every_path_has_tests() -> None:
+    modules = (test_lock_order_board, test_lock_order_concurrency, test_operator_access)
+    for paths in SITES.values():
+        assert set(paths) <= set(PATHS), paths
+    for path, tests in PATHS.items():
+        for name in tests:
+            assert any(hasattr(module, name) for module in modules), (path, name)
+    assert {path for paths in SITES.values() for path in paths} == set(PATHS)
+
+
+# AC7 adversarial: a new FOR clause on a task statement, a new column lock in SQL text and a new
+# insert of a task child are each found. A docstring that names the lock function is not a site.
+def test_adversarial_new_sites_found() -> None:
+    source = '''
+async def sneaky(connection):
+    """Calls pg_advisory_xact_lock() in a docstring only."""
+    await connection.execute(select(task.c.id).with_for_update())
+    await connection.execute(text("SELECT pg_advisory_xact_lock(1)"))
+    await connection.execute(insert(notification).values())
+    await connection.execute(task.delete())
+'''
+    assert lock_sites("pm.new", source) == {
+        ("pm.new", "sneaky", "for"),
+        ("pm.new", "sneaky", "advisory"),
+        ("pm.new", "sneaky", "insert notification"),
+        ("pm.new", "sneaky", "task.delete"),
+    }
+    assert not {site for site in lock_sites("pm.new", source) if site in SITES}

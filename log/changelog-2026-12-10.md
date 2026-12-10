@@ -1,3 +1,71 @@
+# Packet 035, round 2: Codex review of `75164d9` and David's PM-40 A
+
+## Why AC2 stays open
+- Codex finding 1: the assignee add locks two `user` rows outside ID order, through the foreign key checks of one INSERT. ARCHITECTURE.md 4.5, step 5, asks for ID order.
+- David decided PM-40 A on 2026-12-10. The packet stays test-only, AC2 stays open, and a separate small packet fixes the gap.
+- So the full DEC-29.4 check of the assignee add is `xfail(strict=True)`. The strict mark makes the fix visible: the test then passes, and the run fails until the mark comes off.
+- A second test states the current behaviour. It checks steps 1 to 4, the absence of upgrades and the one statement with no fixed order. It claims no order for the two `user` rows.
+- The PR validator requires every AC of the spec to be checked. With AC2 open, `validate_pr.py` fails on this packet. The decision comes first, and the PR draft reports the validator result.
+
+## Why the recorder needs the ascending sort at the top level
+- Codex finding 2: the old check looked for `ORDER BY task.id` anywhere in the statement. It accepted `ORDER BY task.id DESC` and a sort inside a subquery. Then the recorder sorted the keys itself, so a reverse order passed.
+- PostgreSQL locks the rows of `SELECT ... FOR` in the order of the top-level `ORDER BY`. So the only accepted form ends with `ORDER BY <table>.id`, optionally `ASC`, right before the `FOR` clause.
+- Another leading sort key, for example the title, also fails the rule. The ID alone gives a fixed order.
+- On the old recorder, the new `desc` and `subquery-sort` cases failed. On the new one, all 5 cases pass.
+
+## Why the respace and repair cases use an unreadable card
+- Codex finding 4: the reorder test moved a card to the top of a column with distinct keys. It never ran the respace or the repair, which write other rows of the column.
+- The reorder locks every task row of the column, also rows that the actor cannot read, because the rank writes can change them. An unreadable card whose key the write changes tests exactly this.
+- A lock query that skipped the card leaves its first lock to the UPDATE. Its mode is then `No Key Update`, not `For No Key Update`, and the test fails. A temporary mutation of `lock_task_rows()` proved this.
+- The repair case moves the card to the bottom. A Move to top of the card that is already at the top changes no visible order. So it publishes no event and takes no outbox lock.
+
+## Why the barrier tests wait for the first arrival
+- Codex finding 5: two `ensure_future()` calls in a different order do not decide which write reaches the barrier first.
+- `_Overlap` records the asyncio task of each arrival and sets an event at the first one. `_in_order()` starts the first write, waits for that event, and only then starts the second.
+- The tests assert the arrival order. After the barrier both writes run at the same time, which is the point of the overlap.
+
+## Why the inventory stays as it is
+- Codex finding 3: the scan keeps one entry for each function and lock kind. So a second call of the same kind in a listed function is not new. The scan also does not read `FOR` clauses in SQL text.
+- David decided that the static inventory is best effort (PM-40 A). The runtime tests of each path are the real control. The two patterns are open risks.
+
+# Packet 035, round 3: Codex review of `0509e32` and David's PM-43 A
+
+## Why AC2 splits into AC2 and AC9
+- David decided PM-43 A on 2026-12-10. AC2 covers every listed path except the assignee add. The tests prove it, so AC2 is checked.
+- AC9 holds the assignee add: "the assignee add locks the actor and assignee `user` rows in ascending ID order". The fix packet of PM-40 A delivers it.
+- `validate_pr.py` reads every `- ACn:` line of the spec and needs `- [x] ACn` in the PR body and the draft. It has no form for a criterion that a later packet delivers.
+- A checked AC9 claims work that this packet does not do. A malformed AC9 line slips past the pattern. Both hide the gap, so neither is used. The PR draft asks David instead.
+
+## Why every per-path test compares the full lock records
+- Codex finding 4: the reopen test checked the mode of the team row only. A wrong mode on another row, for example the project `FOR UPDATE`, passed.
+- `Transaction.records()` gives each lock with its first mode. Each per-path test compares the whole list, so the project `FOR SHARE` and every other mode are checked.
+
+## Why the operational reorder on the project board is a path
+- Codex finding 2: an operational task is on no project board. A reorder request for that board still locks the revision and the task row before it answers `409`.
+- So it is a write path that locks a task row. The new test checks the two locks, their modes and the rollback.
+
+## Why two Codex findings stay open risks
+- Finding 3: a trailing SQL comment that ends with `ORDER BY <table>.id FOR ...` can fool the suffix check. The recorder is best effort, and no statement of `api/src/pm` has such a comment.
+- Finding 5: the barrier releases both writes before the first contested lock. So the column lock can see no contention in a run. A follow-up adds a hold at the first contested lock.
+
+# Packet 035, round 4: Codex review of `b8e2aad` and David's PM-44 A
+
+## Why AC9 leaves the spec
+- David decided PM-44 A on 2026-12-10. The assignee add order is not an acceptance criterion of packet 035.
+- The text moves to "Follow-ups": the fix packet for the assignee add (PM-40 A) owns this criterion.
+- The validator stays as it is. With no AC9 line, every criterion of the spec is checked, and `validate_pr.py` passes.
+- The strict xfail `test_assignee_add`, the test `test_assignee_add_known_gap` and the open risk stay.
+
+## Why the stale column reorder is a path
+- Codex finding 2: a reorder request can name a valid column that the target card already left.
+- The reorder reads the card without a lock and locks the named column. Then it locks the target and every card of that column in one ordered statement. Only then does it see the stale column and answer `409`.
+- So the path locks task rows, and the target is one of them. The test checks every lock with its mode, the order and the rollback.
+- The test passed on the first run, so the app locks the target. Nothing needs a question for David.
+
+## Why the `dev-seed` lock tests stay as they are
+- Codex finding 3: the packet 038 tests keep only the first lock of each row and assert no modes. An upgrade on an existing fixture row can pass them.
+- David decided that this is an open risk (PM-44 A). The fix packet can run `dev-seed` through `LockRecorder`, which reports modes and upgrades.
+
 # Packet 040: deterministic admin access tests
 
 ## Why this is a test bug, not an app bug
