@@ -124,6 +124,61 @@
 ## Why the packet 034 text changed
 - Packet 034 runs only the non-live browser cases of AT-108. Its spec lists its own gaps. "Packet 034 covers it" claimed more than that.
 
+# Packet 041: the assignee add `user` locks in ID order (PM-40 A, PM-44 A)
+
+## Why the lock goes into `_insert()`
+- Only an add that inserts a `task_assignment` row runs the foreign key checks on `user`.
+- So the lock comes right before the insert. A `422` or an existing assignee takes no `user` lock, as before.
+- The authorization and eligibility checks keep their place. The answer, the events and the notification do not change.
+
+## Why `FOR KEY SHARE`
+- The foreign key checks take `FOR KEY SHARE`. The explicit lock takes the same mode, so the checks find the rows held and take no new lock.
+- A stronger mode conflicts with the role and suspension writes (`FOR NO KEY UPDATE`) for no benefit.
+
+## Why the helper stays in `assignees.py`
+- `pm.operator.locks.lock_existing_rows()` runs the same statement for the operator commands.
+- A module service must not depend on the operator package, so the add has its own small helper.
+
+## Why the concurrency tests also pass on `bc9727c`
+- Two `FOR KEY SHARE` locks do not conflict. So the two opposite adds did not deadlock before the fix either.
+- The only `user` lock that conflicts with `FOR KEY SHARE` is `lock_profiles()` (`FOR UPDATE`). The operator commands take it after `disclosure_revision` `FOR UPDATE`, so they are ordered with every add at step 1.
+- The recorder test is the evidence that fails before the fix. The concurrency tests guard the fix against a later stronger mode or a new conflict.
+
+## Why `dev-seed` needs no change
+- The recorder shows the exact modes of the spec for the first seed and for a restore run with two role writes.
+- No row lock is upgraded, and every multi-row lock statement sorts by ID. So the packet 035 open risk is closed without app code changes.
+- The tests call `dev_seed()` in one transaction of the owner role. `main()` makes its own engine, which the recorder cannot attach to.
+
+# Packet 041, round 2: Codex review of `3f9b11b`
+
+## Why three new adversarial tests
+- AGENTS.md asks for at least 3 adversarial cases beyond the spec edge cases. The round 1 list only repeated the edge cases and the AC2, AC3 and AC4 scenarios.
+- The new tests check paths that the criteria do not name:
+  - an operational task, with no project lock before the task row
+  - an actor who reads the task but has no assign right, so the add stops before any `user` lock
+  - a failure after the insert, so the rollback must release the ordered `user` locks.
+- The forbidden actor is a Contributor on an archived task. A Portfolio viewer reads no task record (AC-02), so a viewer gets `404` before the task row lock.
+- The release check uses `FOR UPDATE NOWAIT` in a second transaction. A lock that stayed gives an error at once, so the test needs no wait.
+
+## Why AT-05 and not AT-42
+- AT-42 is the report counting test. No test of this packet reads a report.
+- AT-05 is "one responsible team, equal assignees". Packet 019 maps `test_add_assignee` and `test_cards_show_assignees` to it, and they pass without change.
+
+## Why the lock wait check changed and the recorder did not
+- Codex finding 2: the bootstrap test accepted any backend that waited for any lock. The hold now records the backend PID of the first write. The test waits until another backend lists that PID in `pg_blocking_pids()`. The change stays in the test file.
+- Codex finding 1: the recorder does not attribute each lock to a statement. David's rule: the recorder is best effort, and a further pattern is not a blocker. So `lock_support.py` does not change, and the spec lists an open risk.
+
+# Packet 041, round 3: merge of main and the Codex nits (PM-48 A)
+
+## Why a local `_in_order()`
+- Codex nit 1: the overlap helpers joined the writes only on success. A failure left an open transaction for the fixture teardown.
+- Both helpers now use an `asyncio.TaskGroup`. A task group needs coroutines, so the tests pass write factories.
+- The packet 035 `_in_order()` has the same pattern. Packet 041 does not change packet 035 tests, so it uses a local copy.
+
+## Why the test plan claims less
+- Codex nit 2: the recorder keeps the first lock of each row in each mode. A second lock statement in the same mode leaves no trace.
+- So the self case and AC1 prove the recorded locks, modes and order. They do not prove the number of statements. The open risk on attribution stays.
+
 # Packet 031: notification inbox (read side)
 
 ## Why the refresh counts rows from the top

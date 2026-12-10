@@ -10,6 +10,9 @@ add with a notification adds `notifications.changed` for the recipient (spec 025
 
 Lock order (DEC-29.4): `disclosure_revision`, the project row, the task row, then the
 `task_assignment` row (step 5).
+
+Packet 041: an add locks the actor and assignee `user` rows FOR KEY SHARE in ID order before
+its insert (step 5).
 """
 
 from __future__ import annotations
@@ -91,6 +94,18 @@ async def _touch(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) 
     )
 
 
+async def _lock_users(connection: AsyncConnection, user_ids: set[uuid.UUID]) -> None:
+    """DEC-29.4 step 5 (packet 041): the `task_assignment` insert checks two foreign keys to
+    `user`, and each check takes FOR KEY SHARE in constraint order, not in ID order. Lock the
+    rows first, in one statement in ID order, so the checks find them already held."""
+    await connection.execute(
+        select(user.c.id)
+        .where(user.c.id.in_(user_ids))
+        .order_by(user.c.id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
 async def _insert(
     connection: AsyncConnection,
     actor: Actor,
@@ -99,6 +114,7 @@ async def _insert(
     events: OutboxEvents,
 ) -> bool:
     """The new row, the events and the notification. False when the row exists already."""
+    await _lock_users(connection, {actor.user_id, user_id})
     statement = (
         insert(task_assignment)
         .values(task_id=locked.id, user_id=user_id, created_by=actor.user_id)

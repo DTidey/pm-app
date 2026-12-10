@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/035-lock-order-tests.md`  
 **Spec slug:** lock-order-tests  
-**Status:** Done. The fix packet of PM-40 A owns the assignee add order (David, PM-44 A, 2026-12-10)  
+**Status:** Done. The fix packet of PM-40 A owns the assignee add order (David, PM-44 A, 2026-12-10). Packet 041 closes it  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-09
 
@@ -75,7 +75,7 @@ Every write path that locks a board column or a task row. "Step" is the DEC-29.4
 | Reorder with a rank repair | `reorder_task()`, a key longer than 64 characters in the column | As "Reorder". The repair UPDATE rewrites every key of the column. The step 4 statement already holds every row, also an unreadable card | `test_reorder_repair` |
 | Text edit | `update_task()` in `tasks/edit.py`, no other team | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor `user` row<br>6. the outbox lock | `test_text_edit` |
 | Team change | `update_task()`, another team | First attempt: 1. `FOR SHARE`, then a rollback before any other lock.<br>Second attempt:<br>1. `FOR UPDATE`<br>2. the project `FOR SHARE` (project task only)<br>3. the four columns of the new team board, in key order<br>4. the task `FOR NO KEY UPDATE`<br>5. the new team and the actor `user` row, `FOR KEY SHARE`<br>6. the outbox lock.<br>The increment of `disclosure_revision` takes no new lock. | `test_team_change` (project and operational task), `test_move_against_team_change` |
-| Assignee add | `add_assignee()` in `tasks/assignees.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor and the assignee `user` rows, `FOR KEY SHARE`, in one statement with no fixed order. Known gap ("Known gap: assignee add")<br>6. the outbox lock | `test_assignee_add` (`xfail(strict=True)`), `test_assignee_add_known_gap` |
+| Assignee add | `add_assignee()` in `tasks/assignees.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor and the assignee `user` rows, `FOR KEY SHARE`, in one statement with no fixed order. Known gap ("Known gap: assignee add")<br>6. the outbox lock<br>Packet 041 closes the gap. Spec 041 holds the new lock list | `test_assignee_add` (`xfail(strict=True)`), `test_assignee_add_known_gap`. Packet 041 removes the mark and the second test |
 | Assignee remove | `remove_assignee()` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the `task_assignment` row (the DELETE), then the actor `user` row<br>6. the outbox lock | `test_assignee_remove` |
 | `dev-seed` | `dev_seed()` in `operator/access_change.py` | Spec 038, "Lock order (DEC-29.4)". The demo column locks and the demo task inserts | Packet 038: `test_operator_lock_order`, `test_dev_seed_restore_lock_order` |
 
@@ -186,6 +186,7 @@ Paths left out, and why:
 - AC8 -> review of the diff, `CHANGELOG.md`, the log entries and the PR draft
 
 ## Known gap: assignee add
+- Closed by packet 041 (`docs/specs/041-assignee-user-lock-order.md`). The add now locks both `user` rows in ID order before the insert. The text below records the state of packet 035.
 - Decision: David, PM-40 A, 2026-12-10. Packet 035 stays test-only. A separate small fix packet closes the gap.
 - Decision: David, PM-43 A, 2026-12-10. AC2 leaves out the assignee add.
 - Decision: David, PM-44 A, 2026-12-10. The assignee add order is not an acceptance criterion of packet 035. "Follow-ups" names it for the fix packet.
@@ -204,13 +205,13 @@ Paths left out, and why:
 - The recorder sees the locks after each statement. It cannot see the order inside one statement. It reports a statement with no fixed order instead.
 - The concurrency tests prove the absence of a deadlock for their interleavings only. The lock order is the general argument. The per-path tests prove it.
 - The inventory finds direct call sites only. A new caller of an existing helper does not fail it. The runtime tests of each path cover the callers.
-- The assignee add locks two `user` rows outside ID order, against ARCHITECTURE.md 4.5, step 5. The fix packet of PM-40 A owns its criterion (David, PM-44 A, 2026-12-10).
+- The assignee add locks two `user` rows outside ID order, against ARCHITECTURE.md 4.5, step 5. The fix packet of PM-40 A owns its criterion (David, PM-44 A, 2026-12-10). Packet 041 closes it.
 - The suffix check of the recorder is best effort (Codex finding 3, round 3). A trailing SQL comment with `ORDER BY <table>.id FOR ...` can fool it. No statement of `api/src/pm` has such a comment.
 - The service concurrency tests release both writes at the barrier before the first contested lock (Codex finding 5, round 3). So a run can pass without real contention at the column lock. The per-path order tests still prove the order. The adversarial deadlock test proves that the barrier can create contention.
 - The static inventory is best effort (David, PM-40 A, 2026-12-10). Codex found two patterns that it misses:
   - a second lock call of the same kind in a function that the list already holds. The scan keeps one entry for each function and kind.
   - a row lock in SQL text, for example `text("SELECT ... FOR UPDATE")`. The scan finds advisory locks in SQL text, but not `FOR` clauses.
-- The `dev-seed` lock tests of packet 038 keep only the first lock of each row. They assert no modes (Codex finding 3, round 4). So an upgrade on an existing fixture row can pass them (David, PM-44 A, 2026-12-10).
+- The `dev-seed` lock tests of packet 038 keep only the first lock of each row. They assert no modes (Codex finding 3, round 4). So an upgrade on an existing fixture row can pass them (David, PM-44 A, 2026-12-10). Packet 041 closes it with recorder tests.
 - The suffix check and the concurrency hold stay open risks, as above (Codex findings 4 and 5, round 4, David, PM-44 A, 2026-12-10).
 
 - Round 4 review findings 1, 3, 4 and 5 are open risks (David, PM-45 A, 2026-12-10):
@@ -229,7 +230,8 @@ Paths left out, and why:
   - Decision: David, PM-44 A, 2026-12-10.
   - Before the `task_assignment` insert, the fix locks the actor and the assignee `user` rows `FOR KEY SHARE` in one statement with `ORDER BY id`.
   - It removes the `xfail` mark of `test_assignee_add`.
-- The same fix packet runs the `dev-seed` lock order through `LockRecorder`, with the modes and the upgrade check. Source: Codex finding 3, round 4 (David, PM-44 A, 2026-12-10).
+  - Done in packet 041.
+- The same fix packet runs the `dev-seed` lock order through `LockRecorder`, with the modes and the upgrade check. Source: Codex finding 3, round 4 (David, PM-44 A, 2026-12-10). Done in packet 041.
 - A hold at the first contested lock for the service concurrency tests. The first write then holds the column lock while the second write waits for it.
 - ARCHITECTURE.md 4.5: possibly name the foreign key checks as step 5 locks.
 
