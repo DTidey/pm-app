@@ -66,7 +66,14 @@
 
 ## Validation
 Round 3:
-- ROUND3_RESULTS
+- The checks ran on the merged tip, with `main` at `62180cc`.
+- `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
+- `make test`, pytest: 2957 passed, 0 skipped and 0 xfailed. So every Docker test ran on PostgreSQL 17 in testcontainers.
+- `make test`, web: Vitest passed 25 files and 506 tests, with the packet 040 tests from `main`. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- The concurrency file passed 5 runs in a row (4 cases each) with the task group helpers.
+- `.github/scripts/validate_pr.py` passed on this draft, with `bc9727c` as the base.
 
 Round 2:
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
