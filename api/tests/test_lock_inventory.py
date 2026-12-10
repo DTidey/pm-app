@@ -41,9 +41,14 @@ PATHS: dict[str, list[str]] = {
     "move": ["test_move", "test_opposite_moves_across_two_columns"],
     "move out of Done": ["test_move_out_of_done"],
     "reorder": ["test_reorder", "test_reorder_against_move_on_one_column"],
+    # Round 2 (Codex finding 4): the rank writes of the respace and the repair, each with an
+    # unreadable card in the team column.
+    "reorder respace": ["test_reorder_respace"],
+    "reorder repair": ["test_reorder_repair"],
     "text edit": ["test_text_edit"],
     "team change": ["test_team_change", "test_move_against_team_change"],
-    "assignee add": ["test_assignee_add"],
+    # AC2 stays open here (David, PM-40 A): test_assignee_add is xfail(strict=True).
+    "assignee add": ["test_assignee_add", "test_assignee_add_known_gap"],
     "assignee remove": ["test_assignee_remove"],
     "dev-seed": ["test_operator_lock_order", "test_dev_seed_restore_lock_order"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
@@ -79,7 +84,11 @@ SITES: dict[Site, list[str]] = {
         "assignee add",
         "assignee remove",
     ],
-    ("pm.modules.tasks.ranks", "lock_task_rows", "for"): ["reorder"],
+    ("pm.modules.tasks.ranks", "lock_task_rows", "for"): [
+        "reorder",
+        "reorder respace",
+        "reorder repair",
+    ],
     ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): ["reorder"],
     # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
@@ -87,8 +96,11 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move"],
     ("pm.modules.tasks.edit", "_apply", "task.update"): ["text edit", "team change"],
     ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
-    ("pm.modules.tasks.reorder", "_write_rank", "task.update"): ["reorder"],
-    ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): ["reorder"],
+    ("pm.modules.tasks.reorder", "_write_rank", "task.update"): ["reorder", "reorder repair"],
+    ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): [
+        "reorder respace",
+        "reorder repair",
+    ],
     # Inserts that take FOR KEY SHARE on a task row (foreign key checks)
     ("pm.modules.activity.service", "record_task_activity", "insert activity"): [
         *TASK_PATHS,

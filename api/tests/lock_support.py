@@ -45,6 +45,12 @@ ROW_STEPS = {"disclosure_revision": 1, "project": 2, "task": 4}
 COLUMN_STEP, OTHER_STEP, OUTBOX_STEP = 3, 5, 6
 ADVISORY = "advisory"
 EXCLUSIVE = "exclusive"
+# The only form of a multi-row lock with a fixed ascending ID order: the top-level ORDER BY
+# holds the ID alone, ascending, right before the FOR clause at the end of the statement.
+_ASCENDING_ID = (
+    r'ORDER BY "?{table}"?\.id(?: ASC)?'
+    r" FOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)(?: OF [\w\", ]+)?$"
+)
 
 
 def assert_lock_order(locks: list[Lock]) -> None:
@@ -229,16 +235,19 @@ def _order_inside(
 ) -> list[RecordedLock]:
     """The new locks of one statement in the order that PostgreSQL took them.
 
-    A SELECT ... FOR statement with ORDER BY the row ID locks its rows in that order. Any other
-    statement that newly locks two rows of one table, or rows at two steps (foreign key checks
-    run in constraint order), has an order that the recorder cannot see. It is reported.
+    A SELECT ... FOR statement locks its rows in the order of its top-level ORDER BY. So only a
+    statement that ends with `ORDER BY <table>.id [ASC] FOR ...` locks in ascending ID order
+    (round 2, Codex finding 2). DESC, another leading key and a sort inside a subquery do not
+    count. Any other statement that newly locks two rows of one table, or rows at two steps
+    (foreign key checks run in constraint order), has an order that the recorder cannot see.
+    It is reported, and the sort below only makes the record stable.
     """
     tables = {lock.table for lock in new}
     steps = {lock.step for lock in new}
     for table in tables:
         count = sum(1 for lock in new if lock.table == table)
-        ordered = re.search(rf'ORDER BY "?{table}"?\.id\b', sql) is not None
-        if count > 1 and not ordered:
+        ordered = _ASCENDING_ID.format(table=re.escape(table))
+        if count > 1 and re.search(ordered, sql) is None:
             transaction.unordered.append(f"{count} {table} rows: {sql}")
     if len(steps) > 1:
         transaction.unordered.append(f"steps {sorted(steps)}: {sql}")

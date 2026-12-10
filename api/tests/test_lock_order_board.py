@@ -17,7 +17,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from access_support import World
-from detail_support import DATA, INTRANET, PLATFORM
+from detail_support import DATA, FINANCE, INTRANET, PLATFORM
 from lock_support import (
     ADVISORY,
     LockRecorder,
@@ -30,7 +30,7 @@ from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.modules.tasks.assignees import add_assignee, remove_assignee
 from pm.modules.tasks.edit import update_task
 from pm.modules.tasks.enums import Board, WorkflowState
-from pm.modules.tasks.ranks import Column, task_columns
+from pm.modules.tasks.ranks import RANK_REPAIR_LENGTH, Column, task_columns
 from pm.modules.tasks.reorder import reorder_task
 from pm.modules.tasks.schemas import (
     ReorderEdge,
@@ -41,10 +41,11 @@ from pm.modules.tasks.schemas import (
     TaskView,
 )
 from pm.modules.tasks.service import create_task, move_task
+from task_support import board_order, insert_task, task_row
 
 TODO, IN_PROGRESS, DONE = WorkflowState.TODO, WorkflowState.IN_PROGRESS, WorkflowState.DONE
 REVISION = "disclosure_revision"
-# The one statement with a known step 5 order gap (spec 035, "Questions for David").
+# The one statement with a known step 5 order gap (David, PM-40 A, 2026-12-10).
 ASSIGNMENT_INSERT = "INSERT INTO task_assignment"
 
 
@@ -216,6 +217,71 @@ async def test_reorder(
     _check(_only_write(recorder), expected, {("task", made[0].id): "For No Key Update"})
 
 
+async def _team_column(runtime: AsyncEngine, world: World, ranks: list[str]) -> list[uuid.UUID]:
+    """The moved card (readable, created through the service at the bottom of the empty Platform
+    To Do column), then one row for each rank, in rising ID order. The last row is in Finance
+    review, a project that `owner` cannot read: an unreadable card of the same team column."""
+    moved = (await _new(runtime, world, "Moved")).id
+    rows = []
+    for index, rank in enumerate(ranks):
+        project = FINANCE if index == len(ranks) - 1 else INTRANET
+        rows.append(
+            await insert_task(
+                world.engine,
+                PLATFORM,
+                project,
+                title=f"Row {index}",
+                rank=rank,
+                created_by=world.users["admin"],
+            )
+        )
+    return [moved, *rows]
+
+
+def _reorder_locks(project: uuid.UUID, column: Column, rows: list[uuid.UUID]) -> list[Any]:
+    return [
+        *_start(),
+        (2, "project", project),
+        (3, ADVISORY, column.lock_key),
+        *[(4, "task", row) for row in sorted(rows)],
+        *OUTBOX,
+    ]
+
+
+# AC2 (reorder with a respace, round 2, Codex finding 4): the neighbour shares its key with the
+# unreadable card. The respace rewrites the unreadable card, so its row must be in the one ordered
+# task row statement. A lock query that skipped unreadable rows would fail the exact list.
+async def test_reorder_respace(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
+    moved, neighbour, hidden = await _team_column(runtime, world, ["a1", "a1"])
+    owner = await world.actor("owner")
+    recorder.clear()
+    body = TaskReorder(board=Board.TEAM, column=TODO, before_id=neighbour)
+    await reorder_task(runtime, owner, moved, body)
+    column = Column(Board.TEAM, PLATFORM, TODO)
+    expected = _reorder_locks(INTRANET, column, [moved, neighbour, hidden])
+    _check(_only_write(recorder), expected, {("task", hidden): "For No Key Update"})
+    assert (await task_row(world.engine, neighbour))["team_board_rank"] == "a1"
+    assert (await task_row(world.engine, hidden))["team_board_rank"] != "a1"  # respaced
+
+
+# AC2 (reorder with a rank repair, round 2, Codex finding 4): the unreadable card has a key longer
+# than RANK_REPAIR_LENGTH, so the reorder rewrites every key of the column, the unreadable card's
+# key too. Every row of the column is in the one ordered task row statement.
+async def test_reorder_repair(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
+    long_key = "a1" + "V" * RANK_REPAIR_LENGTH
+    moved, readable, hidden = await _team_column(runtime, world, ["a1", long_key])
+    recorder.clear()
+    body = TaskReorder(board=Board.TEAM, column=TODO, to=ReorderEdge.BOTTOM)
+    await reorder_task(runtime, await world.actor("owner"), moved, body)
+    column = Column(Board.TEAM, PLATFORM, TODO)
+    expected = _reorder_locks(INTRANET, column, [moved, readable, hidden])
+    _check(_only_write(recorder), expected, {("task", hidden): "For No Key Update"})
+    repaired = (await task_row(world.engine, hidden))["team_board_rank"]
+    assert repaired != long_key and len(repaired) <= RANK_REPAIR_LENGTH  # repaired
+    order = await board_order(world.engine, "team", PLATFORM, TODO.value)
+    assert order == ["Row 0", "Row 1", "Moved"]
+
+
 # AC2 (text edit): no column lock. The project, then the task row.
 async def test_text_edit(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
     created = await _new(runtime, world, "Edited")
@@ -261,24 +327,34 @@ async def test_team_change(
     _check(change, expected, {(REVISION, "row"): "For Update", ("team", DATA): "For Key Share"})
 
 
-# AC2 (assignee add): no column lock. The project, the task row, then the foreign key rows. The
-# INSERT checks two `user` foreign keys in constraint order, not in ID order: the one step 5 gap
-# that spec 035 reports. Steps 1 to 4 have no gap.
-async def test_assignee_add(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
+async def _assign(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> Transaction:
     created = await _new(runtime, world, "Assigned")
     recorder.clear()
-    owner, contributor = world.users["owner"], world.users["contributor"]
-    await add_assignee(runtime, await world.actor("owner"), created.id, contributor)
+    await add_assignee(runtime, await world.actor("owner"), created.id, world.users["contributor"])
     write = _only_write(recorder)
-    expected = [
-        *_start(),
-        (2, "project", INTRANET),
-        (4, "task", created.id),
-        *[(5, "user", user_id) for user_id in sorted([owner, contributor])],
-        *OUTBOX,
-    ]
-    assert write.order() == expected
-    assert_lock_order(write.order())
+    assert write.order()[:3] == [*_start(), (2, "project", INTRANET), (4, "task", created.id)]
+    return write
+
+
+# AC2 stays OPEN for this path (David, PM-40 A, 2026-12-10). The full DEC-29.4 check fails today:
+# the INSERT INTO task_assignment checks two `user` foreign keys in constraint order, not in ID
+# order (ARCHITECTURE.md 4.5, step 5). A separate fix packet locks both rows first. Strict: the
+# test fails as soon as the fix lands, so the mark comes off with it.
+@pytest.mark.xfail(strict=True, reason="known gap, PM-40 A, separate fix packet")
+async def test_assignee_add(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
+    assert_dec_29_4(await _assign(world, runtime, recorder))
+
+
+# The current behaviour of the known gap, stated explicitly so that a change is seen. Steps 1 to
+# 4 hold and nothing is upgraded. The two `user` rows come from one statement whose order is not
+# fixed: this test does not claim any order for them, only which rows and which statement.
+async def test_assignee_add_known_gap(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    write = await _assign(world, runtime, recorder)
+    assert set(write.keys(5, "user")) == {world.users["owner"], world.users["contributor"]}
+    assert [lock.table for lock in write.locks[3:]] == ["user", "user", ADVISORY]
+    assert write.order()[-1] == OUTBOX[0]
     assert write.upgrades == []
     (gap,) = write.unordered
     assert gap.startswith("2 user rows: " + ASSIGNMENT_INSERT), gap
@@ -407,18 +483,41 @@ async def test_recorder_fails_on_upgrade(
         assert_dec_29_4(write)
 
 
-# AC4 adversarial: one statement that locks two task rows with no ORDER BY id has no fixed order
-async def test_recorder_fails_on_unordered_statement(
-    world: World, runtime: AsyncEngine, owner_recorder: LockRecorder
+TWO_ROWS = "SELECT task.id FROM task WHERE task.id IN (:low, :high)"
+
+
+# AC4 adversarial (round 2, Codex finding 2): one statement that locks two task rows has a fixed
+# ID order only with a top-level ascending sort on the ID alone. A missing sort, DESC, another
+# leading key and a sort inside a subquery are each reported. The last case is the good form.
+@pytest.mark.parametrize(
+    ("statement", "reported"),
+    [
+        (f"{TWO_ROWS} FOR NO KEY UPDATE", True),
+        (f"{TWO_ROWS} ORDER BY task.id DESC FOR NO KEY UPDATE", True),
+        (f"{TWO_ROWS} ORDER BY task.title, task.id FOR NO KEY UPDATE", True),
+        (
+            "SELECT task.id FROM task WHERE task.id IN"
+            f" ({TWO_ROWS} ORDER BY task.id) FOR NO KEY UPDATE",
+            True,
+        ),
+        (f"{TWO_ROWS} ORDER BY task.id FOR NO KEY UPDATE", False),
+    ],
+    ids=["no-sort", "desc", "other-key-first", "subquery-sort", "ascending-id"],
+)
+async def test_recorder_requires_ascending_id_sort(
+    world: World,
+    runtime: AsyncEngine,
+    owner_recorder: LockRecorder,
+    statement: str,
+    reported: bool,
 ) -> None:
     low, high = await _two_tasks(world, runtime, owner_recorder)
-    await _raw(
-        world.engine,
-        "SELECT id FROM task WHERE id IN (:low, :high) FOR NO KEY UPDATE",
-        low=low,
-        high=high,
-    )
+    await _raw(world.engine, statement, low=low, high=high)
     (write,) = owner_recorder.transactions
-    assert len(write.unordered) == 1
-    with pytest.raises(AssertionError):
+    assert write.keys(4, "task") == [low, high] or reported
+    assert len(write.unordered) == (1 if reported else 0), write.unordered
+    if reported:
+        with pytest.raises(AssertionError):
+            assert_dec_29_4(write)
+    else:
         assert_dec_29_4(write)

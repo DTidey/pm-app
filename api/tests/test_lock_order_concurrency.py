@@ -63,26 +63,42 @@ def _spy_on_retries(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     return seen
 
 
-def _barrier_before_columns(monkeypatch: pytest.MonkeyPatch, *modules: Any) -> list[str]:
-    """Both writes wait at one barrier just before their column locks (step 3), after the
-    revision and project locks, so they reach the column and task locks together. A retry after
-    both passed does not wait again, so a deadlock shows in the retry spy, not as a timeout."""
-    barrier = asyncio.Barrier(2)
-    arrivals: list[str] = []
+class _Overlap:
+    """A barrier just before the column locks (step 3) of two writes, after their revision and
+    project locks, so they reach the column and task locks together.
+
+    Round 2 (Codex finding 5): it records which write arrives, so a test can start the second
+    write only after the first one waits at the barrier, and assert the arrival order. A retry
+    after both passed does not wait again, so a deadlock shows in the retry spy, not as a timeout.
+    """
+
+    def __init__(self) -> None:
+        self.barrier = asyncio.Barrier(2)
+        self.arrived: list[asyncio.Task[Any] | None] = []
+        self.first_waits = asyncio.Event()
+
+    async def wait(self) -> None:
+        if len(self.arrived) >= 2:
+            return  # a retry after the overlap
+        self.arrived.append(asyncio.current_task())
+        self.first_waits.set()
+        async with asyncio.timeout(OVERLAP_TIMEOUT_SECONDS):
+            await self.barrier.wait()
+
+
+def _barrier_before_columns(monkeypatch: pytest.MonkeyPatch, *modules: Any) -> _Overlap:
+    overlap = _Overlap()
     for module in modules:
         original = module.lock_columns
 
         async def lock_after_barrier(
             connection: Any, columns: Any, original: Any = original
         ) -> None:
-            if len(arrivals) < 2:
-                async with asyncio.timeout(OVERLAP_TIMEOUT_SECONDS):
-                    await barrier.wait()
-                arrivals.append("passed")
+            await overlap.wait()
             await original(connection, columns)
 
         monkeypatch.setattr(module, "lock_columns", lock_after_barrier)
-    return arrivals
+    return overlap
 
 
 async def _new(runtime: AsyncEngine, world: World, title: str) -> uuid.UUID:
@@ -111,11 +127,17 @@ async def _columns(world: World, *states: WorkflowState) -> dict[str, list[str]]
     return found
 
 
-async def _in_order(order: list[str], writes: Mapping[str, Write]) -> list[Any]:
-    """Start the writes in this request order, in one event loop, and wait for both."""
-    started = [asyncio.ensure_future(writes[name]()) for name in order]
+async def _in_order(order: list[str], writes: Mapping[str, Write], overlap: _Overlap) -> list[Any]:
+    """Start the first write and wait until it waits at the barrier. Only then start the second.
+    So the request order decides the arrival order, and the test asserts it."""
     async with asyncio.timeout(2 * OVERLAP_TIMEOUT_SECONDS):
-        return list(await asyncio.gather(*started))
+        first = asyncio.ensure_future(writes[order[0]]())
+        await overlap.first_waits.wait()
+        assert overlap.arrived == [first]
+        second = asyncio.ensure_future(writes[order[1]]())
+        results = list(await asyncio.gather(first, second))
+    assert overlap.arrived == [first, second]
+    return results
 
 
 # AC5: two moves in opposite directions across the same two columns (A: To Do to In Progress,
@@ -128,13 +150,12 @@ async def test_opposite_moves_across_two_columns(
     a, b = await _new(runtime, world, "A"), await _new(runtime, world, "B")
     await _move(runtime, world, b, IN_PROGRESS)
     retries = _spy_on_retries(monkeypatch)
-    arrivals = _barrier_before_columns(monkeypatch, task_service)
+    overlap = _barrier_before_columns(monkeypatch, task_service)
     moves: dict[str, Write] = {
         "a": lambda: _move(runtime, world, a, IN_PROGRESS),
         "b": lambda: _move(runtime, world, b, TODO),
     }
-    cards = await _in_order(order, moves)
-    assert arrivals == ["passed", "passed"]
+    cards = await _in_order(order, moves, overlap)
     assert retries == []
     assert [card.status for card in cards] == [
         IN_PROGRESS if name == "a" else TODO for name in order
@@ -153,15 +174,14 @@ async def test_reorder_against_move_on_one_column(
 ) -> None:
     _a, b, c = [await _new(runtime, world, title) for title in ("A", "B", "C")]
     retries = _spy_on_retries(monkeypatch)
-    arrivals = _barrier_before_columns(monkeypatch, task_service, reorder_module)
+    overlap = _barrier_before_columns(monkeypatch, task_service, reorder_module)
     body = TaskReorder(board=Board.PROJECT, column=TODO, to=ReorderEdge.TOP)
     owner = await world.actor("owner")
     writes: dict[str, Write] = {
         "reorder": lambda: reorder_task(runtime, owner, c, body),
         "move": lambda: _move(runtime, world, b, DONE),
     }
-    await _in_order(order, writes)
-    assert arrivals == ["passed", "passed"]
+    await _in_order(order, writes, overlap)
     assert retries == []
     columns = await _columns(world, TODO, DONE)
     assert (columns["project:todo"], columns["project:done"]) == (["C", "A"], ["B"])
