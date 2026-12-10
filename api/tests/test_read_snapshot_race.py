@@ -104,9 +104,22 @@ async def test_my_tasks_after_membership_loss(
 
 
 # Packet 031 (NT-02, packet 039 rule): the inbox and the count. Before: the notification of the
-# lost project. After: no row, a total of 0 and an unread count of 0
+# lost project. After: no row and a total of 0, or an unread count of 0. Round 3: each route loses
+# the membership in its own request, between its dependency actor read and its snapshot.
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/api/v1/me/notifications", {"items": [], "total": 0, "next_cursor": None}),
+        ("/api/v1/me/notifications/unread-count", {"unread": 0}),
+    ],
+    ids=["list", "unread-count"],
+)
 async def test_inbox_after_membership_loss(
-    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    expected: dict[str, Any],
 ) -> None:
     task_id = await _research_task(world)
     await add_notification(
@@ -118,11 +131,10 @@ async def test_inbox_after_membership_loss(
     )
     browser = await world.browser(app, "contributor")
     ran = _leave_platform(monkeypatch, world)
-    result = await get(browser, "/api/v1/me/notifications")
+    result = await get(browser, path)
     assert ran == [1]
-    assert result.json() == {"items": [], "total": 0, "next_cursor": None}
-    count = await get(browser, "/api/v1/me/notifications/unread-count")
-    assert count.json() == {"unread": 0}
+    assert result.status == 200, result.body
+    assert result.json() == expected
 
 
 # AC3: the task detail. Before: 200. After: 404
