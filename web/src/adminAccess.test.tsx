@@ -187,8 +187,8 @@ test("a /me answer sent before the loss does not reopen the screens", async () =
   const early = deferred();
   const recheck = deferred();
   let teamsForbidden = false;
-  stubApi({
-    "GET /api/v1/me": meAnswers(() => json(ADMIN), () => early.promise, () => recheck.promise),
+  const fetchMock = stubApi({
+    [ME]: meAnswers(() => json(ADMIN), () => early.promise, () => recheck.promise),
     [TEAMS]: () => (teamsForbidden ? json({ type: "forbidden" }, 403) : json(page([TEAM]))),
   });
   render(<App />);
@@ -198,8 +198,16 @@ test("a /me answer sent before the loss does not reopen the screens", async () =
   // The focus sends /me (early) and reloads the team list, which answers 403.
   await act(async () => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(screen.getByText("Checking your access.")).toBeTruthy());
+  // Packet 040: the loss has sent the re-check, so the early /me is now outdated.
+  await waitFor(() => expect(callsTo(fetchMock, ME)).toHaveLength(3));
   teamsForbidden = false;
-  await act(async () => early.resolve(json(ADMIN)));
+  // Packet 040: the App must have the body of the early answer before the checks below.
+  const stale = watchBody(json(ADMIN));
+  await act(async () => {
+    early.resolve(stale.response);
+    await stale.read;
+  });
+  await settle();
   expect(screen.getByText("Checking your access.")).toBeTruthy();
   expectAdminClosed();
   await act(async () => recheck.resolve(json(ADMIN)));
@@ -271,11 +279,16 @@ test("an outdated list answer with 403 still closes the screens", async () => {
   let holdMe = false;
   const held = deferred();
   let listCall = 0;
+  // Packet 040: reload 3 has its own row, so the test can see that reload 3 answered.
+  const HEDY = adminUser(3, "Hedy Lamarr");
   stubApi({
     "GET /api/v1/me": () => (holdMe ? held.promise : json(ADMIN)),
     [USERS]: () => {
       listCall += 1;
-      return listCall === 2 ? outdated.promise : json(page([SELF, GRACE]));
+      if (listCall === 2) {
+        return outdated.promise;
+      }
+      return json(page(listCall === 3 ? [SELF, GRACE, HEDY] : [SELF, GRACE]));
     },
   });
   render(<App />);
@@ -284,7 +297,8 @@ test("an outdated list answer with 403 still closes the screens", async () => {
   // Reload 2 stays open. Reload 3 answers, so reload 2 is outdated for the data.
   await act(async () => window.dispatchEvent(new Event("focus")));
   await act(async () => window.dispatchEvent(new Event("focus")));
-  await waitFor(() => expect(listCall).toBe(3));
+  expect(await screen.findByText("Hedy Lamarr")).toBeTruthy();
+  expect(listCall).toBe(3);
   expect(screen.getByRole("heading", { name: "Users" })).toBeTruthy();
   holdMe = true;
   await act(async () => outdated.resolve(json({ type: "forbidden" }, 403)));
@@ -381,11 +395,14 @@ test("an account switch held behind clearBrowserState() does not reopen after a 
   // The focus sends /me (user B) and reloads the list. The switch now waits on the clearing.
   await act(async () => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(listCall).toBe(2));
-  // Packet 040: the switch has reached the clearing. The screen of user A is gone, so the
-  // "Loading." below is the one of the App.
-  await waitFor(() => expect(firstClear).toBe(false));
-  expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
-  expect(screen.getByText("Loading.")).toBeTruthy();
+  // Packet 040: the switch has reached the clearing and its hide has rendered. The screen of
+  // user A is gone, so the "Loading." is the one of the App. One waitFor, because the clearing
+  // starts before React commits the hide.
+  await waitFor(() => {
+    expect(firstClear).toBe(false);
+    expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+    expect(screen.getByText("Loading.")).toBeTruthy();
+  });
   // The list reload of user A answers 403 during the clearing: a loss. It sends the re-check.
   await act(async () => reload.resolve(json({ type: "forbidden" }, 403)));
   await waitFor(() => expect(callsTo(fetchMock, ME)).toHaveLength(3));
