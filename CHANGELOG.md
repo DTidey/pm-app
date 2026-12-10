@@ -147,11 +147,12 @@ Release policy:
   - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
 - Lock-order tests for board column and task rows, the N-002 Increment 2 evidence (packet `035-lock-order-tests`, DEC-29.4, DEC-37.13):
   - a test lock recorder. It reads the row locks of each statement from PostgreSQL (`pgrowlocks`), with their modes, and the column and outbox lock keys
-  - one test for each write that locks a column or a task row. The writes are create, move, move out of Done, reorder, text edit, team change, assignee add and assignee remove
+  - one test for each write that locks a column or a task row. The writes are create, move, move out of Done, reorder, text edit, team change, assignee add and assignee remove. The reorder includes a respace and a rank repair, each with an unreadable card in the column
   - each test checks the exact lock list, the DEC-29.4 order and the absence of lock upgrades
   - concurrency tests with barriers, in both request orders. They run two opposing moves across two columns, a reorder against a move, and a move against a team change. No deadlock occurs, and the result is a serial result
-  - an inventory test of every statement in `api/src/pm` that locks a column or a task row
-  - no application change. The assignee add locks two `user` rows in foreign key order, not in ID order. The spec asks David about it.
+  - an inventory test of every statement in `api/src/pm` that locks a column or a task row. It is best effort
+  - no application change. Known gap: the assignee add locks two `user` rows in foreign key order, not in ID order. Its full check is a strict expected failure, and a separate packet fixes it (David, PM-40 A, 2026-12-10)
+  - review round 2: a multi-row lock counts as ordered only with a top-level ascending ID sort. The barrier tests assert which write arrives first.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

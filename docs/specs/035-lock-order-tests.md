@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/035-lock-order-tests.md`  
 **Spec slug:** lock-order-tests  
-**Status:** Done  
+**Status:** In Progress (AC2 open, David, PM-40 A, 2026-12-10)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-09
 
@@ -69,9 +69,11 @@ Every write path that locks a board column or a task row. "Step" is the DEC-29.4
 | Move | `move_task()` in `tasks/service.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>3. the old and the new column on both boards, in key order (4 locks for a project task)<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor `user` row `FOR KEY SHARE`<br>6. the outbox lock | `test_move`, `test_opposite_moves_across_two_columns`, `test_move_against_team_change` |
 | Move out of Done | `move_task()` | As "Move", and at step 5 the team row `FOR SHARE` before the `user` row (packet 023) | `test_move_out_of_done` |
 | Reorder | `reorder_task()` in `tasks/reorder.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>3. the named column of the named board<br>4. the moved task and every task of the named column, `FOR NO KEY UPDATE`, in one statement with `ORDER BY id`<br>6. the outbox lock | `test_reorder` (both boards), `test_reorder_against_move_on_one_column` |
+| Reorder with a respace | `reorder_task()`, a neighbour with an equal key | As "Reorder". The respace UPDATE rewrites rows that the step 4 statement already holds, also an unreadable card of the column | `test_reorder_respace` |
+| Reorder with a rank repair | `reorder_task()`, a key longer than 64 characters in the column | As "Reorder". The repair UPDATE rewrites every key of the column. The step 4 statement already holds every row, also an unreadable card | `test_reorder_repair` |
 | Text edit | `update_task()` in `tasks/edit.py`, no other team | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor `user` row<br>6. the outbox lock | `test_text_edit` |
 | Team change | `update_task()`, another team | First attempt: 1. `FOR SHARE`, then a rollback before any other lock.<br>Second attempt:<br>1. `FOR UPDATE`<br>2. the project `FOR SHARE` (project task only)<br>3. the four columns of the new team board, in key order<br>4. the task `FOR NO KEY UPDATE`<br>5. the new team and the actor `user` row, `FOR KEY SHARE`<br>6. the outbox lock.<br>The increment of `disclosure_revision` takes no new lock. | `test_team_change` (project and operational task), `test_move_against_team_change` |
-| Assignee add | `add_assignee()` in `tasks/assignees.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor and the assignee `user` rows, `FOR KEY SHARE`, in one statement (see "Questions for David")<br>6. the outbox lock | `test_assignee_add` |
+| Assignee add | `add_assignee()` in `tasks/assignees.py` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the actor and the assignee `user` rows, `FOR KEY SHARE`, in one statement with no fixed order. Known gap ("Known gap: assignee add")<br>6. the outbox lock | `test_assignee_add` (`xfail(strict=True)`), `test_assignee_add_known_gap` |
 | Assignee remove | `remove_assignee()` | 1. `FOR SHARE`<br>2. the project `FOR SHARE`<br>4. the task `FOR NO KEY UPDATE`<br>5. the `task_assignment` row (the DELETE), then the actor `user` row<br>6. the outbox lock | `test_assignee_remove` |
 | `dev-seed` | `dev_seed()` in `operator/access_change.py` | Spec 038, "Lock order (DEC-29.4)". The demo column locks and the demo task inserts | Packet 038: `test_operator_lock_order`, `test_dev_seed_restore_lock_order` |
 
@@ -101,8 +103,10 @@ Paths left out, and why:
 - A row lock that is new, or stronger than before, is a lock of that statement. A stronger mode on a held row is an upgrade.
 - The strength order is `For Key Share`, `For Share`, `For No Key Update` (and `No Key Update`), `For Update` (and `Update`).
 - The column and outbox locks are `pg_advisory_xact_lock(key)` statements. The recorder takes their keys from the bound parameters. The outbox key is step 6. Every other key is step 3.
-- One statement can lock several rows. PostgreSQL locks them in the order of `ORDER BY`. The recorder reports a statement as having no fixed order when it newly locks either of these:
-  - two or more rows of one table without `ORDER BY <table>.id`
+- One statement can lock several rows. PostgreSQL locks them in the order of the top-level `ORDER BY`.
+- Round 2 (Codex finding 2): a multi-row lock has a fixed ascending ID order only in one form. The statement ends with `ORDER BY <table>.id`, optionally `ASC`, directly before its `FOR` clause.
+- The recorder reports a statement as having no fixed order when it newly locks either of these:
+  - two or more rows of one table, without that form. `DESC`, another leading sort key and a sort inside a subquery do not count.
   - rows at two or more steps.
 - Implicit locks count. An UPDATE locks its row. A foreign key check locks the referenced row `FOR KEY SHARE`.
 - The second connection cannot see a row that the transaction inserted. The recorder does not report locks on such a row. No other transaction can see that row, so none can wait for it.
@@ -111,6 +115,7 @@ Paths left out, and why:
 ### Concurrency tests
 - `run_protected_write()` retries a deadlock (SQLSTATE `40P01`) and a lock timeout silently. A spy on its retry check records the SQLSTATE of every database error. Each test asserts an empty list.
 - A barrier (`asyncio.Barrier`) or a hold (`asyncio.Event`) makes the two writes overlap. There are no sleeps. `_wait_for_any_lock_wait()` reads `pg_stat_activity` to see that the second write waits for a lock.
+- Round 2 (Codex finding 5): the barrier tests start the first write and wait until it waits at the barrier. Only then do they start the second write. Each test asserts the arrival order at the barrier.
 - Each test runs in both request orders. The final state must be the serial result of one order.
 
 ### Inventory test
@@ -127,16 +132,18 @@ Paths left out, and why:
   - The list holds the direct call sites, not every caller of a caller. The runtime tests cover the callers.
   - The insert check finds `insert(name)` and `name.insert()` where `name` is the table name. Every table module of `api/src/pm` uses this convention.
   - A new site that only changes a name also fails the test. This is intended: a reviewer then checks the spec table.
+  - The scan is best effort (David, PM-40 A, 2026-12-10). "Open risks" names two patterns that it misses.
 
 ## Acceptance criteria
 - AC1: This spec lists every write path that locks a board column or a task row, with its locks in order and its tests. It names every path that it leaves out, with the reason.
-- AC2: For each write path in "Write paths", a test on PostgreSQL 17 records the locks of the write transaction. The locks equal the list of the spec, in order. They follow the DEC-29.4 steps, with ID or key order inside each step and table. No row is locked again in a stronger mode. Every statement that locks several rows has a fixed order, except the one statement of "Questions for David".
+- AC2: For each write path in "Write paths", a test on PostgreSQL 17 records the locks of the write transaction. The locks equal the list of the spec, in order. They follow the DEC-29.4 steps, with ID or key order inside each step and table. No row is locked again in a stronger mode. Every statement that locks several rows has a fixed ascending ID order. The reorder cases include a respace and a rank repair, each with an unreadable card in the team column.
+  - Status: OPEN (David, PM-40 A, 2026-12-10). The assignee add fails the step 5 part ("Known gap: assignee add"). Its full check is `xfail(strict=True)`.
 - AC3: The team change rolls back its shared attempt after the `disclosure_revision` `FOR SHARE` lock alone. Its second attempt takes `disclosure_revision` `FOR UPDATE` first. Then it takes the project, the four columns of the new team board and the task row, in that order. The increment takes no new lock and upgrades nothing.
-- AC4: The recorder fails a transaction with a project row after a task row. It fails task rows in falling ID order and a column lock after a task row. It fails `FOR SHARE` followed by an UPDATE of the same row, on `disclosure_revision` and on `task`. It fails one statement that locks two task rows without `ORDER BY id`.
-- AC5: At least two concurrency tests with barriers run two writes in both request orders on the same column and task rows. One test runs two moves in opposite directions across the same two columns. One test runs a reorder and a move on the same column. Each write finishes, no database error reaches the retry check, and the final board columns equal the serial result. An adversarial test proves that the same barrier with two column locks in opposite order gives a deadlock error.
+- AC4: The recorder fails a transaction with a project row after a task row. It fails task rows in falling ID order and a column lock after a task row. It fails `FOR SHARE` followed by an UPDATE of the same row, on `disclosure_revision` and on `task`. It fails one statement that locks two task rows without a top-level ascending `ORDER BY` on the ID alone. The failing forms are no sort, `DESC`, another leading key and a sort inside a subquery. It passes the ascending form.
+- AC5: At least two concurrency tests with barriers run two writes in both request orders on the same column and task rows. One test runs two moves in opposite directions across the same two columns. One test runs a reorder and a move on the same column. The second write starts only after the first one waits at the barrier, and the test asserts the arrival order. Each write finishes, no database error reaches the retry check, and the final board columns equal the serial result. An adversarial test proves that the same barrier with two column locks in opposite order gives a deadlock error.
 - AC6: A move and a team change of the same task run in both orders. The first write holds its locks up to the task row. The second waits for a lock, then runs. No database error reaches the retry check. Team change first: the move gets a revision conflict, and the task stays in To Do on the new team. Move first: both succeed.
 - AC7: An inventory test lists every statement in `api/src/pm` that locks a board column or a task row, with its write paths and tests. A new site fails the test. An adversarial test proves that the scan finds a new FOR clause and an advisory lock in SQL text. It also finds a task delete and an insert of a task child.
-- AC8: No application code, migration or web file changes. `CHANGELOG.md`, `log/changelog-2026-12-09.md`, the test plan and the PR draft describe the packet. The PR draft states where the AT-106 scenarios go and lists the docs sync under "Follow-ups".
+- AC8: No application code, migration or web file changes. `CHANGELOG.md`, `log/changelog-2026-12-09.md`, `log/changelog-2026-12-10.md`, the test plan and the PR draft describe the packet. The PR draft states where the AT-106 scenarios go and lists the docs sync under "Follow-ups".
 
 ## Security considerations
 - Auth/authz impact: none. No application code changes. The tests check the order that protects AC-28 authority.
@@ -154,35 +161,38 @@ Paths left out, and why:
 - A foreign key check on a row that the transaction already holds in a stronger mode takes no new lock.
 - A row that the transaction inserted is not visible to the recorder (see "How the recorder works").
 - The team change of an operational task has no project lock. The test runs both kinds.
-- The reorder locks every task row of the named column, also rows that the actor cannot read. The test counts every row of the column.
+- The reorder locks every task row of the named column, also rows that the actor cannot read. `test_reorder_respace` and `test_reorder_repair` put an unreadable card in the team column, and the rank write changes its key. A lock query that skipped the card fails: the card is then first locked by the UPDATE, with mode `No Key Update`.
 
 ## Test guidance
 - AC1 -> review of "Write paths", `test_every_path_has_tests`
-- AC2 -> `test_create_project_task`, `test_create_operational_task`, `test_move`, `test_move_out_of_done`, `test_reorder` (2 boards), `test_text_edit`, `test_assignee_add`, `test_assignee_remove`
+- AC2 -> `test_create_project_task`, `test_create_operational_task`, `test_move`, `test_move_out_of_done`, `test_reorder` (2 boards), `test_reorder_respace`, `test_reorder_repair`, `test_text_edit`, `test_assignee_remove`. OPEN part: `test_assignee_add` (`xfail(strict=True)`), `test_assignee_add_known_gap`
 - AC3 -> `test_team_change` (project and operational task)
-- AC4 -> `test_recorder_fails_on_project_after_task`, `test_recorder_fails_on_key_order`, `test_recorder_fails_on_upgrade` (2 cases), `test_recorder_fails_on_unordered_statement`
+- AC4 -> `test_recorder_fails_on_project_after_task`, `test_recorder_fails_on_key_order`, `test_recorder_fails_on_upgrade` (2 cases), `test_recorder_requires_ascending_id_sort` (4 reported forms, 1 good form)
 - AC5 -> `test_opposite_moves_across_two_columns` (2 orders), `test_reorder_against_move_on_one_column` (2 orders), `test_adversarial_opposite_column_order_deadlocks`
 - AC6 -> `test_move_against_team_change` (2 orders)
 - AC7 -> `test_every_lock_site_is_listed`, `test_every_path_has_tests`, `test_adversarial_new_sites_found`
 - AC8 -> review of the diff, `CHANGELOG.md`, the log entry and the PR draft
 
-## Questions for David
-1. Assignee add locks two `user` rows outside ID order (DEC-29.4, step 5).
-   - Evidence: `test_assignee_add`. The `INSERT INTO task_assignment` checks two foreign keys to `user`: `user_id` (the assignee) and `created_by` (the actor). PostgreSQL runs the checks in constraint trigger order. Each check takes `FOR KEY SHARE` on its row. So the two `user` rows are not locked in ID order. ARCHITECTURE.md 4.5 (C) says "in ID order within each table" for step 5.
-   - Risk today: low. `FOR KEY SHARE` conflicts only with `FOR UPDATE`, a key change and a DELETE. No code deletes a `user` row.
-   - Only `lock_profiles()` takes `user` rows `FOR UPDATE`. Only the operator commands call it, and they hold `disclosure_revision` `FOR UPDATE` first. So they never run beside an assignee add.
-   - The sign-in upsert, the role change and the suspension change no key column. They take `FOR NO KEY UPDATE`, which does not conflict with `FOR KEY SHARE`. So no deadlock can occur today.
-   - Smallest fix: before the insert, lock the actor and the assignee `user` rows `FOR KEY SHARE` in one statement with `ORDER BY id`. `lock_existing_rows()` of packet 038 does this for the operator commands.
-   - Options:
-     - A: a small fix packet now. The test then drops its one known exception.
-     - B: accept it. Record in ARCHITECTURE.md 4.5 that a foreign key check of step 5 can lock rows in constraint order. The condition: only the access changes lock those rows `FOR UPDATE`.
-   - We recommend A: the step 5 rule is C, and the fix is one statement.
-   - This packet does not change the application. The test accepts exactly this one statement and fails on any other.
+## Known gap: assignee add
+- Decision: David, PM-40 A, 2026-12-10. Packet 035 stays test-only. AC2 stays open. A separate small fix packet closes the gap.
+- Evidence: `test_assignee_add` and `test_assignee_add_known_gap`. The `INSERT INTO task_assignment` checks two foreign keys to `user`: `user_id` (the assignee) and `created_by` (the actor).
+- PostgreSQL runs the checks in constraint trigger order. Each check takes `FOR KEY SHARE` on its row. So the two `user` rows are not locked in ID order.
+- ARCHITECTURE.md 4.5 (C) says "in ID order within each table" for step 5.
+- Risk today: low. `FOR KEY SHARE` conflicts only with `FOR UPDATE`, a key change and a DELETE. No code deletes a `user` row.
+  - Only `lock_profiles()` takes `user` rows `FOR UPDATE`. Only the operator commands call it, and they hold `disclosure_revision` `FOR UPDATE` first. So they never run beside an assignee add.
+  - The sign-in upsert, the role change and the suspension change no key column. They take `FOR NO KEY UPDATE`, which does not conflict with `FOR KEY SHARE`.
+- The tests:
+  - `test_assignee_add` runs the full DEC-29.4 check. It is `xfail(strict=True)` with the reason "known gap, PM-40 A, separate fix packet". When the fix lands, the test passes, so the strict mark fails the run until somebody removes it.
+  - `test_assignee_add_known_gap` states the current behaviour. Steps 1 to 4 hold, and nothing is upgraded. The two `user` rows come from the one `task_assignment` insert, with no claimed order.
 
 ## Open risks
 - The recorder sees the locks after each statement. It cannot see the order inside one statement. It reports a statement with no fixed order instead.
 - The concurrency tests prove the absence of a deadlock for their interleavings only. The lock order is the general argument. The per-path tests prove it.
 - The inventory finds direct call sites only. A new caller of an existing helper does not fail it. The runtime tests of each path cover the callers.
+- The assignee add locks two `user` rows outside ID order, against ARCHITECTURE.md 4.5, step 5. AC2 stays open until a separate fix packet (David, PM-40 A, 2026-12-10).
+- The static inventory is best effort (David, PM-40 A, 2026-12-10). Codex found two patterns that it misses:
+  - a second lock call of the same kind in a function that the list already holds. The scan keeps one entry for each function and kind.
+  - a row lock in SQL text, for example `text("SELECT ... FOR UPDATE")`. The scan finds advisory locks in SQL text, but not `FOR` clauses.
 
 ## Follow-ups
 - Next docs sync: record the N-002 Increment 2 evidence in 06-delivery-and-acceptance (GATE-I2 evidence) and in 07-decision-register (DEC-37.13, N-002 row). Also update `docs/reviews/gate-i2-evidence.md`.
@@ -190,7 +200,7 @@ Paths left out, and why:
   - the project-link move: no increment yet
   - the bulk team change (BK-01): Increment 3
   - the owner-only RAG change: Increment 4.
-- Question 1: a fix packet for the `user` rows of the assignee add, or a P note in ARCHITECTURE.md 4.5.
+- A separate small fix packet (David, PM-40 A, 2026-12-10). Before the `task_assignment` insert, it locks the actor and the assignee `user` rows `FOR KEY SHARE` in one statement with `ORDER BY id`. Then it removes the `xfail` mark of `test_assignee_add` and closes AC2.
 - ARCHITECTURE.md 4.5: possibly name the foreign key checks as step 5 locks.
 
 ## Decision log
@@ -199,3 +209,6 @@ Paths left out, and why:
 - 2026-12-09: the inventory uses the syntax tree, not a text match. Reason: a text match also finds comments and docstrings. Renamed functions still fail the test, which is intended.
 - 2026-12-09: `_assert_lock_order` moves to `lock_support.py`. Reason: two test files need it. The hold and lock-wait helpers stay where they are. Other test files already import them from there.
 - 2026-12-09: the assignee add order gap goes to "Questions for David". Reason: the brief allows no application change. The risk today is low.
+- 2026-12-10: David decided PM-40 A. The packet stays test-only, AC2 stays open, and a separate packet fixes the assignee add. The full check of that path is `xfail(strict=True)`.
+- 2026-12-10: the recorder accepts a multi-row lock only with a top-level ascending sort on the ID alone (Codex finding 2). Reason: a `DESC` sort or a sort in a subquery passed the old check, and the recorder then sorted the keys itself.
+- 2026-12-10: the static inventory stays best effort (PM-40 A). The two missed patterns are open risks.
