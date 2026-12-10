@@ -36,7 +36,7 @@ Spec: `docs/specs/031-notification-inbox.md`
 | AC7 | `test_database.py::test_alembic_upgrade_and_downgrade` (head is `0008`), `tests/test_workflow_docs.py::test_readme_grants_match_migrations` (the README grant list accepts the column grant), `test_inbox_migration.py::test_runtime_role_notification_privileges`, `::test_mark_read_as_runtime_role`, `::test_adversarial_other_columns_refused` (5 cases), `::test_downgrade_revokes`, `::test_page_uses_the_recipient_index` (2 cases), `test_task_detail_migration.py` (updated for revision 0008) |
 | AC8 | `test_notification_purge.py::test_purge_boundary_as_runtime_role`, `::test_purge_exact_cutoff`, `::test_timer_runs_with_the_outbox_purge`, `::test_failed_run_logs_class_only`, `::test_operator_command`, `::test_purge_waits_for_an_access_change`, round 3: `tests/test_entrypoint.py::test_operator_commands[notifications-purge]`, `::test_every_operator_command_is_dispatched`, `test_notification_purge.py::test_operator_command_failure_prints_class_only` |
 | AC9 | `test_notification_purge.py::test_purge_publishes_one_event_per_recipient`, `::test_adversarial_unreadable_rows_publish_nothing`, `::test_adversarial_rolled_back_purge`, `::test_adversarial_suspended_recipient` |
-| AC10 | `web/src/Inbox.test.tsx` (list, filters, empty states, errors, Load more, Mark read, Mark all read, request order), `web/src/App.test.tsx` (the count link, the viewer cases, the refresh on opening, the 401), `web/src/route.test.ts` ("/inbox is the inbox"), round 2: `App.test.tsx` "a role change drops the rows of the open inbox before the new answer" and "a failed count read after a nonzero count shows the plain Inbox link", `Inbox.test.tsx` "a 404 on the last shown row reads again from the top and shows the next rows" and "an empty page with a next cursor shows Load more, not the empty state", round 3: `Inbox.test.tsx` "a 404 drops a pending filter load, so the revoked row does not come back", "a 403 on Mark read clears the rows before any new answer", "a 403 on Mark all read clears the rows" |
+| AC10 | `web/src/Inbox.test.tsx` (list, filters, empty states, errors, Load more, Mark read, Mark all read, request order), `web/src/App.test.tsx` (the count link, the viewer cases, the refresh on opening, the 401), `web/src/route.test.ts` ("/inbox is the inbox"), round 2: `App.test.tsx` "a role change drops the rows of the open inbox before the new answer" and "a failed count read after a nonzero count shows the plain Inbox link", `Inbox.test.tsx` "a 404 on the last shown row reads again from the top and shows the next rows" and "an empty page with a next cursor shows Load more, not the empty state", round 3: `Inbox.test.tsx` "a 404 drops a pending filter load, so the revoked row does not come back", "a 403 on Mark read clears the rows before any new answer", "a 403 on Mark all read clears the rows", round 4: `Inbox.test.tsx` "Mark read in the Unread view removes the row and lowers the total", "a filter load that answers after a successful Mark read changes nothing", "the read after a successful Mark read carries no activity marker", `App.test.tsx` "a 403 on Mark read keeps the denial and sends no inbox read until /me answers" |
 | AC11 | `test_route_protection.py::test_every_api_route_is_protected`, `test_read_snapshot_inventory.py::test_every_read_route_uses_actor_snapshot`, `test_write_inventory.py::test_every_write_uses_the_helper`, `test_viewer_team_exposure.py`, `test_cursor_keys.py`, `test_authorize.py::test_inbox_use`, `test_inbox_api.py::test_only_assignment_notifies` |
 | AC12 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-10.md`, this plan and the PR draft |
 
@@ -105,6 +105,19 @@ Each new or changed test ran on `3685f2a`, merged with `origin/main`, before its
   - green on `3685f2a`: the code was right
   - red with a temporary mutation that makes `unread_count()` use the request actor: the unread-count case failed. The mutation was then removed.
 - `scripts/eslint-config.test.mjs` timed out once at 5 seconds in a full Vitest run on the loaded machine. It passed when it ran again. This packet does not change it.
+
+## Round 4 (PM-50 A): red to green
+Each new test ran on `f4c3581` before its fix:
+- Finding 1, the three new `Inbox.test.tsx` cases of round 4:
+  - red: the row stayed in the Unread view, the old filter answer came back, and no second read went out
+  - green: a successful Mark read calls `reload()`.
+- Finding 1 also changed two older tests:
+  - "Mark read marks the row and refreshes the count"
+  - "a double click on Mark read sends one request". Their stubs now answer the new read with the row read.
+- Finding 2, `App.test.tsx`, "a 403 on Mark read keeps the denial and sends no inbox read until /me answers":
+  - red: the denial went away while `/me` was pending
+  - green: the shell holds `inboxDenied` until a `/me` answer applies.
+- Process deviation: the spec was committed after the code commits of round 1, and the history stays as it is.
 
 ## Adversarial cases
 Beyond the spec edge cases (AGENTS.md rule 4):

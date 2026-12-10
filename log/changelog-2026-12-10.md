@@ -249,3 +249,13 @@
 
 ## Why the merge keeps packet 041 first
 - Packet 041 merged into `main` first (PR #74). Its sections come before the packet 031 sections, in merge order.
+
+# Packet 031, round 4: Codex review of `f4c3581` and David's PM-50 A
+
+## Why a successful mark reads the inbox again
+- In the Unread view, a marked row stayed with the old total. A filter load that started before the mark also brought back the unread state in a test.
+- `reload()` already starts a new load generation and reads the active filter. It is background traffic, so it carries no activity marker (SES-01 item 3).
+
+## Why the shell holds the denial
+- The `403` starts the shell re-check, which remounts the screen. A state inside the inbox is lost, and the new inbox reads the list under the cached role.
+- The shell state `inboxDenied` survives the remount. It holds the denial and a count-free link, and it mounts no inbox reader until a `/me` answer applies.
