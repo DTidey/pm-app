@@ -145,6 +145,26 @@ Release policy:
   - every disclosure revision increment writes the internal `access.changed` event and sends `NOTIFY disclosure_changed`. Sign-out and a sign-in that replaces a session send `NOTIFY session_ended` with the session row ID
   - the live hub in the API process: one `LISTEN` connection and an in-memory cursor. It reads in `pos` order, in batches of 500, skips gaps and reconnects with backoff. No client transport yet
   - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
+- The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs six new cases in Chromium. The packet also fixes the browser purge of the web client:
+  - two tabs, with a sign-out in one tab
+  - Back and Forward after sign-out, and for the next user in the same tab
+  - a tab that the browser restores from the back-forward cache
+  - an account switch to a second Dex user in the same browser, with the search term and the filters of the first user
+  - session expiry. The e2e stack sets the idle limit to 60 seconds, the minimum of the API. The Compose defaults do not change.
+  - Each case checks every tab, the browser storage, the history state, the addresses and `Cache-Control: no-store`. The live parts of AT-108 wait for packet 029.
+  - Round 2: the expiry case proves the purge with the board return state and seeded storage entries. Back and Forward and a restore from the back-forward cache run again after the account switch and after the expiry. The recorder reports form values. Addresses hold only known query keys. The focus frame before `/me` answers is a known gap until packet 029 (David, PM-23 A).
+  - Round 3, web client fixes (David, PM-29 A):
+    - A page restored from the back-forward cache, and a resumed tab, hide the signed-in content before the browser paints. Before this change, a restored page sometimes painted one frame of the old session.
+    - A screen 401 that answers before `/me` clears the history state and the browser storage, as the `/me` path does. Before this change, it cleared nothing.
+  - Round 4, web client fixes (David, PM-33 A):
+    - A screen 401 hides the content and shows the signed-out view only after the whole purge.
+    - After an account switch, Back to a history entry of the previous account applies none of its filters. Each history write with a filter names its account.
+  - Round 5, web client fix (David, PM-37 A):
+    - After a confirmed 401, a history entry with the filter of an account loses its filter query and state.
+    - This also covers a page that a Back loads fresh after the sign-out.
+  - A sign-in in a new tab does not purge the shared storage of the previous account. David accepted it for now (PM-34 A).
+  - A failed purge leaves the page on "Loading." and shows no content. David accepted it for now (PM-37 A).
+  - Round 3, tests: a case for a screen 401 and the `/me` 401 in both orders. The address check accepts only routes with full IDs. Every history write and the return state are checked.
 - Lock-order tests for board column and task rows, the N-002 Increment 2 evidence (packet `035-lock-order-tests`, DEC-29.4, DEC-37.13):
   - a test lock recorder. It reads the row locks of each statement from PostgreSQL (`pgrowlocks`), with their modes, and the column and outbox lock keys
   - one test for each write that locks a column or a task row. The writes are create, move, move out of Done, reorder, text edit, team change, assignee add and assignee remove. The reorder includes a respace and a rank repair, each with an unreadable card in the column

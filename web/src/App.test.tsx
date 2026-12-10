@@ -557,11 +557,13 @@ test("a 401 while the account switch clears the browser state stops the switch",
   await act(async () => {
     create.resolve(json({ type: "unauthenticated" }, 401));
   });
-  await screen.findByRole("link", { name: "Sign in" });
+  // Packet 034 round 4 (F1): the signed-out view waits for the purge, which waits for the keys.
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(screen.queryByText("Bea Byte")).toBeNull();
   await act(async () => {
     releaseKeys([]);
   });
-  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(screen.queryByText("A secret")).toBeNull();
@@ -1268,4 +1270,172 @@ test("My tasks follows the address on navigation and on Back", async () => {
   expect(window.location.search).toBe("?state=todo&state=in_progress&state=blocked&state=done");
   expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(true);
   expect(callsTo(mock, done)).toHaveLength(2);
+});
+
+// Packet 034 round 3 (PM-29 A, AT-108): the restore and resume handlers hide the signed-in
+// content in the same task as the event, before the browser paints a frame. No act() wraps the
+// event, so a state update that React commits later leaves the content on the page.
+function dispatchUnwrapped(target: EventTarget, event: Event) {
+  target.dispatchEvent(event);
+}
+
+test("a page restored from the back-forward cache hides the content before the first paint", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const restoredMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => restoredMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  const event = new Event("pageshow");
+  Object.defineProperty(event, "persisted", { value: true });
+  dispatchUnwrapped(window, event);
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  await act(async () => {
+    restoredMe.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+});
+
+test("a resumed tab hides the content in the visibilitychange task, before the first paint", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const resumeMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
+    [BOARD]: A_BOARD,
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  setVisibility("hidden");
+  visibility = "visible";
+  dispatchUnwrapped(document, new Event("visibilitychange"));
+  expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
+  await act(async () => {
+    resumeMe.resolve(json(ME));
+  });
+  await waitFor(() => expect(shown("A secret")).toBe(true));
+});
+
+test("a screen 401 that answers before /me purges the history state and the storage", async () => {
+  window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", `/projects/${PROJECT_ID}`);
+  const focusMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  window.localStorage.setItem("seed", "A");
+  window.sessionStorage.setItem("seed", "A");
+  focus();
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(window.history.state).toBeNull();
+  expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+  // The later /me 401 of the same focus changes nothing.
+  await act(async () => {
+    focusMe.resolve(json({ type: "unauthenticated" }, 401));
+  });
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(window.history.state).toBeNull();
+});
+
+// Packet 034 round 4 (PM-33 A, F1): a screen 401 hides the signed-in content, waits for the
+// whole purge (the Cache Storage delete too), and only then shows the signed-out view.
+test("a screen 401 shows the sign-in link only after the Cache Storage purge ends", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const pendingDelete = deferred();
+  vi.stubGlobal("caches", {
+    keys: async () => ["pm-cache"],
+    delete: () => pendingDelete.promise.then(() => true),
+  });
+  const focusMe = deferred();
+  signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
+    [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    [TEAMS]: TEAM_PAGE,
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  focus();
+  await waitFor(() => expect(shown("A secret")).toBe(false));
+  expect(shown("Ada Lovelace")).toBe(false);
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  await act(async () => {
+    pendingDelete.resolve(json({}));
+  });
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(shown("A secret")).toBe(false);
+});
+
+// Packet 034 round 4 (PM-33 A, F2): Back to an entry that user A made does not apply A's filter
+// for user B. The address of A's entry keeps no filter query.
+test("after an account switch, Back to a filtered My tasks entry of A shows no filter for B", async () => {
+  window.history.replaceState(null, "", "/my-tasks");
+  const done = "GET /api/v1/my-tasks?state=todo&state=in_progress&state=blocked&state=done&limit=50";
+  const open = { id: "0190c000-0000-7000-8000-000000000001", display_id: "T-1", title: "Open task",
+    status: "todo", team: { id: "0190b000-0000-7000-8000-000000000001", name: "Platform" }, project: null };
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [MY_TASKS]: () => json({ items: [open], total: 1, next_cursor: null }),
+    [done]: () => json({ items: [open], total: 1, next_cursor: null }),
+    [MY_OPTIONS]: () => json({ teams: [], projects: [] }),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Open task" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+  await waitFor(() => expect(window.location.search).toContain("state=done"));
+  fireEvent.click(screen.getByRole("link", { name: "Projects" }));
+  await screen.findByRole("link", { name: "Website relaunch" });
+  focus();
+  await screen.findByText("Bea Byte");
+  act(() => {
+    window.history.back();
+  });
+  await screen.findByRole("heading", { name: "My tasks" });
+  await screen.findByRole("link", { name: "Open task" });
+  expect(window.location.pathname + window.location.search).toBe("/my-tasks");
+  expect((screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement).checked).toBe(false);
+  expect(callsTo(mock, done)).toHaveLength(1);
+});
+
+// Packet 034 round 5 (PM-37 A, finding 1): a page that a Back loads fresh after the sign-out
+// holds a filter that user A wrote. The confirmed 401 drops the query and the state, so the
+// address and the history entry hold no filter while signed out.
+test("a fresh signed-out page drops the filter query and state of a stamped entry", async () => {
+  window.history.replaceState(
+    { account: ME.id },
+    "",
+    "/my-tasks?state=todo&state=in_progress&state=blocked&state=done",
+  );
+  stubApi({ "GET /api/v1/me": () => json({ type: "unauthenticated" }, 401) });
+  render(<App />);
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(window.location.pathname + window.location.search).toBe("/my-tasks");
+  expect(window.history.state).toBeNull();
+});
+
+// The same rule after a screen 401: Back in the same document to an entry of A, while signed out.
+test("after a screen 401, Back to a stamped entry of A drops its filter while signed out", async () => {
+  window.history.replaceState(
+    { account: ME.id },
+    "",
+    "/my-tasks?state=todo&state=in_progress&state=blocked&state=done",
+  );
+  window.history.pushState(null, "", `/projects/${PROJECT_ID}`);
+  signedIn({ [BOARD]: () => json({ type: "unauthenticated" }, 401), [TEAMS]: TEAM_PAGE });
+  render(<App />);
+  await screen.findByRole("link", { name: "Sign in" });
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => expect(window.location.pathname).toBe("/my-tasks"));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  expect(window.history.state).toBeNull();
 });

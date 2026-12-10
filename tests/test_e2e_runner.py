@@ -171,6 +171,8 @@ def test_env_file(tmp_path: Path) -> None:
     assert values["PM_DEV_HTTPS_PORT"] == "18443"
     assert values["PM_E2E_POSTGRES_IMAGE"] == postgres_test_image()
     assert values["PM_RUNTIME_DATABASE_ROLE"] == "pm_e2e_runtime"
+    # Packet 034 (AT-108 session expiry): the API minimum idle limit, for the e2e stack only
+    assert values["PM_SESSION_IDLE_SECONDS"] == "60"
     path = tmp_path / "e2e.env"
     runner.write_env_file(path, values)
     assert path.stat().st_mode & 0o777 == 0o600
@@ -276,6 +278,8 @@ def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     ports = [(p["host_ip"], p["published"], p["target"]) for p in services["proxy-dev"]["ports"]]
     assert ports == [("127.0.0.1", "18443", 18443)]
     assert services["api-dev"]["environment"]["PM_OIDC_ISSUER"] == "https://pm.localhost:18443/dex"
+    # Packet 034: the env file of the run sets the short idle limit of the e2e stack
+    assert services["api-dev"]["environment"]["PM_SESSION_IDLE_SECONDS"] == "60"
     assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
 
 
@@ -808,13 +812,16 @@ def test_clean_all_fails_when_something_remains(
 
 # Review round 2, finding 2: only the Back project drops Playwright's default switch
 # --disable-back-forward-cache, all tests use the full Chromium (the headless shell has no
-# back-forward cache), and the Back test waits for the commit, not for a load event
+# back-forward cache), and the Back test waits for the commit, not for a load event.
+# Packet 034: the AT-108 project also drops it (tests/test_e2e_at108.py).
 def test_back_project_allows_the_back_forward_cache() -> None:
     config = CONFIG.read_text("utf-8")
     switch = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
-    assert config.count(switch) == 1
-    back = config.split('name: "back-after-sign-out"', 1)[1].split("},\n  ],", 1)[0]
+    assert config.count(switch) == 2
+    back = config.split('name: "back-after-sign-out"', 1)[1].split("\n    },", 1)[0]
     assert switch in back
+    at108 = config.split('name: "at108"', 1)[1].split("\n    },", 1)[0]
+    assert switch in at108
     assert '    channel: "chromium",' in config
     spec = (E2E / "tests/back-after-sign-out.spec.ts").read_text("utf-8")
     assert 'page.goBack({ waitUntil: "commit" })' in spec
