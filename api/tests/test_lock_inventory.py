@@ -47,9 +47,13 @@ PATHS: dict[str, list[str]] = {
     # Round 3 (Codex finding 2): an operational task on the project board, a 409 and a rollback.
     "reorder, operational task on the project board": ["test_reorder_operational_on_project_board"],
     "reorder repair": ["test_reorder_repair"],
+    # Round 4 (Codex finding 2): a valid named column that the target card left. A 409 and a
+    # rollback, after the column lock and the task row locks (David, PM-44 A, 2026-12-10).
+    "reorder, stale column": ["test_reorder_stale_column"],
     "text edit": ["test_text_edit"],
     "team change": ["test_team_change", "test_move_against_team_change"],
-    # AC9 moves to the fix packet (David, PM-43 A): test_assignee_add is xfail(strict=True).
+    # The fix packet of PM-40 A owns the order criterion (David, PM-44 A, 2026-12-10).
+    # test_assignee_add is xfail(strict=True) until then.
     "assignee add": ["test_assignee_add", "test_assignee_add_known_gap"],
     "assignee remove": ["test_assignee_remove"],
     "dev-seed": ["test_operator_lock_order", "test_dev_seed_restore_lock_order"],
@@ -64,12 +68,16 @@ SITES: dict[Site, list[str]] = {
         "create",
         "move",
         "reorder",
+        "reorder, stale column",
         "team change",
         "dev-seed",
     ],
     ("pm.modules.tasks.service", "_insert_task", "lock_columns"): ["create"],
     ("pm.modules.tasks.service", "move_task.work", "lock_columns"): ["move"],
-    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_columns"): ["reorder"],
+    ("pm.modules.tasks.reorder", "reorder_task.work", "lock_columns"): [
+        "reorder",
+        "reorder, stale column",
+    ],
     ("pm.modules.tasks.edit", "_new_team_columns", "lock_columns"): ["team change"],
     ("pm.operator.demo_fixture", "lock_demo_columns", "lock_columns"): ["dev-seed"],
     # Step 4: the task row locks, and their callers
@@ -91,10 +99,12 @@ SITES: dict[Site, list[str]] = {
         "reorder respace",
         "reorder repair",
         "reorder, operational task on the project board",
+        "reorder, stale column",
     ],
     ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): [
         "reorder",
         "reorder, operational task on the project board",
+        "reorder, stale column",
     ],
     # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],

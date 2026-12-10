@@ -232,6 +232,32 @@ async def test_reorder_operational_on_project_board(
     _check(write, [*_start(), (4, "task", created.id, NO_KEY_UPDATE)])
 
 
+# AC2 (reorder in a stale column, round 4, Codex finding 2): the request names To Do, a valid
+# column, but the target card moved to In Progress first. The reorder locks the named column, then
+# the target and every card of the named column in one ordered statement, before it sees the stale
+# column. Then it answers 409 and rolls back. The target's row lock is part of the exact list.
+async def test_reorder_stale_column(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    target = await _new(runtime, world, "Target")
+    others = [(await _new(runtime, world, title)).id for title in ("Stays 1", "Stays 2")]
+    await _move(runtime, world, target, IN_PROGRESS)
+    recorder.clear()
+    body = TaskReorder(board=Board.PROJECT, column=TODO, to=ReorderEdge.TOP)
+    with pytest.raises(ReorderConflictError):
+        await reorder_task(runtime, await world.actor("owner"), target.id, body)
+    (write,) = recorder.writes()
+    assert write.end == "rollback"
+    expected = [
+        *_start(),
+        (2, "project", INTRANET, SHARE),
+        (3, ADVISORY, Column(Board.PROJECT, INTRANET, TODO).lock_key, EXCLUSIVE),
+        *[(4, "task", row, NO_KEY_UPDATE) for row in sorted([target.id, *others])],
+    ]
+    _check(write, expected)
+    assert (await task_row(world.engine, target.id))["workflow_state"] == IN_PROGRESS.value
+
+
 async def _team_column(runtime: AsyncEngine, world: World, ranks: list[str]) -> list[uuid.UUID]:
     """The moved card (readable, created through the service at the bottom of the empty Platform
     To Do column), then one row for each rank, in rising ID order. The last row is in Finance
@@ -351,8 +377,8 @@ async def _assign(world: World, runtime: AsyncEngine, recorder: LockRecorder) ->
     return write
 
 
-# AC9, not delivered by packet 035 (David, PM-40 A and PM-43 A, 2026-12-10). AC2 leaves this path
-# out. The full DEC-29.4 check fails today:
+# Not an acceptance criterion of packet 035: the fix packet of PM-40 A owns it (David, PM-44 A,
+# 2026-12-10). AC2 leaves this path out. The full DEC-29.4 check fails today:
 # the INSERT INTO task_assignment checks two `user` foreign keys in constraint order, not in ID
 # order (ARCHITECTURE.md 4.5, step 5). A separate fix packet locks both rows first. Strict: the
 # test fails as soon as the fix lands, so the mark comes off with it.
