@@ -88,14 +88,14 @@ Codex reviewed `f9e3083`. Hermes judged six findings valid. Each test ran red fi
 - Logs: counts and error classes only (OPS-04).
 
 ## Validation
-Round 4 (PM-50 A), on tip `abfccc4` plus this draft:
+Round 5 (PM-51 B), on tip `aa9b43d` plus this draft:
 - `make lint`: passed. Ruff, the format check, mypy (238 files), import-linter (4 contracts kept), tsc and ESLint.
 - `make test`: passed in one run. pytest 3012 passed, none skipped. Docker was available, so every testcontainers test ran.
-- Vitest 544 passed in 26 files. The build and the no-eval check passed.
+- Vitest 546 passed in 26 files. The build and the no-eval check passed.
 - `make security`: passed. Bandit, pip-audit and npm audit in `web/` and `e2e/` found no issue.
 - `make precommit`: passed.
 - `.github/scripts/validate_pr.py`: passed, with this draft as the PR body, on base `62180cc`.
-- Round 3 note: two web runs at a high machine load timed out in `scripts/eslint-config.test.mjs`. Round 4 had no timeout.
+- Round 3 note: two web runs at a high machine load timed out in `scripts/eslint-config.test.mjs`. Rounds 4 and 5 had no timeout.
 
 ## Open risks
 - Mark all read and the purge can lock the same old rows in different orders. PostgreSQL then ends one with a deadlock. `run_protected_write()` retries the mark, and the purge runs again in one hour.
