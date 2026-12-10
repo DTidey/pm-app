@@ -1,0 +1,258 @@
+"""The bounded hand-off and the session row lock -- packet 027 AC4 and AC6.
+
+C (DEC-45.8, DEC-37.14), spec 025 section d2: one READ COMMITTED transaction locks
+`disclosure_revision` FOR SHARE, then the session row FOR SHARE OF session, sends at most 50 frames
+or 256 KiB within the send deadline, and commits. A sign-out that commits first stops the frame.
+One that comes later waits for the hand-off. AT-89 (C), the concurrent sign-out case.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
+
+from access_support import World, value
+from conftest import RUNTIME_ROLE
+from live_support import (
+    HandOff,
+    close_of,
+    frames_until_close,
+    live_client,
+    only_connection,
+    serve,
+    session_id_of,
+    set_absolute_deadline,
+    until,
+)
+from pm.auth.sessions import delete_session
+from pm.auth.tokens import csrf_token, session_token_hash
+from pm.live import connection as connection_module
+from pm.live import handoff as handoff_module
+from pm.live.handoff import Outcome, Result, hand_off
+from pm.live.hub import LiveHub
+from pm.live.protocol import frame
+
+WAITING_ON_LOCK = (
+    "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
+    " AND datname = current_database() AND wait_event_type = 'Lock'"
+)
+
+
+@pytest.fixture
+async def url(app: FastAPI) -> AsyncIterator[str]:
+    async with serve(app) as found:
+        yield found
+
+
+async def _token(app: FastAPI, world: World) -> str:
+    token = (await world.browser(app, "contributor")).session_token
+    assert token is not None
+    return token
+
+
+async def _waiting_on_lock(world: World, role: str = RUNTIME_ROLE) -> int:
+    return int(await value(world.engine, WAITING_ON_LOCK, role=role))
+
+
+def _gate_sends(
+    monkeypatch: pytest.MonkeyPatch, before_send: Callable[[], Awaitable[None]]
+) -> None:
+    """Every frame of a hand-off first runs `before_send`, inside the transaction."""
+
+    real: HandOff = hand_off
+
+    async def gated(*args: Any) -> Result:
+        *head, send, stopping = args
+
+        async def slow(text_frame: str) -> None:
+            await before_send()
+            await send(text_frame)
+
+        return await real(*head, slow, stopping)
+
+    monkeypatch.setattr(connection_module, "hand_off", gated)
+
+
+# AC4: the statements of one hand-off, in order: the backstop, disclosure_revision FOR SHARE, the
+# session row FOR SHARE OF session with the _valid() conditions
+async def test_statement_order(app: FastAPI, world: World, url: str) -> None:
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(" ".join(statement.split()))
+
+    sync_engine = app.state.engine.sync_engine
+    event.listen(sync_engine, "before_cursor_execute", record)
+    try:
+        token = await _token(app, world)
+        async with live_client(url, token) as client:
+            connection = await only_connection(app)
+            statements.clear()
+            connection.enqueue(frame("test.frame"))
+            assert json.loads(await client.recv()) == {"type": "test.frame"}
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", record)
+    start = statements.index("SET LOCAL idle_in_transaction_session_timeout = '2s'")
+    revision, session_step = statements[start + 1], statements[start + 2]
+    assert "FROM disclosure_revision FOR SHARE" in revision
+    assert "FROM session" in session_step and session_step.endswith("FOR SHARE OF session")
+    assert "revoked_at IS NULL" in session_step and "clock_timestamp()" in session_step
+
+
+# AC4: one transaction sends at most 50 frames or 256 KiB. The next takes the rest.
+@pytest.mark.parametrize(("count", "size", "expected"), [(120, 10, 3), (5, 100 * 1024, 3)])
+async def test_batch_budget(
+    app: FastAPI, world: World, url: str, count: int, size: int, expected: int
+) -> None:
+    token = await _token(app, world)
+    async with live_client(url, token) as client:
+        connection = await only_connection(app)
+        stats = app.state.live_registry.stats
+        before = stats.handoffs
+        for number in range(count):  # no await: the writer sees all of them at once
+            assert connection.enqueue(frame("test.frame", n=number, pad="x" * size))
+        numbers = [json.loads(await client.recv())["n"] for _ in range(count)]
+        # The counter moves after the commit, which follows the sends.
+        await until(lambda: stats.handoffs - before >= expected)
+        await asyncio.sleep(0.2)
+    assert numbers == list(range(count))
+    assert stats.handoffs - before == expected
+
+
+# AC6 (AT-89): the sign-out commits first. The waiting hand-off then finds no valid session,
+# sends nothing and closes the connection with session_ended. The hub does not run here.
+async def test_sign_out_commits_first(app: FastAPI, world: World, url: str) -> None:
+    token = await _token(app, world)
+    async with live_client(url, token) as client:
+        connection = await only_connection(app)
+        async with world.engine.begin() as sign_out:
+            assert await delete_session(sign_out, session_token_hash(token)) is not None
+            connection.enqueue(frame("test.frame"))
+            async with asyncio.timeout(10):
+                while await _waiting_on_lock(world) == 0:
+                    await asyncio.sleep(0.02)
+        assert await frames_until_close(client) == []
+        assert await close_of(client) == (4001, "session_ended")
+
+
+# AC6 (AT-89): the hand-off holds the session lock first. The sign-out waits until the hand-off
+# commits, the frame arrives, and session_ended then closes the connection.
+async def test_hand_off_holds_lock_first(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hold() -> None:
+        entered.set()
+        await release.wait()
+
+    _gate_sends(monkeypatch, hold)
+    hub: LiveHub = app.state.live_hub
+    browser = await world.browser(app, "contributor")
+    token = browser.session_token
+    assert token is not None
+    async with app.router.lifespan_context(app), live_client(url, token) as client:
+        await until(lambda: hub.listening)
+        connection = await only_connection(app)
+        connection.enqueue(frame("test.frame"))
+        await asyncio.wait_for(entered.wait(), 10)
+        sign_out = asyncio.create_task(browser.logout(csrf_token(token)))
+        async with asyncio.timeout(10):
+            while await _waiting_on_lock(world) == 0:
+                await asyncio.sleep(0.02)
+        await asyncio.sleep(0.3)
+        assert not sign_out.done()  # the DELETE waits for the hand-off
+        release.set()
+        assert json.loads(await client.recv()) == {"type": "test.frame"}
+        assert (await asyncio.wait_for(sign_out, 10)).status == 204
+        assert await close_of(client) == (4001, "session_ended")
+
+
+# AC4 adversarial: a database error in the session step closes the connection with unavailable
+async def test_session_step_failure(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_args: Any) -> float | None:
+        raise OperationalError("SELECT", {}, Exception("server closed the connection"))
+
+    token = await _token(app, world)
+    async with live_client(url, token) as client:
+        connection = await only_connection(app)
+        monkeypatch.setattr(handoff_module, "lock_session", broken)
+        connection.enqueue(frame("test.frame"))
+        assert await close_of(client) == (4002, "unavailable")
+
+
+# AC4 adversarial (DEC-37.14): the backend dies after the frame was handed over. The commit
+# fails, and the connection closes with unavailable. The frame is the accepted boundary.
+async def test_failed_commit_closes(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = await _token(app, world)
+    session_id = await session_id_of(world.engine, token)
+
+    async def kill_own_backend() -> None:
+        await value(
+            world.engine,
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = :role"
+            " AND state = 'idle in transaction'",
+            role=RUNTIME_ROLE,
+        )
+
+    _gate_sends(monkeypatch, kill_own_backend)
+    async with live_client(url, token) as client:
+        connection = await only_connection(app)
+        assert connection.session_id == session_id
+        connection.enqueue(frame("test.frame"))
+        assert json.loads(await client.recv()) == {"type": "test.frame"}
+        assert await close_of(client) == (4002, "unavailable")
+
+
+# AC4 and AC7: the delivery guard stops the frames of one batch when the deadline passes between
+# them. The rest stays unsent. A direct hand-off, with a slow send.
+async def test_guard_between_frames(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
+    token = await _token(app, world)
+    session_id: uuid.UUID = await session_id_of(world.engine, token)
+    await set_absolute_deadline(world.engine, token, 0.5)
+    sent: list[str] = []
+
+    async def slow_send(text_frame: str) -> None:
+        await asyncio.sleep(0.2)
+        sent.append(text_frame)
+
+    frames = [frame("test.frame", n=n) for n in range(10)]
+    limits = app.state.session_limits
+    result = await hand_off(app.state.engine, session_id, limits, frames, slow_send, lambda: False)
+    assert result.outcome is Outcome.GUARD
+    assert 0 < result.sent < 10
+    assert len(sent) <= result.sent + 1  # a send cut by the guard never completes
+    assert await _waiting_on_lock(world) == 0
+
+
+# AC4: a hand-off for an ended session sends nothing and takes no frame
+async def test_ended_session_sends_nothing(app: FastAPI, world: World) -> None:
+    token = await _token(app, world)
+    session_id = await session_id_of(world.engine, token)
+    await set_absolute_deadline(world.engine, token, -1)
+    sent: list[str] = []
+
+    async def send(text_frame: str) -> None:
+        sent.append(text_frame)
+
+    limits = app.state.session_limits
+    result = await hand_off(app.state.engine, session_id, limits, ["{}"], send, lambda: False)
+    assert (result.outcome, result.sent, sent) == (Outcome.SESSION_ENDED, 0, [])
+    rows = await value(world.engine, "SELECT count(*) FROM session WHERE id = :i", i=session_id)
+    assert rows == 1
