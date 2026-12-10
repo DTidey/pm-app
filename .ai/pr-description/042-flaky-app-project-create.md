@@ -33,7 +33,7 @@
 - [x] AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
 - [x] AC6: In `App.test.tsx`, each check that a late answer changes nothing runs after the App handles that answer. For a JSON answer, the test first waits for the body read. Then one macrotask runs.
 - [x] AC7: The changed `/me` tests still prove their rule. Without the check of `App.tsx` that drops an older `/me` answer, at least one of them fails.
-- [x] AC8: A "changes nothing" check after a late answer can fail. Where the late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
+- [x] AC8: The "changes nothing" checks that this packet adds or changes can fail. They are the 2 list reads of the create test. They are also the storage and history checks of the screen 401 test. Its name is "a screen 401 that answers before /me purges the history state and the storage". Where a late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
 
 ## Security Review
 - Security impact: none. Only test code changes.
@@ -42,6 +42,11 @@
   - without the closed-board checks of `request` in `useBoard.ts`: the move test fails with 2 board reads
   - round 2, without the check of `App.tsx` that drops an older `/me` answer: 9 `/me` tests fail.
 - `make security` passed.
+
+## Round 4 (PM-55 A)
+- Round 4 (PM-55 A): David chose one docs-only round on 2026-12-10. It is the last round. No test or app file changes. The run counts for `9f58726` stay valid.
+- AC8 now names the two tests whose checks this packet adds or changes. The older account switch and resume tests go to a follow-up packet. Refer to "Follow-up".
+- STE: two sentences over 25 words in the spec and the log are now split.
 
 ## Round 3 (Codex review of `ef5d2ec`, approve with nits)
 - Finding 1: the test plan maps the account switch and session expiry tests to AT-108 (C), part. It lists 9 tests.
@@ -108,8 +113,21 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- The older account switch and resume tests of `App.test.tsx` do not yet follow the AC8 rule. A follow-up packet hardens them. Refer to "Follow-up".
 - `scripts/eslint-config.test.mjs` failed 2 of 10 full suite runs under heavy machine load. It lints all of `src` and `scripts` in one test. It takes about 1.2 seconds on an idle machine. The Vitest default timeout is 5 seconds. Hermes did not keep those logs, so the timeout cause is not confirmed. It did not fail in the 5 round 2 runs or the 5 round 3 runs. This packet does not change that file.
 - `adminAccess.test.tsx` keeps its own copies of `settle()` and `watchBody()`. A later packet can import them from `testSupport.ts`.
+
+## Follow-up
+- Codex findings 1 to 3 of the round 4 review (David, PM-55 A). A follow-up packet hardens these older tests. Their setup is the same on main `4841254`, and they do not touch the flaky create test.
+  - Test "a 401 while the account switch clears the browser state stops the switch".
+    - Location: `web/src/App.test.tsx:549`. Codex named line 573.
+    - Change: Give the account-switch purge and the screen-401 purge separate promises. Both purges now wait for the same `caches.keys()` promise.
+  - Test "a 401 during a resume wins over the later /me answer of that resume".
+    - Location: `web/src/App.test.tsx:721`. Codex named line 735.
+    - Change: Assert exactly 2 board reads around the stale `/me` answer.
+  - Test "a resume during a pending switch stops it. The new answer decides the user".
+    - Location: `web/src/App.test.tsx:877`. Codex named line 895.
+    - Change: Release the switch purge while the newer `/me` is still pending.
 
 ## Questions for David
 - None.

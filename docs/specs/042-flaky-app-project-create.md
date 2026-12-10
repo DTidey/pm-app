@@ -46,6 +46,7 @@ In scope:
 Out of scope / non-goals:
 - App code, API code and e2e tests.
 - Other test files. `adminAccess.test.tsx` keeps its own copies of the two helpers.
+- The older account switch and resume tests of `App.test.tsx` do not yet follow the AC8 rule. Round 2 changes only their waits, not their checks. A follow-up packet hardens them. The PR draft lists them.
 - `docs/requirements/`, `docs/ARCHITECTURE.md` and `docs/adr/`.
 - A new dependency.
 
@@ -78,7 +79,7 @@ Out of scope / non-goals:
 - AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
 - AC6: In `App.test.tsx`, each check that a late answer changes nothing runs after the App handles that answer. For a JSON answer, the test first waits for the body read. Then one macrotask runs.
 - AC7: The changed `/me` tests still prove their rule. Without the check of `App.tsx` that drops an older `/me` answer, at least one of them fails.
-- AC8: A "changes nothing" check after a late answer can fail. Where the late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
+- AC8: The "changes nothing" checks that this packet adds or changes can fail. They are the 2 list reads of the create test. They are also the storage and history checks of the screen 401 test. Its name is "a screen 401 that answers before /me purges the history state and the storage". Where a late answer can only repeat an earlier end state, the test first sets a new value and checks that it survives.
 
 ## Security considerations
 - Auth/authz impact: none. Only tests change.
@@ -109,8 +110,10 @@ Out of scope / non-goals:
 - 2026-12-10: the list read count is a fixed 2, not a baseline. A fixed count also fails when the newer list sends an extra read.
 - 2026-12-10: the helpers move to `testSupport.ts` for this file. `adminAccess.test.tsx` is out of scope, so it keeps its copies.
 - 2026-12-10, round 2 (Codex review of `7eb2f9b`): the same waits for every late answer in `App.test.tsx` that comes before a check that nothing changes. The spec and the test plan change before the test code.
+- 2026-12-10, round 4 (Codex review of `3ba0021`, David, PM-55 A): one docs-only round, the last one. AC8 applies only to the checks that this packet adds or changes. Codex findings 1 to 3 go to a follow-up packet.
 - 2026-12-10, round 3 (Codex review of `ef5d2ec`, approve with nits):
   - The test plan maps the account switch tests to AT-108 (C), part, the same as this spec and the PR draft.
-  - "a screen 401 that answers before /me purges the history state and the storage" seeds new storage entries and a new history state after the first purge. It checks that they survive the late `/me` 401. A second purge cannot then pass the test.
+  - The screen 401 test seeds new storage entries and a new history state after the first purge. Its name is "a screen 401 that answers before /me purges the history state and the storage".
+  - It checks that they survive the late `/me` 401. A second purge cannot then pass the test.
   - The other "changes nothing" tests check a value that a wrong late answer changes. They need no new seed. The test plan lists them.
   - `CHANGELOG.md` and this spec describe the causes of the create test and the move test separately.
