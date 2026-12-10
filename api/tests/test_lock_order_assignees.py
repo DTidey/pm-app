@@ -1,0 +1,141 @@
+"""Concurrent assignee adds and a stronger `user` row lock do not deadlock -- packet 041 AC3.
+
+DEC-29.4 (C), ARCHITECTURE.md 4.5 step 5. Two assignee adds with opposite actor and assignee
+IDs meet at a barrier right before their `user` row locks. The only write that takes a `user`
+row in a mode that conflicts with FOR KEY SHARE is an operator command (`lock_profiles()`,
+FOR UPDATE). It holds `disclosure_revision` FOR UPDATE first, so it is ordered with every add at
+step 1. No sleeps: barriers and holds. The retry spy of packet 035 sees every database error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator, Awaitable
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+import pm.auth.identity as identity
+import pm.modules.tasks.assignees as assignees
+from access_support import TEST_ISSUER, World, value
+from detail_support import INTRANET, PLATFORM
+from pm.auth.bootstrap import BootstrapOutcome
+from pm.modules.tasks.assignees import add_assignee
+from pm.modules.tasks.schemas import TaskCreate
+from pm.modules.tasks.service import create_task
+from pm.operator.access_change import admin_bootstrap
+from test_admin_concurrency import _wait_for_any_lock_wait
+from test_lock_order_concurrency import Write, _in_order, _Overlap, _spy_on_retries
+from test_task_team_access import HOLD_SECONDS, Hold, _hold_after
+
+
+@pytest.fixture
+async def runtime(identity_urls: tuple[str, str]) -> AsyncIterator[AsyncEngine]:
+    """The runtime role, as the API uses it."""
+    engine = create_async_engine(identity_urls[1])
+    yield engine
+    await engine.dispose()
+
+
+async def _new(runtime: AsyncEngine, world: World, title: str) -> uuid.UUID:
+    body = TaskCreate(title=title, team_id=PLATFORM, project_id=INTRANET)
+    return (await create_task(runtime, await world.actor("owner"), body)).id
+
+
+async def _assignees(world: World, task_id: uuid.UUID) -> list[uuid.UUID]:
+    found = await value(
+        world.engine,
+        "SELECT coalesce(json_agg(user_id ORDER BY user_id), '[]') FROM task_assignment"
+        " WHERE task_id = :t",
+        t=task_id,
+    )
+    return [uuid.UUID(item) for item in found]
+
+
+def _barrier_before_insert(monkeypatch: pytest.MonkeyPatch) -> _Overlap:
+    """A barrier before `_insert()`: each add holds the revision, the project and its task row,
+    and has not yet locked a `user` row. A retry after the overlap does not wait again."""
+    overlap = _Overlap()
+    original = assignees._insert
+
+    async def insert_after_barrier(*args: Any) -> bool:
+        await overlap.wait()
+        return bool(await original(*args))
+
+    monkeypatch.setattr(assignees, "_insert", insert_after_barrier)
+    return overlap
+
+
+# AC3: A (owner, the lower ID) adds the contributor to task 1. B (contributor, the higher ID) adds
+# the owner to task 2. Both lock the same two `user` rows at step 5, from opposite ends. Both
+# request orders. Each add succeeds once, with no database error, and each task has its one
+# assignee: the serial result of either order.
+@pytest.mark.parametrize("order", [["a", "b"], ["b", "a"]])
+async def test_opposite_assignee_adds(
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, order: list[str]
+) -> None:
+    owner, contributor = world.users["owner"], world.users["contributor"]
+    assert owner < contributor
+    one, two = await _new(runtime, world, "One"), await _new(runtime, world, "Two")
+    retries = _spy_on_retries(monkeypatch)
+    overlap = _barrier_before_insert(monkeypatch)
+    owner_actor, contributor_actor = await world.actor("owner"), await world.actor("contributor")
+    writes: dict[str, Write] = {
+        "a": lambda: add_assignee(runtime, owner_actor, one, contributor),
+        "b": lambda: add_assignee(runtime, contributor_actor, two, owner),
+    }
+    results = await _in_order(order, writes, overlap)
+    assert retries == []
+    assert [added for _detail, added in results] == [True, True]
+    assert await _assignees(world, one) == [contributor]
+    assert await _assignees(world, two) == [owner]
+
+
+async def _bootstrap(world: World) -> BootstrapOutcome:
+    """`admin-bootstrap` of the contributor, on the owner role like the operator command."""
+    async with world.engine.begin() as connection:
+        return await admin_bootstrap(connection, TEST_ISSUER, "contributor", "ops-alice")
+
+
+async def _ordered(world: World, hold: Hold, first: Awaitable[Any], second: Awaitable[Any]) -> Any:
+    """`first` runs to its hold. `second` starts and must wait for a lock. Then `first` commits."""
+    holding = asyncio.ensure_future(first)
+    async with asyncio.timeout(HOLD_SECONDS):
+        await hold.arrived.wait()
+    waiting = asyncio.ensure_future(second)
+    await _wait_for_any_lock_wait(world.engine)
+    assert not waiting.done()
+    hold.release.set()
+    return await asyncio.gather(holding, waiting)
+
+
+# AC3: an assignee add and `admin-bootstrap` of the assignee, in both orders. Add first: the add
+# holds its `user` locks and its insert, and the bootstrap waits for `disclosure_revision`.
+# Bootstrap first: it holds the revision FOR UPDATE and the contributor's row FOR UPDATE, and the
+# add waits for the revision. Both finish with no database error. The final state is the serial
+# result: the contributor is an assignee and an administrator, and the revision went up by one.
+@pytest.mark.parametrize("first", ["add", "bootstrap"])
+async def test_assignee_add_against_bootstrap(
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    task_id = await _new(runtime, world, "Contested")
+    contributor = world.users["contributor"]
+    revision = await value(world.engine, "SELECT value FROM disclosure_revision")
+    retries = _spy_on_retries(monkeypatch)
+    owner = await world.actor("owner")
+    add = add_assignee(runtime, owner, task_id, contributor)
+    if first == "add":
+        hold = _hold_after(monkeypatch, assignees, "_insert")
+        (_detail, added), outcome = await _ordered(world, hold, add, _bootstrap(world))
+    else:
+        hold = _hold_after(monkeypatch, identity, "lock_profiles")
+        outcome, (_detail, added) = await _ordered(world, hold, _bootstrap(world), add)
+    assert retries == []
+    assert added
+    assert outcome is BootstrapOutcome.PROMOTED
+    assert await _assignees(world, task_id) == [contributor]
+    role = await value(world.engine, 'SELECT role FROM "user" WHERE id = :u', u=contributor)
+    assert role == "service_administrator"
+    assert await value(world.engine, "SELECT value FROM disclosure_revision") == revision + 1

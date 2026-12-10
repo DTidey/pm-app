@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from access_support import World
 from detail_support import DATA, FINANCE, INTRANET, PLATFORM
+from identity_support import execute, scalar
 from lock_support import (
     ADVISORY,
     EXCLUSIVE,
@@ -27,6 +28,7 @@ from lock_support import (
     assert_lock_order,
     recording,
 )
+from pm.auth.models import Role
 from pm.live.outbox import OUTBOX_LOCK_KEY
 from pm.modules.tasks.assignees import add_assignee, remove_assignee
 from pm.modules.tasks.edit import update_task
@@ -43,15 +45,23 @@ from pm.modules.tasks.schemas import (
     TaskView,
 )
 from pm.modules.tasks.service import create_task, move_task
+from pm.operator.access_change import dev_seed
+from pm.operator.dev_seed import DEV_USERS, DEX_ISSUER
+from pm.policy.errors import InvalidReferenceError
 from task_support import board_order, insert_task, task_row
+from test_operator_access import (
+    DEMO_COLUMN_KEYS,
+    FIXTURE_PROJECT_IDS,
+    FIXTURE_TEAM_IDS,
+    _damage_for_restore,
+    _dev_user,
+)
 
 TODO, IN_PROGRESS, DONE = WorkflowState.TODO, WorkflowState.IN_PROGRESS, WorkflowState.DONE
 REVISION = "disclosure_revision"
 # The first modes that pgrowlocks reports, and the advisory locks.
 SHARE, UPDATE, KEY_SHARE = "For Share", "For Update", "For Key Share"
 NO_KEY_UPDATE = "For No Key Update"
-# The one statement with a known step 5 order gap (David, PM-40 A, 2026-12-10).
-ASSIGNMENT_INSERT = "INSERT INTO task_assignment"
 
 
 @pytest.fixture
@@ -375,40 +385,61 @@ async def test_team_change(
     _check(change, expected)
 
 
-async def _assign(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> Transaction:
+def _assign_start(task_id: uuid.UUID) -> list[Any]:
+    return [*_start(), (2, "project", INTRANET, SHARE), (4, "task", task_id, NO_KEY_UPDATE)]
+
+
+# Packet 041 AC1 (PM-40 A, closes the packet 035 gap): the add locks the actor and the assignee
+# `user` rows FOR KEY SHARE at step 5 in ascending ID order, in one statement, before the
+# INSERT INTO task_assignment. The foreign key checks of the insert then take no new lock. Both
+# ID orders of actor and assignee, and an actor who assigns themself (one row).
+@pytest.mark.parametrize(
+    ("actor", "assignee"),
+    [("owner", "contributor"), ("contributor", "owner"), ("owner", "owner")],
+    ids=["actor-lower-id", "actor-higher-id", "self"],
+)
+async def test_assignee_add(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder, actor: str, assignee: str
+) -> None:
+    assert world.users["owner"] < world.users["contributor"]  # the ids above name a real order
     created = await _new(runtime, world, "Assigned")
     recorder.clear()
-    await add_assignee(runtime, await world.actor("owner"), created.id, world.users["contributor"])
-    write = _only_write(recorder)
-    first = [*_start(), (2, "project", INTRANET, SHARE), (4, "task", created.id, NO_KEY_UPDATE)]
-    assert write.records()[:3] == first
-    return write
+    target = world.users[assignee]
+    _detail, added = await add_assignee(runtime, await world.actor(actor), created.id, target)
+    assert added
+    users = sorted({world.users[actor], target})
+    expected = [
+        *_assign_start(created.id),
+        *[(5, "user", user_id, KEY_SHARE) for user_id in users],
+        *OUTBOX,
+    ]
+    _check(_only_write(recorder), expected)
 
 
-# Not an acceptance criterion of packet 035: the fix packet of PM-40 A owns it (David, PM-44 A,
-# 2026-12-10). AC2 leaves this path out. The full DEC-29.4 check fails today:
-# the INSERT INTO task_assignment checks two `user` foreign keys in constraint order, not in ID
-# order (ARCHITECTURE.md 4.5, step 5). A separate fix packet locks both rows first. Strict: the
-# test fails as soon as the fix lands, so the mark comes off with it.
-@pytest.mark.xfail(strict=True, reason="known gap, PM-40 A, separate fix packet")
-async def test_assignee_add(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
-    assert_dec_29_4(await _assign(world, runtime, recorder))
-
-
-# The current behaviour of the known gap, stated explicitly so that a change is seen. Steps 1 to
-# 4 hold and nothing is upgraded. The two `user` rows come from one statement whose order is not
-# fixed: this test does not claim any order for them, only which rows and which statement.
-async def test_assignee_add_known_gap(
-    world: World, runtime: AsyncEngine, recorder: LockRecorder
+# Packet 041 AC2 adversarial: the user lock comes right before the insert. An add that inserts
+# nothing takes no `user` lock: an ineligible person (a Portfolio viewer), an unknown user ID
+# (both 422 and a rollback) and a person who is an assignee already (no change, no event).
+@pytest.mark.parametrize("case", ["ineligible", "unknown", "existing"])
+async def test_assignee_add_without_insert_locks_no_user(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder, case: str
 ) -> None:
-    write = await _assign(world, runtime, recorder)
-    assert set(write.keys(5, "user")) == {world.users["owner"], world.users["contributor"]}
-    assert [lock.table for lock in write.locks[3:]] == ["user", "user", ADVISORY]
-    assert write.records()[-1] == OUTBOX[0]
-    assert {lock.mode for lock in write.locks if lock.table == "user"} == {KEY_SHARE}
-    assert write.upgrades == []
-    (gap,) = write.unordered
-    assert gap.startswith("2 user rows: " + ASSIGNMENT_INSERT), gap
+    created = await _new(runtime, world, "Not assigned")
+    owner = await world.actor("owner")
+    target = {"ineligible": world.users["viewer"], "unknown": uuid.uuid7()}.get(
+        case, world.users["contributor"]
+    )
+    if case == "existing":
+        await add_assignee(runtime, owner, created.id, target)
+    recorder.clear()
+    if case == "existing":
+        _detail, added = await add_assignee(runtime, owner, created.id, target)
+        assert not added
+    else:
+        with pytest.raises(InvalidReferenceError):
+            await add_assignee(runtime, owner, created.id, target)
+    (write,) = recorder.writes()
+    assert write.end == ("commit" if case == "existing" else "rollback")
+    _check(write, _assign_start(created.id))
 
 
 # AC2 (assignee remove): the DELETE locks the assignment row at step 5
@@ -427,6 +458,72 @@ async def test_assignee_remove(world: World, runtime: AsyncEngine, recorder: Loc
         *OUTBOX,
     ]
     _check(_only_write(recorder), expected)
+
+
+# ---- Packet 041 AC4: dev-seed through the recorder (packet 035 follow-up, Codex finding 3) ----
+
+
+@pytest.fixture
+def seed_recorder(
+    clean_identity: Engine, owner_async_engine: AsyncEngine, pgrowlocks: None
+) -> Iterator[LockRecorder]:
+    """Records `dev_seed()` on the owner role, as the operator command runs it."""
+    with recording(clean_identity, owner_async_engine) as found:
+        yield found
+
+
+async def _dev_seed(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await dev_seed(connection, DEX_ISSUER, "ops-alice")
+
+
+COLUMNS_OF_DEMO = [(3, ADVISORY, key, EXCLUSIVE) for key in sorted(DEMO_COLUMN_KEYS)]
+
+
+# Packet 041 AC4: the first seed on an empty database. Every profile, project, team and task is a
+# new row of the transaction, so the recorder sees no row lock on it. The exact records: the
+# revision FOR UPDATE, the 14 demo column locks in key order, the outbox lock. No upgrade.
+async def test_dev_seed_seed_lock_modes(
+    owner_async_engine: AsyncEngine, seed_recorder: LockRecorder
+) -> None:
+    await _dev_seed(owner_async_engine)
+    (write,) = seed_recorder.writes()
+    assert write.end == "commit"
+    _check(write, [*_start(UPDATE), *COLUMNS_OF_DEMO, *OUTBOX])
+
+
+# Packet 041 AC4: a restore run on existing projects, teams and profiles. The exact records with
+# their first modes: the revision FOR UPDATE, the 8 fixture projects FOR KEY SHARE, the 14 column
+# locks, the 4 synthetic profiles FOR UPDATE, the 3 fixture teams FOR KEY SHARE, the outbox lock.
+# The role writes and the foreign key checks of the restored rows upgrade no row lock.
+async def test_dev_seed_restore_lock_modes(
+    clean_identity: Engine, owner_async_engine: AsyncEngine, seed_recorder: LockRecorder
+) -> None:
+    await _dev_seed(owner_async_engine)
+    _damage_for_restore(clean_identity)
+    for name, role in (("admin", Role.CONTRIBUTOR), ("owner", Role.PORTFOLIO_VIEWER)):
+        sql = 'UPDATE "user" SET role = :role WHERE id = :id'
+        execute(clean_identity, sql, role=role.value, id=_dev_user(clean_identity, name))
+    profiles = sorted(_dev_user(clean_identity, name) for name in DEV_USERS)
+    seed_recorder.clear()
+    await _dev_seed(owner_async_engine)
+    (write,) = seed_recorder.writes()
+    assert write.end == "commit"
+    expected = [
+        *_start(UPDATE),
+        *[(2, "project", key, KEY_SHARE) for key in FIXTURE_PROJECT_IDS],
+        *COLUMNS_OF_DEMO,
+        *[(5, "user", key, UPDATE) for key in profiles],
+        *[(5, "team", key, KEY_SHARE) for key in FIXTURE_TEAM_IDS],
+        *OUTBOX,
+    ]
+    _check(write, expected)
+    roles = {name: _role(clean_identity, name) for name in ("admin", "owner")}
+    assert roles == {"admin": "service_administrator", "owner": "contributor"}  # restored
+
+
+def _role(engine: Engine, name: str) -> str:
+    return str(scalar(engine, 'SELECT role FROM "user" WHERE id = :id', id=_dev_user(engine, name)))
 
 
 # ---- AC4: the recorder itself fails on a wrong order, an upgrade and an unordered statement ----
