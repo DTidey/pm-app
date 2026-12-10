@@ -130,6 +130,7 @@ async def test_stalled_client(app: FastAPI, world: World, caplog: pytest.LogCapt
         sock = await _stopped_reader(url, token)
         try:
             connection = await only_connection(app)
+            protocol = connection._websocket._receive.__self__  # type: ignore[attr-defined]
             await _fill_until_stalled(world, connection, app.state.live_registry.stats)
             sign_out = asyncio.ensure_future(browser.logout(csrf_token(token)))
             access = asyncio.ensure_future(_bump(app.state.engine, world.users["viewer"]))
@@ -138,6 +139,10 @@ async def test_stalled_client(app: FastAPI, world: World, caplog: pytest.LogCapt
             assert max(waits) < 2.0, waits
             await until(lambda: len(app.state.live_registry) == 0)
             assert app.state.live_registry.stats.closures["slow_client"] == 1
+            # Round 2, finding 5: the transport is gone while the client still reads nothing. A
+            # graceful close would keep it open until the buffered data drained.
+            await until(lambda: protocol.disconnected, timeout=2.0)
+            assert protocol.transport.is_closing()
             assert await value(world.engine, WRITER_LOCKS, role=RUNTIME_ROLE) == 0
             idle = STALLED.replace("pid, xact_start", "count(*)")
             assert await value(world.engine, idle, role=RUNTIME_ROLE) == 0
