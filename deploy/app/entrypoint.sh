@@ -26,14 +26,14 @@ serve() {
         --proxy-headers --forwarded-allow-ips "$PM_FORWARDED_ALLOW_IPS" --no-access-log "$@"
 }
 
-COMMANDS="api, api-dev, migrate, admin-bootstrap, sessions-purge, dev-seed"
+COMMANDS="api, api-dev, migrate, admin-bootstrap, sessions-purge, notifications-purge, dev-seed"
 
 if [ "$#" -lt 1 ]; then
     fail "expected a command: $COMMANDS."
 fi
 
 case "$1" in
-    admin-bootstrap | sessions-purge | dev-seed)
+    admin-bootstrap | sessions-purge | notifications-purge | dev-seed)
         # Operator commands: one-off steps with the migration role (OI-12). Python parses and
         # checks the arguments. No shell evaluates them.
         exec python -m pm.operator "$@"
