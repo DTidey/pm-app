@@ -15,7 +15,9 @@ import {
   deferred,
   headersOf,
   json,
+  settle,
   stubApi,
+  watchBody,
 } from "./testSupport";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,6 +47,24 @@ const PROJECTS = {
 function markerOf(call: number): string | undefined {
   const headers = (fetchMock.mock.calls[call][1]?.headers ?? {}) as Record<string, string>;
   return headers["X-PM-Interaction"];
+}
+
+// Packet 042: hand a held JSON answer to the App. Wait for its body read, then one macrotask, so
+// a check that nothing changed runs after the App handled the answer.
+async function answerJson(held: ReturnType<typeof deferred>, response: Response) {
+  const late = watchBody(response);
+  await act(async () => {
+    held.resolve(late.response);
+    await late.read;
+  });
+  await settle();
+}
+
+// Packet 042: an answer that the App reads without a body (a 401, a 500, a network error or a
+// Cache Storage step) needs no I/O after it, so one macrotask is enough.
+async function answerWithoutBody(step: () => void) {
+  await act(async () => step());
+  await settle();
 }
 
 // The signed-in user with a project list and one board.
@@ -200,7 +220,9 @@ test("a project create that answers after navigation changes nothing on the newe
   const pending = deferred();
   const mock = signedIn({ "POST /api/v1/projects": () => pending.promise });
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
+  // Packet 042: the "Create project" button shows before the list loads. Wait for a row.
+  await screen.findByRole("link", { name: "Website relaunch" });
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Launch" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   fireEvent.click(screen.getByRole("link", { name: "Website relaunch" }));
@@ -209,15 +231,15 @@ test("a project create that answers after navigation changes nothing on the newe
     window.history.back();
   });
   await screen.findByRole("heading", { name: "Projects" });
+  // The newer list shows its row only after its own read answered: one read for each mount.
+  await screen.findByRole("link", { name: "Website relaunch" });
+  expect(callsTo(mock, LIST)).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Second draft" } });
-  const listReads = callsTo(mock, LIST).length;
-  await act(async () => {
-    pending.resolve(json({ ...PROJECTS.items[0], display_id: "P-9", name: "Launch" }, 201));
-  });
+  await answerJson(pending, json({ ...PROJECTS.items[0], display_id: "P-9", name: "Launch" }, 201));
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second draft");
   expect(screen.getByRole("status").textContent).toBe("");
-  expect(callsTo(mock, LIST)).toHaveLength(listReads);
+  expect(callsTo(mock, LIST)).toHaveLength(2);
 });
 
 test("a move that answers after navigation changes nothing and reads no board", async () => {
@@ -230,9 +252,8 @@ test("a move that answers after navigation changes nothing and reads no board", 
   fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
   fireEvent.click(screen.getByRole("link", { name: "All projects" }));
   await screen.findByRole("heading", { name: "Projects" });
-  await act(async () => {
-    pending.resolve(json({ ...task, status: "blocked", workflow_revision: 2 }));
-  });
+  await screen.findByRole("link", { name: "Website relaunch" });
+  await answerJson(pending, json({ ...task, status: "blocked", workflow_revision: 2 }));
   expect(screen.getByRole("status").textContent).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(callsTo(mock, BOARD)).toHaveLength(1);
@@ -256,9 +277,7 @@ test("a focus /me that answers after a screen 401 does not undo the sign-out", a
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByRole("link", { name: "Sign in" });
-  await act(async () => {
-    lateMe.resolve(json(ME));
-  });
+  await answerJson(lateMe, json(ME));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(callsTo(mock, BOARD)).toHaveLength(2);
@@ -279,9 +298,7 @@ test("the initial /me that answers after a screen 401 does not undo the sign-out
   });
   await screen.findByRole("link", { name: "Sign in" });
   expect(callsTo(mock, BOARD)).toHaveLength(1);
-  await act(async () => {
-    initialMe.resolve(json(ME));
-  });
+  await answerJson(initialMe, json(ME));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(callsTo(mock, BOARD)).toHaveLength(1);
 });
@@ -303,9 +320,7 @@ test("a focus /me that answers after sign-out does not show the user again", asy
   });
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/signed-out"));
-  await act(async () => {
-    lateMe.resolve(json(ME));
-  });
+  await answerJson(lateMe, json(ME));
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
 });
 
@@ -320,9 +335,7 @@ test("an older /me OK after a newer /me 401 keeps the user signed out", async ()
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByRole("link", { name: "Sign in" });
-  await act(async () => {
-    initialMe.resolve(json(ME));
-  });
+  await answerJson(initialMe, json(ME));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
 });
@@ -374,9 +387,7 @@ test("a focus check that returns another user drops every draft and all data of 
   expect(window.history.state).toBeNull();
   expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
   // A late board answer from before the switch does not bring the data of A back.
-  await act(async () => {
-    lateA.resolve(A_BOARD() as Response);
-  });
+  await answerJson(lateA, A_BOARD() as Response);
   expect(screen.queryByText("A secret")).toBeNull();
   // User B writes with the CSRF token of B.
   fireEvent.click(screen.getByRole("button", { name: "Create task" }));
@@ -554,9 +565,7 @@ test("a 401 while the account switch clears the browser state stops the switch",
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
-  await act(async () => {
-    create.resolve(json({ type: "unauthenticated" }, 401));
-  });
+  await answerWithoutBody(() => create.resolve(json({ type: "unauthenticated" }, 401)));
   // Packet 034 round 4 (F1): the signed-out view waits for the purge, which waits for the keys.
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(screen.queryByText("Bea Byte")).toBeNull();
@@ -702,9 +711,7 @@ test("a plain focus with no hidden period hides nothing while /me runs", async (
   focus();
   expect(shown("A secret")).toBe(true);
   expect(shown("Loading.")).toBe(false);
-  await act(async () => {
-    focusMe.resolve(json(ME));
-  });
+  await answerJson(focusMe, json(ME));
   expect(shown("A secret")).toBe(true);
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
 });
@@ -725,9 +732,7 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
   visibility = "visible";
   focus();
   await screen.findByRole("link", { name: "Sign in" });
-  await act(async () => {
-    resumeMe.resolve(json(ME));
-  });
+  await answerJson(resumeMe, json(ME));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
@@ -763,7 +768,7 @@ test("a failed resume check keeps the content hidden until a later check confirm
   await openDraftOnBoard();
   setVisibility("hidden");
   setVisibility("visible");
-  await act(async () => undefined);
+  await settle();
   expect(shown("A secret")).toBe(false);
   focus();
   await waitFor(() => expect(shown("A secret")).toBe(true));
@@ -797,9 +802,7 @@ test("an older /me answer of A after a resume keeps the content hidden. The new 
   const { older, newer } = twoPendingReads();
   render(<App />);
   await focusThenResume();
-  await act(async () => {
-    older.resolve(json(ME));
-  });
+  await answerJson(older, json(ME));
   expect(shown("A secret")).toBe(false);
   expect(shown("Ada Lovelace")).toBe(false);
   expect(shown("Loading.")).toBe(true);
@@ -816,9 +819,7 @@ test("an older /me answer after a resume, then the new answer A, gives the draft
   const { older, newer, mock } = twoPendingReads();
   render(<App />);
   await focusThenResume();
-  await act(async () => {
-    older.resolve(json(ME));
-  });
+  await answerJson(older, json(ME));
   expect(shown("A secret")).toBe(false);
   await act(async () => {
     newer.resolve(json(ME));
@@ -835,9 +836,7 @@ test("an older /me answer of A after a restore does not show A. The new answer B
   await openDraftOnBoard();
   focus();
   pageshow(true);
-  await act(async () => {
-    older.resolve(json(ME));
-  });
+  await answerJson(older, json(ME));
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(shown("Loading.")).toBe(true);
@@ -864,9 +863,7 @@ test("an older /me that fails after a boundary changes nothing", async () => {
   pageshow(true);
   setVisibility("hidden");
   setVisibility("visible");
-  await act(async () => {
-    restoreRead.reject(new TypeError("Failed to fetch"));
-  });
+  await answerWithoutBody(() => restoreRead.reject(new TypeError("Failed to fetch")));
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(shown("Loading.")).toBe(true);
   await act(async () => {
@@ -899,9 +896,7 @@ test("a resume during a pending switch stops it. The new answer decides the user
     resumeRead.resolve(json(ME));
   });
   expect(await screen.findByText("A secret")).toBeTruthy();
-  await act(async () => {
-    releaseKeys([]);
-  });
+  await answerWithoutBody(() => releaseKeys([]));
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(shown("Ada Lovelace")).toBe(true);
 });
@@ -913,9 +908,7 @@ test("an older /me answer of B after a resume starts no switch", async () => {
   render(<App />);
   await focusThenResume();
   window.sessionStorage.setItem("probe", "kept");
-  await act(async () => {
-    older.resolve(json(ME_B));
-  });
+  await answerJson(older, json(ME_B));
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(window.sessionStorage.getItem("probe")).toBe("kept");
   await act(async () => {
@@ -942,9 +935,7 @@ test("a 401 of a move by user A after the switch to user B keeps B signed in", a
   focus();
   expect(await screen.findByText("Bea Byte")).toBeTruthy();
   await screen.findByText("T-2");
-  await act(async () => {
-    pending.resolve(json({ type: "unauthenticated" }, 401));
-  });
+  await answerWithoutBody(() => pending.resolve(json({ type: "unauthenticated" }, 401)));
   expect(screen.getByText("Bea Byte")).toBeTruthy();
   expect(screen.getByText("T-2")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
@@ -964,9 +955,7 @@ test("a failed sign-out of user A after the switch to user B shows no error to B
   fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
   focus();
   expect(await screen.findByText("Bea Byte")).toBeTruthy();
-  await act(async () => {
-    logout.resolve(new Response(null, { status: 500 }));
-  });
+  await answerWithoutBody(() => logout.resolve(new Response(null, { status: 500 })));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText("Bea Byte")).toBeTruthy();
   expect(navigate).not.toHaveBeenCalled();
@@ -1339,9 +1328,7 @@ test("a screen 401 that answers before /me purges the history state and the stor
   expect(window.location.pathname).toBe(`/projects/${PROJECT_ID}`);
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
   // The later /me 401 of the same focus changes nothing.
-  await act(async () => {
-    focusMe.resolve(json({ type: "unauthenticated" }, 401));
-  });
+  await answerWithoutBody(() => focusMe.resolve(json({ type: "unauthenticated" }, 401)));
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(window.history.state).toBeNull();
 });

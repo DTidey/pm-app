@@ -1,4 +1,5 @@
 // Packet 013: a fetch stub that answers by "METHOD path", and the API data of the tests.
+import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { Me } from "./api";
@@ -109,6 +110,22 @@ export function deferred() {
     reject = j;
   });
   return { promise, resolve, reject };
+}
+
+// Packet 042 (from packet 040): one macrotask inside act(). The app has no timer, so it runs every
+// pending promise chain that needs no I/O.
+export function settle() {
+  return act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
+// Packet 042 (from packet 040): a body read goes through the Fetch body stream, which can take
+// several macrotasks under load. `read` settles when the App has the body.
+export function watchBody(response: Response) {
+  const original = response.json.bind(response);
+  let done = () => undefined as void;
+  const read = new Promise<void>((resolve) => (done = resolve));
+  response.json = () => original().finally(done);
+  return { response, read };
 }
 
 // Packet 018: an administrator, and the users and teams of the administration screens.
