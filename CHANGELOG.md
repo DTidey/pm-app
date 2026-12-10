@@ -145,6 +145,15 @@ Release policy:
   - every disclosure revision increment writes the internal `access.changed` event and sends `NOTIFY disclosure_changed`. Sign-out and a sign-in that replaces a session send `NOTIFY session_ended` with the session row ID
   - the live hub in the API process: one `LISTEN` connection and an in-memory cursor. It reads in `pos` order, in batches of 500, skips gaps and reconnects with backoff. No client transport yet
   - the outbox purge deletes rows older than 24 hours, at start-up and every hour.
+- The WebSocket endpoint and the session rules of the live hub (packet `027-live-websocket`, DEC-45, ADR-0009):
+  - the runtime dependency `websockets==17.4` (DEC-45.2). The lock adds no other package
+  - `/api/v1/live` with the subprotocol `pm.live.v1`, the `Origin` check, the session check and the CSRF token in the first `hello` message. A refused handshake gets `403` with an empty body for every reason. A full process gets `503`
+  - one writer task for each connection, a heartbeat every 25 seconds and the limits of ARCHITECTURE.md 6.8
+  - every send runs in a hand-off transaction that locks `disclosure_revision`, then the session row. It has a 1-second send deadline, a budget of 50 frames or 256 KiB and a 2-second database backstop. A stalled client is aborted as `slow_client`
+  - a deadline timer and a delivery guard: no frame leaves after the idle or absolute deadline
+  - sign-out, suspension, a lost `session_ended` and a `LISTEN` reconnect close the connection, with a 5-second reconciliation. `connection.closed` is the WebSocket close frame with code 4001 `session_ended`
+  - the hourly timer also purges ended sessions. A summary log line every 60 seconds
+  - Uvicorn starts with `--ws-max-size 16384`.
 - The browser state cases of AT-108 in the Playwright smoke test (packet `034-at108-browser-cases`, DEC-37.13, DEC-45, DEC-38). `make e2e-dev` runs six new cases in Chromium. The packet also fixes the browser purge of the web client:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab

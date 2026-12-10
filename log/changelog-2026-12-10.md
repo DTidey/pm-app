@@ -123,3 +123,39 @@
 
 ## Why the packet 034 text changed
 - Packet 034 runs only the non-live browser cases of AT-108. Its spec lists its own gaps. "Packet 034 covers it" claimed more than that.
+
+# Packet 027: the WebSocket endpoint and the session rules
+
+## Why `connection.closed` is the WebSocket close frame
+- Spec 025 lists `connection.closed {reason}` among the control frames. It also says that the delivery guard stops every frame, control frames too, after a session deadline.
+- A JSON frame after the deadline breaks the guard. A close without a reason leaves the client unsure why it closed.
+- The close frame meets both rules. Its code and reason text carry the reason, and it holds no data. Packet 029 reads the close code.
+
+## Why the writer sends the close frame too
+- Spec 025 section d2 item 5: every send has the same limits. So the writer task is the only sender, also of the heartbeat and the close frame.
+- A close frame to a stalled socket waits for the transport forever. It gets the same 1-second deadline, and the writer then aborts.
+
+## How the abort reaches the socket
+- ASGI has no abort message. A graceful close keeps the socket until a stalled client reads its data.
+- The `receive` callable of the Uvicorn protocol is a bound method, and the protocol holds the asyncio transport. The writer calls `transport.abort()` on it.
+- This depends on Uvicorn internals. The back-pressure test with a real Uvicorn server finds a change. Without the transport, the application returns, and Uvicorn closes the socket itself.
+
+## Why `disclosure_changed` starts the reconciliation
+- A suspension revokes the sessions in the access-change transaction, but sends no `session_ended`.
+- The reconciliation is one cheap `SELECT`. Started by `disclosure_changed`, it closes the user's connections within the `NOTIFY` latency, not after up to 5 seconds.
+
+## Why the guard clock starts before the session step
+- The database measures the time left with `clock_timestamp()` during the session step.
+- The writer reads its monotonic clock before it sends the step. So the guard ends at or before the real deadline, never after it.
+
+## Why a database error closes the connection
+- ARCHITECTURE.md 6.3 drops a frame when the check cannot run. In this packet most frames are heartbeats.
+- A silent drop of heartbeats leaves the client in doubt. Closing with `unavailable` (4002) fails closed, and the client reconnects.
+
+## Why the process limit answers `503`
+- ARCHITECTURE.md 6.8 (P) names `503` with `Retry-After`. The check runs before every session check, so it discloses nothing about a session.
+- The `403` form stays for the origin, subprotocol and session refusals.
+
+## Test notes
+- The `websockets` asyncio client kept reading although `max_queue` was 1, so the socket buffers never filled. The back-pressure test uses a raw socket with a 4 KiB receive buffer. The sans-I/O `ClientProtocol` does the handshake, then the socket never reads.
+- The `websockets` server protocol refuses a repeated `Origin` header with `400` before the application runs. The test records this.
