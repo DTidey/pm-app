@@ -62,9 +62,10 @@
 
 ## Validation
 - `make lint` passed (Ruff, `ruff format --check`, mypy strict, import-linter with 4 contracts kept, `tsc` and ESLint).
-- `make test`: see the results below.
-- `make security`: see the results below.
-- `make precommit`: see the results below.
+- `make test`, pytest: 2954 passed, 0 skipped and 0 xfailed. So every Docker test ran on PostgreSQL 17 in testcontainers. The packet 035 strict xfail is gone.
+- `make test`, web: Vitest passed 25 files and 503 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
 - Test first: on `bc9727c` with the new tests only (`5bf7509`), the three lock test files gave 3 failed and 35 passed. The failures were `test_assignee_add` (2 cross-user cases) and `test_every_lock_site_is_listed`. With the fix (`6936896`), all 38 pass. The test plan lists the cases that passed before and after, and why.
 - The concurrency file passed 5 runs in a row (4 cases each).
 - `.github/scripts/validate_pr.py` passed on this draft, with `bc9727c` as the base.
