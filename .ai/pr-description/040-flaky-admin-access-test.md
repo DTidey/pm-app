@@ -1,3 +1,22 @@
+## Round 2 (Codex review of `7341c2d`, approve with nits)
+- F1: "a /me answer sent before the loss" now waits for the re-check `/me`, the body read of the early answer and `settle()`. Only then does it check the screens.
+  - Mutation runs with a 30 ms delay in the body read:
+    - without only the generation check: the test passes. That is correct, because the id check drops the early answer first.
+    - without only the cancel of older `/me` reads: the test fails.
+    - without both: the test fails.
+    - the round 1 form of the test with the same mutation: it passes. So the round 1 form gave no proof when the body read was slow.
+  - `git diff -- web/src/App.tsx` was empty after the runs.
+- F2: reload 3 of "an outdated list answer" adds the row "Hedy Lamarr". The test waits for that row before reload 2 answers 403.
+- F3: AT-108 (C, 03-access-control.md, section 5.5) covers part of AC1. Its account switch case requires the clearing before any render. The spec and the test plan map AC1 to AT-108 as partial evidence.
+- F4: the spec splits the long line on the first list load into two sentences.
+- STE: the spec, the test plan, this draft, the log and `CHANGELOG.md` use simple tenses and no "is pending".
+- Generalising check: the Bea Admin test now checks the clearing and the rendered hide in one `waitFor`. Before, a poll between the `caches.keys()` call and the React commit was possible. No other check in the file runs before its cause.
+- New AC6 records the rule of this round.
+- Round 2 runs:
+  - 240 runs of the file, 8 parallel workers: 0 failures.
+  - Full web suite: 5 runs, each 25 files and 503 tests passed.
+  - `make lint`, `make test`, `make security` and `make precommit` passed. `validate_pr.py` passed.
+
 ## Summary
 - `web/src/adminAccess.test.tsx` failed at random. CI failed on it on 2026-12-09, in the run of Dependabot PR #64.
 - Root cause: a test bug. The app behaves correctly in each observed order.
@@ -16,13 +35,15 @@
 - PR draft path: `.ai/pr-description/040-flaky-admin-access-test.md`
 - Requirements covered:
   - AC-16 (C) and DEC-29.5, AC-29 (C): no change. The tests check the fail-closed rule of packet 018, AC13.
+  - AT-108 (C), the account switch case, part: the Bea Admin test checks that the App withholds the signed-in view while the clearing waits.
 
 ## Acceptance Criteria
-- [x] AC1: The Bea Admin test checks the intended order. The 403 of user A is reported, and the re-check `/me` is sent, before the clearing ends. The test fails when `App.tsx` drops its generation check after the clearing.
+- [x] AC1: The Bea Admin test checks the intended order. The App gets the 403 of user A and sends the re-check `/me` before the clearing ends. The test fails when `App.tsx` drops its generation check after the clearing.
 - [x] AC2: The retry test counts the list reads only after the reopened screen shows its list.
 - [x] AC3: The tests that depend on the first list load wait for the list, not for the heading. No test in the file uses a fixed wait to order app steps.
 - [x] AC4: The file passes 240 runs under load (8 parallel runs) with 0 failures. The full web suite passes 5 runs.
 - [x] AC5: No app, API or e2e file changes. `make lint`, `make test`, `make security` and `make precommit` pass.
+- [x] AC6: Each check that a screen stays closed, or that a name does not show, runs after the event that can cause the wrong result. That event is a request, a body read or a state change.
 
 ## Security Review
 - Security impact: none. Only a test file changes.
@@ -58,7 +79,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
-- The 50 ms wait of "a 403 with a slow /me" stays. It checks that nothing starts while `/me` is pending. It cannot fail at random. A slow machine only gives it less proof.
+- The 50 ms wait of "a 403 with a slow /me" stays. It checks that nothing starts until the `/me` answer arrives. It cannot fail at random. A slow machine only gives it less proof.
 - Other Vitest files can have the same heading-before-load pattern. This packet checked only `adminAccess.test.tsx`. The 5 full-suite runs passed.
 
 ## Questions for David
