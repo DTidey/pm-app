@@ -64,10 +64,10 @@
   - The options route lists grants only for projects that the actor manages (AC-12), with names only.
 
 ## Validation
-- [x] `UV_NO_SYNC=1 make lint`: ruff, ruff format, mypy (274 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 make test`: VALIDATION_TEST
-- [x] `UV_NO_SYNC=1 make security`: VALIDATION_SECURITY
-- [x] `UV_NO_SYNC=1 make precommit`: VALIDATION_PRECOMMIT
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy (274 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3220 passed, 0 skipped (the Docker and testcontainers tests ran). Vitest 559 passed in 27 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
+- [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## GitHub Checks
