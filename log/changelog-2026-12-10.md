@@ -269,3 +269,55 @@
 
 ## Why the count test answers the newest read
 - Opening the inbox reads the count a second time. `InboxLink` ignores a read that a newer read replaced. A newer read gets the same `403` from the server, so it reports the denial.
+
+# Packet 042: deterministic late-answer App tests
+
+## Why this is a test bug, not an app bug
+- The failed run stopped at `App.test.tsx:206`, the click on the row link "Website relaunch". The DOM showed the open create form and "Loading." in place of the list.
+- `ProjectList` renders the heading and the "Create project" button before its list read answers. The test waited only for the button.
+- The late create answer reaches `onCreated()` of the unmounted list. Its `reload()` returns at once, because the unmount guard of `useApiData.ts` is set. A mutation without that guard makes the fixed test fail with 3 list reads.
+- So the app sends no list read and changes no newer form. Nothing in the app needs a change.
+
+## Why a fixed count of 2 list reads
+- The old test took a baseline after the heading showed. A baseline hides an extra read on mount and depends on the moment of the count.
+- The list mounts twice: at the start and after Back. Each mount sends one read. The test waits for the row of the newer list, so both reads have answered.
+
+## Why the move test changes too
+- The move test clicked no list row. Its gap was different: its checks ran without a wait for the body read of the late move answer. On a slow run they passed before the App had the answer.
+- With `watchBody()` and `settle()`, a mutation without the closed-board guard of `useBoard.ts` makes the test fail.
+
+## Why the helpers are copies
+- `settle()` and `watchBody()` move to `testSupport.ts` for `App.test.tsx`. `adminAccess.test.tsx` is out of scope for this packet, so it keeps its own copies. A later packet can remove them.
+
+# Packet 042, round 2 (Codex review of `7eb2f9b`)
+
+## Why every held answer of the file
+- Codex finding 2: the sign-out test and the stale board answer test checked that nothing changed without a wait for the body read. Round 1 listed the `/me` tests only as an open risk.
+- A check that nothing changed passes trivially before the App handles the answer. So each such check now waits.
+- The test plan lists each held answer of `App.test.tsx`. A test whose next step waits for a positive result needs no change, because that wait follows the answer.
+
+## Why two helpers
+- `answerJson()` wraps the answer with `watchBody()`, waits for the body read and runs `settle()`.
+- `answerWithoutBody()` runs `settle()` alone. The App reads no body for a 401, a 500, a network error or a Cache Storage step. A body wait there never ends, because the App never calls `json()`.
+
+## Why the history changed
+- Codex finding 1: the test code commit came before the spec commit. The branch was not pushed, so its commits were rebuilt in spec-first order.
+- `git rebase -i` is not available to Hermes. A soft reset to `4841254` and new commits give the same result.
+
+# Packet 042, round 3 (Codex review of `ef5d2ec`)
+
+## Why the screen 401 test sets new values
+- The first purge empties the storage and the history state. A second purge by the late `/me` 401 left the same empty values, so the old checks could not fail.
+- The test now sets new values after the first purge and checks that they survive. Without the stale-read check of `App.tsx`, the late 401 purges again and the test fails.
+- The other "changes nothing" tests check a value that a wrong late answer changes. Examples are a name, a notice, an alert or a request count. They need no new value.
+
+## Why AT-01 and AT-06 are in the PR draft now
+- Codex finding 1 asked for the same acceptance test mapping in the spec, the test plan and the PR draft. The PR draft named only AT-108. It now also names AT-01 and AT-06, as the other two documents do.
+
+# Packet 042, round 4 (Codex review of `3ba0021`, David, PM-55 A)
+
+## Why AC8 is narrower and the older tests wait
+- Codex findings 1 to 3 ask to harden three older account switch and resume tests. Their setup is the same on main `4841254`. They do not touch the flaky create test.
+- David chose PM-55 A on 2026-12-10: one docs-only round, the last one. So no test file changes in this round.
+- AC8 now applies only to the checks that this packet adds or changes. The PR draft lists the three older tests as a follow-up.
+- The run counts for `9f58726` stay valid, because this round changes no code.
