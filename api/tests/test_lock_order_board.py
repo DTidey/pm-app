@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 import pm.modules.tasks.assignees as assignees_module
 from access_support import World
-from detail_support import DATA, FINANCE, INTRANET, PLATFORM
+from detail_support import DATA, FINANCE, INTRANET, PLATFORM, PRIVATE
 from identity_support import execute, scalar
 from lock_support import (
     ADVISORY,
@@ -380,6 +380,49 @@ async def test_team_change(
         (4, "task", created.id, NO_KEY_UPDATE),
         (5, "team", DATA, KEY_SHARE),
         (5, "user", actor.user_id, KEY_SHARE),
+        *OUTBOX,
+    ]
+    assert change.end == "commit"
+    _check(change, expected)
+
+
+# Packet 043 AC11 (DEC-29.4): a project-link change rolls back its shared attempt, then restarts
+# with disclosure_revision FOR UPDATE, the source and the destination project rows FOR SHARE in
+# ID order, the four columns of the destination project board, the task row, the `user` row of
+# `updated_by` and the outbox lock. Each AC-15 direction.
+@pytest.mark.parametrize(
+    ("source", "destination"),
+    [(None, INTRANET), (INTRANET, None), (PRIVATE, INTRANET)],
+    ids=["attach", "detach", "between"],
+)
+async def test_project_link(
+    world: World,
+    runtime: AsyncEngine,
+    recorder: LockRecorder,
+    source: uuid.UUID | None,
+    destination: uuid.UUID | None,
+) -> None:
+    owner = await world.actor("owner")
+    created = await create_task(
+        runtime, owner, TaskCreate(title="Link", team_id=PLATFORM, project_id=source)
+    )
+    recorder.clear()
+    await update_task(runtime, owner, created.id, 1, TaskUpdate(project_id=destination))
+    shared, change = recorder.writes()
+    assert shared.end == "rollback"
+    assert shared.records() == _start(SHARE)
+    projects = sorted({project for project in (source, destination) if project is not None})
+    columns = (
+        sorted(Column(Board.PROJECT, destination, state).lock_key for state in WorkflowState)
+        if destination is not None
+        else []
+    )
+    expected = [
+        *_start(UPDATE),
+        *[(2, "project", project, SHARE) for project in projects],
+        *[(3, ADVISORY, key, EXCLUSIVE) for key in columns],
+        (4, "task", created.id, NO_KEY_UPDATE),
+        (5, "user", owner.user_id, KEY_SHARE),
         *OUTBOX,
     ]
     assert change.end == "commit"

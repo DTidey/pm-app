@@ -40,6 +40,7 @@ ENTRY_FIELDS = {
     "task.workflow_changed": {"from_state", "to_state"},
     "task.edited": {"fields"},
     "task.team_changed": {"from_team", "to_team"},
+    "task.project_changed": {"from_project", "to_project"},  # packet 043
     "task.assignee_added": {"assignee"},
     "task.assignee_removed": {"assignee"},
 }

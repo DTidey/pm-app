@@ -24,6 +24,7 @@ from asgi_client import Result
 from detail_support import assign, patch_task, unassign
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
+from link_support import link
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
@@ -53,6 +54,11 @@ async def _patch_task(browser: Browser, world: World, made: dict[str, Any]) -> R
     return await patch_task(browser, made["card"]["id"], {"title": "Inventory 2"}, if_match=1)
 
 
+async def _link(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 043: the administrator detaches the task after the general update (revision 2)."""
+    return await link(browser, made["card"]["id"], None, if_match=2)
+
+
 async def _assign(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await assign(browser, made["card"]["id"], world.users["owner"])
 
@@ -78,6 +84,7 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/tasks/{task_id}/move"): _move,
     ("POST", "/api/v1/tasks/{task_id}/reorder"): _reorder,
     ("PATCH", "/api/v1/tasks/{task_id}"): _patch_task,
+    ("POST", "/api/v1/tasks/{task_id}/project-link"): _link,
     ("POST", "/api/v1/tasks/{task_id}/assignees"): _assign,
     ("DELETE", "/api/v1/tasks/{task_id}/assignees/{user_id}"): _unassign,
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
@@ -106,6 +113,11 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/me/notifications/{notification_id}/read"): _mark_read,
     ("POST", "/api/v1/me/notifications/read-all"): lambda b, w, m: mark_all_read(b),
 }
+
+
+# Packet 043: a link change runs the helper twice, the shared attempt and the restart as an
+# access change (packet 036, DEC-29.4: no lock upgrade). Every other valid request runs it once.
+HELPER_CALLS = {("POST", "/api/v1/tasks/{task_id}/project-link"): 2}
 
 
 def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:
@@ -140,7 +152,8 @@ def _spy_on_helper(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 async def _unguarded(
     app: FastAPI, world: World, requests: dict[tuple[str, str], Call], calls: list[int]
 ) -> list[str]:
-    """The routes whose valid request did not run the helper exactly once."""
+    """The routes whose valid request did not run the helper exactly once (or the number in
+    HELPER_CALLS)."""
     browser = await world.browser(app, "admin")
     made: dict[str, Any] = {}
     unguarded = []
@@ -148,7 +161,7 @@ async def _unguarded(
         before = len(calls)
         result = await call(browser, world, made)
         assert result.status < 300, (method, path, result.body)
-        if len(calls) != before + 1:
+        if len(calls) != before + HELPER_CALLS.get((method, path), 1):
             unguarded.append(f"{method} {path}")
     return unguarded
 

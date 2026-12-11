@@ -73,7 +73,7 @@ async def _labels(connection: AsyncConnection, actor: Actor, rows: list[Any]) ->
     readable_teams = visible_teams(actor).where(team.c.id.in_(team_ids))
     for found_team in (await connection.execute(readable_teams)).all():
         labels.teams[str(found_team.id)] = TeamLabel(id=found_team.id, name=found_team.name)
-    project_ids = _ids(rows, ("project_id",))
+    project_ids = _ids(rows, ("project_id", "from_project_id", "to_project_id"))
     readable_projects = visible_projects(actor).where(project.c.id.in_(project_ids))
     for found in (await connection.execute(readable_projects)).all():
         display_id = f"{PROJECT_PREFIX}{found.display_number}"
@@ -107,6 +107,11 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
         entry.update(
             from_team=labels.team(details["from_team_id"]),
             to_team=labels.team(details["to_team_id"]),
+        )
+    elif action is ActivityAction.TASK_PROJECT_CHANGED:
+        entry.update(
+            from_project=labels.project(details["from_project_id"]),
+            to_project=labels.project(details["to_project_id"]),
         )
     else:
         entry.update(assignee=labels.user(details["user_id"]))
