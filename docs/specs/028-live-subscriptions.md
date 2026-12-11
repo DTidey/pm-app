@@ -78,7 +78,6 @@ Out of scope / non-goals:
 - Team board and project page topics (Increments 3 and 4). A subscription to them gets `not_found`.
 - DEC-47.12: one frame of more than 256 KiB stays alone in its own transaction, as built.
 - A migration. The checks read existing tables with existing grants.
-- The coalescing of identical queued frames (spec 025, section d, New). Refer to "Follow-ups".
 - Edits to `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, specs 025, 026, 027 and 031 and `.github/`.
 - `api/src/pm/modules/tasks/` and `bump_disclosure_revision()`. Packet 043 changes them in parallel.
 
@@ -95,6 +94,8 @@ Out of scope / non-goals:
   - `fanout`: `event_frames()`, the frames of one hub event.
   - `subscribe`: the handler of one client message after `hello`.
   - `access`: `AccessWatcher`, the re-check, `view.refetch` and the fail-closed rule.
+  - `outqueue` (round 2): `OutQueue` and `Queued`, the outbound queue with the binding of each frame, the coalescing and the limit rules.
+  - `screen` (round 2): `BatchScreen`, the check before send of a batch, and `screen_queue()`, the screen of an over-limit queue.
 - Changed modules:
   - `protocol`: the client messages, the subscription limit and the error codes.
   - `handoff`: `hand_off()` takes an optional `Screen`, the check before send of one batch.
@@ -103,6 +104,7 @@ Out of scope / non-goals:
   - `hub`: the listen hooks are async. The hub waits for them before the backlog read.
   - `runtime`, `pm.main`: the access watcher runs with the other live tasks.
 - `pm.policy.selectors.scope_visible()`: New. The condition that an actor can read a task with a given project link and responsible team.
+- `pm.policy.actor.Actor.restored_team_ids` (round 2): retired teams that count as not retired, only for the live state before a retirement. `load_actor()` never sets it.
 
 ### Client messages (New)
 - `{"type": "subscribe", "sub": "<sub>", "topic": "<topic>"}`.
@@ -114,7 +116,7 @@ Out of scope / non-goals:
   - an unknown `type`
   - a `sub` outside the pattern
   - a `subscribe` with a `sub` that is open on the connection.
-- An `unsubscribe` of a `sub` that is not open does nothing. The server can have closed it first.
+- An `unsubscribe` of a `sub` that is not open does nothing. For example, the server closed it before the message arrived.
 
 ### Topics and the subscribe check (spec 025 sections b and d, AC-27 rules 2-4)
 
@@ -125,6 +127,7 @@ Out of scope / non-goals:
 | `user:{user_id}` | The ID is the actor's own ID, and `authorize()` allows `inbox.use` (AC-21) |
 
 - The check runs in `actor_snapshot()`: the actor is the first statement of a REPEATABLE READ snapshot (packet 039).
+- Round 2 (finding 8): the same snapshot gives the subscription its cutoff, the highest committed outbox position. The fan-out sends no event at or before the cutoff. Such an event is part of the state that the client refetches, so a late hub read gives no replay (RT-07).
 - Answers:
   - Allowed: `subscribed {sub}`. Event frames of the topic follow it.
   - Denied: `error {sub, code: "not_found"}`. These get this one answer (AC-27 rules 3 and 4):
@@ -155,41 +158,81 @@ Out of scope / non-goals:
   2. One query reads the readable tasks of the batch. One query reads the readable boards. One query reads the old scopes.
   3. The writer drops each frame that fails its check. It sends the others within the send deadline and the batch budget.
 - Control frames (`subscribed`, `error`, `subscription.closed`, `view.refetch`, `heartbeat`) need the session step only. A batch with control frames only runs no access query.
-- Just before each send, the writer also drops an event frame whose subscription is no longer open. An unsubscribe or a closure therefore stops the frames that are still in the queue.
+- Just before each send, the writer also checks the binding of each frame (refer to "Send-time binding and time bounds"). It drops a frame whose binding fails.
 - Each dropped frame adds 1 to `frames_dropped` in the summary line (spec 027).
-- The send deadline includes the access step. A slow access step gives a new transaction, as a slow session step does (spec 027).
+- The send deadline includes the access step. Round 2 (finding 6): the access step also runs under `asyncio.timeout_at()` with the budget left, and with `statement_timeout` set to the same budget. When the budget ends first, the transaction rolls back, both locks go, no frame leaves, and the connection closes with `unavailable`.
+
+### The outbound queue (round 2, finding 4)
+- The P limit stays: 500 frames or 1 MiB (ARCHITECTURE.md 6.8, spec 025 section h).
+- An event frame that is identical to a queued frame of the same subscription merges into it (spec 025, section d, New: coalescing). The merged frame moves to the tail of the queue and keeps every check. It leaves when one check passes. A frame that a running hand-off took does not merge.
+- Over the limit, the writer first screens the queue. It drops the frames whose binding fails and the event frames whose checks all fail. The screen takes no lock, because a drop is always safe. It has a bound of 1 second and fails closed with `unavailable`.
+- After the screen, the slow-client closure counts only the frames that passed a check and the control frames. It applies when these are still over the limit. A queue of control frames alone closes at once, as in packet 027.
+- A ceiling of 1,000 frames or 2 MiB (New) bounds the memory while the screen waits. Over the ceiling, the connection closes as a slow client.
 
 ### Re-check and closure after an access change (AC-27 rules 17-20, spec 025 section d)
 - The access watcher starts an examination at these times:
   - at once after `disclosure_changed`, after each `access.changed` and after each `LISTEN` connect
   - when the 1-second read of `disclosure_revision` shows a new value (ARCHITECTURE.md 6.4, the independent signal)
   - after a subscribe whose snapshot revision differs from the last value that the watcher read.
-- One examination runs in one REPEATABLE READ snapshot. For each user with an open subscription, it loads the actor and runs the topic check of each subscription.
+- Round 2 (finding 1): each registration stays pending until an examination covers it. A tick copies the subscriptions after its revision read. A registration after the copy with an older snapshot revision starts the next examination.
+- One examination opens one `actor_snapshot()` for each user with an open subscription. It runs the topic check of each subscription of that user.
 - A failed check closes the subscription with `subscription.closed {sub, reason: "access"}`. A remaining route keeps it open (rule 20).
+- Round 2 (finding 7): the closures and the refetches of an examination wait for the hub. The hub must first read the outbox up to the position that the examination saw. The wait has a bound of 2 seconds and never passes the fail-closed deadline. A closed subscription takes no new frame. Its frames that are already queued still leave in order, each after its own check before send. `subscription.closed` follows them. A former team member therefore gets the scope frame of a team change, then the closure.
 - A user that is missing or suspended in the snapshot: the connections of the user close with `session_ended`.
-- `view.refetch {sub}` goes to an open `user` subscription only in one case (spec 025, affected views table). The user has a notification whose task readability differs before and after the change.
-- The examination finds the state before the change from the `access.changed` payload:
+- `view.refetch {sub}` goes to an open `user` subscription only in one case (spec 025, affected views table). The user has a notification whose task readability differs before and after the changes.
+- Round 2 (finding 2): both states use the same policy inputs and the same SQL filters, in the same snapshot. The state before undoes every change of the examination together, newest first:
 
-| Payload keys | The state before the change |
+| Payload keys | The undo of the change |
 |---|---|
-| `task_id`, `from_team_id`, `to_team_id` | The task scope with `from_team_id`. It applies to users with a notification of the task |
-| `user_id`, `from_role`, `to_role` | The user's actor with `from_role` |
-| `user_id`, `team_id` | The user's actor without the team when the user is a member now, else with the team when the team is not retired |
-| `team_id` only | For each member of a retired team: the actor with the team |
-| other payloads | None. The examination only closes subscriptions |
+| `task_id`, `from_team_id`, `to_team_id` | The task gets its old scope. The earliest change of a task wins |
+| `user_id`, `from_role`, `to_role` | The user's own role becomes `from_role`. A `null` role: no profile, so no access before |
+| `user_id`, `team_id` | The user's own membership of the team changes direction on the state being built |
+| `team_id` only | The team is not retired. Its grants count again through `restored_team_ids` |
+| other payloads | Nothing. The examination only closes subscriptions |
 
 - `disclosure_changed` alone, or a revision read, never starts a `view.refetch`.
 - No other connection gets a frame. This includes a connected user with no notification of the task (rule 14, AC-29 rule 2).
 
 ### Fail closed (ARCHITECTURE.md 6.4, AC-27 rule 18)
-- Each read of the watcher has a bound of 1 second. An examination has a bound of 2 seconds.
-- The watcher records the time of the first failed read or examination. When 3 seconds pass with no success, it closes every connection with `unavailable`.
-- Worst case for a lost `disclosure_changed`: 1 second to the next read, 3 seconds of failed checks and 1 second for the close frame. This is the P closure deadline of 5 seconds.
+- Round 2 (finding 5): the deadline is absolute. It is 4 seconds after the start of the last confirmed tick.
+- Each read has a bound of 1 second, an examination 2 seconds and the hub wait 2 seconds. No bound passes the deadline.
+- When the deadline passes with no confirmation, the watcher closes every connection with `unavailable`. This also applies while a read or an examination still runs.
+- A connection therefore closes within 5 seconds of the last confirmed state, with the 1-second close frame. An access change commits after that state, so the closure is within 5 seconds of the commit. This is the P closure deadline.
 
 ### Order after a `LISTEN` reconnect (spec 027, "Follow-ups")
 - The listen hooks are async. The hub awaits each hook before it reads the backlog.
 - The registry hook runs the session query of the reconciliation (bound 1 second, fail closed) and requests the closes. The connection of an ended session then takes no backlog frame.
 - The access watcher hook starts an examination. It does not wait for it, because the check before send stops every frame.
+
+### Send-time binding and time bounds (round 2, generalising check)
+Every path that queues or sends a frame:
+
+| Frame | Queued by | What binds it at send time | What bounds its time |
+|---|---|---|---|
+| Event frames | The fan-out of the registry | The cutoff of the subscription at fan-out. At send time, its checks pass in the hand-off transaction. Its subscription is open, or closed for access with its `sub` not in use again | The send deadline (1 second) with the access step in it, `statement_timeout`, the batch budget and the delivery guard |
+| `view.refetch` | The access watcher | Its subscription object is the open subscription of its `sub` | The same hand-off bounds. The examination and the hub wait have their bounds |
+| `subscription.closed` | The access watcher | No later subscription uses its `sub` | The same hand-off bounds |
+| `subscribed`, `error` | The subscribe handler | They answer a request, in request order. They hold no data beyond the answer to that request. The session step | The same hand-off bounds |
+| `heartbeat` | The writer | The session step | The same hand-off bounds |
+| Close frames | `request_close()` | The reason only, with no data (spec 027) | The 1-second close deadline, else an abort |
+
+Every timer and bound:
+
+| Place | Bound |
+|---|---|
+| Watcher wait between ticks | 1 second, never past the fail-closed deadline |
+| Watcher revision read | 1 second, never past the deadline |
+| Watcher examination | 2 seconds, never past the deadline |
+| Watcher hub wait | 2 seconds, never past the deadline |
+| Watcher fail-closed deadline | 4 seconds after the start of the last confirmed tick |
+| Hand-off session step and access step | Inside the 1-second send deadline. The access step also has `statement_timeout`. The lock waits of the first two steps stay unbounded (DEC-37.15) |
+| Hand-off database backstop | `idle_in_transaction_session_timeout` of 2 seconds |
+| Over-limit screen | 1 second, then the connection closes with `unavailable` |
+| Subscribe check | No bound. It holds no lock, and the close of the connection cancels it |
+
+Other cases of the same kinds that round 2 fixed:
+- `subscription.closed` was bound to the `sub` text only. It is now bound to the absence of a later subscription with the same `sub`.
+- The connection removed its subscriptions only on a normal writer exit (finding 11). It now removes them in `finally`.
 
 ### Examples
 ```text
@@ -206,21 +249,21 @@ server -> {"type":"subscription.closed","sub":"b1","reason":"access"}
 - AC2: A denied subscription gets `error {sub, code: not_found}`, the same frame as for a missing record (AT-83, AT-92 viewer part). This covers a hidden record and a Portfolio viewer on a board or a task. It also covers another user's `user` topic and a topic outside Increment 2.
 - AC3: The 51st open subscription of a connection gets `error {sub, code: limit}`. After an unsubscribe, a new subscription succeeds.
 - AC4: The hub events become the frames of the "Event frames" table on the matching topics. A frame holds only the listed keys (AT-100, AT-104 rank part).
-- AC5: `hand_off()` checks every event frame of a batch in the hand-off transaction, after both locks, for the old and the new scope. A frame that fails, or whose subscription is no longer open, is not sent and adds 1 to `frames_dropped`. No event frame leaves before its check (AT-102).
+- AC5: `hand_off()` checks every event frame of a batch in the hand-off transaction, after both locks, for the old and the new scope. The access step ends within the send budget. A frame whose check or binding fails is not sent and adds 1 to `frames_dropped`. No event frame leaves before its check. Frames that no check has passed cannot close the connection as a slow client by themselves (AT-102).
 - AC6: After an access change, each unreadable subscription closes with `subscription.closed {sub, reason: access}` within 5 seconds of the commit. This covers membership removal, downgrade and the team change. Suspension closes the connection with `session_ended`. A remaining route keeps the subscription open (AT-88).
-- AC7: An operational-task team change closes the old-team user's task subscription and sends `view.refetch` to the user's inbox subscription. The inbox refetch omits the entry. A connected user with no notification of the task gets no frame (spec 025, "Build plan" 028).
-- AC8: The 1-second revision read starts the examination without `disclosure_changed` and without the hub. When the watcher cannot confirm access for 3 seconds, every connection closes with `unavailable`.
+- AC7: An operational-task team change closes the old-team user's task subscription and sends `view.refetch` to the user's inbox subscription. The inbox refetch omits the entry. A connected user with no notification of the task gets no frame (spec 025, "Build plan" 028). The state before and after use the same policy inputs. A `view.refetch` leaves only while its subscription is open.
+- AC8: The 1-second revision read starts the examination without `disclosure_changed` and without the hub. No registered subscription stays outside an examination at or after its snapshot revision. When the watcher cannot confirm access, every connection closes with `unavailable` within 5 seconds of the last confirmed state.
 - AC9: After a `LISTEN` reconnect, the hub reads the backlog only after the session query and the close requests. A connection of an ended session takes no backlog frame.
 - AC10: The notification purge sends `notifications.changed {sub}` to the connected recipient's `user` subscription. The inbox refetch omits the purged row. Another connected user gets no frame (DEC-47.15).
-- AC11: Operational-task events reach only team members and administrators. A former team member gets the task frame of the team change, then the closure. A Contributor outside both teams cannot subscribe and gets no frame (AT-86, task-topic part).
-- AC12: After a disconnect, an access loss and a reconnect, the server sends no event of the gap. A subscribe to the lost view gets `not_found` (AT-90, server part).
+- AC11: Operational-task events reach only team members and administrators. A former team member gets exactly one task frame of the team change, then the closure. This also holds when the examination runs before the hub reads the event. A Contributor outside both teams cannot subscribe and gets no frame (AT-86, task-topic part).
+- AC12: After a disconnect, an access loss and a reconnect, the server sends no event of the gap. A subscribe to the lost view gets `not_found`. An event that committed before a subscribe check never reaches that subscription (AT-90, server part).
 - AC13: `CHANGELOG.md`, `log/changelog-2026-12-11.md`, the test plan and the PR draft describe the change.
 
 ## Security considerations
 - Auth/authz impact:
   - Subscriptions are protected reads with the REST policy functions (AC-27 rule 2).
   - Every event frame is checked against committed access in the hand-off transaction (AC-27 rule 5). The subscription is not authority.
-  - Denials are non-disclosing (rule 4). Controls go only to affected views (AC-29 rule 2).
+  - A denial discloses nothing (rule 4). Controls go only to affected views (AC-29 rule 2).
   - The examination and the frames never send `access.changed`, a revision or `pos` (rule 14).
 - Input handling or injection risk: client messages are size and rate limited. The parser accepts exact keys, a `sub` pattern and canonical UUIDs. Statements use SQLAlchemy Core with bound values.
 - Secrets or credential handling: none new. The logs hold user IDs, topic kinds and reasons only.
@@ -247,26 +290,29 @@ server -> {"type":"subscription.closed","sub":"b1","reason":"access"}
 ## Test guidance
 - AC1, AC2, AC3 -> `api/tests/test_live_subscribe.py`.
 - AC4, AC5 -> `api/tests/test_live_frames.py`, `api/tests/test_live_checks.py`, `api/tests/test_live_at100.py`.
-- AC5 (AT-102) -> `api/tests/test_live_at102.py`.
-- AC6, AC7, AC11 -> `api/tests/test_live_access_change.py`.
-- AC8 -> `api/tests/test_live_access_watch.py`.
+- AC5 (AT-102) -> `api/tests/test_live_at102.py`, `api/tests/test_live_handoff_bound.py`, `api/tests/test_live_queue.py`.
+- AC2, AC4 (AT-92) -> `api/tests/test_live_at92.py`.
+- AC6, AC7, AC11 -> `api/tests/test_live_access_change.py`, `api/tests/test_live_inbox_before.py`, `api/tests/test_live_watch_order.py`.
+- AC8 -> `api/tests/test_live_access_watch.py`, `api/tests/test_live_watch_order.py`.
 - AC9 -> `api/tests/test_live_reconnect_order.py`.
 - AC10 -> `api/tests/test_live_purge_invalidation.py`.
-- AC12 -> `api/tests/test_live_subscribe.py`.
+- AC12 -> `api/tests/test_live_subscribe.py`, `api/tests/test_live_cutoff.py`.
 - AC13 -> review of the documents.
 
 ## Risks and open items
 - The examination reads every subscribed user after each access change. At 1,000 connections this is many queries. Packet 033 measures it, with the access-change wait (DEC-37.15).
-- The state before a change comes from the payload and the current state. A second change to the same user in the same examination can give one extra or one missing `view.refetch`. The closure does not depend on it.
-- Packet 043 (project-link change) runs in parallel. Its `access.changed` payload can need a new row in the "state before the change" table. Until then, the examination closes the subscriptions only.
-- A slow access step under load gives new transactions without progress, as a slow session step does (spec 027).
+- The state before the changes comes from the payloads and the current state of one snapshot. A change whose payload has no known keys gives no `view.refetch`. The closure does not depend on it.
+- Packet 043 (project-link change) runs in parallel. Its `access.changed` payload can need a new row in the "undo of the change" table. Until then, the examination closes the subscriptions only.
+- Codex round 2, finding 13: `task.left_board` has no field for the departing scope. No Increment 2 write publishes it. Packet 043, or the first packet that publishes it, defines that payload field. The check before send then uses it as the old scope.
+- A stalled access step now closes the connection with `unavailable`. Under load, this possibly closes connections that a later transaction can serve. Packet 033 measures the access step.
+- A burst of different hidden frames over the ceiling of 1,000 frames, before the writer screens it, still closes the connection as a slow client. Coalescing bounds each subscription to one frame for each column and change type. Packet 033 measures the queue.
+- The closures wait up to 2 seconds for the hub. A hub that reads later than that lets the closure go first, and the scope frame is then dropped.
 
 ## Follow-ups
 - ARCHITECTURE.md 6.1, proposed wording: "The client messages are `subscribe {sub, topic}` and `unsubscribe {sub}`. `sub` has 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. A malformed message or a duplicate open `sub` closes the connection with `protocol`."
-- ARCHITECTURE.md 6.4, proposed wording: "The examination finds the state before an access change from the `access.changed` payload. When the hub cannot confirm access for 3 seconds, it closes every connection with `unavailable`."
-- ARCHITECTURE.md 6.8, proposed wording: "The 51st subscription gets `error {sub, code: limit}`."
-- Spec 025, section d, New coalescing of identical queued frames: not built. A later packet can add it if packet 033 shows queue pressure.
-- Packet 043: add its payload shape to the "state before the change" table.
+- ARCHITECTURE.md 6.4, proposed wording: "The examination finds the state before an access change from the `access.changed` payloads. When the hub cannot confirm access within 4 seconds of the last confirmed state, it closes every connection with `unavailable`."
+- ARCHITECTURE.md 6.8, proposed wording: "The 51st subscription gets `error {sub, code: limit}`. Identical queued event frames of one subscription merge. Over the queue limit, the writer first drops the event frames that fail their check. The slow-client closure applies to the frames that passed a check and to the control frames."
+- Packet 043: add its payload shape to the "undo of the change" table, and define the departing scope of `task.left_board`.
 - Packets 029, 030 and 032: the client handles `subscribed`, `error`, `subscription.closed` and `view.refetch`. Packet 032 adds the browser part of the purge invalidation.
 
 ## Decision log
@@ -275,4 +321,12 @@ server -> {"type":"subscription.closed","sub":"b1","reason":"access"}
 - 2026-12-11: The frame keeps a reference to its subscription object, not only the `sub` text. Reason: a reused `sub` must not get the frames of the old subscription.
 - 2026-12-11: The send deadline includes the access step. Reason: it bounds the time that the hand-off holds the locks.
 - 2026-12-11: The examination reads the state before a change from the payload keys, not the `kind` text. Reason: the keys are the spec 026 contract, and the live package then imports no service module.
-- 2026-12-11: The watcher fails closed after 3 seconds. Reason: with the 1-second read and the 1-second close frame, the worst case is 5 seconds. This is the P closure deadline, and packet 027 uses the same sum.
+- 2026-12-11: Superseded in round 2: "The watcher fails closed after 3 seconds."
+- 2026-12-11, round 2: The watcher fails closed 4 seconds after the start of the last confirmed tick. Reason: an absolute deadline holds also while a read runs. With the 1-second close frame, a connection closes within 5 seconds of the last confirmed state.
+- 2026-12-11, round 2: Coalescing, and a screen before the slow-client closure. Reason: unchecked frames must not show hidden activity through a closure. The P limit still applies to frames that passed a check.
+- 2026-12-11, round 2: The closures wait for the hub cursor, and a closed subscription drains its queued frames. Reason: AC11 defines the order, and each frame still passes its own check before send.
+- 2026-12-11, round 2: A stalled access step closes the connection with `unavailable`. Reason: the transaction state after a cancelled query is unknown, so the connection fails closed.
+- 2026-12-11, round 2: `subscribed` and `error` stay bound to the request order. Reason: they answer a request and hold no data beyond that answer.
+
+## Review round 2
+Codex reviewed `d26dd5c`. Hermes judged findings 1 to 12 valid and finding 13 as an open item. Each fix has a test that failed on `d26dd5c` first. The test plan, "Round 2", lists the tests and their results.

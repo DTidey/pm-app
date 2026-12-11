@@ -58,3 +58,39 @@
 ## Why a reader defect closes the connection
 - The reader now runs the subscribe check. Without a handler, an unexpected error stops the reader task without a sign, and the client waits.
 - The reader logs the error with its traceback and closes the connection with `unavailable`. The client reconnects.
+
+# Packet 028, review round 2
+
+## Why registrations stay pending until an examination covers them
+- A tick copied the subscriptions before its revision read. A registration during the read, with a snapshot at the old revision, did not wake the watcher. The tick then examined only the copy and recorded the new revision as examined.
+- The tick now copies after the read, and each registration stays in a list until a successful examination covers it. A registration with an older snapshot revision than the last read starts an examination.
+
+## Why the state before an access change is built by undoing all changes together
+- The selectors filter retired teams in SQL. Adding a retired team back to `team_ids` therefore showed nothing, and a notification seen only through that team's grant gave no `view.refetch`.
+- `Actor.restored_team_ids` names teams that count as not retired. Only the live state before a retirement sets it. `load_actor()` never does, so no route changes.
+- Two changes in one examination, for example a team move and the removal of the old-team membership, hid each other when each was compared alone. The undo now runs over all changes, newest first, on one evolving state.
+- A membership change has no direction key. On the evolving state, a member now joined and a non-member left, so two changes of one team stay right.
+
+## Why the queue coalesces and screens before a slow-client closure
+- A revoked subscription that waits for its closure can get a burst of hidden events. A slow-client abort then shows that activity and drops the other subscriptions.
+- Spec 025, section d, already proposes coalescing (New). Identical event frames of one subscription merge into one frame with all their checks. The merged frame moves to the tail, so it never leaves earlier than its newest part.
+- Over the P limit, the writer screens the queue first. A drop is always safe, so the screen needs no lock. The hand-off still checks each frame that survives.
+- The P limit of 500 frames or 1 MiB still decides the slow-client closure for frames that passed a check and for control frames. A ceiling of twice the limit bounds the memory while a screen waits. Packet 033 measures it.
+
+## Why the fail-closed deadline is absolute
+- The old clock started at the first failure that the watcher saw, after a 1-second wait and a 1-second read bound. A stalled read closed after about 6 seconds.
+- The deadline is now 4 seconds after the start of the last confirmed tick. Every read, examination and hub wait stops at it. With the 1-second close frame, a connection closes within 5 seconds of the last confirmed state.
+
+## Why a stalled access step closes the connection
+- `idle_in_transaction_session_timeout` does not end an active query, and the access step runs while both locks are held.
+- The step now runs under the budget left on the loop clock and with the same `statement_timeout`. After a cancel, the state of the transaction is unknown, so the hand-off rolls back and the connection fails closed with `unavailable`.
+
+## Why the closures wait for the hub
+- AC11 needs the scope frame of a team change before the closure. The examination can run on `disclosure_changed` before the hub reads the events of the same commit.
+- The watcher reads the highest outbox position with the revision, in one statement. A change commits its revision and its events together. The closures wait until the hub cursor reaches that position, for at most 2 seconds and never past the deadline.
+- A closed subscription takes no new frame. Its queued frames still leave, each after its own check, and `subscription.closed` follows them.
+
+## Why each subscription has a cutoff
+- RT-07: no replay. An event that committed during a disconnect and that the hub reads after the resubscribe reached the new subscription.
+- The subscribe snapshot also reads the highest committed outbox position. DEC-37.10: a lower position cannot commit after a higher one is visible. So every event that the client's refetch misses has a higher position.
+- `HubEvent` keeps no `pos` (packet 026 asserts it). The hub sets its cursor to the event before it calls the receivers, and the registry reads the cursor. `pos` stays in the server.
