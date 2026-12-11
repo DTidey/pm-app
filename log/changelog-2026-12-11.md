@@ -13,3 +13,44 @@
 
 ## What stays from main
 - `run_notification_purge()` stays in `pm.modules.notifications.purge`. The timer no longer calls it, but a main test calls it directly.
+
+# Packet 043: the project-link change
+
+## Why every denial gets `404`
+- 03-access-control section 2.1 (C, DEC-37.8): "A denied request gets the same response as for a missing task."
+- ARCHITECTURE.md 4.5 gives `403` for a visible record that the actor must not change. That rule is P, so the C rule wins.
+- So a reader of the task who does not own the destination also gets `404`. The web shows one message for every denial.
+
+## Why the link endpoint calls `update_task()`
+- AC-15 (C): "Ordinary task edit permission is insufficient. This applies to every write path."
+- The link endpoint builds a `TaskUpdate` with only `project_id`. Both paths then run one function with one check.
+- The general update with `title` and `project_id` is one atomic update. A denied link refuses the text change too.
+
+## Why a link change restarts
+- A link change is an access change (AC-25 rule 20). It needs `disclosure_revision` `FOR UPDATE` as its first lock.
+- The current project is known only after the first read. DEC-29.4 forbids a lock upgrade.
+- So the update reuses the packet 036 restart: a shared attempt that rolls back, then one access-change attempt.
+- The write inventory counts two helper calls for the link route for this reason.
+
+## Why only the destination columns are locked
+- The card gets a new rank only on the destination project board. Packet 036 locks the four columns of the new team board in the same way.
+- The source board gets no rank. The exclusive `disclosure_revision` lock already orders every other protected write.
+
+## Why `access.changed` names the destination only
+- The payload keys of `access.changed` are in `api/src/pm/live/outbox.py`. Packet 028 changes that module in parallel.
+- `task.left_board` carries the source project. The spec lists new keys as a follow-up.
+
+## Why the options route lists the audience
+- KX-07 (C) shows the control only to an actor who can perform the change. Each option passes the `authorize()` check of the write.
+- The actor manages every listed destination, so it can read the grants (AC-12). The web then needs one request only.
+- People with a Portfolio viewer role and retired teams are left out, because they read no task (AC-02, DEC-32.1).
+
+## Why the AT-106 tests simulate two revocations
+- No route removes a grant or transfers ownership yet (Increment 4).
+- The tests run them on the owner role as access changes: `disclosure_revision` `FOR UPDATE`, the change, then the increment.
+- A grant gives no project-link authority (AC-15). So the grant removal test checks the order of the writes only. The spec asks David about it.
+
+## Why the packet 019 body test changed
+- Packet 019 refused `project_id` with `422`, because no project-link authority existed (DEC-42.2).
+- AT-18 and AT-105 need the general update to run the project-link check. Two cases of `test_invalid_body` now use a malformed `project_id` and a body that also changes the team.
+
