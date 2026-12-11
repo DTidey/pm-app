@@ -530,3 +530,20 @@ test("a write answers null when the page closes during its reload", async () => 
   expect(answer).toBeNull();
   expect(onSignedOut).not.toHaveBeenCalled();
 });
+
+// Packet 043 round 2 (generalising check): assignee eligibility also depends on grants and
+// memberships. A focus reload with unchanged task details asks for the candidates again.
+test("a focus reload refreshes the assignee candidates", async () => {
+  const fetchMock = stub({
+    [CANDIDATES]: answers(
+      { items: [ADA, BEA], total: 2, next_cursor: null },
+      { items: [ADA], total: 1, next_cursor: null },
+    ),
+  });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2));
+  await waitFor(() => expect(within(select).queryByRole("option", { name: "Bea Builder" })).toBeNull());
+});

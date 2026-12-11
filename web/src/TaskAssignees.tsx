@@ -34,14 +34,20 @@ export function TaskAssignees(props: TaskAssigneesProps) {
   const [candidates, setCandidates] = useState<Person[] | null>(null);
   const [chosen, setChosen] = useState("");
   const loads = useRef(0);
-  // Review round 1: eligibility depends on the responsible team and the project, so the list
-  // reloads when either changes. A stale list goes at once, and an older answer changes nothing.
+  const shownScope = useRef("");
+  // Review round 1: eligibility depends on the responsible team and the project. A list of
+  // another scope goes at once, and an older answer changes nothing. Packet 043 (round 2):
+  // eligibility also depends on grants and memberships, which the task fields do not show, so
+  // the list reloads after every load of the task, also a focus reload.
   const scope = `${task.team.id}:${task.project?.id ?? ""}`;
 
   useEffect(() => {
     const load = ++loads.current;
-    setCandidates(null);
-    setChosen("");
+    if (shownScope.current !== scope) {
+      shownScope.current = scope;
+      setCandidates(null);
+      setChosen("");
+    }
     if (!writer) {
       return;
     }
@@ -52,7 +58,7 @@ export function TaskAssignees(props: TaskAssigneesProps) {
       // A denied or failed list shows no add control. The server still checks every add.
       setCandidates(result.kind === "ok" ? result.data : null);
     });
-  }, [writer, request, task.id, scope]);
+  }, [writer, request, task, scope]);
 
   const assigned = new Set(task.assignees.map((person) => person.id));
   const free = (candidates ?? []).filter((person) => !assigned.has(person.id));

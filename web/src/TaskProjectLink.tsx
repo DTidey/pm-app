@@ -33,12 +33,14 @@ function names(items: { name: string }[]): string {
   return items.map((item) => (item.name === "" ? "Unnamed user" : item.name)).join(", ");
 }
 
-// The people who read the task after the move. Portfolio viewers read no task (AC-02).
-function Audience({ destination, team }: { destination: LinkDestination | null; team: string }) {
+// The people who read the task after the move. The server leaves out everyone who reads no task:
+// Portfolio viewers and suspended people (AC-02, AC-04), and the members of a retired team
+// (DEC-32.1). A null team or owner is such a case.
+function Audience({ destination, team }: { destination: LinkDestination | null; team: { name: string } | null }) {
   if (destination === null) {
     return (
       <ul>
-        <li>Contributor members of {team}</li>
+        {team !== null && <li>Contributor members of {team.name}</li>}
         <li>Service administrators</li>
       </ul>
     );
@@ -52,7 +54,7 @@ function Audience({ destination, team }: { destination: LinkDestination | null; 
   }
   return (
     <ul>
-      <li>The owner: {personName(destination.owner)}</li>
+      {destination.owner !== null && <li>The owner: {personName(destination.owner)}</li>}
       {destination.people.length > 0 && <li>People with access: {names(destination.people)}</li>}
       {destination.teams.length > 0 && <li>Contributor members of the teams: {names(destination.teams)}</li>}
       <li>Service administrators</li>
@@ -71,7 +73,7 @@ function Preview({ task, options, chosen }: PreviewProps) {
   return (
     <section aria-labelledby="link-preview-heading">
       <h4 id="link-preview-heading">Who can read the task after the move</h4>
-      <Audience destination={destination} team={options.team.name} />
+      <Audience destination={destination} team={options.team} />
       <p>The task description, comments and activity become visible to this audience.</p>
       {task.project !== null && (
         <p>The move removes the task&apos;s values in the custom fields of {task.project.name}.</p>
@@ -96,26 +98,23 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   const [options, setOptions] = useState<ProjectLinkOptions | null>(null);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState("");
-  const [alert, setAlert] = useState("");
   const [pending, setPending] = useState(false);
-  // A refused move can mean that the choices changed, so it reloads them.
-  const [version, setVersion] = useState(0);
   const loads = useRef(0);
-  // The choices depend on the scope and the archive state, so they reload when one changes. A
-  // stale list goes at once, and an older answer changes nothing.
-  const scope = `${task.team.id}:${task.project?.id ?? ""}:${String(task.archived)}`;
 
+  // Round 2: the choices depend on ownership, memberships and grants too, which the task fields
+  // do not show. So they reload after every load of the task: the first load, a focus reload and
+  // the reload after each write answer. Each answer belongs to the load that asked for it, and an
+  // older answer changes nothing. The shown choices stay until the newer answer arrives.
   useEffect(() => {
     const load = ++loads.current;
-    setOptions(null);
     void request(() => getProjectLinkOptions(task.id, "background")).then((result) => {
       if (result === null || load !== loads.current) {
-        return; // the page closed, or a newer list is loading
+        return; // the page closed, or a newer load asked again
       }
       // A denied or failed list shows no control. The server still checks every request.
       setOptions(result.kind === "ok" ? result.data : null);
     });
-  }, [request, task.id, scope, version]);
+  }, [request, task]);
 
   const choices = options === null ? [] : options.destinations;
   const canDetach = options?.detach === true;
@@ -127,7 +126,6 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   const close = () => {
     setOpen(false);
     setChosen("");
-    setAlert("");
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -136,7 +134,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       return;
     }
     setPending(true);
-    setAlert("");
+    report("", "");
     const target = chosen === OPERATIONAL ? null : chosen;
     const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()));
     setPending(false);
@@ -148,8 +146,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       report("Project changed.", "");
       return;
     }
-    setAlert(FAILURES[result.kind] ?? "The move failed. Try again.");
-    setVersion((value) => value + 1);
+    // Round 2: the page shows the answer, so it stays when the refreshed choices hide the form.
+    report("", FAILURES[result.kind] ?? "The move failed. Try again.");
   };
 
   if (!open) {
@@ -169,17 +167,13 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   return (
     <form className="panel" aria-label="Change project" onSubmit={(event) => void submit(event)}>
       {pending && <p role="status">Moving the task.</p>}
-      {alert !== "" && <p role="alert">{alert}</p>}
       <div className="field">
         <label htmlFor="link-destination">Move to</label>
         <select
           id="link-destination"
           value={chosen}
           disabled={pending}
-          onChange={(event) => {
-            setChosen(event.target.value);
-            setAlert("");
-          }}
+          onChange={(event) => setChosen(event.target.value)}
         >
           <option value="">Choose a destination</option>
           {canDetach && <option value={OPERATIONAL}>Operational (no project)</option>}

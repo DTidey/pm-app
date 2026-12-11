@@ -1,7 +1,7 @@
 // Packet 043 AC15: the project-link control of the task page (AC-15, KX-07). AT-105 second case
 // (web part): the confirmation shows the description that becomes visible to the readers of the
 // organisation project before the move saves (03-access-control section 2.1).
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
@@ -16,6 +16,7 @@ import {
   VIEWER,
   bodyOf,
   callsTo,
+  deferred,
   headersOf,
   json,
   stubApi,
@@ -87,7 +88,9 @@ function stub(extra: Record<string, () => Response | Promise<Response>> = {}) {
 }
 
 function renderTask(me: Me = CONTRIBUTOR) {
-  render(<TaskDetail taskId={TASK_ID} me={me} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+  const navigate = vi.fn();
+  render(<TaskDetail taskId={TASK_ID} me={me} navigate={navigate} onSignedOut={vi.fn()} />);
+  return { navigate };
 }
 
 async function openForm() {
@@ -234,7 +237,7 @@ test("conflict keeps the choice and confirms again", async () => {
   const form = await openForm();
   choose(form, ORG_ID);
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
-  expect(await within(form).findByText(LINK_CONFLICT_MESSAGE)).toBeTruthy();
+  expect(await screen.findByText(LINK_CONFLICT_MESSAGE)).toBeTruthy();
   expect(await within(form).findByText("Their notes")).toBeTruthy();
   expect(within(form).getByLabelText("Move to")).toHaveProperty("value", ORG_ID);
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
@@ -304,4 +307,130 @@ test("the activity entry of a project change", async () => {
   expect(
     await screen.findByText(/Changed the project from a project you cannot see to Operational\./),
   ).toBeTruthy();
+});
+
+// Round 2 (finding 2): the choices depend on ownership, memberships and grants, which the task
+// fields do not show. A focus reload with unchanged task details asks again and shows the answer.
+test("a focus reload refreshes the choices", async () => {
+  const fetchMock = stub({
+    [OPTIONS]: answers(options(), options({ detach: false, destinations: [], total: 0 })),
+  });
+  renderTask();
+  expect(await screen.findByRole("button", { name: "Change project" })).toBeTruthy();
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, OPTIONS)).toHaveLength(2));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Change project" })).toBeNull());
+  expect(callsTo(fetchMock, TASK)).toHaveLength(2);
+});
+
+// Round 2 (finding 2): each answer belongs to the load that asked for it. An older answer that
+// arrives after a newer one changes nothing.
+test("a stale choices answer is discarded", async () => {
+  const held = deferred();
+  const answersInOrder: (() => Response | Promise<Response>)[] = [
+    () => held.promise,
+    () => json(options({ detach: false, destinations: [RESTRICTED], total: 1 })),
+  ];
+  stub({ [OPTIONS]: () => (answersInOrder.shift() ?? (() => json({}, 500)))() });
+  renderTask();
+  await screen.findByRole("heading", { name: "Budget review (T-43)" });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  const form = await openForm();
+  await act(async () => held.resolve(json(options())));
+  const select = within(form).getByLabelText("Move to");
+  expect(within(select).queryByRole("option", { name: "Intranet refresh (P-2)" })).toBeNull();
+  expect(within(select).getByRole("option", { name: "Research pipeline (P-3)" })).toBeTruthy();
+});
+
+// Round 2 (finding 4): the answer of a denied move stays visible when the refreshed choices are
+// empty and the control goes
+test("a denial stays visible after an empty refresh", async () => {
+  stub({
+    [LINK]: () => json({ type: "not_found", title: "The record was not found.", status: 404 }, 404),
+    [OPTIONS]: answers(options(), options({ detach: false, destinations: [], total: 0 })),
+  });
+  renderTask();
+  const form = await openForm();
+  choose(form, ORG_ID);
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Change project" })).toBeNull());
+  expect(screen.getByRole("alert").textContent).toBe(
+    "You cannot move this task to that project, or the task or the project is no longer available.",
+  );
+});
+
+// Round 2 (finding 4): a failed refresh after a denial also keeps the answer
+test("a denial stays visible after a failed refresh", async () => {
+  stub({
+    [LINK]: () => json({ type: "not_found", title: "The record was not found.", status: 404 }, 404),
+    [OPTIONS]: (() => {
+      let first = true;
+      return () => {
+        if (first) {
+          first = false;
+          return json(options());
+        }
+        return json({}, 500);
+      };
+    })(),
+  });
+  renderTask();
+  const form = await openForm();
+  choose(form, ORG_ID);
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Change project" })).toBeNull());
+  expect(screen.getByRole("alert").textContent).toMatch(/You cannot move this task/);
+});
+
+// Round 2 (finding 3): an owner who reads no task and a retired team are not in the audience
+test("the audience leaves out people who read no task", async () => {
+  const noOwner = { ...RESTRICTED, owner: null, people: [], teams: [] };
+  stub({ [OPTIONS]: answers(options({ team: null, destinations: [noOwner], total: 1 })) });
+  renderTask();
+  const form = await openForm();
+  choose(form, RESTRICTED_ID);
+  const preview = within(form).getByRole("region", { name: "Who can read the task after the move" });
+  expect(within(preview).queryByText(/The owner/)).toBeNull();
+  expect(within(preview).getByText("Service administrators")).toBeTruthy();
+  choose(form, "operational");
+  const operational = within(form).getByRole("region", { name: "Who can read the task after the move" });
+  expect(within(operational).queryByText(/Contributor members/)).toBeNull();
+  expect(within(operational).getByText("Service administrators")).toBeTruthy();
+});
+
+// Round 2 (finding 6, packet 024): Back to board returns to the board that opened the task, with
+// its filters, after a move and after a detachment
+test.each([
+  ["move", ORG_ID],
+  ["detach", "operational"],
+])("Back to board after a %s", async (_case, destination) => {
+  const query = `sort=title&dir=desc`;
+  window.history.replaceState({ projectId: PROJECT_ID, query }, "", `/tasks/${TASK_ID}`);
+  const moved = task({
+    project: destination === ORG_ID ? ORGANISATION.project : null,
+    detail_revision: 2,
+  });
+  stub({ [TASK]: answers(task(), moved), [LINK]: answers(moved) });
+  const { navigate } = renderTask();
+  const form = await openForm();
+  choose(form, destination);
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  expect(await screen.findByText("Project changed.")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Back to board" });
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}?${query}`);
+  fireEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(`/projects/${PROJECT_ID}?${query}`, { projectId: PROJECT_ID, query });
+});
+
+// Round 2 (finding 6): without a board state, a moved task links to its new board, and a
+// detached task to the project list
+test("Back link without a board state follows the task", async () => {
+  const moved = task({ project: null, detail_revision: 2 });
+  stub({ [TASK]: answers(task(), moved), [LINK]: answers(moved) });
+  renderTask();
+  expect(await screen.findByRole("link", { name: "Back to board" })).toBeTruthy();
+  const form = await openForm();
+  choose(form, "operational");
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  expect(await screen.findByRole("link", { name: "All projects" })).toBeTruthy();
 });

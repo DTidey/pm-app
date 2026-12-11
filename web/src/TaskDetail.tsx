@@ -31,13 +31,19 @@ interface TaskDetailProps {
 // history state holds the sort keys only, and they pass the board's own parser again.
 // Packet 024: also the filter keys. The board entry gets the same state, so the board restores
 // its text term from page memory (KX-07).
-function backLink(task: Task | null): { to: string; label: string; state?: BoardReturn } {
-  if (task?.project == null) {
+// Packet 043 (round 2): the state is validated against the project of the task at the first
+// load of the page (`opening`), so a project-link move or a detachment still returns to the
+// board that opened the task, with its filters.
+function backLink(
+  task: Task | null,
+  opening: string | null | undefined,
+): { to: string; label: string; state?: BoardReturn } {
+  const state = boardReturn();
+  const projectId = state != null && state.projectId === opening ? opening : task?.project?.id;
+  if (projectId == null) {
     return { to: PROJECTS_PATH, label: "All projects" };
   }
-  const projectId = task.project.id;
   const board = projectPath(projectId);
-  const state = boardReturn();
   if (state?.projectId !== projectId) {
     return { to: board, label: "Back to board" };
   }
@@ -68,8 +74,13 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setAlert(nextAlert);
   };
   const task = page.task?.kind === "ok" ? page.task.data : null;
+  // The project of the task at the first load: the board that can have opened this page.
+  const [opening, setOpening] = useState<string | null | undefined>(undefined);
+  if (opening === undefined && task !== null) {
+    setOpening(task.project?.id ?? null);
+  }
   const writer = canWrite(me.role);
-  const back = backLink(task);
+  const back = backLink(task, opening);
 
   return (
     <section aria-labelledby="task-heading">

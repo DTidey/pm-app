@@ -59,14 +59,16 @@ export type ActivityEntry = EntryBase &
 export interface LinkDestination {
   project: { id: string; display_id: string; name: string };
   visibility: Visibility;
-  owner: Person;
+  // Null when the owner reads no task there (suspended, or not a Contributor).
+  owner: Person | null;
   people: Person[];
   teams: { id: string; name: string }[];
 }
 
-// Packet 043 (KX-07): the choices of the actor. `team` is the audience of operational work.
+// Packet 043 (KX-07): the choices of the actor. `team` is the team whose Contributor members read
+// operational work, or null for a retired team (administrators only).
 export interface ProjectLinkOptions {
-  team: { id: string; name: string };
+  team: { id: string; name: string } | null;
   detach: boolean;
   destinations: LinkDestination[];
   total: number;
