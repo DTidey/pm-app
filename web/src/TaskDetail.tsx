@@ -2,8 +2,9 @@
 // title and ID, status, project or Operational, responsible team, assignees, description and
 // activity. There are no custom fields and no comments yet, so those sections are absent.
 //
-// No project-link control: no project-link operation exists (KX-07: only for an actor who can
-// perform it). The server checks every request. The screens only hide what a role cannot use.
+// Packet 043: the project-link control comes after the facts. It shows only for an actor who can
+// perform the operation (KX-07). The server checks every request. The screens only hide what a
+// role cannot use.
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
@@ -16,6 +17,7 @@ import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
+import { TaskProjectLink } from "./TaskProjectLink";
 import { useTaskPage } from "./useTaskPage";
 
 interface TaskDetailProps {
@@ -97,6 +99,16 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
             <dt>Responsible team</dt>
             <dd>{task.team.name}</dd>
           </dl>
+          {writer && (
+            <TaskProjectLink
+              task={task}
+              busy={page.busy}
+              csrfToken={csrfToken}
+              request={page.request}
+              write={page.write}
+              report={report}
+            />
+          )}
           <TaskAssignees
             task={task}
             writer={writer}

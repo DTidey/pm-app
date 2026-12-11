@@ -1,7 +1,8 @@
 // Packet 019: the task detail, the general update, the assignees and the activity (KX-07).
+// Packet 043: the project-link change and its options (AC-15).
 import { type ApiResult, type Interaction, requestJson } from "./api";
 import type { Person } from "./boardApi";
-import type { WorkflowState } from "./labels";
+import type { Visibility, WorkflowState } from "./labels";
 
 export interface TaskDetail {
   id: string;
@@ -18,7 +19,8 @@ export interface TaskDetail {
   scope_revision: number;
 }
 
-// Only the fields that change. No project field: a project-link change is not built (AC-15).
+// Only the fields that change. The edit form sends no project field: the project-link control
+// uses its own endpoint (packet 043).
 export interface TaskUpdateBody {
   title?: string;
   description?: string | null;
@@ -49,8 +51,26 @@ export type ActivityEntry = EntryBase &
     | { action: "task.workflow_changed"; from_state: WorkflowState; to_state: WorkflowState }
     | { action: "task.edited"; fields: ("title" | "description")[] }
     | { action: "task.team_changed"; from_team: TeamLabel; to_team: TeamLabel }
+    | { action: "task.project_changed"; from_project: ProjectLabel | null; to_project: ProjectLabel | null }
     | { action: "task.assignee_added" | "task.assignee_removed"; assignee: Person }
   );
+
+// Packet 043: a project that the actor can move the task into, and who reads the task there.
+export interface LinkDestination {
+  project: { id: string; display_id: string; name: string };
+  visibility: Visibility;
+  owner: Person;
+  people: Person[];
+  teams: { id: string; name: string }[];
+}
+
+// Packet 043 (KX-07): the choices of the actor. `team` is the audience of operational work.
+export interface ProjectLinkOptions {
+  team: { id: string; name: string };
+  detach: boolean;
+  destinations: LinkDestination[];
+  total: number;
+}
 
 export interface Page<T> {
   items: T[];
@@ -93,6 +113,35 @@ export function updateTask(
     csrfToken,
     ifMatch: revision,
     body,
+  });
+}
+
+export function getProjectLinkOptions(
+  taskId: string,
+  interaction: Interaction,
+): Promise<ApiResult<ProjectLinkOptions>> {
+  const path = taskPath(taskId, "/project-link-options");
+  return path === null ? failed() : requestJson<ProjectLinkOptions>(path, { interaction });
+}
+
+// Packet 043 (AC-15, CON-01): null moves the task to operational work. `revision` is the detail
+// revision that the user saw, sent in `If-Match`.
+export function linkProject(
+  taskId: string,
+  revision: number,
+  projectId: string | null,
+  csrfToken: string,
+): Promise<ApiResult<TaskDetail>> {
+  const path = taskPath(taskId, "/project-link");
+  if (path === null) {
+    return failed();
+  }
+  return requestJson<TaskDetail>(path, {
+    interaction: "user",
+    method: "POST",
+    csrfToken,
+    ifMatch: revision,
+    body: { project_id: projectId },
   });
 }
 

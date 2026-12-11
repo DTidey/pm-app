@@ -30,6 +30,8 @@ const CANDIDATES = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`;
 const PATCH = `PATCH /api/v1/tasks/${TASK_ID}`;
 const ADD = `POST /api/v1/tasks/${TASK_ID}/assignees`;
 const TEAMS = "GET /api/v1/teams?limit=200";
+// Packet 043: the project-link options. These tests use an actor with no choices.
+const LINK_OPTIONS = `GET /api/v1/tasks/${TASK_ID}/project-link-options`;
 
 function task(extra: Partial<Task> = {}): Task {
   return {
@@ -77,6 +79,7 @@ function stub(extra: Record<string, () => Response | Promise<Response>> = {}) {
     [ACTIVITY]: answers(activity()),
     [CANDIDATES]: answers({ items: [ADA, BEA], total: 2, next_cursor: null }),
     [TEAMS]: answers(pages),
+    [LINK_OPTIONS]: answers({ team: PLATFORM, detach: false, destinations: [], total: 0 }),
     ...extra,
   });
 }
