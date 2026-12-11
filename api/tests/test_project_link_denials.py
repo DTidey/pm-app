@@ -133,3 +133,19 @@ async def test_lifecycle_denials(
     if end != "destination":  # a detachment out of an Open source stays allowed
         assert is_not_found(await link(owner, created["id"], None))
     assert await task_row(world.engine, created["id"]) == before
+
+
+# AC6 (round 2, finding 7): a request that names `project_id` on an archived task gets the
+# missing-task 404 on both write paths, also with the current project. A text-only update keeps
+# the packet 019 answer, 403.
+async def test_archived_task_link_requests(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner, title="Archived")
+    await run(world.engine, "UPDATE task SET archived = true WHERE id = :t", t=created["id"])
+    before = await task_row(world.engine, created["id"])
+    for path in PATHS:
+        assert is_not_found(await path(owner, created["id"], INTRANET))
+        assert is_not_found(await path(owner, created["id"], None))
+    text_only = await patch_task(owner, created["id"], {"title": "New"}, if_match=1)
+    assert text_only.status == 403
+    assert await task_row(world.engine, created["id"]) == before

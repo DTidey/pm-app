@@ -36,6 +36,11 @@ from pm.policy.errors import NotFoundError
 from pm.policy.selectors import visible_projects, visible_tasks, visible_teams
 from pm.policy.snapshot import actor_snapshot
 
+# Packet 043 (round 2): the actions that this reader can show. A row with another action, for
+# example one that a later revision added and a downgrade kept (NOT VALID), is left out of the
+# page and the total. It names no data and never raises.
+READABLE_ACTIONS = frozenset(action.value for action in ActivityAction)
+
 HIDDEN_TEAM = TeamLabel(id=None, name=None)
 HIDDEN_PROJECT = ProjectLabel(id=None, display_id=None, name=None)
 
@@ -132,7 +137,9 @@ async def task_activity(
         if (await connection.execute(readable)).one_or_none() is None:
             raise NotFoundError()
         entries = select(activity).where(
-            activity.c.task_id == task_id, activity.c.audience == Audience.TASK_READERS.value
+            activity.c.task_id == task_id,
+            activity.c.audience == Audience.TASK_READERS.value,
+            activity.c.action.in_(sorted(READABLE_ACTIONS)),
         )
         page = entries.order_by(activity.c.occurred_at.desc(), activity.c.id.desc()).limit(
             limit + 1

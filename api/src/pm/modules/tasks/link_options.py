@@ -3,7 +3,9 @@
 "Only display project-link controls to an actor who can perform that operation. The server
 enforces the same rule." Each choice passes `authorize(actor, "task.link_project", ...)`, the
 check of the write. Each destination comes with the people who read the task there, so the web
-shows the audience before confirmation (03-access-control section 2.1).
+shows the audience before confirmation (03-access-control section 2.1). Round 2: the audience
+uses the read rules inside the same snapshot: only enabled Contributors and administrators read
+tasks (`task_reader()`), and a retired team gives no membership access (DEC-32.1).
 
 The actor manages every listed destination, so it can read the grants of that project (AC-12).
 The audience lists names only, never email. The route reads its actor in its snapshot (packet
@@ -41,10 +43,8 @@ from pm.policy.actions import (
     authorize,
 )
 from pm.policy.actor import Actor
-from pm.policy.selectors import visible_projects
+from pm.policy.selectors import task_reader, visible_projects
 from pm.policy.snapshot import actor_snapshot
-
-WRITER_ROLES = [Role.CONTRIBUTOR.value, Role.SERVICE_ADMINISTRATOR.value]
 
 
 def _candidates(actor: Actor, current: uuid.UUID | None) -> Select[tuple[object, ...]]:
@@ -52,7 +52,7 @@ def _candidates(actor: Actor, current: uuid.UUID | None) -> Select[tuple[object,
     `authorize()` decides each one again."""
     statement = (
         visible_projects(actor)
-        .add_columns(user.c.name.label("owner_name"))
+        .add_columns(user.c.name.label("owner_name"), task_reader().label("owner_reads"))
         .join(user, user.c.id == project.c.owner_id)
         .where(
             project.c.archived.is_(False),
@@ -81,8 +81,7 @@ async def _grants(
         .join(user, user.c.id == project_access_grant.c.user_id)
         .where(
             project_access_grant.c.project_id.in_(project_ids),
-            user.c.suspended.is_(False),
-            user.c.role.in_(WRITER_ROLES),
+            task_reader(),
         )
         .order_by(user.c.name, user.c.id)
     )
@@ -127,13 +126,22 @@ def _destination(
     reference = ProjectRef(
         id=found.id, display_id=f"{PROJECT_PREFIX}{found.display_number}", name=found.name
     )
+    # AC-04: a suspended owner or an owner without the Contributor role reads no task there.
+    owner = UserRef(id=found.owner_id, name=found.owner_name) if found.owner_reads else None
     return LinkDestination(
         project=reference,
         visibility=found.visibility,
-        owner=UserRef(id=found.owner_id, name=found.owner_name),
+        owner=owner,
         people=people.get(found.id, []),
         teams=teams.get(found.id, []),
     )
+
+
+async def _team_readers(connection: AsyncConnection, row: Any) -> TeamRef | None:
+    """The team whose Contributor members read the task as operational work (AC-17). None for a
+    retired team: its membership gives no access (DEC-32.1), so only administrators read it."""
+    retired = await connection.scalar(select(team.c.retired).where(team.c.id == row.team_id))
+    return None if retired else TeamRef(id=row.team_id, name=row.team_name)
 
 
 async def project_link_options(
@@ -151,8 +159,9 @@ async def project_link_options(
         allowed = await _destinations(connection, actor, record)
         shown = allowed[:MAX_LIMIT]
         people, teams = await _grants(connection, [found.id for found in shown])
+        team_readers = await _team_readers(connection, row)
     return ProjectLinkOptions(
-        team=TeamRef(id=row.team_id, name=row.team_name),
+        team=team_readers,
         detach=detach,
         destinations=[_destination(found, people, teams) for found in shown],
         total=len(allowed),

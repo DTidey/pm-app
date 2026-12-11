@@ -180,17 +180,18 @@ class LinkDestination(_Strict):
 
     project: ProjectRef
     visibility: Visibility
-    owner: UserRef
+    owner: UserRef | None  # null when the owner reads no task (suspended, or not a Contributor)
     people: list[UserRef]
     teams: list[TeamRef]
 
 
 class ProjectLinkOptions(_Strict):
-    """Packet 043 (KX-07): the project-link choices of the actor. `team` is the audience of
-    operational work. `detach` is true when the actor can move the task to operational work.
-    `total` counts the destinations before the limit."""
+    """Packet 043 (KX-07): the project-link choices of the actor. `team` is the team whose
+    Contributor members read operational work, or null for a retired team (then administrators
+    only). `detach` is true when the actor can move the task to operational work. `total` counts
+    the destinations before the limit."""
 
-    team: TeamRef
+    team: TeamRef | None
     detach: bool
     destinations: list[LinkDestination]
     total: int

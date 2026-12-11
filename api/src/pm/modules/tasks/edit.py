@@ -181,19 +181,17 @@ class _AccessChangeNeeded(Exception):
     update as an access change."""
 
 
-def _check(actor: Actor, locked: Any, projects: Any, changes: _Changes) -> None:
-    """AC-08 and AC-17 (packet 019). A project-link change also needs AC-15, and every denial of
-    it gets the missing-task answer (section 2.1, DEC-37.8)."""
+def _check(actor: Actor, locked: Any, projects: Any, changes: _Changes, link_request: bool) -> None:
+    """AC-08 and AC-17 (packet 019). A project-link change also needs AC-15. Every denial of a
+    request that names `project_id`, also the current project, gets the missing-task answer
+    (section 2.1, DEC-37.8). A text-only update keeps its 403."""
     project = projects.get(locked.project_id) if locked.project_id is not None else None
     record = TaskRecord(locked.id, locked.team_id, locked.archived, project)
     allowed = authorize(actor, Action.TASK_UPDATE, TaskUpdateRecord(record, changes.new_team))
-    if changes.link is None:
-        if not allowed:
-            raise ForbiddenError()
-        return
     if not allowed:
-        raise NotFoundError()
-    check_link(actor, record, projects, changes.link)
+        raise NotFoundError() if link_request else ForbiddenError()
+    if changes.link is not None:
+        check_link(actor, record, projects, changes.link)
 
 
 async def _update(
@@ -222,7 +220,7 @@ async def _update(
     locked = await _lock_task(connection, actor, task_id)
     if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
-    _check(actor, locked, projects, changes)
+    _check(actor, locked, projects, changes, "project_id" in body.model_fields_set)
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
     changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link)

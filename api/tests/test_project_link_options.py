@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 
 from access_support import World, run
@@ -17,6 +18,7 @@ from detail_support import (
     DATA,
     FINANCE,
     INTRANET,
+    LEGACY,
     PLATFORM,
     PRIVATE,
     RESEARCH,
@@ -30,6 +32,7 @@ from link_support import (
     operational_task,
     options,
 )
+from task_support import create_project, insert_task
 
 
 def _names(body: dict[str, Any]) -> list[str]:
@@ -150,16 +153,64 @@ async def test_lifecycle_limits_choices(app: FastAPI, world: World) -> None:
     assert (archived["detach"], archived["destinations"]) == (False, [])
 
 
-# AC14 adversarial: every listed choice works through the write, and the choices follow the
-# new scope after the move
-async def test_listed_choices_work(app: FastAPI, world: World) -> None:
+# AC14 adversarial (round 2, finding 8): every offered destination and the detachment work
+# through the write, for the owner and for an administrator. The choices follow the new scope.
+@pytest.mark.parametrize("actor", ["owner", "admin"])
+async def test_every_offered_choice_works(app: FastAPI, world: World, actor: str) -> None:
+    browser = await world.browser(app, actor)
+    created = await operational_task(browser)
+    offered = [
+        item["project"]["id"]
+        for item in (await options(browser, created["id"])).json()["destinations"]
+    ]
+    assert offered
+    revision = 1
+    for project in offered:
+        result = await link(browser, created["id"], project, if_match=revision)
+        assert result.status == 200, (project, result.body)
+        revision = result.json()["detail_revision"]
+        after = (await options(browser, created["id"])).json()
+        assert after["detach"] is True
+        assert project not in [item["project"]["id"] for item in after["destinations"]]
+    assert (await link(browser, created["id"], None, if_match=revision)).status == 200
+    assert str(INTRANET) in offered
+
+
+# AC14 (round 2, finding 3): an administrator moves a task to a restricted project whose owner
+# reads no task: suspended, or a Portfolio viewer. The audience leaves the owner out, and a
+# suspended named grantee too.
+@pytest.mark.parametrize("change", ["suspended = true", "role = 'portfolio_viewer'"])
+async def test_owner_who_reads_no_task(app: FastAPI, world: World, change: str) -> None:
+    admin = await world.browser(app, "admin")
     owner = await world.browser(app, "owner")
-    created = await operational_task(owner)
-    first = (await options(owner, created["id"])).json()
-    assert (
-        await link(owner, created["id"], first["destinations"][0]["project"]["id"])
-    ).status == 200
-    after = (await options(owner, created["id"])).json()
-    assert after["detach"] is True
-    assert "Intranet refresh" not in _names(after)
-    assert str(INTRANET) == first["destinations"][0]["project"]["id"]
+    restricted = await create_project(owner, "Owned", visibility="restricted")
+    await run(
+        world.engine,
+        "INSERT INTO project_access_grant (id, project_id, user_id, created_by)"
+        " VALUES (gen_random_uuid(), :p, :u, :u)",
+        p=restricted["id"],
+        u=world.users["suspended"],
+    )
+    sql = f'UPDATE "user" SET {change} WHERE id = :u'  # nosec B608 - test constants
+    await run(world.engine, sql, u=world.users["owner"])
+    created = await new_task(admin, team=DATA)
+    owned = _by_name((await options(admin, created["id"])).json(), "Owned")
+    assert (owned["owner"], owned["people"], owned["teams"]) == (None, [], [])
+
+
+# AC14 (round 2, finding 3): an administrator detaches a Done task of the retired team Legacy.
+# Membership of a retired team gives no access (DEC-32.1), so the operational audience names no
+# team: only administrators read the task.
+async def test_detach_task_of_retired_team(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    task_id = await insert_task(
+        world.engine,
+        LEGACY,
+        FINANCE,
+        title="Legacy done",
+        state="done",
+        created_by=world.users["admin"],
+    )
+    body = (await options(admin, task_id)).json()
+    assert (body["detach"], body["team"]) == (True, None)
+    assert (await link(admin, task_id, None)).status == 200

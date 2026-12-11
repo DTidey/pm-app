@@ -21,7 +21,7 @@ from sqlalchemy import text
 import pm.modules.memberships.service as memberships_service
 import pm.modules.tasks.edit as edit_module
 import pm.modules.users.service as users_service
-from access_support import World, value
+from access_support import World, get, value
 from admin_support import send
 from asgi_client import Result
 from detail_support import (
@@ -33,6 +33,7 @@ from detail_support import (
     events,
     new_task,
     patch_task,
+    read_task,
 )
 from link_support import is_not_found, link, operational_task, revision
 from outbox_support import highest_pos, outbox_after
@@ -326,14 +327,18 @@ async def test_at106_membership_removal(
     assert is_not_found(await link(owner, created["id"], None, if_match=2))
 
 
-# AC12 (AT-106): a grant removal, in both orders. AC-15 gives no project-link authority through
-# a grant, so both writes commit. The test checks their order only (Questions for David).
+# AC12 (AT-106): a grant removal, in both orders. A grant gives no project-link authority
+# (AC-15), so the move commits in both orders: the pair proves the commit order only (David,
+# 2026-12-11). In both orders the grantee, a Platform member, loses read access to Research.
 @pytest.mark.parametrize("first", ["revocation", "link"])
 async def test_at106_grant_removal(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
     owner = await world.browser(app, "owner")
+    grantee = await world.browser(app, "contributor")
     created = await new_task(owner, project=RESEARCH, title="Granted")
+    staying = await new_task(owner, project=RESEARCH, title="Stays in Research")
+    assert (await read_task(grantee, staying["id"])).status == 200
     start = await revision(world)
     params = {"project": RESEARCH, "team": PLATFORM}
     if first == "revocation":
@@ -346,9 +351,13 @@ async def test_at106_grant_removal(
             world, hold, link(owner, created["id"], INTRANET), _grant_result(world, params)
         )
     assert result.status == 200, result.body
+    assert (await task_row(world.engine, created["id"]))["project_id"] == str(INTRANET)
     assert await revision(world) == start + 2
     granted = "SELECT count(*) FROM project_access_grant WHERE project_id = :p AND team_id = :t"
     assert await value(world.engine, granted, p=RESEARCH, t=PLATFORM) == 0
+    # the grantee loses read access to the project and its tasks
+    assert is_not_found(await read_task(grantee, staying["id"]))
+    assert (await get(grantee, f"/api/v1/projects/{RESEARCH}")).status == 404
 
 
 async def _grant_result(world: World, params: dict[str, Any]) -> Result:
