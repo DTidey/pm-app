@@ -54,3 +54,27 @@
 - Packet 019 refused `project_id` with `422`, because no project-link authority existed (DEC-42.2).
 - AT-18 and AT-105 need the general update to run the project-link check. Two cases of `test_invalid_body` now use a malformed `project_id` and a body that also changes the team.
 
+# Packet 043: review round 2
+
+## Why the options reload after every task load
+- Ownership, memberships and grants change the options. The task fields do not show them, so a key on the task fields keeps old options.
+- The task object is new after every load, also a focus reload. The effect depends on it, and a load counter drops an older answer.
+- The shown options stay until the newer answer arrives, so an open form does not flicker away during a reload.
+- The assignee candidates had the same key on the team and the project only. They now reload in the same way. A change of scope still drops the old list at once.
+
+## Why the refused-move answer goes to the page
+- The form exists only while options exist. An empty or failed refresh after a denial removes it, and its alert went with it.
+- The page alert of packet 019 does not depend on the form.
+
+## Why the audience uses `task_reader()`
+- `eligible_assignees()` already used the rule "enabled Contributor or administrator" through `_writer()`. `task_reader()` gives it a public name, and `_writer()` calls it.
+- A retired team gives no membership access (DEC-32.1). So the operational audience is `null`, and the web names administrators only.
+
+## Why the activity read filters in SQL
+- With a filter after the read, the total and the cursor disagree with the page.
+- An old release still fails on rows of an action that it does not know. The spec records this as a Follow-up for migrations `0006` and `0009`.
+
+## Why "Back to board" uses the opening project
+- Packet 024 validated the history state against the project of the task. After a move, the task has another project, so the state of the opening board failed that check.
+- The page records the project of the task at its first load and validates the state against it.
+

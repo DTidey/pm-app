@@ -21,6 +21,15 @@
   - the CF-17 statement for a project source
   - the description that becomes visible.
 - Migration `0009`: the activity action `task.project_changed` in `ck_activity_action`. No grant changes.
+- Round 2 (Codex review, David's AT-106 decision):
+  - Finding 1: the grant-removal pair of AT-106 proves the commit order only. The test also checks that the grantee loses read access in both orders. The spec records the reading and proposes the DEC wording.
+  - Finding 2: the options reload after every task load, also a focus reload, and discard stale answers. The assignee candidates had the same flaw and reload in the same way.
+  - Finding 3: the audience uses the read-policy rule `task_reader()` in the options snapshot. A suspended or Portfolio viewer owner and a retired team are left out.
+  - Finding 4: the page shows the answer of a refused move, so an empty or failed refresh does not hide it.
+  - Finding 5: the activity read leaves out unknown actions, so a downgrade that keeps rows cannot break it. Migration `0006` has the same exposure (Follow-ups).
+  - Finding 6: "Back to board" keeps the board that opened the task, with its filters, after a move or a detachment.
+  - Finding 7: every denied request with `project_id` gets `404`, also with the current project on an archived task. A text-only update keeps `403`.
+  - Finding 8: the comment parts of AT-105 and AT-18 wait for Increment 3. A test now moves the task to every offered destination. The long spec sentence is split.
 
 ## Spec
 - Spec: `docs/specs/043-project-link.md`
@@ -64,8 +73,8 @@
   - The options route lists grants only for projects that the actor manages (AC-12), with names only.
 
 ## Validation
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy (274 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3220 passed, 0 skipped (the Docker and testcontainers tests ran). Vitest 559 passed in 27 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy (275 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 2: pytest 3227 passed, 0 skipped (the Docker and testcontainers tests ran). Vitest 568 passed in 27 files. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
 - [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
@@ -86,5 +95,6 @@
 - The `access.changed` payload has no source project key. `task.left_board` carries the source. The spec proposes `from_project_id` and `to_project_id` for packet 028.
 - Every project-link denial gives `404`, also for a reader of the task who does not own the destination (section 2.1, C). The ARCHITECTURE.md 4.5 `403` rule is P.
 - The P revalidation of the preview at save and the P flag on ineligible retained assignees are not built (spec Follow-ups).
-- Question for David: AT-106 names a grant removal, but a grant gives no project-link authority (AC-15). The grant removal test checks the order of the writes only.
+- AT-106 grant removal (David, 2026-12-11): a grant gives no project-link authority (AC-15). So the pair proves the commit order and the loss of read access only. The next DEC records this reading.
+- A reader of an older release still fails on activity rows of an action that it does not know. A downgrade of code and schema together needs a check of the activity rows first.
 - `test_task_edit_api.py::test_invalid_body` changes two packet 019 cases, because AT-18 makes `project_id` a field of the general update.

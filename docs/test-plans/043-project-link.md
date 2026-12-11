@@ -5,6 +5,13 @@ Path: `docs/test-plans/043-project-link.md`
 Spec: `docs/specs/043-project-link.md`
 
 ## What changed
+- Round 2 (review findings 1 to 8):
+  - The options reload after every task load and discard stale answers. The assignee candidates reload in the same way.
+  - The audience names only people who read tasks: no suspended owner, no Portfolio viewer owner, no retired team.
+  - The page shows the answer of a refused move, also when the control goes.
+  - The activity read leaves out unknown actions.
+  - "Back to board" keeps the board that opened the task.
+  - Every denied request with `project_id` gets `404`, also on an archived task.
 - `POST /api/v1/tasks/{task_id}/project-link`: the project-link change, with `If-Match`.
 - `PATCH /api/v1/tasks/{task_id}`: the body accepts `project_id`. Both paths call `update_task()`.
 - `GET /api/v1/tasks/{task_id}/project-link-options`: the choices that the write allows, with their audience.
@@ -35,10 +42,10 @@ Spec: `docs/specs/043-project-link.md`
 
 ## Acceptance tests (06)
 - AT-17 (C): `test_at17_ownership_matrix`, `test_general_update_same_answers`.
-- AT-18 (C): `test_identity_and_history_kept`, `test_destination_visibility_applies`, `test_general_update_same_answers`, `test_text_and_link_in_one_update`. There are no comments yet (Increment 3).
+- AT-18 (C): `test_identity_and_history_kept`, `test_destination_visibility_applies`, `test_general_update_same_answers`, `test_text_and_link_in_one_update`. The preservation of comments waits for Increment 3, which delivers comments.
 - AT-105 (C), first case: `test_at105_owner_not_member` (both write paths, the missing-task answer, the administrator attach).
-- AT-105 (C), second case: `test_restricted_to_organisation_choice` (API) and `the confirmation shows what becomes visible` (web).
-- AT-106 (C), the project-link scenario: `test_at106_downgrade`, `test_at106_owner_transfer`, `test_at106_membership_removal`, `test_at106_grant_removal`, each in both orders.
+- AT-105 (C), second case: `test_restricted_to_organisation_choice` (API) and `the confirmation shows what becomes visible` (web). The preview shows the description. The preview of comments waits for Increment 3.
+- AT-106 (C), the project-link scenario: `test_at106_downgrade`, `test_at106_owner_transfer`, `test_at106_membership_removal`, `test_at106_grant_removal`, each in both orders. The grant-removal pair proves the commit order only, and the loss of read access of the grantee (David, 2026-12-11).
 - AT-95 bullet 6 (C), the project-link part: `test_leave_and_return_goes_to_bottom`.
 - AT-98 (C), the project-link move: `test_identity_and_history_kept`.
 - AT-101 (C): not in this packet (DEC-45 PM-14 A).
@@ -52,16 +59,16 @@ Spec: `docs/specs/043-project-link.md`
 | AC3 | `test_project_link_api.py`: `test_general_update_same_answers` (7 cases), `test_text_and_link_in_one_update`, `test_link_body_rules` (4 cases), `test_link_with_team_change_refused`, `test_link_revision_rules`. `api/tests/test_task_edit_api.py`: `test_invalid_body` |
 | AC4 | `api/tests/test_project_link_denials.py`: `test_at105_owner_not_member`, `test_denials_match_missing_task` (6 denials, 2 write paths) |
 | AC5 | `test_project_link_denials.py`: `test_detach_needs_membership` (2 write paths) |
-| AC6 | `test_project_link_denials.py`: `test_lifecycle_denials` (6 cases) |
+| AC6 | `test_project_link_denials.py`: `test_lifecycle_denials` (6 cases), `test_archived_task_link_requests` |
 | AC7 | `test_project_link_api.py`: `test_identity_and_history_kept`, `test_destination_visibility_applies` |
 | AC8 | `test_project_link_api.py`: `test_card_goes_to_bottom`, `test_leave_and_return_goes_to_bottom` |
-| AC9 | `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`: `test_project_link_action`, `test_runtime_role_privileges_unchanged`, `test_downgrade_keeps_history`. `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade` (head `0009`) |
+| AC9 | `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`: `test_project_link_action`, `test_runtime_role_privileges_unchanged`, `test_downgrade_keeps_history`. `api/tests/test_activity_unknown_actions.py`: `test_rollback_after_committed_move`, `test_unknown_action_left_out`. `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade` (head `0009`) |
 | AC10 | `api/tests/test_project_link_access.py`: `test_link_bumps_once`, `test_no_bump_without_change` (2 cases), `test_link_rollback_keeps_revision`. `test_project_link_denials.py`: `test_at105_owner_not_member`, `test_denials_match_missing_task` (no increment) |
 | AC11 | `test_project_link_access.py`: `test_link_restarts_as_access_change`. `api/tests/test_lock_order_board.py`: `test_project_link` (3 directions). `api/tests/test_lock_inventory.py`: `test_every_lock_site_is_listed`, `test_every_path_has_tests` |
 | AC12 | `test_project_link_access.py`: `test_at106_downgrade`, `test_at106_owner_transfer`, `test_at106_membership_removal`, `test_at106_grant_removal` (each in 2 orders), `test_move_waits_for_link`, `test_concurrent_links`, `test_link_against_team_change` |
 | AC13 | `test_project_link_access.py`: `test_link_events`, `test_link_events_operational` |
-| AC14 | `api/tests/test_project_link_options.py`: `test_owner_on_operational_task`, `test_restricted_to_organisation_choice`, `test_administrator_choices`, `test_no_authority_no_choices`, `test_unreadable_task`, `test_lifecycle_limits_choices`, `test_listed_choices_work`. `api/tests/test_read_snapshot_inventory.py` |
-| AC15 | `web/src/TaskProjectLink.test.tsx`: 14 tests. `web/src/TaskDetail.test.tsx`: the packet 019 tests with an actor with no choices |
+| AC14 | `api/tests/test_project_link_options.py`: `test_owner_on_operational_task`, `test_restricted_to_organisation_choice`, `test_administrator_choices`, `test_no_authority_no_choices`, `test_unreadable_task`, `test_lifecycle_limits_choices`, `test_every_offered_choice_works` (owner, administrator), `test_owner_who_reads_no_task` (suspended, Portfolio viewer), `test_detach_task_of_retired_team`. `api/tests/test_read_snapshot_inventory.py` |
+| AC15 | `web/src/TaskProjectLink.test.tsx`: 21 tests, among them `a focus reload refreshes the choices`, `a stale choices answer is discarded`, `a denial stays visible after an empty refresh`, `a denial stays visible after a failed refresh`, `the audience leaves out people who read no task` and `Back to board after a %s` (move, detach). `web/src/TaskDetail.test.tsx`: the packet 019 tests, and `a focus reload refreshes the assignee candidates` |
 | AC16 | `api/tests/test_write_inventory.py::test_every_write_uses_the_helper`, `api/tests/test_route_protection.py`, `api/tests/test_viewer_team_exposure.py::test_route_inventory`, `api/tests/test_read_snapshot_inventory.py`, review of `CHANGELOG.md`, `log/changelog-2026-12-11.md` and this plan |
 
 ## Edge cases
@@ -80,7 +87,9 @@ Spec: `docs/specs/043-project-link.md`
   - A failure after the increment rolls back the task change and the increment: `test_link_rollback_keeps_revision`.
   - A retained assignee who cannot read the restricted destination gets no access: `test_destination_visibility_applies`.
   - A Portfolio viewer grantee and a retired team grant are not in the audience: `test_administrator_choices`.
-  - Every listed option works through the write: `test_listed_choices_work`.
+  - Every offered destination and the detachment work through the write, for the owner and for an administrator: `test_every_offered_choice_works`.
+  - A request that names the current project on an archived task gets `404`, and a text-only update keeps `403`: `test_archived_task_link_requests`.
+  - An activity row with an unknown action is left out with no error and no data: `test_unknown_action_left_out`.
   - HTML in a project name shows as text, and a list longer than the limit says so: `a long list and HTML in a name` (web).
   - The events hold no title: `test_link_events`.
 

@@ -31,7 +31,7 @@
 | AC-18, AC-04 | C (DEC-01) | 03-access-control.md | Retained assignees get no access to a restricted destination. The read selectors do not change |
 | AC-25 rule 20 | C (DEC-31.4, DEC-37.3) | 03-access-control.md, section 2.4 | A project-link change increments the disclosure revision in its transaction |
 | AC-28 rules 1 to 5 and rule 8 | C (DEC-37.3) | 03-access-control.md, section 2.8 | The link is ordered against a concurrent access change and a concurrent owner change |
-| "Change task project link" | C / P | 01-work-management.md, section 6.4 | C parts: destination or no project, expected revision, the rule inside general updates, ID and history kept, access and board inclusion recomputed, the detachment team rule, the preview statements. The P revalidation at save is not built (Follow-ups) |
+| "Change task project link" | C / P | 01-work-management.md, section 6.4 | C parts: destination or no project, and the expected revision. Also the rule inside general updates, and the ID and history kept. Also access and board inclusion recomputed, the detachment team rule and the preview statements. The P revalidation at save is not built (Follow-ups) |
 | KX-04 | C (DEC-23) | 01-work-management.md | "A task that leaves a board and later returns goes to the bottom of its column on that board." |
 | KX-07 | C | 01-work-management.md | "Only display project-link controls to an actor who can perform that operation. The server enforces the same rule." Pending, saved, denied and conflict states |
 | LIF-03 | C (DEC-37.3) | 01-work-management.md | "Change project link into or out of the project": Open only. An archived task: denied |
@@ -47,8 +47,8 @@
 AT mapping:
 - AT-17 (C): every case.
 - AT-18 (C): identity, history and assignments persist, destination visibility applies, and the general update runs the same check. There are no comments yet (Increment 3).
-- AT-105 (C): both cases, as written.
-- AT-106 (C, AC-28): the project-link scenario (DEC-47.2). Refer to "AT-106 project-link scenario".
+- AT-105 (C): both cases, as written, except the comments. The preview and the preservation of comments wait for Increment 3, which delivers comments. The preview states that comments become visible.
+- AT-106 (C, AC-28): the project-link scenario (DEC-47.2). Refer to "AT-106 project-link scenario" and "Risks and open items".
 - AT-95 bullet 6 (C): the project-link change part.
 - AT-98 (C): the display ID stays after a project-link move.
 - AT-101 (C): not in this packet. A later validation packet runs its project-link case (DEC-45 PM-14 A).
@@ -90,10 +90,12 @@ Out of scope / non-goals:
   - The link endpoint calls the same service function with a body that holds only `project_id`. So both paths run the same checks.
 - `GET /api/v1/tasks/{task_id}/project-link-options`:
   - Answer: `200` with `{"team", "detach", "destinations", "total"}`.
-  - `team`: the responsible team, the audience of operational work.
+  - `team`: the team whose Contributor members read operational work. It is `null` for a retired team, because its membership gives no access (DEC-32.1).
   - `detach`: true when the actor can move the task to operational work.
   - `destinations`: each project that the actor can move the task into, in name order, at most 200. Each item has `project`, `visibility`, `owner`, `people` and `teams`.
+  - `owner`: `null` when the owner reads no task, that is a suspended owner or an owner without the Contributor or administrator role.
   - `people`: the enabled Contributors and administrators with a named grant. `teams`: the granted teams that are not retired.
+  - Round 2: the route derives these readers inside its read snapshot with the rule of the read policy (`task_reader()` in `policy/selectors.py`).
   - `total`: the number of destinations before the limit.
   - A task that the actor cannot read gets `404`. An actor with no authority gets `200`, `detach: false` and no destinations.
   - The route reads its actor in its snapshot (`actor_snapshot()`, packet 039).
@@ -104,7 +106,7 @@ Out of scope / non-goals:
 - `api/src/pm/modules/activity/`: the action `task.project_changed` and its entry `{from_project, to_project}`.
 
 ### Authority (`task.link_project`)
-Every rule must pass. Otherwise the answer is `404`, the same as for a missing task.
+Every rule must pass. Otherwise the answer is `404`, the same as for a missing task. Round 2: this also applies to a request that names the current project, for example on an archived task. A text-only update keeps its packet 019 answer, `403`.
 1. The actor reads the task now (`visible_tasks()`, section 2.1). A Portfolio viewer reads no task.
 2. The actor is an enabled Contributor or administrator, and the task is not archived (LIF-03).
 3. A project source: the actor manages it (the owner with the Contributor role, or an administrator). The source is Open: not archived, and Planned, Active or On Hold (LIF-03).
@@ -153,7 +155,10 @@ In this order, after the detail events of a text change in the same body:
 The payload keys of `access.changed` have no source project key. `task.left_board` carries the source project. Refer to "Follow-ups".
 
 ### Web (KX-07)
-- The task detail screen asks for the options after each load of the task.
+- The task detail screen asks for the options after each load of the task, also a focus reload with unchanged task details. Ownership, memberships and grants can change the options, and the task fields do not show them.
+- Each options answer belongs to the load that asked for it. The screen discards an older answer.
+- The task page shows the answer of a refused move. It stays visible when the refreshed options hide the form.
+- "Back to board" returns to the board that opened the task, with its filters, also after a move or a detachment (packet 024).
 - The "Change project" button shows only when `detach` is true or a destination exists.
 - The form lists the destinations. "Operational (no project)" shows when `detach` is true.
 - Before the user confirms, the form shows:
@@ -192,7 +197,7 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
   - A removal of the actor's team membership, through the membership route (the AC-17 condition).
 - Revocation first: the link gets `404` and nothing commits.
 - Link first: the link stays. The next link request of the actor gets `404`.
-- Grant removal: AC-15 gives no project-link authority through a grant. The test checks only the order of the two writes. Refer to "Questions for David".
+- Grant removal: AC-15 gives no project-link authority through a grant. So the move commits in both orders. The test checks the commit order and the loss of read access of the grantee. Refer to "Risks and open items".
 
 ## Acceptance criteria
 - AC1: The link endpoint changes the project link in all three AC-15 directions for an actor who passes every authority rule. The answer is `200` with the task detail and the new `ETag`.
@@ -200,16 +205,16 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - AC3: The general update with `project_id` runs the same checks and gives the same answers as the link endpoint. Ordinary edit permission is not enough. A body with `project_id` and `team_id` gets `422`.
 - AC4: AT-105 and section 2.1. Each denial gets the same `404` as a missing task, on both write paths. This includes an owner of the destination who cannot read the task. An administrator can attach an operational task of any team.
 - AC5: AC-17. A detachment needs membership of the responsible team or the administrator role. An attachment of an operational task needs the same.
-- AC6: LIF-03. A Completed, Cancelled or archived source or destination gives `404`. An archived task gives `404`.
+- AC6: LIF-03. A Completed, Cancelled or archived source or destination gives `404`. An archived task gives `404` for every request that names `project_id`, on both write paths. A text-only update of an archived task keeps `403`.
 - AC7: AT-18 and AT-98. The task keeps its ID, display ID, team, assignments and activity. Destination visibility applies at once. A reader who loses access gets `404`.
 - AC8: KX-04 and AT-95 bullet 6. The card goes to the bottom of its column on the destination project board. The team board order does not change. A task that leaves a project board and returns goes to the bottom of its column there.
-- AC9: ACT-01. The move writes one `task.project_changed` entry. The read shows the old and new project labels, redacted for a reader who cannot read a project now. Migration `0009` adds the action to `ck_activity_action`.
+- AC9: ACT-01. The move writes one `task.project_changed` entry. The read shows the old and new project labels, redacted for a reader who cannot read a project now. Migration `0009` adds the action to `ck_activity_action`. The activity read leaves out an action that it does not know, with no error, so a downgrade that keeps rows cannot break it.
 - AC10: AC-25 rule 20. A link change increments the disclosure revision exactly once, in its transaction. A refused link change and a body with the current project do not increment it.
 - AC11: DEC-29.4. The link change rolls back its shared attempt, then restarts with `disclosure_revision` `FOR UPDATE` first. The locks follow the DEC-29.4 order with no lock upgrade. The lock inventory lists the new sites.
-- AC12: AT-106 project-link scenario and AC-28. Against each revocation, in both orders, the link is rejected with nothing committed or it stays and the next request is denied. A concurrent move of the same task waits and then gets `409`.
+- AC12: AT-106 project-link scenario and AC-28. The revocations are a downgrade, an owner transfer and a membership removal. In both orders, the link is rejected with nothing committed, or it stays and the next request is denied. Against a grant removal, the link commits in both orders and the grantee loses read access. A concurrent move of the same task waits and then gets `409`.
 - AC13: The events of spec 025 section c, in the order of "Events". No event names a title, a name or text.
-- AC14: The options route returns the destinations and `detach` that the authority rules allow, each with its audience. A task that the actor cannot read gets `404`. The route reads its actor in its snapshot.
-- AC15: KX-07. The web control shows only for an actor with options. Before confirmation it shows the destination audience, the 01-work-management statements and the description. It handles saved, denied, conflict and failure answers.
+- AC14: The options route returns the destinations and `detach` that the authority rules allow, each with its audience. The audience names only people who read tasks, by the read policy. A task that the actor cannot read gets `404`. The route reads its actor in its snapshot.
+- AC15: KX-07. The web control shows only for an actor with options. The options reload after each task load and discard stale answers. Before confirmation it shows the destination audience, the 01-work-management statements and the description. The page shows the saved, denied, conflict and failure answers, also when the control goes. "Back to board" keeps the opening board.
 - AC16: The write inventory, the route inventory and the read snapshot inventory list the new routes. `CHANGELOG.md`, the log entry, the test plan and the PR draft describe the change.
 
 ## Security considerations
@@ -245,6 +250,8 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - A link change and a text change of the same task at the same moment: the second waits, then gets `409`.
 - A Done task of a retired team: a Contributor cannot detach it (no membership). An administrator can.
 - An archived destination project: it is not in the options. A direct request gets `404`.
+- A restricted destination with a suspended owner, or an owner who is a Portfolio viewer: the audience leaves the owner out.
+- An administrator detaches a Done task of a retired team: the operational audience names administrators only.
 
 ## Test guidance
 - AC1 -> `api/tests/test_project_link_api.py`: `test_attach_operational_task`, `test_detach_project_task`, `test_move_between_projects`
@@ -252,16 +259,16 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - AC3 -> `test_project_link_api.py`: `test_general_update_same_answers`, `test_text_and_link_in_one_update`, `test_link_body_rules`, `test_link_with_team_change_refused`, `test_link_revision_rules`. `api/tests/test_task_edit_api.py`: `test_invalid_body`
 - AC4 -> `api/tests/test_project_link_denials.py`: `test_at105_owner_not_member`, `test_denials_match_missing_task`
 - AC5 -> `test_project_link_denials.py`: `test_detach_needs_membership`
-- AC6 -> `test_project_link_denials.py`: `test_lifecycle_denials`
+- AC6 -> `test_project_link_denials.py`: `test_lifecycle_denials`, `test_archived_task_link_requests`
 - AC7 -> `test_project_link_api.py`: `test_identity_and_history_kept`, `test_destination_visibility_applies`
 - AC8 -> `test_project_link_api.py`: `test_card_goes_to_bottom`, `test_leave_and_return_goes_to_bottom`
-- AC9 -> `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`. `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade`
+- AC9 -> `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`. `api/tests/test_activity_unknown_actions.py`. `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade`
 - AC10 -> `api/tests/test_project_link_access.py`: `test_link_bumps_once`, `test_no_bump_without_change`, `test_link_rollback_keeps_revision`
 - AC11 -> `test_project_link_access.py`: `test_link_restarts_as_access_change`. `api/tests/test_lock_order_board.py`: `test_project_link`. `api/tests/test_lock_inventory.py`
 - AC12 -> `test_project_link_access.py`: `test_at106_downgrade`, `test_at106_owner_transfer`, `test_at106_membership_removal`, `test_at106_grant_removal`, `test_move_waits_for_link`, `test_concurrent_links`, `test_link_against_team_change`
 - AC13 -> `test_project_link_access.py`: `test_link_events`, `test_link_events_operational`
-- AC14 -> `api/tests/test_project_link_options.py`
-- AC15 -> `web/src/TaskProjectLink.test.tsx`
+- AC14 -> `api/tests/test_project_link_options.py`, also `test_every_offered_choice_works`, `test_owner_who_reads_no_task`, `test_detach_task_of_retired_team`
+- AC15 -> `web/src/TaskProjectLink.test.tsx`. `web/src/TaskDetail.test.tsx`: `a focus reload refreshes the assignee candidates`
 - AC16 -> `api/tests/test_write_inventory.py`, `api/tests/test_route_protection.py`, `api/tests/test_read_snapshot_inventory.py`, `api/tests/test_viewer_team_exposure.py`, review of the documents
 
 ## Follow-ups
@@ -274,9 +281,13 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - 06-delivery-and-acceptance: result notes for AT-17, AT-18, AT-105, the AT-95 bullet 6 project-link part, the AT-98 project-link move and the AT-106 project-link scenario. Proposed wording: "Result (2026-12-11): packet 043 passes <test> through its API tests."
 - 01-work-management, "Change task project link": the P revalidation of the preview at save is not built. A later packet builds it, or a DEC removes it.
 - 01-work-management, section 5.1: the P flag on ineligible retained assignees after a project move is not built.
+- Next DEC (David, 2026-12-11). Proposed wording: "AT-106: for a project-link move, a grant removal does not reject the write, because grants give no link authority (AC-15)."
+- Migration `0006` has the same downgrade exposure as `0009`. A downgrade keeps the rows of its new actions (NOT VALID). A reader that predates an action failed on such a row. From packet 043, the activity read leaves out unknown actions. A reader of an older release still fails on these rows. So a downgrade of code and schema together needs a check of the activity rows first.
+- Increment 3 (comments): the AT-105 preview and the AT-18 preservation of comments. The preview text already names comments.
 
-## Questions for David
-- AT-106 names a grant removal for the project-link scenario. AC-15 gives no project-link authority through a grant, and the actor must manage every affected project. So "the write is rejected" cannot happen for a grant removal. This packet tests the order of the two writes only. Is that the intended reading, or does a DEC pair each revocation with one write?
+## Risks and open items
+- AT-106 grant removal (David's decision, 2026-12-11). A project grant never gives project-link authority (AC-15). So a grant removal cannot reject a project-link move. For a project-link move, the grant-removal pair proves the commit order only. The grantee loses read access in both orders. `test_at106_grant_removal` expects `200` in both orders and checks the loss of access. A Follow-up proposes the DEC wording.
+- Packet 028 changes `api/src/pm/live/` in parallel. The `access.changed` payload has no source project key until a later change adds it.
 
 ## Decision log
 - 2026-12-11: every denial of a project-link request gets `404`. Section 2.1 (C, DEC-37.8) says "A denied request gets the same response as for a missing task." The ARCHITECTURE.md 4.5 rule "visible records that the actor must not change return `403`" is P. The C rule wins.
@@ -286,3 +297,7 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - 2026-12-11: a body that changes the project link and the team gets `422`. AC-17 and AC-15 then need two destination checks, and 01-work-management (P) keeps the team in a project-link change.
 - 2026-12-11: the options route lists the destination audience on the server. The actor manages each listed destination, so it can read the grants (AC-12). The web needs no second request.
 - 2026-12-11: `access.changed` names the destination project. The source project is in `task.left_board`. Packet 028 owns the payload keys.
+- 2026-12-11 (round 2): the options reload after every task load. Ownership, memberships and grants change the options, and the task fields do not show them. The assignee candidates of packet 019 had the same flaw, and they now reload in the same way.
+- 2026-12-11 (round 2): the audience uses `task_reader()`, the read-policy rule for people, inside the options snapshot. A retired team gives a `null` operational audience.
+- 2026-12-11 (round 2): the activity read filters unknown actions in SQL, so the page, the total and the cursor agree.
+- 2026-12-11 (round 2): every denial of a request with `project_id` is `404`, also for the current project. The scope check before the authorisation can give `409` only after a concurrent scope change, and the `disclosure_revision` lock prevents one. So no denied caller can reach it.

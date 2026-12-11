@@ -221,7 +221,8 @@ Release policy:
   - the activity entry `task.project_changed` and the events `task.left_board`, `column.changed`, `task.changed` and `access.changed`
   - `GET /api/v1/tasks/{task_id}/project-link-options` (interactive): the destinations that the actor can choose, with their audience
   - the "Change project" control on the task page, for an actor with choices only. Before confirmation it shows the destination audience and the description that becomes visible
-  - migration `0009`: the activity action `task.project_changed`.
+  - migration `0009`: the activity action `task.project_changed`
+  - review round 2: the options and the assignee candidates reload after every task load. The audience leaves out people who read no task and retired teams. The page keeps the answer of a refused move. The activity read leaves out unknown actions. "Back to board" keeps the opening board. Every denied request with `project_id` gets `404`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
