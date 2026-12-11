@@ -22,7 +22,7 @@
 - The session rules:
   - A deadline timer for each connection re-reads `session_time_left()` and closes at the idle deadline (with the 30-second tolerance) or the absolute deadline (no tolerance).
   - `session_ended` closes the connections of that session. `disclosure_changed` and each `LISTEN` connect start the reconciliation at once. The reconciliation also runs every 3 seconds, and its query has 1 second.
-- `purge_ended_sessions()` in `pm.auth.sessions` deletes revoked sessions, sessions of suspended users and sessions past either deadline. `run_purges()` calls it once each hour, after the outbox purge.
+- `purge_ended_sessions()` in `pm.auth.sessions` deletes revoked sessions, sessions of suspended users and sessions past either deadline. `run_purges()` calls it once each hour, after the outbox purge and the notification purge.
 - A summary log line every 60 seconds. It holds connections, hand-offs, frames and closures, the hub state, the outbox lag, the outbox lock wait and the last periodic runs.
 - `pm.auth.dependencies`: WebSocket routes under `/api/v1` must declare `background`. `/api/v1/live` is in the inventory.
 - `deploy/app/entrypoint.sh`: Uvicorn starts with `--ws-max-size 16384`.
@@ -78,6 +78,24 @@
   - finding 4, the round 1 parser: the surrogate case of `test_hostile_hello`, the direct deep-nesting test and 5 of 6 alphabet cases fail
   - finding 5, an abort that does nothing: `test_stalled_client` fails.
 - The back-pressure test passed three runs in a row.
+
+## Merge with main after #75
+- Merge with main after #75: `chore: merge main into the live websocket branch (packet 027)` brings in packet 031, the notification inbox.
+- Four files conflicted. Each resolution keeps both behaviours:
+  - `api/src/pm/main.py`: the app includes the notifications router and the live router.
+  - `api/tests/test_route_protection.py`: one test asserts the unread count and `/api/v1/live` as background. The adversarial WebSocket test stays a separate test.
+  - `api/src/pm/live/purge.py`: the notification purge is one more `_run_purge` step, in its own transaction.
+  - `log/changelog-2026-12-10.md`: main's entries come first, then the entries of packet 027, each once.
+- The notification purge keeps main's rows, its 90-day retention and its INFO line with the deleted rows and the inbox events.
+- `LiveStats` records the notification purge as `notification_purge`. The step runs after the outbox purge and before the ended-session purge.
+- One main test changed: `test_timer_runs_with_the_outbox_purge` calls `run_purges()` with the packet 027 arguments. Its assertions did not change.
+- Results on the merge, with `UV_NO_SYNC=1` and the shared `.venv` unchanged:
+  - `make lint` commands: ruff check, ruff format check, mypy (265 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+  - pytest: 3,140 passed, 0 skipped, no xfail. Docker ran every testcontainers test.
+  - Vitest: 546 passed in 26 files. The web build and the no-eval check pass.
+  - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+  - `make precommit` commands: the ruff and ruff-format hooks pass.
+  - `.github/scripts/validate_pr.py` passes on this PR draft.
 
 ## Hand fix after round 4 (David PM-54 A)
 - Codex review of `3e817c1`, finding 1: AC8 in the spec now says that a `LISTEN` reconnect starts the reconciliation. It no longer says that the closure comes before the catch-up read. This summary now gives the 3-second cadence. Only docs changed.
@@ -165,4 +183,3 @@
 - ARCHITECTURE.md 6.1, 6.4 and 6.8: the wording in spec 027, "Follow-ups".
 - Packet 028: subscriptions, the check before send inside `hand_off()`, the subscription limit and the fail-closed rule.
 - Packet 029: the client reads the close code and calls `GET /api/v1/me` after `403` or 4001.
-- Packet 031 merges with this packet: both add a call to `run_purges()` and a route to the inventory.
