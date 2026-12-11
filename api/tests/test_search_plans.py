@@ -12,6 +12,7 @@ Set `SEARCH_PRINT_PLANS=1` and run with `-s` to print the plans for the test pla
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 import pytest
@@ -90,8 +91,8 @@ async def test_prefixed_terms_use_the_unique_index(
     await _seed(world)
     for plan in await _plans(world, actor_name, term):
         assert index in plan, plan
-        assert "Seq Scan on task" not in plan, plan
-        assert "Seq Scan on project" not in plan or index == "task_display_number_key", plan
+        assert not _seq_scan(plan, "task"), plan
+        assert not _seq_scan(plan, "project") or index == "task_display_number_key", plan
 
 
 async def test_bare_number_uses_both_indexes(world: World) -> None:
@@ -102,7 +103,24 @@ async def test_bare_number_uses_both_indexes(world: World) -> None:
         for plan in await _plans(world, actor_name, str(BASE + 104)):
             assert "task_display_number_key" in plan, plan
             assert "project_display_number_key" in plan, plan
-            assert "Seq Scan on task" in plan, plan  # the text branch
+            assert _seq_scan(plan, "task"), plan  # the text branch
+
+
+def _seq_scan(plan: str, table: str) -> bool:
+    """True when the plan scans `table` itself in sequence.
+
+    A scan of a table whose name only starts with `table` does not count.
+    """
+    return re.search(rf"Seq Scan on {table}(?!\w)", plan) is not None
+
+
+def test_seq_scan_matches_the_relation_only() -> None:
+    """A CI plan had `Seq Scan on project_access_grant`, which a plain substring check read as a
+    scan of `project`."""
+    assert _seq_scan("  ->  Seq Scan on project p  (cost=0.00..1.01)", "project")
+    assert _seq_scan("Seq Scan on project", "project")
+    assert not _seq_scan("  ->  Seq Scan on project_access_grant g  (cost=0.00..1.01)", "project")
+    assert not _seq_scan("Index Scan using project_display_number_key on project", "project")
 
 
 def _has_id_predicate(sql: str) -> bool:
@@ -163,5 +181,5 @@ async def test_text_plans_recorded(world: World) -> None:
     """Records the text plan. PM-16 A accepts its sequential scan."""
     await _seed(world)
     page, total = await _plans(world, "contributor", "seed task 104")
-    assert "Seq Scan on task" in page, page
-    assert "Seq Scan on task" in total, total
+    assert _seq_scan(page, "task"), page
+    assert _seq_scan(total, "task"), total
