@@ -49,7 +49,11 @@ async def test_listen_hook_before_catch_up(world: World, identity_urls: tuple[st
     order: list[str] = []
     try:
         async with running_hub(runtime) as probe:
-            probe.hub.add_listen_hook(lambda: order.append("listen"))
+
+            async def hook() -> None:  # packet 028: the listen hooks are async
+                order.append("listen")
+
+            probe.hub.add_listen_hook(hook)
             probe.hub.add_receiver(
                 lambda message: order.append("event") if isinstance(message, HubEvent) else None
             )
