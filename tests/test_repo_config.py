@@ -433,9 +433,12 @@ RUNTIME_LIBRARIES = {
     "pydantic-settings": ("", "2"),
     "sqlalchemy": ("[asyncio]", "2.1"),
     "uvicorn": ("", "0"),
+    # Packet 027 (DEC-45.2): the WebSocket library of Uvicorn. Its releases have two parts (17.4).
+    "websockets": ("", "17"),
 }
 PIN = re.compile(
-    r"(?P<name>[a-z0-9-]+)(?P<extras>\[[a-z0-9,-]+\])?==(?P<version>[0-9]+\.[0-9]+\.[0-9]+)"
+    r"(?P<name>[a-z0-9-]+)(?P<extras>\[[a-z0-9,-]+\])?"
+    r"==(?P<version>[0-9]+\.[0-9]+(?:\.[0-9]+)?)"
 )
 
 
@@ -456,7 +459,7 @@ def _runtime_pin_problems(dependencies: list[str], locked: dict[str, str]) -> li
     for dependency in dependencies:
         match = PIN.fullmatch(dependency)
         if match is None:
-            problems.append(f"not an exact X.Y.Z pin: {dependency}")
+            problems.append(f"not an exact X.Y.Z or X.Y pin: {dependency}")
             continue
         name, version = match["name"], match["version"]
         seen.add(name)
@@ -520,6 +523,10 @@ def _replace_pin(dependencies: list[str], name: str, new: str | None) -> list[st
         ("sqlalchemy", "sqlalchemy==2.1.9"),
         ("pydantic", "pydantic==3.0.0"),
         ("alembic", "alembic==2.0.0"),
+        # Packet 027: the two-part websockets pin keeps the same checks
+        ("websockets", None),
+        ("websockets", "websockets==18.0"),
+        ("websockets", "websockets==17"),
     ],
     ids=lambda v: str(v),
 )
@@ -569,8 +576,9 @@ def test_adversarial_python_lock_mismatch_detected() -> None:
 def _bump_patch(dependency: str) -> str:
     match = PIN.fullmatch(dependency)
     assert match is not None
-    major, minor, patch = match["version"].split(".")
-    return dependency.replace(match["version"], f"{major}.{minor}.{int(patch) + 1}")
+    major, minor, *patch = match["version"].split(".")
+    bumped = int(patch[0]) + 1 if patch else 1  # a two-part release gets its first patch
+    return dependency.replace(match["version"], f"{major}.{minor}.{bumped}")
 
 
 # Packet 002 AC3: a patch bump applied to pyproject.toml and uv.lock together passes

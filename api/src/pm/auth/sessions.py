@@ -8,10 +8,23 @@ The functions take a connection, so the caller decides the transaction. A later 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import ColumnElement, Interval, delete, exists, func, literal, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    Interval,
+    and_,
+    delete,
+    exists,
+    func,
+    literal,
+    not_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role, login_request, session, user
@@ -94,6 +107,62 @@ async def check_session(
     return ActiveSession(row.id, row.user_id, row.name, row.email, Role(row.role))
 
 
+def _seconds_left(limits: SessionLimits) -> ColumnElement[float]:
+    """Seconds until the earlier deadline, measured now with `clock_timestamp()` (packet 027).
+
+    The idle deadline holds the 30-second tolerance. The absolute deadline has none (SES-01).
+    """
+    idle_deadline = session.c.last_user_activity_at + _interval(
+        timedelta(seconds=limits.idle_seconds) + IDLE_TOLERANCE
+    )
+    earlier = func.least(idle_deadline, session.c.absolute_expires_at)
+    return func.date_part("epoch", earlier - func.clock_timestamp(), type_=Float())
+
+
+async def _time_left(
+    connection: AsyncConnection, session_id: uuid.UUID, limits: SessionLimits, *, lock: bool
+) -> float | None:
+    left = _seconds_left(limits)
+    statement = select(left).where(session.c.id == session_id, *_valid(limits), left > 0)
+    if lock:
+        statement = statement.with_for_update(read=True, of=session)
+    value = await connection.scalar(statement)
+    return None if value is None else float(value)
+
+
+async def lock_session(
+    connection: AsyncConnection, session_id: uuid.UUID, limits: SessionLimits
+) -> float | None:
+    """The locking form of check_session() for the live hand-off (spec 025 section d2).
+
+    Read the session row with the `_valid()` conditions and lock it FOR SHARE OF session. A
+    sign-out (DELETE) or a revocation (UPDATE) then waits until the caller commits. Return the
+    seconds left until the earlier deadline (the delivery guard), or None for an ended session.
+    """
+    return await _time_left(connection, session_id, limits, lock=True)
+
+
+async def session_time_left(
+    connection: AsyncConnection, session_id: uuid.UUID, limits: SessionLimits
+) -> float | None:
+    """The seconds left until the earlier deadline, or None for an ended session. No lock: the
+    live deadline timer re-reads the session with database time (SES-01 item 7)."""
+    return await _time_left(connection, session_id, limits, lock=False)
+
+
+async def valid_session_ids(
+    connection: AsyncConnection, session_ids: Collection[uuid.UUID], limits: SessionLimits
+) -> set[uuid.UUID]:
+    """The IDs among `session_ids` of the sessions that are valid now (the live reconciliation,
+    spec 025 section d2)."""
+    if not session_ids:
+        return set()
+    rows = await connection.scalars(
+        select(session.c.id).where(session.c.id.in_(list(session_ids)), *_valid(limits))
+    )
+    return set(rows)
+
+
 async def refresh_activity(
     connection: AsyncConnection, session_id: uuid.UUID, limits: SessionLimits
 ) -> bool:
@@ -157,6 +226,19 @@ async def reactivate_user(connection: AsyncConnection, user_id: uuid.UUID) -> No
     await connection.execute(
         update(user).where(user.c.id == user_id).values(suspended=False, updated_at=func.now())
     )
+
+
+async def purge_ended_sessions(connection: AsyncConnection, limits: SessionLimits) -> int:
+    """Delete the sessions that are no longer valid and keep the valid ones (DEC-45.17, AT-133).
+
+    These are revoked sessions, sessions of suspended users and sessions past either deadline.
+    No live connection uses such a row: the hand-off and the reconciliation already end it.
+    Return the number of deleted rows.
+    """
+    ended = await connection.execute(
+        delete(session).where(not_(and_(*_valid(limits)))).returning(session.c.id)
+    )
+    return len(ended.all())
 
 
 async def purge_sessions(connection: AsyncConnection) -> tuple[int, int]:

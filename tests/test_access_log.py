@@ -39,6 +39,13 @@ def test_entrypoint_starts_uvicorn_without_access_log() -> None:
     assert lines and all("--no-access-log" in line for line in lines)
 
 
+# Packet 027 AC3 (P, ARCHITECTURE.md 6.8): Uvicorn refuses a live message of more than 16 KiB
+# before it buffers it. The application checks the same limit.
+def test_entrypoint_limits_websocket_messages() -> None:
+    lines = _command_lines(Path("deploy/app/entrypoint.sh").read_text(encoding="utf-8"))
+    assert lines and all("--ws-max-size 16384" in line for line in lines)
+
+
 def _run_calls(source: str) -> list[ast.Call]:
     return [
         node

@@ -9,6 +9,7 @@ newest-first page, so the revision adds no index.
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from typing import Any
 
@@ -189,7 +190,7 @@ async def test_page_uses_the_recipient_index(world: World, state: InboxState) ->
             print(f"\n=== {state.value} {name} ===\n{plan}")
         assert "Index Scan Backward using ix_notification_recipient" in plan, plan
         assert "Sort" not in plan, plan
-        assert "Seq Scan on notification" not in plan, plan
+        assert re.search(r"Seq Scan on notification(?!\w)", plan) is None, plan
     lines = (await _plan(world.engine, deep)).splitlines()
     scan = next(i for i, line in enumerate(lines) if "using ix_notification_recipient" in line)
     condition = lines[scan + 1]

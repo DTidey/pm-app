@@ -78,6 +78,7 @@ class HubSignal:
 
 HubMessage = HubEvent | HubSignal
 Receiver = Callable[[HubMessage], None]
+ListenHook = Callable[[], None]
 
 
 class LiveHub:
@@ -87,6 +88,7 @@ class LiveHub:
         self._engine = engine
         self._connect_args = dict(connect_args)
         self._receivers: list[Receiver] = []
+        self._listen_hooks: list[ListenHook] = []
         self._cursor: int | None = None
         self._listening = False
 
@@ -98,6 +100,22 @@ class LiveHub:
     def add_receiver(self, receiver: Receiver) -> None:
         """Packet 026 test interface. A receiver must not block and must not raise."""
         self._receivers.append(receiver)
+
+    def add_listen_hook(self, hook: ListenHook) -> None:
+        """Packet 027: call `hook` after every `LISTEN` connect and reconnect, before the catch-up
+        read (round 3). A notification can be lost while `LISTEN` was down (DEC-45.8). A hook must
+        not block and must not raise."""
+        self._listen_hooks.append(hook)
+
+    async def lag_seconds(self) -> float | None:
+        """Packet 027, the summary line: the age in seconds of the oldest outbox row after the
+        cursor, 0 when there is none, None before the first start. `pos` stays in the hub."""
+        if self._cursor is None:
+            return None
+        oldest = select(func.min(outbox.c.created_at)).where(outbox.c.pos > self._cursor)
+        age = func.coalesce(func.date_part("epoch", func.now() - oldest.scalar_subquery()), 0)
+        async with self._engine.connect() as connection:
+            return float(await connection.scalar(select(age)) or 0)
 
     async def run(self) -> None:
         """Listen and read until cancelled. Reconnect after a database or network failure.
@@ -137,6 +155,11 @@ class LiveHub:
         """Listen first, then read, so no commit falls between. Then wait, read and check."""
         for channel in Channel:
             await connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel.value)))
+        # Packet 027, round 3: the hooks run as soon as LISTEN succeeds, before the catch-up
+        # read, so a large backlog does not delay the session re-examination. The hooks send no
+        # event frame, so the delivery order of events does not change.
+        for hook in self._listen_hooks:
+            hook()
         if self._cursor is None:
             self._cursor = await self._highest_pos()
         await self._read()  # the range after the cursor, after a reconnect

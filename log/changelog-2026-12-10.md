@@ -321,3 +321,133 @@
 - David chose PM-55 A on 2026-12-10: one docs-only round, the last one. So no test file changes in this round.
 - AC8 now applies only to the checks that this packet adds or changes. The PR draft lists the three older tests as a follow-up.
 - The run counts for `9f58726` stay valid, because this round changes no code.
+
+# Packet 027: the WebSocket endpoint and the session rules
+
+## Why `connection.closed` is the WebSocket close frame
+- Spec 025 lists `connection.closed {reason}` among the control frames. It also says that the delivery guard stops every frame, control frames too, after a session deadline.
+- A JSON frame after the deadline breaks the guard. A close without a reason leaves the client unsure why it closed.
+- The close frame meets both rules. Its code and reason text carry the reason, and it holds no data. Packet 029 reads the close code.
+
+## Why the writer sends the close frame too
+- Spec 025 section d2 item 5: every send has the same limits. So the writer task is the only sender, also of the heartbeat and the close frame.
+- A close frame to a stalled socket waits for the transport forever. It gets the same 1-second deadline, and the writer then aborts.
+
+## How the abort reaches the socket
+- ASGI has no abort message. A graceful close keeps the socket until a stalled client reads its data.
+- The `receive` callable of the Uvicorn protocol is a bound method, and the protocol holds the asyncio transport. The writer calls `transport.abort()` on it.
+- This depends on Uvicorn internals. The back-pressure test with a real Uvicorn server finds a change. Without the transport, the application returns, and Uvicorn closes the socket itself.
+
+## Why `disclosure_changed` starts the reconciliation
+- A suspension revokes the sessions in the access-change transaction, but sends no `session_ended`.
+- The reconciliation is one cheap `SELECT`. Started by `disclosure_changed`, it closes the user's connections within the `NOTIFY` latency, not after up to 5 seconds.
+
+## Why the guard clock starts before the session step
+- The database measures the time left with `clock_timestamp()` during the session step.
+- The writer reads its monotonic clock before it sends the step. So the guard ends at or before the real deadline, never after it.
+
+## Why a database error closes the connection
+- ARCHITECTURE.md 6.3 drops a frame when the check cannot run. In this packet most frames are heartbeats.
+- A silent drop of heartbeats leaves the client in doubt. Closing with `unavailable` (4002) fails closed, and the client reconnects.
+
+## Why the process limit answers `503`
+- ARCHITECTURE.md 6.8 (P) names `503` with `Retry-After`. The check runs before every session check, so it discloses nothing about a session.
+- The `403` form stays for the origin, subprotocol and session refusals.
+
+## Test notes
+- The `websockets` asyncio client kept reading although `max_queue` was 1, so the socket buffers never filled. The back-pressure test uses a raw socket with a 4 KiB receive buffer. The sans-I/O `ClientProtocol` does the handshake, then the socket never reads.
+- The `websockets` server protocol refuses a repeated `Origin` header with `400` before the application runs. The test records this.
+
+# Packet 027, round 2 (Codex review of `e6c25f2`)
+
+## Why the send budget starts before the session step
+- Round 1 started the 1-second budget after `lock_session()` returned. An event loop stall after the step then gave the frames a new budget.
+- With a stall of more than 2 seconds, PostgreSQL ends the transaction and frees the locks. A sign-out can then commit, and the frames still went out.
+- The budget now starts at the clock reading before the session step, the same reading as the guard.
+
+## What the Uvicorn send path does
+- Uvicorn 0.55 selects `WebSocketsSansIOProtocol` when `websockets` is installed (`uvicorn/protocols/websockets/auto.py`).
+- Its `send()` first runs `await self.writable.wait()`. Then it writes to the transport at once. There is no drain step, no lock and no other yield.
+- Starlette's `WebSocket.send()`, the exception middleware and the project middleware add no yield.
+- A deadline check before `send()` is therefore not enough: the wait on `writable` can end after a deadline. So the writer waits on that event itself, under both deadlines, checks both again and then calls `send()`. The write then follows without a yield.
+
+## Why a passed budget without a socket wait retries
+- After a stall in the event loop, the client is not slow. An abort as `slow_client` names the wrong cause.
+- The transaction commits the frames that went out in time. The next transaction takes the rest, with a new session step.
+
+## Why the registry holds the connection from the upgrade
+- Round 1 registered the connection after `hello`. For up to 5 seconds, one session could hold many upgraded sockets, and no session end reached them.
+- The connection now enters the registry at the upgrade, and its deadline timer starts there. A close request ends the `hello` wait at once.
+
+## How the handshake log filter stays in place
+- Uvicorn configures logging in `Config.__init__()`, before it calls the application factory.
+- `dictConfig` removes the handlers of a logger, but it keeps its filters (`logging/config.py`, `common_logger_config()`). So the filter that `create_app()` adds stays.
+- A test that attaches its own handler must do it after the server starts, because the server start removes it.
+
+## Why the `hello` token gets an alphabet check
+- `same()` encodes both values to UTF-8. A JSON escape such as `\ud800` gives an unpaired surrogate, and the encoding raises.
+- On Python 3.14.10, `json.loads()` parses 8,192 levels of nesting without a `RecursionError`. It raises only far past 16 KiB, which the message gate refuses first. The catch stays as a safeguard.
+
+## Generalising check
+- Every `await` of the writer, the hand-off and the `hello` path:
+  - The pool checkout, the backstop and the `disclosure_revision` lock come before the clock reading, so they cannot extend the budget.
+  - A lock wait in the session step moves the measured time left later, so the guard ends earlier, not later.
+  - The wait on `writable` is the only yield before a write, and both deadlines bound it.
+  - The commit comes after the sends. A failed commit closes the connection.
+  - The close frame has its own 1-second bound and holds no data.
+  - The deadline timer re-reads the session after each sleep.
+  - Similar case found: a sign-out between the handshake session check and the upgrade. Its signal can reach the registry before the connection. The first timer read after the upgrade closes the connection, and only the `101` answer goes out. No change.
+  - Similar case found and fixed with finding 2: the deadline timer did not run during the `hello` wait.
+- Every parser of client input:
+  - `hello_token()`: fixed (finding 4).
+  - The message gate encodes with `surrogatepass`, so no text raises.
+  - `canonical_origin()` raises `ValueError` for a broken IPv6 literal or an invalid port, and `_origin_matches()` catches it. New tests confirm the `403` form.
+  - The session cookie comes from a header that Uvicorn decodes as Latin-1, so its hash never raises.
+
+# Packet 027, round 3 (Codex review of `ee4e3ef`)
+
+## How a cancel ends a hand-off that waits in PostgreSQL
+- psycopg 3.3 (`connection_async.py`, `wait()`): on `CancelledError` with a query running, it sends a cancel request. It waits up to 5 seconds for the query to end, then raises the cancel. When the server does not answer, it closes the connection.
+- SQLAlchemy 2.1 (`util/concurrency.py`, `engine/base.py`): a cancel is an exit exception. The connection then counts as a disconnect and is discarded, not returned to the pool.
+- So a cancelled hand-off ends its transaction, and PostgreSQL frees its locks. `test_close_cancels_a_lock_wait` checks `pg_stat_activity` for this.
+
+## Why the frames are counted as they leave
+- A cancelled hand-off returns no result. A counter in the send function keeps the number of frames that the socket took, so the queue and the summary stay correct.
+
+## Why the timer read has a bound
+- The generalising check found the same delay as finding 1 in the deadline timer. With a full pool, its session read waited, and the closure at the deadline came late.
+- A read now has 1 second. After that the connection closes with `unavailable`. The guard already stops every frame, so only the closure time changes.
+
+## Why `create_app()` configures the `pm` logger
+- Uvicorn's default configuration has no root logger entry. The root logger keeps WARNING and no handler, so INFO records of `pm.live` were lost with the deployed command.
+- The handler goes on `pm` only when neither `pm` nor the root logger has one. The pytest runner adds handlers to the root logger, so the tests see the records once.
+
+## Why the listen hooks run before the catch-up read
+- The hooks only start the reconciliation. Packet 027 sends no event frames, so the order of event delivery does not change.
+- With a backlog of 3,000 rows, the old order delayed the re-examination until the whole backlog was read.
+
+## What the client gets at the deployed message limit
+- `--ws-max-size 16384` makes the `websockets` protocol in Uvicorn close an oversized message with 1009 and the reason `frame exceeds limit of 16384 bytes`. The application never sees that message.
+- A message of exactly 16 KiB passes the server limit, so the two limits agree.
+
+# Packet 027, round 4 (Codex review of `ac338e0`, David PM-52 A)
+
+## The merge of main
+- `origin/main` held packets 040 and 041. Only this log conflicted. It keeps main's entries first, then the packet 027 entries, each once.
+
+## How the session check keeps 5 seconds
+- ADR-0009 says that a lost sign-out closes within 5 seconds. With a 5-second cadence, the next run alone took 5 seconds, so the query and the close came on top.
+- The worst case is a session end just after a snapshot: one cadence, one query and one close frame. So the cadence is 3 seconds, the query limit 1 second and the close frame 1 second.
+- When the query does not answer in time, the check fails closed (David, PM-52 A). Every connection that it covers closes with `unavailable`, and clients reconnect.
+
+## Why the socket closes before the cleanup
+- psycopg 3.3 (`connection_async.py`, `wait()`) handles a cancel with a cancel request of up to 5 seconds and another wait of up to 5 seconds. A writer that waited for the cancelled task closed the socket up to 10 seconds late.
+- `pm.live.cleanup.Cleanup` now holds the cancelled task and logs an unexpected error class. The writer, the timer and the session check go on at once. The API lifespan waits for the cleanup at shutdown, at most 11 seconds.
+- `task.cancel()` throws the cancel into the hand-off at its current wait. So no frame leaves after the cancel, and the frame count stays correct.
+
+## Why the slot waits for the transport
+- After the close frame, Uvicorn (`websockets_sansio_impl.py`) keeps the transport until the client acknowledges, or for 10 seconds (`close_timeout`). Its `disconnected` flag turns true in `connection_lost()`.
+- The route now waits for that flag before it removes the connection from the registry. So the process limit counts every open transport.
+
+## What packet 028 must order
+- The listen hook only sets an event, and the session check runs in its own task. So the check can run after the catch-up read starts. Packet 027 sends no event frames, so nothing leaves early now.

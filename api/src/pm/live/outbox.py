@@ -8,6 +8,7 @@ raised, then `NOTIFY outbox`. A transaction with no events takes no lock.
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from pm.live.channels import notify
 from pm.live.enums import Change, Channel, EventType
 from pm.live.models import outbox, outbox_pos
+from pm.live.stats import OUTBOX_LOCK_WAITS
 
 # The pg_advisory_xact_lock key of the outbox order. The board column keys are blake2b hashes of
 # "pm.board:..." names (tasks/ranks.py), so a fixed small key cannot collide with them in
@@ -151,7 +153,9 @@ async def publish(connection: AsyncConnection, events: OutboxEvents) -> None:
         return
     await connection.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
     await connection.execute(text(SET_LOCK_TIMEOUT))
+    started = time.monotonic()
     await connection.execute(select(func.pg_advisory_xact_lock(OUTBOX_LOCK_KEY)))
+    OUTBOX_LOCK_WAITS.record(time.monotonic() - started)  # packet 027: the summary line
     # One INSERT for each event, so nextval() runs in the order raised.
     for event_type, payload in events.items:
         await connection.execute(

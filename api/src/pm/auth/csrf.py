@@ -37,8 +37,14 @@ def _origin_matches(origin: str | None, allowed_origin: str) -> bool:
         return False
 
 
+def origin_allowed(headers: Headers, allowed_origin: str) -> bool:
+    """Exactly one `Origin` header, equal to the service origin. The live handshake uses the same
+    check (packet 027, DEC-45.5)."""
+    return _origin_matches(_single(headers, "origin"), allowed_origin)
+
+
 def request_allowed(headers: Headers, allowed_origin: str) -> bool:
-    if not _origin_matches(_single(headers, "origin"), allowed_origin):
+    if not origin_allowed(headers, allowed_origin):
         return False
     session_token = cookie_parser(headers.get("cookie", "")).get(SESSION_COOKIE)
     sent_token = _single(headers, CSRF_HEADER)

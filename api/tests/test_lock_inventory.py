@@ -144,6 +144,8 @@ SITES: dict[Site, list[str]] = {
     ("pm.policy.write", "lock_disclosure_revision", "for"): ["other table"],
     ("pm.policy.write", "lock_projects", "for"): ["other table"],
     ("pm.auth.identity", "lock_profiles", "for"): ["other table"],
+    # Packet 027: the live hand-off locks the session row FOR SHARE, after disclosure_revision
+    ("pm.auth.sessions", "_time_left", "for"): ["other table"],
     ("pm.operator.locks", "lock_existing_rows", "for"): ["other table"],
     ("pm.modules.memberships.service", "add_member.work", "for"): ["other table"],
     ("pm.modules.teams.service", "team_row", "for"): ["other table"],

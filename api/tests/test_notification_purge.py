@@ -24,12 +24,13 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from access_support import World, value
+from access_support import LIMITS, World, value
 from detail_support import PRIVATE, RESEARCH
 from inbox_support import leave_platform, notify
 from outbox_support import HubProbe, highest_pos, outbox_after, running_hub
 from pm.live import purge as live_purge
 from pm.live.hub import HubEvent
+from pm.live.stats import LiveStats
 from pm.modules.notifications import purge as purge_module
 from pm.modules.notifications.purge import purge_notifications, run_notification_purge
 from pm.operator import __main__ as operator_main
@@ -101,7 +102,7 @@ async def test_timer_runs_with_the_outbox_purge(
     old, _ = await notify(world, "contributor", "Old", age=OLD)
     monkeypatch.setattr(live_purge, "PURGE_INTERVAL_SECONDS", 0.05)
     caplog.set_level(logging.INFO)
-    task = asyncio.create_task(live_purge.run_purges(runtime))
+    task = asyncio.create_task(live_purge.run_purges(runtime, LIMITS, LiveStats()))
     try:
         async with asyncio.timeout(10):
             while sum("Notification purge" in r.message for r in caplog.records) < 2:

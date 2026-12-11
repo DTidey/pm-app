@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 
 from access_support import World, get
 from identity_support import identity_settings
@@ -107,6 +107,8 @@ OTHER_ROUTES = {
     "/auth/logout",
     "/auth/signed-out",
 }
+# Packet 027: the WebSocket routes. The live endpoint sends identifier frames only (DEC-29.1).
+WEBSOCKET_ROUTES = {"/api/v1/live"}
 # Keys that show members, memberships, grants or team detail. A viewer response holds none.
 FORBIDDEN_KEYS = {
     "members",
@@ -142,9 +144,15 @@ async def test_route_inventory() -> None:
             for context in iter_route_contexts(app.routes)
             if isinstance(context.original_route, APIRoute)
         }
+        websockets = {
+            context.path or context.original_route.path
+            for context in iter_route_contexts(app.routes)
+            if isinstance(context.original_route, APIWebSocketRoute)
+        }
     finally:
         await app.state.engine.dispose()
     assert paths == set(API_GET_ROUTES) | API_WRITE_ROUTES | OTHER_ROUTES
+    assert websockets == WEBSOCKET_ROUTES
 
 
 # AC7: every API GET route, called by a viewer who is a member of Data and by a viewer with no

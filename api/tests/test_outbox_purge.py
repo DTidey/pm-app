@@ -17,9 +17,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from access_support import World, value
+from access_support import LIMITS, World, value
 from pm.live import purge as purge_module
 from pm.live.purge import purge_outbox, run_purges
+from pm.live.stats import LiveStats
 
 INSERT = (
     "INSERT INTO outbox (id, pos, created_at, event_type, payload)"
@@ -72,7 +73,7 @@ async def test_timer_runs_at_start_and_repeats(
     old = await _row(world, "2 days")
     monkeypatch.setattr(purge_module, "PURGE_INTERVAL_SECONDS", 0.05)
     caplog.set_level(logging.INFO, logger="pm.live.purge")
-    task = asyncio.create_task(run_purges(runtime))
+    task = asyncio.create_task(run_purges(runtime, LIMITS, LiveStats()))
     try:
         async with asyncio.timeout(10):
             while sum("Outbox purge deleted" in r.message for r in caplog.records) < 2:
@@ -100,7 +101,7 @@ async def test_failed_run_keeps_timer(
     monkeypatch.setattr(purge_module, "purge_outbox", flaky)
     monkeypatch.setattr(purge_module, "PURGE_INTERVAL_SECONDS", 0.05)
     caplog.set_level(logging.INFO, logger="pm.live.purge")
-    task = asyncio.create_task(run_purges(runtime))
+    task = asyncio.create_task(run_purges(runtime, LIMITS, LiveStats()))
     try:
         async with asyncio.timeout(10):
             while len(calls) < 2:
