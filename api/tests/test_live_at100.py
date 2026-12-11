@@ -59,17 +59,20 @@ def _stable(board_body: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _session(
-    url: str, watcher: Browser, task_id: str, owner: Browser | None
+    url: str, watcher: Browser, owner: Browser, task_id: str, revision: int, hidden: bool
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
-    """One run: watch, (changes), disconnect, reconnect, watch again, refetch."""
+    """One run: watch, one visible change (and the hidden changes), disconnect, reconnect, watch
+    again, refetch. Afterwards the visible change is undone with no watcher connected."""
     token = watcher.session_token
     assert token is not None
     frames: list[dict[str, Any]] = []
     async with live_client(url, token) as client:
         await subscribed(client, "b", board(INTRANET))
         await subscribed(client, "t", task_topic(task_id))
-        if owner is not None:
+        if hidden:
             await _hidden_changes(owner)
+        result = await patch_task(owner, task_id, {"title": "Visible"}, revision)
+        assert result.status == 200
         frames += await frames_for(client, 1.5)
     async with live_client(url, token) as client:
         await subscribed(client, "b", board(INTRANET))
@@ -78,16 +81,25 @@ async def _session(
     shown_board = await read_board(watcher, INTRANET)
     shown_task = await read_task(watcher, task_id)
     assert shown_board.status == shown_task.status == 200
-    return frames, _stable(shown_board.json()), shown_task.json()
+    undo = await patch_task(owner, task_id, {"title": "Shown"}, revision + 1)
+    assert undo.status == 200
+    # The detail revision counts the visible changes of both runs, so it differs by design
+    task_body = {key: item for key, item in shown_task.json().items() if key != "detail_revision"}
+    return frames, _stable(shown_board.json()), task_body
 
 
-# AC4 (AT-100, Increment 2 part): the two runs give the same frames and the same refetches
+# AC4 (AT-100, Increment 2 part): the two runs give the same frames and the same refetches. The
+# frames hold only the visible change, with no sequence, resume token, count, value or revision
 async def test_hidden_changes_are_invisible(app: FastAPI, world: World, url: str) -> None:
     owner = await world.browser(app, "owner")
     watcher = await world.browser(app, "contributor")
     shown = await new_task(owner, PLATFORM, INTRANET, "Shown")
-    quiet = await _session(url, watcher, shown["id"], None)
-    busy = await _session(url, watcher, shown["id"], owner)
+    quiet = await _session(url, watcher, owner, shown["id"], 1, hidden=False)
+    busy = await _session(url, watcher, owner, shown["id"], 3, hidden=True)
     assert busy == quiet
-    assert quiet[0] == []  # no frame at all: nothing changed that the watcher can read
+    assert quiet[0] == [
+        {"type": "column.changed", "sub": "b", "column": "todo", "change": "detail"},
+        {"type": "task.changed", "sub": "t", "task_id": shown["id"], "change": "detail"},
+    ]
     assert clean(busy[0])
+    assert all(set(item) <= {"type", "sub", "column", "change", "task_id"} for item in busy[0])
