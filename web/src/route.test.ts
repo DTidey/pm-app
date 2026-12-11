@@ -33,6 +33,13 @@ test("/search is the search results page", () => {
   expect(parseRoute("/search/T-1")).toEqual({ name: "not-found" });
 });
 
+// Packet 031 (NT-03): /inbox is the inbox. The filter is never in the address.
+test("/inbox is the inbox", () => {
+  expect(parseRoute("/inbox")).toEqual({ name: "inbox" });
+  expect(parseRoute("/inbox/")).toEqual({ name: "inbox" });
+  expect(parseRoute("/inbox/x")).toEqual({ name: "not-found" });
+});
+
 // Packet 024 AC13 (KX-07): the board marks its own entry and keeps the address
 test("markBoardEntry sets the board state and keeps the address", () => {
   window.history.replaceState(null, "", `/projects/${ID}?sort=title&dir=asc&team=${ID}`);

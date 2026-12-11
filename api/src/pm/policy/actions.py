@@ -45,6 +45,7 @@ class Action(StrEnum):
     TASK_ASSIGN = "task.assign"
     TASK_UNASSIGN = "task.unassign"
     MY_TASKS_READ = "my_tasks.read"
+    INBOX_USE = "inbox.use"
 
 
 @dataclass(frozen=True)
@@ -207,6 +208,8 @@ _RULES: dict[str, Rule] = {
     Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
     # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.
     Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
+    # Packet 031, AC-21 (NT-01-NT-03): Contributors and administrators use their own inbox.
+    Action.INBOX_USE: _no_record(lambda actor: actor.is_contributor),
 }
 
 

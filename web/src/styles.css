@@ -198,11 +198,22 @@ td {
 }
 
 .my-tasks,
+.inbox,
 .search-results {
   list-style: none;
   padding: 0;
   display: grid;
   gap: 0.5rem;
+}
+
+/* Packet 031 (NT-03, KX-09): an unread row has a thicker border as well as its "Unread" text.
+   Task titles wrap, so a phone never scrolls sideways. */
+.inbox .inbox-unread {
+  border-left-width: 0.3rem;
+}
+
+.inbox p {
+  overflow-wrap: anywhere;
 }
 
 /* Packet 037, round 3 (KX-09): the term, names and titles on the search page have no length

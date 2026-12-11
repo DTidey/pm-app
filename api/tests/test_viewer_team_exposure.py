@@ -63,6 +63,9 @@ API_GET_ROUTES: dict[str, list[str]] = {
     ],
     "/api/v1/my-tasks": ["/api/v1/my-tasks"],
     "/api/v1/my-tasks/filter-options": ["/api/v1/my-tasks/filter-options"],
+    # Packet 031: a viewer gets 403 on both inbox reads (AC-21).
+    "/api/v1/me/notifications": ["/api/v1/me/notifications"],
+    "/api/v1/me/notifications/unread-count": ["/api/v1/me/notifications/unread-count"],
     # Packet 037: search gives a viewer projects only (AC-02). A term that names the retired team,
     # a readable restricted project with a Legacy grant, and a number alone. `q` is required, so
     # the paths carry a query string.
@@ -91,6 +94,9 @@ API_WRITE_ROUTES = {
     # task read above. Viewers get 404 (test_task_edit_denials.py).
     "/api/v1/tasks/{task_id}/assignees",
     "/api/v1/tasks/{task_id}/assignees/{user_id}",
+    # Packet 031: Mark read and Mark all read. Viewers get 403 (test_inbox_api.py).
+    "/api/v1/me/notifications/{notification_id}/read",
+    "/api/v1/me/notifications/read-all",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

@@ -34,6 +34,8 @@ from pm.modules.boards import service as boards_service
 from pm.modules.memberships import service as memberships_service
 from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
+from pm.modules.notifications import inbox as inbox_service
+from pm.modules.notifications.enums import InboxState
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
 from pm.modules.search import service as search_service
@@ -171,6 +173,9 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 037: search holds (group, record type, display number) under a context with a
     # fixed-length term digest.
     cases.append((search_service.cursor_context("x" * 200), [2, 1, BIGINT_MAX]))
+    # Packet 031: the inbox holds only a notification ID, under a context for each filter.
+    for state in InboxState:
+        cases.append((inbox_service.cursor_context(state), [largest]))
     return cases
 
 
@@ -199,6 +204,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
     assert callers == [
         "modules/activity/reading.py",  # packet 019
         "modules/my_tasks/service.py",  # packet 024
+        "modules/notifications/inbox.py",  # packet 031
         "modules/projects/service.py",
         "modules/search/service.py",  # packet 037
         "modules/tasks/assignees.py",  # packet 019
@@ -217,7 +223,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         boards_service.people_context(largest),
         my_tasks_service.cursor_context(_largest_filter()),
         search_service.cursor_context("x" * 200),
-    }
+    } | {inbox_service.cursor_context(state) for state in InboxState}
 
 
 # AC6 (review round 3): one character over the limit gives the exact 400 body before decoding

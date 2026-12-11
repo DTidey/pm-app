@@ -73,10 +73,14 @@ export function takeUnexpectedRequests(): string[] {
 }
 
 // Answers each request with the handler for "METHOD path". An unknown request fails the test.
+// Packet 031: the user bar of a Contributor or administrator reads the unread count. A test that
+// does not name the count route gets zero unread.
+export const UNREAD_COUNT = "GET /api/v1/me/notifications/unread-count";
+
 export function stubApi(handlers: Record<string, Handler>) {
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
-    const handler = handlers[key];
+    const handler = handlers[key] ?? (key === UNREAD_COUNT ? () => json({ unread: 0 }) : undefined);
     if (handler === undefined) {
       unexpected.push(key);
       throw new Error(`unexpected request: ${key}`);
