@@ -23,6 +23,7 @@ from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
 from detail_support import assign, patch_task, unassign
 from identity_support import Browser
+from inbox_support import mark_all_read, mark_read, notify
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
@@ -60,6 +61,12 @@ async def _unassign(browser: Browser, world: World, made: dict[str, Any]) -> Res
     return await unassign(browser, made["card"]["id"], world.users["owner"])
 
 
+async def _mark_read(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 031: Mark read of a notification of the administrator."""
+    notification_id, _ = await notify(world, "admin", "Inventory notification")
+    return await mark_read(browser, notification_id)
+
+
 async def _create_team(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await send(browser, "POST", "/api/v1/teams", {"name": "Inventory"})
 
@@ -95,6 +102,9 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/teams/{team_id}/retire"): lambda b, w, m: send(
         b, "POST", f"/api/v1/teams/{DATA}/retire"
     ),
+    # Packet 031: Mark read and Mark all read.
+    ("POST", "/api/v1/me/notifications/{notification_id}/read"): _mark_read,
+    ("POST", "/api/v1/me/notifications/read-all"): lambda b, w, m: mark_all_read(b),
 }
 
 

@@ -534,7 +534,8 @@ def test_readme_demo_walk_through() -> None:
 
 
 MIGRATIONS = Path("api/src/pm/db/migrations/versions")
-README_GRANT = re.compile(r"^GRANT ([A-Z, ]+) ON (\S+) TO <runtime-user>;$", re.M)
+# Packet 031: a column grant, for example `UPDATE (read_at)`, is one privilege.
+README_GRANT = re.compile(r"^GRANT ([A-Za-z_(), ]+) ON (\S+) TO <runtime-user>;$", re.M)
 
 
 def _migration_grants() -> dict[str, set[str]]:

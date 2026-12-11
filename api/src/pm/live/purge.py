@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.live.models import outbox
+from pm.modules.notifications.purge import run_notification_purge
 
 logger = logging.getLogger(__name__)
 
@@ -40,4 +41,5 @@ async def run_purges(engine: AsyncEngine) -> None:
             logger.info("Outbox purge deleted %d rows", count)
         except (SQLAlchemyError, OSError) as error:
             logger.warning("Outbox purge failed (%s). Next run in 1 hour", type(error).__name__)
+        await run_notification_purge(engine)  # packet 031: NT-03, own transaction and log line
         await asyncio.sleep(PURGE_INTERVAL_SECONDS)

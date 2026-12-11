@@ -1,0 +1,156 @@
+// Packet 031: the in-app inbox (NT-01-NT-03) for Contributors and administrators (AC-21).
+// Unread and All filters, newest first, a direct link to each task, Mark read and Mark all read.
+// The server decides every row, label and count with current task access (NT-02). No live part:
+// the count refreshes on load and on opening the inbox (packet 032 adds live delivery).
+import { useState } from "react";
+
+import type { ApiResult, Me } from "./api";
+import { Link } from "./Link";
+import type { InboxItem, InboxPage, InboxState } from "./notificationsApi";
+import { type Navigate, taskPath } from "./route";
+import { serverTime } from "./TaskActivity";
+import { useInbox } from "./useInbox";
+
+interface InboxProps {
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: () => void;
+  onCountChanged: () => void;
+  // Round 3: a 403 on a mark. The app shell checks the session again.
+  onAccessLost?: () => void;
+}
+
+const STATE_LABELS: Record<InboxState, string> = { all: "All", unread: "Unread" };
+
+export function Inbox(props: InboxProps) {
+  const { me, navigate, onSignedOut, onCountChanged, onAccessLost } = props;
+  const [state, setState] = useState<InboxState>("all");
+  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost });
+  return (
+    <section aria-labelledby="inbox-heading">
+      <h2 id="inbox-heading">Inbox</h2>
+      <div className="actions">
+        <label>
+          Show{" "}
+          <select value={state} onChange={(event) => setState(event.target.value as InboxState)}>
+            <option value="all">{STATE_LABELS.all}</option>
+            <option value="unread">{STATE_LABELS.unread}</option>
+          </select>
+        </label>
+        <button type="button" onClick={() => void data.markAll()}>
+          Mark all read
+        </button>
+      </div>
+      {data.markFailed && <p role="alert">The notification could not be marked read. Try again.</p>}
+      <InboxList
+        result={data.result}
+        state={state}
+        busy={data.busy}
+        pending={data.pending}
+        onRetry={() => void data.load("user")}
+        onMore={() => void data.loadMore()}
+        onMark={(id) => void data.markOne(id)}
+        navigate={navigate}
+      />
+    </section>
+  );
+}
+
+interface InboxListProps {
+  result: ApiResult<InboxPage> | null;
+  state: InboxState;
+  busy: boolean;
+  pending: ReadonlySet<string>;
+  onRetry: () => void;
+  onMore: () => void;
+  onMark: (id: string) => void;
+  navigate: Navigate;
+}
+
+function InboxList(props: InboxListProps) {
+  const { result, state, busy, pending, onRetry, onMore, onMark, navigate } = props;
+  if (result === null) {
+    return <p>Loading.</p>;
+  }
+  if (result.kind === "signed-out") {
+    return null;
+  }
+  if (result.kind !== "ok") {
+    const text =
+      result.kind === "forbidden"
+        ? "The inbox is not available for your role."
+        : "Your notifications could not be loaded.";
+    return (
+      <div className="actions">
+        <p role="alert">{text}</p>
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  const { items, total, next_cursor: next } = result.data;
+  // Round 2: an empty page with a next cursor still offers Load more.
+  if (items.length === 0 && next === null) {
+    return <p>{state === "unread" ? "No unread notifications." : "No notifications."}</p>;
+  }
+  return (
+    <>
+      <p>
+        {items.length} of {total} shown
+      </p>
+      <ul className="inbox">
+        {items.map((item) => (
+          <InboxRow
+            key={item.id}
+            item={item}
+            pending={pending.has(item.id)}
+            onMark={onMark}
+            navigate={navigate}
+          />
+        ))}
+      </ul>
+      {next !== null && (
+        <button type="button" className="load-more" disabled={busy} onClick={onMore}>
+          Load more
+        </button>
+      )}
+    </>
+  );
+}
+
+interface InboxRowProps {
+  item: InboxItem;
+  pending: boolean;
+  onMark: (id: string) => void;
+  navigate: Navigate;
+}
+
+// NT-01: an assignment notification. The unread state is text, not colour only.
+function InboxRow({ item, pending, onMark, navigate }: InboxRowProps) {
+  const actor = item.actor.name || "An unnamed user";
+  return (
+    <li className={item.read ? "card" : "card inbox-unread"}>
+      <p className="inbox-state">{item.read ? "Read" : <strong>Unread</strong>}</p>
+      <p>
+        {actor} assigned you to <span className="card-id">{item.task.display_id}</span>{" "}
+        <Link to={taskPath(item.task.id)} navigate={navigate}>
+          {item.task.title}
+        </Link>
+      </p>
+      <p>
+        <time dateTime={item.created_at}>{serverTime(item.created_at)}</time>
+      </p>
+      {!item.read && (
+        <button
+          type="button"
+          disabled={pending}
+          aria-label={`Mark read: ${item.task.display_id} ${item.task.title}`}
+          onClick={() => onMark(item.id)}
+        >
+          Mark read
+        </button>
+      )}
+    </li>
+  );
+}

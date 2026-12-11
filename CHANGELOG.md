@@ -175,6 +175,19 @@ Release policy:
   - review round 2: a multi-row lock counts as ordered only with a top-level ascending ID sort. The barrier tests assert which write arrives first.
   - review round 3: each per-path test checks the mode of every lock. A reorder of an operational task on the project board is a listed path
   - review round 4: a reorder in a stale column is a listed path. The fix packet of PM-40 A owns the assignee add order, not packet 035 (David, PM-44 A, 2026-12-10).
+- The notification inbox (packet `031-notification-inbox`, DEC-45.11, DEC-45.17, NT-01-NT-03, AC-21):
+  - `GET /api/v1/me/notifications` (interactive): the own notifications, newest first, with the unread and all filters and cursor paging
+  - `GET /api/v1/me/notifications/unread-count` (background): the unread count
+  - `POST /api/v1/me/notifications/{notification_id}/read` and `POST /api/v1/me/notifications/read-all` (interactive): Mark read and Mark all read. Each publishes `notifications.changed` for the user when it changes a row
+  - every row and the count use the current task access of the user. A Portfolio viewer gets `403`
+  - the inbox screen at `/inbox` and the link "Inbox (N unread)" in the user bar, for Contributors and administrators. The count refreshes on load, on opening the inbox and after a mark
+  - the inbox refresh reads again from the top and keys rows by ID, so a notification that commits late still shows (DEC-45 build-plan condition 1)
+  - the API deletes notifications older than 90 days at start-up and every hour, with the outbox purge. The operator command `notifications-purge` runs the same purge. Each affected inbox gets `notifications.changed` through the outbox (DEC-45 build-plan condition 2)
+  - migration `0008`: the runtime role gets `UPDATE (read_at)` and `DELETE` on `notification`
+  - review round 2: a cursor of a row whose task became unreadable gives `400`, as a forged cursor does. A role change drops the open inbox. A `404` on the last shown row reads the inbox again from the top.
+  - review round 3: the image entry point dispatches `notifications-purge`. A failed purge command prints the error class only. A `404` or `403` on a mark drops stale inbox reads.
+  - review round 4 (PM-50 A): a successful Mark read reads the inbox again, so the Unread view drops the row. A `403` on a mark keeps the denial until `/me` answers.
+  - review round 5 (PM-51 B): every inbox `403` goes to the shell denial, so the rows and the count clear together.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

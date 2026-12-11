@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 export type Route =
   | { name: "home" }
   | { name: "my-tasks" }
+  | { name: "inbox" }
   | { name: "projects" }
   | { name: "search" }
   | { name: "board"; projectId: string }
@@ -19,6 +20,8 @@ export const PROJECTS_PATH = "/projects";
 export const MY_TASKS_PATH = "/my-tasks";
 // Packet 037 (FND-01): the search results. The term is never in the address (DEC-29.5).
 export const SEARCH_PATH = "/search";
+// Packet 031 (NT-03): the notification inbox. The filter is never in the address.
+export const INBOX_PATH = "/inbox";
 // Packet 018: the administration screens.
 export const ADMIN_USERS_PATH = "/admin/users";
 export const ADMIN_TEAMS_PATH = "/admin/teams";
@@ -52,6 +55,9 @@ export function parseRoute(pathname: string): Route {
   }
   if (isPath(pathname, SEARCH_PATH)) {
     return { name: "search" };
+  }
+  if (isPath(pathname, INBOX_PATH)) {
+    return { name: "inbox" };
   }
   if (isPath(pathname, "/admin") || isPath(pathname, ADMIN_USERS_PATH)) {
     return { name: "admin-users" };

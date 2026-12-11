@@ -4,9 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
+import { UNREAD_COUNT_PATH } from "./notificationsApi";
 import {
   ADMIN,
+  type FetchMock,
   type Handler,
+  UNREAD_COUNT,
   PLATFORM,
   PROJECT_ID,
   board,
@@ -41,6 +44,12 @@ const PROJECTS = {
   total: 1,
   next_cursor: null,
 };
+
+// Packet 031: the request paths, without the unread count that the user bar of a Contributor or
+// administrator reads on every page.
+function screenRequests(mock: FetchMock): string[] {
+  return mock.mock.calls.map(([input]) => String(input)).filter((path) => path !== UNREAD_COUNT_PATH);
+}
 
 function markerOf(call: number): string | undefined {
   const headers = (fetchMock.mock.calls[call][1]?.headers ?? {}) as Record<string, string>;
@@ -182,7 +191,7 @@ test.each(["/projects/not-a-uuid", "/nothing-here"])(
     const mock = signedIn();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
-    expect(mock.mock.calls.map(([input]) => String(input))).toEqual(["/api/v1/me"]);
+    expect(screenRequests(mock)).toEqual(["/api/v1/me"]);
   },
 );
 
@@ -1055,7 +1064,7 @@ test.each([
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
-  const paths = fetchMock.mock.calls.map(([input]) => String(input));
+  const paths = screenRequests(fetchMock);
   expect(paths.every((requested) => requested === "/api/v1/me")).toBe(true);
 });
 
@@ -1438,4 +1447,252 @@ test("after a screen 401, Back to a stamped entry of A drops its filter while si
   await waitFor(() => expect(window.location.pathname).toBe("/my-tasks"));
   await waitFor(() => expect(window.location.search).toBe(""));
   expect(window.history.state).toBeNull();
+});
+
+// ---- Packet 031 (NT-01, NT-03, AC-21): the unread count indicator and the inbox ----
+
+const INBOX_LIST = "GET /api/v1/me/notifications?state=all&limit=50";
+
+test.each(["contributor", "service_administrator"])(
+  "a %s sees the unread count, read without the marker",
+  async (role) => {
+    const mock = signedIn({
+      "GET /api/v1/me": () => json({ ...ME, role }),
+      [UNREAD_COUNT]: () => json({ unread: 3 }),
+    });
+    render(<App />);
+    const link = await screen.findByRole("link", { name: "Inbox (3 unread)" });
+    expect(link.getAttribute("href")).toBe("/inbox");
+    expect(headersOf(callsTo(mock, UNREAD_COUNT)[0])).toEqual({});
+  },
+);
+
+test("zero unread shows the plain Inbox link", async () => {
+  signedIn({ [UNREAD_COUNT]: () => json({ unread: 0 }) });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeTruthy();
+});
+
+// Round 2: a count read that fails after a nonzero count takes the link back to plain "Inbox".
+// Opening the inbox triggers the second read.
+test("a failed count read after a nonzero count shows the plain Inbox link", async () => {
+  let reads = 0;
+  const mock = signedIn({
+    [UNREAD_COUNT]: () => (++reads === 1 ? json({ unread: 3 }) : json({}, 500)),
+    [INBOX_LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("link", { name: "Inbox (3 unread)" }));
+  await waitFor(() => expect(callsTo(mock, UNREAD_COUNT).length).toBeGreaterThan(1));
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Inbox (3 unread)" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a Portfolio viewer has no inbox link and reads no count", async () => {
+  const mock = signedIn({ "GET /api/v1/me": () => json({ ...ME, role: "portfolio_viewer" }) });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Inbox/ })).toBeNull();
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(0);
+});
+
+test("/inbox shows Page not found for a Portfolio viewer and sends no inbox request", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const mock = stubApi({ "GET /api/v1/me": () => json({ ...ME, role: "portfolio_viewer" }) });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(mock.mock.calls.map(([input]) => String(input))).toEqual(["/api/v1/me"]);
+});
+
+// NT-03: opening the inbox refreshes the count. Mark read refreshes it again.
+test("opening the inbox and Mark read refresh the count", async () => {
+  const item = {
+    id: "0190e000-0000-7000-8000-000000000001",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000001", display_id: "T-1", title: "Task 1" },
+  };
+  const counts = [2, 1, 0];
+  const mock = signedIn({
+    [UNREAD_COUNT]: () => json({ unread: counts.shift() ?? 0 }),
+    [INBOX_LIST]: () => json({ items: [item], total: 1, next_cursor: null }),
+    [`POST /api/v1/me/notifications/${item.id}/read`]: () => new Response(null, { status: 204 }),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("link", { name: "Inbox (2 unread)" }));
+  expect(await screen.findByRole("heading", { name: "Inbox" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Inbox (1 unread)" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/inbox");
+  fireEvent.click(await screen.findByRole("button", { name: "Mark read: T-1 Task 1" }));
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(3);
+  expect(callsTo(mock, UNREAD_COUNT).every((call) => headersOf(call)["X-PM-Interaction"] === undefined)).toBe(
+    true,
+  );
+});
+
+// Round 2 (NT-02, AC-29, DEC-29.5): a role change drops the open inbox at once. The row of a task
+// that only administrators read is gone before the new list answers, and the count is read again.
+test("a role change drops the rows of the open inbox before the new answer", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const adminRow = {
+    id: "0190e000-0000-7000-8000-000000000002",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000002", display_id: "T-2", title: "Private budget task" },
+  };
+  const pending = deferred();
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(
+      () => json({ ...ME, role: "service_administrator" }),
+      () => json({ ...ME, role: "contributor" }),
+    ),
+    [INBOX_LIST]: sequence(
+      () => json({ items: [adminRow], total: 1, next_cursor: null }),
+      () => pending.promise,
+    ),
+  });
+  render(<App />);
+  expect(await screen.findByText("Private budget task")).toBeTruthy();
+  const countReads = callsTo(mock, UNREAD_COUNT).length;
+  focus();
+  await waitFor(() => expect(screen.queryByText("Private budget task")).toBeNull());
+  expect(screen.queryByText("Grace Hopper")).toBeNull();
+  await waitFor(() => expect(callsTo(mock, INBOX_LIST)).toHaveLength(2));
+  await waitFor(() => expect(callsTo(mock, UNREAD_COUNT).length).toBeGreaterThan(countReads + 1));
+});
+
+// Round 4 (SES-01, AC-29, PM-50 A): a 403 on Mark read starts the /me re-check. While /me is
+// pending, the denial stays, the badge shows no count, and no inbox read and no request with the
+// activity marker goes out. After /me answers, the screen follows the new role.
+test("a 403 on Mark read keeps the denial and sends no inbox read until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const row = {
+    id: "0190e000-0000-7000-8000-000000000003",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000003", display_id: "T-3", title: "Task 3" },
+  };
+  const recheck = deferred();
+  let meReads = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    [UNREAD_COUNT]: () => json({ unread: 4 }),
+    [INBOX_LIST]: () => json({ items: [row], total: 1, next_cursor: null }),
+    [`POST /api/v1/me/notifications/${row.id}/read`]: () => json({ type: "forbidden" }, 403),
+  });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Inbox (4 unread)" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Mark read: T-3 Task 3" }));
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  // Let every effect run while /me stays pending.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByText("Task 3")).toBeNull();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  expect(later.filter((call) => headersOf(call)["X-PM-Interaction"] !== undefined)).toEqual([]);
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+  // /me answers: the user is a Portfolio viewer now, so the inbox and its link are gone.
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Inbox/ })).toBeNull();
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+});
+
+// Round 5 (SES-01, AC-29, PM-51 B): one rule for every inbox 403. A list 403 clears the rows AND
+// the count, keeps the denial, and sends no inbox request until /me answers.
+test("a list 403 clears the rows and the count until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const recheck = deferred();
+  let meReads = 0;
+  let lists = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    [UNREAD_COUNT]: () => json({ unread: 4 }),
+    [INBOX_LIST]: () => (++lists === 1 ? json({ type: "forbidden" }, 403) : json({ items: [], total: 0, next_cursor: null })),
+  });
+  render(<App />);
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByText("The inbox is not available for your role.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /unread/ })).toBeNull();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+  expect(callsTo(mock, INBOX_LIST)).toHaveLength(1);
+});
+
+// Round 5 (PM-51 B): a count 403 clears the count AND the open inbox rows and labels, keeps the
+// denial, and sends no inbox request until /me answers.
+test("a count 403 clears the count and the open inbox rows until /me answers", async () => {
+  window.history.replaceState(null, "", "/inbox");
+  const row = {
+    id: "0190e000-0000-7000-8000-000000000004",
+    kind: "assignment",
+    created_at: "2026-12-10T10:00:00Z",
+    read: false,
+    actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
+    task: { id: "0190c000-0000-7000-8000-000000000004", display_id: "T-4", title: "Task 4" },
+  };
+  const recheck = deferred();
+  const countAnswer = deferred();
+  let meReads = 0;
+  let counts = 0;
+  const mock = signedIn({
+    "GET /api/v1/me": () => (++meReads === 1 ? json(ME) : recheck.promise),
+    // The bar reads the count on mount, and opening the inbox reads it again. The second read is
+    // the newest one, and it answers 403.
+    [UNREAD_COUNT]: () => (++counts === 2 ? countAnswer.promise : json({ unread: 1 })),
+    [INBOX_LIST]: () => json({ items: [row], total: 1, next_cursor: null }),
+  });
+  render(<App />);
+  expect(await screen.findByText("Task 4")).toBeTruthy();
+  await waitFor(() => expect(counts).toBe(2));
+  await act(async () => {
+    countAnswer.resolve(json({ type: "forbidden" }, 403));
+  });
+  await waitFor(() => expect(screen.queryByText("Task 4")).toBeNull());
+  expect(screen.queryByText("Grace Hopper", { exact: false })).toBeNull();
+  expect(await screen.findByText("The inbox is not available for your role.")).toBeTruthy();
+  await waitFor(() => expect(meReads).toBe(2));
+  const sentAtDenial = mock.mock.calls.length;
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  const later = mock.mock.calls.slice(sentAtDenial);
+  expect(later.filter(([input]) => String(input).startsWith("/api/v1/me/notifications"))).toEqual([]);
+  await act(async () => {
+    recheck.resolve(json({ ...ME, role: "portfolio_viewer" }));
+  });
+  expect(await screen.findByRole("heading", { name: "Page not found." })).toBeTruthy();
+});
+
+test("a 401 from the count read shows the sign-in link", async () => {
+  signedIn({ [UNREAD_COUNT]: () => json({ type: "unauthenticated" }, 401) });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
 });
