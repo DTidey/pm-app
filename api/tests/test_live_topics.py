@@ -71,7 +71,7 @@ def test_parse_topic(text: str, expected: Topic | None) -> None:
 def test_topic_index() -> None:
     index = TopicIndex()
     revisions: list[int] = []
-    index.on_subscribed = revisions.append
+    index.on_subscribed = lambda subscription: revisions.append(subscription.revision)
     topic = Topic(TopicKind.TASK, ID)
     first, second = object(), object()
     one = Subscription("a", topic, 3)

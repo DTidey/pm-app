@@ -55,6 +55,12 @@ class Subscription:
     sub: str
     topic: Topic
     revision: int  # the disclosure revision of the snapshot of its subscribe check
+    # Round 2, finding 8: the highest outbox position in that snapshot. An event at or before it
+    # is part of the state that the client refetches, so the subscription gets no frame of it.
+    cutoff: int = 0
+    # Round 2, finding 7: closed for access. Its frames that are already queued still drain,
+    # each with its own check, before `subscription.closed`.
+    closing: bool = False
 
 
 @dataclass
@@ -64,13 +70,13 @@ class TopicIndex:
     _watchers: dict[Topic, dict[LiveConnection, list[Subscription]]] = field(
         default_factory=lambda: defaultdict(dict)
     )
-    # The access watcher: called with the revision of each new subscription (packet 028)
-    on_subscribed: Callable[[int], None] | None = None
+    # The access watcher: called with each new subscription (packet 028)
+    on_subscribed: Callable[[Subscription], None] | None = None
 
     def add(self, connection: LiveConnection, subscription: Subscription) -> None:
         self._watchers[subscription.topic].setdefault(connection, []).append(subscription)
         if self.on_subscribed is not None:
-            self.on_subscribed(subscription.revision)
+            self.on_subscribed(subscription)
 
     def remove(self, connection: LiveConnection, subscription: Subscription) -> None:
         watchers = self._watchers.get(subscription.topic, {})

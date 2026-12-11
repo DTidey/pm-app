@@ -58,18 +58,19 @@ async def _subscribe(
         connection.enqueue(frame("error", sub=message.sub, code=ErrorCode.LIMIT))
         return None
     topic = parse_topic(message.topic)
-    revision = None
+    allowed = None
     if topic is not None:
         try:
-            revision = await subscribe_allowed(engine, connection.user_id, topic)
+            allowed = await subscribe_allowed(engine, connection.user_id, topic)
         except UnauthenticatedError:
             return CloseReason.SESSION_ENDED
         except SQLAlchemyError, OSError:
             return CloseReason.UNAVAILABLE
-    if topic is None or revision is None:
+    if topic is None or allowed is None:
         kind = topic.kind.value if topic is not None else "unknown"
         logger.info("Live subscription denied (%s) for user %s", kind, connection.user_id)
         connection.enqueue(frame("error", sub=message.sub, code=ErrorCode.NOT_FOUND))
         return None
-    connection.open_subscription(Subscription(message.sub, topic, revision))
+    revision, cutoff = allowed
+    connection.open_subscription(Subscription(message.sub, topic, revision, cutoff))
     return None

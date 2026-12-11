@@ -56,7 +56,7 @@ async def test_read_failure_fails_closed(
     async with live_client(url, token) as client:
         await subscribed(client, "i", board(INTRANET))
 
-        async def failing(self: AccessWatcher) -> int:
+        async def failing(self: AccessWatcher) -> tuple[int, int]:
             raise _database_down()
 
         monkeypatch.setattr(AccessWatcher, "_read_revision", failing)
@@ -96,14 +96,15 @@ async def test_change_during_subscribe(
     real = subscribe_allowed
     seen: list[tuple[int | None, int | None, int | None]] = []
 
-    async def racing(engine: Any, user_id: Any, topic: Any) -> int | None:
-        revision = await real(engine, user_id, topic)
+    async def racing(engine: Any, user_id: Any, topic: Any) -> tuple[int, int] | None:
+        allowed = await real(engine, user_id, topic)
+        revision = allowed[0] if allowed is not None else None
         if topic.id == RESEARCH:
             path = f"/api/v1/teams/{PLATFORM}/memberships/{world.users['contributor']}"
             assert (await send(admin, "DELETE", path)).status == 204
             await asyncio.sleep(2.0)  # the watcher reads and examines the new revision first
             seen.append((revision, watcher._seen, watcher._examined))
-        return revision
+        return allowed
 
     monkeypatch.setattr(subscribe_module, "subscribe_allowed", racing)
     token = await token_of(world, app, "contributor")

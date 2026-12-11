@@ -17,9 +17,10 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.live.models import outbox
 from pm.live.topics import Topic, TopicKind
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
@@ -137,10 +138,17 @@ async def permitted_for(
     return await permitted(connection, await load_actor(connection, user_id), checks)
 
 
-async def subscribe_allowed(engine: AsyncEngine, user_id: uuid.UUID, topic: Topic) -> int | None:
+async def subscribe_allowed(
+    engine: AsyncEngine, user_id: uuid.UUID, topic: Topic
+) -> tuple[int, int] | None:
     """The subscribe check (AC-27 rules 2-4). It runs in `actor_snapshot()`: the actor is the
-    first statement of the snapshot (packet 039). Return the disclosure revision of the snapshot
-    when allowed, else None. A missing or suspended user raises UnauthenticatedError."""
+    first statement of the snapshot (packet 039). When allowed, return the disclosure revision
+    and the highest committed outbox position of the snapshot (round 2, finding 8: the events
+    at or before it are part of the state that the client refetches). Else None. A missing or
+    suspended user raises UnauthenticatedError."""
     async with actor_snapshot(engine, user_id) as (connection, actor):
         (allowed,) = await permitted(connection, actor, [topic_check(topic)])
-        return actor.disclosure_revision if allowed else None
+        if not allowed:
+            return None
+        cutoff = await connection.scalar(select(func.coalesce(func.max(outbox.c.pos), 0)))
+        return actor.disclosure_revision, int(cutoff or 0)

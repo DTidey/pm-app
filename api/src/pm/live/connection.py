@@ -13,19 +13,19 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from pm.auth.sessions import SessionLimits, session_time_left
-from pm.live.checks import Check, permitted_for
+from pm.live.checks import Check
 from pm.live.cleanup import Cleanup
 from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, Result, batch, hand_off
+from pm.live.outqueue import Binding, OutQueue, Queued
 from pm.live.protocol import CLOSE_CODES, HEARTBEAT, CloseFor, CloseReason, MessageGate, frame
+from pm.live.screen import BatchScreen, screen_queue
 from pm.live.stats import LiveStats
 from pm.live.subscribe import handle_message
 from pm.live.topics import Subscription, TopicIndex
@@ -33,8 +33,7 @@ from pm.live.topics import Subscription, TopicIndex
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_SECONDS = 25.0  # P (ARCHITECTURE.md 6.1)
-QUEUE_FRAMES = 500  # P (ARCHITECTURE.md 6.8)
-QUEUE_BYTES = 1024 * 1024
+SCREEN_SECONDS = 1.0  # round 2, finding 4: the bound of the screen of an over-limit queue
 
 # The close reason of each hand-off outcome that ends the connection.
 OUTCOME_REASONS: Mapping[Outcome, CloseReason] = {
@@ -118,36 +117,6 @@ async def transport_closed(websocket: WebSocket) -> None:
                 await asyncio.sleep(0.05)
 
 
-@dataclass(frozen=True, slots=True)
-class Queued:
-    """One frame in the outbound queue. An event frame has its check and its subscription
-    (packet 028). A control frame has neither: the session step is its only check."""
-
-    frame: str
-    size: int
-    check: Check | None = None
-    subscription: Subscription | None = None
-
-
-class _BatchScreen:
-    """The check before send of one batch of the queue (packet 028, AC-27 rule 5)."""
-
-    def __init__(self, connection: LiveConnection, items: Sequence[Queued]) -> None:
-        self._connection = connection
-        self._items = items
-        self.dropped_count = 0
-
-    async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
-        checks = [item.check for item in self._items[:count]]
-        return await permitted_for(connection, self._connection.user_id, checks)
-
-    def wanted(self, index: int) -> bool:
-        return self._connection.subscribed(self._items[index].subscription)
-
-    def dropped(self, index: int) -> None:
-        self.dropped_count += 1
-
-
 # The `hello` check gets the expected CSRF token as its argument.
 Hello = Callable[[str], Coroutine[Any, Any, CloseReason | None]]
 TIMER_READ_SECONDS = 1.0  # round 3: a session read of the timer may not wait without a bound
@@ -188,8 +157,7 @@ class LiveConnection:
         # Packet 028: the open subscriptions by `sub`, and the index of the process
         self.topics = topics if topics is not None else TopicIndex()
         self.subscriptions: dict[str, Subscription] = {}
-        self._queue: deque[Queued] = deque()
-        self._queued_bytes = 0
+        self._queue = OutQueue()
         self._wakeup = asyncio.Event()
         self._close_requested = asyncio.Event()
         self._close_reason: CloseReason | None = None
@@ -200,26 +168,45 @@ class LiveConnection:
         return self._close_reason is not None
 
     def enqueue(
-        self, text: str, check: Check | None = None, subscription: Subscription | None = None
+        self,
+        text: str,
+        check: Check | None = None,
+        subscription: Subscription | None = None,
+        binding: Binding | None = None,
     ) -> bool:
-        """Queue one frame for the writer. A full queue aborts the connection as a slow client.
+        """Queue one frame for the writer. Return True when queued.
 
         An event frame names its check and its subscription (packet 028): the hand-off checks it
-        before the send. Return True when queued."""
+        before the send. A control frame of a subscription names the subscription and its
+        binding (round 2, finding 3). A full queue of frames that passed a check, or of control
+        frames, aborts the connection as a slow client (round 2, finding 4)."""
         if self._close_reason is not None:
             return False
-        size = len(text.encode("utf-8"))
-        if len(self._queue) >= QUEUE_FRAMES or self._queued_bytes + size > QUEUE_BYTES:
+        if binding is None:
+            binding = Binding.EVENT if check is not None else Binding.ANSWER
+        checks = [check] if check is not None else []
+        item = Queued(text, len(text.encode("utf-8")), binding, subscription, checks)
+        if not self._queue.push(item):
             self.request_close(CloseReason.SLOW_CLIENT)
             return False
-        self._queue.append(Queued(text, size, check, subscription))
-        self._queued_bytes += size
         self._wakeup.set()
         return True
 
     def subscribed(self, subscription: Subscription | None) -> bool:
-        """True for a control frame, or while the subscription of an event frame is open."""
+        """True while the subscription is the open one of its `sub`."""
         return subscription is None or self.subscriptions.get(subscription.sub) is subscription
+
+    def wanted(self, item: Queued) -> bool:
+        """The send-time binding of a queued frame (spec 028, generalising check)."""
+        subscription = item.subscription
+        if item.binding is Binding.ANSWER or subscription is None:
+            return True
+        reused = self.subscriptions.get(subscription.sub) is not None
+        if item.binding is Binding.CLOSURE:
+            return not reused
+        if item.binding is Binding.EVENT and subscription.closing:
+            return not reused  # round 2, finding 7: a closed subscription drains its frames
+        return self.subscribed(subscription)
 
     def open_subscription(self, subscription: Subscription) -> None:
         """Register a checked subscription, then confirm it. Its frames follow `subscribed`."""
@@ -238,9 +225,19 @@ class LiveConnection:
         return True
 
     def close_subscription(self, subscription: Subscription) -> None:
-        """AC-27 rule 18: close a subscription that the user can no longer read."""
+        """AC-27 rule 18: close a subscription that the user can no longer read. Its frames that
+        are already queued still pass in order, each with its check before send, and
+        `subscription.closed` follows them (round 2, finding 7). No new frame joins them."""
         if self.drop_subscription(subscription):
-            self.enqueue(frame("subscription.closed", sub=subscription.sub, reason=CloseFor.ACCESS))
+            subscription.closing = True
+            closed = frame("subscription.closed", sub=subscription.sub, reason=CloseFor.ACCESS)
+            self.enqueue(closed, subscription=subscription, binding=Binding.CLOSURE)
+
+    def refetch(self, subscription: Subscription) -> None:
+        """AC-29 rule 2: `view.refetch` for an open subscription, bound to it (round 2)."""
+        if self.subscribed(subscription):
+            text = frame("view.refetch", sub=subscription.sub)
+            self.enqueue(text, subscription=subscription, binding=Binding.SUBSCRIPTION)
 
     def _forget_subscriptions(self) -> None:
         for subscription in list(self.subscriptions.values()):
@@ -268,6 +265,8 @@ class LiveConnection:
                 tasks.append(asyncio.create_task(self._read(), name=f"live-reader-{self.id}"))
             return await self._write()
         finally:
+            # Round 2, finding 11: also after a cancel or a defect, no subscription stays
+            self._forget_subscriptions()
             for task in tasks:  # the timer can wait in a query: do not wait for its cancel
                 self._cleanup.adopt(task)
 
@@ -294,6 +293,9 @@ class LiveConnection:
         loop = asyncio.get_running_loop()
         next_heartbeat = loop.time() + HEARTBEAT_SECONDS
         while self._close_reason is None:
+            if self._queue and self._queue.over_limit():
+                await self._screen_once()
+                continue
             if self._queue:
                 await self._hand_off_once()
                 continue
@@ -315,7 +317,8 @@ class LiveConnection:
         socket are counted as they leave."""
         items = list(self._queue)
         count = batch([item.frame for item in items], [item.size for item in items])
-        screen = _BatchScreen(self, items[:count])
+        screen = BatchScreen(self.user_id, items[:count], self.wanted)
+        self._queue.in_flight = count  # no coalescing into frames that this hand-off took
         sent = 0
 
         async def send(text: str) -> None:
@@ -335,17 +338,37 @@ class LiveConnection:
                 screen=screen,
             )
         )
-        result = await self._unless_closed(running)
+        try:
+            result = await self._unless_closed(running)
+        finally:
+            self._queue.in_flight = 0
         self._stats.handoffs += 1
         self._stats.frames_sent += sent
         self._stats.frames_dropped += screen.dropped_count  # packet 028: the check before send
         # The frames are handled in queue order: each one went out or was dropped
-        for _ in range(sent + screen.dropped_count):
-            item = self._queue.popleft()
-            self._queued_bytes -= item.size
+        self._queue.pop_front(sent + screen.dropped_count)
         reason = OUTCOME_REASONS.get(result.outcome) if result is not None else None
         if reason is not None:
             self.request_close(reason)
+
+    async def _screen_once(self) -> None:
+        """Round 2, finding 4: the queue is over its limit. Drop the event frames that fail their
+        check first. Close as a slow client only when the frames that passed a check, and the
+        control frames, are still over the limit. The screen has a bound and fails closed."""
+        screening = asyncio.create_task(
+            screen_queue(self._engine, self.user_id, self._queue, self.wanted)
+        )
+        try:
+            await asyncio.wait({screening}, timeout=SCREEN_SECONDS)
+        finally:
+            if not screening.done():
+                self._cleanup.adopt(screening)
+        if not screening.done() or screening.cancelled() or screening.exception() is not None:
+            self.request_close(CloseReason.UNAVAILABLE)
+            return
+        self._stats.frames_dropped += screening.result()
+        if self._queue.over_limit() and self._queue.unscreened() == 0:
+            self.request_close(CloseReason.SLOW_CLIENT)
 
     async def _unless_closed(self, running: asyncio.Task[Result]) -> Result | None:
         """The result of `running`, or None when a close request came first and cancelled it.
@@ -369,9 +392,7 @@ class LiveConnection:
         self._finishing = True
         self._forget_subscriptions()
         reason = self._close_reason or CloseReason.DISCONNECTED
-        self._stats.frames_dropped += len(self._queue)
-        self._queue.clear()
-        self._queued_bytes = 0
+        self._stats.frames_dropped += self._queue.clear()
         if reason is CloseReason.SLOW_CLIENT:
             abort_transport(self._websocket)
         else:

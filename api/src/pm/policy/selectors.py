@@ -23,13 +23,17 @@ from pm.policy.actor import Actor
 
 def _team_grant(actor: Actor) -> ColumnElement[bool]:
     # The retired check repeats the one in load_actor(), so a stale team ID still opens nothing.
+    # Packet 028 round 2: the live state before a retirement restores the named teams.
+    active: ColumnElement[bool] = team.c.retired.is_(False)
+    if actor.restored_team_ids:
+        active = or_(active, team.c.id.in_(sorted(actor.restored_team_ids)))
     return (
         exists()
         .where(
             project_access_grant.c.project_id == project.c.id,
             project_access_grant.c.team_id.in_(sorted(actor.team_ids)),
             team.c.id == project_access_grant.c.team_id,
-            team.c.retired.is_(False),
+            active,
         )
         .correlate(project)
     )

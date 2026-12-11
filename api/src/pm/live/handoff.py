@@ -33,6 +33,8 @@ SEND_DEADLINE_SECONDS = 1.0  # New (spec 025 section d2), a P start value (DEC-4
 BATCH_FRAMES = 50
 BATCH_BYTES = 256 * 1024
 SET_BACKSTOP = "SET LOCAL idle_in_transaction_session_timeout = '2s'"
+# Round 2, finding 6: the database bound of the access step, local to the hand-off transaction
+SET_STATEMENT_TIMEOUT = text("SELECT set_config('statement_timeout', :value, true)")
 
 
 class Outcome(StrEnum):
@@ -69,6 +71,10 @@ async def _no_wait() -> None:
 class Screen(Protocol):
     """Packet 028: the check before send of one batch (AC-27 rule 5, DEC-29.3, DEC-37.14)."""
 
+    def checks_needed(self, count: int) -> bool:
+        """False when the batch holds control frames only: then no access query runs."""
+        ...
+
     async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
         """One result for each frame of the batch, read in the hand-off transaction after both
         locks. False drops the frame."""
@@ -85,6 +91,9 @@ class Screen(Protocol):
 
 
 class _AllowAll:
+    def checks_needed(self, count: int) -> bool:
+        return False
+
     async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
         return [True] * count
 
@@ -130,7 +139,10 @@ async def hand_off(
                 return Result(Outcome.SESSION_ENDED, 0)
             deadlines = Deadlines(started + SEND_DEADLINE_SECONDS, started + left)
             # Packet 028: the access step, after both locks and before any send (spec 025 d)
-            allowed = await screen.permitted(connection, len(frames))
+            allowed = await _access_step(loop, connection, screen, len(frames), deadlines)
+            if allowed is None:  # the step did not finish within the budget: nothing leaves
+                await transaction.rollback()
+                return Result(Outcome.FAILED, 0)
             sender = _Sender(send, ready, stopping, screen, allowed)
             result = await sender.run(loop, frames, deadlines)
             if result.outcome in (Outcome.SENT, Outcome.STOPPED, Outcome.LATE):
@@ -139,6 +151,34 @@ async def hand_off(
             return result
     except SQLAlchemyError, OSError:
         return Result(Outcome.FAILED, 0)
+
+
+async def _access_step(
+    loop: asyncio.AbstractEventLoop,
+    connection: AsyncConnection,
+    screen: Screen,
+    count: int,
+    deadlines: Deadlines,
+) -> Sequence[bool] | None:
+    """Round 2, finding 6: the access step holds both locks, so it runs within the send budget.
+
+    `idle_in_transaction_session_timeout` does not end an active query. The step therefore sets
+    `statement_timeout` to the budget left (the database bound) and runs under the same deadline
+    on the loop (the client bound). Return None when the budget ends first."""
+    if not screen.checks_needed(count):
+        return [True] * count
+    end = min(deadlines.send, deadlines.guard)
+    left_ms = int((end - loop.time()) * 1000)
+    if left_ms <= 0:
+        return None
+    try:
+        async with asyncio.timeout_at(end):
+            await connection.execute(SET_STATEMENT_TIMEOUT, {"value": f"{left_ms}ms"})
+            allowed = await screen.permitted(connection, count)
+            await connection.execute(SET_STATEMENT_TIMEOUT, {"value": "0"})
+    except TimeoutError:
+        return None
+    return allowed
 
 
 async def _commit(connection: AsyncConnection, result: Result) -> Result:

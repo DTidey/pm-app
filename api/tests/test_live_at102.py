@@ -18,16 +18,22 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World
+from access_support import World, value
 from admin_support import PLATFORM, send
-from live_support import close_of, live_client, serve, until
+from conftest import RUNTIME_ROLE
+from live_support import close_of, live_client, only_connection, serve, until
+from pm.auth import sessions as sessions_module
 from pm.auth.tokens import csrf_token
-from pm.live import connection as connection_module
 from pm.live import handoff as handoff_module
+from pm.live import registry as registry_module
+from pm.live import screen as screen_module
+from pm.live.channels import notify
 from pm.live.checks import permitted_for
+from pm.live.enums import Channel
 from pm.live.hub import LiveHub
 from pm.policy.write import lock_disclosure_revision
 from subscription_support import (
+    INTRANET,
     RESEARCH,
     board,
     closed,
@@ -38,6 +44,7 @@ from subscription_support import (
     token_of,
 )
 from task_support import create_task
+from test_live_send_deadline import record_writes
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18)
 EVENT = {"type": "column.changed", "sub": "r", "column": "todo", "change": "created"}
@@ -81,7 +88,7 @@ def gate_after_check(monkeypatch: pytest.MonkeyPatch) -> Gate:
             await gate.wait()
         return result
 
-    monkeypatch.setattr(connection_module, "permitted_for", gated)
+    monkeypatch.setattr(screen_module, "permitted_for", gated)
     return gate
 
 
@@ -158,7 +165,8 @@ async def test_point2_queued_events(
         for number in range(3):
             assert (await create_task(owner, PLATFORM, RESEARCH, f"Queued {number}")).status == 201
         connection = next(iter(app.state.live_registry.connections()))
-        await until(lambda: len(connection._queue) >= 3)
+        # Round 2: the three identical frames coalesce into one queued frame with three checks
+        await until(lambda: sum(len(item.checks) for item in connection._queue) >= 3)
         await _remove(app, world)
         committed = time.monotonic()
         gate.armed = False
@@ -166,7 +174,8 @@ async def test_point2_queued_events(
         assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
         assert time.monotonic() - committed < CLOSURE_SECONDS
         assert await frames_for(client, 1.0) == []
-    assert stats.frames_dropped - before == 3
+    # Round 2: identical frames coalesce, except into the frame that the held hand-off took
+    assert 1 <= stats.frames_dropped - before <= 3
 
 
 # AC8 (AT-102 point 3): the fan-out is stopped. The 1-second revision read alone closes the
@@ -188,27 +197,87 @@ async def test_point3_fan_out_stopped(
             assert time.monotonic() - committed < CLOSURE_SECONDS
 
 
-# AC5 (AT-102, concurrent sign-out case): frames wait while the sign-out and the revocation
-# commit together. No frame leaves, and the connection closes with session_ended
-async def test_concurrent_sign_out(
-    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+WAITING_ON_LOCK = (
+    "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
+    " AND datname = current_database() AND wait_event_type = 'Lock'"
+)
+
+
+@pytest.fixture
+def slow_reconcile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Before the lifespan starts: only the hand-off can stop the frame of an ended session."""
+    monkeypatch.setattr(registry_module, "RECONCILE_SECONDS", 600.0)
+
+
+def _no_session_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign-out commits without `NOTIFY session_ended`, as if the notification were lost."""
+    real = notify
+
+    async def quiet(connection: Any, channel: Channel, payload: str = "") -> None:
+        if channel is not Channel.SESSION_ENDED:
+            await real(connection, channel, payload)
+
+    monkeypatch.setattr(sessions_module, "notify", quiet)
+
+
+def _event_writes(writes: list[tuple[float, bytes]]) -> list[float]:
+    return [at for at, data in writes if b"column.changed" in data]
+
+
+# AC5 (AT-102, concurrent sign-out, sign-out first): read access stays. The sign-out commits
+# while the frame waits, and its session_ended is lost. Only the session step of the hand-off can
+# stop the frame: nothing reaches the transport, and the connection closes with session_ended
+async def test_sign_out_first_stops_frame(
+    app: FastAPI,
+    world: World,
+    slow_reconcile: None,
+    url: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gate = gate_before_locks(monkeypatch)
+    _no_session_ended(monkeypatch)
     owner = await world.browser(app, "owner")
     contributor = await world.browser(app, "contributor")
     token = contributor.session_token
     assert token is not None
-    async with live_client(url, token) as client:
-        await subscribed(client, "r", board(RESEARCH))
+    async with live_client(url, token, compression=None) as client:
+        await subscribed(client, "b", board(INTRANET))
+        writes = record_writes(await only_connection(app))
+        gate = gate_before_locks(monkeypatch)
         gate.armed = True
-        assert (await create_task(owner, PLATFORM, RESEARCH, "Racing")).status == 201
+        assert (await create_task(owner, PLATFORM, INTRANET, "Racing")).status == 201
         await asyncio.wait_for(gate.entered.wait(), 10)
-        sign_out, _removed = await asyncio.gather(
-            contributor.logout(csrf_token(token)), _remove(app, world)
-        )
-        assert sign_out.status == 204
+        assert (await contributor.logout(csrf_token(token))).status == 204
         gate.armed = False
         gate.opened.set()
-        frames = await frames_for(client, CLOSURE_SECONDS)
-        assert EVENT not in frames
         assert await close_of(client) == (4001, "session_ended")
+    assert _event_writes(writes) == []
+
+
+# AC5 (AT-102, concurrent sign-out, hand-off first): the hand-off holds the session row. The
+# sign-out waits on that lock, the frame reaches the transport first, then the sign-out commits
+# and the connection closes (the accepted boundary, AC-27 rule 24)
+async def test_hand_off_first_sign_out_waits(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await world.browser(app, "owner")
+    contributor = await world.browser(app, "contributor")
+    token = contributor.session_token
+    assert token is not None
+    async with live_client(url, token, compression=None) as client:
+        await subscribed(client, "b", board(INTRANET))
+        writes = record_writes(await only_connection(app))
+        gate = gate_after_check(monkeypatch)
+        gate.armed = True
+        assert (await create_task(owner, PLATFORM, INTRANET, "Held")).status == 201
+        await asyncio.wait_for(gate.entered.wait(), 10)
+        sign_out = asyncio.create_task(contributor.logout(csrf_token(token)))
+        while await value(world.engine, WAITING_ON_LOCK, role=RUNTIME_ROLE) == 0:
+            assert not sign_out.done()
+            await asyncio.sleep(0.02)
+        gate.armed = False
+        gate.opened.set()
+        assert (await sign_out).status == 204
+        signed_out = time.monotonic()
+        assert await close_of(client) == (4001, "session_ended")
+    sent = _event_writes(writes)
+    assert len(sent) == 1 and sent[0] < signed_out

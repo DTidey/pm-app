@@ -4,7 +4,9 @@ Spec 025 section d, ARCHITECTURE.md 6.4. The watcher examines every open subscri
 - at once after `disclosure_changed`, after each `access.changed` and after each `LISTEN` connect
 - when the 1-second read of `disclosure_revision` shows a new value. This is the independent
   signal: it needs neither the hub nor a `NOTIFY` (ARCHITECTURE.md 6.4, AT-102 point 3)
-- after a subscribe whose snapshot revision differs from the last value read.
+- after a subscribe whose snapshot revision differs from the last value read. Round 2, finding
+  1: every registration is kept until an examination at or after its revision covers it, so a
+  registration during a tick is never left out.
 
 One examination re-checks the subscriptions of each user in `actor_snapshot()`: the actor is
 the first statement of a REPEATABLE READ snapshot (packet 039). A subscription that the user can
@@ -12,9 +14,15 @@ no longer read closes with `subscription.closed {sub, reason: access}`. An inbox
 affected gets `view.refetch {sub}` (`pm.live.affected`). No other connection gets a frame
 (AC-27 rule 14, AC-29 rule 2). The check before send stays the primary control (rule 18).
 
-Fail closed (AC-27 rule 18, P 5 seconds): when no read or examination succeeds for 3 seconds,
-every connection closes with `unavailable`. With the 1-second read and the 1-second close frame,
-the worst case is 5 seconds.
+Round 2, finding 7: the closures of an examination wait until the hub has read the outbox up to
+the position that the examination saw (at most 2 seconds, and never past the deadline). The
+frames of the change then queue before `subscription.closed`, and each passes its own check.
+
+Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
+after the start of the last confirmed tick. Every read and examination is bounded by it. When it
+passes unconfirmed, every connection closes with `unavailable`. With the 1-second close frame, a
+connection closes within 5 seconds of the last confirmed state, so within 5 seconds of a commit
+after it.
 """
 
 from __future__ import annotations
@@ -28,7 +36,7 @@ from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -38,7 +46,8 @@ from pm.live.checks import permitted, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.hub import HubEvent, HubMessage, HubSignal
-from pm.live.protocol import CloseReason, frame
+from pm.live.models import outbox
+from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
 from pm.live.topics import Subscription, TopicKind
 from pm.policy.actor import Actor
@@ -50,7 +59,9 @@ logger = logging.getLogger(__name__)
 READ_INTERVAL_SECONDS = 1.0  # P (ARCHITECTURE.md 6.4): the disclosure_revision read
 READ_BOUND_SECONDS = 1.0
 EXAMINE_BOUND_SECONDS = 2.0
-FAIL_CLOSED_SECONDS = 3.0  # 1 s to the read + 3 s + 1 s close frame = the P 5 seconds
+HUB_WAIT_SECONDS = 2.0  # round 2, finding 7: the closures wait this long for the hub at most
+FAIL_CLOSED_SECONDS = 4.0  # from the last confirmed state, + the 1-second close frame = P 5 s
+MIN_BOUND_SECONDS = 0.01
 
 Entry = tuple[LiveConnection, Subscription]
 
@@ -72,7 +83,8 @@ class AccessWatcher:
         self._changes: list[Mapping[str, Any]] = []  # access.changed payloads not yet examined
         self._seen: int | None = None  # the last revision value read
         self._examined: int | None = None  # the revision of the last examination snapshot
-        self._failing_since: float | None = None
+        self._registered: list[Subscription] = []  # registrations not yet covered (round 2)
+        self._confirmed_at: float | None = None  # the start of the last confirmed tick
         registry.topics.on_subscribed = self.subscribed
 
     def receive(self, message: HubMessage) -> None:
@@ -89,50 +101,81 @@ class AccessWatcher:
         It does not wait for the examination: the check before send stops every frame."""
         self._wake.set()
 
-    def subscribed(self, revision: int) -> None:
-        """An access change can commit between a subscribe snapshot and its registration."""
-        if revision != self._seen:
+    def subscribed(self, subscription: Subscription) -> None:
+        """An access change can commit between a subscribe snapshot and its registration. The
+        registration stays pending until an examination covers it (round 2, finding 1)."""
+        self._registered.append(subscription)
+        if subscription.revision != self._seen:
             self._wake.set()
 
+    def _deadline(self) -> float:
+        confirmed = self._confirmed_at if self._confirmed_at is not None else 0.0
+        return confirmed + FAIL_CLOSED_SECONDS
+
+    def _bound(self, seconds: float) -> float:
+        """A step bound that never passes the fail-closed deadline (round 2, finding 5)."""
+        left = self._deadline() - asyncio.get_running_loop().time()
+        return max(MIN_BOUND_SECONDS, min(seconds, left))
+
     async def run(self) -> None:
-        """Read and examine until cancelled. A failure for 3 seconds closes every connection."""
+        """Read and examine until cancelled. An unconfirmed deadline closes every connection."""
         loop = asyncio.get_running_loop()
+        self._confirmed_at = loop.time()
         while True:
+            wait = max(0.0, min(READ_INTERVAL_SECONDS, self._deadline() - loop.time()))
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(READ_INTERVAL_SECONDS):
+                async with asyncio.timeout(wait):
                     await self._wake.wait()
             woke = self._wake.is_set()
             self._wake.clear()
+            started = loop.time()
             if await self.tick(woke):
-                self._failing_since = None
-                continue
-            now = loop.time()
-            self._failing_since = self._failing_since or now
-            if now - self._failing_since >= FAIL_CLOSED_SECONDS:
+                self._confirmed_at = started
+            elif loop.time() >= self._deadline():
                 self._fail_closed()
 
     async def tick(self, woke: bool) -> bool:
         """One read, and an examination when needed. Return False when it could not confirm."""
-        entries = self._entries()
-        if not entries:
+        if not self._entries():
             self._changes.clear()
+            self._registered.clear()
             self._examined = None
             return True
-        revision = await self._bounded(self._read_revision(), READ_BOUND_SECONDS)
-        if revision is None:
+        state = await self._bounded(self._read_revision(), self._bound(READ_BOUND_SECONDS))
+        if state is None:
             return False
+        revision, target = state
         self._seen = revision
-        if not woke and not self._changes and revision == self._examined:
+        # After the read: every registration before it is in `entries` (round 2, finding 1)
+        entries = self._entries()
+        registered = len(self._registered)
+        stale = any(item.revision < revision for item in self._registered[:registered])
+        if not (woke or self._changes or stale or revision != self._examined):
+            del self._registered[:registered]
             return True
         changes = list(self._changes)
         examining = self._examine(entries, changes, revision)
-        result = await self._bounded(examining, EXAMINE_BOUND_SECONDS)
+        result = await self._bounded(examining, self._bound(EXAMINE_BOUND_SECONDS))
         if result is None:
             return False
+        await self._await_hub(target)
         del self._changes[: len(changes)]
+        del self._registered[:registered]
         self._examined = result.revision
         self._apply(result)
         return True
+
+    async def _await_hub(self, target: int) -> None:
+        """Round 2, finding 7: wait until the hub has given the events up to `target`, so the
+        frames of the change queue before the closures. Bounded by 2 seconds and the deadline.
+        A hub that does not run (no cursor) is not waited for."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + self._bound(HUB_WAIT_SECONDS)
+        while loop.time() < end:
+            position = self._registry.position()
+            if position is None or position >= target:
+                return
+            await asyncio.sleep(0.02)
 
     def _entries(self) -> list[Entry]:
         return [
@@ -160,9 +203,14 @@ class AccessWatcher:
             logger.error("Live access check stopped", exc_info=error)
         return None
 
-    async def _read_revision(self) -> int:
+    async def _read_revision(self) -> tuple[int, int]:
+        """The disclosure revision and the highest committed outbox position, in one statement.
+        An access change commits its revision and its events together, so the position covers
+        the events of every change that the revision shows."""
+        highest = select(func.coalesce(func.max(outbox.c.pos), 0)).scalar_subquery()
         async with self._registry.engine.connect() as connection:
-            return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
+            row = (await connection.execute(select(disclosure_revision.c.value, highest))).one()
+        return int(row[0]), int(row[1])
 
     async def _examine(
         self, entries: list[Entry], changes: list[Mapping[str, Any]], revision: int
@@ -191,16 +239,16 @@ class AccessWatcher:
         for connection, subscription in result.closures:
             connection.close_subscription(subscription)
         for connection, subscription in result.refetches:
-            if connection.subscribed(subscription):
-                connection.enqueue(frame("view.refetch", sub=subscription.sub))
+            connection.refetch(subscription)  # round 2, finding 3: bound to the subscription
 
     def _fail_closed(self) -> None:
         logger.warning("Live access check failed closed: connections close")
         for connection in self._registry.connections():
             connection.request_close(CloseReason.UNAVAILABLE)
         self._changes.clear()
+        self._registered.clear()
         self._examined = None
-        self._failing_since = None
+        self._confirmed_at = asyncio.get_running_loop().time()
 
 
 async def _examine_user(

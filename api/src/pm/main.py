@@ -144,6 +144,7 @@ def create_app(
     session_limits = SessionLimits(identity.session_idle_seconds, identity.session_absolute_seconds)
     # Packet 027: the open live connections and their session rules.
     registry = LiveRegistry(engine, session_limits, LiveStats())
+    registry.position = lambda: hub.cursor  # packet 028 round 2: the subscription cutoff
     hub.add_receiver(registry.receive)
     hub.add_listen_hook(registry.listening)
     # Packet 028: the re-check of open subscriptions after an access change.

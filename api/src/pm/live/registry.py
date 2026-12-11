@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -52,6 +52,9 @@ class LiveRegistry:
         self._reconcile_now = asyncio.Event()
         self.cleanup = Cleanup()  # cancelled database work of the connections and the check
         self.topics = TopicIndex()  # packet 028: the open subscriptions by topic
+        # Packet 028 round 2: the outbox position of the event that the hub gives now. The app
+        # sets it to the hub cursor. None: no cutoff applies.
+        self.position: Callable[[], int | None] = lambda: None
 
     def __len__(self) -> int:
         return sum(len(connections) for connections in self._sessions.values())
@@ -108,8 +111,13 @@ class LiveRegistry:
                 "Live fan-out dropped event %s of type %s", event.event_id, event.event_type
             )
             return
+        position = self.position()
         for item in outgoing:
             for connection, subscription in self.topics.watchers(item.topic):
+                # Round 2, finding 8: an event at or before the subscribe snapshot is in the
+                # state that the client refetches. No replay (RT-07).
+                if position is not None and position <= subscription.cutoff:
+                    continue
                 connection.enqueue(item.render(subscription.sub), item.check, subscription)
 
     async def listening(self) -> None:

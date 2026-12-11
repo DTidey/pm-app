@@ -93,6 +93,12 @@ class LiveHub:
         self._listening = False
 
     @property
+    def cursor(self) -> int | None:
+        """Packet 028 round 2: the `pos` of the event that the receivers get now, or of the last
+        event read. None before the first start. Server-internal: never in a frame."""
+        return self._cursor
+
+    @property
     def listening(self) -> bool:
         """True while the `LISTEN` connection is open and the catch-up read is done."""
         return self._listening
@@ -194,11 +200,14 @@ class LiveHub:
             async with self._engine.connect() as connection:
                 rows = (await connection.execute(statement)).all()
             for row in rows:
+                # Packet 028 round 2: the cursor names the event while the receivers run, so the
+                # fan-out can skip a subscription whose cutoff is at or after it. `pos` stays in
+                # the server.
+                self._cursor = row.pos
                 if admissible(row.event_type, row.payload):
                     self._give(HubEvent(row.id, row.event_type, row.payload))
                 else:  # AC6: the ID and the type only, never a payload value
                     logger.error("Live hub dropped event %s of type %s", row.id, row.event_type)
-                self._cursor = row.pos
             if len(rows) < BATCH_SIZE:
                 return
 
