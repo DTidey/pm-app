@@ -359,22 +359,27 @@ Each item gives the facts, the options that the documents contain and a recommen
    - Facts: the R-008 gate is "Increment 2 feature acceptance. AT-105 must pass" (DEC-37.8). DEC-45 keeps this gate. DEC-42.2 says that a separate packet builds the project-link change, with AT-17 and AT-18. Spec 025 says "The project-link change (DEC-42.2) has no increment yet". The build plan has no packet for it. AT-95 bullet 6, AT-98 and one AT-106 scenario also need it.
    - Options: A. plan a project-link packet before Increment 2 acceptance. B. defer AT-105 with an owner, reason, impact and replacement gate under DEC-37.2, through a DEC.
    - Recommendation: A. DEC-42.2 already decides that a packet builds it, and the R-008 gate is C.
+   - Answer (2026-12-11, DEC-47.1): A. Plan a project-link packet (DEC-42.2, AT-17, AT-18) before Increment 2 acceptance. The R-008 gate (AT-105 must pass) stays.
 2. **The R-009 gate and DEC-45.15 disagree on AT-106.**
    - Facts: the R-009 gate says "Increment 2 feature acceptance. AT-106 must pass" (DEC-37.9). DEC-45 lists this gate as not changed. DEC-45.15 moves "the AT-106 scenarios to the increments of their features". The project-link move comes when its packet lands. The bulk team change comes in Increment 3, and the RAG change in Increment 4. Main has the AC-28 mechanism tests as groundwork. No test runs an AT-106 write (section 4.1, R-009 row).
    - Options: A. revise the R-009 gate through a DEC, to match DEC-45.15. B. keep the gate. Increment 2 acceptance then waits for the Increment 3 and 4 features. This is option C of spec 025, Decision 15, for the other gates.
    - Recommendation: A, with the same split as the N-002 row of DEC-45.15.
+   - Answer (2026-12-11, DEC-47.2): A. A DEC revises the R-009 gate to match DEC-45.15, with the same split as the N-002 row. Each AT-106 scenario is due in the increment of its feature.
 3. **A drag to another column with a drop position has no packet.**
    - Facts: the Increment 2 row names "status control and drag". AT-95 bullet 3 and AT-139 bullet 2 need it. Spec 017, "Follow-ups", says that the move route needs a position. No DEC moves it to a later increment.
    - Options: A. plan a small packet before Increment 2 acceptance. B. defer it with the four DEC-37.2 fields, through a DEC.
    - Recommendation: A. The rule is C (KX-04, DEC-27) and the board already has drag within a column.
+   - Answer (2026-12-11, DEC-47.3): A. Plan a small packet before Increment 2 acceptance.
 4. **AT-06 names team boards, but its index entry has no later part.**
    - Facts: AT-06 says "Given any project or team board". The index says "2". Team boards come in Increment 3 ("Mixed team boards"). For AT-62, AT-95 and AT-139 the index already shows "team board in 3".
    - Options: A. a DEC revises the AT-06 index entry to "2 (team board in 3)". B. keep the entry. Increment 2 acceptance then waits for the team board.
    - Recommendation: A, by the same reason as DEC-45.15.
+   - Answer (2026-12-11, DEC-47.4): A. The AT-06 index entry is "2 (team board in 3)".
 5. **Two Increment 2 parts need exports, which come in Increment 6.**
    - Facts: the Increment 2 row says "C (JOB-03, DEC-08, DEC-29.2): the export file expiry" in the start-up catch-up. AT-133 has the same C part. AT-130 says "Run the measurement at the AT-32 workload, with an export running". Spec 025 packet 033 says "with an export running when exports exist". Main has no export code.
    - Options: A. a DEC moves the export parts of AT-133 and AT-130 to Increment 6. B. keep them. Increment 2 acceptance then waits for exports.
    - Recommendation: A. The parts cannot run before the feature exists.
+   - Answer (2026-12-11, DEC-47.5): A. The export parts of AT-133 and AT-130 move to Increment 6.
 6. **Built behaviour that has no test.**
    - Facts: these bullets describe behaviour on main, but no test proves them (section 6):
      - AT-05: each of several assignees has the same write authority, with no lead privilege.
@@ -385,6 +390,7 @@ Each item gives the facts, the options that the documents contain and a recommen
      - AT-139: Move to while a sort is active, then a cleared sort shows the moved card at the bottom.
    - Options: A. add the tests in a small test packet. B. add them to packet 029, which works on the board and its filters.
    - Recommendation: A. The tests do not depend on live updates.
+   - Answer (2026-12-11, DEC-47.6): A. A small test-only packet adds the tests.
 7. **AT-136 and AT-31 parts without a packet.**
    - Facts: AT-136 (C items) asks for the UX-01 checklist "Record each item as passed or failed, with evidence". Web tests show the distinct states, but no record exists. AT-31 asks for the supported screen sizes and a WCAG 2.2 evaluation. Test plan 013 places that evaluation before the pilot. The index says "2 (final in 7)" for both.
    - Facts: KX-09 (C, `docs/requirements/01-work-management.md:673`) says "On phones, use a labelled column selector with counts" and "Do not squeeze four columns into the viewport". Main has no column selector. Below 60rem, `web/src/styles.css` stacks the four columns in one column. Test plan 019 lists "Narrow screens (KX-09)" under "Not covered by automated tests".
@@ -392,36 +398,44 @@ Each item gives the facts, the options that the documents contain and a recommen
    - Options: A. extend the packet 033 record with the UX-01 checklist and the AT-31 Increment 2 part. B. a separate review packet. C. a DEC that states which parts are final in Increment 7.
    - Options for the column selector: D. plan a packet before Increment 2 acceptance. E. defer it with the four DEC-37.2 fields, through a DEC.
    - Recommendation: A for the checklist. C for the screen sizes and the WCAG evaluation, so that the Increment 2 part is clear. D for the column selector.
+   - Answer (2026-12-11, DEC-47.7 and DEC-47.8): A for the checklist, and the packet 033 record includes the Increment 2 part of the UX-01 checklist. DEC-47.7 states that the AT-31 screen sizes and WCAG 2.2 evaluation are final in Increment 7. D for the column selector.
 8. **The FIX-02 scale profile has no packet.**
    - Facts: DEC-37.10 requires the outbox lock wait at the FIX-02 workload before the Increment 2 live-update acceptance. AT-130 runs at the AT-32 workload, which uses FIX-02. Main has the access fixture and the demo fixture only.
    - Options: A. plan a FIX-02 generator packet before packet 033. B. include the generator in packet 033.
    - Recommendation: A. FIX-02 also serves the performance tests of later increments.
+   - Answer (2026-12-11, DEC-47.9): A. Plan a FIX-02 generator packet before packet 033.
 9. **"Run the atomic I2 catalogue" has no packet.**
    - Facts: the Increment 2 row says "Run the atomic I2 catalogue". TEST-01 asks for atomic child cases with basis, setup, action, one expected outcome, source requirements and execution state. Main has no catalogue. Section 6 of this record works at the parent level.
    - Options: A. a docs packet derives the Increment 2 child cases from 06 and 03 before acceptance. B. a DEC accepts a parent-level record, such as section 6, for Increment 2.
    - Recommendation: A. The feature acceptance rule (C, TEST-01) counts child cases.
+   - Answer (2026-12-11, DEC-47.10): A. A docs packet derives the Increment 2 atomic child cases (TEST-01) from 06 and 03 before acceptance.
 10. **The Playwright results as acceptance evidence (OI-16).**
     - Facts: AT-108 evidence comes from the Playwright tests of packet 034. `make test` and the required check `test` do not run them. The `E2E` workflow runs them on push to `main` (DEC-39). The gate record, N-017 row, says "Open item OI-16 asks whether a smoke test result counts as gate evidence".
     - Options: A. a recorded `E2E` run on the acceptance commit counts as evidence. B. `E2E` becomes a required check (the open OI-16 question). C. a manual `make e2e-dev` run record counts.
     - Recommendation: A, with the run identifier in the acceptance record.
+    - Answer (2026-12-11, DEC-47.11): A. A recorded `E2E` workflow run on the acceptance commit counts as acceptance evidence. The acceptance record gives the run identifier.
 11. **One frame of more than 256 KiB goes alone in its own transaction (PR #76).**
     - Facts: DEC-45.12 sets the hand-off bound to 50 frames or 256 KiB for each transaction as P start values. Packet 033 measures them. Packet 027 sends a single frame of more than 256 KiB alone in one transaction (spec 027, "Decision log", 2026-12-10, round 3). Spec 027, "Risks and open items", says: "Open question for David". Live frames carry identifiers only (AC-27 rule 6).
     - Options in the documents: A. accept the behaviour as built, as a P detail of the start values. B. decide after packet 033 measures the bounds (DEC-45.12). The documents give no third option.
     - Recommendation: A now, and examine it again with the packet 033 measurement.
+    - Answer (2026-12-11, DEC-47.12): A. The behaviour is a P detail of the DEC-45.12 start values. Packet 033 examines it again.
 12. **The demo slice and Increment 2 delivery (DEC-37.16).**
     - Facts: DEC-37.16 says that packets 012 and 013 "count as Increment 2 delivery once GATE-I2 passes and the Increment 2 acceptance tests pass". DEC-42 and DEC-44 state "GATE-I2 passed (DEC-37)". Section 6 shows 8 of 44 tests at Pass. The section 2.4 live part is not built.
     - Options: A. apply the two conditions of DEC-37.16 as written. B. a DEC changes the conditions.
     - Recommendation: A.
+    - Answer (2026-12-11, DEC-47.13): A. DEC-37.16 applies as written.
 13. **The order of the remaining work.**
     - Facts: section 7.1 gives the build-plan order 028, 029, 030, 032, 033. Items 1, 3, 6, 8, 9 and 15 add work without a packet.
     - Options: A. plan the new packets before 033, because 033 is the last measurement. B. run them in parallel with 028–032.
     - Recommendation: B for the project-link, drag and test packets. A for FIX-02, because 033 needs it.
+    - Answer (2026-12-11, DEC-47.14): A. All new packets come before packet 033. The live packets 028, 029, 030 and 032 keep their order.
 14. **DEC-45 condition 2 names packet 031 for the connected-client test, but packet 031 merged without it.**
     - Facts: DEC-45, build-plan condition 2, says "Packet 031 must publish access-filtered invalidations in the transaction of the 90-day purge. Packet 031 must also test this on a connected client." Spec 025, "Risks and open items", says the same.
     - Facts: packet 031 publishes the events. `api/tests/test_notification_purge.py::test_purge_publishes_one_event_per_recipient` checks them on a hub listener, not on a client connection. Main has no subscriptions.
     - Facts: spec 031, "Follow-ups", moves "the end-to-end check of condition 2 on a connected browser inbox" to packets 028 and 032. No DEC records this move.
     - Options: A. a DEC records the move of the connected-client test to packets 028 and 032. B. a DEC accepts the hub listener test as the test on a connected client.
     - Recommendation: A. A client connection needs the subscriptions of packet 028.
+    - Answer (2026-12-11, DEC-47.15): A. A DEC records the move of the connected-client test to packets 028 and 032.
 
 15. **KX-06 and KX-07 parts without a packet.**
     - Facts: KX-06 asks for assignees and the owner and visibility notes before save in the task create form. `web/src/TaskForm.tsx` has neither on main (`docs/specs/013-demo-web.md:239`).
@@ -431,6 +445,7 @@ Each item gives the facts, the options that the documents contain and a recommen
     - Options for KX-06: A. plan a small web packet before Increment 2 acceptance. B. defer it with the four DEC-37.2 fields, through a DEC.
     - Options for KX-07: C. a DEC names the increment that delivers it. D. plan a packet before Increment 2 acceptance.
     - Recommendation: A for KX-06, because section 7.2 marks it as needed for Increment 2. C for KX-07, because DEC-44.9 already defers it.
+    - Answer (2026-12-11, DEC-47.16 and DEC-47.17): A for KX-06, a small web packet before Increment 2 acceptance. C for KX-07, and Increment 3 delivers the usable position.
 
 ## 9. Follow-ups
 
