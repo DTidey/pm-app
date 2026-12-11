@@ -211,6 +211,12 @@ Release policy:
   - review round 3: the image entry point dispatches `notifications-purge`. A failed purge command prints the error class only. A `404` or `403` on a mark drops stale inbox reads.
   - review round 4 (PM-50 A): a successful Mark read reads the inbox again, so the Unread view drops the row. A `403` on a mark keeps the denial until `/me` answers.
   - review round 5 (PM-51 B): every inbox `403` goes to the shell denial, so the rows and the count clear together.
+- The live subscriptions and the per-recipient check (packet `028-live-subscriptions`, DEC-45, DEC-47.15, AC-27, ADR-0009):
+  - the client messages `subscribe {sub, topic}` and `unsubscribe {sub}` for `project-board:{id}`, `task:{id}` and `user:{id}`. The check uses the REST read policy in a snapshot that loads the actor first. The answer is `subscribed {sub}`
+  - a denied, missing, hidden or unknown topic gets `error {sub, code: not_found}`. The 51st subscription gets `error {sub, code: limit}`. A malformed message or a duplicate open `sub` closes with `protocol`
+  - the frames `column.changed`, `task.left_board`, `task.changed` and `notifications.changed`, with identifiers only. The hand-off checks each frame after both locks, for the old and the new scope, and drops the rest. The summary line counts the drops in `frames_dropped`
+  - after `access.changed`, `disclosure_changed` and the 1-second revision read, the hub re-checks every subscription. An unreadable one closes with `subscription.closed {sub, reason: access}`. An affected inbox gets `view.refetch {sub}`. When access cannot be confirmed for 3 seconds, every connection closes with `unavailable`
+  - after a `LISTEN` reconnect, the hub reads the backlog only after the session check and its close requests.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
