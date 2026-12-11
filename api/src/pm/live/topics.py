@@ -1,0 +1,88 @@
+"""The Increment 2 topics and the open subscriptions of the process (packet 028).
+
+Spec 025 section b, DEC-45.14: `project-board:{project_id}`, `task:{task_id}` and `user:{user_id}`.
+The team board and the project page come in Increments 3 and 4, so their topics do not parse here
+and get the answer of a missing record (AC-27 rule 4).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pm.live.connection import LiveConnection
+
+
+class TopicKind(StrEnum):
+    PROJECT_BOARD = "project-board"
+    TASK = "task"
+    USER = "user"
+
+
+@dataclass(frozen=True)
+class Topic:
+    kind: TopicKind
+    id: uuid.UUID
+
+    def __str__(self) -> str:
+        return f"{self.kind.value}:{self.id}"
+
+
+def parse_topic(text: str) -> Topic | None:
+    """The topic of `kind:uuid`, or None. Only the canonical lower-case UUID form passes."""
+    kind, separator, rest = text.partition(":")
+    if not separator or kind not in TopicKind.__members__.values():
+        return None
+    try:
+        parsed = uuid.UUID(rest)
+    except ValueError:
+        return None
+    if str(parsed) != rest:
+        return None
+    return Topic(TopicKind(kind), parsed)
+
+
+@dataclass(eq=False)
+class Subscription:
+    """One open subscription. Identity, not the `sub` text, ties a queued frame to it, so a `sub`
+    used again after an unsubscribe never gets a frame of the old subscription."""
+
+    sub: str
+    topic: Topic
+    revision: int  # the disclosure revision of the snapshot of its subscribe check
+
+
+@dataclass
+class TopicIndex:
+    """The open subscriptions of every connection, by topic, for the fan-out of an event."""
+
+    _watchers: dict[Topic, dict[LiveConnection, list[Subscription]]] = field(
+        default_factory=lambda: defaultdict(dict)
+    )
+    # The access watcher: called with the revision of each new subscription (packet 028)
+    on_subscribed: Callable[[int], None] | None = None
+
+    def add(self, connection: LiveConnection, subscription: Subscription) -> None:
+        self._watchers[subscription.topic].setdefault(connection, []).append(subscription)
+        if self.on_subscribed is not None:
+            self.on_subscribed(subscription.revision)
+
+    def remove(self, connection: LiveConnection, subscription: Subscription) -> None:
+        watchers = self._watchers.get(subscription.topic, {})
+        subscriptions = watchers.get(connection, [])
+        if subscription in subscriptions:
+            subscriptions.remove(subscription)
+        if not subscriptions:
+            watchers.pop(connection, None)
+        if not watchers:
+            self._watchers.pop(subscription.topic, None)
+
+    def watchers(self, topic: Topic) -> Iterator[tuple[LiveConnection, Subscription]]:
+        for connection, subscriptions in list(self._watchers.get(topic, {}).items()):
+            for subscription in list(subscriptions):
+                yield connection, subscription

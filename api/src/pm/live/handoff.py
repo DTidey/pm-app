@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Protocol
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -65,6 +66,35 @@ async def _no_wait() -> None:
     """The default `ready`: a socket that can always take bytes."""
 
 
+class Screen(Protocol):
+    """Packet 028: the check before send of one batch (AC-27 rule 5, DEC-29.3, DEC-37.14)."""
+
+    async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
+        """One result for each frame of the batch, read in the hand-off transaction after both
+        locks. False drops the frame."""
+        ...
+
+    def wanted(self, index: int) -> bool:
+        """False when the subscription of the frame is no longer open. Synchronous: it runs just
+        before the send, with no yield between."""
+        ...
+
+    def dropped(self, index: int) -> None:
+        """The frame was not sent and will not be sent."""
+        ...
+
+
+class _AllowAll:
+    async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
+        return [True] * count
+
+    def wanted(self, index: int) -> bool:
+        return True
+
+    def dropped(self, index: int) -> None:
+        return None
+
+
 async def hand_off(
     engine: AsyncEngine,
     session_id: uuid.UUID,
@@ -74,12 +104,15 @@ async def hand_off(
     stopping: Callable[[], bool],
     *,
     ready: Callable[[], Awaitable[None]] = _no_wait,
+    screen: Screen | None = None,
 ) -> Result:
     """Run one hand-off transaction for `frames` (one batch). Never raise for a database error.
 
     `ready` waits until the socket can take bytes. `send` must then write without a yield, so no
     frame reaches the transport after the checks that follow `ready` (round 2, finding 1).
+    `screen` is the access step of packet 028. Without it, every frame passes (control frames).
     """
+    screen = screen if screen is not None else _AllowAll()
     loop = asyncio.get_running_loop()
     try:
         async with engine.connect() as connection:
@@ -96,7 +129,10 @@ async def hand_off(
                 await transaction.rollback()
                 return Result(Outcome.SESSION_ENDED, 0)
             deadlines = Deadlines(started + SEND_DEADLINE_SECONDS, started + left)
-            result = await _send(loop, frames, send, ready, stopping, deadlines)
+            # Packet 028: the access step, after both locks and before any send (spec 025 d)
+            allowed = await screen.permitted(connection, len(frames))
+            sender = _Sender(send, ready, stopping, screen, allowed)
+            result = await sender.run(loop, frames, deadlines)
             if result.outcome in (Outcome.SENT, Outcome.STOPPED, Outcome.LATE):
                 return await _commit(connection, result)
             await transaction.rollback()
@@ -128,37 +164,54 @@ class Deadlines:
         return None
 
 
-async def _send(
-    loop: asyncio.AbstractEventLoop,
-    frames: Sequence[str],
-    send: Callable[[str], Awaitable[None]],
-    ready: Callable[[], Awaitable[None]],
-    stopping: Callable[[], bool],
-    deadlines: Deadlines,
-) -> Result:
-    """The send phase. Before each frame: wait until the socket can take bytes, bounded by both
-    deadlines, then check both deadlines again, then write without a yield."""
-    sent = 0
-    for frame in frames:
-        if stopping():
-            return Result(Outcome.STOPPED, sent)
-        if (passed := deadlines.passed(loop.time())) is not None:
-            return Result(passed, sent)
-        try:
-            async with asyncio.timeout_at(min(deadlines.send, deadlines.guard)):
-                await ready()
-                # Round 3, finding 2: a close request during the wait stops the frame too. From
-                # here to the transport write, the code is synchronous, so no task can run between.
-                if stopping():
-                    return Result(Outcome.STOPPED, sent)
-                if (passed := deadlines.passed(loop.time())) is not None:
-                    return Result(passed, sent)
-                await send(frame)
-        except TimeoutError:
-            # The wait on the socket used up the budget: a slow client, unless the session ended.
-            stalled = deadlines.passed(loop.time()) is Outcome.LATE
-            return Result(Outcome.STALLED if stalled else Outcome.GUARD, sent)
-        except WebSocketDisconnect:
-            return Result(Outcome.DISCONNECTED, sent)
-        sent += 1
-    return Result(Outcome.SENT, sent)
+@dataclass(frozen=True)
+class _Sender:
+    send: Callable[[str], Awaitable[None]]
+    ready: Callable[[], Awaitable[None]]
+    stopping: Callable[[], bool]
+    screen: Screen
+    allowed: Sequence[bool]
+
+    def _drop(self, index: int) -> bool:
+        """Drop the frame when its check failed or its subscription closed (packet 028)."""
+        if self.allowed[index] and self.screen.wanted(index):
+            return False
+        self.screen.dropped(index)
+        return True
+
+    async def run(
+        self, loop: asyncio.AbstractEventLoop, frames: Sequence[str], deadlines: Deadlines
+    ) -> Result:
+        """The send phase. Before each frame: wait until the socket can take bytes, bounded by
+        both deadlines, then check both deadlines and the subscription again, then write without
+        a yield."""
+        sent = 0
+        for index, frame in enumerate(frames):
+            if self.stopping():
+                return Result(Outcome.STOPPED, sent)
+            if self._drop(index):
+                continue
+            if (passed := deadlines.passed(loop.time())) is not None:
+                return Result(passed, sent)
+            try:
+                async with asyncio.timeout_at(min(deadlines.send, deadlines.guard)):
+                    await self.ready()
+                    # Round 3, finding 2: a close request during the wait stops the frame too.
+                    # From here to the transport write, the code is synchronous, so no task can
+                    # run between.
+                    if self.stopping():
+                        return Result(Outcome.STOPPED, sent)
+                    if (passed := deadlines.passed(loop.time())) is not None:
+                        return Result(passed, sent)
+                    if self._drop(index):
+                        continue
+                    await self.send(frame)
+            except TimeoutError:
+                # The wait on the socket used up the budget: a slow client, unless the session
+                # ended.
+                stalled = deadlines.passed(loop.time()) is Outcome.LATE
+                return Result(Outcome.STALLED if stalled else Outcome.GUARD, sent)
+            except WebSocketDisconnect:
+                return Result(Outcome.DISCONNECTED, sent)
+            sent += 1
+        return Result(Outcome.SENT, sent)

@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,7 +78,7 @@ class HubSignal:
 
 HubMessage = HubEvent | HubSignal
 Receiver = Callable[[HubMessage], None]
-ListenHook = Callable[[], None]
+ListenHook = Callable[[], Awaitable[None]]
 
 
 class LiveHub:
@@ -103,8 +103,10 @@ class LiveHub:
 
     def add_listen_hook(self, hook: ListenHook) -> None:
         """Packet 027: call `hook` after every `LISTEN` connect and reconnect, before the catch-up
-        read (round 3). A notification can be lost while `LISTEN` was down (DEC-45.8). A hook must
-        not block and must not raise."""
+        read (round 3). A notification can be lost while `LISTEN` was down (DEC-45.8).
+
+        Packet 028 (spec 027, "Follow-ups"): the hook is async, and the hub awaits it before the
+        catch-up read. A hook must bound its own wait and must not raise."""
         self._listen_hooks.append(hook)
 
     async def lag_seconds(self) -> float | None:
@@ -156,10 +158,10 @@ class LiveHub:
         for channel in Channel:
             await connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel.value)))
         # Packet 027, round 3: the hooks run as soon as LISTEN succeeds, before the catch-up
-        # read, so a large backlog does not delay the session re-examination. The hooks send no
-        # event frame, so the delivery order of events does not change.
+        # read, so a large backlog does not delay the session re-examination. Packet 028: the
+        # hub waits for them, so the close requests of ended sessions come before the backlog.
         for hook in self._listen_hooks:
-            hook()
+            await hook()
         if self._cursor is None:
             self._cursor = await self._highest_pos()
         await self._read()  # the range after the cursor, after a reconnect

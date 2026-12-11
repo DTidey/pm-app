@@ -39,6 +39,7 @@ from pm.db import log_redaction
 from pm.db.engine import create_runtime_engine, driver_connect_args
 from pm.live import handshake_log
 from pm.live import router as live_router
+from pm.live.access import AccessWatcher
 from pm.live.hub import LiveHub
 from pm.live.registry import LiveRegistry
 from pm.live.runtime import live_tasks
@@ -145,10 +146,14 @@ def create_app(
     registry = LiveRegistry(engine, session_limits, LiveStats())
     hub.add_receiver(registry.receive)
     hub.add_listen_hook(registry.listening)
+    # Packet 028: the re-check of open subscriptions after an access change.
+    watcher = AccessWatcher(registry)
+    hub.add_receiver(watcher.receive)
+    hub.add_listen_hook(watcher.listening)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        async with live_tasks(registry, hub):
+        async with live_tasks(registry, hub, watcher):
             yield
         await engine.dispose()
 
@@ -156,6 +161,7 @@ def create_app(
     app.state.engine = engine
     app.state.live_hub = hub
     app.state.live_registry = registry
+    app.state.live_access = watcher
     app.state.allowed_origin = identity.allowed_origin
     # Packet 017: the key of the sealed board cursors, random for each process (DEC-28.6).
     app.state.cursor_sealer = CursorSealer.random()

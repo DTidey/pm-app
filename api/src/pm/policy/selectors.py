@@ -101,6 +101,21 @@ def visible_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
     return statement.where(_task_visible(actor))
 
 
+def scope_visible(
+    actor: Actor | None, project_id: uuid.UUID | None, team_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """Packet 028: the condition that the actor can read a task with this project link and this
+    responsible team, whatever the task row holds now. The live check of an old scope (AC-27
+    rule 12). The same rules as `visible_tasks()`: AC-02, AC-04, AC-08 and AC-17."""
+    if actor is None or not actor.is_contributor:
+        return false()
+    if actor.role is Role.SERVICE_ADMINISTRATOR:
+        return true()
+    if project_id is not None:
+        return exists().where(project.c.id == project_id, project_visible(actor))
+    return true() if team_id in actor.team_ids else false()
+
+
 def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
     """The project and status of each task that the project task counts include (PR-03).
 
