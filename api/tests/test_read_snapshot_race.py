@@ -20,6 +20,7 @@ from access_support import World, get, names, run
 from asgi_client import Result
 from detail_support import DATA, FINANCE, PLATFORM, RESEARCH
 from identity_support import Browser
+from inbox_support import add_notification
 from pm.operator.access_fixture import project_id
 from pm.policy.actor import load_actor
 from search_support import add_task, found
@@ -102,6 +103,40 @@ async def test_my_tasks_after_membership_loss(
     assert result.json() == {"items": [], "total": 0, "next_cursor": None}
 
 
+# Packet 031 (NT-02, packet 039 rule): the inbox and the count. Before: the notification of the
+# lost project. After: no row and a total of 0, or an unread count of 0. Round 3: each route loses
+# the membership in its own request, between its dependency actor read and its snapshot.
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/api/v1/me/notifications", {"items": [], "total": 0, "next_cursor": None}),
+        ("/api/v1/me/notifications/unread-count", {"unread": 0}),
+    ],
+    ids=["list", "unread-count"],
+)
+async def test_inbox_after_membership_loss(
+    app: FastAPI,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    expected: dict[str, Any],
+) -> None:
+    task_id = await _research_task(world)
+    await add_notification(
+        world.engine,
+        recipient=world.users["contributor"],
+        task_id=task_id,
+        actor=world.users["owner"],
+        project=RESEARCH,
+    )
+    browser = await world.browser(app, "contributor")
+    ran = _leave_platform(monkeypatch, world)
+    result = await get(browser, path)
+    assert ran == [1]
+    assert result.status == 200, result.body
+    assert result.json() == expected
+
+
 # AC3: the task detail. Before: 200. After: 404
 async def test_task_detail_after_membership_loss(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
@@ -156,6 +191,9 @@ async def _read_paths(world: World) -> list[str]:
         f"/api/v1/teams/{PLATFORM}",
         f"/api/v1/teams/{PLATFORM}/memberships",
         "/api/v1/users",
+        # Packet 031: the inbox list (a cursor route) and the unread count.
+        "/api/v1/me/notifications",
+        "/api/v1/me/notifications/unread-count",
     ]
 
 
@@ -175,7 +213,7 @@ def _answer(result: Result) -> tuple[int, Any, dict[str, str]]:
 
 # AC4: a user suspended in the window gets the answer of a suspended user today, on every read
 # route. Before: the old access answered (200, or 403 for the administrator-only lists)
-@pytest.mark.parametrize("index", range(15))
+@pytest.mark.parametrize("index", range(17))
 async def test_suspended_in_window(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, index: int
 ) -> None:
@@ -190,7 +228,7 @@ async def test_suspended_in_window(
 
 # The read routes that take a cursor. Round 2 (Codex F1): projects, search and the board column
 # decoded the cursor before the snapshot, so a bad cursor gave 400 with the cookie kept.
-CURSOR_PATHS = [0, 3, 4, 5, 8, 9, 10, 11, 13, 14]
+CURSOR_PATHS = [0, 3, 4, 5, 8, 9, 10, 11, 13, 14, 15]
 BAD_CURSOR = "cursor=not-a-cursor"
 
 

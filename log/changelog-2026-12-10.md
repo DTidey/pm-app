@@ -179,6 +179,97 @@
 - Codex nit 2: the recorder keeps the first lock of each row in each mode. A second lock statement in the same mode leaves no trace.
 - So the self case and AC1 prove the recorded locks, modes and order. They do not prove the number of statements. The open risk on attribution stays.
 
+# Packet 031: notification inbox (read side)
+
+## Why the refresh counts rows from the top
+- DEC-45 build-plan condition 1: `created_at` is the start time of the writing transaction. A late commit can sort below the newest loaded row, or below the oldest loaded row.
+- A "newer than the top" read misses the first case. A range read from the old bottom misses the second case, also when the inbox shows every row.
+- The refresh therefore reads from the top, with no cursor, until it holds at least as many rows as the inbox shows. It replaces the list, keyed by ID.
+- A row below the refreshed range stays reachable through the new `next_cursor`. No row is lost, and no row shows twice.
+- A commit-ordered key exists only in the outbox (`pos`), and `pos` never leaves the server (AC-27 rule 14). So the refresh does not try to use one.
+
+## Why the purge event holds the user ID only
+- AC-27 rule 13: a notification event names only the recipient's own inbox. The client reloads the whole inbox and the count, so a task ID adds nothing.
+- A task ID also needs a task check for each frame in packet 028.
+
+## Why the purge filters by access and locks `disclosure_revision` first
+- Condition 2 asks for access-filtered invalidations. A recipient whose deleted rows all belong to unreadable tasks saw no row and no count change (NT-02). An event only tells that recipient that hidden rows existed.
+- The filter reads the access of each recipient. Without the `disclosure_revision` lock, an access change can commit between the filter and the commit. The filter then uses access that is no longer current. FOR SHARE is step 1 of the DEC-29.4 order, as for every protected write.
+
+## Why 2,160 hours and not "90 days"
+- The packet 026 outbox purge uses "24 hours" because "1 day" follows the session time zone and moves across a daylight-saving change. The same reason applies to 90 days.
+
+## Why Mark read and Mark all read publish an event
+- The packet brief allows it only as one call through the existing event collector. `WriteAuthority.events.add()` is that call. A mark that changes nothing publishes nothing, so it takes no outbox lock.
+
+## Why the plan test checks a large inbox with fixed data
+- With random data, a small inbox let the planner choose `uq_notification_recipient_event` (also led by `recipient_id`) and a sort. That is fine for 100 rows. The case that the index must serve is a large inbox, where a sort of every row is expensive. That plan is an "Index Scan Backward" on `ix_notification_recipient` with no sort.
+
+## Why the 0006 migration test changed
+- It asserted the head grants of `notification` as SELECT and INSERT only, and that UPDATE and DELETE fail. Migration `0008` grants `UPDATE (read_at)` and `DELETE` on purpose. The 0006 test now asserts its own part, and `test_inbox_migration.py` asserts the head state.
+
+## Why the README grant check changed
+- `tests/test_workflow_docs.py` compares the README grant list with the `RUNTIME_GRANTS` of every revision. Its pattern accepted upper-case privilege names only, so `UPDATE (read_at)` did not match.
+- The pattern now accepts a column list in brackets. Migration `0008` keeps the one-string form of the other revisions, so the comparison still splits privileges on commas.
+
+# Packet 031, round 2: Codex review of `f9e3083`
+
+## Why the cursor anchor uses `own_visible()`
+- A cursor of a revoked row gave `200`, and a cursor of a missing row gave `400`. The difference tells the user that a hidden notification still exists (NT-02, AC-21).
+- With `own_visible()`, both give the same `400`. The anchor still works in any read state, so the unread filter still pages after a Mark read.
+
+## Why a `404` on Mark read reads again from the top
+- The next cursor of the page can anchor on the removed row. After the anchor fix, that cursor gives `400`. So Load more alone is not enough.
+- The reload of condition 1 reads from the top without a cursor. It returns the next rows and a fresh cursor of a readable row.
+
+## Why the other screens keep their keys
+- `MyTasks`, `TaskDetail` and `Board` also show data of the old role until their focus reload answers. The gap is older than packet 031.
+- A role in the shared Screen key drops drafts and board text. RT-03 forbids the loss of unsaved text. So the PR draft asks David for a decision.
+
+## Why the plan test asserts the row comparison
+- With real anchor values, PostgreSQL 17 puts `ROW(created_at, id) < ROW(...)` into the index condition of `ix_notification_recipient`. That is the full cursor seek, so the test asserts exactly it.
+
+# Packet 031, round 3: Codex review of `3685f2a`
+
+## Why a test compares the operator commands with the entry point
+- The operator test called Python directly, so it did not see that the image rejected `notifications-purge`.
+- The new test reads the subcommands from `_parser()`. A later operator command without a dispatch entry then fails at once.
+
+## Why a 404 always reads the active filter again
+- A filter change can start a load before the Mark read answers. That older load can still hold the revoked row.
+- `reload()` starts a new load generation, so every pending read is dropped. It reads the active filter, not the filter of the shown page.
+
+## Why a 403 clears the rows at once
+- A `403` on a mark means that the role changed, for example to Portfolio viewer. The shown rows belong to the old role (AC-29).
+- The inbox clears them in the same render and calls the existing shell re-check, as the admin screens do on a `403`.
+
+## Why the purge command exits 1 on a failure
+- The command has no exit code for a failure. Code 1 already means "not done", and code 2 means invalid input or settings.
+- `sessions-purge` keeps its traceback. It is older than this packet, so it is a follow-up.
+
+## Why the merge keeps packet 041 first
+- Packet 041 merged into `main` first (PR #74). Its sections come before the packet 031 sections, in merge order.
+
+# Packet 031, round 4: Codex review of `f4c3581` and David's PM-50 A
+
+## Why a successful mark reads the inbox again
+- In the Unread view, a marked row stayed with the old total. A filter load that started before the mark also brought back the unread state in a test.
+- `reload()` already starts a new load generation and reads the active filter. It is background traffic, so it carries no activity marker (SES-01 item 3).
+
+## Why the shell holds the denial
+- The `403` starts the shell re-check, which remounts the screen. A state inside the inbox is lost, and the new inbox reads the list under the cached role.
+- The shell state `inboxDenied` survives the remount. It holds the denial and a count-free link, and it mounts no inbox reader until a `/me` answer applies.
+
+# Packet 031, round 5: Codex review of `eb062db` and David's PM-51 B
+
+## Why one 403 rule
+- A list `403` cleared the rows but kept the count. A count `403` cleared the count but kept the rows and task labels.
+- Every `useInbox` request passes through `request()`, so the rule lives there. `InboxLink` has its own one read, so it reports its `403` itself.
+- The shell denial of round 4 already clears both parts and waits for `/me`. One path is simpler to check than six.
+
+## Why the count test answers the newest read
+- Opening the inbox reads the count a second time. `InboxLink` ignores a read that a newer read replaced. A newer read gets the same `403` from the server, so it reports the denial.
+
 # Packet 027: the WebSocket endpoint and the session rules
 
 ## Why `connection.closed` is the WebSocket close frame

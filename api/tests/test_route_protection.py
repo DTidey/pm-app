@@ -97,8 +97,15 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/my-tasks/filter-options",
             # Packet 037 AC1: global search.
             "/api/v1/search",
+            # Packet 031 AC10 (DEC-45.11): the inbox list, Mark read and Mark all read.
+            "/api/v1/me/notifications",
+            "/api/v1/me/notifications/{notification_id}/read",
+            "/api/v1/me/notifications/read-all",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
+        # Packet 031 AC10 (SES-01 item 4, DEC-45.11): the unread count is the poll endpoint.
+        path = "/api/v1/me/notifications/unread-count"
+        assert activity_class(app, path) is ActivityClass.BACKGROUND
         # Packet 027 AC9: the live WebSocket endpoint is always background (SES-01 item 4).
         assert activity_class(app, "/api/v1/live") is ActivityClass.BACKGROUND
     finally:

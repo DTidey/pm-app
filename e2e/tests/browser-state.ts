@@ -37,6 +37,7 @@ export const ADDRESS_PATHS: RegExp[] = [
   new RegExp(`^/projects/${UUID}$`),
   new RegExp(`^/tasks/${UUID}$`),
   /^\/my-tasks$/,
+  /^\/inbox$/, // packet 031
   /^\/search$/,
   /^\/admin\/users$/,
   /^\/admin\/teams$/,

@@ -134,12 +134,12 @@ GRANT USAGE ON task_display_number_seq TO <runtime-user>;
 GRANT SELECT, INSERT ON activity TO <runtime-user>;
 GRANT INSERT ON admin_audit TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON task_assignment TO <runtime-user>;
-GRANT SELECT, INSERT ON notification TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE, UPDATE (read_at) ON notification TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON outbox TO <runtime-user>;
 GRANT USAGE ON outbox_pos TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. No route reads or changes notification records yet, so the runtime role gets `SELECT` and `INSERT` only on `notification`.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`.
 
 ## Local stack
 
@@ -562,6 +562,7 @@ The image entry point runs these one-off commands. They use the migration (owner
 |---|---|
 | `admin-bootstrap --issuer <issuer> --subject <subject>` | Makes the person with this issuer and subject a Service administrator (AC-16). It creates the profile if necessary |
 | `sessions-purge` | Deletes every session and sign-in request. Every user must sign in again. Use it after a database restore (SES-01) |
+| `notifications-purge` | Deletes the notifications that are older than 90 days (NT-03). The API runs the same purge at start-up and every hour. Task activity stays |
 | `dev-seed` | Development only. Gives the synthetic Dex users their roles, then writes the access fixture |
 
 For example, for the first administrator:

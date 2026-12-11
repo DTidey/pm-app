@@ -208,6 +208,14 @@ def test_action_string_matches_enum() -> None:
 
 
 # Packet 024 AC9 (AC-21, MY-01): My tasks for Contributors and administrators only, with no record
+# Packet 031 (AC-21): Contributors and administrators use their own inbox. No record.
+def test_inbox_use() -> None:
+    assert authorize(_actor(CONTRIBUTOR), Action.INBOX_USE)
+    assert authorize(_actor(ADMIN), Action.INBOX_USE)
+    assert not authorize(_actor(VIEWER), Action.INBOX_USE)
+    assert not authorize(_actor(CONTRIBUTOR), Action.INBOX_USE, OWNED)
+
+
 def test_my_tasks_read() -> None:
     assert authorize(_actor(CONTRIBUTOR), Action.MY_TASKS_READ)
     assert authorize(_actor(ADMIN), Action.MY_TASKS_READ)

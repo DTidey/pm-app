@@ -6,12 +6,15 @@ the tests need no Docker. `test_container_image.py` runs the real script in the 
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess  # nosec B404
 from pathlib import Path
 
 import pytest
+
+from pm.operator.__main__ import _parser
 
 ENTRYPOINT = Path("deploy/app/entrypoint.sh").resolve()
 SERVE = [
@@ -150,10 +153,30 @@ def test_script_header() -> None:
         ["sessions-purge"],
         ["dev-seed"],
         ["admin-bootstrap", "--subject", "a b; echo injected"],
+        ["notifications-purge"],  # packet 031 (DEC-45.17)
     ],
-    ids=["bootstrap", "purge", "dev-seed", "argument-with-spaces"],
+    ids=["bootstrap", "purge", "dev-seed", "argument-with-spaces", "notifications-purge"],
 )
 def test_operator_commands(fake_bin: Path, args: list[str]) -> None:
     result = _run(fake_bin, args, {"PM_MIGRATION_DATABASE_URL": "placeholder"})
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["python", "-m", "pm.operator", *args]
+
+
+def _operator_subcommands() -> set[str]:
+    """The subcommands of `pm.operator`, from its argument parser."""
+    (actions,) = [a for a in _parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    return set(actions.choices)
+
+
+# Packet 031 round 3: every subcommand of `pm.operator` reaches it through the image entry point,
+# and the usage text names it. A new operator command without an entry here fails.
+def test_every_operator_command_is_dispatched(fake_bin: Path) -> None:
+    script = ENTRYPOINT.read_text(encoding="utf-8")
+    (usage,) = [line for line in script.splitlines() if line.startswith("COMMANDS=")]
+    commands = _operator_subcommands()
+    assert "notifications-purge" in commands
+    for command in sorted(commands):
+        assert command in usage, command
+        result = _run(fake_bin, [command], {"PM_MIGRATION_DATABASE_URL": "placeholder"})
+        assert result.stdout.splitlines()[:3] == ["python", "-m", "pm.operator"], command

@@ -17,6 +17,8 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board, type TextMemory } from "./Board";
+import { Inbox } from "./Inbox";
+import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
@@ -24,6 +26,7 @@ import { Search } from "./Search";
 import { SearchForm } from "./SearchForm";
 import {
   ADMIN_USERS_PATH,
+  INBOX_PATH,
   MY_TASKS_PATH,
   type Navigate,
   PROJECTS_PATH,
@@ -102,6 +105,12 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [accessGeneration, setAccessGeneration] = useState(0);
   const [searchMemory, setSearchMemory] = useState<SearchMemory | null>(null);
   const searchRuns = useRef(0);
+  // Packet 031 (NT-03): each change adds 1, and the unread count indicator reads the count again.
+  const [inboxRefresh, setInboxRefresh] = useState(0);
+  const refreshInbox = useCallback(() => setInboxRefresh((current) => current + 1), []);
+  // Round 4 (SES-01, AC-29, PM-50 A): a 403 on a mark. Until a /me answer applies, the inbox shows
+  // its denial, the link shows no count, and no inbox read goes out.
+  const [inboxDenied, setInboxDenied] = useState(false);
   // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
   const lastRole = useRef<Role | null>(null);
 
@@ -176,6 +185,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         adminOpen.current = me?.role === "service_administrator";
         checking.current = false;
         setAdminCheck("ok");
+        setInboxDenied(false);
         setSession(
           me === null
             ? { status: "signed-out" }
@@ -276,6 +286,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // admin 403, an own role change or an own suspension). The screens close at once, and /me is
   // read again as background traffic (SES-01 item 3).
   const accessLost = useCallback(() => recheckAccess.current?.(), []);
+  const inboxAccessLost = useCallback(() => {
+    setInboxDenied(true);
+    accessLost();
+  }, [accessLost]);
 
   // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
   // available, and it binds each 401 and 403 to the session that sent the request.
@@ -352,6 +366,23 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 My tasks
               </Link>
             )}
+            {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
+                session and the role, so an account switch or a role change reads the count again
+                (DEC-29.5, round 2). */}
+            {canWrite(session.me.role) && inboxDenied && (
+              <Link to={INBOX_PATH} navigate={navigateRoute}>
+                Inbox
+              </Link>
+            )}
+            {canWrite(session.me.role) && !inboxDenied && (
+              <InboxLink
+                key={`${session.me.id}:${session.me.role}:${session.epoch}`}
+                refresh={inboxRefresh}
+                navigate={navigateRoute}
+                onSignedOut={screenSignedOut}
+                onAccessLost={inboxAccessLost}
+              />
+            )}
             <Link to={PROJECTS_PATH} navigate={navigateRoute}>
               Projects
             </Link>
@@ -393,6 +424,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
               onSessionChanged={accessLost}
               adminCheck={adminCheck}
               search={searchFor(session.me)}
+              onInboxChanged={refreshInbox}
+              inboxDenied={inboxDenied}
+              onInboxDenied={inboxAccessLost}
             />
           </MountInteraction.Provider>
         </div>
@@ -411,11 +445,15 @@ interface ScreenProps {
   onSessionChanged: () => void;
   adminCheck: AdminCheck;
   search: SearchMemory | null;
+  onInboxChanged: () => void;
+  inboxDenied: boolean;
+  onInboxDenied: () => void;
 }
 
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen(props: ScreenProps) {
   const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck, search } = props;
+  const { onInboxChanged, inboxDenied, onInboxDenied } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -469,6 +507,27 @@ function Screen(props: ScreenProps) {
       <NotFound navigate={navigate} />
     );
   }
+  // Packet 031 (NT-03, AC-21): the inbox for Contributors and administrators only.
+  if (route.name === "inbox") {
+    // Round 4: the denial stays until /me answers. Nothing mounts that reads the inbox.
+    if (inboxDenied) {
+      return <InboxDenied />;
+    }
+    return canWrite(me.role) ? (
+      // Round 2 (NT-02, AC-29): the role is in the key, as for Search (packet 037), so a role
+      // change drops the rows and labels loaded under the old role.
+      <Inbox
+        key={`${me.id}:${me.role}`}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onCountChanged={onInboxChanged}
+        onAccessLost={onInboxDenied}
+      />
+    ) : (
+      <NotFound navigate={navigate} />
+    );
+  }
   if (route.name === "projects" || route.name === "home") {
     return <ProjectList me={me} navigate={navigate} onSignedOut={onSignedOut} />;
   }
@@ -510,6 +569,16 @@ function Screen(props: ScreenProps) {
     );
   }
   return <NotFound navigate={navigate} />;
+}
+
+// Round 4 (PM-50 A): the inbox denial while the /me re-check runs. It sends no request.
+function InboxDenied() {
+  return (
+    <section aria-labelledby="inbox-heading">
+      <h2 id="inbox-heading">Inbox</h2>
+      <p role="alert">The inbox is not available for your role.</p>
+    </section>
+  );
 }
 
 function NotFound({ navigate }: { navigate: Navigate }) {
