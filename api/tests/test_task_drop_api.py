@@ -361,6 +361,7 @@ async def test_drop_in_current_column_and_self(app: FastAPI, world: World) -> No
     assert (same.status, same.json()) == (422, INVALID_REFERENCE)
     itself = await _drop(owner, cards["X"], "done", **_ids(before_id=cards["X"]))
     assert (itself.status, itself.json()) == (422, INVALID_REFERENCE)
+    assert itself.header("content-type") == "application/problem+json"  # round 3, finding 8
     assert await task_row(world.engine, cards["X"]["id"]) == before
 
 
@@ -386,6 +387,9 @@ async def test_adversarial_drop_bodies(app: FastAPI, world: World, drop: Any) ->
     result = await post(await world.browser(app, "owner"), f"/api/v1/tasks/{cards['A']['id']}/move",
                         body)  # fmt: skip
     assert result.status == 422, drop
+    # Round 3 (finding 8): a malformed field answers the `detail` list as application/json
+    assert result.header("content-type") == "application/json"
+    assert set(result.json()) == {"detail"}
     assert await task_row(world.engine, cards["A"]["id"]) == before
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query, Request, Response, status
 
@@ -46,6 +46,21 @@ from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
 
+# Packet 044 round 3 (Codex finding 8): the move route answers 422 in two formats. A missing or
+# unusable reference is a problem body. A malformed field is the FastAPI `detail` list
+# (`main._validation_failed`).
+MISSING_FIELD = {"type": "missing", "loc": ["body", "status"], "msg": "Field required"}
+MOVE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: {
+        "description": "A referenced record is unusable (problem body), or a field is malformed"
+        " (`detail` list).",
+        "content": {
+            **INVALID_REFERENCE_RESPONSE[422]["content"],
+            "application/json": {"example": {"detail": [MISSING_FIELD]}},
+        },
+    }
+}
+
 # CON-01 (packet 019): one strong entity tag of at most 18 digits, the detail revision.
 ENTITY_TAG = re.compile(r'"([0-9]{1,18})"')
 Limit = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
@@ -78,7 +93,7 @@ async def create_task(request: Request, actor: InteractiveActor, body: TaskCreat
         **WRITE_RESPONSES,
         **NOT_FOUND_RESPONSE,
         **MOVE_CONFLICT_RESPONSE,
-        **INVALID_REFERENCE_RESPONSE,
+        **MOVE_INVALID_RESPONSE,
     },
 )
 async def move_task(
