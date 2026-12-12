@@ -266,7 +266,7 @@ Round 1:
 - The generated rows changed, so the generator version is 3 with a new pinned digest.
 
 ## Review round 4 (Codex, tip `29e31e7`)
-David chose one more round. The items follow his list.
+David chose one more round. The items follow the list of David.
 - Item 1, isolation level (Codex finding 2): fixed. The command sets `READ COMMITTED` on its connection before `BEGIN`. `test_load_runs_at_read_committed` sets the database default to `serializable` and reads `SHOW transaction_isolation` inside the load. The value is `read committed`. Before the fix it was `serializable`.
 - Item 2, missing `disclosure_revision` row (Codex finding 3): fixed. The preflight counts the rows of `disclosure_revision` and refuses unless it finds exactly one. The message is "the table disclosure_revision has 0 rows, and the load needs its one row", with exit status 1. Before the fix, the load exited with `0`. `dev-seed` is not changed. "Follow-ups" lists the same gap there.
 - Item 3, `outbox_pos` (Codex finding 4): fixed. The preflight checks `outbox_pos` with the other relations. Before the fix, the load failed after `COPY` with `failed (ProgrammingError)`.
