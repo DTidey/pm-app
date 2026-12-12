@@ -30,7 +30,14 @@ from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.errors import RevisionConflictError
 from pm.modules.tasks.ranks import Column
 from pm.modules.tasks.reorder import reorder_task
-from pm.modules.tasks.schemas import ReorderEdge, TaskCreate, TaskMove, TaskReorder, TaskUpdate
+from pm.modules.tasks.schemas import (
+    ReorderEdge,
+    TaskCreate,
+    TaskDrop,
+    TaskMove,
+    TaskReorder,
+    TaskUpdate,
+)
 from pm.modules.tasks.service import create_task, move_task
 from pm.policy import write
 from task_support import OVERLAP_TIMEOUT_SECONDS, board_order, task_row
@@ -186,6 +193,39 @@ async def test_reorder_against_move_on_one_column(
     columns = await _columns(world, TODO, DONE)
     assert (columns["project:todo"], columns["project:done"]) == (["C", "A"], ["B"])
     assert (columns["team:todo"], columns["team:done"]) == (["A", "C"], ["B"])
+
+
+# Packet 044 AC9: a drop between X and Y in In Progress and a reorder of Z to the top of the same
+# column, on the project board. Both lock the destination column, then every task row of it in
+# ID order. Both serial orders give In Progress [Z, X, A, Y] on the project board, and the drop
+# puts A at the bottom of the team column (DEC-27). No deadlock and no retry.
+@pytest.mark.parametrize("order", [["drop", "reorder"], ["reorder", "drop"]])
+async def test_drop_against_reorder_in_destination(
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, order: list[str]
+) -> None:
+    a, x, y, z = [await _new(runtime, world, title) for title in ("A", "X", "Y", "Z")]
+    for task_id in (x, y, z):
+        await _move(runtime, world, task_id, IN_PROGRESS)
+    retries = _spy_on_retries(monkeypatch)
+    overlap = _barrier_before_columns(monkeypatch, task_service, reorder_module)
+    owner = await world.actor("owner")
+    drop = TaskMove(
+        status=IN_PROGRESS,
+        expected_workflow_revision=1,
+        expected_scope_revision=1,
+        drop=TaskDrop(board=Board.PROJECT, before_id=x, after_id=y),
+    )
+    top = TaskReorder(board=Board.PROJECT, column=IN_PROGRESS, to=ReorderEdge.TOP)
+    writes: dict[str, Write] = {
+        "drop": lambda: move_task(runtime, owner, a, drop),
+        "reorder": lambda: reorder_task(runtime, owner, z, top),
+    }
+    await _in_order(order, writes, overlap)
+    assert retries == []
+    columns = await _columns(world, TODO, IN_PROGRESS)
+    assert columns["project:in_progress"] == ["Z", "X", "A", "Y"]
+    assert columns["team:in_progress"] == ["X", "Y", "Z", "A"]
+    assert columns["project:todo"] == columns["team:todo"] == []
 
 
 # AC6 (spec 025 section d3): a move and a team change of the same task, in both orders. The

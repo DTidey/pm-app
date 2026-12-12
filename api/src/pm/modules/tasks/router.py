@@ -74,11 +74,17 @@ async def create_task(request: Request, actor: InteractiveActor, body: TaskCreat
 
 @router.post(
     "/tasks/{task_id}/move",
-    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **MOVE_CONFLICT_RESPONSE},
+    responses={
+        **WRITE_RESPONSES,
+        **NOT_FOUND_RESPONSE,
+        **MOVE_CONFLICT_RESPONSE,
+        **INVALID_REFERENCE_RESPONSE,
+    },
 )
 async def move_task(
     request: Request, actor: InteractiveActor, task_id: uuid.UUID, body: TaskMove
 ) -> TaskCard:
+    """Packet 044: `drop` places the card at the drop position of a drag to another column."""
     return await service.move_task(request.app.state.engine, actor, task_id, body)
 
 

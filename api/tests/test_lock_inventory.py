@@ -48,6 +48,10 @@ PATHS: dict[str, list[str]] = {
     # Round 3 (Codex finding 2): an operational task on the project board, a 409 and a rollback.
     "reorder, operational task on the project board": ["test_reorder_operational_on_project_board"],
     "reorder repair": ["test_reorder_repair"],
+    # Packet 044: a move with a drop position, with its respace and its repair
+    "move with a drop position": ["test_move_drop", "test_drop_against_reorder_in_destination"],
+    "move drop respace": ["test_move_drop_respace"],
+    "move drop repair": ["test_move_drop_repair"],
     # Round 4 (Codex finding 2): a valid named column that the target card left. A 409 and a
     # rollback, after the column lock and the task row locks (David, PM-44 A, 2026-12-10).
     "reorder, stale column": ["test_reorder_stale_column"],
@@ -68,9 +72,11 @@ PATHS: dict[str, list[str]] = {
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
+DROP_PATHS = ["move with a drop position", "move drop respace", "move drop repair"]
 TASK_PATHS = [
     "create",
     "move",
+    *DROP_PATHS,
     "text edit",
     "team change",
     "project link",
@@ -83,6 +89,7 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.tasks.ranks", "lock_columns", "advisory"): [
         "create",
         "move",
+        "move with a drop position",
         "reorder",
         "reorder, stale column",
         "team change",
@@ -90,7 +97,10 @@ SITES: dict[Site, list[str]] = {
         "dev-seed",
     ],
     ("pm.modules.tasks.service", "_insert_task", "lock_columns"): ["create"],
-    ("pm.modules.tasks.service", "move_task.work", "lock_columns"): ["move"],
+    ("pm.modules.tasks.service", "move_task.work", "lock_columns"): [
+        "move",
+        "move with a drop position",
+    ],
     ("pm.modules.tasks.reorder", "reorder_task.work", "lock_columns"): [
         "reorder",
         "reorder, stale column",
@@ -101,13 +111,17 @@ SITES: dict[Site, list[str]] = {
     # Step 4: the task row locks, and their callers
     ("pm.modules.tasks.service", "_lock_task", "for"): [
         "move",
+        "move with a drop position",
         "text edit",
         "team change",
         "project link",
         "assignee add",
         "assignee remove",
     ],
-    ("pm.modules.tasks.service", "move_task.work", "_lock_task"): ["move"],
+    ("pm.modules.tasks.service", "move_task.work", "_lock_task"): [
+        "move",
+        "move with a drop position",
+    ],
     ("pm.modules.tasks.edit", "_update", "_lock_task"): [
         "text edit",
         "team change",
@@ -123,7 +137,9 @@ SITES: dict[Site, list[str]] = {
         "reorder repair",
         "reorder, operational task on the project board",
         "reorder, stale column",
+        *DROP_PATHS,
     ],
+    ("pm.modules.tasks.service", "move_task.work", "lock_task_rows"): DROP_PATHS,
     ("pm.modules.tasks.reorder", "reorder_task.work", "lock_task_rows"): [
         "reorder",
         "reorder, operational task on the project board",
@@ -132,7 +148,7 @@ SITES: dict[Site, list[str]] = {
     # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
     ("pm.operator.demo_fixture", "_insert_task", "task.insert"): ["dev-seed"],
-    ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move"],
+    ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move", *DROP_PATHS],
     ("pm.modules.tasks.edit", "_apply", "task.update"): [
         "text edit",
         "team change",
@@ -143,6 +159,8 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): [
         "reorder respace",
         "reorder repair",
+        "move drop respace",
+        "move drop repair",
     ],
     # Inserts that take FOR KEY SHARE on a task row (foreign key checks)
     ("pm.modules.activity.service", "record_task_activity", "insert activity"): [

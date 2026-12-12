@@ -402,10 +402,13 @@ async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.Monkey
     )
     calls: list[str] = []
     locked: list[list[uuid.UUID]] = []
-    module = "pm.modules.tasks.reorder"
-    spies = (("lock_projects", "project"), ("lock_columns", "column"),
-             ("lock_task_rows", "task rows"), ("respace_run", "respace"))  # fmt: skip
-    for name, label in spies:
+    reorder_module, placement_module = "pm.modules.tasks.reorder", "pm.modules.tasks.placement"
+    # Packet 044: the respace runs in the shared placement module
+    spies = (("lock_projects", "project", reorder_module),
+             ("lock_columns", "column", reorder_module),
+             ("lock_task_rows", "task rows", reorder_module),
+             ("respace_run", "respace", placement_module))  # fmt: skip
+    for name, label, module in spies:
         original = getattr(__import__(module, fromlist=[name]), name)
 
         async def spy(*args: Any, _original: Any = original, _label: str = label) -> Any:

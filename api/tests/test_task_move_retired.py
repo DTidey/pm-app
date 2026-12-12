@@ -188,9 +188,10 @@ async def test_retirement_after_concurrent_move(
     assert await value(world.engine, "SELECT retired FROM team WHERE id = :t", t=DATA) is False
 
 
-# AC1 (DEC-19): OpenAPI names both 409 problem types of the move route
+# AC1 (DEC-19): OpenAPI names every 409 problem type of the move route. Packet 044 adds the
+# reorder conflict of a drop position.
 def test_openapi_move_conflicts(app: FastAPI) -> None:
     move_route = app.openapi()["paths"]["/api/v1/tasks/{task_id}/move"]["post"]
     examples = move_route["responses"]["409"]["content"]["application/problem+json"]["examples"]
-    assert set(examples) == {"revision_conflict", "team_retired"}
+    assert set(examples) == {"revision_conflict", "team_retired", "reorder_conflict"}
     assert examples["team_retired"]["value"] == TEAM_RETIRED

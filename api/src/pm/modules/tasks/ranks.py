@@ -214,10 +214,18 @@ async def needs_repair(connection: AsyncConnection, column: Column, new_key: str
 
 
 async def repair_column(
-    connection: AsyncConnection, column: Column, moved: uuid.UUID, new_key: str
-) -> None:
+    connection: AsyncConnection,
+    column: Column,
+    moved: uuid.UUID,
+    new_key: str,
+    *,
+    write_moved: bool = True,
+) -> str:
     """ARCHITECTURE.md 5.3 "Rank repair", inline: rewrite every key of the column in the current
-    (rank, id) order, with the moved card at its new key. The visible order stays the same."""
+    (rank, id) order, with the moved card at its new key. The visible order stays the same.
+
+    Returns the repaired key of the moved card. Packet 044: a move writes that key in its own
+    UPDATE (`write_moved=False`), so the moved row is updated once in the transaction."""
     rank, _scope = _rank_and_scope(column.board)
     rows = (
         await connection.execute(
@@ -229,8 +237,10 @@ async def repair_column(
     # The new key lies strictly between its neighbours, so no other key equals it.
     order = sorted([(key, task_id) for key, task_id in rows] + [(new_key, moved)])
     fresh = generate_n_keys_between(None, None, len(order))
+    keys = [(task_id, key) for (_old, task_id), key in zip(order, fresh, strict=True)]
     await _write_ranks(
         connection,
         column,
-        [(task_id, key) for (_old, task_id), key in zip(order, fresh, strict=True)],
+        [(task_id, key) for task_id, key in keys if write_moved or task_id != moved],
     )
+    return next(key for task_id, key in keys if task_id == moved)

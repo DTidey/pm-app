@@ -9,6 +9,10 @@ collector of the write. A rejected change and a move to the current state add no
 Every write runs in `run_protected_write()` and takes its locks in the DEC-29.4 order:
 `disclosure_revision`, the project row, the board columns, then the task row. A move out of Done
 then reads the team row FOR SHARE (packet 023). The checks use the fresh actor of that transaction.
+
+Packet 044: a move with a drop position (KX-04, DEC-27) also locks every task row of the
+destination column on the drop board, with the moved task, in ID order (`lock_task_rows()`), before
+the task row lock of the move. The respace and the repair of that column can write any of them.
 """
 
 from __future__ import annotations
@@ -28,13 +32,24 @@ from pm.modules.activity.service import created_details, record_task_activity, w
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
-from pm.modules.tasks.errors import RevisionConflictError
+from pm.modules.tasks.errors import ReorderConflictError, RevisionConflictError
 from pm.modules.tasks.models import task, task_assignment
-from pm.modules.tasks.ranks import Board, bottom_rank, lock_columns, task_columns
+from pm.modules.tasks.placement import authorize_team_board, board_column, new_rank
+from pm.modules.tasks.ranks import (
+    Board,
+    Column,
+    bottom_rank,
+    lock_columns,
+    lock_task_rows,
+    needs_repair,
+    repair_column,
+    task_columns,
+)
 from pm.modules.tasks.schemas import (
     ProjectRef,
     TaskCard,
     TaskCreate,
+    TaskDrop,
     TaskMove,
     TaskView,
     TeamRef,
@@ -230,15 +245,42 @@ def _scope(row: Any) -> tuple[Any, ...]:
     return (row.workflow_state, row.project_id, row.team_id)
 
 
-async def _apply_move(
-    connection: AsyncConnection, actor: Actor, row: Any, state: WorkflowState
-) -> None:
-    """Save only workflow fields (CON-01). The card goes to the bottom of the destination column
-    on both boards (KX-04, Move to). detail_revision and scope_revision stay."""
+async def _destination_ranks(
+    connection: AsyncConnection,
+    actor: Actor,
+    row: Any,
+    state: WorkflowState,
+    drop: tuple[TaskDrop, Column] | None,
+) -> dict[Board, str]:
+    """KX-04: the bottom of the destination column on every board (Move to, a drop without a
+    position, a sorted drop). Packet 044 (DEC-27): a drop places the card at its position on the
+    drop board, and at the bottom on the other board. 409 when every named neighbour left."""
+    target = drop[1] if drop is not None else None
     ranks = {
         column.board: await bottom_rank(connection, column)
         for column in task_columns(row.project_id, row.team_id, {state})
+        if column != target
     }
+    if drop is not None:
+        key = await new_rank(connection, actor, drop[1], row.id, drop[0])
+        if key is None:
+            raise ReorderConflictError(await read_card(connection, actor, row.id))
+        if await needs_repair(connection, drop[1], key):  # the moved row is written once, later
+            key = await repair_column(connection, drop[1], row.id, key, write_moved=False)
+        ranks[drop[1].board] = key
+    return ranks
+
+
+async def _apply_move(
+    connection: AsyncConnection,
+    actor: Actor,
+    row: Any,
+    state: WorkflowState,
+    drop: tuple[TaskDrop, Column] | None = None,
+) -> None:
+    """Save only workflow fields (CON-01), with the ranks of `_destination_ranks()`.
+    detail_revision and scope_revision stay."""
+    ranks = await _destination_ranks(connection, actor, row, state, drop)
     await connection.execute(
         task.update()
         .where(task.c.id == row.id)
@@ -277,11 +319,31 @@ async def _refuse_retired_reopen(
         raise ConflictError(TEAM_RETIRED)
 
 
+async def _checked_drop(
+    connection: AsyncConnection, actor: Actor, locked: Any, body: TaskMove, target: Column | None
+) -> tuple[TaskDrop, Column] | None:
+    """Packet 044: the drop and its column, after the move authority passed. A drop in the current
+    column is a reorder (422). An operational task is on no project board (409, as the reorder).
+    A team board drop also needs the team board (403, as the reorder)."""
+    if body.drop is None:
+        return None
+    if body.status.value == locked.workflow_state:
+        raise InvalidReferenceError()
+    if target is None:
+        raise ReorderConflictError(await read_card(connection, actor, locked.id))
+    if body.drop.board is Board.TEAM:
+        await authorize_team_board(connection, actor, locked.team_id)
+    return body.drop, target
+
+
 async def move_task(
     engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, body: TaskMove
 ) -> TaskCard:
     """The narrow workflow move (CON-01, KX-08): any of the four states to any other. Packet 023
-    (DEC-43): not out of Done when the responsible team is retired."""
+    (DEC-43): not out of Done when the responsible team is retired. Packet 044: an optional drop
+    position on the board where the drag happened (KX-04, DEC-27)."""
+    if body.drop is not None and task_id in (body.drop.before_id, body.drop.after_id):
+        raise InvalidReferenceError()  # a card is never its own neighbour (422)
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskCard:
         fresh = authority.actor
@@ -291,6 +353,9 @@ async def move_task(
             projects = await lock_projects(connection, fresh, {seen.project_id: LockMode.SHARE})
         states = {WorkflowState(seen.workflow_state), body.status}
         await lock_columns(connection, task_columns(seen.project_id, seen.team_id, states))
+        target = None if body.drop is None else board_column(seen, body.drop.board, body.status)
+        if target is not None:
+            await lock_task_rows(connection, target, task_id)  # step 4, before any UPDATE
         locked = await _lock_task(connection, fresh, task_id)
         expected = (body.expected_workflow_revision, body.expected_scope_revision)
         # A change after the first read also gives 409, so the locked columns are the right ones.
@@ -303,8 +368,9 @@ async def move_task(
         if not authorize(fresh, Action.TASK_MOVE, record):
             raise ForbiddenError()
         await _refuse_retired_reopen(connection, locked, body.status)
+        drop = await _checked_drop(connection, fresh, locked, body, target)
         if body.status.value != locked.workflow_state:
-            await _apply_move(connection, fresh, locked, body.status)
+            await _apply_move(connection, fresh, locked, body.status, drop)
             # Spec 025, section c: the old and the new column, then the task page.
             column_changed(authority.events, locked, locked.workflow_state, Change.WORKFLOW)
             column_changed(authority.events, locked, body.status.value, Change.WORKFLOW)
