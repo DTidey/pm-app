@@ -39,14 +39,30 @@ function selectedTeam(teams: Team[], chosen: string): string {
   return teams.length === 1 ? teams[0].id : "";
 }
 
-// Packet 045: a chosen person who is not in the reloaded list is dropped, so the form never sends
-// that person (the packet 013 team rule). A failed list keeps the choice: the server checks it.
-function stillEligible(chosen: Person[], people: Person[] | null): Person[] {
-  if (people === null) {
-    return chosen;
-  }
+// Packet 045: the chosen people that a list confirms, with the names of that list.
+function confirmedBy(chosen: Person[], people: Person[]): Person[] {
   const eligible = new Map(people.map((person) => [person.id, person]));
   return chosen.flatMap((person) => eligible.get(person.id) ?? []);
+}
+
+// Packet 045 review round 2: the form shows and sends only people that the last successful list
+// confirmed. A successful list removes every absent person from the choice itself. An access
+// loss (not found, forbidden) clears the choice and the list. Any other failure keeps the last
+// successful list, so no unconfirmed ID comes back.
+interface Assignees {
+  answer: ApiResult<Person[]> | null;
+  confirmed: Person[] | null;
+  chosen: Person[];
+}
+
+function afterAnswer(state: Assignees, answer: ApiResult<Person[]> | null): Assignees {
+  if (answer?.kind === "ok") {
+    return { answer, confirmed: answer.data, chosen: confirmedBy(state.chosen, answer.data) };
+  }
+  if (answer?.kind === "not-found" || answer?.kind === "forbidden") {
+    return { answer, confirmed: null, chosen: [] };
+  }
+  return { ...state, answer };
 }
 
 function messageOf(result: ApiResult<unknown>): string {
@@ -75,7 +91,10 @@ export function TaskForm(props: TaskFormProps) {
   const peopleData = useApiData(loadPeople, onSignedOut);
   const loadProject = useCallback((i: Interaction) => getProject(projectId, i), [projectId]);
   const projectData = useApiData(loadProject, onSignedOut);
-  const [chosenPeople, setChosenPeople] = useState<Person[]>([]);
+  const [picked, setPicked] = useState<Assignees>({ answer: null, confirmed: null, chosen: [] });
+  if (picked.answer !== peopleData.result) {
+    setPicked(afterAnswer(picked, peopleData.result)); // React: adjust state when an input changes
+  }
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [chosenTeam, setChosenTeam] = useState("");
@@ -86,7 +105,7 @@ export function TaskForm(props: TaskFormProps) {
   const teams = teamsData.result?.kind === "ok" ? teamsData.result.data : [];
   const teamId = selectedTeam(teams, chosenTeam);
   const people = peopleData.result?.kind === "ok" ? peopleData.result.data : null;
-  const assignees = stillEligible(chosenPeople, people);
+  const assignees = picked.confirmed === null ? [] : confirmedBy(picked.chosen, picked.confirmed);
   const project = projectData.result?.kind === "ok" ? projectData.result.data : null;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -178,7 +197,7 @@ export function TaskForm(props: TaskFormProps) {
         chosen={assignees}
         disabled={pending}
         errors={errors.assignee_ids}
-        onChange={setChosenPeople}
+        onChange={(chosen) => setPicked((state) => ({ ...state, chosen }))}
       />
       {project !== null && <TaskCreateNotes project={project} team={teams.find((team) => team.id === teamId) ?? null} />}
       {projectData.result !== null && projectData.result.kind !== "ok" && (

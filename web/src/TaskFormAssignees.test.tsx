@@ -134,6 +134,52 @@ test("a chosen person missing from the reloaded list is dropped", async () => {
   expect(bodyOf(callsTo(fetchMock, CREATE)[0])).toMatchObject({ assignee_ids: [BOB.id] });
 });
 
+// AC7 review round 2: a person that a successful reload removed does not come back after a later
+// failed reload, and the create does not send that person
+test("a removed person stays removed after a failed reload", async () => {
+  let answer = () => peoplePage([ADA, BOB]);
+  const fetchMock = stubApi(routes({ [PEOPLE_READ]: () => answer() }));
+  await readyForm();
+  addPerson(ADA);
+  addPerson(BOB);
+  answer = () => peoplePage([BOB]);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Ada Lovelace" })).toBeNull());
+  answer = () => json({ type: "failed" }, 500);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText("The people list failed to load. You can create the task without assignees.");
+  expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove Bob Builder" })).toBeTruthy();
+  fillAndChooseTeam();
+  fireEvent.click(createButton());
+  await screen.findByText("Task T-9 created.");
+  expect(bodyOf(callsTo(fetchMock, CREATE)[0])).toMatchObject({ assignee_ids: [BOB.id] });
+});
+
+// AC7 review round 2: a reload that answers not found (project access lost) clears every chosen
+// person, and the create sends no assignee
+test("a not-found reload clears every chosen person", async () => {
+  let answer = () => peoplePage([ADA, BOB]);
+  const fetchMock = stubApi(routes({ [PEOPLE_READ]: () => answer() }));
+  await readyForm();
+  addPerson(ADA);
+  addPerson(BOB);
+  answer = () => json({ type: "not_found" }, 404);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText("No assignees");
+  expect(screen.queryByText(/Ada Lovelace|Bob Builder/)).toBeNull();
+  fillAndChooseTeam();
+  fireEvent.click(createButton());
+  await screen.findByText("Task T-9 created.");
+  expect(bodyOf(callsTo(fetchMock, CREATE)[0])).not.toHaveProperty("assignee_ids");
+});
+
 // AC7: a failed list shows its message, and the task is created without assignees
 test("a failed people list still allows a create without assignees", async () => {
   const fetchMock = stubApi(routes({ [PEOPLE_READ]: () => json({ type: "failed" }, 500) }));
