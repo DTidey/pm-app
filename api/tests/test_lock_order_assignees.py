@@ -1,4 +1,5 @@
 """Concurrent assignee adds and a stronger `user` row lock do not deadlock -- packet 041 AC3.
+Packet 045 AC6: a create with an assignee against a membership removal.
 
 DEC-29.4 (C), ARCHITECTURE.md 4.5 step 5. Two assignee adds with opposite actor and assignee
 IDs meet at a barrier right before their `user` row locks. The only write that takes a `user`
@@ -19,14 +20,18 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 import pm.auth.identity as identity
+import pm.modules.memberships.service as memberships_service
 import pm.modules.tasks.assignees as assignees
+import pm.modules.tasks.service as task_service
 from access_support import TEST_ISSUER, World, value
 from detail_support import INTRANET, PLATFORM
 from pm.auth.bootstrap import BootstrapOutcome
+from pm.modules.memberships.service import remove_member
 from pm.modules.tasks.assignees import add_assignee
 from pm.modules.tasks.schemas import TaskCreate
 from pm.modules.tasks.service import create_task
 from pm.operator.access_change import admin_bootstrap
+from pm.policy.errors import InvalidReferenceError
 from task_support import OVERLAP_TIMEOUT_SECONDS
 from test_lock_order_concurrency import _Overlap, _spy_on_retries
 from test_task_team_access import HOLD_SECONDS, Hold
@@ -203,4 +208,57 @@ async def test_assignee_add_against_bootstrap(
     assert await _assignees(world, task_id) == [contributor]
     role = await value(world.engine, 'SELECT role FROM "user" WHERE id = :u', u=contributor)
     assert role == "service_administrator"
+    assert await value(world.engine, "SELECT value FROM disclosure_revision") == revision + 1
+
+
+async def _platform_members(world: World) -> list[uuid.UUID]:
+    found = await value(
+        world.engine,
+        "SELECT coalesce(json_agg(user_id ORDER BY user_id), '[]') FROM team_membership"
+        " WHERE team_id = :t",
+        t=PLATFORM,
+    )
+    return [uuid.UUID(item) for item in found]
+
+
+# Packet 045 AC6: an operational create that names a Platform member as assignee, and the
+# removal of that member from Platform (an access change), in both orders. Create first: the
+# create holds `disclosure_revision` FOR SHARE and its `user` locks, and the removal waits for
+# the revision. Removal first: it holds the revision FOR UPDATE, and the create waits for it,
+# then finds the person ineligible (AC-17). No database error reaches the retry check. Each
+# result is the serial result of its order.
+@pytest.mark.parametrize("first", ["create", "removal"])
+async def test_create_with_assignee_against_member_removal(
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    owner = world.users["owner"]
+    assert owner in await _platform_members(world)
+    revision = await value(world.engine, "SELECT value FROM disclosure_revision")
+    retries = _spy_on_retries(monkeypatch)
+    creator, admin = await world.actor("contributor"), await world.actor("admin")
+    body = TaskCreate(title="Contested create", team_id=PLATFORM, assignee_ids=[owner])
+
+    async def create() -> Any:
+        try:
+            return await create_task(runtime, creator, body)
+        except InvalidReferenceError as error:
+            return error
+
+    def removal() -> Coroutine[Any, Any, Any]:
+        return remove_member(runtime, admin, PLATFORM, owner)
+
+    if first == "create":
+        hold = _hold_after_with_pid(monkeypatch, task_service, "lock_users")
+        created, _removed = await _ordered(world, hold, create, removal)
+        assert await _assignees(world, created.id) == [owner]
+    else:
+        hold = _hold_after_with_pid(monkeypatch, memberships_service, "bump_disclosure_revision")
+        _removed, created = await _ordered(world, hold, removal, create)
+        assert isinstance(created, InvalidReferenceError)
+        titles = await value(
+            world.engine, "SELECT count(*) FROM task WHERE title = :t", t="Contested create"
+        )
+        assert titles == 0
+    assert retries == []
+    assert owner not in await _platform_members(world)
     assert await value(world.engine, "SELECT value FROM disclosure_revision") == revision + 1

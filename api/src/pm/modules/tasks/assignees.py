@@ -12,7 +12,8 @@ Lock order (DEC-29.4): `disclosure_revision`, the project row, the task row, the
 `task_assignment` row (step 5).
 
 Packet 041: an add locks the actor and assignee `user` rows FOR KEY SHARE in ID order before
-its insert (step 5).
+its insert (step 5). Packet 045 moved that lock and the activity and notification of one new
+assignment to `assignment.py`, which the task create shares.
 """
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ from pm.live.enums import Change, EventType
 from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import assignee_details, record_task_activity
-from pm.modules.notifications.service import record_assignment_notification
 from pm.modules.projects.models import project
+from pm.modules.tasks.assignment import lock_users, record_assignment
 from pm.modules.tasks.detail import read_detail
 from pm.modules.tasks.errors import RevisionConflictError
 from pm.modules.tasks.models import task, task_assignment
@@ -94,18 +95,6 @@ async def _touch(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) 
     )
 
 
-async def _lock_users(connection: AsyncConnection, user_ids: set[uuid.UUID]) -> None:
-    """DEC-29.4 step 5 (packet 041): the `task_assignment` insert checks two foreign keys to
-    `user`, and each check takes FOR KEY SHARE in constraint order, not in ID order. Lock the
-    rows first, in one statement in ID order, so the checks find them already held."""
-    await connection.execute(
-        select(user.c.id)
-        .where(user.c.id.in_(user_ids))
-        .order_by(user.c.id)
-        .with_for_update(read=True, key_share=True)
-    )
-
-
 async def _insert(
     connection: AsyncConnection,
     actor: Actor,
@@ -114,7 +103,7 @@ async def _insert(
     events: OutboxEvents,
 ) -> bool:
     """The new row, the events and the notification. False when the row exists already."""
-    await _lock_users(connection, {actor.user_id, user_id})
+    await lock_users(connection, {actor.user_id, user_id})
     statement = (
         insert(task_assignment)
         .values(task_id=locked.id, user_id=user_id, created_by=actor.user_id)
@@ -124,19 +113,9 @@ async def _insert(
     if await connection.scalar(statement) is None:
         return False  # the task row lock makes this a second guard only
     await _touch(connection, actor, locked.id)
-    event_id = await record_task_activity(
-        connection,
-        actor_id=actor.user_id,
-        action=ActivityAction.TASK_ASSIGNEE_ADDED,
-        task_id=locked.id,
-        project_id=locked.project_id,
-        details=assignee_details(user_id),
-    )
+    notified = await record_assignment(connection, actor, locked.id, locked.project_id, user_id)
     _assignee_events(events, locked)
-    if user_id != actor.user_id:  # NT-01: omit the actor
-        await record_assignment_notification(
-            connection, recipient_id=user_id, task_id=locked.id, activity_id=event_id
-        )
+    if notified:
         events.add(EventType.NOTIFICATIONS_CHANGED, {"user_id": user_id, "task_id": locked.id})
     return True
 

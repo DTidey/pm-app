@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-import pm.modules.tasks.assignees as assignees_module
+import pm.modules.tasks.assignment as assignment_module
 from access_support import World
 from detail_support import DATA, FINANCE, INTRANET, PLATFORM, PRIVATE
 from identity_support import execute, scalar
@@ -165,6 +165,53 @@ async def test_create_operational_task(
         *OUTBOX,
     ]
     _check(_only_write(recorder), expected)
+
+
+# Packet 045 AC5: a create with assignees locks the actor and assignee `user` rows FOR KEY SHARE
+# at step 5 in ascending ID order, in one statement, after the columns and before the task
+# insert. The foreign key check of the insert then adds the team row only. Both ID orders of
+# actor and assignee, several assignees, and an actor who assigns themself (one row).
+@pytest.mark.parametrize(
+    ("actor", "people"),
+    [
+        ("owner", ["contributor"]),
+        ("contributor", ["owner"]),
+        ("contributor", ["contributor", "owner", "stranger"]),
+        ("owner", ["owner"]),
+    ],
+    ids=["actor-lower-id", "actor-higher-id", "several", "self"],
+)
+async def test_create_with_assignees(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder, actor: str, people: list[str]
+) -> None:
+    assert world.users["owner"] < world.users["contributor"]  # the ids above name a real order
+    ids = [world.users[name] for name in people]
+    body = TaskCreate(title="Assigned", team_id=PLATFORM, project_id=INTRANET, assignee_ids=ids)
+    created = await create_task(runtime, await world.actor(actor), body)
+    expected = [
+        *_start(),
+        (2, "project", INTRANET, SHARE),
+        *_columns(INTRANET, PLATFORM, TODO),
+        *[(5, "user", user_id, KEY_SHARE) for user_id in sorted({world.users[actor], *ids})],
+        (5, "team", PLATFORM, KEY_SHARE),
+        *OUTBOX,
+    ]
+    _check(_only_write(recorder), expected)
+    assert created.status is TODO
+
+
+# Packet 045 AC5 adversarial: a create that names an ineligible person (no access to the
+# restricted project) fails before the column locks. It takes no column and no `user` lock.
+async def test_create_ineligible_assignee_locks_no_user(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    ids = [world.users["contributor"], world.users["stranger"]]
+    body = TaskCreate(title="Refused", team_id=PLATFORM, project_id=PRIVATE, assignee_ids=ids)
+    with pytest.raises(InvalidReferenceError):
+        await create_task(runtime, await world.actor("owner"), body)
+    (write,) = recorder.writes()
+    assert write.end == "rollback"
+    _check(write, [*_start(), (2, "project", PRIVATE, SHARE)])
 
 
 async def _move(
@@ -541,7 +588,8 @@ async def test_assignee_add_failure_after_insert_releases_user_locks(
     async def fail(*_args: Any, **_kwargs: Any) -> None:
         raise _AfterInsert
 
-    monkeypatch.setattr(assignees_module, "record_task_activity", fail)
+    # Packet 045: the add writes its activity through the shared `assignment.py`.
+    monkeypatch.setattr(assignment_module, "record_task_activity", fail)
     recorder.clear()
     with pytest.raises(_AfterInsert):
         await add_assignee(runtime, await world.actor("owner"), created.id, contributor)
