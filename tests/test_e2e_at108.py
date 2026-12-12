@@ -328,7 +328,7 @@ def test_round3_address_and_history_checks() -> None:
         "new RegExp(`^/tasks/${UUID}$`),",
         "unexpected fragment",
         "export function returnStateProblems(",
-        '["account,projectId,query", "projectId,query", "account"].includes(keys.join(","))',
+        'if (!STATE_KEY_SETS.has(keys.join(","))) {',
         "export async function recordHistoryWrites(",
         'for (const method of ["pushState", "replaceState"] as const) {',
         'const problems = shown.length === 0 ? ["no history write recorded"] : [];',
@@ -394,6 +394,30 @@ def test_switch_return_from_the_known_task() -> None:
     assert 'const KNOWN_TASK = "Agree the page list";' in spec
     assert "the return from the known task restores the filter for A" in spec
     assert "B returns to the board from the task: the filter stays empty" in spec
+
+
+# Packet 048: the checker accepts the task opening of packet 043 with IDs only, on its own task
+# path, and the account switch accepts only the task opening of B, never the account of A
+def test_task_opening_group_and_own_opening_of_b() -> None:
+    shared = (TESTS / "browser-state.ts").read_text("utf-8")
+    for text in (
+        '["account"], ["projectId", "query"], ["openingProjectId", "openingTaskId"]',
+        "path !== `/tasks/${openingTaskId}`",
+        "const state = returnStateProblems(write.state, forbidden, path);",
+        "returnStateProblems(state.historyState, forbidden, state.path)",
+        "export async function ownTaskOpening(page: Page)",
+    ):
+        assert text in shared, text
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    for text in (
+        "firstAccount = String(opening.account);",
+        'expect(own.account, "the account of B").not.toBe(firstAccount);',
+        'expect(own.openingProjectId, "the project of the task, as B reads it").toBe(website.id);',
+        'await expect.poll(() => returnState(two), "only the task opening of B").toEqual(own);',
+    ):
+        assert text in spec, text
+    checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    assert "a task opening with data, a non-ID, a missing half or another task fails" in checks
 
 
 # Round 4 (PM-33 A, F1): the screen 401 case holds the Cache Storage delete of the purge and
