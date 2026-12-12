@@ -188,9 +188,24 @@ async def test_retirement_after_concurrent_move(
     assert await value(world.engine, "SELECT retired FROM team WHERE id = :t", t=DATA) is False
 
 
-# AC1 (DEC-19): OpenAPI names both 409 problem types of the move route
+# AC1 (DEC-19): OpenAPI names every 409 problem type of the move route. Packet 044 adds the
+# reorder conflict of a drop position.
 def test_openapi_move_conflicts(app: FastAPI) -> None:
     move_route = app.openapi()["paths"]["/api/v1/tasks/{task_id}/move"]["post"]
     examples = move_route["responses"]["409"]["content"]["application/problem+json"]["examples"]
-    assert set(examples) == {"revision_conflict", "team_retired"}
+    assert set(examples) == {"revision_conflict", "team_retired", "reorder_conflict"}
     assert examples["team_retired"]["value"] == TEAM_RETIRED
+
+
+# Packet 044 round 3 (Codex finding 8): OpenAPI names both 422 formats of the move route, and the
+# drop tests check the answers (`test_task_drop_api.py`)
+def test_openapi_move_validation_formats(app: FastAPI) -> None:
+    move_route = app.openapi()["paths"]["/api/v1/tasks/{task_id}/move"]["post"]
+    content = move_route["responses"]["422"]["content"]
+    assert set(content) == {"application/problem+json", "application/json"}
+    assert content["application/problem+json"]["example"]["type"] == "invalid_reference"
+    assert set(content["application/json"]["example"]) == {"detail"}
+    # Round 4 (Codex finding 3): the generated validation schema stays, and it resolves
+    schema = content["application/json"]["schema"]
+    assert schema == {"$ref": "#/components/schemas/HTTPValidationError"}
+    assert "HTTPValidationError" in app.openapi()["components"]["schemas"]

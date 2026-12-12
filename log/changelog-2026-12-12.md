@@ -116,3 +116,107 @@
 - The user confirmed the notes that the form showed at Create. When they changed, the create sends nothing and asks the user to read them again.
 - No new loading state in `useApiData`: the check compares the last successful answers only. The server checks eligibility in the write transaction for the race after the send.
 
+# Packet 044: drag to another column with a drop position
+
+## Why the drop position is part of the move
+- KX-08 says that dragging and Move to invoke one narrow workflow operation. A second route for a drag breaks that rule.
+- So `POST /api/v1/tasks/{task_id}/move` takes an optional `drop` object. Without it, the move is the packet 012 move.
+
+## Why the drop reuses the reorder neighbour model
+- KX-10 decides the answers when a named neighbour left. One model keeps one behaviour for the drag within a column and the drag to another column.
+- The helpers moved from `reorder.py` to `placement.py`. `reorder.py` imports `service.py`, so the move service cannot import `reorder.py` without an import cycle.
+
+## Why cards stay draggable while sorted
+- KX-11 turns off "drag to reorder within a column" while sorted. It also says that a move to another column still works.
+- AT-139 bullet 2 tests a drag to another column while sorted. ARCHITECTURE.md 5.3 says "Moves to another column stay available".
+- The brief said "No drag while a sort is active ... as today". The brief also closes the AT-139 drag. So the packet reads that sentence as the drag within a column.
+
+## Why the client sends no drop position while sorted
+- The sort lives in the page address only (KX-11). The server does not know it.
+- Without a position, the move puts the card at the bottom on both boards, which is the KX-04 rule for a sorted drag.
+
+## Why the drop locks the whole destination column
+- The respace and the repair can write any card of the destination column on the drop board, also cards that the actor cannot read.
+- `lock_task_rows()` locks the moved task and every card of that column in one statement, in ID order. The move then takes its own row lock again in the same mode, so nothing is upgraded.
+
+## Why the repair writes the moved row once
+- The first version wrote the moved row in the move UPDATE and again in the repair. The lock recorder showed `KEY SHARE` locks on the team and user rows after the task rows.
+- PostgreSQL runs the foreign key checks of an UPDATE again when the old row version was written by the same transaction (`RI_FKey_fk_upd_check_required`).
+- `repair_column(..., write_moved=False)` now returns the moved key, and the move UPDATE writes it. The exact lock list of `test_move_drop_repair` checks this.
+
+## Why a drop below the cards goes after the last loaded card
+- KX-10 and DEC-44.5 place a card relative to its visible neighbours. Cards that are not loaded keep their place.
+
+# Packet 044, review round 2 (Codex round 1)
+
+## Why the placement plans its keys in memory
+- Round 1 wrote the moved row once. The respace and the repair still wrote some neighbour rows twice.
+- In a team column, such a neighbour can belong to another project. Its second UPDATE runs the foreign key checks again and locks that project after the task rows (DEC-29.4).
+- `rank_plan.py` computes the respace and the repair from one read of the column. `write_ranks()` then writes each changed row once.
+- The generalising check found the same double write in the reorder. The reorder now uses the same plan. The new lock tests fail on the round 1 code for both writes.
+
+## Why the drag keeps the card of its start
+- The drop read the card again from the current board. A focus reload during the drag gave it newer revisions, so a stale action passed the CON-01 check.
+- The drag now keeps the card, its column and its revisions. A changed card cancels the drop with a notice, and the user drags again.
+
+## Why a card drag carries its own data type
+- While the board was busy, the cards had no drag-end handler. A cancelled drag left its state behind, and a later file drop on a column moved the card.
+- The drag-end handler now stays attached. A drop also needs the data type `application/x-pm-card`, so a foreign drop never moves a card, even with a stale drag state.
+
+## Why the saved message checks the reloaded board
+- KX-08 asks for a saved message and a task link when a moved card falls outside the filter or the page. The server pages and filters the board, so only the reloaded answer can tell.
+- The link uses the same `Link` form as the card titles, with the board return state.
+
+## Why the concurrency test holds the first writer
+- The barrier checked the arrival order before the shared column lock. So both runs possibly took the locks in the same order.
+- The first writer now holds after its column lock and its task rows. The test checks with `pg_blocking_pids()` that the second writer waits for it.
+
+# Packet 044, review round 3 (Codex round 2)
+
+## Why a background load waits for the drag end
+- RT-02 says that a dragged card does not move until the drop ends. A focus reload during a drag moved or removed the card under the pointer.
+- The window focus reload and the reload after a create now wait while a drag runs. They run once after the drop, the drag end or the end of the columns.
+- The drag-start revision check stays as the second guard, for a read that is not deferred.
+
+## Why a denial does not wait
+- AC-29 removes data that the user can no longer read at once. So a board read that answers `401`, `403` or `404` applies at once, also during a drag.
+- The columns go with the denial, so the drag ends with them. The deferred load and the pending saved message are dropped.
+
+## Why a denial clears the saved link
+- The link names a task. After a denial, the user possibly cannot read that task, so the page must not show its ID or its link.
+
+## Why a saved move waits for the current view
+- A filter change drops the follow-up read of a move. Round 2 then lost the saved message, although the new view hid the card.
+- The move now stays pending in the queue state. The first load of the current view decides the saved message and the link.
+
+## Why a reorder counts the old key of its card
+- The column read left out the moved card. When it held the only overlong key, the reorder skipped the full-column repair of packet 017 AC6.
+- The read now includes the moved card, so its old key counts. A drop has no old key in the destination column, so it does not change.
+
+## Why the move route documents two 422 formats
+- A missing reference answers a problem body. A malformed field answers the FastAPI `detail` list as `application/json`.
+- The move route names both. The shared `INVALID_REFERENCE_RESPONSE` lives outside the tasks module, so its change is a follow-up.
+
+# Packet 044, review round 4 (Codex round 3)
+
+## Why the saved link needs a task read
+- KX-08 asks for a "permitted task link". A board answer without the card does not prove that the user can still read the task.
+- An owner can link the task to a restricted project after the move. The board still answers `200`, but the task answers `404` for this user.
+- So the board reads the task before it shows the ID and the link. The read runs in the queue unit of the deciding load, so the one-request rule holds.
+
+## Why every view change starts a new generation
+- Only a filter change dropped an old board read. A sort or Done scope change let an old answer decide the saved notice of the new view.
+- One rule now covers the three view changes. The filter generation of packet 024 becomes the view generation.
+
+## Why the route names the validation schema
+- FastAPI does not merge a route-level `422` with the entry that it generates. The route entry therefore names `HTTPValidationError` by reference.
+
+# Packet 044, review round 5 (Codex round 4, final round)
+
+## Why the move notice waits for the access decision
+- The notice named the task as soon as the move succeeded. The task read can still answer `403` or `404` afterwards.
+- So the notice says "The move is saved." until the board shows the card or the task read answers `200`.
+
+## Why the task read uses the view abort signal
+- A view change left the task read in the queue, and other reads waited for it.
+- The task read now runs through `read()` with the view abort signal. A view change aborts it, and a late `401` still ends the session.

@@ -159,12 +159,14 @@ def conflict_response(*bodies: dict[str, Any]) -> dict[int | str, dict[str, Any]
 
 
 # Packet 023 (DEC-43): the move route answers 409 for a stale revision or a task of a retired team
-# that leaves Done.
+# that leaves Done. Packet 044: also for a drop position whose named neighbours all left the
+# destination column, or a drop on a board where the task is not (as the reorder).
 MOVE_CONFLICT_RESPONSE: dict[int | str, dict[str, Any]] = {
     409: {
-        **conflict_response(REVISION_CONFLICT, TEAM_RETIRED)[409],
+        **conflict_response(REVISION_CONFLICT, TEAM_RETIRED, REORDER_CONFLICT)[409],
         "description": "The expected revisions are stale (`current` holds the record), or the task"
-        " leaves Done and its responsible team is retired.",
+        " leaves Done and its responsible team is retired, or the drop position is not in the"
+        " destination column any more (`current` holds the card).",
     }
 }
 

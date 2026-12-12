@@ -8,11 +8,15 @@
 //
 // Packet 024: the board filters (KX-03). The address holds the filter keys, and the text stays in
 // page memory (KX-07). A filter change drops the requests of the old filter (useBoard).
+//
+// Packet 044: a drag to another column moves the card with a drop position (KX-04, DEC-27). It
+// goes through the same queue as Move to.
 import { useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
+import { useBoardDrag } from "./boardDrag";
 import { BoardFilterBar } from "./BoardFilterBar";
 import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
 import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
@@ -26,10 +30,11 @@ import {
   boardReturn,
   markBoardEntry,
   replaceQuery,
+  taskPath,
 } from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
-import { type BoardView, useBoard } from "./useBoard";
+import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
@@ -67,12 +72,24 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   );
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
+  // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
+  const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const report = (nextNotice: string, nextAlert: string) => {
     setNotice(nextNotice);
     setAlert(nextAlert);
+    setHidden(null);
   };
-  const board = useBoard(projectId, me.csrf_token, { order, done, filters }, onSignedOut, report);
+  const chosen = { order, done, filters };
+  // Round 3 (AC-29): a denied board read clears the saved notice, its task ID and the link.
+  const notes: BoardNotes = {
+    saved: setHidden,
+    denied: () => {
+      setNotice("");
+      setHidden(null);
+    },
+  };
+  const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
@@ -150,6 +167,13 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         />
       )}
       <p role="status">{notice}</p>
+      {hidden !== null && (
+        <p className="saved-link">
+          <Link to={taskPath(hidden.id)} navigate={openTask} state={returnTo}>
+            Open {hidden.display_id}
+          </Link>
+        </p>
+      )}
       {alert !== "" && <p role="alert">{alert}</p>}
       {/* The form stays mounted while a refresh fails, so a pending create keeps its text. */}
       {writer && formOpen && (
@@ -166,7 +190,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         <BoardColumns
           shown={shown}
           busy={busy}
-          onMove={writer ? (card, status) => void board.move(card, status) : undefined}
+          onCancel={(reason) => report(reason, "")}
+          onDragState={board.dragState}
+          onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
             writer && !isSorted(order) && !isSorted(shown.order)
@@ -186,7 +212,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
 interface BoardColumnsProps {
   shown: BoardView;
   busy: boolean;
-  onMove?: (card: TaskCard, status: WorkflowState) => void;
+  onCancel: (reason: string) => void;
+  onDragState: (active: boolean) => void;
+  onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   onLoadMore: (status: WorkflowState) => void;
   onDoneScope: (scope: DoneScope) => void;
@@ -198,6 +226,8 @@ interface BoardColumnsProps {
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
+  const { onCancel, onDragState } = props;
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -210,6 +240,7 @@ function BoardColumns(props: BoardColumnsProps) {
           moving={busy}
           onMove={onMove}
           onReorder={onReorder}
+          drag={drag}
           loadingMore={busy}
           onLoadMore={() => onLoadMore(column.status)}
           navigate={navigate}

@@ -5,7 +5,8 @@
 // the board answer that is current when it runs. Nothing moves on screen before the server
 // answers (packet 013).
 //
-// Packet 024: the board filters (KX-03). Each filter change starts a new filter generation. A read
+// Packet 024: the board filters (KX-03). Each filter change starts a new filter generation (packet
+// 044 round 4: each sort and Done scope change too, so this is the view generation). A read
 // of an older generation does not start, and its answer changes nothing. The change also aborts
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import { type BoardFilters, filterKey } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
+import { getTask } from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
 // A board answer with the order, the Done scope and the filters of its request. Column pages
@@ -46,6 +48,19 @@ export interface Chosen {
 }
 
 export type Report = (notice: string, alert: string) => void;
+// Packet 044 (KX-08): `saved` names a saved move whose card the current board does not show.
+// Round 3: `denied` clears that notice and its link when a board read denies access (AC-29).
+export interface BoardNotes {
+  saved: (card: TaskCard) => void;
+  denied: () => void;
+}
+// Round 3 (RT-02): the drag state of the board. A background load waits for the drag end.
+interface DragGate {
+  active: boolean;
+  deferred: boolean;
+}
+// The answers of a board read that deny access. They apply at once, also during a drag.
+const DENIALS: ReadonlySet<Kind> = new Set<Kind>(["signed-out", "forbidden", "not-found"]);
 type Kind = ApiResult<unknown>["kind"];
 
 const MOVE_FAILURES: Partial<Record<Kind, string>> = {
@@ -56,6 +71,11 @@ const MOVE_FAILURES: Partial<Record<Kind, string>> = {
 // Packet 023 (DEC-43): a task of a retired team does not leave Done. The server refuses the
 // move, so the card stays in Done after the reload.
 const TEAM_RETIRED = "The team of this task is retired, so the task stays in Done.";
+// Packet 044: the drop position of a drag is not in the destination column any more.
+const MOVE_PROBLEMS = new Map([
+  ["team_retired", TEAM_RETIRED],
+  ["reorder_conflict", "The cards of that column changed."],
+]);
 const REORDER_FAILURES: Partial<Record<Kind, string>> = {
   conflict: "This card moved.",
   forbidden: "You cannot reorder this task.",
@@ -73,7 +93,7 @@ interface Context {
   // Packet 024: the current filter generation, and the abort signal of its reads.
   generation: () => number;
   signal: () => AbortSignal;
-  newFilter: () => void;
+  newView: () => void;
   // Review round 5: every board request goes through `request`. It throws BoardClosed when the
   // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
   // unit then stops, so a closed board sends nothing more and applies nothing. Only a late 401
@@ -82,6 +102,10 @@ interface Context {
   setMounted: (on: boolean) => void;
   signedOut: () => void;
   report: Report;
+  notes: () => BoardNotes;
+  drag: DragGate;
+  // Round 3 (KX-08): a saved move waits here until a load of the current view decides.
+  moved: { card: TaskCard; status: WorkflowState } | null;
 }
 
 type Run = <T>(work: () => Promise<T>) => Promise<T>;
@@ -143,6 +167,10 @@ function ignoreClosed(error: unknown): undefined {
   throw error;
 }
 
+function shows(view: BoardView | null, id: string): boolean {
+  return view?.board.columns.some((column) => column.items.some((item) => item.id === id)) ?? false;
+}
+
 function columnOf(view: BoardView, status: WorkflowState) {
   return view.board.columns.find((column) => column.status === status);
 }
@@ -182,8 +210,62 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
       ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
       : answer,
   );
+  if (answer.kind === "ok") {
+    await decideSaved(ctx);
+  }
   return answer.kind;
 }
+
+// KX-08 (round 3): the board answer of the current view decides the saved message of a pending
+// move. A read that a view change dropped does not decide: the next read of the new view does.
+//
+// Round 4 (Codex finding 1, "permitted task link"): a card that the board does not show gets the
+// task ID and the link only when the task read answers 200 for this user. The read runs in the
+// current queue unit, so no other board request is in flight. A 403 or 404 gives the saved
+// notice without the ID and the link. A 401 ends the session. A card on the board needs no read.
+//
+// Round 5 (Codex findings 1 and 2): the move notice names the task only here, after the board
+// shows the card or the task read answers 200. The task read is a view read: a view change
+// aborts it and frees the queue, and a late 401 still ends the session (`read()`).
+async function decideSaved(ctx: Context) {
+  const pending = ctx.moved;
+  ctx.moved = null;
+  if (pending === null) {
+    return;
+  }
+  const label = WORKFLOW_LABELS[pending.status];
+  if (shows(ctx.view(), pending.card.id)) {
+    ctx.report(`${pending.card.display_id} moved to ${label}.`, "");
+    return;
+  }
+  let task: ApiResult<unknown>;
+  try {
+    task = await read(ctx, ctx.generation(), (signal) =>
+      getTask(pending.card.id, "background", signal),
+    );
+  } catch (error) {
+    if (error instanceof FilterChanged) {
+      ctx.moved = pending; // a view change during the read: the load of the new view decides
+    }
+    throw error;
+  }
+  if (task.kind === "signed-out") {
+    ctx.signedOut();
+    return;
+  }
+  if (task.kind !== "ok") {
+    ctx.report(SAVED_HIDDEN, "");
+    return;
+  }
+  ctx.report(`${pending.card.display_id} moved to ${label}. The board does not show it now.`, "");
+  ctx.notes().saved(pending.card);
+}
+
+// Round 4: the saved notice when the task read does not permit the link. It names no task.
+export const SAVED_HIDDEN = "The move is saved. The board does not show the task now.";
+export const REORDER_HIDDEN = "The reorder is saved. The board does not show the task now.";
+// Round 5: the move notice before the board or the task read permits the task ID.
+export const MOVE_SAVED = "The move is saved.";
 
 // A column answer replaces the column of the board answer it belongs to. The queue keeps the
 // answers in order. The identity check is the second line of defence.
@@ -252,21 +334,28 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
   }
 }
 
-async function move(ctx: Context, card: TaskCard, status: WorkflowState): Promise<void> {
+// Packet 044: `drop` is the drop position of a drag to another column (KX-04, DEC-27).
+async function move(
+  ctx: Context,
+  card: TaskCard,
+  status: WorkflowState,
+  drop?: Placement,
+): Promise<void> {
   ctx.report("", "");
-  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken()));
+  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
   }
   if (outcome.kind === "ok") {
-    ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
+    ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
+    ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
   const reloaded = await followUp(() => load(ctx, "background"));
   if (outcome.kind !== "ok") {
-    const retired = outcome.kind === "conflict" && outcome.problem === "team_retired";
-    const reason = retired ? TEAM_RETIRED : (MOVE_FAILURES[outcome.kind] ?? "The move failed.");
+    const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
+    const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
     ctx.report("", reloaded === "ok" ? `${reason} The board is reloaded.` : reason);
   }
 }
@@ -290,6 +379,10 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
   } else if (reload.kind === "failed") {
     ctx.report(notice, reload.message);
+  } else if (reload.kind === "ok" && !shows(ctx.view(), card.id)) {
+    // Packet 044 round 4 (generalising check): the column no longer shows the card, for example
+    // after an access change. The notice then names no task.
+    ctx.report(REORDER_HIDDEN, "");
   }
 }
 
@@ -299,32 +392,42 @@ export function useBoard(
   chosen: Chosen,
   onSignedOut: () => void,
   report: Report,
+  notes: BoardNotes,
 ) {
   const { busy, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
-  const latest = useRef({ chosen, csrfToken, onSignedOut, report });
+  const latest = useRef({ chosen, csrfToken, onSignedOut, report, notes });
   useLayoutEffect(() => {
-    latest.current = { chosen, csrfToken, onSignedOut, report };
+    latest.current = { chosen, csrfToken, onSignedOut, report, notes };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
   // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
+    const gate: DragGate = { active: false, deferred: false };
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     let generation = 0;
     let reads = new AbortController();
-    return {
+    const context: Context = {
       projectId,
       csrfToken: () => latest.current.csrfToken,
       view: () => (shown?.kind === "ok" ? shown.data : null),
       apply: (next) => {
         shown = next;
         setResult(next);
+        if (DENIALS.has(next.kind)) {
+          // Round 3 (AC-29): a denial applies at once. It ends the drag (the columns go), drops a
+          // deferred load and a pending saved message, and clears the saved notice and link.
+          gate.active = false;
+          gate.deferred = false;
+          context.moved = null;
+          latest.current.notes.denied();
+        }
       },
       chosen: () => latest.current.chosen,
       generation: () => generation,
       signal: () => reads.signal,
-      newFilter: () => {
+      newView: () => {
         generation += 1;
         reads.abort();
         reads = new AbortController();
@@ -349,14 +452,36 @@ export function useBoard(
       },
       signedOut: () => latest.current.onSignedOut(),
       report: (notice, alert) => latest.current.report(notice, alert),
+      notes: () => latest.current.notes,
+      drag: gate,
+      moved: null,
     };
+    return context;
   });
   // Every board unit runs in the queue and stops quietly when the board closed.
   const unit = useCallback(
     (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
     [run],
   );
-  useBoardLoads(unit, ctx, chosen);
+  // Round 3 (RT-02): a background load waits while a drag runs, and runs once after it.
+  const background = useCallback(() => {
+    if (ctx.drag.active) {
+      ctx.drag.deferred = true;
+      return Promise.resolve(undefined);
+    }
+    return unit(() => load(ctx, "background"));
+  }, [unit, ctx]);
+  const dragState = useCallback(
+    (active: boolean) => {
+      ctx.drag.active = active;
+      if (!active && ctx.drag.deferred) {
+        ctx.drag.deferred = false;
+        void unit(() => load(ctx, "background"));
+      }
+    },
+    [unit, ctx],
+  );
+  useBoardLoads(unit, ctx, chosen, background);
   // Review round 6: a write that a child component sends (Create task) also runs in the queue and
   // through `request`. It resolves to null when the board closed, so the caller does nothing more.
   // The raw queue stays inside this hook, so no call site can bypass the guard.
@@ -369,44 +494,50 @@ export function useBoard(
     result,
     busy,
     guarded,
-    refresh: (interaction: Interaction) => unit(() => load(ctx, interaction)),
+    refresh: (interaction: Interaction) =>
+      interaction === "background" ? background() : unit(() => load(ctx, interaction)),
+    dragState,
     loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
-    move: (card: TaskCard, status: WorkflowState) => unit(() => move(ctx, card, status)),
+    move: (card: TaskCard, status: WorkflowState, drop?: Placement) =>
+      unit(() => move(ctx, card, status, drop)),
     reorder: (card: TaskCard, placement: Placement, where: string) =>
       unit(() => reorder(ctx, card, placement, where)),
   };
 }
 
 // The automatic loads: the first load (with the mount interaction), each sort, Done scope or
-// filter change (a user action) and each window focus (background). A filter change first starts
-// a new filter generation (packet 024).
+// filter change (a user action) and each window focus (background). Round 4 (Codex finding 2):
+// every view change (filter, sort or Done scope) starts a new view generation first, by one rule.
+// So an old read changes nothing and never decides the saved notice of the new view.
 function useBoardLoads(
   unit: (work: () => Promise<unknown>) => Promise<undefined>,
   ctx: Context,
   chosen: Chosen,
+  background: () => Promise<undefined>,
 ) {
   const mountInteraction = useContext(MountInteraction);
   useEffect(() => {
     ctx.setMounted(true);
-    const onFocus = () => void unit(() => load(ctx, "background"));
+    const onFocus = () => void background(); // round 3: deferred while a drag runs
     window.addEventListener("focus", onFocus);
     return () => {
       ctx.setMounted(false);
       window.removeEventListener("focus", onFocus);
     };
-  }, [unit, ctx]);
+  }, [ctx, background]);
 
   const first = useRef(true);
   const { order, done } = chosen;
   const key = filterKey(chosen.filters);
-  const loadedKey = useRef(key);
+  const view = `${JSON.stringify(order)}|${done}|${key}`;
+  const loadedView = useRef(view);
   useEffect(() => {
     const interaction = first.current ? mountInteraction() : "user";
     first.current = false;
-    if (key !== loadedKey.current) {
-      loadedKey.current = key;
-      ctx.newFilter();
+    if (view !== loadedView.current) {
+      loadedView.current = view;
+      ctx.newView();
     }
     void unit(() => load(ctx, interaction));
-  }, [order, done, key, unit, ctx, mountInteraction]);
+  }, [view, unit, ctx, mountInteraction]);
 }

@@ -343,7 +343,7 @@ test("the move buttons stay disabled until the newest board answer arrives", asy
   renderBoard();
   await screen.findByText("T-1");
   fireEvent.click(moveButton("T-1", "Blocked"));
-  await screen.findByText("T-1 moved to Blocked.");
+  await screen.findByText("The move is saved."); // packet 044 round 5: no task ID before the reload
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
@@ -394,7 +394,7 @@ test("a focus refresh waits for the reload after a move", async () => {
   renderBoard();
   await screen.findByText("T-1");
   fireEvent.click(moveButton("T-1", "Blocked"));
-  await screen.findByText("T-1 moved to Blocked.");
+  await screen.findByText("The move is saved."); // packet 044 round 5: no task ID before the reload
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });

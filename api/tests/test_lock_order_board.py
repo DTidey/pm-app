@@ -40,6 +40,7 @@ from pm.modules.tasks.reorder import reorder_task
 from pm.modules.tasks.schemas import (
     ReorderEdge,
     TaskCreate,
+    TaskDrop,
     TaskMove,
     TaskReorder,
     TaskUpdate,
@@ -387,6 +388,157 @@ async def test_reorder_repair(world: World, runtime: AsyncEngine, recorder: Lock
     assert repaired != long_key and len(repaired) <= RANK_REPAIR_LENGTH  # repaired
     order = await board_order(world.engine, "team", PLATFORM, TODO.value)
     assert order == ["Row 0", "Row 1", "Moved"]
+
+
+def _drop_locks(project: uuid.UUID, rows: list[uuid.UUID]) -> list[Any]:
+    """Packet 044: a move from To Do to In Progress with a drop position. The four columns of the
+    move, then the moved task and every task of the destination column on the drop board in one
+    ordered statement, FOR NO KEY UPDATE. The later task row lock of the move is the same lock."""
+    return [
+        *_start(),
+        (2, "project", project, SHARE),
+        *_columns(project, PLATFORM, TODO, IN_PROGRESS),
+        *[(4, "task", row, NO_KEY_UPDATE) for row in sorted(rows)],
+        (5, "user", None, KEY_SHARE),
+        *OUTBOX,
+    ]
+
+
+def _with_owner(expected: list[Any], world: World) -> list[Any]:
+    return [
+        (step, table, world.users["owner"], mode) if table == "user" else (step, table, key, mode)
+        for step, table, key, mode in expected
+    ]
+
+
+async def _drop(runtime: AsyncEngine, world: World, moved: uuid.UUID, drop: TaskDrop) -> Any:
+    body = TaskMove(
+        status=IN_PROGRESS, expected_workflow_revision=1, expected_scope_revision=1, drop=drop
+    )
+    return await move_task(runtime, await world.actor("owner"), moved, body)
+
+
+# Packet 044 AC8 (move with a drop position, both boards): the destination column of the drop
+# board is locked row by row, after the column locks and before any UPDATE. No lock upgrade.
+@pytest.mark.parametrize("board", [Board.PROJECT, Board.TEAM])
+async def test_move_drop(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder, board: Board
+) -> None:
+    moved, first, second = [(await _new(runtime, world, title)).id for title in ("M", "X", "Y")]
+    for task_id in (first, second):
+        body = TaskMove(status=IN_PROGRESS, expected_workflow_revision=1, expected_scope_revision=1)
+        await move_task(runtime, await world.actor("owner"), task_id, body)
+    recorder.clear()
+    await _drop(runtime, world, moved, TaskDrop(board=board, before_id=first, after_id=second))
+    expected = _with_owner(_drop_locks(INTRANET, [moved, first, second]), world)
+    _check(_only_write(recorder), expected)
+    scope = INTRANET if board is Board.PROJECT else PLATFORM
+    assert await board_order(world.engine, board.value, scope, IN_PROGRESS.value) == ["X", "M", "Y"]
+
+
+async def _progress_column(runtime: AsyncEngine, world: World, ranks: list[str]) -> list[uuid.UUID]:
+    """The moved card in To Do, then one In Progress row for each rank, in rising ID order. The
+    last row is in Finance review, which `owner` cannot read: an unreadable card of the Platform
+    team column In Progress."""
+    moved = (await _new(runtime, world, "Moved")).id
+    rows = []
+    for index, rank in enumerate(ranks):
+        project = FINANCE if index == len(ranks) - 1 else INTRANET
+        rows.append(
+            await insert_task(
+                world.engine,
+                PLATFORM,
+                project,
+                title=f"Row {index}",
+                rank=rank,
+                state=IN_PROGRESS.value,
+                created_by=world.users["admin"],
+            )
+        )
+    return [moved, *rows]
+
+
+# Packet 044 AC8 (drop with a respace): the named neighbour shares its key with an unreadable card
+# of the team column. The respace rewrites that card, so its row is in the one ordered statement.
+async def test_move_drop_respace(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    moved, neighbour, hidden = await _progress_column(runtime, world, ["a1", "a1"])
+    recorder.clear()
+    await _drop(runtime, world, moved, TaskDrop(board=Board.TEAM, before_id=neighbour))
+    expected = _with_owner(_drop_locks(INTRANET, [moved, neighbour, hidden]), world)
+    _check(_only_write(recorder), expected)
+    assert (await task_row(world.engine, neighbour))["team_board_rank"] == "a1"
+    assert (await task_row(world.engine, hidden))["team_board_rank"] != "a1"  # respaced
+    order = await board_order(world.engine, "team", PLATFORM, IN_PROGRESS.value)
+    assert order == ["Row 0", "Moved", "Row 1"]
+
+
+# Packet 044 AC8 (drop with a rank repair): the unreadable card has a key longer than
+# RANK_REPAIR_LENGTH, so the drop rewrites every key of the destination column on the drop board.
+async def test_move_drop_repair(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
+    long_key = "a1" + "V" * RANK_REPAIR_LENGTH
+    moved, readable, hidden = await _progress_column(runtime, world, ["a1", long_key])
+    recorder.clear()
+    await _drop(runtime, world, moved, TaskDrop(board=Board.TEAM, before_id=readable))
+    expected = _with_owner(_drop_locks(INTRANET, [moved, readable, hidden]), world)
+    _check(_only_write(recorder), expected)
+    repaired = (await task_row(world.engine, hidden))["team_board_rank"]
+    assert repaired != long_key and len(repaired) <= RANK_REPAIR_LENGTH  # repaired
+    order = await board_order(world.engine, "team", PLATFORM, IN_PROGRESS.value)
+    assert order == ["Row 0", "Moved", "Row 1"]
+
+
+def _no_row_lock_after_tasks(write: Transaction) -> None:
+    """No project or team row lock comes after the first task row lock (DEC-29.4)."""
+    order = [(step, table) for step, table, _key in write.order()]
+    first_task = next(index for index, (_step, table) in enumerate(order) if table == "task")
+    late = [table for _step, table in order[first_task:] if table in {"project", "team"}]
+    assert late == [], order
+
+
+TWIN_KEY = "a1" + "V" * (RANK_REPAIR_LENGTH + 6)  # equal and too long: a respace, then a repair
+
+
+# Packet 044 AC8, review round 2 (Codex finding 1): the destination team column holds two equal,
+# overlong keys of two projects (Intranet refresh and Finance review). The drop respaces the run
+# and repairs the column. The plan is made in memory, so each row is written once. A second write
+# of a row would run its foreign key checks again and lock the Finance project and the team row
+# after the task rows.
+async def test_move_drop_respace_and_repair(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    moved, neighbour, twin = await _progress_column(runtime, world, [TWIN_KEY, TWIN_KEY])
+    recorder.clear()
+    await _drop(runtime, world, moved, TaskDrop(board=Board.TEAM, before_id=neighbour))
+    write = _only_write(recorder)
+    _check(write, _with_owner(_drop_locks(INTRANET, [moved, neighbour, twin]), world))
+    _no_row_lock_after_tasks(write)
+    order = await board_order(world.engine, "team", PLATFORM, IN_PROGRESS.value)
+    assert order == ["Row 0", "Moved", "Row 1"]
+    keys = [(await task_row(world.engine, row))["team_board_rank"] for row in (neighbour, twin)]
+    assert all(len(key) <= RANK_REPAIR_LENGTH for key in keys)
+
+
+# Packet 044 review round 2 (generalising check): the reorder had the same double write. The same
+# column in To Do, with the moved card there. Each row is written once, so the exact list holds
+# no project, team or user lock after the task rows.
+async def test_reorder_respace_and_repair(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    moved, neighbour, twin = await _team_column(runtime, world, [TWIN_KEY, TWIN_KEY])
+    recorder.clear()
+    body = TaskReorder(board=Board.TEAM, column=TODO, before_id=neighbour)
+    await reorder_task(runtime, await world.actor("owner"), moved, body)
+    write = _only_write(recorder)
+    column = Column(Board.TEAM, PLATFORM, TODO)
+    _check(write, _reorder_locks(INTRANET, column, [moved, neighbour, twin]))
+    _no_row_lock_after_tasks(write)
+    assert await board_order(world.engine, "team", PLATFORM, TODO.value) == [
+        "Row 0",
+        "Moved",
+        "Row 1",
+    ]
 
 
 # AC2 (text edit): no column lock. The project, then the task row.
