@@ -123,6 +123,17 @@
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
+Round 2:
+- The checks ran on the round 2 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
+- `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
+- `make test`, pytest: 3415 passed, 0 failed, 0 skipped, in 14 minutes 43 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run included.
+- In that run, `test_full_size_run` took 12.0 seconds, and the command reported `loaded in 10.4 s`. A separate run reported `loaded in 9.4 s` (10.9 seconds for the test).
+- `make test`, web: Vitest passed 27 files and 574 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `.github/scripts/validate_pr.py` passed on this draft, with `fe01851` as the base.
+
+Round 1:
 - The checks ran on the final branch tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change. `web/node_modules` came from `npm ci` in the worktree.
 - `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
 - `make test`, pytest: 3406 passed, 0 failed, 0 skipped, in 13 minutes 13 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run included.
