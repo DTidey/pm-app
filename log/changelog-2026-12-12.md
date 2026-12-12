@@ -133,3 +133,26 @@
 
 ## Why the generator version is 2
 - The cap and the grants change the generated rows, so the pinned digest changed. FIX-03 asks for a versioned generator.
+
+# Packet 046, review round 3 (Codex, tip 4e48082)
+
+## Why the table lock uses NOWAIT
+- `LOCK TABLE a, b` takes the tables one by one, in the order of the statement. The order is the name order, so `session` comes before `"user"`.
+- A sign-in that wrote `"user"` and then writes `session` waits for the load, while the load waits for `"user"`. PostgreSQL then ends one of them with a deadlock error.
+- With `NOWAIT`, the load stops at once with SQLSTATE `55P03`. The command reports "the database is busy" and writes nothing. The operator runs it again later.
+
+## Why the checks come before the first lock
+- `lock_disclosure_revision()` fails with a raw driver error when the table does not exist, for example at revision `0002`.
+- The checks of the name, `alembic_version` and the relations read only the catalogue and the version table. They take no application lock, so `disclosure_revision` stays the first lock of the load (DEC-29.4).
+- `to_regclass()` returns null for a missing relation, so the command can name it in the refusal.
+
+## Why the largest board takes its home teams first
+- A random draw for each task can miss a team. A stub draw that always takes the first team showed it: only 2 of the 4 teams had tasks.
+- The first 4 tasks now go to the 4 teams, one each.
+
+## Why the inversion comes from the smallest view
+- The board read hides archived tasks, and the default view also hides Done tasks outside the KX-05 window. An inversion among hidden tasks does not show.
+- The views are nested: default, expanded Done, all tasks. An inverted pair in the smallest view with two tasks is in every larger view too, so one swap covers all views.
+
+## Why the README example sets PM_DATABASE_URL
+- Compose checks every `${...:?}` variable of the file before it runs any service. `docker compose config` stops without `PM_DATABASE_URL`, also for the `operator` service.

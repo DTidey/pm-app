@@ -139,8 +139,8 @@ Each class count is its share of its task group, rounded with the largest remain
 - Each project task has a creator and assignees who are enabled Contributors or administrators who read the project (TK-03.P, `eligible_project_people`). Each operational task has a creator and assignees who are enabled Contributors or administrators and members of its active team (AC-17).
 - History (ACT-01): each task has a `task.created` event and one `task.assignee_added` event for each assignee. A task outside To do also has a `task.workflow_changed` event from To do.
 - Board orders (DEC-23): each board column gets fresh fractional keys from the pinned `fractional_indexing` library. The team board order follows the display numbers. The project board order is a seeded shuffle.
-- Where the shuffle keeps the team board order of the tasks of one team, the generator swaps the first and the last of them. So the two orders always differ for the same tasks.
-- The largest project has tasks on 4 active teams. Every other project board and every team board has fewer tasks than the largest board.
+- Where the shuffle keeps the team board order of the tasks of one team, the generator swaps the first and the last of them. Round 3: it takes them from the smallest board view with two tasks: the default view, then the expanded Done view, then all tasks. So the two orders differ in every view.
+- The largest project has tasks on 4 active teams. Round 3: its first 4 tasks go to the 4 teams, one each, and the seed places the rest. Every other project board and every team board has fewer tasks than the largest board.
 - Placement cap (round 2): every other project and every team gets at most the largest board size minus one tasks. The cap counts archived and older Done tasks too. A seeded choice that hits a full project is drawn again. A full team gives way to a team of the project with room, then to any active team with room.
 - Workload writers (round 2): two workload Contributors must read the largest board. When fewer read it, the generator adds user grants for the missing ones, chosen by the seed.
 
@@ -166,9 +166,12 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - The database name in `PM_MIGRATION_DATABASE_URL` is `pm_app_dev`, in any letter case. The command refuses before it connects.
   - `current_database()` is `pm_app_dev`, in any letter case. The command refuses before it writes.
   - The Alembic revision of the database is not the code head (FIX-03).
+  - Round 3: the database has no `alembic_version` table, or a relation of the load is missing at the code head. The relations are the eight loaded tables, the two display number sequences, `disclosure_revision` and `outbox`.
+  - Round 3: the name, revision and relation checks run before the first lock. They read only the catalogue and `alembic_version`. Then the command takes `disclosure_revision` `FOR UPDATE` as its first lock (DEC-29.4).
   - A table has rows. The command checks every ordinary and partitioned table in every schema except `pg_catalog`, `information_schema` and the `pg_toast` and `pg_temp` schemas. The message names the tables as `schema.table`.
   - Only `alembic_version`, `disclosure_revision` and `outbox` of the current schema can hold rows. `disclosure_revision` always has its one row, and `outbox` holds internal events only.
   - Before the check, the command locks every checked table `IN EXCLUSIVE MODE` until the commit. This mode blocks every insert and row lock of other transactions and allows reads (PostgreSQL 17, "Table-Level Locks"). So no row arrives between the check and the commit.
+  - Round 3: the lock uses `NOWAIT`. When another transaction already holds a lock on a checked table, the command refuses with "the database is busy: another transaction writes to it". A wait there can deadlock, because `LOCK TABLE` takes the tables in name order.
   - A database or network failure. The message names the error class only (OPS-04, as `notifications-purge`).
 - Exit status `2`, invalid input:
   - invalid settings
@@ -186,15 +189,15 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - AC2: The divisor 10 profile has 5,000 tasks (4,000 and 1,000) and a largest board of 500 tasks. Accounts, teams, projects, grants and memberships are the same as the full profile. Every class share of the "Profile" table is exact. A load into PostgreSQL 17 matches these counts.
 - AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. A pinned digest for seed 46 at divisor 10 guards the generator version.
 - AC4: The loaded data passes every constraint and foreign key, because the load uses the real schema. Every timestamp is before the reference time, and each project is older than its tasks. Each task row agrees with its history (ACT-01). Each assignee is eligible (TK-03.P, AC-17).
-- AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller, with and without the older Done cards. This holds at every seed and every divisor.
-- AC6: Project boards and team boards have different manual orders for the same tasks. For every project, team and state with more than one task, the order on the project board differs from the order on the team board. This includes the largest board. Every board column has unique keys.
+- AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Each of the 4 teams has tasks on it. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller, with and without the older Done cards. This holds at every seed and every divisor.
+- AC6: Project boards and team boards have different manual orders for the same tasks. Take every project, team and state with more than one task in a board view. Their order on the project board differs from their order on the team board. The views are the default view, the expanded Done view and all tasks. This includes the largest board. Every board column has unique keys.
 - AC7: The denied and restricted paths exist. Restricted projects have no grant, a grant to the retired team only or a grant to a suspended account only. For each of the 30 workload accounts, the expected counts of the generator equal the counts of `visible_projects()` and `visible_tasks()`. Workload viewers `0056`-`0060` read organisation projects only. At every seed, at least two workload Contributors read the largest board and are eligible people of it, so they can write on it.
 - AC8: The command `fixture-scale` loads an empty database and exits with `0`. The image entry point dispatches it too. It prints the generator version, the schema revision, the seed, the divisor and the reference time. It also prints the counts, the digest, the run time and the 30 workload lines. It increments the disclosure revision once and writes one `access.changed` event.
 - AC9: The command refuses four targets with exit status `1`, a clear message and no write:
   - production
   - the database name `pm_app_dev`, before it connects
-  - a schema that is not at the code head
-  - a database that is not empty, in any schema.
+  - a schema that is not at the code head, with no Alembic tables or with a missing relation
+  - a database that is not empty, in any schema, or busy with another write.
   It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit.
 - AC10: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the deferred FIX-02 parts and the docs changes under "Follow-ups".
 
@@ -216,7 +219,8 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - Security notes for reviewers/testers:
   - The empty-database check and the load run in one transaction after the `disclosure_revision` lock.
   - The loader writes the protected tables directly, as the access and demo fixtures do. This is the reviewed operator exception of POL-01 (ARCHITECTURE.md 4.5). It imports no table module, so import-linter needs no new exception.
-  - A sign-in during the load is not blocked. It can add a row after the check. The fixture rows then still load, or a unique conflict rolls the whole load back.
+  - The load locks every checked table `IN EXCLUSIVE MODE NOWAIT` until the commit. A sign-in or any other write that starts during the load waits for the commit. Reads go on.
+  - A writer that already holds a lock on a checked table makes the command refuse as busy, with no write. So no row of another transaction arrives between the check and the commit.
 
 ## Edge cases
 - A database with only the `disclosure_revision` row and old `outbox` events counts as empty.
@@ -231,11 +235,11 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - AC2 -> `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_command_loads_and_prints`
 - AC3 -> `test_digest_is_deterministic` (with the pinned digest), `test_digest_changes`, `test_reference_time_zone_is_normalised`, `test_database_digest_repeats`
 - AC4 -> `test_history_matches_rows`, `test_times_before_reference`, `test_ids_are_uuid7_and_unique`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing`, `test_failure_after_copy_rolls_back`
-- AC5 -> `test_largest_board`, `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (seeds 0-49 and 8, divisors 100 and 10)
-- AC6 -> `test_board_orders_differ`, `test_board_orders_differ_at_every_seed`
+- AC5 -> `test_largest_board`, `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (seeds 0-49 and 8, divisors 100 and 10), `test_largest_board_has_every_home_team`
+- AC6 -> `test_board_orders_differ` (three views), `test_board_orders_differ_at_every_seed` (three views, seeds 0-49 and 46, divisors 100 and 10)
 - AC7 -> `test_denied_paths_exist`, `test_workload_accounts`, `test_expected_counts_match_selectors`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`, `test_workload_writers_on_largest_board` (seed 48)
 - AC8 -> `test_command_loads_and_prints`, `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
-- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_rejects_invalid_input` and the argument tests
+- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (5 cases), `test_command_rejects_invalid_input` and the argument tests
 - AC10 -> review of the documents and `validate_pr.py`
 
 ## Decision log
@@ -248,4 +252,9 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - 2026-12-12 (round 2, Codex finding 4): with seed 48, no workload Contributor read the largest board. The generator now adds user grants on the largest board for workload Contributors until two read it. The 30-account list and the 10/20 split do not change.
 - 2026-12-12 (round 2, Codex findings 1 and 2): the empty check covers every schema and locks the tables until the commit. The sequences and `ANALYZE` are part of the load transaction.
 - 2026-12-12 (round 2): the generated rows changed, so the generator version is 2 and the pinned digest is new (FIX-03).
+- 2026-12-12 (round 3, Codex findings 1-4): four fixes.
+  - `NOWAIT` with a busy refusal
+  - the schema checks before the first lock
+  - one task on each home team of the largest board
+  - the inversion inside each board view. The generated rows changed again, so the generator version is 3.
 - 2026-12-12: The first test run found one Blocked column of the largest board where the shuffle kept the team board order (4 tasks). The generator now swaps two tasks in that case, so AC6 holds for every seed.
