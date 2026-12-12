@@ -68,6 +68,7 @@ Review round 2 states the full condition of each rule.
   - `make precommit`: ruff and ruff-format pass.
   - `.github/scripts/validate_pr.py` passes on this draft.
   - Review round 2 rerun: all four targets pass. pytest 3383 passed, 0 skipped. Vitest 584 passed in 28 files (two new cases).
+  - Review round 3 rerun: all four targets pass. pytest 3383 passed, 0 skipped. Vitest 588 passed in 28 files (four new cases).
 
 ## GitHub Checks
 - Required checks for `main`:
