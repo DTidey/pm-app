@@ -243,4 +243,5 @@ async def repair_column(
         column,
         [(task_id, key) for task_id, key in keys if write_moved or task_id != moved],
     )
-    return next(key for task_id, key in keys if task_id == moved)
+    moved_key: str = next(key for task_id, key in keys if task_id == moved)
+    return moved_key
