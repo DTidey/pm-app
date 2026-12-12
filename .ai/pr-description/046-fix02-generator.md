@@ -33,7 +33,8 @@
 
 ## Full-size run
 - PostgreSQL 17.12 in testcontainers, on this machine, while other jobs ran. Seed 46, divisor 1, reference time `2026-12-12T00:00:00+00:00`.
-- Generator version 2 (round 2). The command reported `loaded in 9.4 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 10.9 seconds.
+- Generator version 3 (round 3). In the final `make test` run, the command reported `loaded in 10.3 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 12.0 seconds. A separate run reported `loaded in 9.7 s` (11.3 seconds for the test).
+- Round 2, generator version 2: `loaded in 9.4 s`, 10.9 seconds for the test.
 - Round 1, generator version 1: `loaded in 10.7 s`, 12.6 seconds for the test.
 - Row counts:
 
@@ -45,10 +46,10 @@
 | `project` | 500 |
 | `project_access_grant` | 296 |
 | `task` | 50,000 (40,000 project tasks, 10,000 operational tasks) |
-| `task_assignment` | 54,974 |
-| `activity` | 139,974 |
+| `task_assignment` | 54,997 |
+| `activity` | 139,997 |
 
-- Largest board: 5,000 tasks. Digest `ac5f2db70bc3a264df00b1efd74ef3d66b0de0ef80effed9a4a2992b8d7f87e6` (the issuer of the tests).
+- Largest board: 5,000 tasks. Digest `3b6bdfc63d7f7115b286bcdcc7c7103ff45214c9b29440c7e8b23a5e436e343c` (the issuer of the tests).
 - The full-size run is part of the default `make test` (`test_full_size_run`), because it finishes well below 60 seconds.
 
 ## Spec
@@ -126,6 +127,16 @@
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
+Round 3:
+- The checks ran on the round 3 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
+- `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
+- `make test`, pytest: 3423 passed, 0 failed, 0 skipped, in 18 minutes 33 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run and the five fresh-database cases included.
+- `make test`, web: Vitest passed 27 files and 574 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `docker compose -f deploy/compose/compose.yaml --env-file <temporary scale.env> --profile operator config` passed with the README example and placeholder values.
+- `.github/scripts/validate_pr.py` passed on this draft, with `fe01851` as the base.
+
 Round 2:
 - The checks ran on the round 2 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
 - `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
