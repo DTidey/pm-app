@@ -35,14 +35,14 @@ Spec: `docs/specs/028-live-subscriptions.md`
 | AC1 | `test_live_subscribe.py`: `test_subscribe_each_topic`, `test_unsubscribe_stops_frames`, `test_malformed_message_closes` (12 cases), `test_duplicate_sub_closes`, `test_rate_limit_on_subscribe`, `test_suspended_in_snapshot_closes`. `test_live_topics.py`: `test_client_message_valid`, `test_client_message_refused` (7 cases) |
 | AC2 | `test_live_subscribe.py`: `test_denial_is_not_found` (13 cases), `test_hidden_equals_missing`. `test_live_topics.py::test_parse_topic` (13 cases) |
 | AC3 | `test_live_subscribe.py::test_subscription_limit` |
-| AC4 | `test_live_frames.py`: `test_create_and_move_frames`, `test_reorder_frame_and_hidden_reorder`, `test_team_board_reorder_no_project_frame`, `test_notification_only_to_recipient`, `test_two_subscriptions_one_topic`. `test_live_at100.py::test_hidden_changes_are_invisible`. `test_live_topics.py`: `test_topic_index`, `test_event_frames_without_topic` |
-| AC5 | Round 2: `test_live_handoff_bound.py::test_stalled_access_step_is_bounded`, `test_live_queue.py::test_hidden_burst_does_not_abort`, `test_live_queue.py::test_refetch_bound_to_subscription`, `test_live_at102.py::test_sign_out_first_stops_frame`, `test_live_at102.py::test_hand_off_first_sign_out_waits`. `test_live_frames.py::test_check_before_send_drops`. `test_live_checks.py`: `test_old_scope`, `test_board_and_inbox`, `test_inbox_with_task`, `test_scope_visible`. `test_live_at102.py`: `test_point1_hand_off_first`, `test_point1_revocation_first`, `test_point2_queued_events` |
+| AC4 | Round 3: `test_live_hub_start.py::test_subscribe_waits_for_first_cursor`. `test_live_frames.py`: `test_create_and_move_frames`, `test_reorder_frame_and_hidden_reorder`, `test_team_board_reorder_no_project_frame`, `test_notification_only_to_recipient`, `test_two_subscriptions_one_topic`. `test_live_at100.py::test_hidden_changes_are_invisible`. `test_live_topics.py`: `test_topic_index`, `test_event_frames_without_topic` |
+| AC5 | Round 3: `test_live_queue_rules.py` (`test_denied_duplicate_keeps_order`, `test_denied_burst_over_ceiling`, `test_close_does_not_wait_for_screen`), `test_live_screen.py` (2 tests). Round 2: `test_live_handoff_bound.py::test_stalled_access_step_is_bounded`, `test_live_queue.py::test_hidden_burst_does_not_abort`, `test_live_queue.py::test_refetch_bound_to_subscription`, `test_live_at102.py::test_sign_out_first_stops_frame`, `test_live_at102.py::test_hand_off_first_sign_out_waits`. `test_live_frames.py::test_check_before_send_drops`. `test_live_checks.py`: `test_old_scope`, `test_board_and_inbox`, `test_inbox_with_task`, `test_scope_visible`. `test_live_at102.py`: `test_point1_hand_off_first`, `test_point1_revocation_first`, `test_point2_queued_events` |
 | AC6 | `test_live_access_change.py`: `test_membership_removal_closes`, `test_remaining_route_keeps`, `test_downgrade_closes`, `test_suspension_closes_connection` |
-| AC7 | Round 2: `test_live_inbox_before.py`: `test_retirement_through_project_grant`, `test_two_changes_in_one_examination`. `test_live_access_change.py`: `test_team_change`, `test_project_task_team_change_keeps`, `test_membership_added_refetches_inbox`, `test_team_retired_refetches_inbox`, `test_no_refetch_without_difference` |
+| AC7 | Round 3: `test_live_queue_rules.py::test_refetch_has_topic_check`, `test_live_watch_order.py::test_refetch_only_for_inbox_before_change`. Round 2: `test_live_inbox_before.py`: `test_retirement_through_project_grant`, `test_two_changes_in_one_examination`. `test_live_access_change.py`: `test_team_change`, `test_project_task_team_change_keeps`, `test_membership_added_refetches_inbox`, `test_team_retired_refetches_inbox`, `test_no_refetch_without_difference` |
 | AC8 | Round 2: `test_live_watch_order.py`: `test_registration_during_tick`, `test_stalled_read_closes_within_deadline`, `test_stalled_examination_closes_within_deadline`. `test_live_at102.py::test_point3_fan_out_stopped`. `test_live_access_watch.py`: `test_read_failure_fails_closed`, `test_examination_failure_fails_closed`, `test_change_during_subscribe` |
 | AC9 | `test_live_reconnect_order.py::test_backlog_after_session_check`. `test_live_reconcile.py::test_listen_hook_before_catch_up` (the hook is now async) |
 | AC10 | `test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` |
-| AC11 | `test_live_access_change.py::test_operational_task_recipients`. Round 2: `test_live_watch_order.py::test_scope_frame_before_closure` |
+| AC11 | `test_live_access_change.py::test_operational_task_recipients`. Round 2: `test_live_watch_order.py::test_scope_frame_before_closure`. Round 3: `test_live_watch_order.py::test_move_between_read_and_examination` |
 | AC12 | `test_live_subscribe.py::test_no_replay_after_access_loss`. Round 2: `test_live_cutoff.py::test_late_event_is_not_replayed`, `test_live_queue.py::test_cancelled_connection_leaves_no_subscription` |
 | AC13 | Review of `CHANGELOG.md`, `log/changelog-2026-12-11.md`, this test plan and the PR draft |
 
@@ -115,3 +115,28 @@ Changes to earlier tests:
 - `test_live_protocol.py`: the queue limits come from `pm.live.outqueue`.
 
 Generalising check: the spec, "Send-time binding and time bounds", lists every path that queues or sends a frame, and every timer. It found one more case of the same kind: `subscription.closed` was bound to the `sub` text. It is now bound to the absence of a later subscription with the same `sub`.
+
+## Round 3 (Codex review of `f2e50d4`)
+Each new test ran first against the code of `f2e50d4`, with no code change. Then the code changed, and the test passed.
+
+| Finding | Test | On `f2e50d4` | After the fix |
+|---|---|---|---|
+| 1 | `test_live_queue_rules.py::test_refetch_has_topic_check` | Failed: the `view.refetch` left after the downgrade | Passes: dropped and counted |
+| 2 | `test_live_watch_order.py::test_refetch_only_for_inbox_before_change` | Failed: the fresh inbox also got `view.refetch` | Passes: only the earlier inbox |
+| 3 | `test_live_watch_order.py::test_move_between_read_and_examination` | Failed: the closure came with no scope frame | Passes: one `task.changed`, then the closure |
+| 4 | `test_live_screen.py::test_grown_checks_do_not_shift_results` | Failed (the new call signature). A direct run of the old `screen_queue()` dropped the readable frame | Passes: no drop, the grown frame stays pending |
+| 5a | `test_live_queue_rules.py::test_denied_duplicate_keeps_order` | Failed: the frames left as `y`, `x` | Passes: `x`, `y` in both runs |
+| 5b | `test_live_queue_rules.py::test_denied_burst_over_ceiling` | Failed: the connection aborted (1006) | Passes: open, and both subscriptions get the next frame |
+| 6 | `test_live_hub_start.py::test_subscribe_waits_for_first_cursor` | Failed: `subscribed` came before the hub had a cursor | Passes: the answer comes after the cursor, and later changes arrive |
+| 7 | `test_live_queue_rules.py::test_close_does_not_wait_for_screen` | Failed: the close waited for the screen bound | Passes: within 0.5 seconds |
+| 8 | `test_live_screen.py::test_binding_drops_counted_before_query` | Failed (the new call signature) | Passes: the binding drop is counted before the query fails |
+
+Finding 9 changes documents only.
+
+Run on `8eb5652`: pytest 3,253 passed, 0 skipped, with Docker for every testcontainers test. Vitest 546 passed.
+
+Changes to earlier tests:
+- `test_live_at102.py::test_point3_fan_out_stopped`: a subscribe now waits for the first hub cursor. The test stops the fan-out after the subscribe: the hub read waits on a gate.
+- `test_live_watch_order.py`, `test_live_inbox_before.py` and `test_live_access_watch.py`: `_read_revision()` returns the revision only.
+
+Rules check: the spec, "Rules of the live check", maps every path to R1, R2 and R3. It also lists every value read before an `await` and used after it. The review found no case beyond the findings. One guard became redundant and is gone: the open-subscription test in `LiveConnection.refetch()`. The send-time binding does the same test.

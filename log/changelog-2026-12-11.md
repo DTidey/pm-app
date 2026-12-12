@@ -42,6 +42,7 @@
 - The examined revision is the lowest revision that a user snapshot saw. A change during the run therefore starts another run.
 
 ## Why the watcher fails closed after 3 seconds
+- Superseded in round 2: the deadline is now 4 seconds after the start of the last confirmed tick. Refer to "Why the fail-closed deadline is absolute".
 - ARCHITECTURE.md 6.4 and AC-27 rule 18 (P 5 seconds): when the hub cannot confirm access, it closes the connections.
 - A lost `disclosure_changed` waits at most 1 second for the next revision read. Then 3 seconds of failed reads or examinations, then 1 second for the close frame. This is 5 seconds, the same sum as the packet 027 reconciliation.
 - The watcher reads nothing while no subscription is open. A connection without a subscription gets only control frames, and the reconciliation covers its session.
@@ -72,6 +73,7 @@
 - A membership change has no direction key. On the evolving state, a member now joined and a non-member left, so two changes of one team stay right.
 
 ## Why the queue coalesces and screens before a slow-client closure
+- Superseded in round 3 (log of 2026-12-12): a merge stays in place, and the ceiling folds pending items instead of a closure.
 - A revoked subscription that waits for its closure can get a burst of hidden events. A slow-client abort then shows that activity and drops the other subscriptions.
 - Spec 025, section d, already proposes coalescing (New). Identical event frames of one subscription merge into one frame with all their checks. The merged frame moves to the tail, so it never leaves earlier than its newest part.
 - Over the P limit, the writer screens the queue first. A drop is always safe, so the screen needs no lock. The hand-off still checks each frame that survives.

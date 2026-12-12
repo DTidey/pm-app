@@ -14,9 +14,10 @@
   - It examines every subscription after `access.changed`, `disclosure_changed`, each `LISTEN` connect, a new revision in the 1-second read, and a subscribe with an older snapshot revision.
   - It uses one `actor_snapshot()` for each user. An unreadable subscription closes with `subscription.closed {sub, reason: access}`. A missing or suspended user closes with `session_ended`.
   - An inbox gets `view.refetch {sub}` only when a notification of the user changes readability between the state before and after. The state before comes from the payload keys.
-  - When access cannot be confirmed for 3 seconds, every connection closes with 4002 `unavailable`.
+  - When access is not confirmed within 4 seconds of the last confirmed check, every connection closes with 4002 `unavailable`. With the 1-second close budget, the closure is within 5 seconds.
 - `LISTEN` reconnect order: the listen hooks are async, and the hub awaits them. The registry hook runs the reconciliation (1-second bound, fail closed) before the backlog read.
 - A reader defect closes the connection with `unavailable` and logs the traceback.
+- Round 3: three rules (R1 to R3 in the spec) cover every path of the live check. A pending item never closes the connection or changes the order of frames. Refer to "Round 3".
 - No migration, no new grant, no new dependency. `websockets` stays `17.4`.
 
 ## Spec
@@ -32,16 +33,16 @@
 - [x] AC1: `subscribe` and `unsubscribe` work for the three topics, with the REST policy in an actor-first snapshot. Malformed messages and a duplicate open `sub` close with `protocol`. `MessageGate` applies to every message.
 - [x] AC2: A denial gets `error {sub, code: not_found}`, the same bytes as for a missing record (AT-83, AT-92 viewer part).
 - [x] AC3: The 51st open subscription gets `error {sub, code: limit}`. After an unsubscribe a new one succeeds.
-- [x] AC4: The hub events become the frames of the spec table, with the listed keys only (AT-100, AT-104 rank part).
-- [x] AC5: `hand_off()` checks every event frame after both locks, for the old and the new scope, within the send budget. A frame whose check or binding fails is dropped and counted. Unchecked frames cannot close the connection as a slow client by themselves (AT-102).
+- [x] AC4: The hub events become the frames of the spec table, with the listed keys only (AT-100, AT-104 rank part). A subscribe waits for the first hub cursor.
+- [x] AC5: `hand_off()` checks every event frame after both locks, for the old and the new scope, within the send budget. A frame whose check or binding fails is dropped and counted. A pending item never closes the connection and never changes the order of frames (AT-102).
 - [x] AC6: Membership removal and downgrade close the subscription within 5 seconds. Suspension closes the connection. A remaining route keeps it (AT-88).
-- [x] AC7: The operational-task team change closes the old-team task subscription and sends `view.refetch` to the inbox. The refetch omits the entry. An unrelated connected user gets no frame. Both states use the same policy inputs, and the refetch is bound to its subscription.
+- [x] AC7: The operational-task team change closes the old-team task subscription and sends `view.refetch` to the inbox. The refetch omits the entry. An unrelated connected user gets no frame. Both states use the same policy inputs. The refetch is bound to its subscription, gets its topic check and counts only the changes after its cutoff.
 - [x] AC8: The 1-second revision read closes a subscription without the hub. No registration escapes an examination. Unconfirmed access closes every connection with `unavailable` within 5 seconds of the last confirmed state.
 - [x] AC9: After a `LISTEN` reconnect, no backlog frame enters the queue of an ended session.
 - [x] AC10: The notification purge reaches the connected recipient's `user` subscription, and the refetch omits the purged row (DEC-47.15).
 - [x] AC11: Operational-task frames reach only team members and administrators. A former member gets exactly one scope frame, then the closure (AT-86, task-topic part).
 - [x] AC12: No replay after a reconnect, also for an event that the hub reads late. The lost view gets `not_found` (AT-90, server part).
-- [x] AC13: `CHANGELOG.md`, `log/changelog-2026-12-11.md`, the test plan and this PR draft describe the change.
+- [x] AC13: `CHANGELOG.md`, `log/changelog-2026-12-11.md`, `log/changelog-2026-12-12.md`, the test plan and this PR draft describe the change.
 
 ## Validation
 - Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src` of this worktree. The shared `.venv` did not change. `web/node_modules` came from `npm ci` in this worktree.
@@ -71,7 +72,11 @@
 - Packet 043 (project-link change) runs in parallel. Its `access.changed` payload can need a new row in the spec table "The undo of the change". Until then, the examination only closes subscriptions for it.
 - Codex round 2, finding 13 (not fixed in code): `task.left_board` has no field for the departing scope. No Increment 2 write publishes it. Packet 043, or the first packet that publishes it, defines the field.
 - A stalled access step closes the connection with `unavailable`. Packet 033 measures the access step under load.
-- A burst of different hidden frames over the ceiling of 1,000 frames, before the writer screens it, still closes the connection as a slow client. Coalescing bounds each subscription to one frame for each column and change type.
+- Known limits of the race class. The real control for each is the check before send. The spec, "Risks and open items", gives each one:
+  - a merge in place keeps the first position
+  - a closure can act on a state that changes during the hub wait
+  - a change without a hub cursor counts for every inbox
+  - a folded refetch reloads the whole view.
 - The closures wait up to 2 seconds for the hub. A later hub read lets the closure go first, and the scope frame is then dropped.
 
 ## Follow-ups
@@ -96,9 +101,36 @@ Hermes judged findings 1 to 12 valid. Each code fix has a test that failed on `d
 
 Generalising check: the spec section "Send-time binding and time bounds" lists every path that queues or sends a frame, and every timer. It found one more case: `subscription.closed` was bound to the `sub` text. Round 2 fixes it with finding 3.
 
-Round 2 results, on the tip of this branch:
+Round 2 results, on `f2e50d4`:
 - `make lint` commands: ruff check, ruff format check, mypy (290 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
 - pytest: 3,244 passed, 0 skipped, no xfail. Docker ran every testcontainers test.
+- Vitest: 546 passed in 26 files. The web build and the no-eval check pass.
+- `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+- `make precommit` commands: the ruff and ruff-format hooks pass.
+- `.github/scripts/validate_pr.py` passes on this PR draft.
+
+## Round 3 (Codex review of `f2e50d4`)
+Rounds 1 and 2 found new cases of one class of race. Round 3 states three rules in the spec, "Rules of the live check":
+- R1: a decision uses inputs from one snapshot or one synchronous step. A value read before an `await` is immutable or checked again.
+- R2: an item whose check is not complete never sends, closes, reorders or counts toward a slow-client closure.
+- R3: every wait has an absolute bound, inside the fail-closed deadline on the watcher path.
+
+The findings are cases of these rules. Each code fix has a test that failed on `f2e50d4` first:
+1. R2: a `view.refetch` gets the check of its topic in the hand-off. Test: `test_refetch_has_topic_check` (failed: the refetch left after the downgrade).
+2. R1: each `access.changed` keeps its outbox position. An inbox counts only the changes after its cutoff. Test: `test_refetch_only_for_inbox_before_change` (failed: the fresh inbox got a refetch).
+3. R1: the hub wait target comes from each user's decision snapshot. Test: `test_move_between_read_and_examination` (failed: no scope frame before the closure).
+4. R1: the screen copies the checks of each item before its query. A result applies only to an unchanged item. Test: `test_grown_checks_do_not_shift_results` (failed on the new signature. A direct run of the old function dropped the readable frame).
+5. R2: a merge stays in place. Only ready items count toward the slow-client closure, against the P limit of 500 frames or 1 MiB. Over the pending ceiling, pending items fold into one checked `view.refetch`. No documented rule changes. Tests: `test_denied_duplicate_keeps_order` (failed: order `y`, `x`), `test_denied_burst_over_ceiling` (failed: abort 1006).
+6. R1: a subscribe waits up to 5 seconds for the first hub cursor. Test: `test_subscribe_waits_for_first_cursor` (failed: the answer came before the cursor).
+7. R3: a close request ends the wait for a screen. Test: `test_close_does_not_wait_for_screen` (failed: the close waited for the screen bound).
+8. A binding drop of the screen is counted at once. Test: `test_binding_drops_counted_before_query` (failed on the new signature).
+9. This summary and the other documents state the 4-second confirmation deadline and the 1-second close budget.
+
+Generalising check: the spec lists every value read before an `await` and used after it, for each module of `api/src/pm/live/`. It found no further case. One guard is gone because the rules cover it: the open-subscription test in `LiveConnection.refetch()`.
+
+Round 3 results, on `8eb5652` (the code of round 3. The docs commit after it changes Markdown only):
+- `make lint` commands: ruff check, ruff format check, mypy (293 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+- pytest: 3,253 passed, 0 skipped, no xfail. Docker ran every testcontainers test.
 - Vitest: 546 passed in 26 files. The web build and the no-eval check pass.
 - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
 - `make precommit` commands: the ruff and ruff-format hooks pass.
