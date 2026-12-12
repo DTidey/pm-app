@@ -1,8 +1,11 @@
 """The activity reader tolerates actions that it does not know -- packet 043 AC9, round 2.
 
 Migration `0009` keeps the `task.project_changed` rows on a downgrade (NOT VALID), as `0006`
-does for its actions. A reader that does not know an action leaves the row out of the page and
-the total. It never raises and names nothing of the row.
+does for its actions. The reader of packet 043 leaves a row with an action that it does not know
+out of the page and the total. It never raises and names nothing of the row.
+
+Round 3: these tests prove the tolerant reader only. The reader of a release before packet 043
+still raises on a `task.project_changed` row. The spec states this rollback limit.
 """
 
 from __future__ import annotations
@@ -46,10 +49,10 @@ async def restore_check(world: World) -> AsyncIterator[None]:
     )
 
 
-# AC9 (round 2, finding 5): a rollback after a committed move. The schema goes back to the 0008
-# check (NOT VALID, the rows stay), and a reader that predates the action reads the activity:
-# 200, the move entry left out, and the total counts the shown entries only.
-async def test_rollback_after_committed_move(
+# AC9 (round 3): after a committed move and the 0008 check (NOT VALID, the rows stay), the
+# tolerant reader set to not know `task.project_changed` leaves the row out: 200, and the total
+# counts the shown entries only. It does not prove a rollback to an earlier image.
+async def test_reader_leaves_out_an_action_it_does_not_know(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, restore_check: None
 ) -> None:
     owner = await world.browser(app, "owner")
