@@ -1,0 +1,190 @@
+# Project board narrow view: the KX-09 column selector
+
+**Spec file:** `docs/specs/047-kx09-phone-columns.md`  
+**Spec slug:** kx09-phone-columns  
+**Status:** Done  
+**Owner:** Hermes (for David Tidey)  
+**Date:** 2026-12-12
+
+## Problem statement
+- KX-09 (C) says: "On phones, use a labelled column selector with counts, plus an optional grouped list. Do not squeeze four columns into the viewport."
+- 04-non-functional-and-operations (C, SC-08, KX-09) says: "At narrow widths, offer a column selector or grouped task list rather than compressing four columns."
+- Main has no column selector. Below 60rem, `web/src/styles.css` stacks the four columns one below the other.
+- The Increment 2 acceptance review found the gap (`docs/reviews/increment-2-acceptance.md`, section 8, item 7).
+- DEC-47.8 (C) closes it: "A packet builds the labelled column selector with counts for phones (KX-09). It comes before Increment 2 acceptance."
+- The Increment 2 part of AT-31 (DEC-47.7) names "the narrow view with the KX-09 column selector (DEC-47.8)".
+- Goal: on a narrow viewport, the project board shows one column at a time. A labelled selector names each column with its count.
+- Expected outcome: a phone user chooses a column, sees its cards and keeps every board action. The choice stays after a reload and after each board load.
+
+## Requirements covered
+
+| ID | Status (C/P/O) | Document | What this packet does |
+|---|---|---|---|
+| KX-09 | C (DEC-03, DEC-17, DEC-31.1) | 01-work-management.md | The labelled column selector with counts. One column on the viewport, never four squeezed. Create, filters, task detail and Move to stay available by tap and keyboard. Focus comes back after the create form. Moves stay announced. The four empty states stay distinct |
+| DEC-47.8, DEC-47.18 | C | 07-decision-register.md | This packet is the "KX-09 column selector for phones (web)" packet of the build plan |
+| SC-08 note, section 2 | C (KX-09, DEC-03, DEC-11) | 04-non-functional-and-operations.md | "At narrow widths, offer a column selector or grouped task list rather than compressing four columns." "Preserve every core task action." |
+| KX-07 | C (DEC-03, DEC-31.1) | 01-work-management.md | "Narrow screens use a full page." The task link keeps its full page. "The page address and history state hold only IDs and field keys (DEC-29.5)." The choice is not in the address or the history state |
+| KX-10, KX-11 | C (DEC-31.4) | 01-work-management.md | The non-drag reorder actions and Sort by stay on the narrow view |
+| UX-01 checklist item | C (KX-09, DEC-03) | 01-work-management.md, section 12 | "Empty, no-match, loading-failure and denied states are distinct (KX-09)." |
+| DEC-29.5 | C | 07-decision-register.md | "URLs and return state hold IDs only, never names or values." The stored choice is a project ID and a column key. Sign-out and an account switch clear it |
+| DEC-17 | C | 07-decision-register.md | The counts come from each board answer. A live board load (RT-02, a later packet) changes them with no extra work |
+
+AT mapping:
+- AT-31 (C / P), the Increment 2 part (DEC-47.7): "the narrow view with the KX-09 column selector (DEC-47.8)". This packet builds the view and its Vitest tests. Packet 033 runs the manual keyboard, pointer and screen-reader sessions and the screen sizes.
+- AT-136 (UX-01 checklist), the C item for distinct empty states: the narrow view keeps the four states.
+
+## Scope
+In scope:
+- Web: a narrow-view hook (`web/src/useNarrowView.ts`), the stored column choice (`web/src/columnChoice.ts`) and the selector (`web/src/ColumnSelector.tsx`).
+- Web: `web/src/Board.tsx` shows the selector and the chosen column on a narrow viewport. The create form takes focus when it opens and gives it back to Create task when it closes.
+- Web: `web/src/styles.css` replaces the 60rem media query of the board with the class `board-narrow`.
+- Vitest tests in `web/src/BoardNarrow.test.tsx`.
+- Documents: this spec, the test plan, the PR draft, `CHANGELOG.md` and the log.
+
+Out of scope / non-goals:
+- The optional grouped list of KX-09. "Follow-ups" lists it.
+- The team board narrow view. The web has no team board yet (Increment 3).
+- Touch drag. A drag between columns needs two visible columns. Move to is the non-drag alternative (04 section 6).
+- API changes. The board read already returns every column with its total.
+- Focus after a Move to. The moved card leaves the view on both viewports. "Open risks" describes it.
+- Documents under `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, other specs and `.github/`. "Follow-ups" lists the proposed changes.
+- The E2E tests. The AT-108 address checker (`e2e/tests/browser-state.ts`) does not change, because the choice is not in the address or the history state.
+- No new dependency.
+
+## Assumptions
+- The board read answers the four columns in the fixed order, each with `total` (packet 013). With filters, `total` counts the matching tasks (packet 024). For Done, `total` follows the Done scope (packet 013).
+- Every supported browser has `window.matchMedia` (04 section 2). Without it, the board shows the wide view.
+- `clearBrowserState()` in `web/src/api.ts` clears the session storage on sign-out and on an account switch (packet 034).
+
+## Proposed behavior / API
+### Public interface
+- `web/src/useNarrowView.ts`: `NARROW_QUERY = "(max-width: 60rem)"` and `useNarrowView(): boolean`. The hook uses `useSyncExternalStore` with the `change` event of the media query list.
+- `web/src/columnChoice.ts`: `readColumn(projectId): WorkflowState` and `saveColumn(projectId, status)`.
+- `web/src/ColumnSelector.tsx`: `ColumnSelector({ columns, chosen, onChoose })`.
+- No new route, no new query key, no new history state key and no migration.
+
+### Breakpoint
+- The narrow view applies when the media query `(max-width: 60rem)` matches. With the default font size, 60rem is 960 CSS pixels.
+- Reason: the wide board needs four columns of at least 14rem, three gaps of 1rem and the page padding of 2rem. That is 61rem. Below 60rem, four columns do not fit, so KX-09 forbids them.
+- Phones (320 to 430 CSS pixels) and tablets in portrait get the narrow view. 04 section 2 allows the selector "at narrow widths".
+- 200% zoom on a 1280-pixel screen gives 640 CSS pixels, so it also gets the narrow view. A larger user font size moves the breakpoint with it, because the query uses `rem`.
+- Main used the same 60rem breakpoint to stack the columns. The stylesheet now follows the class `board-narrow` and has no media query of its own. So the hook is the one source of the breakpoint.
+
+### Narrow view
+- Above the board, a native select with the visible label "Column".
+- One option for each column, in the order of the board answer. The option text is "<column name> (<count>)", for example "In Progress (2)".
+- The count is the `total` of the column in the current board answer. So the count follows the active filters, the text term and the Done scope. It is the number in the column heading.
+- The board shows only the chosen column, at the full width. The other three columns are not rendered.
+- The chosen column keeps its heading "<name> (<count>)", its "<n> of <total> shown" line, Load more, and for Done the Done window note.
+- A viewport change between narrow and wide switches the view at once, with no reload. The chosen column stays.
+- The selector shows only with a board answer. During the first load and with a failed or denied board read, there is no selector.
+
+### The choice
+- The default is To Do.
+- A choice saves the column key in the session storage of the tab. The key is `pm.board-column.<project ID>`. The value is `todo`, `in_progress`, `blocked` or `done`.
+- So the choice stays after a reload and after a return from the task page. A choice for one project does not apply to another project.
+- The page address and the history state do not change. The AT-108 address checker therefore needs no new query key.
+- An unknown stored value gives To Do. A select value that is not a column of the board answer changes nothing.
+- When the browser blocks the storage, the choice stays in page memory for the current page.
+- Every board load keeps the choice: Refresh, a window focus load, the reload after a move or a create, a filter or sort change and a later live load (DEC-17).
+- Sign-out and an account switch clear the session storage (DEC-29.5, `clearBrowserState()`).
+
+### Actions on the narrow view (KX-09, KX-07, KX-10, KX-11)
+- These stay as on the wide board, as native buttons, links and selects: Create task, Refresh, Sort by, the filters, the task title link, Move to, the reorder actions (Move up, Move down, Move to top, Move to bottom) and Load more.
+- The task link opens the task page. KX-07 asks for a full page on narrow screens, and the task page is a full page.
+- Move to announces the result in the status line or the alert line, as now (packets 013 and 044). The moved card leaves the chosen column. The destination count in the selector grows after the reload.
+- Drag inside the chosen column still works with a pointer. A drag to another column is not possible, because only one column shows.
+
+### Focus after the create form (KX-09 "Restore focus after dialogs")
+- The create form opens in place of the Create task button. Focus goes to its Title field.
+- When the form closes, by Cancel or after a create, focus goes back to the Create task button.
+- This applies on both viewports. The form is the only dialog of the board.
+
+### Empty states (KX-09, UX-01)
+The narrow view keeps the four distinct states of packets 013 and 024:
+- a genuinely empty column: "No tasks."
+- an empty column under filters: "No tasks match the filters."
+- a failed board read: "The board could not be loaded. Try Refresh."
+- a denied board read: "You do not have access to this board."
+- The first load shows "Loading." with no selector.
+
+### Inputs / outputs
+- Input: the viewport width, the select value and the stored column key.
+- Output: the rendered column and the stored column key. No request changes.
+
+### Examples
+```text
+Viewport 390 CSS pixels, filter "Assigned to: Me":
+
+Column: [ In Progress (4) v ]
+          To Do (0)
+          In Progress (4)
+          Blocked (0)
+          Done (1)
+
+In Progress (4)
+  T-2  Draft the plan ...
+```
+
+## Acceptance criteria
+- AC1: When `(max-width: 60rem)` matches, the board shows a native select labelled "Column". It has one option for each column in the order of the board answer, with the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
+- AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
+- AC3: The default choice is To Do. A choice shows that column. The session storage holds the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory.
+- AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
+- AC5: A later board load with new totals changes the counts and keeps the chosen column.
+- AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`.
+- AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create.
+- AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
+- AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
+
+## Security considerations
+- Auth/authz impact: none. The narrow view uses the same board read and the same write routes. It shows no card that the board read does not return.
+- Input handling or injection risk: the stored value and the select value must be one of the four column keys. Any other value gives To Do or no change. React renders the option text as text.
+- Secrets or credential handling: none.
+- Data exposure or privacy impact: the session storage holds a project ID and a column key only, no name or value (DEC-29.5). Sign-out and an account switch clear it. The page address and the history state do not change.
+- File system access impact: none.
+- Network or external service impact: none. No new request.
+- Dependency or supply-chain impact: none. No new package.
+- Security notes for reviewers/testers: the AT-108 storage check runs after sign-out, when `clearBrowserState()` already cleared the stored choice.
+
+## Edge cases
+- A browser without `matchMedia`: the wide board.
+- A column with no card: its option says "(0)", and the column says "No tasks." or "No tasks match the filters.".
+- A Portfolio viewer gets a `403` board read, so the denied alert shows and no selector.
+- The chosen column has more cards than shown: "<n> of <total> shown" and Load more, as on the wide board.
+- A move of the last card out of the chosen column: the column shows "No tasks.".
+- Done chosen with the recent scope: the Done window note shows, and the count follows the scope.
+
+## Test guidance
+- AC1 -> "a narrow viewport shows the column selector with counts and only the chosen column"
+- AC2 -> "a wide viewport shows the four columns and no selector", "a viewport change switches between four columns and the selector"
+- AC3 -> "the chosen column shows its cards and survives a reload", "the stored choice is the column key under the project ID", and the adversarial cases
+- AC4 -> "the counts follow the active filters"
+- AC5 -> "a later board load changes a count and keeps the choice"
+- AC6 -> "Move to on the narrow view announces the move and updates the counts", "a failed move on the narrow view gives an alert", "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard"
+- AC7 -> "focus goes into the create form and back to Create task", "after a create, focus goes back to Create task and the count grows"
+- AC8 -> the two empty-state tests and "the narrow view says Loading before the first answer"
+- AC9 -> review of the documents, `validate_pr.py`
+- Adversarial cases beyond the edge cases. The test plan describes them.
+  - A stored value with markup gives To Do and does not reach the page.
+  - A stored choice of another project does not apply.
+  - Blocked session storage keeps the choice in page memory.
+  - A forged select value changes nothing and stores nothing.
+
+## Follow-ups
+- KX-09 "plus an optional grouped list": no packet. We recommend that David decides in the decision register if the grouped list is needed. Line 109 of 01-work-management already says that it is a fixed layout, not a view type.
+- Team board narrow view (Increment 3): the team board can reuse `useNarrowView()`, `ColumnSelector` and `columnChoice.ts` with the team ID.
+- 06-delivery-and-acceptance.md, the Increment 2 part of AT-31: we recommend the note "narrow view: packet 047".
+- `docs/reviews/increment-2-acceptance.md`, section 7.2, the row "Use keyboard/narrow view": the KX-09 part can change to built when this packet merges.
+- Packet 033: the manual sessions of AT-31 check the selector by keyboard, pointer and screen reader at 320, 390 and 768 CSS pixels and at 200% zoom.
+
+## Open risks
+- Focus after Move to: the focused Move to button leaves with its card, on both viewports. Focus then goes to the page body. The move is announced. A later packet can move focus to the selector or to the next card.
+- jsdom does not activate a native control by a key press. The Vitest tests prove that each control is native and takes focus. Packet 033 proves the key activation in the manual sessions.
+- Between 60rem and 61rem, the wide board is 1rem too narrow and can scroll sideways. Main has the same limit.
+
+## Decision log
+- 2026-12-12: a native select, not a tab list. A select works by tap and by keyboard with no custom key handling, and screen readers announce the option text with the count.
+- 2026-12-12: the session storage, not the page address, holds the choice. The address checker of AT-108 has no `column` key, and packet 048 changes that checker in parallel.
+- 2026-12-12: the breakpoint stays at 60rem, the value of main, and the hook is its one source.
+- 2026-12-12: the other columns are not rendered on the narrow view, so assistive technology does not reach hidden cards.
