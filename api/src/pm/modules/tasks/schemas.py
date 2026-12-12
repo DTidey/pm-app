@@ -13,6 +13,7 @@ from typing import Annotated, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
+from pm.modules.projects.enums import Visibility
 from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, Board, WorkflowState
 
 
@@ -138,23 +139,62 @@ class TaskDetail(_Strict):
 class TaskUpdate(_Strict):
     """Packet 019: the general task update (`PATCH`). Only the fields to change, at least one.
 
-    No project field: a project-link change needs its own authority (AC-15), so an unknown field
-    such as `project_id` is refused.
+    Packet 043: `project_id` changes the project link (null: operational work). The service then
+    applies the AC-15 authority, as the link endpoint does. A project-link change keeps the team,
+    so a body cannot change both.
     """
 
     title: Title | None = None
     description: Description | None = None
     team_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _some_field(self) -> Self:
-        if not self.model_fields_set:
+        sent = self.model_fields_set
+        if not sent:
             raise ValueError("name at least one field to change")
-        if "title" in self.model_fields_set and self.title is None:
+        if "title" in sent and self.title is None:
             raise ValueError("the title cannot be cleared")
-        if "team_id" in self.model_fields_set and self.team_id is None:
+        if "team_id" in sent and self.team_id is None:
             raise ValueError("every task needs a responsible team")
+        if {"team_id", "project_id"} <= sent:
+            raise ValueError("change the project link and the team in separate requests")
         return self
+
+
+class ProjectLink(_Strict):
+    """Packet 043 (AC-15): the destination of a project-link change. Null is operational work.
+    The field is required, so an empty body is refused."""
+
+    project_id: uuid.UUID | None
+
+
+class LinkDestination(_Strict):
+    """Packet 043: a project that the actor can move the task into, and who reads the task there.
+
+    `people` are the enabled Contributors and administrators with a named grant. `teams` are the
+    granted teams that are not retired. The actor manages the project, so it reads the grants
+    (AC-12). Names only, never email.
+    """
+
+    project: ProjectRef
+    visibility: Visibility
+    owner: UserRef | None  # null when the owner reads no task (suspended, or not a Contributor)
+    people: list[UserRef]
+    teams: list[TeamRef]
+
+
+class ProjectLinkOptions(_Strict):
+    """Packet 043 (KX-07): the project-link choices of the actor. `team` is the team whose
+    Contributor members read operational work, or null for a retired team (then administrators
+    only). `detach` is true when the actor can move the task to operational work. `total` counts
+    the destinations before the limit."""
+
+    team: TeamRef | None
+    detach: bool
+    destinations: list[LinkDestination]
+    total: int
 
 
 class AssigneeAdd(_Strict):

@@ -211,6 +211,19 @@ Release policy:
   - review round 3: the image entry point dispatches `notifications-purge`. A failed purge command prints the error class only. A `404` or `403` on a mark drops stale inbox reads.
   - review round 4 (PM-50 A): a successful Mark read reads the inbox again, so the Unread view drops the row. A `403` on a mark keeps the denial until `/me` answers.
   - review round 5 (PM-51 B): every inbox `403` goes to the shell denial, so the rows and the count clear together.
+- The project-link change of a task (packet `043-project-link`, AC-15, DEC-42.2, DEC-47.1, AT-17, AT-18, AT-105, the AT-106 project-link scenario):
+  - `POST /api/v1/tasks/{task_id}/project-link` (interactive) moves a task to a project or to operational work (`null`), with `If-Match`
+  - `PATCH /api/v1/tasks/{task_id}` accepts `project_id` and runs the same code path. A body that also changes the team gets `422`
+  - the actor reads the task and manages every affected project. An operational source or destination also needs membership of the team (AC-17). The source and the destination must be Open (LIF-03)
+  - every denial gets the same `404` as a missing task (03-access-control section 2.1, DEC-37.8)
+  - the task keeps its ID, display ID, team, assignments and activity. The card goes to the bottom of its column on the destination project board (KX-04)
+  - the change is an access change: it restarts with the disclosure revision row `FOR UPDATE` first and increments the revision once (AC-25 rule 20)
+  - the activity entry `task.project_changed` and the events `task.left_board`, `column.changed`, `task.changed` and `access.changed`
+  - `GET /api/v1/tasks/{task_id}/project-link-options` (interactive): the destinations that the actor can choose, with their audience
+  - the "Change project" control on the task page, for an actor with choices only. Before confirmation it shows the destination audience and the description that becomes visible
+  - migration `0009`: the activity action `task.project_changed`
+  - review round 2: the options and the assignee candidates reload after every task load. The audience leaves out people who read no task and retired teams. The page keeps the answer of a refused move. The activity read leaves out unknown actions. "Back to board" keeps the opening board. Every denied request with `project_id` gets `404`.
+  - review round 3: the preview and the confirmation use only options of the current task load, and the assignee Add waits for candidates of the current load. The task history entry keeps the opening board for a remount. Rollback limit: an image before this packet fails on the activity read of a task with a `task.project_changed` row.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

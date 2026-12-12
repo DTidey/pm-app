@@ -30,6 +30,8 @@ const CANDIDATES = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`;
 const PATCH = `PATCH /api/v1/tasks/${TASK_ID}`;
 const ADD = `POST /api/v1/tasks/${TASK_ID}/assignees`;
 const TEAMS = "GET /api/v1/teams?limit=200";
+// Packet 043: the project-link options. These tests use an actor with no choices.
+const LINK_OPTIONS = `GET /api/v1/tasks/${TASK_ID}/project-link-options`;
 
 function task(extra: Partial<Task> = {}): Task {
   return {
@@ -77,6 +79,7 @@ function stub(extra: Record<string, () => Response | Promise<Response>> = {}) {
     [ACTIVITY]: answers(activity()),
     [CANDIDATES]: answers({ items: [ADA, BEA], total: 2, next_cursor: null }),
     [TEAMS]: answers(pages),
+    [LINK_OPTIONS]: answers({ team: PLATFORM, detach: false, destinations: [], total: 0 }),
     ...extra,
   });
 }
@@ -526,4 +529,44 @@ test("a write answers null when the page closes during its reload", async () => 
   await writing;
   expect(answer).toBeNull();
   expect(onSignedOut).not.toHaveBeenCalled();
+});
+
+// Packet 043 round 2 (generalising check): assignee eligibility also depends on grants and
+// memberships. A focus reload with unchanged task details asks for the candidates again.
+test("a focus reload refreshes the assignee candidates", async () => {
+  const fetchMock = stub({
+    [CANDIDATES]: answers(
+      { items: [ADA, BEA], total: 2, next_cursor: null },
+      { items: [ADA], total: 1, next_cursor: null },
+    ),
+  });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2));
+  await waitFor(() => expect(within(select).queryByRole("option", { name: "Bea Builder" })).toBeNull());
+});
+
+// Packet 043 round 3 (generalising check): after a reload, Add waits for the candidates of that
+// load, so it never combines an older eligibility list with the newer task
+test("Add waits for the candidates of the current load", async () => {
+  const held = deferred();
+  const lists: (() => Response | Promise<Response>)[] = [
+    () => json({ items: [ADA, BEA], total: 2, next_cursor: null }),
+    () => held.promise,
+  ];
+  const fetchMock = stub({ [CANDIDATES]: () => (lists.shift() ?? (() => json({}, 500)))() });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  fireEvent.change(select, { target: { value: BEA.id } });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2));
+  const add = screen.getByRole("button", { name: "Add" });
+  expect(add).toHaveProperty("disabled", true);
+  fireEvent.click(add);
+  expect(callsTo(fetchMock, ADD)).toHaveLength(0);
+  await act(async () => held.resolve(json({ items: [ADA, BEA], total: 2, next_cursor: null })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", false));
 });

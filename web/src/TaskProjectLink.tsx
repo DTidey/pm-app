@@ -1,0 +1,217 @@
+// Packet 043: the project-link control of the task page (AC-15, KX-07).
+//
+// KX-07: only an actor who can perform the operation sees the control. The server lists the
+// choices that the write allows (the options route), and it checks every request again.
+// 03-access-control section 2.1 and 01-work-management "Change task project link": before the
+// user confirms, the form shows the destination audience and what becomes visible to it.
+import { type FormEvent, useEffect, useRef, useState } from "react";
+
+import type { ApiResult } from "./api";
+import {
+  type LinkDestination,
+  type ProjectLinkOptions,
+  type TaskDetail,
+  getProjectLinkOptions,
+  linkProject,
+  personName,
+} from "./taskApi";
+import type { Guarded } from "./useTaskPage";
+
+const OPERATIONAL = "operational";
+
+export const LINK_CONFLICT_MESSAGE =
+  "This task changed while you chose the project. The current values are shown. " +
+  "Check the destination and confirm again.";
+
+const FAILURES: Partial<Record<ApiResult<unknown>["kind"], string>> = {
+  "not-found": "You cannot move this task to that project, or the task or the project is no longer available.",
+  conflict: LINK_CONFLICT_MESSAGE,
+  invalid: "The project could not be changed.",
+};
+
+function names(items: { name: string }[]): string {
+  return items.map((item) => (item.name === "" ? "Unnamed user" : item.name)).join(", ");
+}
+
+// The people who read the task after the move. The server leaves out everyone who reads no task:
+// Portfolio viewers and suspended people (AC-02, AC-04), and the members of a retired team
+// (DEC-32.1). A null team or owner is such a case.
+function Audience({ destination, team }: { destination: LinkDestination | null; team: { name: string } | null }) {
+  if (destination === null) {
+    return (
+      <ul>
+        {team !== null && <li>Contributor members of {team.name}</li>}
+        <li>Service administrators</li>
+      </ul>
+    );
+  }
+  if (destination.visibility === "organisation") {
+    return (
+      <ul>
+        <li>All Contributors and service administrators (organisation visibility)</li>
+      </ul>
+    );
+  }
+  return (
+    <ul>
+      {destination.owner !== null && <li>The owner: {personName(destination.owner)}</li>}
+      {destination.people.length > 0 && <li>People with access: {names(destination.people)}</li>}
+      {destination.teams.length > 0 && <li>Contributor members of the teams: {names(destination.teams)}</li>}
+      <li>Service administrators</li>
+    </ul>
+  );
+}
+
+interface PreviewProps {
+  task: TaskDetail;
+  options: ProjectLinkOptions;
+  chosen: string;
+}
+
+function Preview({ task, options, chosen }: PreviewProps) {
+  const destination = options.destinations.find((item) => item.project.id === chosen) ?? null;
+  return (
+    <section aria-labelledby="link-preview-heading">
+      <h4 id="link-preview-heading">Who can read the task after the move</h4>
+      <Audience destination={destination} team={options.team} />
+      <p>The task description, comments and activity become visible to this audience.</p>
+      {task.project !== null && (
+        <p>The move removes the task&apos;s values in the custom fields of {task.project.name}.</p>
+      )}
+      <p>Description that becomes visible:</p>
+      <p className="task-description">{task.description ?? "No description."}</p>
+    </section>
+  );
+}
+
+interface TaskProjectLinkProps {
+  task: TaskDetail;
+  busy: boolean;
+  csrfToken: () => string;
+  request: Guarded;
+  write: Guarded;
+  report: (notice: string, alert: string) => void;
+}
+
+export function TaskProjectLink(props: TaskProjectLinkProps) {
+  const { task, busy, csrfToken, request, write, report } = props;
+  // Round 3: each answer keeps the task load that asked for it (`load`, the task object of that
+  // load). The preview and the confirmation use only an answer of the current load.
+  const [answer, setAnswer] = useState<{ data: ProjectLinkOptions; load: TaskDetail } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState("");
+  const [pending, setPending] = useState(false);
+  const loads = useRef(0);
+
+  // Round 2: the choices depend on ownership, memberships and grants too, which the task fields
+  // do not show. So they reload after every load of the task: the first load, a focus reload and
+  // the reload after each write answer. Each answer belongs to the load that asked for it, and an
+  // older answer changes nothing. The shown choices stay until the newer answer arrives.
+  // Round 4 (PM-84 A): a failed move asks again for the current task, after it cleared the list.
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const load = ++loads.current;
+    void request(() => getProjectLinkOptions(task.id, "background")).then((result) => {
+      if (result === null || load !== loads.current) {
+        return; // the page closed, or a newer load asked again
+      }
+      // A denied or failed list shows no control. The server still checks every request.
+      setAnswer(result.kind === "ok" ? { data: result.data, load: task } : null);
+    });
+  }, [request, task, refresh]);
+
+  const options = answer?.data ?? null;
+  // Round 3 (AC-15, section 2.1): after a task reload, the shown list can belong to an older
+  // load, for example before another tab changed the team. Its audience is then not the audience
+  // of the move that the current revision would make, so the preview and the confirmation wait.
+  const current = answer !== null && answer.load === task;
+  const choices = options === null ? [] : options.destinations;
+  const canDetach = options?.detach === true;
+  if (options === null || (!canDetach && choices.length === 0)) {
+    return null;
+  }
+  const valid = (chosen === OPERATIONAL && canDetach) || choices.some((item) => item.project.id === chosen);
+
+  const close = () => {
+    setOpen(false);
+    setChosen("");
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending || !valid || !current) {
+      return;
+    }
+    setPending(true);
+    report("", "");
+    const target = chosen === OPERATIONAL ? null : chosen;
+    const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()));
+    setPending(false);
+    if (result === null || result.kind === "signed-out") {
+      return;
+    }
+    if (result.kind === "ok") {
+      close();
+      report("Project changed.", "");
+      return;
+    }
+    // Round 2: the page shows the answer, so it stays when the refreshed choices hide the form.
+    report("", FAILURES[result.kind] ?? "The move failed. Try again.");
+    // Round 4 (PM-84 A): the reload after the failure can fail too, and then the task and its
+    // list stay the same objects. So the list goes now, an answer still in flight is dropped,
+    // and nothing shows until a new options load for the current task succeeds.
+    loads.current += 1;
+    setAnswer(null);
+    setRefresh((value) => value + 1);
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          report("", "");
+          setOpen(true);
+        }}
+      >
+        Change project
+      </button>
+    );
+  }
+  return (
+    <form className="panel" aria-label="Change project" onSubmit={(event) => void submit(event)}>
+      {pending && <p role="status">Moving the task.</p>}
+      <div className="field">
+        <label htmlFor="link-destination">Move to</label>
+        <select
+          id="link-destination"
+          value={chosen}
+          disabled={pending}
+          onChange={(event) => setChosen(event.target.value)}
+        >
+          <option value="">Choose a destination</option>
+          {canDetach && <option value={OPERATIONAL}>Operational (no project)</option>}
+          {choices.map((item) => (
+            <option key={item.project.id} value={item.project.id}>
+              {item.project.name} ({item.project.display_id})
+            </option>
+          ))}
+        </select>
+      </div>
+      {options.total > choices.length && (
+        <p>The list shows the first {choices.length} of {options.total} projects.</p>
+      )}
+      {!current && <p role="status">The choices are being refreshed.</p>}
+      {valid && current && <Preview task={task} options={options} chosen={chosen} />}
+      <div className="actions">
+        <button type="submit" disabled={pending || busy || !valid || !current}>
+          Move task
+        </button>
+        <button type="button" disabled={pending} onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -44,6 +44,7 @@ class Action(StrEnum):
     TASK_UPDATE = "task.update"
     TASK_ASSIGN = "task.assign"
     TASK_UNASSIGN = "task.unassign"
+    TASK_LINK_PROJECT = "task.link_project"
     MY_TASKS_READ = "my_tasks.read"
     INBOX_USE = "inbox.use"
 
@@ -107,6 +108,16 @@ class TaskUpdateRecord:
 
     task: TaskRecord
     new_team_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class ProjectLinkRecord:
+    """Packet 043: the policy inputs of a project-link change (AC-15). `source` and `destination`
+    are the locked projects, or None for operational work."""
+
+    task: TaskRecord
+    source: ProjectRecord | None
+    destination: ProjectRecord | None
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -178,6 +189,25 @@ def _task_update(actor: Actor, record: TaskUpdateRecord) -> bool:
     return True
 
 
+def _link_end(actor: Actor, project: ProjectRecord | None, team_id: uuid.UUID) -> bool:
+    """One end of a project-link change. A project: its owner or an administrator, and Open
+    (LIF-03). Operational work: membership of the responsible team or an administrator (AC-17)."""
+    if project is None:
+        return _operational(actor, team_id)
+    return is_manager(actor, project) and project.open_for_task_work
+
+
+def _task_link_project(actor: Actor, record: ProjectLinkRecord) -> bool:
+    """Packet 043, AC-15: the actor manages every affected project. AC-17 for an operational end.
+    LIF-03: no archived task. The caller read the task with the fresh actor (section 2.1)."""
+    task = record.task
+    if not actor.is_contributor or task.archived or record.source == record.destination:
+        return False
+    return _link_end(actor, record.source, task.team_id) and _link_end(
+        actor, record.destination, task.team_id
+    )
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -206,6 +236,8 @@ _RULES: dict[str, Rule] = {
     Action.TASK_UPDATE: ((TaskUpdateRecord,), _task_update),
     Action.TASK_ASSIGN: ((TaskRecord,), _task_move),
     Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
+    # Packet 043: AC-15, section 2.1 and AC-17 ("Change project link into or out of the project").
+    Action.TASK_LINK_PROJECT: ((ProjectLinkRecord,), _task_link_project),
     # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.
     Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
     # Packet 031, AC-21 (NT-01-NT-03): Contributors and administrators use their own inbox.

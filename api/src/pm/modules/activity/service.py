@@ -70,5 +70,13 @@ def team_details(before: uuid.UUID, after: uuid.UUID) -> dict[str, Any]:
     return {"from_team_id": str(before), "to_team_id": str(after)}
 
 
+def project_details(before: uuid.UUID | None, after: uuid.UUID | None) -> dict[str, Any]:
+    """Packet 043: the old and the new project. None is operational work."""
+    return {
+        "from_project_id": str(before) if before is not None else None,
+        "to_project_id": str(after) if after is not None else None,
+    }
+
+
 def assignee_details(user_id: uuid.UUID) -> dict[str, Any]:
     return {"user_id": str(user_id)}
