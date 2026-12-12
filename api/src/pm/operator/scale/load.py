@@ -67,7 +67,8 @@ async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
         if name in INTERNAL_TABLES:
             continue
         # The names come from the catalogue and are quoted, never from input.
-        if await connection.scalar(text(f"SELECT EXISTS (SELECT 1 FROM {quote(name)})")):  # nosec B608
+        exists = f"SELECT EXISTS (SELECT 1 FROM {quote(name)})"  # nosec B608
+        if await connection.scalar(text(exists)):
             found.append(name)
     return found
 

@@ -14,8 +14,10 @@ DAY = datetime.timedelta(days=1)
 
 def stream(seed: int, part: str) -> random.Random:
     """One random stream for each part. A string seed is hashed with SHA-512 (seed version 2),
-    so the stream is the same in every process. A new part never changes an existing one."""
-    return random.Random(f"fix02:{seed}:{part}")
+    so the stream is the same in every process. A new part never changes an existing one.
+
+    Reproducible synthetic data is the purpose (FIX-01, FIX-02). No value is a secret."""
+    return random.Random(f"fix02:{seed}:{part}")  # nosec B311
 
 
 def uuid7(moment: datetime.datetime, rng: random.Random) -> uuid.UUID:
