@@ -7,8 +7,10 @@ import type { Team } from "./teamsApi";
 import {
   CONTRIBUTOR,
   DATA,
+  PEOPLE_READ,
   PLATFORM,
   PROJECT_ID,
+  PROJECT_READ,
   board,
   bodyOf,
   callsTo,
@@ -17,6 +19,7 @@ import {
   headersOf,
   json,
   stubApi,
+  taskFormRoutes,
 } from "./testSupport";
 
 const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
@@ -48,6 +51,7 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: "Create"
 test("the team select lists the usable teams and leaves out retired ones", async () => {
   const fetchMock = stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(DATA, PLATFORM, { ...LEGACY, retired: true }),
   });
   await openForm();
@@ -59,7 +63,7 @@ test("the team select lists the usable teams and leaves out retired ones", async
 });
 
 test("exactly one team is preselected (KX-06)", async () => {
-  stubApi({ [BOARD]: () => json(board([])), [TEAMS]: () => teamPage(PLATFORM) });
+  stubApi({ [BOARD]: () => json(board([])), ...taskFormRoutes(), [TEAMS]: () => teamPage(PLATFORM) });
   await openForm();
   await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
   expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe(PLATFORM.id);
@@ -69,6 +73,7 @@ test("create sends title, team and the open project with the CSRF token, then re
   let cards = [card(1, "todo")];
   const fetchMock = stubApi({
     [BOARD]: () => json(board(cards)),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(DATA, PLATFORM),
     [CREATE]: () => {
       cards = [...cards, { ...card(2, "todo"), title: "Draft", team: DATA }];
@@ -99,6 +104,7 @@ test("create sends title, team and the open project with the CSRF token, then re
 test("a description goes into the body when filled", async () => {
   const fetchMock = stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => json({ display_id: "T-3" }, 201),
   });
@@ -119,6 +125,7 @@ test("a description goes into the body when filled", async () => {
 test("422 messages show at the title and team fields, and the text stays", async () => {
   const fetchMock = stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(DATA, PLATFORM),
     [CREATE]: () =>
       json(
@@ -155,6 +162,7 @@ test("invalid_reference reloads the team list without the old team", async () =>
   let teams = [DATA, PLATFORM];
   const fetchMock = stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(...teams),
     [CREATE]: () => {
       teams = [PLATFORM];
@@ -167,17 +175,22 @@ test("invalid_reference reloads the team list without the old team", async () =>
   fireEvent.change(screen.getByLabelText("Responsible team"), { target: { value: DATA.id } });
   submit();
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "The team or the project is not available. The team list is reloaded.",
+    "The team, the project or a chosen person is not available. The lists are reloaded.",
   );
   await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
   expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe(PLATFORM.id);
   expect(headersOf(callsTo(fetchMock, TEAMS)[1])).toEqual({});
+  // Packet 045: the people and the project reload too, as background requests.
+  await waitFor(() => expect(callsTo(fetchMock, PEOPLE_READ)).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual({});
+  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
 });
 
 test("403 shows that the project denies new tasks", async () => {
   stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => json({ type: "forbidden" }, 403),
   });
@@ -195,6 +208,7 @@ test("Cancel is disabled while the create is pending, and the answer closes the 
   const pending = deferred();
   stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => pending.promise,
   });
@@ -216,6 +230,7 @@ test("a Cancel click during a pending create keeps the form and its text", async
   const pending = deferred();
   const fetchMock = stubApi({
     [BOARD]: () => json(board([])),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => pending.promise,
   });
@@ -242,6 +257,7 @@ test("a failed board refresh keeps the form, and a refresh waits for a pending c
   let boardAnswers = 0;
   const fetchMock = stubApi({
     [BOARD]: () => (++boardAnswers === 2 ? json({}, 500) : json(board([]))),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => pending.promise,
   });
@@ -274,6 +290,7 @@ test("a create queued behind a Refresh sends nothing after the board closes", as
   let boardReads = 0;
   const fetchMock = stubApi({
     [BOARD]: () => (++boardReads === 1 ? json(board([])) : pendingRefresh.promise),
+    ...taskFormRoutes(),
     [TEAMS]: () => teamPage(PLATFORM),
     [CREATE]: () => json({ display_id: "T-5" }, 201),
   });
