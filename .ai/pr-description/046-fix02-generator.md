@@ -114,7 +114,18 @@
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
-- PENDING
+- The checks ran on the final branch tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change. `web/node_modules` came from `npm ci` in the worktree.
+- `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
+- `make test`, pytest: 3406 passed, 0 failed, 0 skipped, in 13 minutes 13 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run included.
+- In that run, `test_full_size_run` took 11.2 seconds, and the command reported `loaded in 9.6 s`. The first separate run reported `loaded in 10.7 s` (12.6 seconds for the test).
+- `make test`, web: Vitest passed 27 files and 574 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean, with the two reasoned markers. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- `.github/scripts/validate_pr.py` passed on this draft, with `fe01851` as the base.
+- Two `make test` runs before the final run found two gaps. The fixes are in this branch:
+  - The image entry point dispatches only listed operator commands (`tests/test_entrypoint.py`). `fixture-scale` is now in the list.
+  - Only `operator/database.py` reads the migration URL (OI-12, `api/tests/test_settings.py`). The `pm_app_dev` check now gets the database names from there.
+- `make e2e-dev` did not run. The brief excluded it.
 
 ## GitHub Checks
 - Required checks for `main` (unchanged):
