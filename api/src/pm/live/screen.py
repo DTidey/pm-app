@@ -16,27 +16,31 @@ from collections.abc import Callable, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from pm.live.checks import permitted_for
-from pm.live.outqueue import Binding, OutQueue, Queued
+from pm.live.checks import Check, permitted_for
+from pm.live.outqueue import OutQueue, Queued
+
+Snapshot = tuple[Check, ...]
 
 
 async def _passes(
-    connection: AsyncConnection, user_id: uuid.UUID, items: Sequence[Queued]
+    connection: AsyncConnection, user_id: uuid.UUID, snapshots: Sequence[Snapshot]
 ) -> list[bool]:
-    """One result for each item. An item without checks (a control frame) passes here."""
-    flat = [check for item in items for check in item.checks]
+    """One result for each snapshot of checks. Round 3 (finding 4, rule R1): the caller takes
+    the snapshots before the query, so a frame that gains checks during the wait cannot shift
+    the results. An empty snapshot (a control frame) passes here."""
+    flat = [check for checks in snapshots for check in checks]
     results = await permitted_for(connection, user_id, flat) if flat else []
     passes: list[bool] = []
     start = 0
-    for item in items:
-        count = len(item.checks)
-        passes.append(not count or any(results[start : start + count]))
-        start += count
+    for checks in snapshots:
+        passes.append(not checks or any(results[start : start + len(checks)]))
+        start += len(checks)
     return passes
 
 
 class BatchScreen:
-    """The check before send of one batch (the `Screen` of `hand_off()`)."""
+    """The check before send of one batch (the `Screen` of `hand_off()`). Its items are in
+    flight, so no merge changes them during the hand-off."""
 
     def __init__(
         self, user_id: uuid.UUID, items: Sequence[Queued], wanted: Callable[[Queued], bool]
@@ -50,7 +54,8 @@ class BatchScreen:
         return any(item.checks for item in self._items[:count])
 
     async def permitted(self, connection: AsyncConnection, count: int) -> Sequence[bool]:
-        return await _passes(connection, self._user_id, self._items[:count])
+        snapshots = [tuple(item.checks) for item in self._items[:count]]
+        return await _passes(connection, self._user_id, snapshots)
 
     def wanted(self, index: int) -> bool:
         return self._wanted(self._items[index])
@@ -60,17 +65,28 @@ class BatchScreen:
 
 
 async def screen_queue(
-    engine: AsyncEngine, user_id: uuid.UUID, queue: OutQueue, wanted: Callable[[Queued], bool]
-) -> int:
-    """Drop the unwanted frames and the unchecked event frames that fail their check. Mark the
-    others as screened. Return the number of dropped frames. Runs while no hand-off runs."""
-    dropped = queue.drop(lambda item: not wanted(item))
-    pending = [item for item in queue if item.binding is Binding.EVENT and not item.screened]
+    engine: AsyncEngine,
+    user_id: uuid.UUID,
+    queue: OutQueue,
+    wanted: Callable[[Queued], bool],
+    count_dropped: Callable[[int], None],
+) -> None:
+    """Drop the unwanted frames and the pending items that fail their check. Mark the others as
+    screened. Each drop is counted when it happens (round 3, finding 8). Runs while no hand-off
+    runs. An item whose checks changed during the query keeps no result (rule R1)."""
+    count_dropped(queue.drop(lambda item: not wanted(item)))
+    pending = [item for item in queue if item.pending]
     if not pending:
-        return dropped
+        return
+    snapshots = [tuple(item.checks) for item in pending]
     async with engine.connect() as connection:
-        results = await _passes(connection, user_id, pending)
-    failed = {id(item) for item, passed in zip(pending, results, strict=True) if not passed}
-    for item, passed in zip(pending, results, strict=True):
-        item.screened = passed
-    return dropped + queue.drop(lambda item: id(item) in failed)
+        results = await _passes(connection, user_id, snapshots)
+    failed: set[int] = set()
+    for item, checks, passed in zip(pending, snapshots, results, strict=True):
+        if tuple(item.checks) != checks:
+            continue  # it merged new checks during the query: the next screen decides
+        if passed:
+            queue.mark_screened(item)
+        else:
+            failed.add(id(item))
+    count_dropped(queue.drop(lambda item: id(item) in failed))

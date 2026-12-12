@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from access_support import World
 from admin_support import DATA, PLATFORM, send
 from detail_support import patch_task
+from inbox_support import add_notification
 from live_support import close_of, live_client
 from pm.live import access as access_module
 from pm.live.access import AccessWatcher
@@ -35,6 +36,7 @@ from subscription_support import (
     subscribed,
     task_topic,
     token_of,
+    user_topic,
 )
 from task_support import insert_task
 
@@ -83,7 +85,7 @@ async def test_registration_during_tick(
     gate = Gate()
     real = AccessWatcher._read_revision
 
-    async def gated(self: AccessWatcher) -> tuple[int, int]:
+    async def gated(self: AccessWatcher) -> int:
         await gate.wait()
         return await real(self)
 
@@ -112,9 +114,9 @@ async def test_stalled_read_closes_within_deadline(
         await subscribed(client, "i", board(INTRANET))
         await asyncio.sleep(1.5)  # confirmed at most this long ago
 
-        async def stalled(self: AccessWatcher) -> tuple[int, int]:
+        async def stalled(self: AccessWatcher) -> int:
             await asyncio.Event().wait()
-            return 0, 0
+            return 0
 
         monkeypatch.setattr(AccessWatcher, "_read_revision", stalled)
         started = time.monotonic()
@@ -164,6 +166,84 @@ async def test_scope_frame_before_closure(
         await subscribed(client, "t", task_topic(task_id))
         delay["seconds"] = 1.0  # the watcher examines first, on disclosure_changed
         assert (await patch_task(admin, task_id, {"team_id": str(DATA)})).status == 200
+        first = await next_frame(client, CLOSURE_SECONDS)
+        second = await next_frame(client, CLOSURE_SECONDS)
+        rest = await frames_for(client, 1.0)
+    assert first == {"type": "task.changed", "sub": "t", "task_id": str(task_id), "change": "scope"}
+    assert second == closed("t")
+    assert rest == []
+
+
+# Round 3, finding 2 (AC7, AC12): a team move commits, then a fresh inbox subscribes, and only
+# then does the hub give the access.changed of the move. Only the inbox that existed before the
+# move gets view.refetch. The fresh inbox already reads the state after the move
+async def test_refetch_only_for_inbox_before_change(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_id = await insert_task(world.engine, PLATFORM, None, created_by=world.users["owner"])
+    await add_notification(
+        world.engine,
+        recipient=world.users["contributor"],
+        task_id=task_id,
+        actor=world.users["owner"],
+        project=None,
+    )
+    hub_gate = Gate()
+    real_read = LiveHub._read
+
+    async def held(self: LiveHub) -> None:
+        await hub_gate.wait()
+        await real_read(self)
+
+    monkeypatch.setattr(LiveHub, "_read", held)
+    admin = await world.browser(app, "admin")
+    token = await token_of(world, app, "contributor")
+    async with live_client(url, token) as client:
+        await subscribed(client, "old", user_topic(world.users["contributor"]))
+        hub_gate.armed = True
+        await asyncio.wait_for(hub_gate.entered.wait(), 5)
+        assert (await patch_task(admin, task_id, {"team_id": str(DATA)})).status == 200
+        await subscribed(client, "fresh", user_topic(world.users["contributor"]))
+        await asyncio.sleep(2.5)  # the watcher examines without the payload, and waits
+        hub_gate.open()
+        frames = await frames_for(client, CLOSURE_SECONDS)
+    assert frames == [{"type": "view.refetch", "sub": "old"}]
+
+
+# Round 3, finding 3 (AC6, AC11): a team move commits after the watcher read and before its
+# examination. The examination sees the move, so the hub wait covers the move's events: one
+# task.changed, then the closure
+async def test_move_between_read_and_examination(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_id = await insert_task(world.engine, PLATFORM, None, created_by=world.users["owner"])
+    admin = await world.browser(app, "admin")
+    armed = {"move": False, "late_hub": False}
+    real_read = AccessWatcher._read_revision
+    real_hub = LiveHub._read
+
+    async def read_then_move(self: AccessWatcher) -> Any:
+        state = await real_read(self)
+        if armed["move"]:
+            armed["move"] = False
+            result = await patch_task(admin, task_id, {"team_id": str(DATA)})
+            assert result.status == 200
+        return state
+
+    async def late(self: LiveHub) -> None:
+        if armed["late_hub"]:
+            await asyncio.sleep(1.0)
+        await real_hub(self)
+
+    monkeypatch.setattr(AccessWatcher, "_read_revision", read_then_move)
+    monkeypatch.setattr(LiveHub, "_read", late)
+    token = await token_of(world, app, "contributor")
+    watcher: AccessWatcher = app.state.live_access
+    async with live_client(url, token) as client:
+        await subscribed(client, "t", task_topic(task_id))
+        armed["late_hub"] = True
+        armed["move"] = True
+        watcher._wake.set()  # the next tick examines
         first = await next_frame(client, CLOSURE_SECONDS)
         second = await next_frame(client, CLOSURE_SECONDS)
         rest = await frames_for(client, 1.0)

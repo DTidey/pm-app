@@ -72,6 +72,9 @@ class TopicIndex:
     )
     # The access watcher: called with each new subscription (packet 028)
     on_subscribed: Callable[[Subscription], None] | None = None
+    # Round 3 (finding 6): True once the hub has its first cursor. The app sets it. A subscribe
+    # snapshot before that cursor could miss the events between the two (rule R1).
+    ready: Callable[[], bool] = field(default=lambda: True)
 
     def add(self, connection: LiveConnection, subscription: Subscription) -> None:
         self._watchers[subscription.topic].setdefault(connection, []).append(subscription)

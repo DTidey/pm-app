@@ -62,6 +62,7 @@ EXAMINE_BOUND_SECONDS = 2.0
 HUB_WAIT_SECONDS = 2.0  # round 2, finding 7: the closures wait this long for the hub at most
 FAIL_CLOSED_SECONDS = 4.0  # from the last confirmed state, + the 1-second close frame = P 5 s
 MIN_BOUND_SECONDS = 0.01
+HIGHEST_POS = select(func.coalesce(func.max(outbox.c.pos), 0))
 
 Entry = tuple[LiveConnection, Subscription]
 
@@ -74,13 +75,19 @@ class Examination:
     closures: list[Entry] = field(default_factory=list)
     refetches: list[Entry] = field(default_factory=list)
     ended_users: set[uuid.UUID] = field(default_factory=set)
+    # Round 3 (finding 3, rule R1): the highest outbox position that the decision snapshots saw
+    target: int = 0
+
+
+# Round 3 (finding 2): an access.changed payload with the outbox position at which the hub gave it
+Change = tuple[int | None, Mapping[str, Any]]
 
 
 class AccessWatcher:
     def __init__(self, registry: LiveRegistry) -> None:
         self._registry = registry
         self._wake = asyncio.Event()
-        self._changes: list[Mapping[str, Any]] = []  # access.changed payloads not yet examined
+        self._changes: list[Change] = []  # access.changed payloads not yet examined
         self._seen: int | None = None  # the last revision value read
         self._examined: int | None = None  # the revision of the last examination snapshot
         self._registered: list[Subscription] = []  # registrations not yet covered (round 2)
@@ -91,7 +98,8 @@ class AccessWatcher:
         """The hub receiver. It must not block and must not raise (packet 026)."""
         if isinstance(message, HubEvent):
             if message.event_type == EventType.ACCESS_CHANGED:
-                self._changes.append(message.payload)
+                # The hub cursor names this event while the receivers run (round 3, finding 2)
+                self._changes.append((self._registry.position(), message.payload))
                 self._wake.set()
         elif isinstance(message, HubSignal) and message.channel is Channel.DISCLOSURE_CHANGED:
             self._wake.set()
@@ -141,10 +149,9 @@ class AccessWatcher:
             self._registered.clear()
             self._examined = None
             return True
-        state = await self._bounded(self._read_revision(), self._bound(READ_BOUND_SECONDS))
-        if state is None:
+        revision = await self._bounded(self._read_revision(), self._bound(READ_BOUND_SECONDS))
+        if revision is None:
             return False
-        revision, target = state
         self._seen = revision
         # After the read: every registration before it is in `entries` (round 2, finding 1)
         entries = self._entries()
@@ -158,7 +165,7 @@ class AccessWatcher:
         result = await self._bounded(examining, self._bound(EXAMINE_BOUND_SECONDS))
         if result is None:
             return False
-        await self._await_hub(target)
+        await self._await_hub(result.target)
         del self._changes[: len(changes)]
         del self._registered[:registered]
         self._examined = result.revision
@@ -203,17 +210,14 @@ class AccessWatcher:
             logger.error("Live access check stopped", exc_info=error)
         return None
 
-    async def _read_revision(self) -> tuple[int, int]:
-        """The disclosure revision and the highest committed outbox position, in one statement.
-        An access change commits its revision and its events together, so the position covers
-        the events of every change that the revision shows."""
-        highest = select(func.coalesce(func.max(outbox.c.pos), 0)).scalar_subquery()
+    async def _read_revision(self) -> int:
+        """The disclosure revision. It only decides whether an examination runs. Round 3: the
+        hub wait target comes from the examination snapshots, not from here (rule R1)."""
         async with self._registry.engine.connect() as connection:
-            row = (await connection.execute(select(disclosure_revision.c.value, highest))).one()
-        return int(row[0]), int(row[1])
+            return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
 
     async def _examine(
-        self, entries: list[Entry], changes: list[Mapping[str, Any]], revision: int
+        self, entries: list[Entry], changes: list[Change], revision: int
     ) -> Examination:
         """Re-check every subscription, one snapshot for each user. The examined revision is the
         lowest one that a snapshot saw, so a change during the run starts another run."""
@@ -226,6 +230,11 @@ class AccessWatcher:
             try:
                 async with actor_snapshot(self._registry.engine, user_id) as (connection, actor):
                     seen.append(actor.disclosure_revision)
+                    # Round 3 (finding 3, rule R1): the hub wait target from this snapshot. A
+                    # change commits its revision and its events together, so the target covers
+                    # the events of every change that this snapshot shows.
+                    highest = await connection.scalar(HIGHEST_POS)
+                    result.target = max(result.target, int(highest or 0))
                     await _examine_user(connection, actor, user_entries, changes, result)
             except UnauthenticatedError:  # missing or suspended in the snapshot
                 result.ended_users.add(user_id)
@@ -255,16 +264,26 @@ async def _examine_user(
     connection: AsyncConnection,
     actor: Actor,
     entries: list[Entry],
-    changes: list[Mapping[str, Any]],
+    changes: list[Change],
     result: Examination,
 ) -> None:
-    """The re-check of one user's subscriptions, and the inbox refetch decision."""
+    """The re-check of one user's subscriptions, and the inbox refetch decision. Round 3
+    (finding 2): an inbox counts only the changes after its own cutoff. A change at or before
+    the cutoff was already in the state that its subscribe snapshot read."""
     allowed = await permitted(connection, actor, [topic_check(s.topic) for _c, s in entries])
-    inboxes: list[Entry] = []
+    decided: dict[tuple[int, ...], bool] = {}
     for entry, readable in zip(entries, allowed, strict=True):
         if not readable:
             result.closures.append(entry)
-        elif entry[1].topic.kind is TopicKind.USER:
-            inboxes.append(entry)
-    if inboxes and changes and await inbox_affected(connection, actor, changes):
-        result.refetches.extend(inboxes)
+            continue
+        if entry[1].topic.kind is not TopicKind.USER:
+            continue
+        cutoff = entry[1].cutoff
+        after = tuple(n for n, (pos, _p) in enumerate(changes) if pos is None or pos > cutoff)
+        if not after:
+            continue
+        if after not in decided:
+            payloads = [changes[n][1] for n in after]
+            decided[after] = await inbox_affected(connection, actor, payloads)
+        if decided[after]:
+            result.refetches.append(entry)

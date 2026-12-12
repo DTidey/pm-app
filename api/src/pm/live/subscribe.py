@@ -9,6 +9,7 @@ the topic kind only (OPS-04).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,22 @@ if TYPE_CHECKING:
     from pm.live.connection import LiveConnection
 
 logger = logging.getLogger(__name__)
+
+
+HUB_READY_SECONDS = 5.0  # round 3 (finding 6, rule R3): the bound of the wait for the hub
+HUB_READY_POLL_SECONDS = 0.05
+
+
+async def _hub_ready(connection: LiveConnection) -> bool:
+    """Round 3 (finding 6): wait until the hub has its first cursor, so the subscribe snapshot
+    comes after it and the hub gives every event after the cutoff. Bounded by 5 seconds."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + HUB_READY_SECONDS
+    while not connection.topics.ready():
+        if loop.time() >= end:
+            return False
+        await asyncio.sleep(HUB_READY_POLL_SECONDS)
+    return True
 
 
 async def handle_message(
@@ -59,6 +76,8 @@ async def _subscribe(
         return None
     topic = parse_topic(message.topic)
     allowed = None
+    if topic is not None and not await _hub_ready(connection):
+        return CloseReason.UNAVAILABLE
     if topic is not None:
         try:
             allowed = await subscribe_allowed(engine, connection.user_id, topic)

@@ -82,7 +82,7 @@ async def test_two_changes_in_one_examination(
     armed = {"on": False}
     real = AccessWatcher._read_revision
 
-    async def held(self: AccessWatcher) -> tuple[int, int]:
+    async def held(self: AccessWatcher) -> int:
         if armed["on"]:
             entered.set()
             await hold.wait()

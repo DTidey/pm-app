@@ -56,7 +56,7 @@ async def test_read_failure_fails_closed(
     async with live_client(url, token) as client:
         await subscribed(client, "i", board(INTRANET))
 
-        async def failing(self: AccessWatcher) -> tuple[int, int]:
+        async def failing(self: AccessWatcher) -> int:
             raise _database_down()
 
         monkeypatch.setattr(AccessWatcher, "_read_revision", failing)

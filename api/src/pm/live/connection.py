@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from pm.auth.sessions import SessionLimits, session_time_left
-from pm.live.checks import Check
+from pm.live.checks import Check, topic_check
 from pm.live.cleanup import Cleanup
 from pm.live.handoff import SEND_DEADLINE_SECONDS, Outcome, Result, batch, hand_off
 from pm.live.outqueue import Binding, OutQueue, Queued
@@ -178,8 +178,8 @@ class LiveConnection:
 
         An event frame names its check and its subscription (packet 028): the hand-off checks it
         before the send. A control frame of a subscription names the subscription and its
-        binding (round 2, finding 3). A full queue of frames that passed a check, or of control
-        frames, aborts the connection as a slow client (round 2, finding 4)."""
+        binding (round 2, finding 3). Only ready items count toward a slow-client closure
+        (rule R2, refer to `pm.live.outqueue`)."""
         if self._close_reason is not None:
             return False
         if binding is None:
@@ -234,10 +234,12 @@ class LiveConnection:
             self.enqueue(closed, subscription=subscription, binding=Binding.CLOSURE)
 
     def refetch(self, subscription: Subscription) -> None:
-        """AC-29 rule 2: `view.refetch` for an open subscription, bound to it (round 2)."""
-        if self.subscribed(subscription):
-            text = frame("view.refetch", sub=subscription.sub)
-            self.enqueue(text, subscription=subscription, binding=Binding.SUBSCRIPTION)
+        """AC-29 rule 2: `view.refetch`, bound to its subscription (round 2). Round 3 (finding 1,
+        rule R2): it also gets the check of its topic. Both apply at send time, so no check runs
+        here."""
+        text = frame("view.refetch", sub=subscription.sub)
+        check = topic_check(subscription.topic)
+        self.enqueue(text, check, subscription=subscription, binding=Binding.SUBSCRIPTION)
 
     def _forget_subscriptions(self) -> None:
         for subscription in list(self.subscriptions.values()):
@@ -351,23 +353,32 @@ class LiveConnection:
         if reason is not None:
             self.request_close(reason)
 
+    def _count_dropped(self, count: int) -> None:
+        self._stats.frames_dropped += count
+
     async def _screen_once(self) -> None:
-        """Round 2, finding 4: the queue is over its limit. Drop the event frames that fail their
-        check first. Close as a slow client only when the frames that passed a check, and the
-        control frames, are still over the limit. The screen has a bound and fails closed."""
+        """Round 2, finding 4: the queue is over its limit. Drop the pending items that fail
+        their check first. Close as a slow client only when the ready items are still over the
+        limit (rule R2). The screen has a bound and fails closed. Round 3 (finding 7, rule R3):
+        a close request ends the wait at once, and the screen goes to the cleanup."""
         screening = asyncio.create_task(
-            screen_queue(self._engine, self.user_id, self._queue, self.wanted)
+            screen_queue(self._engine, self.user_id, self._queue, self.wanted, self._count_dropped)
         )
+        closing = asyncio.create_task(self._close_requested.wait())
         try:
-            await asyncio.wait({screening}, timeout=SCREEN_SECONDS)
+            await asyncio.wait(
+                {screening, closing}, timeout=SCREEN_SECONDS, return_when=asyncio.FIRST_COMPLETED
+            )
         finally:
+            closing.cancel()
             if not screening.done():
                 self._cleanup.adopt(screening)
+        if self._close_reason is not None:
+            return
         if not screening.done() or screening.cancelled() or screening.exception() is not None:
             self.request_close(CloseReason.UNAVAILABLE)
             return
-        self._stats.frames_dropped += screening.result()
-        if self._queue.over_limit() and self._queue.unscreened() == 0:
+        if self._queue.ready_over_limit():
             self.request_close(CloseReason.SLOW_CLIENT)
 
     async def _unless_closed(self, running: asyncio.Task[Result]) -> Result | None:

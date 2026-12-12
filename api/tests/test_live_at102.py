@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from access_support import World, value
 from admin_support import PLATFORM, send
 from conftest import RUNTIME_ROLE
-from live_support import close_of, live_client, only_connection, serve, until
+from live_support import close_of, live_client, only_connection, until
 from pm.auth import sessions as sessions_module
 from pm.auth.tokens import csrf_token
 from pm.live import handoff as handoff_module
@@ -178,23 +178,30 @@ async def test_point2_queued_events(
     assert 1 <= stats.frames_dropped - before <= 3
 
 
-# AC8 (AT-102 point 3): the fan-out is stopped. The 1-second revision read alone closes the
-# subscription within 5 seconds, with no NOTIFY and no outbox read
+# AC8 (AT-102 point 3): the fan-out stops after the subscribe: the hub reads no outbox row and
+# gives no signal. The 1-second revision read alone closes the subscription within 5 seconds
 async def test_point3_fan_out_stopped(
-    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def stopped(self: LiveHub) -> None:
-        await asyncio.Event().wait()
+    stop = Gate()
+    real = LiveHub._read
 
-    monkeypatch.setattr(LiveHub, "run", stopped)
+    async def stoppable(self: LiveHub) -> None:
+        await stop.wait()
+        await real(self)
+
+    monkeypatch.setattr(LiveHub, "_read", stoppable)
     token = await token_of(world, app, "contributor")
-    async with app.router.lifespan_context(app), serve(app) as url:
-        async with live_client(url, token) as client:
-            await subscribed(client, "r", board(RESEARCH))
-            await _remove(app, world)
-            committed = time.monotonic()
-            assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
-            assert time.monotonic() - committed < CLOSURE_SECONDS
+    async with live_client(url, token) as client:
+        await subscribed(client, "r", board(RESEARCH))
+        stop.armed = True  # round 3: a subscribe waits for the hub cursor, so stop it after
+        await asyncio.wait_for(stop.entered.wait(), 5)
+        await _remove(app, world)
+        committed = time.monotonic()
+        assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
+        assert time.monotonic() - committed < CLOSURE_SECONDS
+        stop.armed = False
+        stop.opened.set()
 
 
 WAITING_ON_LOCK = (
