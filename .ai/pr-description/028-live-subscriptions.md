@@ -86,6 +86,7 @@
   - The hand-off removes duplicate frames inside one batch only. A hidden frame can move a readable duplicate into the next batch. The client then gets one extra checked frame.
   - The closure timer starts when the watcher applies the closure, and it is not cancelled after the send. Earlier waits can take delivery past 5 seconds.
 - Over the pending ceiling, a folded `view.refetch` keeps only the check of its topic. It then reveals that the topic changed, but not what changed. A burst of hidden events under the ceiling gives no frame.
+- Codex delta review of `017333a` (David, PM-89 A). The queue is full, and a client changes a subscription. The refetch of the old subscription can then stay in the queue. A fold for the new subscription takes the queue one unit over the ceiling, and the connection closes as a slow client. No frame reaches a user without access. Follow-up: remove the new refetch before the close, and test a subscription that changes while the queue is full.
 
 ## Follow-ups
 - ARCHITECTURE.md 6.1, 6.4 and 6.8: the proposed wording is in the spec, "Follow-ups".
