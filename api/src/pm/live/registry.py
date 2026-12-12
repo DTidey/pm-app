@@ -26,7 +26,7 @@ from pm.auth.sessions import SessionLimits, valid_session_ids
 from pm.live.cleanup import Cleanup
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel
-from pm.live.fanout import event_frames
+from pm.live.fanout import safe_event_frames
 from pm.live.hub import HubEvent, HubMessage
 from pm.live.protocol import CloseReason
 from pm.live.stats import LiveStats
@@ -104,13 +104,7 @@ class LiveRegistry:
 
     def _fan_out(self, event: HubEvent) -> None:
         """Queue the frames of one event on every subscription of its topic (packet 028)."""
-        try:
-            outgoing = event_frames(event.event_type, event.payload)
-        except ValueError, KeyError, TypeError:  # the ID and the type only, never a value
-            logger.error(
-                "Live fan-out dropped event %s of type %s", event.event_id, event.event_type
-            )
-            return
+        outgoing = safe_event_frames(event.event_id, event.event_type, event.payload)
         position = self.position()
         for item in outgoing:
             for connection, subscription in self.topics.watchers(item.topic):

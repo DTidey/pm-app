@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from pm.live.checks import Check, topic_check
-from pm.live.protocol import frame
+from pm.live.protocol import MAX_SUBSCRIPTIONS, frame
 from pm.live.topics import Subscription
 
 QUEUE_FRAMES = 500  # P (ARCHITECTURE.md 6.8)
@@ -35,6 +35,11 @@ HARD_FRAMES = 2 * QUEUE_FRAMES  # New (rounds 2-4): the ceiling of pending weigh
 HARD_BYTES = 2 * QUEUE_BYTES
 MAX_CHECKS_PER_FRAME = 64  # New (round 4): the checks that one frame retains
 CHECK_BYTES = 64  # round 4: the size that one retained check counts toward the byte ceiling
+# PM-88 C (finding 2): the ceiling keeps room for one topic-only `view.refetch` per subscription.
+# A `sub` has at most 64 characters, so that frame has fewer than 128 bytes.
+REFETCH_BYTES = 128
+RESERVE_FRAMES = MAX_SUBSCRIPTIONS
+RESERVE_BYTES = MAX_SUBSCRIPTIONS * (REFETCH_BYTES + CHECK_BYTES)
 
 
 class Binding(StrEnum):
@@ -132,10 +137,15 @@ class OutQueue:
         return True
 
     def _pending_full(self, item: Queued) -> bool:
+        """An ordinary item stops at the ceiling less the refetch reserve (PM-88 C)."""
         return (
-            self.pending_count + item.weight > HARD_FRAMES
-            or self.pending_bytes + item.cost > HARD_BYTES
+            self.pending_count + item.weight > HARD_FRAMES - RESERVE_FRAMES
+            or self.pending_bytes + item.cost > HARD_BYTES - RESERVE_BYTES
         )
+
+    def within_ceiling(self) -> bool:
+        """The pending weight and cost are at or below the ceiling (AC5)."""
+        return self.pending_count <= HARD_FRAMES and self.pending_bytes <= HARD_BYTES
 
     def _fold(self, item: Queued) -> bool:
         """Fold a pending item into the `view.refetch` of its subscription (R2, bounded memory)."""
@@ -143,13 +153,47 @@ class OutQueue:
         if subscription is None:
             return False
         text = frame("view.refetch", sub=subscription.sub)
-        refetch = Queued(
-            text, len(text.encode()), Binding.SUBSCRIPTION, subscription, list(item.checks)
-        )
-        if not self._merge(refetch, subset=False):
-            refetch.merge([])  # applies the bound
-            self._append(refetch)
-        return True
+        # PM-88 C (finding 2): the refetch keeps the checks of its events, so a burst of hidden
+        # events gives no frame. When a fold takes the queue over the ceiling, the refetch keeps
+        # the topic check only. The reserve holds one such refetch for each subscription.
+        target = self._index.get((id(subscription), text))
+        if target is not None and self._items.index(target) >= self.in_flight:
+            self._uncount(target)
+            target.merge(item.checks)
+            self._count(target)
+        else:
+            target = Queued(
+                text, len(text.encode()), Binding.SUBSCRIPTION, subscription, list(item.checks)
+            )
+            target.merge([])  # applies the bound
+            self._append(target)
+        self._collapse_refetches()
+        return self.within_ceiling()  # False: a slow client, the connection closes (fail closed)
+
+    def _collapse_refetches(self) -> None:
+        """Over the ceiling, the pending refetches keep only their topic check, largest first,
+        until the queue is at the ceiling again (PM-88 C). With the reserve, this always ends at
+        or below the ceiling unless a hand-off holds a second refetch of a subscription."""
+        if self.within_ceiling():
+            return
+        refetches = [
+            queued
+            for queued in list(self._items)[self.in_flight :]
+            if queued.binding is Binding.SUBSCRIPTION
+            and queued.pending
+            and not queued.collapsed
+            and queued.subscription is not None
+        ]
+        for queued in sorted(refetches, key=lambda item: item.weight, reverse=True):
+            subscription = queued.subscription
+            if subscription is None:  # the filter above keeps none of these
+                continue
+            self._uncount(queued)
+            queued.checks = [topic_check(subscription.topic)]
+            queued.collapsed = True
+            self._count(queued)
+            if self.within_ceiling():
+                return
 
     def _count(self, item: Queued) -> None:
         self.bytes += item.size
