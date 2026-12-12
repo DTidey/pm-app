@@ -15,16 +15,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from alembic.script import ScriptDirectory
 from psycopg import sql
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 import pm.db
 from pm.live.outbox import OutboxEvents, publish
 from pm.operator.scale.rows import ScaleData
-from pm.policy.write import bump_disclosure_revision, lock_disclosure_revision
+from pm.policy.write import bump_disclosure_revision
 
 DEV_DATABASE = "pm_app_dev"  # the shared development database (DEC-31.5): never a target
 ACCESS_KIND = "fixture_scale"
@@ -42,7 +42,8 @@ LOADED_TABLES = (
 _REQUIRED = (
     *LOADED_TABLES, *SEQUENCES.values(), "disclosure_revision", "outbox", "outbox_pos",
 )  # fmt: skip
-LOCK_NOT_AVAILABLE = "55P03"
+# The same row lock as lock_disclosure_revision(exclusive=True). No identifier is interpolated.
+_LOCK_REVISION = "SELECT value FROM disclosure_revision FOR UPDATE"
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -80,31 +81,42 @@ _CHECKED_TABLES = text(
 )
 
 
+async def _driver(connection: AsyncConnection, statement: sql.Composable) -> Any:
+    """Run a statement with identifiers in it on the driver, in the same transaction, and return
+    the first value of its first row, if it has a result. Round 5: text() reads a colon in a name
+    as a bind marker ("\\:" becomes ":"), so every statement that names a table or a sequence
+    composes it with psycopg `sql.Identifier` and runs here instead."""
+    raw = await connection.get_raw_connection()
+    driver: Any = raw.driver_connection  # psycopg.AsyncConnection, as in _copy()
+    async with driver.cursor() as cursor:
+        await cursor.execute(statement)
+        row = await cursor.fetchone() if cursor.description else None
+    return None if row is None else row[0]
+
+
 async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
     """Lock every checked table IN EXCLUSIVE MODE, then return the ones with rows, as
     `schema.table`. The lock blocks every insert and row lock of another transaction until the
     commit, and still allows reads (PostgreSQL 17, "Table-Level Locks"). So no row can arrive
     between the check and the commit."""
     rows = await connection.execute(_CHECKED_TABLES, {"internal": sorted(INTERNAL_TABLES)})
-    quote = connection.dialect.identifier_preparer.quote
-    # The names come from the catalogue and are quoted, never from input.
-    tables = [(f"{schema}.{name}", f"{quote(schema)}.{quote(name)}") for schema, name in rows]
+    # The names come from the catalogue, never from input.
+    tables = [(f"{schema}.{name}", sql.Identifier(schema, name)) for schema, name in rows]
     if not tables:
         return []
-    names = ", ".join(quoted for _label, quoted in tables)
+    names = sql.SQL(", ").join(identifier for _label, identifier in tables)
     try:
         # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for
         # example a sign-in between its "user" and session inserts, makes the load refuse at
         # once. A wait here can deadlock with it, because the lock order is the name order.
-        await connection.execute(text(f"LOCK TABLE {names} IN EXCLUSIVE MODE NOWAIT"))
-    except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
-            raise
+        lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
+        await _driver(connection, lock)
+    except psycopg.errors.LockNotAvailable as error:
         raise Refused("the database is busy: another transaction writes to it") from error
     found = []
-    for label, quoted in tables:
-        exists = f"SELECT EXISTS (SELECT 1 FROM {quoted})"  # nosec B608
-        if await connection.scalar(text(exists)):
+    for label, identifier in tables:
+        exists = sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(identifier)
+        if await _driver(connection, exists):
             found.append(label)
     return found
 
@@ -118,7 +130,7 @@ async def _exists(connection: AsyncConnection, name: str) -> bool:
 async def _check_schema(connection: AsyncConnection) -> str:
     """Round 3: the name, the Alembic revision and every relation of the load, before any
     application lock. A missing table is a refusal, never a raw driver error. Round 4: every
-    sequence of the load and the one `disclosure_revision` row too."""
+    sequence of the load too."""
     if _is_dev_database(await connection.scalar(text("SELECT current_database()"))):
         raise Refused(f"the database {DEV_DATABASE} is the shared development database")
     head = code_head()
@@ -130,14 +142,19 @@ async def _check_schema(connection: AsyncConnection) -> str:
     missing = [name for name in _REQUIRED if not await _exists(connection, name)]
     if missing:
         raise Refused(f"the schema has no {', '.join(missing)} at revision {head}")
-    # Round 4: without the row, FOR UPDATE locks nothing and the increment updates nothing, so
-    # the load would succeed with no access change. The runtime role cannot delete it.
-    rows = await connection.scalar(text("SELECT count(*) FROM disclosure_revision"))
-    if rows != 1:
-        raise Refused(
-            f"the table disclosure_revision has {rows} rows, and the load needs its one row"
-        )
     return head
+
+
+async def _lock_revision_row(connection: AsyncConnection) -> None:
+    """DEC-29.4 step 1, as lock_disclosure_revision(exclusive=True), and the check of the one
+    row in the same statement (round 5). Without the row, the lock and the increment change
+    nothing, so the load would commit with no access change. A row deleted while the load
+    waits is not returned under READ COMMITTED, so it is a refusal too."""
+    rows = (await connection.execute(text(_LOCK_REVISION))).all()
+    if len(rows) != 1:
+        raise Refused(
+            f"the table disclosure_revision has {len(rows)} rows, and the load needs its one row"
+        )
 
 
 async def prepare_load(connection: AsyncConnection) -> str:
@@ -146,7 +163,7 @@ async def prepare_load(connection: AsyncConnection) -> str:
 
     The checks before the first lock read only the catalogue and `alembic_version`."""
     head = await _check_schema(connection)
-    await lock_disclosure_revision(connection, exclusive=True)
+    await _lock_revision_row(connection)
     tables = await _non_empty_tables(connection)
     if tables:
         raise Refused(f"the database is not empty: {', '.join(tables)}")
@@ -167,10 +184,12 @@ async def _copy(driver: Any, data: ScaleData) -> None:
 
 async def _restart_sequences(connection: AsyncConnection, data: ScaleData) -> None:
     """The next display numbers follow the loaded ones. RESTART is transactional."""
-    quote = connection.dialect.identifier_preparer.quote
     for table, sequence in SEQUENCES.items():
-        start = len(data.table(table).rows) + 1
-        await connection.execute(text(f"ALTER SEQUENCE {quote(sequence)} RESTART WITH {start:d}"))
+        start = sql.Literal(len(data.table(table).rows) + 1)
+        restart = sql.SQL("ALTER SEQUENCE {} RESTART WITH {}").format(
+            sql.Identifier(sequence), start
+        )
+        await _driver(connection, restart)
 
 
 async def write_scale_fixture(connection: AsyncConnection, data: ScaleData) -> None:
@@ -180,9 +199,8 @@ async def write_scale_fixture(connection: AsyncConnection, data: ScaleData) -> N
     raw = await connection.get_raw_connection()
     await _copy(raw.driver_connection, data)
     await _restart_sequences(connection, data)
-    quote = connection.dialect.identifier_preparer.quote
-    tables = ", ".join(quote(table.name) for table in data.tables)
-    await connection.execute(text(f"ANALYZE {tables}"))  # planner statistics for packet 033
+    tables = sql.SQL(", ").join(sql.Identifier(table.name) for table in data.tables)
+    await _driver(connection, sql.SQL("ANALYZE {}").format(tables))  # statistics for packet 033
     events = OutboxEvents()
     await bump_disclosure_revision(connection, events, {"kind": ACCESS_KIND})
     await publish(connection, events)
