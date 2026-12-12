@@ -75,7 +75,7 @@ export function TaskAssigneePicker(props: TaskAssigneePickerProps) {
           </button>
         </div>
       )}
-      {failed && <p role="alert">The people could not be loaded. You can create the task without assignees.</p>}
+      {failed && <p role="alert">The people list failed to load. You can create the task without assignees.</p>}
       <FieldError id="task-assignees-error" messages={errors} />
     </fieldset>
   );

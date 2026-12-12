@@ -139,7 +139,7 @@ test("a failed people list still allows a create without assignees", async () =>
   const fetchMock = stubApi(routes({ [PEOPLE_READ]: () => json({ type: "failed" }, 500) }));
   await openForm();
   expect(
-    (await screen.findByText("The people could not be loaded. You can create the task without assignees.")).getAttribute(
+    (await screen.findByText("The people list failed to load. You can create the task without assignees.")).getAttribute(
       "role",
     ),
   ).toBe("alert");
@@ -203,7 +203,7 @@ test("Create stays disabled until the notes load, and Try again reloads them", a
     await first.promise;
   });
   expect(
-    (await screen.findByText("The owner and visibility notes could not be loaded. Create waits for them.")).getAttribute(
+    (await screen.findByText("The owner and visibility notes failed to load. Create waits for them.")).getAttribute(
       "role",
     ),
   ).toBe("alert");

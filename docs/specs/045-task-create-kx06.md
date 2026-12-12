@@ -85,7 +85,10 @@ Out of scope / non-goals:
 ### Create request
 - Body: `title`, `description` (optional), `team_id`, `project_id` (optional) and `assignee_ids` (optional, a JSON array of user IDs).
 - An omitted or empty `assignee_ids` gives the create of packet 012, with the same locks, rows and events.
-- The schema refuses a list that names one ID twice (`must name each person once`), a list of more than 100 IDs and a value that is not a UUID. The answer is the standard `422` validation body with `loc` `["body", "assignee_ids", ...]`. Nothing is written.
+- The schema refuses these lists with the standard `422` validation body at `assignee_ids`. Nothing is written.
+  - a list that names one ID twice (`must name each person once`)
+  - a list of more than 100 IDs
+  - a value that is not a UUID.
 - Why 100: KX-06 sets no limit. The bound keeps one request small. BK-01 uses the same number for one bulk selection. The log records this choice.
 
 ### Checks, in this order
@@ -148,7 +151,7 @@ The form keeps title, description and responsible team, as in packet 013. New, b
 - A person without a name shows as "Unnamed user".
 - The list loads when the form opens, every page, and again on window focus.
 - A chosen person who is not in a reloaded list is dropped, so the form never sends that person. This is the packet 013 team rule.
-- A failed list shows "The people could not be loaded. You can create the task without assignees." The form can still create the task.
+- A failed list shows "The people list failed to load. You can create the task without assignees." The form can still create the task.
 - The body holds `assignee_ids` only when the user chose at least one person.
 
 **Owner, team and visibility notes.** A section with the heading "Before you save". It reads the project (`GET /api/v1/projects/{project_id}`) and the chosen team. The notes are:
@@ -160,11 +163,17 @@ The form keeps title, description and responsible team, as in packet 013. New, b
 - Restricted visibility: "Visibility: restricted. Only the project owner, the people and teams with access to <project name>, and service administrators can read the task."
 - Always: "Portfolio viewers see only the task counts of the project."
 
-Sources of the notes: AC-03 and AC-04 (who reads a project task), AC-15 (who moves it out of the project), AC-17 and AC-18 (team membership does not open a restricted project), AC-02 (viewers). The team note changes when the user changes the team.
+Sources of the notes:
+- AC-03 and AC-04: who reads a project task.
+- AC-15: who moves the task out of the project.
+- AC-17 and AC-18: team membership does not open a restricted project.
+- AC-02: what viewers see.
+
+The team note changes when the user changes the team.
 
 Before save:
 - "Create" stays disabled until the notes are shown. KX-06 asks for the notes "before the user saves".
-- A failed project read shows "The owner and visibility notes could not be loaded. Create waits for them." and a "Try again" button.
+- A failed project read shows "The owner and visibility notes failed to load. Create waits for them." and a "Try again" button.
 
 Errors:
 - `422 invalid_reference`: "The team, the project or a chosen person is not available. The lists are reloaded." The form reloads the teams, the people and the project. The entered text stays. The chosen people who are still eligible stay.
@@ -187,11 +196,11 @@ POST /api/v1/tasks
 
 ## Acceptance criteria
 - AC1: `POST /api/v1/tasks` accepts `assignee_ids`. An omitted or empty list gives the packet 012 create: the same answer, rows, events and locks. A create with one or several eligible people stores one assignment for each person. The task detail and the board card list them.
-- AC2: Each ID must be eligible under the rule of the assignee add (TK-03.P, AC-17, AC-04). An unknown ID, a suspended user, a Portfolio viewer, a Contributor who cannot read the restricted project, and an operational non-member (also an administrator) get `422` with the `invalid_reference` body of the assignee add route. Nothing is written: no task, activity, assignment, notification or outbox row. The existing `403` and `422` answers for the actor, the project and the team come first.
-- AC3: The schema refuses a duplicate ID, more than 100 IDs and a value that is not a UUID with a `422` validation body at `assignee_ids`. Nothing is written.
+- AC2: Each ID must be eligible under the rule of the assignee add (TK-03.P, AC-17, AC-04). Ineligible people get `422` with the `invalid_reference` body of the assignee add route. They are an unknown ID, a suspended user, a Portfolio viewer, a Contributor without access to the restricted project and an operational non-member. Nothing is written: no task, activity, assignment, notification or outbox row. The existing `403` and `422` answers for the actor, the project and the team come first.
+- AC3: The schema refuses a list with a duplicate ID, more than 100 IDs or a value that is not a UUID. The answer is a `422` validation body at `assignee_ids`. Nothing is written.
 - AC4: A create with assignees writes, in one transaction: the `task.created` activity, then one `task.assignee_added` activity for each person in ascending ID order. It writes one notification for each person other than the actor, which names that activity row. The outbox gets `column.changed {created}` and then one `notifications.changed` for each notified person, with the payload keys of the assignee add. A self-assignment writes the activity but no notification and no `notifications.changed`.
 - AC5: The create with assignees takes its locks in the DEC-29.4 order of "Lock order", with the exact records and modes. The `user` rows come in ascending ID order in both ID orders of actor and assignee. No lock is upgraded. A create without assignees keeps its packet 035 records. A create that fails the assignee check takes no `user` lock. The lock inventory lists the moved `lock_users()` and the new insert site.
-- AC6: Concurrency tests with holds, not sleeps, in both orders: an operational create with a team member as assignee, and the removal of that member from the team. The second write waits for a lock of the first. No database error reaches the retry check. Create first: the task has the assignee, and the membership is gone. Removal first: the create gets `422 invalid_reference`, and no task exists.
+- AC6: Concurrency tests with holds, not sleeps, in both orders. The two writes are an operational create with a team member as assignee and the removal of that member from the team. The second write waits for a lock of the first. No database error reaches the retry check. Create first: the task has the assignee, and the membership is gone. Removal first: the create gets `422 invalid_reference`, and no task exists.
 - AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a reloaded list is not sent. A failed list shows its message, and the form still creates the task without assignees.
 - AC8: The web form shows the "Before you save" notes with the texts of "Web (KX-06)". The team note changes when the user changes the team. The visibility note follows the project visibility. "Create" stays disabled until the notes are shown. A failed project read shows its message and "Try again".
 - AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013.
@@ -202,7 +211,7 @@ POST /api/v1/tasks
 - Auth/authz impact: the create keeps its authority checks and their order. The assignee check comes after them, so a viewer and an actor who cannot create in the project learn nothing about people. The eligibility rule is the rule of the assignee add. Assignment never opens a restricted project (AC-04), because only people who read the project are eligible.
 - Input handling or injection risk: `assignee_ids` is a list of UUIDs, checked by the schema, at most 100. The statements are SQLAlchemy Core with bound parameters.
 - Secrets or credential handling: none.
-- Data exposure or privacy impact: an ineligible and an unknown ID get the same `422` body. So the create is no oracle for the existence or the access of a user beyond the eligible list that the actor can read already (section 6.2). The picker shows names only, never email. The notes use the owner name and the visibility, which every project reader reads already (`ProjectView`). They name no grantee (AC-12).
+- Data exposure or privacy impact: an ineligible and an unknown ID get the same `422` body. So the create tells the actor nothing about a user beyond the eligible list. The actor can read that list already (section 6.2). The picker shows names only, never email. The notes use the owner name and the visibility, which every project reader reads already (`ProjectView`). They name no grantee (AC-12).
 - File system access impact: none.
 - Network or external service impact: none.
 - Dependency or supply-chain impact: none. No new package.
@@ -222,14 +231,18 @@ POST /api/v1/tasks
 - AC2 -> `test_create_ineligible_assignee` (5 cases), `test_create_operational_assignee_rule` (3 cases), `test_create_assignee_check_after_authority` (3 cases)
 - AC3 -> `test_create_assignee_list_validation` (3 cases)
 - AC4 -> `test_create_assignee_activity_and_notifications`, `test_create_self_assignment`, `test_create_with_assignees_events`
-- AC5 -> `test_create_with_assignees` (3 cases), `test_create_ineligible_assignee_locks_no_user`, `test_every_lock_site_is_listed`, `test_every_path_has_tests`
+- AC5 -> `test_create_with_assignees` (4 cases), `test_create_ineligible_assignee_locks_no_user`, `test_every_lock_site_is_listed`, `test_every_path_has_tests`
 - AC6 -> `test_create_with_assignee_against_member_removal` (2 orders)
-- AC7 -> Vitest `TaskForm.test.tsx`: picker, paging, body, dropped person, failed list
-- AC8 -> Vitest `TaskForm.test.tsx`: notes per visibility, team change, disabled Create, failed project read
-- AC9 -> Vitest `TaskForm.test.tsx`: invalid reference reload, field error at the picker
+- AC7 -> Vitest `TaskFormAssignees.test.tsx`: picker, paging, body, dropped person, failed list
+- AC8 -> Vitest `TaskFormAssignees.test.tsx`: notes per visibility, team change, disabled Create, failed project read
+- AC9 -> Vitest `TaskFormAssignees.test.tsx` and `TaskForm.test.tsx`: invalid reference reload, field error at the picker
 - AC10 -> Vitest role and label queries in the tests above
 - AC11 -> review of the documents, `validate_pr.py`
-- Adversarial cases beyond the edge cases: an operational create where the administrator actor names themself (not a member), an assignee list that mixes one eligible and one ineligible person (all or nothing), and a create that fails after the assignment rows (rollback of every row). The test plan describes them.
+- Adversarial cases beyond the edge cases. The test plan describes them.
+  - An operational create where the administrator actor names themself (not a member).
+  - An assignee list that mixes one eligible and one ineligible person (all or nothing).
+  - A create that fails after the assignment rows (rollback of every row).
+  - An assignee at creation who loses access and then cannot read the task.
 
 ## Follow-ups
 - 01-work-management.md, KX-06: no text change is needed. We recommend that the next requirement edit adds a P note: "(packet 045) The create form shows the owner, the responsible team and the visibility of the project in a 'Before you save' section."
@@ -245,6 +258,6 @@ POST /api/v1/tasks
 
 ## Decision log
 - 2026-12-12: reuse the packet 024 people route as the candidate read, because it returns the TK-03.P candidates of a project task. No new route.
-- 2026-12-12: the create emits no `task.changed` and no `column.changed {detail}` for its assignees, because no client can hold the page or the card of a task that did not exist.
+- 2026-12-12: the create emits no `task.changed` and no `column.changed {detail}` for its assignees. No client can hold the page or the card of a new task.
 - 2026-12-12: move `_lock_users()` to `assignment.py` so that the create and the add share one lock statement.
 - 2026-12-12: limit `assignee_ids` to 100 IDs.

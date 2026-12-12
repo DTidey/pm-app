@@ -183,7 +183,7 @@ export function TaskForm(props: TaskFormProps) {
       {project !== null && <TaskCreateNotes project={project} team={teams.find((team) => team.id === teamId) ?? null} />}
       {projectData.result !== null && projectData.result.kind !== "ok" && (
         <div className="actions">
-          <p role="alert">The owner and visibility notes could not be loaded. Create waits for them.</p>
+          <p role="alert">The owner and visibility notes failed to load. Create waits for them.</p>
           <button type="button" onClick={() => void projectData.reload("user")}>
             Try again
           </button>
