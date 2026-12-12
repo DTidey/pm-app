@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
 import { Board } from "./Board";
+import { CARD_DRAG_TYPE } from "./boardDrag";
 import type { ColumnPage, ProjectBoard, TaskCard } from "./boardApi";
 import {
   type Handler,
@@ -72,7 +73,8 @@ function todoTitles(): string[] {
     .map((element) => element.textContent ?? "");
 }
 
-const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "" });
+// Packet 044 round 2: a card drag of this board carries its own data type
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
 
 async function drag(source: string, target: string) {
   fireEvent.dragStart(cardItem(source), { dataTransfer: dataTransfer() });
@@ -110,12 +112,12 @@ test.each([
   await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
 });
 
-// AC12 adversarial: a drop in another column, and a drop on the card itself, send nothing
-test("a drop in another column or on the same card sends no reorder", async () => {
+// AC12 adversarial: a drop on the card itself sends nothing. Packet 044: a drop in another column
+// is a move with a drop position (BoardDrop.test.tsx).
+test("a drop on the same card sends no reorder", async () => {
   const fetchMock = stubApi({ [BOARD]: answers(board([T1, T2, BLOCKED])) });
   renderBoard();
   await screen.findByText("T-9");
-  await drag("T-1", "T-9");
   await drag("T-2", "T-2");
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -276,7 +278,8 @@ test("Sort by updates the address, reloads, and turns reordering off", async () 
   );
   expect(screen.getByText("Sorted by Title — drag to reorder is off.")).toBeTruthy();
   expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
-  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
+  // Packet 044 (KX-04, KX-11, AT-139): a card can still be dragged to another column
+  expect(cardItem("T-1").getAttribute("draggable")).toBe("true");
   expect(screen.getByRole("group", { name: "Move T-1 to" })).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox", { name: "Direction" }), {
     target: { value: "desc" },

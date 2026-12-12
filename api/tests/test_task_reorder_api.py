@@ -393,7 +393,7 @@ async def test_reorder_races_move(
 
 
 # AC5 (DEC-29.4): the project row, then the column lock, then the task rows in ID order, and
-# only then the respace writes (review round 2: no row is written before it is locked)
+# only then the one rank write (review round 2: no row is written before it is locked)
 async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     project, cards = await _fresh(app, world, "A", "B", "C", "D")
     ids = [uuid.UUID(cards[name]["id"]) for name in ("A", "B", "C")]
@@ -403,8 +403,9 @@ async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.Monkey
     calls: list[str] = []
     locked: list[list[uuid.UUID]] = []
     module = "pm.modules.tasks.reorder"
+    # Packet 044 round 2: the respace is planned in memory and written in one write_ranks() call
     spies = (("lock_projects", "project"), ("lock_columns", "column"),
-             ("lock_task_rows", "task rows"), ("respace_run", "respace"))  # fmt: skip
+             ("lock_task_rows", "task rows"), ("write_ranks", "write"))  # fmt: skip
     for name, label in spies:
         original = getattr(__import__(module, fromlist=[name]), name)
 
@@ -420,8 +421,7 @@ async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.Monkey
     result = await reorder(owner, cards["D"]["id"], before_id=cards["A"]["id"],
                            after_id=cards["B"]["id"])  # fmt: skip
     assert result.status == 200
-    assert calls[:3] == ["project", "column", "task rows"]
-    assert set(calls[3:]) == {"respace"}
+    assert calls == ["project", "column", "task rows", "write"]
     column_ids = await value(world.engine, "SELECT json_agg(id ORDER BY id) FROM task"
                              " WHERE project_id = :p AND workflow_state = 'todo'",
                              p=uuid.UUID(project))  # fmt: skip
@@ -532,16 +532,38 @@ async def test_long_keys_repaired(app: FastAPI, world: World) -> None:
 
 
 # AC6 adversarial: a short new key in a column that holds one over-long key repairs too
+# Packet 044 round 3 (Codex finding 4): the reordered card holds the only overlong key. Its old key
+# still starts the full-column repair, so B is rekeyed too. B starts at "a5", which no repair key
+# of a two-card column equals.
 async def test_one_long_key_starts_repair(app: FastAPI, world: World) -> None:
     project, cards = await _fresh(app, world, "A", "B")
     await run(world.engine, "UPDATE task SET project_board_rank = :rank WHERE id = :id",
               rank="a0" + "V" * 80, id=uuid.UUID(cards["A"]["id"]))  # fmt: skip
+    await run(world.engine, "UPDATE task SET project_board_rank = 'a5' WHERE id = :id",
+              id=uuid.UUID(cards["B"]["id"]))  # fmt: skip
     owner = await world.browser(app, "owner")
     assert (await reorder(owner, cards["A"]["id"], to="bottom")).status == 200
     assert await _todo(owner, project) == ["B", "A"]
     longest = await value(world.engine, "SELECT max(char_length(project_board_rank)) FROM task"
                           " WHERE project_id = :p", p=uuid.UUID(project))  # fmt: skip
     assert longest <= 64
+    assert (await task_row(world.engine, cards["B"]["id"]))["project_board_rank"] != "a5"
+
+
+# Packet 044 round 3: a drop has no old key in the destination column. A short destination
+# column is not repaired, so its keys stay.
+async def test_drop_from_long_key_does_not_repair_destination(app: FastAPI, world: World) -> None:
+    project, cards = await _fresh(app, world, "A", "B")
+    owner = await world.browser(app, "owner")
+    moved = (await move(owner, cards["B"], "blocked")).json()
+    before = (await task_row(world.engine, moved["id"]))["project_board_rank"]
+    await run(world.engine, "UPDATE task SET project_board_rank = :rank WHERE id = :id",
+              rank="a0" + "V" * 80, id=uuid.UUID(cards["A"]["id"]))  # fmt: skip
+    body = {"status": "blocked", "expected_workflow_revision": 1, "expected_scope_revision": 1,
+            "drop": {"board": "project", "before_id": moved["id"]}}  # fmt: skip
+    assert (await post(owner, f"/api/v1/tasks/{cards['A']['id']}/move", body)).status == 200
+    assert (await task_row(world.engine, moved["id"]))["project_board_rank"] == before
+    assert await board_order(world.engine, "project", project, "blocked") == ["B", "A"]
 
 
 # Adversarial (AC3, AC4): bodies that are not valid give 422, and nothing changes

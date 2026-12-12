@@ -94,9 +94,14 @@ function failed<T>(): Promise<ApiResult<T>> {
   return Promise.resolve({ kind: "failed" });
 }
 
-export function getTask(taskId: string, interaction: Interaction): Promise<ApiResult<TaskDetail>> {
+// Packet 044 round 5: the board passes the abort signal of its view reads.
+export function getTask(
+  taskId: string,
+  interaction: Interaction,
+  signal?: AbortSignal,
+): Promise<ApiResult<TaskDetail>> {
   const path = taskPath(taskId);
-  return path === null ? failed() : requestJson<TaskDetail>(path, { interaction });
+  return path === null ? failed() : requestJson<TaskDetail>(path, { interaction, signal });
 }
 
 export function updateTask(

@@ -62,19 +62,53 @@ class TaskCreate(_Strict):
     assignee_ids: AssigneeIds = []
 
 
-class TaskMove(_Strict):
-    """KX-08 and CON-01: the destination and the revisions that the client saw."""
-
-    status: WorkflowState
-    expected_workflow_revision: Annotated[int, Field(ge=1)]
-    expected_scope_revision: Annotated[int, Field(ge=1)]
-
-
 class ReorderEdge(StrEnum):
     """KX-10: Move to top and Move to bottom act on the whole column."""
 
     TOP = "top"
     BOTTOM = "bottom"
+
+
+def check_placement(
+    before_id: uuid.UUID | None, after_id: uuid.UUID | None, to: ReorderEdge | None
+) -> None:
+    """KX-10: either one or two different neighbours, or a column edge."""
+    neighbours = [n for n in (before_id, after_id) if n is not None]
+    if to is None and not neighbours:
+        raise ValueError("name a neighbour or a column edge")
+    if to is not None and neighbours:
+        raise ValueError("name either neighbours or a column edge, not both")
+    if len(neighbours) == 2 and before_id == after_id:
+        raise ValueError("the two neighbours must differ")
+
+
+class TaskDrop(_Strict):
+    """Packet 044 (KX-04, DEC-27): the drop position of a drag to another column, on the board
+    where the drag happened. The neighbours are cards of the destination column, as in a reorder
+    (KX-10), or `to` names an edge of that column. No rank."""
+
+    board: Board
+    before_id: uuid.UUID | None = None
+    after_id: uuid.UUID | None = None
+    to: ReorderEdge | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        check_placement(self.before_id, self.after_id, self.to)
+        return self
+
+
+class TaskMove(_Strict):
+    """KX-08 and CON-01: the destination and the revisions that the client saw.
+
+    Packet 044: `drop` is the drop position of a drag to another column. Without it, the card goes
+    to the bottom of the destination column on every board (KX-04, Move to).
+    """
+
+    status: WorkflowState
+    expected_workflow_revision: Annotated[int, Field(ge=1)]
+    expected_scope_revision: Annotated[int, Field(ge=1)]
+    drop: TaskDrop | None = None
 
 
 class TaskReorder(_Strict):
@@ -93,13 +127,7 @@ class TaskReorder(_Strict):
 
     @model_validator(mode="after")
     def _one_form(self) -> Self:
-        neighbours = [n for n in (self.before_id, self.after_id) if n is not None]
-        if self.to is None and not neighbours:
-            raise ValueError("name a neighbour or a column edge")
-        if self.to is not None and neighbours:
-            raise ValueError("name either neighbours or a column edge, not both")
-        if len(neighbours) == 2 and self.before_id == self.after_id:
-            raise ValueError("the two neighbours must differ")
+        check_placement(self.before_id, self.after_id, self.to)
         return self
 
 

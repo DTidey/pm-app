@@ -180,11 +180,13 @@ export function createTask(body: TaskCreateBody, csrfToken: string): Promise<Api
   });
 }
 
-// KX-08: the destination and the revisions that the board showed, nothing else.
+// KX-08: the destination and the revisions that the board showed, nothing else. Packet 044
+// (KX-04, DEC-27): a drag to another column adds its drop position on the project board.
 export function moveTask(
   card: TaskCard,
   status: WorkflowState,
   csrfToken: string,
+  drop?: Placement,
 ): Promise<ApiResult<TaskCard>> {
   let path: string;
   try {
@@ -201,6 +203,7 @@ export function moveTask(
       status,
       expected_workflow_revision: card.workflow_revision,
       expected_scope_revision: card.scope_revision,
+      ...(drop === undefined ? {} : { drop: { board: "project", ...drop } }),
     },
   });
 }
