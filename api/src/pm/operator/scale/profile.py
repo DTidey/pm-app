@@ -13,7 +13,7 @@ from enum import StrEnum
 from pm.modules.projects.enums import LifecycleStatus
 from pm.modules.tasks.enums import WorkflowState
 
-GENERATOR_VERSION = 3  # 3: home teams first, inversions inside each board view (round 3)
+GENERATOR_VERSION = 4  # 4: 20 workload Contributors and 10 workload viewers (round 4)
 DEFAULT_SEED = 46
 MAX_DIVISOR = 100
 _VOLUME_GCD = 5_000  # the largest board; every task volume is a multiple of it
@@ -24,8 +24,9 @@ ADMINISTRATORS = range(1, 6)
 CONTRIBUTORS = range(6, 56)
 VIEWERS = range(56, 351)
 SUSPENDED = frozenset((*range(51, 56), *range(341, 351)))
-# AT-32: 30 accounts across contributors and viewers, all enabled.
-WORKLOAD = (*range(6, 16), *range(56, 76))
+# AT-32: 30 accounts across contributors and viewers, all enabled. Round 4 (David): 20
+# Contributors, so most workload accounts read task boards, and 10 Portfolio viewers.
+WORKLOAD = (*range(6, 26), *range(56, 66))
 # Workload viewers with no membership and no user grant: organisation projects only.
 ORG_ONLY_VIEWERS = range(56, 61)
 

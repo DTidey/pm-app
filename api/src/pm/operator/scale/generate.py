@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+from dataclasses import astuple
 
 from pm.operator.scale import profile as p
 from pm.operator.scale.access import readable_tasks, reads_project
@@ -56,10 +57,16 @@ def _text(value: object) -> str:
 
 
 def digest(data: ScaleData) -> str:
-    """A SHA-256 value of every table name, column name and value, in row order."""
+    """A SHA-256 value of every table name, column name and value, in row order, then of the
+    workload list. Round 4: the list is part of the data that packet 033 records, and another
+    list can leave every row the same (seed 46)."""
     hasher = hashlib.sha256()
     for table in data.tables:
         hasher.update(f"{table.name}\x1e{'\x1f'.join(table.columns)}\x1e".encode())
         for row in table.rows:
             hasher.update(("\x1f".join(_text(value) for value in row) + "\x1e").encode())
+    hasher.update(b"workload\x1e")
+    for account in data.workload:
+        fields = astuple(account)
+        hasher.update(("\x1f".join(_text(value) for value in fields) + "\x1e").encode())
     return hasher.hexdigest()
