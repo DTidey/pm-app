@@ -8,11 +8,15 @@
 //
 // Packet 024: the board filters (KX-03). The address holds the filter keys, and the text stays in
 // page memory (KX-07). A filter change drops the requests of the old filter (useBoard).
+//
+// Packet 044: a drag to another column moves the card with a drop position (KX-04, DEC-27). It
+// goes through the same queue as Move to.
 import { useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
+import { useBoardDrag } from "./boardDrag";
 import { BoardFilterBar } from "./BoardFilterBar";
 import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
 import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
@@ -166,7 +170,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         <BoardColumns
           shown={shown}
           busy={busy}
-          onMove={writer ? (card, status) => void board.move(card, status) : undefined}
+          onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
             writer && !isSorted(order) && !isSorted(shown.order)
@@ -186,7 +190,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
 interface BoardColumnsProps {
   shown: BoardView;
   busy: boolean;
-  onMove?: (card: TaskCard, status: WorkflowState) => void;
+  onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   onLoadMore: (status: WorkflowState) => void;
   onDoneScope: (scope: DoneScope) => void;
@@ -198,6 +202,7 @@ interface BoardColumnsProps {
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
+  const drag = useBoardDrag(columns, { onMove, onReorder }, busy);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -210,6 +215,7 @@ function BoardColumns(props: BoardColumnsProps) {
           moving={busy}
           onMove={onMove}
           onReorder={onReorder}
+          drag={drag}
           loadingMore={busy}
           onLoadMore={() => onLoadMore(column.status)}
           navigate={navigate}
