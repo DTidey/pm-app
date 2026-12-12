@@ -23,13 +23,17 @@ from pm.policy.actor import Actor
 
 def _team_grant(actor: Actor) -> ColumnElement[bool]:
     # The retired check repeats the one in load_actor(), so a stale team ID still opens nothing.
+    # Packet 028 round 2: the live state before a retirement restores the named teams.
+    active: ColumnElement[bool] = team.c.retired.is_(False)
+    if actor.restored_team_ids:
+        active = or_(active, team.c.id.in_(sorted(actor.restored_team_ids)))
     return (
         exists()
         .where(
             project_access_grant.c.project_id == project.c.id,
             project_access_grant.c.team_id.in_(sorted(actor.team_ids)),
             team.c.id == project_access_grant.c.team_id,
-            team.c.retired.is_(False),
+            active,
         )
         .correlate(project)
     )
@@ -99,6 +103,21 @@ def visible_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
     if actor.role is Role.SERVICE_ADMINISTRATOR:
         return statement
     return statement.where(_task_visible(actor))
+
+
+def scope_visible(
+    actor: Actor | None, project_id: uuid.UUID | None, team_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """Packet 028: the condition that the actor can read a task with this project link and this
+    responsible team, whatever the task row holds now. The live check of an old scope (AC-27
+    rule 12). The same rules as `visible_tasks()`: AC-02, AC-04, AC-08 and AC-17."""
+    if actor is None or not actor.is_contributor:
+        return false()
+    if actor.role is Role.SERVICE_ADMINISTRATOR:
+        return true()
+    if project_id is not None:
+        return exists().where(project.c.id == project_id, project_visible(actor))
+    return true() if team_id in actor.team_ids else false()
 
 
 def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:

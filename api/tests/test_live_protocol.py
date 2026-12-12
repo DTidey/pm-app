@@ -15,8 +15,9 @@ import pytest
 
 from access_support import LIMITS
 from pm.live import registry as registry_module
-from pm.live.connection import QUEUE_BYTES, QUEUE_FRAMES, LiveConnection
+from pm.live.connection import LiveConnection
 from pm.live.handoff import BATCH_BYTES, BATCH_FRAMES, batch
+from pm.live.outqueue import QUEUE_BYTES, QUEUE_FRAMES
 from pm.live.protocol import (
     CLOSE_CODES,
     HEARTBEAT,

@@ -11,6 +11,7 @@ import json
 import re
 from collections import deque
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -74,6 +75,58 @@ def hello_token(text: str) -> str | None:
     if TOKEN_PATTERN.fullmatch(token) is None:
         return None
     return token
+
+
+MAX_SUBSCRIPTIONS = 50  # P (ARCHITECTURE.md 6.8, DEC-45.12): subscriptions per connection
+# Packet 028 (New): the client's own subscription ID, echoed in every frame of the subscription
+SUB_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+class ErrorCode(StrEnum):
+    NOT_FOUND = "not_found"  # AC-27 rule 4: missing, hidden, denied and unknown topics alike
+    LIMIT = "limit"
+
+
+class CloseFor(StrEnum):
+    """The reason of `subscription.closed`."""
+
+    ACCESS = "access"
+
+
+@dataclass(frozen=True)
+class Subscribe:
+    sub: str
+    topic: str
+
+
+@dataclass(frozen=True)
+class Unsubscribe:
+    sub: str
+
+
+ClientMessage = Subscribe | Unsubscribe
+
+_MESSAGE_KEYS = {"subscribe": {"type", "sub", "topic"}, "unsubscribe": {"type", "sub"}}
+
+
+def client_message(text: str) -> ClientMessage | None:
+    """The `subscribe` or `unsubscribe` message of `text`, else None (a protocol error).
+
+    Exact keys, string values and a `sub` that matches SUB_PATTERN. The topic is parsed later,
+    so a well-formed message with an unknown topic gets `not_found`, not a close."""
+    try:
+        message = json.loads(text)
+    except ValueError, RecursionError:
+        return None
+    if not isinstance(message, dict) or not all(isinstance(v, str) for v in message.values()):
+        return None  # also an unhashable `type`, which a dict lookup would raise on
+    if set(message) != _MESSAGE_KEYS.get(message.get("type", "")):
+        return None
+    if SUB_PATTERN.fullmatch(message["sub"]) is None:
+        return None
+    if message["type"] == "subscribe":
+        return Subscribe(message["sub"], message["topic"])
+    return Unsubscribe(message["sub"])
 
 
 class MessageGate:
