@@ -16,17 +16,21 @@ import pytest
 
 from pm.operator.database import url_database_names
 from pm.operator.scale import profile as p
+from pm.operator.scale.access import reads_project
 from pm.operator.scale.command import divisor_argument, reference_argument, seed_argument
 from pm.operator.scale.generate import digest, generate
 from pm.operator.scale.load import Refused, refuse_dev_database
+from pm.operator.scale.people import People, generate_people
+from pm.operator.scale.projects import ProjectPlan, generate_projects
 from pm.operator.scale.rows import ScaleData
+from pm.operator.scale.tasks import TaskPlan, plan_tasks
 
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
 ISSUER = "https://issuer.example.test"
 TEST_DIVISOR = 10
-# AC3 (FIX-03): the digest of generator version 1 for seed 46 at divisor 10. A change of the
+# AC3 (FIX-03): the digest of generator version 2 for seed 46 at divisor 10. A change of the
 # generated rows changes it. Then raise GENERATOR_VERSION and pin the new value.
-PINNED_DIGEST = "dfa143c33e535120805608933ed24c57ff994421f2cccae3c522cb428696602a"
+PINNED_DIGEST = "7391d1c16b3896941a00ed8453a9b716029d0135e12c23970db4f387f890efb8"
 
 
 @cache
@@ -279,3 +283,89 @@ def test_divisor_100_keeps_classes() -> None:
     assert (len(tasks), len(_largest(data))) == (500, 50)
     assert {t["workflow_state"] for t in tasks} == {s.value for s in p.STATE_SHARES}
     assert sum(1 for t in tasks if len(str(t["title"])) == 250) == 10
+
+
+# ---- Round 2: guarantees at every seed, not only at the default seed ----
+
+SEEDS = range(50)
+
+
+@cache
+def _structure(seed: int) -> tuple[People, list[ProjectPlan], int]:
+    people, _tables = generate_people(seed, REFERENCE, ISSUER)
+    projects, _tables, largest = generate_projects(seed, REFERENCE, people)
+    return people, projects, largest
+
+
+def _board_sizes(plans: list[TaskPlan], largest: int, old_done: bool) -> tuple[int, int]:
+    """The size of the largest board and of the next board, project or team. Archived cards are
+    never on a board. Done cards outside the KX-05 window count only with `old_done`."""
+    shown = [t for t in plans if not t.archived and (old_done or t.state.value != "done"
+                                                     or t.in_window)]  # fmt: skip
+    projects = Counter(t.project for t in shown if t.project is not None)
+    teams = Counter(t.team for t in shown)
+    others = [n for project, n in projects.items() if project != largest]
+    return projects[largest], max(others + list(teams.values()))
+
+
+# AC5 (round 2, finding 3): the designated board is strictly the largest of every project board
+# and every team board, with and without older Done cards, at every seed and divisor. Seed 8 at
+# divisor 100 broke this before the capacity cap.
+@pytest.mark.parametrize("divisor", [100, 10])
+def test_largest_board_at_every_seed(divisor: int) -> None:
+    profile = p.ScaleProfile(divisor)
+    for seed in (8, *SEEDS):
+        people, projects, largest = _structure(seed)
+        plans = plan_tasks(seed, REFERENCE, profile, people, projects, largest)
+        for old_done in (True, False):
+            size, next_size = _board_sizes(plans, largest, old_done)
+            assert size == profile.largest_board > next_size, (seed, old_done)
+        teams = {t.team for t in plans if t.project == largest}
+        assert len(teams) == p.LARGEST_BOARD_TEAMS, seed
+
+
+# AC5, AC7 (round 2, finding 4): at least two workload Contributors read the largest board, so
+# they can write on it (TK-03.P), at every seed. Seed 48 had none before.
+def test_workload_writers_on_largest_board_at_every_seed() -> None:
+    contributors = [n for n in p.WORKLOAD if n in p.CONTRIBUTORS]
+    for seed in (48, *SEEDS):
+        people, projects, largest = _structure(seed)
+        board = projects[largest]
+        writers = [n for n in contributors if n in board.writers]
+        assert len(writers) >= p.LARGEST_BOARD_WORKLOAD_WRITERS, seed
+        assert all(reads_project(n, board.access, people) for n in writers)
+
+
+# AC7 (round 2, general check): the denied paths and the organisation-only viewers do not depend
+# on the seed.
+def test_denied_paths_at_every_seed() -> None:
+    for seed in SEEDS:
+        people, projects, _largest = _structure(seed)
+        classes = Counter(plan.grant_class for plan in projects)
+        assert classes == p.GRANT_CLASSES, seed
+        for plan in projects:
+            denied = {p.GrantClass.RETIRED_TEAM_ONLY, p.GrantClass.SUSPENDED_USER_ONLY,
+                      p.GrantClass.NO_GRANT}  # fmt: skip
+            if plan.grant_class in denied:
+                readers = {n for n in people.users if reads_project(n, plan.access, people)}
+                admins = {n for n in p.ADMINISTRATORS if n not in p.SUSPENDED}
+                assert readers == admins | ({plan.access.owner} - p.SUSPENDED), seed
+            if not plan.access.organisation:
+                assert not any(reads_project(n, plan.access, people) for n in p.ORG_ONLY_VIEWERS)
+
+
+# AC6 (round 2, general check): the two orders differ for every project, team and state with
+# more than one task, at every seed (divisor 100 keeps the run short).
+def test_board_orders_differ_at_every_seed() -> None:
+    for seed in SEEDS:
+        people, projects, largest = _structure(seed)
+        plans = plan_tasks(seed, REFERENCE, p.ScaleProfile(100), people, projects, largest)
+        groups: dict[tuple[object, ...], list[TaskPlan]] = {}
+        for plan in plans:
+            if plan.project is not None:
+                groups.setdefault((plan.project, plan.team, plan.state), []).append(plan)
+        for group in groups.values():
+            if len(group) > 1:
+                by_project = sorted(group, key=lambda t: t.ranks["project"])
+                by_team = sorted(group, key=lambda t: t.ranks["team"])
+                assert by_project != by_team, seed

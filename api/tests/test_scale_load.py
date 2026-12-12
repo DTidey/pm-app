@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 import fake_issuer
@@ -25,11 +26,17 @@ from identity_support import execute, scalar
 from pm.auth.models import user
 from pm.modules.projects.models import project
 from pm.operator.__main__ import main
+from pm.operator.scale import load
 from pm.operator.scale import profile as p
 from pm.operator.scale.generate import digest, generate
 from pm.operator.scale.load import code_head, prepare_load, write_scale_fixture
 from pm.policy.actor import Actor, load_actor
-from pm.policy.selectors import eligible_assignees, visible_projects, visible_tasks
+from pm.policy.selectors import (
+    eligible_assignees,
+    eligible_project_people,
+    visible_projects,
+    visible_tasks,
+)
 
 ISSUER = fake_issuer.ISSUER
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
@@ -104,28 +111,55 @@ def test_command_loads_and_prints(scale_env: Engine, capsys: pytest.CaptureFixtu
     assert scalar(scale_env, "SELECT count(*) FROM outbox") == events + 1
     kind = "SELECT payload->>'kind' FROM outbox WHERE event_type = 'access.changed' ORDER BY pos"
     assert scalar(scale_env, kind + " DESC LIMIT 1") == "fixture_scale"
-    assert scalar(scale_env, "SELECT last_value FROM task_display_number_seq") == 5000
-    assert scalar(scale_env, "SELECT last_value FROM project_display_number_seq") == 500
+    # Round 2: ALTER SEQUENCE ... RESTART WITH n, so the next display numbers are 5001 and 501.
+    assert _sequences(scale_env) == {"task": [5001, False], "project": [501, False]}
+
+
+# Round 2 (finding 5): exactly one creation event for each task, with the creator and the safe
+# identifiers of the task row. IS DISTINCT FROM also counts a missing event as a mismatch.
+HISTORY_MISMATCHES = (
+    "SELECT count(*) FROM task t CROSS JOIN LATERAL (SELECT"
+    " count(*) FILTER (WHERE action = 'task.created') AS created,"
+    " max(occurred_at) FILTER (WHERE action = 'task.created') AS created_at,"
+    " max(actor_id::text) FILTER (WHERE action = 'task.created') AS creator,"
+    " max(details::text) FILTER (WHERE action = 'task.created') AS details,"
+    " max(occurred_at) AS last_at,"
+    " count(*) FILTER (WHERE action = 'task.workflow_changed') AS moves,"
+    " max(occurred_at) FILTER (WHERE action IN ('task.created', 'task.workflow_changed'))"
+    "   AS entered,"
+    " count(*) FILTER (WHERE action = 'task.assignee_added') AS added"
+    " FROM activity a WHERE a.task_id = t.id) h"
+    " WHERE h.created <> 1"
+    " OR t.created_at IS DISTINCT FROM h.created_at"
+    " OR t.created_by::text IS DISTINCT FROM h.creator"
+    " OR h.details::jsonb IS DISTINCT FROM jsonb_build_object('team_id', t.team_id::text,"
+    "   'project_id', t.project_id::text, 'state', 'todo')"
+    " OR t.updated_at IS DISTINCT FROM h.last_at"
+    " OR t.workflow_revision IS DISTINCT FROM 1 + h.moves"
+    " OR t.state_entered_at IS DISTINCT FROM h.entered"
+    " OR (SELECT count(*) FROM task_assignment WHERE task_id = t.id) <> h.added"
+)
+
+
+def _sequences(engine: Engine) -> dict[str, list[object]]:
+    return {
+        name: list(scalar(engine, f"SELECT json_build_array(last_value, is_called)"
+                                  f" FROM {name}_display_number_seq"))
+        for name in ("task", "project")
+    }  # fmt: skip
 
 
 # AC2, AC4: the loaded rows agree with their history (ACT-01) and lie before the reference.
 def test_history_matches_rows(scale_env: Engine) -> None:
     assert _run() == 0
-    mismatches = scalar(
+    assert scalar(scale_env, HISTORY_MISMATCHES) == 0
+    # Round 2 (finding 5): the check sees a missing creation event.
+    execute(
         scale_env,
-        "SELECT count(*) FROM task t WHERE"
-        " t.created_at <> (SELECT occurred_at FROM activity WHERE task_id = t.id"
-        "   AND action = 'task.created')"
-        " OR t.updated_at <> (SELECT max(occurred_at) FROM activity WHERE task_id = t.id)"
-        " OR t.workflow_revision <> 1 + (SELECT count(*) FROM activity WHERE task_id = t.id"
-        "   AND action = 'task.workflow_changed')"
-        " OR t.state_entered_at <> (SELECT max(occurred_at) FROM activity WHERE task_id = t.id"
-        "   AND action IN ('task.created', 'task.workflow_changed'))"
-        " OR (SELECT count(*) FROM task_assignment WHERE task_id = t.id)"
-        "   <> (SELECT count(*) FROM activity WHERE task_id = t.id"
-        "   AND action = 'task.assignee_added')",
+        "DELETE FROM activity WHERE id = (SELECT min(id::text)::uuid FROM activity"
+        " WHERE action = 'task.created')",
     )
-    assert mismatches == 0
+    assert scalar(scale_env, HISTORY_MISMATCHES) == 1
     late = scalar(
         scale_env,
         "SELECT (SELECT count(*) FROM activity WHERE occurred_at >= :ref)"
@@ -276,7 +310,9 @@ def test_command_refuses_non_empty(scale_env: Engine, capsys: pytest.CaptureFixt
     capsys.readouterr()
     assert _run("--seed", "47") == 1
     error = capsys.readouterr().err
-    assert error.startswith("fixture-scale: refused: the database is not empty: activity, project")
+    assert error.startswith(
+        "fixture-scale: refused: the database is not empty: public.activity, public.project"
+    )
     assert _table_digests(scale_env) == before
     assert _revision(scale_env) == revision
 
@@ -292,7 +328,7 @@ def test_command_refuses_one_login_request(
     )
     assert _run() == 1
     assert capsys.readouterr().err == (
-        "fixture-scale: refused: the database is not empty: login_request\n"
+        "fixture-scale: refused: the database is not empty: public.login_request\n"
     )
     assert _counts(scale_env)["user"] == 0
 
@@ -386,3 +422,94 @@ def test_full_size_run(scale_env: Engine, capsys: pytest.CaptureFixture[str]) ->
     assert (projects, largest) == (40_000, 5_000)
     with capsys.disabled():
         print(f"\nFIX-02 full-size run: {seconds:.1f} s, {counts}\n{output}")
+
+
+# ---- Round 2 ----
+
+
+def _insert_with_timeout(engine: Engine, sql: str) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("SET LOCAL lock_timeout = '500ms'"))
+        connection.execute(text(sql))
+
+
+# AC9 (round 2, finding 1): while the load transaction is open, an insert into a checked table
+# waits for its commit (here: a lock timeout), and a plain read does not wait.
+async def test_load_blocks_concurrent_insert(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    async with owner_async_engine.connect() as holder:
+        transaction = await holder.begin()
+        try:
+            await prepare_load(holder)
+            for insert in (
+                "INSERT INTO login_request (handle_hash, state, nonce, code_verifier)"
+                " VALUES ('\\x02', 's', 'n', 'v')",
+                'INSERT INTO "user" (id, okta_issuer, okta_subject)'
+                " VALUES (gen_random_uuid(), 'https://issuer.example.test', 'late')",
+            ):
+                with pytest.raises(OperationalError, match="lock timeout"):
+                    await asyncio.to_thread(_insert_with_timeout, scale_env, insert)
+            assert scalar(scale_env, "SELECT count(*) FROM login_request") == 0
+        finally:
+            await transaction.rollback()
+    _insert_with_timeout(
+        scale_env,
+        "INSERT INTO login_request (handle_hash, state, nonce, code_verifier)"
+        " VALUES ('\\x03', 's', 'n', 'v')",
+    )  # free again after the rollback
+
+
+# AC9 (round 2, finding 1): a row in a table of another schema refuses the load.
+def test_command_refuses_other_schema(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    execute(scale_env, "CREATE SCHEMA p046_extra")
+    try:
+        execute(scale_env, "CREATE TABLE p046_extra.notes (x int)")
+        execute(scale_env, "INSERT INTO p046_extra.notes VALUES (1)")
+        assert _run() == 1
+    finally:
+        execute(scale_env, "DROP SCHEMA p046_extra CASCADE")
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is not empty: p046_extra.notes\n"
+    )
+    assert _counts(scale_env)["user"] == 0
+
+
+# AC9 (round 2, finding 2): a failure after COPY, the sequence restart and ANALYZE leaves every
+# table empty and the sequences and the revision unchanged.
+def test_failure_after_copy_rolls_back(
+    scale_env: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def failing_publish(*_args: object) -> None:
+        raise OSError("injected after COPY")
+
+    monkeypatch.setattr(load, "publish", failing_publish)
+    sequences, revision = _sequences(scale_env), _revision(scale_env)
+    assert _run() == 1
+    assert capsys.readouterr().err == "fixture-scale: failed (OSError)\n"
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+    assert _sequences(scale_env) == sequences
+    assert _revision(scale_env) == revision
+
+
+# AC5, AC7 (round 2, finding 4): with seed 48, two or more workload Contributors read the largest
+# board and are eligible people of it (they can write), by the production selectors.
+async def test_workload_writers_on_largest_board(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    assert await _run_async("--seed", "48") == 0
+    largest = generate(48, REFERENCE, ISSUER, p.ScaleProfile(DIVISOR)).largest_project
+    contributors = [n for n in p.WORKLOAD if n in p.CONTRIBUTORS]
+    writers = 0
+    async with owner_async_engine.connect() as connection:
+        people = eligible_project_people(largest).with_only_columns(user.c.id)
+        eligible = set((await connection.scalars(people)).all())
+        for number in contributors:
+            actor = await _actor(connection, f"fix02-user-{number:04d}")
+            visible = visible_projects(actor).with_only_columns(project.c.id)
+            reads = largest in set((await connection.scalars(visible)).all())
+            assert reads == (actor.user_id in eligible)
+            writers += reads
+    assert writers >= p.LARGEST_BOARD_WORKLOAD_WRITERS
