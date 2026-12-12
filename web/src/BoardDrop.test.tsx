@@ -15,6 +15,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Me } from "./api";
 import { Board } from "./Board";
 import { CARD_DRAG_TYPE, STALE_DRAG } from "./boardDrag";
+import { REORDER_HIDDEN, SAVED_HIDDEN } from "./useBoard";
 import type { TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
@@ -35,6 +36,8 @@ import {
 const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
 const SORTED = `${BOARD}&sort=title&dir=asc`;
 const moveKey = (c: TaskCard) => `POST /api/v1/tasks/${c.id}/move`;
+// Round 4: the task read before the saved link of a card that the board does not show
+const TASK_READ = `GET /api/v1/tasks/${card(1, "todo").id}`;
 const [T1, T2] = [card(1, "todo"), card(2, "todo")];
 const [P1, P2, P3] = [
   card(11, "in_progress"),
@@ -53,14 +56,16 @@ afterEach(() => {
 });
 
 function renderBoard(me: Me = CONTRIBUTOR) {
+  const onSignedOut = vi.fn<() => void>();
   render(
     <Board
       projectId={PROJECT_ID}
       me={me}
       navigate={vi.fn()}
-      onSignedOut={vi.fn()}
+      onSignedOut={onSignedOut}
     />,
   );
+  return { onSignedOut };
 }
 
 function answers<T>(...bodies: T[]) {
@@ -478,6 +483,7 @@ test("a drop outside the loaded page shows the saved message and a task link", a
   const paged = board([T1, P1, P2], { in_progress: 80 }, { in_progress: "c1" });
   const after = board([P1, P2], { in_progress: 81 }, { in_progress: "c1" });
   const fetchMock = stubApi({
+    [TASK_READ]: () => json({ id: T1.id }),
     [BOARD]: answers(paged, after),
     [moveKey(T1)]: () => json(MOVED),
   });
@@ -504,6 +510,7 @@ test("Move to into a paged column shows the saved message and a task link", asyn
   const after = board([card(21, "done")], { done: 71 }, { done: "c1" });
   const done = { ...T1, status: "done" as const, workflow_revision: 2 };
   stubApi({
+    [TASK_READ]: () => json({ id: T1.id }),
     [BOARD]: answers(paged, after, after),
     [moveKey(T1)]: () => json(done),
   });
@@ -550,6 +557,7 @@ test("a denial after a hidden-card move clears the saved notice and link", async
   const paged = board([T1, P1], { in_progress: 80 }, { in_progress: "c1" });
   const after = board([P1], { in_progress: 81 }, { in_progress: "c1" });
   stubApi({
+    [TASK_READ]: () => json({ id: T1.id }),
     [BOARD]: sequence(
       () => json(paged),
       () => json(after),
@@ -574,6 +582,7 @@ test("a background denial clears the saved notice and link", async () => {
   const paged = board([T1, P1], { in_progress: 80 }, { in_progress: "c1" });
   const after = board([P1], { in_progress: 81 }, { in_progress: "c1" });
   stubApi({
+    [TASK_READ]: () => json({ id: T1.id }),
     [BOARD]: sequence(
       () => json(paged),
       () => json(after),
@@ -602,6 +611,7 @@ test("a filter change during the follow-up read keeps the saved message", async 
   const filtered = `${BOARD}&q=docs`;
   let calls = 0;
   const fetchMock = stubApi({
+    [TASK_READ]: () => json({ id: T1.id }),
     [BOARD]: () => (calls++ === 0 ? json(board([T1, P1])) : followUp.promise),
     [moveKey(T1)]: () => json(MOVED),
     [filtered]: () => json(board([P1])),
@@ -692,4 +702,180 @@ test("the refresh after a create waits for the drag end", async () => {
   fireEvent.dragEnd(cardItem("T-1"), { dataTransfer: dataTransfer() });
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
   await screen.findByText("T-3");
+});
+
+// ---- Review round 4 (Codex round 3) ----
+
+const PAGED = board([T1, P1], { in_progress: 80 }, { in_progress: "c1" });
+const HIDES = board([P1], { in_progress: 81 }, { in_progress: "c1" });
+
+// Finding 1 (KX-08 "permitted task link"): the link shows only after the task read answers 200.
+// The read runs after the board reload, in the same queue, as a refetch without the marker.
+test("the saved link follows a task read that answers 200", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(PAGED, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: () => json({ id: T1.id }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await screen.findByRole("link", { name: "Open T-1" });
+  const keys = fetchMock.mock.calls.map(
+    ([url, init]) => `${init?.method ?? "GET"} ${String(url)}`,
+  );
+  expect(keys.map((key) => key.split("?")[0])).toEqual([
+    `GET /api/v1/projects/${PROJECT_ID}/board`,
+    `POST /api/v1/tasks/${T1.id}/move`,
+    `GET /api/v1/projects/${PROJECT_ID}/board`,
+    TASK_READ,
+  ]);
+  expect(headersOf(callsTo(fetchMock, TASK_READ)[0])).toEqual({});
+});
+
+// Finding 1: a task that the user cannot read any more (403 or 404, for example after a move to a
+// restricted project) gives the saved notice without the task ID and without the link
+test.each([
+  [404, "not_found"],
+  [403, "forbidden"],
+])(
+  "a task read answered with %i gives the notice without the ID",
+  async (status, type) => {
+    stubApi({
+      [BOARD]: answers(PAGED, HIDES),
+      [moveKey(T1)]: () => json(MOVED),
+      [TASK_READ]: () => json({ type, status }, status),
+    });
+    renderBoard();
+    await screen.findByText("T-1");
+    drag("T-1", region(/^In Progress/));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(SAVED_HIDDEN),
+    );
+    expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
+    expect(screen.queryByText(/T-1\b/)).toBeNull();
+  },
+);
+
+// Finding 1: a 401 on the task read follows the normal sign-in path
+test("a task read answered with 401 ends the session", async () => {
+  stubApi({
+    [BOARD]: answers(PAGED, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: () => json({ type: "unauthenticated", status: 401 }, 401),
+  });
+  const { onSignedOut } = renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
+  expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
+});
+
+// Finding 1: the task read goes through the one-request board queue. While it is in flight, a
+// focus reload waits, Refresh is disabled and no second request starts.
+test("the task read runs in the board queue", async () => {
+  const task = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(PAGED, HIDES, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: () => task.promise,
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2); // the focus load waits for the task read
+  expect(
+    (screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  await act(async () => {
+    task.resolve(json({ id: T1.id }));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  expect(screen.getByRole("link", { name: "Open T-1" })).toBeTruthy();
+});
+
+// Finding 2 (AC19): a sort change while the follow-up read of a move is in flight starts a new
+// view. The old answer hides the card, but it does not decide. The sorted view shows the card, so
+// no task read and no link follow.
+test("a sort change during the follow-up read drops the old answer", async () => {
+  const followUp = deferred();
+  let calls = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (calls++ === 0 ? json(PAGED) : followUp.promise),
+    [moveKey(T1)]: () => json(MOVED),
+    [SORTED]: () => json(board([P1, MOVED])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "title" },
+  });
+  await act(async () => {
+    followUp.resolve(json(HIDES));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, SORTED)).toHaveLength(1));
+  await waitFor(() =>
+    expect(titlesIn(/^In Progress/)).toEqual(["T-11", "T-1"]),
+  );
+  expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
+});
+
+// Finding 2 (AC19): a Done scope change follows the same rule. The old answer shows the card,
+// but it does not decide. The new view hides the card, so the task read and the link follow from
+// the new view.
+test("a Done scope change during the follow-up read drops the old answer", async () => {
+  const followUp = deferred();
+  const allDone = `GET /api/v1/projects/${PROJECT_ID}/board?done=all`;
+  let calls = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (calls++ === 0 ? json(PAGED) : followUp.promise),
+    [moveKey(T1)]: () => json(MOVED),
+    [allDone]: () =>
+      json({ ...HIDES, done_window: { ...HIDES.done_window, scope: "all" } }),
+    [TASK_READ]: () => json({ id: T1.id }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
+  await act(async () => {
+    followUp.resolve(json(board([P1, MOVED]))); // the old view shows the card
+  });
+  await waitFor(() => expect(callsTo(fetchMock, allDone)).toHaveLength(1));
+  await screen.findByRole("link", { name: "Open T-1" });
+  expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1);
+});
+
+// Generalising check (round 4): a reorder whose column reload no longer shows the card (for
+// example after an access change) keeps no task ID in the notice
+test("a reorder whose card leaves the column names no task", async () => {
+  const reload = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`;
+  stubApi({
+    [BOARD]: answers(board([T1, T2])),
+    [`POST /api/v1/tasks/${T2.id}/reorder`]: () => json(T2),
+    [reload]: () =>
+      json({
+        status: "todo",
+        items: [T1],
+        total: 1,
+        next_cursor: null,
+        done_window: null,
+      }),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  fireEvent.click(screen.getByRole("button", { name: "Move T-2 up" }));
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(REORDER_HIDDEN),
+  );
+  expect(screen.queryByText(/T-2\b/)).toBeNull();
 });

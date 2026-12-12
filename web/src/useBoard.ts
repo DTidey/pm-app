@@ -5,7 +5,8 @@
 // the board answer that is current when it runs. Nothing moves on screen before the server
 // answers (packet 013).
 //
-// Packet 024: the board filters (KX-03). Each filter change starts a new filter generation. A read
+// Packet 024: the board filters (KX-03). Each filter change starts a new filter generation (packet
+// 044 round 4: each sort and Done scope change too, so this is the view generation). A read
 // of an older generation does not start, and its answer changes nothing. The change also aborts
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import { type BoardFilters, filterKey } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
+import { getTask } from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
 // A board answer with the order, the Done scope and the filters of its request. Column pages
@@ -91,7 +93,7 @@ interface Context {
   // Packet 024: the current filter generation, and the abort signal of its reads.
   generation: () => number;
   signal: () => AbortSignal;
-  newFilter: () => void;
+  newView: () => void;
   // Review round 5: every board request goes through `request`. It throws BoardClosed when the
   // board is closed (unmounted or replaced) as the request starts or as its answer arrives. The
   // unit then stops, so a closed board sends nothing more and applies nothing. Only a late 401
@@ -209,23 +211,46 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
       : answer,
   );
   if (answer.kind === "ok") {
-    decideSaved(ctx);
+    await decideSaved(ctx);
   }
   return answer.kind;
 }
 
 // KX-08 (round 3): the board answer of the current view decides the saved message of a pending
-// move. A read that a filter change dropped does not decide: the next read of the new filter does.
-function decideSaved(ctx: Context) {
+// move. A read that a view change dropped does not decide: the next read of the new view does.
+//
+// Round 4 (Codex finding 1, "permitted task link"): a card that the board does not show gets the
+// task ID and the link only when the task read answers 200 for this user. The read runs in the
+// current queue unit, so no other board request is in flight. A 403 or 404 gives the saved
+// notice without the ID and the link. A 401 ends the session. A card on the board needs no read.
+async function decideSaved(ctx: Context) {
   const pending = ctx.moved;
   ctx.moved = null;
   if (pending === null || shows(ctx.view(), pending.card.id)) {
+    return;
+  }
+  const generation = ctx.generation();
+  const task = await ctx.request(() => getTask(pending.card.id, "background"));
+  if (generation !== ctx.generation()) {
+    ctx.moved = pending; // a view change during the read: the load of the new view decides
+    return;
+  }
+  if (task.kind === "signed-out") {
+    ctx.signedOut();
+    return;
+  }
+  if (task.kind !== "ok") {
+    ctx.report(SAVED_HIDDEN, "");
     return;
   }
   const label = WORKFLOW_LABELS[pending.status];
   ctx.report(`${pending.card.display_id} moved to ${label}. The board does not show it now.`, "");
   ctx.notes().saved(pending.card);
 }
+
+// Round 4: the saved notice when the task read does not permit the link. It names no task.
+export const SAVED_HIDDEN = "The move is saved. The board does not show the task now.";
+export const REORDER_HIDDEN = "The reorder is saved. The board does not show the task now.";
 
 // A column answer replaces the column of the board answer it belongs to. The queue keeps the
 // answers in order. The identity check is the second line of defence.
@@ -339,6 +364,10 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
   } else if (reload.kind === "failed") {
     ctx.report(notice, reload.message);
+  } else if (reload.kind === "ok" && !shows(ctx.view(), card.id)) {
+    // Packet 044 round 4 (generalising check): the column no longer shows the card, for example
+    // after an access change. The notice then names no task.
+    ctx.report(REORDER_HIDDEN, "");
   }
 }
 
@@ -383,7 +412,7 @@ export function useBoard(
       chosen: () => latest.current.chosen,
       generation: () => generation,
       signal: () => reads.signal,
-      newFilter: () => {
+      newView: () => {
         generation += 1;
         reads.abort();
         reads = new AbortController();
@@ -462,8 +491,9 @@ export function useBoard(
 }
 
 // The automatic loads: the first load (with the mount interaction), each sort, Done scope or
-// filter change (a user action) and each window focus (background). A filter change first starts
-// a new filter generation (packet 024).
+// filter change (a user action) and each window focus (background). Round 4 (Codex finding 2):
+// every view change (filter, sort or Done scope) starts a new view generation first, by one rule.
+// So an old read changes nothing and never decides the saved notice of the new view.
 function useBoardLoads(
   unit: (work: () => Promise<unknown>) => Promise<undefined>,
   ctx: Context,
@@ -484,14 +514,15 @@ function useBoardLoads(
   const first = useRef(true);
   const { order, done } = chosen;
   const key = filterKey(chosen.filters);
-  const loadedKey = useRef(key);
+  const view = `${JSON.stringify(order)}|${done}|${key}`;
+  const loadedView = useRef(view);
   useEffect(() => {
     const interaction = first.current ? mountInteraction() : "user";
     first.current = false;
-    if (key !== loadedKey.current) {
-      loadedKey.current = key;
-      ctx.newFilter();
+    if (view !== loadedView.current) {
+      loadedView.current = view;
+      ctx.newView();
     }
     void unit(() => load(ctx, interaction));
-  }, [order, done, key, unit, ctx, mountInteraction]);
+  }, [view, unit, ctx, mountInteraction]);
 }
