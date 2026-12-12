@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/048-e2e-history-state.md`  
 **Spec slug:** e2e-history-state  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-12
 
@@ -33,11 +33,27 @@ Evidence:
 5. The account of each write. After the purge, `apply()` calls `setHistoryAccount(me.id)` with the ID of B. Only then does it set the session of B. `withAccount()` stamps each write with this account.
 6. The write of B. The screen key holds the user ID (`key={`${session.me.id}:${accessGeneration}`}`), so the task page of B is a new mount. `taskOpening()` reads the purged `null` state and returns `undefined`. When the task load of B answers, `setOpening(task.project?.id ?? null)` takes the project that B reads. The effect then calls `rememberTaskOpening()`, and `withAccount()` adds the account of B.
 7. No late write of A. The task page of A wrote its opening once, before the switch. Its effect runs again only when `opening` or `taskId` changes, and neither changes. The switch then unmounts the page of A.
-8. The value of `account` in the failing run cannot be checked against the user IDs, because the run creates the user rows at the first sign-in. This packet makes the test check it: the account of the state must be the account of B and not the account of A.
+8. The run evidence (round 2). The test records every history write of tab two after the switch, and each read of the task by tab two. The section "Observed write order" gives the sequence from the `make e2e-dev` run.
+
+### Observed write order
+The local `make e2e-dev` run of 2026-12-12 (run `bccf09cd8146`) printed this line:
+
+```text
+account switch: tab two after the switch: writes replaceState /tasks/<id> null | replaceState /tasks/<id> account+openingProjectId+openingTaskId (account B); task reads [{"requested":0,"answered":1},{"requested":1,"answered":1},{"requested":1,"answered":1}]
+```
+
+How to read it:
+- `requested` and `answered` count the writes of tab two after the switch at the request and at the answer of each task read.
+- Write 0 is the purge: `replaceState` of `null` on the task path.
+- Write 1 is the task opening of B, with the account of B. No write comes between the two.
+- Two task reads start after the purge (`requested` 1) and answer before the opening (`answered` 1). These are the task loads of the new task page of B.
+- One task read starts before the purge (`requested` 0). It is the focus refresh of the old page of A, with the session cookie of B. The purge comes before its answer.
+- That early read is the known gap of packet 029 (PM-23 A). The frame check of the test found no frame with data of A (`frames ... before the switch check: 0,0`).
 
 What changes the outcome:
 - A state with the account of A, or a key of the board return of A (`projectId`, `query`), still fails the account-switch step.
 - A state with a project that B reads differently still fails, because the test compares `openingProjectId` with the task read of B.
+- Round 2: an opening of A that a regression stamps again with the account of B fails too. The write order then has no purge before the opening, or no task read of B between them.
 
 ## Requirements covered
 
@@ -54,7 +70,13 @@ AT mapping:
 ## Scope
 In scope:
 - `e2e/tests/browser-state.ts`: `returnStateProblems()` accepts the task opening key group. A new helper `ownTaskOpening()` reads the expected task opening of the signed-in user.
-- `e2e/tests/at108-account-switch.spec.ts`: the step "tab two gets the focus" accepts only the task opening of B.
+- Round 2, `e2e/tests/browser-state.ts`:
+  - The key check compares each key on its own.
+  - The state check takes a context: the path, the signed-in account (or `null` when signed out) and the IDs that the account cannot read.
+  - `expectSignedOut()` and `expectSignedInAs()` pass the context. The new helper `onlyFirstIds()` gives the IDs that only A reads.
+  - The history-write recorder keeps the tab of each write.
+- `e2e/tests/at108-account-switch.spec.ts`: the step "tab two gets the focus" accepts only the task opening of B. Round 2: it checks the write order of tab two, and the writes after the switch with the account of B.
+- Round 2: `at108-back-forward`, `at108-restored-tab`, `at108-session-expiry` and `at108-two-tabs` pass the IDs that only A reads to `expectSignedInAs()`.
 - `e2e/tests/leak-check.spec.ts`: unit tests of the checker.
 - `tests/test_e2e_at108.py`: the repository test pinned the old allow-list line. It now pins the key groups, the path check and the account-switch checks of this packet.
 - Documents: this spec, the test plan, the PR draft, `CHANGELOG.md` and the log.
@@ -72,44 +94,81 @@ Out of scope / non-goals:
 
 ## Proposed behavior / API
 ### Public interface
-- `returnStateProblems(state, forbidden, path?)` in `e2e/tests/browser-state.ts`:
-  - A state is `null`, or an object with one, two or three of these key groups: `account`, `projectId` with `query`, and `openingTaskId` with `openingProjectId`.
+- `returnStateProblems(state, forbidden, context?)` in `e2e/tests/browser-state.ts`. The context is `{path?, account?, hidden?}`. The rules:
+  - A state is `null`, or an object with one or more of these key groups: `account`, `projectId` with `query`, and `openingTaskId` with `openingProjectId`.
+  - Round 2: the check compares each key on its own. A key that is not one of the five names fails. A group with only some of its keys fails. An empty object fails.
   - `account` is a full ID.
   - `projectId` is a full ID, and `query` is a page query of known keys and values (unchanged).
   - `openingTaskId` is a full ID. `openingProjectId` is a full ID or `null`.
+  - Round 2: a task opening always comes with an `account` key. The app writes it only on a signed-in page, so `withAccount()` always stamps it.
   - With a known `path`, `openingTaskId` must name the task of the path: `/tasks/<openingTaskId>`.
+  - Round 2: with `account: null` (a signed-out page), an `account` key fails, and a task opening fails.
+  - Round 2: with a known account, an `account` key with another value fails.
+  - Round 2: an ID in `hidden` fails in `openingTaskId`, `openingProjectId` or `projectId`.
   - The forbidden texts still fail anywhere in the state.
-- `historyWriteProblems()` passes the path of each write. `expectNoStoredData()` passes the path of the page.
+- `historyWriteProblems(writes, forbidden, context?)` passes the path of each write and the context of the caller.
+- `expectNoStoredData(page, forbidden, context?)` passes the path of the page and the context.
+- Round 2: `expectSignedOut()` passes `{account: null}`. `expectSignedInAs(page, person, forbidden, hidden?)` reads the account with `GET /api/v1/me` and passes it with `hidden`.
+- Round 2: `onlyFirstIds(first, second)` returns the project and task IDs that A reads and B does not read.
+- Round 2: `recordHistoryWrites()` stores the tab (`page`) of each write.
 - `ownTaskOpening(page)`: in-page reads of `GET /api/v1/me` and `GET /api/v1/tasks/<id>`, without the interaction marker. It returns `{account, openingTaskId, openingProjectId}` of the signed-in user.
 
 ### Inputs / outputs
-- Input: a history state and, possibly, its path.
+- Input: a history state and, possibly, its context.
 - Output: a list of problems. An empty list passes.
 - Error handling: none. A problem is a string that names the key and the value.
 
 ### Examples
 ```ts
-// Passes on /tasks/<task>:
+// Passes on /tasks/<task> for B:
 { account: "<B>", openingTaskId: "<task>", openingProjectId: "<project>" }
-{ projectId: "<project>", query: "team=<team>", openingTaskId: "<task>", openingProjectId: null }
+{ account: "<B>", projectId: "<project>", query: "team=<team>", openingTaskId: "<task>", openingProjectId: null }
 // Fails:
-{ openingTaskId: "<task>", openingProjectId: "Private budget" } // forbidden text, not an ID
-{ openingTaskId: "<task>" }                                      // half of the group
+{ account: "<B>", openingTaskId: "<task>", openingProjectId: "Private budget" } // not an ID
+{ account: "<B>", openingTaskId: "<task>" }                                      // half of the group
+{ openingTaskId: "<task>", openingProjectId: "<project>" }                       // no account
+{ "openingProjectId,openingTaskId": "Private budget" }                           // unknown key
+{ account: "<A>", openingTaskId: "<task>", openingProjectId: "<project>" }       // for B: account of A
 ```
 
 ## Acceptance criteria
 - AC1: The spec records whose state the account-switch test sees, with the evidence from the code, the fixture and the test. The finding states that the app has no AT-108 fault in this case.
-- AC2: `returnStateProblems()` accepts the task opening group (`openingTaskId` a full ID, `openingProjectId` a full ID or `null`), alone or with `account`, with `projectId,query`, or with both. Every other key set still fails.
-- AC3: The checker fails a task opening with a forbidden text, a value that is not a full ID, only one key of the group, an extra key, a bad account, or a task ID that is not the task of the path. Unit tests in the `leak-check` project prove each case and fail on the checker of `main`.
-- AC4: In the account-switch test, the task page state of tab two after the switch must equal the task opening of B: the account of B, the task of the page, and the project that B reads for the task. The account must not be the account of A. The test reads the account of A from the task opening of A before the switch.
-- AC5: No file in `web/`, `api/` or `.github/` changes. The other AT-108 tests change only through the shared checker.
+- AC2: `returnStateProblems()` accepts the task opening group with its `account`, with or without `projectId,query`. In the group, `openingTaskId` is a full ID, and `openingProjectId` is a full ID or `null`. Every other key set still fails.
+- AC3: The checker fails a task opening in each of these cases. Unit tests in the `leak-check` project prove each case and fail on the checker of `main`.
+  - A forbidden text, or a value that is not a full ID.
+  - Only one key of the group, or an extra key.
+  - A bad account, or no account.
+  - A task ID that is not the task of the path.
+- AC4: In the account-switch test, the state of the task page of tab two after the switch must equal the task opening of B. The test checks these parts:
+  - The account is the account of B. It is not the account of A, which the test reads before the switch.
+  - The task is the task of the page.
+  - The project is the project that B reads for the task.
+- AC5: No file in `web/`, `api/` or `.github/` changes. The other AT-108 tests change only through the shared checker and the context that they pass to it.
 - AC6: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft states the `E2E` run result and proposes an `E2E` run before merge under "Follow-ups".
+- AC7: The key check compares each key on its own, not a joined list. A key name that holds commas fails, whatever its value. Unit tests in the `leak-check` project prove it with forbidden text and with values that are not IDs.
+- AC8: The state check knows the session of the page. These cases fail, and unit tests in the `leak-check` project prove each one:
+  - On a signed-out page: an account stamp or a task opening.
+  - On a signed-in page: an account stamp of another account.
+  - An ID that only A reads in a state on a page of B.
+- AC9: The signed-out checks of every AT-108 case pass `{account: null}`. Every `expectSignedInAs()` call for B passes the IDs that only A reads.
+- AC10: The account-switch test records the history writes of tab two after the switch. The order must be:
+  - first, the purge: a write of `null`
+  - then a read of the task by tab two, which starts after the purge and answers before the opening write
+  - then the write of the task opening of B.
+- AC11: Every write before the opening of B is `null`. Every history write after the switch holds only the account of B and no ID that only A reads.
+- AC12: A local `make e2e-dev` run passes every test. The spec records the observed write order of tab two as the evidence for the finding.
 
 ## Security considerations
 - Auth/authz impact: none. The app does not change.
 - Input handling or injection risk: none. The checker reads test data only.
 - Secrets or credential handling: none.
-- Data exposure or privacy impact: the packet widens an allow-list of a leak check. The widened list accepts IDs only, and only in the task opening group. The forbidden-text check runs over the whole state. The path check limits the opening to its own task page. The account-switch case compares the state with the reads of B, so a state of A fails.
+- Data exposure or privacy impact: the packet widens an allow-list of a leak check. The changes keep the check strict:
+  - The widened list accepts IDs only, and only in the task opening group.
+  - The forbidden-text check runs over the whole state.
+  - The path check limits the opening to its own task page.
+  - Round 2: the check compares each key on its own, so a crafted key name cannot match an allowed set.
+  - Round 2: a signed-out page and a page of B fail on the stamp or the opening of A.
+  - The account-switch case compares the state with the reads of B, and it proves the write order.
 - File system access impact: none.
 - Network or external service impact: none. `ownTaskOpening()` reads two API routes in the browser of the test, as `visibleData()` does.
 - Dependency or supply-chain impact: none. No new package.
@@ -128,12 +187,19 @@ Out of scope / non-goals:
 - AC2, AC3, AC4 -> `tests/test_e2e_at108.py::test_task_opening_group_and_own_opening_of_b` and `test_round3_address_and_history_checks` (in `make test`)
 - AC4 -> `at108-account-switch.spec.ts`, steps "tab two: the return from the known task restores the filter for A" and "tab two gets the focus", in `make e2e-dev`
 - AC5 -> `git diff --stat main`
+- AC7 -> `leak-check.spec.ts`: "a key that joins the names of a key group with commas fails the state check"
+- AC8 -> `leak-check.spec.ts`: "an account stamp or a task opening on a signed-out page fails the state check" and "a stamp of another account or an ID that only A reads fails the state check of B"
+- AC9 -> `tests/test_e2e_at108.py::test_switch_write_order_and_hidden_ids`, and the AT-108 cases in `make e2e-dev`
+- AC10, AC11 -> `at108-account-switch.spec.ts`, step "tab two gets the focus", in `make e2e-dev`
+- AC12 -> `make e2e-dev`, and the section "Observed write order"
 - AC6 -> review of the documents, `validate_pr.py`
 - Adversarial cases beyond the edge cases. The test plan describes them.
   - An opening of another task on a task path.
   - An opening on a board path, in a recorded history write.
   - An opening group with a board return key of A but no `query`.
   - An opening with an email address as the account.
+  - Round 2: a key that joins the names of a key group, with a forbidden text or an ID as its value.
+  - Round 2: an empty state object.
 
 ## Follow-ups
 - Run `E2E` before merge for a pull request that changes `web/` or `e2e/`. DEC-39 states: "The `E2E` workflow never runs on pull requests." The reason in spec 016 (Security considerations) is: "Code from a fork never runs in it. Only a push to `main` or a person with write access can start it." The repository is public. We recommend one of these options:
@@ -142,10 +208,14 @@ Out of scope / non-goals:
   - We recommend option A. It needs no decision change and keeps the DEC-39 security reason.
 
 ## Open risks
-- This packet did not run `make e2e-dev`. The constraints of the packet brief forbid it. So no local run proves the 6 cases now pass. Steps after line 170 of the account-switch case did not run in the failing runs, so a later step can possibly fail.
+- One local `make e2e-dev` run passed all 37 tests. The `E2E` workflow on GitHub did not run on this branch. A run on a cold runner can possibly differ (packet 022).
+- The write order depends on the order of the DevTools events of one tab: the binding calls of the history writes and the network events. Playwright gives them in the order of the page.
 - The account-switch check reads the expected state from the API as B. When the server gives B a wrong project, the test does not see it. The API tests of packets 019 and 043 cover the task read.
 
 ## Decision log
 - 2026-12-12: the state belongs to B, so the test changes and the app does not.
 - 2026-12-12: the checker accepts the task opening group in any combination with the two older groups. A list of only the four seen key sets is a narrower option. The combination rule follows the code: each group comes from a separate write path.
 - 2026-12-12: the checker ties the opening to its task path, so an opening cannot travel to another entry unseen.
+- 2026-12-12 (round 2): a task opening without an account fails always. The app writes an opening only on a signed-in page, so `withAccount()` always stamps it.
+- 2026-12-12 (round 2): the write order uses the tab of each write and the task reads of tab two. A regression that stamps the opening of A again with the account of B has no task read between the purge and the opening.
+- 2026-12-12 (round 2): the generalising search found no other comparison of a joined key list or joined values in `e2e/tests/`. The other `join()` calls build page text for a text search.
