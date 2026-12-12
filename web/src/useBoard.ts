@@ -46,6 +46,8 @@ export interface Chosen {
 }
 
 export type Report = (notice: string, alert: string) => void;
+// Packet 044 round 2 (KX-08): a saved move whose card the reloaded board does not show.
+export type Saved = (card: TaskCard) => void;
 type Kind = ApiResult<unknown>["kind"];
 
 const MOVE_FAILURES: Partial<Record<Kind, string>> = {
@@ -87,6 +89,7 @@ interface Context {
   setMounted: (on: boolean) => void;
   signedOut: () => void;
   report: Report;
+  saved: Saved;
 }
 
 type Run = <T>(work: () => Promise<T>) => Promise<T>;
@@ -146,6 +149,10 @@ function ignoreClosed(error: unknown): undefined {
     return undefined;
   }
   throw error;
+}
+
+function shows(view: BoardView | null, id: string): boolean {
+  return view?.board.columns.some((column) => column.items.some((item) => item.id === id)) ?? false;
 }
 
 function columnOf(view: BoardView, status: WorkflowState) {
@@ -275,6 +282,12 @@ async function move(
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
   const reloaded = await followUp(() => load(ctx, "background"));
+  if (outcome.kind === "ok" && reloaded === "ok" && !shows(ctx.view(), card.id)) {
+    // KX-08: the card falls outside the current filter or the loaded page
+    const label = WORKFLOW_LABELS[status];
+    ctx.report(`${card.display_id} moved to ${label}. The board does not show it now.`, "");
+    ctx.saved(card);
+  }
   if (outcome.kind !== "ok") {
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
@@ -310,12 +323,13 @@ export function useBoard(
   chosen: Chosen,
   onSignedOut: () => void,
   report: Report,
+  saved: Saved,
 ) {
   const { busy, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
-  const latest = useRef({ chosen, csrfToken, onSignedOut, report });
+  const latest = useRef({ chosen, csrfToken, onSignedOut, report, saved });
   useLayoutEffect(() => {
-    latest.current = { chosen, csrfToken, onSignedOut, report };
+    latest.current = { chosen, csrfToken, onSignedOut, report, saved };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
   // The Board remounts for another project or user, so the project stays the same.
@@ -360,6 +374,7 @@ export function useBoard(
       },
       signedOut: () => latest.current.onSignedOut(),
       report: (notice, alert) => latest.current.report(notice, alert),
+      saved: (card) => latest.current.saved(card),
     };
   });
   // Every board unit runs in the queue and stops quietly when the board closed.

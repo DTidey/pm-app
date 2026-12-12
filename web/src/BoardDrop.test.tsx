@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
 import { Board } from "./Board";
+import { CARD_DRAG_TYPE, STALE_DRAG } from "./boardDrag";
 import type { TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
@@ -64,7 +65,8 @@ function titlesIn(name: RegExp): string[] {
     .map((element) => element.textContent ?? "");
 }
 
-const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "" });
+// Packet 044 round 2: a card drag of this board carries its own data type
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
 
 // A drag from the card `source` to `target`: a card, or a column region outside its cards.
 function drag(source: string, target: HTMLElement) {
@@ -222,6 +224,7 @@ test("a card that left the board during the drag is not moved", async () => {
   fireEvent.dragOver(region(/^In Progress/), { dataTransfer: dataTransfer() });
   fireEvent.drop(region(/^In Progress/), { dataTransfer: dataTransfer() });
   expect(posts(fetchMock)).toHaveLength(0);
+  expect(screen.getByRole("status").textContent).toBe(STALE_DRAG);
 });
 
 // AC12 (AC-02, KX-11): a Portfolio viewer gets no draggable card, and a column drop sends nothing
@@ -232,4 +235,143 @@ test("a Portfolio viewer cannot drag to another column", async () => {
   expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
   drag("T-1", region(/^In Progress/));
   expect(posts(fetchMock)).toHaveLength(0);
+});
+
+// ---- Review round 2 (Codex round 1) ----
+
+// Finding 2 (CON-01, KX-08): a focus reload during the drag keeps the card visible with a newer
+// workflow revision. The drop sends no request, so a stale drag never sends the new revisions.
+// The board says why.
+test("a drop after a reload with a newer revision sends nothing", async () => {
+  const newer = { ...T1, workflow_revision: 3 };
+  const fetchMock = stubApi({ [BOARD]: answers(board([T1, P1]), board([newer, P1])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.dragStart(cardItem("T-1"), { dataTransfer: dataTransfer() });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  await waitFor(() => expect(cardItem("T-11").hasAttribute("draggable")).toBe(true));
+  fireEvent.dragOver(cardItem("T-11"), { dataTransfer: dataTransfer() });
+  fireEvent.drop(cardItem("T-11"), { dataTransfer: dataTransfer() });
+  expect(posts(fetchMock)).toHaveLength(0);
+  expect(screen.getByRole("status").textContent).toBe(STALE_DRAG);
+});
+
+// Finding 2 adversarial: a newer scope revision cancels the drag too, also for a drop in the same
+// column (a reorder)
+test("a drop after a scope change sends nothing", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([T1, T2]), board([{ ...T1, scope_revision: 2 }, T2])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.dragStart(cardItem("T-1"), { dataTransfer: dataTransfer() });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  await waitFor(() => expect(cardItem("T-2").hasAttribute("draggable")).toBe(true));
+  fireEvent.dragOver(cardItem("T-2"), { dataTransfer: dataTransfer() });
+  fireEvent.drop(cardItem("T-2"), { dataTransfer: dataTransfer() });
+  expect(posts(fetchMock)).toHaveLength(0);
+});
+
+const external = () => ({ setData: vi.fn(), effectAllowed: "", types: ["Files"] });
+
+// Finding 3 (AC12): a drag cancelled during a pending reload ends cleanly. A later file or text
+// dragged from outside the board and dropped on a column sends nothing.
+test("an external drop after a drag cancelled during a reload sends nothing", async () => {
+  const reload = deferred();
+  let calls = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (calls++ === 0 ? json(board([T1, P1])) : reload.promise),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.dragStart(cardItem("T-1"), { dataTransfer: dataTransfer() });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(false); // busy
+  fireEvent.dragEnd(cardItem("T-1"), { dataTransfer: dataTransfer() });
+  await act(async () => {
+    reload.resolve(json(board([T1, P1])));
+  });
+  await waitFor(() => expect(cardItem("T-1").getAttribute("draggable")).toBe("true"));
+  fireEvent.dragOver(region(/^In Progress/), { dataTransfer: external() });
+  fireEvent.drop(region(/^In Progress/), { dataTransfer: external() });
+  expect(posts(fetchMock)).toHaveLength(0);
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+// Finding 3 adversarial: even with no drag end at all (the source left the page), an external
+// drop on a card or a column is not a card drop of this board
+test("an external drop during an unfinished drag sends nothing", async () => {
+  const fetchMock = stubApi({ [BOARD]: answers(board([T1, P1])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.dragStart(cardItem("T-1"), { dataTransfer: dataTransfer() });
+  fireEvent.drop(cardItem("T-11"), { dataTransfer: external() });
+  fireEvent.drop(region(/^In Progress/), { dataTransfer: external() });
+  expect(posts(fetchMock)).toHaveLength(0);
+});
+
+// Finding 4 (KX-08): a drop below the last loaded card of a paged column saves the card at a
+// place that the reloaded first page does not show. The board says so and links to the task.
+test("a drop outside the loaded page shows the saved message and a task link", async () => {
+  const paged = board([T1, P1, P2], { in_progress: 80 }, { in_progress: "c1" });
+  const after = board([P1, P2], { in_progress: 81 }, { in_progress: "c1" });
+  const fetchMock = stubApi({
+    [BOARD]: answers(paged, after),
+    [moveKey(T1)]: () => json(MOVED),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(
+      "T-1 moved to In Progress. The board does not show it now.",
+    ),
+  );
+  expect(bodyOf(callsTo(fetchMock, moveKey(T1))[0])).toEqual({
+    ...MOVE_BODY,
+    drop: { board: "project", before_id: P2.id },
+  });
+  const link = screen.getByRole("link", { name: "Open T-1" });
+  expect(link.getAttribute("href")).toBe(`/tasks/${T1.id}`);
+});
+
+// Finding 4 (KX-08): Move to into a paged column puts the card at the bottom, outside the loaded
+// page. The same message and link show. The next action clears them.
+test("Move to into a paged column shows the saved message and a task link", async () => {
+  const paged = board([T1, card(21, "done")], { done: 70 }, { done: "c1" });
+  const after = board([card(21, "done")], { done: 71 }, { done: "c1" });
+  const done = { ...T1, status: "done" as const, workflow_revision: 2 };
+  stubApi({ [BOARD]: answers(paged, after, after), [moveKey(T1)]: () => json(done) });
+  renderBoard();
+  await screen.findByText("T-1");
+  const moveTo = within(screen.getByRole("group", { name: "Move T-1 to" }));
+  fireEvent.click(moveTo.getByRole("button", { name: "Done" }));
+  await screen.findByRole("link", { name: "Open T-1" });
+  expect(screen.getByRole("status").textContent).toBe(
+    "T-1 moved to Done. The board does not show it now.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull());
+});
+
+// Finding 4: a moved card that the reloaded board shows gets no link
+test("a moved card that the board shows gets no task link", async () => {
+  stubApi({
+    [BOARD]: answers(board([T1, P1]), board([P1, MOVED])),
+    [moveKey(T1)]: () => json(MOVED),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  expect((await screen.findByRole("status")).textContent).toBe("T-1 moved to In Progress.");
+  await waitFor(() => expect(titlesIn(/^In Progress/)).toEqual(["T-11", "T-1"]));
+  expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
 });

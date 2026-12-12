@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
 import { Board } from "./Board";
+import { CARD_DRAG_TYPE } from "./boardDrag";
 import type { ColumnPage, ProjectBoard, TaskCard } from "./boardApi";
 import {
   type Handler,
@@ -72,7 +73,8 @@ function todoTitles(): string[] {
     .map((element) => element.textContent ?? "");
 }
 
-const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "" });
+// Packet 044 round 2: a card drag of this board carries its own data type
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
 
 async function drag(source: string, target: string) {
   fireEvent.dragStart(cardItem(source), { dataTransfer: dataTransfer() });

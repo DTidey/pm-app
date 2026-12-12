@@ -4,19 +4,30 @@
 // team board. While a sort is active, the drop sends no position, so the card goes to the bottom
 // of the destination column on both boards (KX-04, KX-11). A drop in the same column is off then.
 //
-// The board queue rule stays (useBoard): while a board request runs or waits, no card is
-// draggable. Nothing moves on screen before the server answers.
+// The board queue rule stays (useBoard): while a board request runs or waits, no drag starts and
+// no drop is taken. Nothing moves on screen before the server answers.
+//
+// Review round 2 (Codex findings 2 and 3): the drag captures the card, its column and its
+// revisions when it starts. A reload during the drag can change them. The drop then sends nothing
+// and says why, so a stale drag never sends newer revisions (CON-01, KX-08). The drag-end cleanup
+// stays active while the board is busy, and a drop counts only when the drag started on this board.
 import { type DragEvent, useState } from "react";
 
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
 import type { WorkflowState } from "./labels";
 import { crossPlacement, dropPlacement } from "./placement";
 
+// The data type of a card drag on this board. A file or text dragged from elsewhere lacks it.
+export const CARD_DRAG_TYPE = "application/x-pm-card";
+export const STALE_DRAG = "This card changed during the drag. Drag it again.";
+
 export interface DragActions {
   // Absent for a Portfolio viewer: no card is draggable.
   onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
   // Absent while a sort is active (KX-11): no drop in the same column, and no drop position.
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
+  // A drop that sends nothing, with the reason.
+  onCancel: (reason: string) => void;
 }
 
 type Handlers<T extends HTMLElement> = {
@@ -33,82 +44,100 @@ export interface BoardDrag {
   column: (column: Column) => Handlers<HTMLElement>;
 }
 
-function locate(columns: Column[], id: string | null) {
-  for (const column of columns) {
-    const index = column.items.findIndex((item) => item.id === id);
-    if (index >= 0) {
-      return { column, index };
-    }
+// What the drag saw when it started.
+interface Dragged {
+  card: TaskCard;
+  status: WorkflowState;
+}
+
+function ours(event: DragEvent<HTMLElement>): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes(CARD_DRAG_TYPE);
+}
+
+// The card at drop time, when it is still in the column of the drag start with the same
+// revisions. Null otherwise.
+function unchanged(columns: Column[], dragged: Dragged) {
+  const column = columns.find((each) => each.status === dragged.status);
+  const index = column?.items.findIndex((item) => item.id === dragged.card.id) ?? -1;
+  if (column === undefined || index < 0) {
+    return null;
   }
-  return null;
+  const now = column.items[index];
+  const same =
+    now.workflow_revision === dragged.card.workflow_revision &&
+    now.scope_revision === dragged.card.scope_revision;
+  return same ? { column, index, card: now } : null;
 }
 
 export function useBoardDrag(columns: Column[], actions: DragActions, busy: boolean): BoardDrag {
-  const [dragging, setDragging] = useState<string | null>(null);
-  const { onMove, onReorder } = actions;
+  const [dragged, setDragged] = useState<Dragged | null>(null);
+  const { onMove, onReorder, onCancel } = actions;
   const enabled = onMove !== undefined && !busy;
 
   // `index` is the card that took the drop, or null for the column outside its cards.
   const drop = (target: Column, index: number | null) => {
-    const from = locate(columns, dragging);
-    setDragging(null);
-    if (from === null || onMove === undefined) {
+    const started = dragged;
+    setDragged(null);
+    if (started === null || onMove === undefined) {
       return;
     }
-    const card = from.column.items[from.index];
+    const from = unchanged(columns, started);
+    if (from === null) {
+      onCancel(STALE_DRAG);
+      return;
+    }
     if (from.column.status !== target.status) {
       const position = onReorder === undefined ? null : crossPlacement(target.items, index);
-      onMove(card, target.status, position ?? undefined);
+      onMove(from.card, target.status, position ?? undefined);
       return;
     }
     const placement = index === null ? null : dropPlacement(target.items, from.index, index);
     if (placement !== null && onReorder !== undefined) {
-      onReorder(card, placement, "to a new place");
+      onReorder(from.card, placement, "to a new place");
     }
   };
   const allowDrop = (event: DragEvent<HTMLElement>) => {
-    if (dragging !== null) {
+    if (dragged !== null && ours(event)) {
       event.preventDefault(); // allows the drop
     }
   };
+  const takeDrop = (target: Column, index: number | null) => (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation(); // a card drop does not reach its column again
+    if (ours(event)) {
+      drop(target, index);
+    }
+  };
+  const end = () => setDragged(null); // also while busy: a cancelled drag leaves nothing behind
 
   return {
-    dragging,
+    dragging: dragged?.card.id ?? null,
     card: (column, index) => {
       if (!enabled) {
-        return {};
+        return { onDragEnd: end };
       }
       const card = column.items[index];
       return {
         draggable: true,
         onDragStart: (event) => {
-          setDragging(card.id);
+          setDragged({ card, status: column.status });
           // Firefox starts a drag only with data. The ID is a server ID, not user text.
+          event.dataTransfer?.setData(CARD_DRAG_TYPE, card.id);
           event.dataTransfer?.setData("text/plain", card.id);
           if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = "move";
           }
         },
         onDragOver: allowDrop,
-        onDrop: (event) => {
-          event.preventDefault();
-          event.stopPropagation(); // the column does not take this drop again
-          drop(column, index);
-        },
-        onDragEnd: () => setDragging(null),
+        onDrop: takeDrop(column, index),
+        onDragEnd: end,
       };
     },
     column: (column) => {
       if (!enabled) {
         return {};
       }
-      return {
-        onDragOver: allowDrop,
-        onDrop: (event) => {
-          event.preventDefault();
-          drop(column, null);
-        },
-      };
+      return { onDragOver: allowDrop, onDrop: takeDrop(column, null) };
     },
   };
 }

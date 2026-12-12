@@ -30,6 +30,7 @@ import {
   boardReturn,
   markBoardEntry,
   replaceQuery,
+  taskPath,
 } from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
@@ -71,12 +72,16 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   );
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
+  // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
+  const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const report = (nextNotice: string, nextAlert: string) => {
     setNotice(nextNotice);
     setAlert(nextAlert);
+    setHidden(null);
   };
-  const board = useBoard(projectId, me.csrf_token, { order, done, filters }, onSignedOut, report);
+  const chosen = { order, done, filters };
+  const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, setHidden);
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
@@ -154,6 +159,13 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         />
       )}
       <p role="status">{notice}</p>
+      {hidden !== null && (
+        <p className="saved-link">
+          <Link to={taskPath(hidden.id)} navigate={openTask} state={returnTo}>
+            Open {hidden.display_id}
+          </Link>
+        </p>
+      )}
       {alert !== "" && <p role="alert">{alert}</p>}
       {/* The form stays mounted while a refresh fails, so a pending create keeps its text. */}
       {writer && formOpen && (
@@ -170,6 +182,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         <BoardColumns
           shown={shown}
           busy={busy}
+          onCancel={(reason) => report(reason, "")}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
@@ -190,6 +203,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
 interface BoardColumnsProps {
   shown: BoardView;
   busy: boolean;
+  onCancel: (reason: string) => void;
   onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   onLoadMore: (status: WorkflowState) => void;
@@ -202,7 +216,7 @@ interface BoardColumnsProps {
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
-  const drag = useBoardDrag(columns, { onMove, onReorder }, busy);
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel: props.onCancel }, busy);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
