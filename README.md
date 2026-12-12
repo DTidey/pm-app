@@ -604,7 +604,19 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/scale.
   operator fixture-scale --reference-time 2026-12-12T00:00:00+00:00
 ```
 
-`scale.env` names the empty scale database in `PM_MIGRATION_DATABASE_URL`. Run `migrate` with the same file first.
+`scale.env` holds these lines, with mode 600 (round 2). The `operator` service uses `PM_ENVIRONMENT=production` when the file does not set it, and the command refuses production:
+
+```bash
+PM_MIGRATION_DATABASE_URL=postgresql+psycopg://<owner>:<password>@<host>:5432/<scale database>?sslmode=verify-full&sslrootcert=<root certificate path>
+PM_DATABASE_CA_FILE=<root certificate path>
+PM_ENVIRONMENT=development
+PM_OIDC_ISSUER=https://pm.localhost:8443/dex
+```
+
+- The database is a dedicated, empty scale database. It is never `pm_app_dev`.
+- `PM_OIDC_ISSUER` is the issuer of the API stack that the measurement uses. The identity key of each account is the pair of this issuer and its subject.
+- Run `migrate` with the same file first.
+- While the load runs, the command locks every table of the database. Other writes wait until the commit.
 
 ## Conventions
 

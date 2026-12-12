@@ -239,7 +239,8 @@ Release policy:
   - assignees (none, one or several), long text at the maximum lengths, different project and team board orders, and the task history (ACT-01)
   - a fixed seed, an injected reference time and synthetic identities. The command prints the counts, a digest of the rows and the 30 AT-32 workload accounts with their expected counts
   - it refuses production, the database `pm_app_dev`, a schema that is not the code head and a database that is not empty
-  - a full-size load takes about 11 seconds. The tests use divisor 10, and the full-size run is part of `make test`.
+  - a full-size load takes about 10 seconds. The tests use divisor 10, and the full-size run is part of `make test`.
+  - review round 2: the empty check covers every non-system schema and locks the checked tables until the commit. The sequence restart and `ANALYZE` are in the load transaction, so a failure changes nothing. At every seed and divisor the designated board is strictly the largest, and at least two workload Contributors write on it. Generator version 2.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

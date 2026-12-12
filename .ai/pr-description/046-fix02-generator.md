@@ -11,7 +11,7 @@
   - 500 projects: 350 organisation, 150 restricted, all five lifecycle states, 25 archived
   - grants with the denied paths: no grant, a grant to the retired team only and a grant to a suspended account only
   - 50,000 tasks: 40,000 project tasks and 10,000 operational tasks
-  - a largest board of 5,000 tasks: one restricted, Active project with 4 teams, Done tasks inside the KX-05 window
+  - a largest board of 5,000 tasks: one restricted, Active project with 4 teams, Done tasks inside the KX-05 window. At every seed and divisor it is strictly the largest board, and at least two workload Contributors write on it
   - assignees (30% none, 50% one, 20% two to four), long text at the maximum lengths, 3% archived tasks
   - manual orders on project boards and team boards that differ for the same tasks, on the largest board too (DEC-23)
   - the task history: created, assignee added and workflow changed events that agree with each task row (ACT-01).
@@ -20,18 +20,19 @@
   - `PM_ENVIRONMENT=production` (FIX-03)
   - the database name `pm_app_dev` in the URL, before any connection, in any letter case and in a `dbname` query parameter. `current_database()` is checked again after the connection
   - a schema revision that is not the code head (FIX-03)
-  - a database with rows in any table except `alembic_version`, `disclosure_revision` and `outbox`.
+  - a database with rows in any table of any non-system schema, except `alembic_version`, `disclosure_revision` and `outbox`. The command locks the checked tables `IN EXCLUSIVE MODE` until the commit, so no insert lands between the check and the commit.
 - The load writes access state, so it follows `dev-seed` (DEC-29.4, AC-25 rule 20):
   - `disclosure_revision` `FOR UPDATE` first
   - one increment and one `access.changed` event (kind `fixture_scale`)
   - the outbox lock last.
-- Then `ANALYZE` refreshes the planner statistics.
+- The sequence restart (`ALTER SEQUENCE ... RESTART WITH n`) and `ANALYZE` of the loaded tables run in the same transaction. A failure leaves the database as it was.
 - The divisor divides the task volumes only. Accounts, teams, projects, grants and memberships keep their full size. So the access paths, the workload accounts and the board-size ratios stay the same in tests.
 - No migration, route, live code, Compose or web change.
 
 ## Full-size run
 - PostgreSQL 17.12 in testcontainers, on this machine, while other jobs ran. Seed 46, divisor 1, reference time `2026-12-12T00:00:00+00:00`.
-- The command reported `loaded in 10.7 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 12.6 seconds.
+- Generator version 2 (round 2). The command reported `loaded in 9.4 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 10.9 seconds.
+- Round 1, generator version 1: `loaded in 10.7 s`, 12.6 seconds for the test.
 - Row counts:
 
 | Table | Rows |
@@ -42,10 +43,10 @@
 | `project` | 500 |
 | `project_access_grant` | 296 |
 | `task` | 50,000 (40,000 project tasks, 10,000 operational tasks) |
-| `task_assignment` | 55,082 |
-| `activity` | 140,082 |
+| `task_assignment` | 54,974 |
+| `activity` | 139,974 |
 
-- Largest board: 5,000 tasks. Digest `760b2659cf960789d4a41fecdfddf03d19458fe93f773391d1828a7e6a98e775` (the issuer of the tests).
+- Largest board: 5,000 tasks. Digest `ac5f2db70bc3a264df00b1efd74ef3d66b0de0ef80effed9a4a2992b8d7f87e6` (the issuer of the tests).
 - The full-size run is part of the default `make test` (`test_full_size_run`), because it finishes well below 60 seconds.
 
 ## Spec
@@ -66,16 +67,16 @@
 - [x] AC2: The divisor 10 profile has 5,000 tasks (4,000 and 1,000) and a largest board of 500 tasks. Accounts, teams, projects, grants and memberships are the same as the full profile. Every class share of the "Profile" table is exact. A load into PostgreSQL 17 matches these counts.
 - [x] AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. A pinned digest for seed 46 at divisor 10 guards the generator version.
 - [x] AC4: The loaded data passes every constraint and foreign key, because the load uses the real schema. Every timestamp is before the reference time, and each project is older than its tasks. Each task row agrees with its history (ACT-01). Each assignee is eligible (TK-03.P, AC-17).
-- [x] AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller.
+- [x] AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller, with and without the older Done cards. This holds at every seed and every divisor.
 - [x] AC6: Project boards and team boards have different manual orders for the same tasks. For every project, team and state with more than one task, the order on the project board differs from the order on the team board. This includes the largest board. Every board column has unique keys.
-- [x] AC7: The denied and restricted paths exist. Restricted projects have no grant, a grant to the retired team only or a grant to a suspended account only. For each of the 30 workload accounts, the expected counts of the generator equal the counts of `visible_projects()` and `visible_tasks()`. Workload viewers `0056`-`0060` read organisation projects only.
+- [x] AC7: The denied and restricted paths exist. Restricted projects have no grant, a grant to the retired team only or a grant to a suspended account only. For each of the 30 workload accounts, the expected counts of the generator equal the counts of `visible_projects()` and `visible_tasks()`. Workload viewers `0056`-`0060` read organisation projects only. At every seed, at least two workload Contributors read the largest board and are eligible people of it, so they can write on it.
 - [x] AC8: The command `fixture-scale` loads an empty database and exits with `0`. The image entry point dispatches it too. It prints the generator version, the schema revision, the seed, the divisor and the reference time. It also prints the counts, the digest, the run time and the 30 workload lines. It increments the disclosure revision once and writes one `access.changed` event.
 - [x] AC9: The command refuses four targets with exit status `1`, a clear message and no write:
   - production
   - the database name `pm_app_dev`, before it connects
   - a schema that is not at the code head
-  - a database that is not empty.
-  It exits with `2` for invalid input.
+  - a database that is not empty, in any schema.
+  It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit.
 - [x] AC10: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the deferred FIX-02 parts and the docs changes under "Follow-ups".
 
 ## Tests
@@ -98,6 +99,14 @@
   - `pm_app_dev` in upper case and as a query parameter
   - a non-ASCII digit as seed
   - a refusal before any connection to a host that does not exist.
+- Round 2 tests:
+  - `test_largest_board_at_every_seed` (divisors 100 and 10, seeds 0-49 and 8): the designated board is strictly the largest, with and without the older Done cards.
+  - `test_workload_writers_on_largest_board_at_every_seed` (seeds 0-49 and 48) and `test_workload_writers_on_largest_board` (seed 48, production selectors `visible_projects()` and `eligible_project_people()`).
+  - `test_denied_paths_at_every_seed` and `test_board_orders_differ_at_every_seed` (seeds 0-49).
+  - `test_load_blocks_concurrent_insert`: inserts into `login_request` and `"user"` wait for the open load. A read does not wait.
+  - `test_command_refuses_other_schema`: one row in `p046_extra.notes` refuses the load.
+  - `test_failure_after_copy_rolls_back`: `publish` raises after `COPY`. Every table stays empty, and the sequences and the revision keep their values.
+  - `test_history_matches_rows` needs exactly one creation event with the actor and the details of the task row. Deleting one creation event gives one mismatch.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -110,7 +119,7 @@
   - A new operator command writes accounts, memberships and grants. It runs as the migration role, like the other operator commands (OI-12). It bumps the disclosure revision once and publishes `access.changed`, so live connections re-check access.
   - It refuses production (FIX-03) and the shared development database `pm_app_dev`. It refuses a database that has data, so it never mixes the fixture into real data.
   - The identities are synthetic, with `example.invalid` e-mail addresses. No credential, session or token is created.
-  - Input: three validated arguments. The `COPY` statements compose constant table and column names with `psycopg.sql.Identifier`. The emptiness check quotes catalogue names. Bandit: one reasoned `nosec B608` (catalogue names) and one `nosec B311` (the seeded generator is the purpose, no secret).
+  - Input: three validated arguments. The `COPY` statements compose constant table and column names with `psycopg.sql.Identifier`. The emptiness check and the `LOCK TABLE` statement quote catalogue names. `ALTER SEQUENCE` names constant sequences and an integer. Bandit: one reasoned `nosec B608` (catalogue names) and one `nosec B311` (the seeded generator is the purpose, no secret).
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
@@ -147,27 +156,42 @@
 ## Open Risks
 - Packet 033 signs the workload accounts in through its own harness. The accounts have the issuer of `PM_OIDC_ISSUER` and synthetic subjects. This packet does not decide how a load driver gets sessions.
 - The KX-05 Done window counts from the real time of a board read. A load with an old reference time shows fewer Done cards. The README says to load on the day of the measurement.
-- The empty check does not block a sign-in during the load. A concurrent sign-in adds a row after the check, or a unique conflict rolls the load back. The target database is a dedicated, empty database, so this is unlikely.
+- Round 2: the load locks every checked table `IN EXCLUSIVE MODE` until the commit. A sign-in or any other write on the same database waits for about 10 seconds at full size. The target is a dedicated, empty database, so no user waits in practice.
+- A writer that already holds a lock on a checked table makes the load wait at `LOCK TABLE`. No lock order cycle exists: the load takes `disclosure_revision` first, and a protected write also takes it first.
+- The capacity cap changes the project weights a little near the cap. At divisor 100 and the full size, the cap rarely applies.
 - The pinned digest depends on Python's seed version 2 and the Mersenne Twister algorithm. A future Python change to `random` fails the pinned test. Then the generator version goes up.
 - The measured run time comes from a local container on a shared machine. The central instance can be slower or faster.
 - The packets 044 and 045 add migrations `0010` and `0011`. The schema check compares with the code head, so the generator keeps working when their columns have defaults. A new required column without a default fails the scale tests on merge.
 
 ## Follow-ups
 - FIX-02 parts with no table on `main`. Each part becomes a new part module with its own random stream in `api/src/pm/operator/scale/`:
-  - 250,000 comments: Increment 3 (the comments table)
-  - 1,000 risks/issues and 1,000 updates: the increment that adds these tables (06, implementation sequence)
-  - custom fields (DEC-16), in the custom fields increment:
-    - organisation fields and project custom fields of all nine types
-    - the CF-11 maximums and a select field with 100 options
-    - the CF-02 applicability check
-  - RAG ratings in all four states with history (DEC-22): the RAG increment
-  - export workloads (EX-02) and revocation cases of exports: Increment 6
-  - the skewed "very large team" of EX-02: with the export workloads.
+  - The increment numbers come from 06-delivery-and-acceptance.md, section 2.3.
+  - 250,000 comments: Increment 3 ("comments").
+  - 1,000 risks/issues and 1,000 written updates: Increment 4 ("risks/issues and written updates").
+  - Custom fields (DEC-16). The split follows the record type:
+    - Increment 3: organisation task fields and project custom fields on tasks, all nine types, with the CF-11 maximums and a select field with 100 options
+    - Increment 4: organisation project fields, organisation risk/issue fields and project custom fields on risks/issues
+    - Increment 4: the separate CF-02 check that no project custom field targets a project record, when project and risk/issue fields exist.
+  - RAG ratings in all four states with history (DEC-22): Increment 4 ("manual RAG rating with reason and history").
+  - Export workloads (EX-02) and revocation cases of exports: Increment 6 ("revoked access" and the load tests).
+  - The skewed "very large team" of EX-02: Increment 6, with the export workloads.
 - Docs sync (proposed wording, for a later docs packet):
   - 06-delivery-and-acceptance.md, FIX-02: "Added (packet 046): `python -m pm.operator fixture-scale` generates the scale profile for the tables of Increments 1 and 2. The workload assumptions of packet 046 are recorded in `docs/specs/046-fix02-generator.md`."
   - 07-decision-register.md, build plan of DEC-47.18: "FIX-02 scale profile generator: packet 046."
   - `CLAUDE.md`: name `fixture-scale` with the other operator commands. `CLAUDE.md` counts as code, so this needs a spec packet.
 - The definition of an active user (00-overview, P) stays open. Packet 033 needs it for the AT-32 load.
+
+## Review round 2 (Codex, tip `d1882df`)
+- Finding 1 (the empty check): fixed. The check covers every ordinary and partitioned table of every non-system schema, with `schema.table` names. Before the check, `LOCK TABLE ... IN EXCLUSIVE MODE` blocks inserts until the commit. PostgreSQL 17 docs: EXCLUSIVE "allows only concurrent ACCESS SHARE locks".
+- Finding 2 (`ANALYZE` and `setval()` outside the rollback): fixed. `ANALYZE` of the loaded tables runs before the commit. `ALTER SEQUENCE ... RESTART WITH n` replaces `setval()`. PostgreSQL 17 docs: "In contrast to a setval call, a RESTART operation on a sequence is transactional".
+- Finding 3 (seed 8, divisor 100): fixed with a capacity cap on every other project board and every team board.
+- Finding 4 (seed 48, no workload writer on the largest board): fixed. The generator adds user grants for workload Contributors until two read the largest board. The 30-account list and the 10/20 split do not change.
+- Finding 5 (history test): fixed with `IS DISTINCT FROM` and an exact count. The test also deletes one creation event and expects one mismatch.
+- Finding 6 (README example): fixed. The example sets `PM_ENVIRONMENT=development` and the issuer.
+- Finding 7 (follow-up placeholders): fixed with the increments of 06, section 2.3.
+- Finding 8 (STE): fixed. The FIX-02 row has short sentences.
+- General check: the denied paths, the organisation-only viewers and the two orders now have seed-range tests. One more claim was wrong: the spec said that every project has tasks at divisor 10. At divisor 10, 5 to 21 projects have no task, so the spec now says that.
+- The generated rows changed, so the generator version is 2 with a new pinned digest (FIX-03).
 
 ## Questions for David
 - The 10 Contributor and 20 Portfolio viewer mix of the 30 workload accounts is an assumption. AT-32 says only "across contributors and viewers". Is 10/20 right, or does packet 033 want another mix?

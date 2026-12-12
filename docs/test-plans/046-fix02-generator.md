@@ -19,11 +19,15 @@ Spec: `docs/specs/046-fix02-generator.md`
   - The fixture `scale_env` uses `clean_identity`, so the tables are empty first. It empties them again afterwards.
   - The tests use divisor 10 and the reference time `2026-12-12T00:00:00+00:00`.
   - Async tests call `main()` in a thread, because `main()` runs its own event loop.
-- `test_full_size_run` loads the full profile. It takes about 13 seconds, so it is part of the default run.
+- `test_full_size_run` loads the full profile. It takes about 11 seconds, so it is part of the default run.
 - `test_expected_counts_match_selectors` compares the counts that the generator computes in plain Python (`access.py`) with the production selectors `visible_projects()` and `visible_tasks()`. The generator never calls the selectors (FIX-03).
 - `test_assignees_are_eligible` checks the creator and the assignees of every 10th task with the production selector `eligible_assignees()`.
 - `test_database_digest_repeats` compares an MD5 value of the text of every row of each table, in sorted order, after two loads of the same seed.
-- The pinned digest in `test_scale_profile.py` belongs to generator version 1. A change of the generated rows needs a new `GENERATOR_VERSION` and a new pinned value.
+- Round 2: the seed-range tests call `generate_people()`, `generate_projects()` and `plan_tasks()` directly, for seeds 0-49. They skip the text and the rows, so they stay fast.
+- Round 2: `test_load_blocks_concurrent_insert` holds an open load transaction after `prepare_load()`. A second connection sets `lock_timeout` to 500 ms and inserts. The insert fails with a lock timeout, so it waits for the load. After the rollback, the same insert succeeds.
+- Round 2: `test_failure_after_copy_rolls_back` replaces `publish` in `load.py` with a function that raises `OSError`. That step runs after `COPY`, the sequence restart and `ANALYZE`.
+- Round 2: `HISTORY_MISMATCHES` in `test_scale_load.py` counts the tasks without exactly one creation event, or with a creation event whose actor or details differ from the task row. The test deletes one creation event and expects one mismatch.
+- The pinned digest in `test_scale_profile.py` belongs to generator version 2. A change of the generated rows needs a new `GENERATOR_VERSION` and a new pinned value.
 
 ## Acceptance criteria and tests
 
@@ -32,12 +36,12 @@ Spec: `docs/specs/046-fix02-generator.md`
 | AC1 | `test_scale_profile.py::test_full_profile_counts`, `test_scale_load.py::test_full_size_run` |
 | AC2 | `test_scale_profile.py`: `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_divisor_100_keeps_classes`. `test_scale_load.py::test_command_loads_and_prints` |
 | AC3 | `test_scale_profile.py`: `test_digest_is_deterministic` (pinned digest), `test_digest_changes` (5 cases), `test_reference_time_zone_is_normalised`. `test_scale_load.py::test_database_digest_repeats` |
-| AC4 | `test_scale_profile.py`: `test_ids_are_uuid7_and_unique`, `test_times_before_reference`, `test_reference_time_needs_a_zone`. `test_scale_load.py`: `test_history_matches_rows`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing` |
-| AC5 | `test_scale_profile.py::test_largest_board_in_memory`, `test_scale_load.py::test_largest_board` |
-| AC6 | `test_scale_load.py::test_board_orders_differ` |
-| AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`. `test_scale_load.py::test_expected_counts_match_selectors` |
+| AC4 | `test_scale_load.py::test_failure_after_copy_rolls_back`. `test_scale_profile.py`: `test_ids_are_uuid7_and_unique`, `test_times_before_reference`, `test_reference_time_needs_a_zone`. `test_scale_load.py`: `test_history_matches_rows`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing` |
+| AC5 | `test_scale_profile.py`: `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (2 divisors, seeds 0-49 and 8). `test_scale_load.py::test_largest_board` |
+| AC6 | `test_scale_load.py::test_board_orders_differ`, `test_scale_profile.py::test_board_orders_differ_at_every_seed` |
+| AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`. `test_scale_load.py`: `test_expected_counts_match_selectors`, `test_workload_writers_on_largest_board` (seed 48) |
 | AC8 | `test_scale_load.py::test_command_loads_and_prints`. `tests/test_entrypoint.py`: `test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched` |
-| AC9 | `test_scale_load.py`: `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
+| AC9 | `test_scale_load.py`: `test_load_blocks_concurrent_insert`, `test_command_refuses_other_schema`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
 | AC10 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft. `.github/scripts/validate_pr.py` |
 
 ## Adversarial cases
@@ -47,6 +51,9 @@ Beyond the edge cases of the spec:
 - `test_refuse_dev_database`: `pm_app_dev` in upper case and in a `dbname` query parameter. `test_other_database_names_pass`: `pm_app_dev_scale` is a different name and passes.
 - `test_seed_argument_rejects`: an Arabic-Indic digit, a negative value, a fraction and an empty value.
 - `test_digest_changes`: one second more of reference time, another issuer and another divisor each change the digest. `test_reference_time_zone_is_normalised`: the same instant in another time zone gives the same rows.
+- Round 2: `test_load_blocks_concurrent_insert` inserts into `login_request` and into `"user"` while the load is open. A plain read of `login_request` does not wait.
+- Round 2: `test_command_refuses_other_schema`: one row in `p046_extra.notes`, outside the current schema, refuses the load.
+- Round 2: `test_failure_after_copy_rolls_back`: a failure after `COPY` keeps the sequences at their start values.
 - `test_command_refuses_dev_database`: the URL names a host that does not exist, so a connection attempt gives another message. The test proves that the command refuses before it connects.
 
 ## Mapping to the acceptance tests in 06

@@ -104,3 +104,32 @@
 ## Why `operator/database.py` gives the database names
 - `test_only_alembic_env_uses_migration_settings` (OI-12) allows only `operator/database.py` to read the migration URL among the operator modules. The first `fixture-scale` code read it for the `pm_app_dev` check.
 - `target_database_names()` in `operator/database.py` now returns the names of the URL. The command never holds the URL.
+
+# Packet 046, review round 2 (Codex, tip d1882df)
+
+## Why the empty check locks the tables
+- A check without a lock lets a sign-in add a row after the check and before the commit. The fixture then mixes with that row.
+- `LOCK TABLE ... IN EXCLUSIVE MODE` before the check blocks every insert and row lock of another transaction until the commit. Reads go on. PostgreSQL 17 says that EXCLUSIVE "allows only concurrent ACCESS SHARE locks".
+- SHARE mode also blocks inserts, but two transactions can hold it together. EXCLUSIVE gives one holder only.
+- The lock comes after `disclosure_revision` (DEC-29.4 step 1). A protected write takes that row first, so it waits there and holds no table lock. A sign-in takes no revision lock, so the load waits for it or it waits for the load. No cycle exists.
+- The check covers every schema that is not a system schema, because a table in another schema is also data.
+
+## Why the sequences restart with ALTER SEQUENCE
+- PostgreSQL 17: changes by `setval` "are not undone if the calling transaction rolls back". A failed load then left the sequences moved.
+- PostgreSQL 17: "a RESTART operation on a sequence is transactional". `RESTART WITH n` makes the next `nextval()` return `n`, so the load uses the last display number plus one.
+
+## Why ANALYZE runs before the commit
+- An ANALYZE in a second transaction could fail after the data committed. The command then reported a failure for a database that held the fixture.
+- ANALYZE can run in a transaction block, and it counts the rows that the transaction inserted.
+
+## Why the placement has a cap
+- Seed 8 at divisor 100 gave a team board of 52 cards and a largest board of 50. The weighted choice has no upper bound.
+- Every other project and every team now takes at most the largest board size minus one tasks. A full project is drawn again by the seed. A full team gives way to another team of the project, then to any active team. The largest board takes its 4 teams first.
+- The cap counts archived and older Done tasks too. So it holds for every board view.
+
+## Why two workload Contributors get the largest board
+- AT-32 asks for "large/restricted boards". Packet 033 needs a write on that board from a workload account. Seed 48 gave no workload Contributor access to it.
+- The generator adds user grants for workload Contributors until two read it. The 30-account list and the 10/20 split do not change, because the split is an open question for David.
+
+## Why the generator version is 2
+- The cap and the grants change the generated rows, so the pinned digest changed. FIX-03 asks for a versioned generator.
