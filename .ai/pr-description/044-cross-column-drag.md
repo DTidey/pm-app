@@ -65,10 +65,10 @@
   - No response, event or error holds a rank.
 
 ## Validation
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: LINT_RESULT
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: TEST_RESULT
-- [x] `UV_NO_SYNC=1 make security`: SECURITY_RESULT
-- [x] `UV_NO_SYNC=1 make precommit`: PRECOMMIT_RESULT
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (534 files), mypy strict (308 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3389 passed, 0 skipped, in 15 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 589 passed in 28 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
+- [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
 
 ## GitHub Checks
