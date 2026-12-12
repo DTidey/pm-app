@@ -27,6 +27,9 @@ class Actor:
     # Memberships of teams that are not retired. A retired team gives no access.
     team_ids: frozenset[uuid.UUID]
     disclosure_revision: int
+    # Packet 028 round 2: teams that are retired now but count as not retired, for the live
+    # state before a retirement. `load_actor()` never sets it: a retired team gives no access.
+    restored_team_ids: frozenset[uuid.UUID] = frozenset()
 
     @property
     def is_administrator(self) -> bool:

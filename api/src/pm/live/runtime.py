@@ -1,8 +1,8 @@
 """The live background tasks of the API process (DEC-45.3, DEC-45.13, DEC-45.17).
 
 The API lifespan starts the hub, the hourly purges (packet 026), the session reconciliation and
-the summary log line (packet 027), and cancels them at shutdown. One API replica runs them
-(DEC-28.6).
+the summary log line (packet 027) and the access watcher (packet 028), and cancels them at
+shutdown. One API replica runs them (DEC-28.6).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from pm.live.access import AccessWatcher
 from pm.live.hub import LiveHub
 from pm.live.purge import run_purges
 from pm.live.registry import LiveRegistry
@@ -42,8 +43,11 @@ async def run_summary(registry: LiveRegistry, hub: LiveHub) -> None:
 
 
 @contextlib.asynccontextmanager
-async def live_tasks(registry: LiveRegistry, hub: LiveHub) -> AsyncIterator[None]:
-    """Run the hub, the purges, the reconciliation and the summary while the context is open."""
+async def live_tasks(
+    registry: LiveRegistry, hub: LiveHub, watcher: AccessWatcher | None = None
+) -> AsyncIterator[None]:
+    """Run the hub, the purges, the reconciliation, the summary and the access watcher while the
+    context is open."""
     tasks = [
         asyncio.create_task(hub.run(), name="live-hub"),
         asyncio.create_task(
@@ -52,6 +56,8 @@ async def live_tasks(registry: LiveRegistry, hub: LiveHub) -> AsyncIterator[None
         asyncio.create_task(registry.run_reconciliation(), name="live-reconciliation"),
         asyncio.create_task(run_summary(registry, hub), name="live-summary"),
     ]
+    if watcher is not None:
+        tasks.append(asyncio.create_task(watcher.run(), name="live-access"))
     for task in tasks:
         task.add_done_callback(_report_failure)
     try:

@@ -1,0 +1,165 @@
+"""The per-recipient access check of the live path (AC-27 rules 2-5, 12 and 13, packet 028).
+
+One check serves the subscribe request, the check before send in the hand-off transaction and the
+re-check after an access change. It uses the policy functions of the REST reads (POL-01):
+- a project board: `visible_projects()` and `authorize(project.board.read)`, as
+  `GET /api/v1/projects/{project_id}/board`
+- a task: `visible_tasks()`, as `GET /api/v1/tasks/{task_id}`, or `scope_visible()` for the old
+  scope of a moved task (AC-27 rule 12)
+- an inbox: the actor's own ID and `authorize(inbox.use)` (AC-21).
+
+`permitted()` checks a whole batch with at most three queries (ARCHITECTURE.md 6.3, batch mode).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from pm.live.models import outbox
+from pm.live.topics import Topic, TopicKind
+from pm.modules.projects.models import project
+from pm.modules.tasks.models import task
+from pm.policy.actions import Action, ProjectRecord, authorize
+from pm.policy.actor import Actor, load_actor
+from pm.policy.selectors import scope_visible, visible_projects, visible_tasks
+from pm.policy.snapshot import actor_snapshot
+
+
+@dataclass(frozen=True)
+class Scope:
+    """The project link and the responsible team of a task before a change."""
+
+    project_id: uuid.UUID | None
+    team_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class Check:
+    """What a recipient must be able to read. Every named part must pass."""
+
+    board: uuid.UUID | None = None  # this project board
+    task: uuid.UUID | None = None  # this task now, or in `old_scope`
+    old_scope: Scope | None = None
+    inbox: uuid.UUID | None = None  # this user's own inbox
+
+
+def topic_check(topic: Topic) -> Check:
+    """The subscribe check of a topic, and its re-check after an access change."""
+    if topic.kind is TopicKind.PROJECT_BOARD:
+        return Check(board=topic.id)
+    if topic.kind is TopicKind.TASK:
+        return Check(task=topic.id)
+    return Check(inbox=topic.id)
+
+
+ID_BATCH = 500  # round 4 (finding 3): the IDs of one access query
+SCOPE_BATCH = 100  # round 4: the scope conditions of one access query
+
+
+def _batches[T](items: list[T], size: int) -> list[list[T]]:
+    return [items[start : start + size] for start in range(0, len(items), size)]
+
+
+async def _readable_tasks(
+    connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    readable: set[uuid.UUID] = set()
+    for part in _batches(sorted(ids), ID_BATCH):
+        statement = visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id.in_(part))
+        readable |= set((await connection.execute(statement)).scalars())
+    return readable
+
+
+async def _readable_boards(
+    connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    readable: set[uuid.UUID] = set()
+    for part in _batches(sorted(ids), ID_BATCH):
+        rows = await connection.execute(visible_projects(actor).where(project.c.id.in_(part)))
+        readable |= {
+            row.id
+            for row in rows
+            if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row))
+        }
+    return readable
+
+
+async def _readable_scopes(
+    connection: AsyncConnection, actor: Actor, scopes: set[Scope]
+) -> set[Scope]:
+    ordered = sorted(scopes, key=lambda scope: (str(scope.project_id), str(scope.team_id)))
+    readable: set[Scope] = set()
+    for part in _batches(ordered, SCOPE_BATCH):
+        conditions = [
+            scope_visible(actor, scope.project_id, scope.team_id).label(f"s{index}")
+            for index, scope in enumerate(part)
+        ]
+        row = (await connection.execute(select(*conditions))).one()
+        readable |= {scope for scope, ok in zip(part, row, strict=True) if ok}
+    return readable
+
+
+async def permitted(
+    connection: AsyncConnection, actor: Actor | None, checks: Sequence[Check | None]
+) -> list[bool]:
+    """One result for each check. None is a control frame: it always passes here, because the
+    session step of the hand-off is its check. A missing or suspended actor reads nothing."""
+    if all(check is None for check in checks):
+        return [True] * len(checks)
+    if actor is None or not actor.enabled:
+        return [check is None for check in checks]
+    present = [check for check in checks if check is not None]
+    tasks = await _readable_tasks(connection, actor, {c.task for c in present if c.task})
+    boards = await _readable_boards(connection, actor, {c.board for c in present if c.board})
+    scopes = await _readable_scopes(
+        connection,
+        actor,
+        {c.old_scope for c in present if c.old_scope and c.task not in tasks},
+    )
+    return [check is None or _passes(check, actor, tasks, boards, scopes) for check in checks]
+
+
+def _passes(
+    check: Check,
+    actor: Actor,
+    tasks: set[uuid.UUID],
+    boards: set[uuid.UUID],
+    scopes: set[Scope],
+) -> bool:
+    if check.board is not None and check.board not in boards:
+        return False
+    if check.task is not None and check.task not in tasks and check.old_scope not in scopes:
+        return False
+    if check.inbox is not None:
+        return check.inbox == actor.user_id and authorize(actor, Action.INBOX_USE)
+    return True
+
+
+async def permitted_for(
+    connection: AsyncConnection, user_id: uuid.UUID, checks: Sequence[Check | None]
+) -> list[bool]:
+    """`permitted()` for the user of a connection. A batch of control frames reads nothing."""
+    if all(check is None for check in checks):
+        return [True] * len(checks)
+    return await permitted(connection, await load_actor(connection, user_id), checks)
+
+
+async def subscribe_allowed(
+    engine: AsyncEngine, user_id: uuid.UUID, topic: Topic
+) -> tuple[int, int] | None:
+    """The subscribe check (AC-27 rules 2-4). It runs in `actor_snapshot()`: the actor is the
+    first statement of the snapshot (packet 039). When allowed, return the disclosure revision
+    and the highest committed outbox position of the snapshot (round 2, finding 8: the events
+    at or before it are part of the state that the client refetches). Else None. A missing or
+    suspended user raises UnauthenticatedError."""
+    async with actor_snapshot(engine, user_id) as (connection, actor):
+        (allowed,) = await permitted(connection, actor, [topic_check(topic)])
+        if not allowed:
+            return None
+        cutoff = await connection.scalar(select(func.coalesce(func.max(outbox.c.pos), 0)))
+        return actor.disclosure_revision, int(cutoff or 0)

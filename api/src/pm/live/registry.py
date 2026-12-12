@@ -6,6 +6,10 @@ connection limits of ARCHITECTURE.md 6.8 and closes connections at session end (
 - `disclosure_changed` and every `LISTEN` connect start the reconciliation at once
 - the reconciliation also runs every 5 seconds: one SELECT of the valid sessions among the
   sessions of the open connections. It covers a lost `NOTIFY` and a suspension.
+
+Packet 028: the registry holds the topic index and gives each hub event to the subscriptions of
+its topic, as frames with their check before send. After a `LISTEN` reconnect, the hub awaits
+`listening()`, so the session query and the close requests come before the backlog read.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -22,9 +26,11 @@ from pm.auth.sessions import SessionLimits, valid_session_ids
 from pm.live.cleanup import Cleanup
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel
-from pm.live.hub import HubMessage, HubSignal
+from pm.live.fanout import safe_event_frames
+from pm.live.hub import HubEvent, HubMessage
 from pm.live.protocol import CloseReason
 from pm.live.stats import LiveStats
+from pm.live.topics import TopicIndex
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +51,10 @@ class LiveRegistry:
         self._waiting = 0  # accepted connections that wait for `hello`
         self._reconcile_now = asyncio.Event()
         self.cleanup = Cleanup()  # cancelled database work of the connections and the check
+        self.topics = TopicIndex()  # packet 028: the open subscriptions by topic
+        # Packet 028 round 2: the outbox position of the event that the hub gives now. The app
+        # sets it to the hub cursor. None: no cutoff applies.
+        self.position: Callable[[], int | None] = lambda: None
 
     def __len__(self) -> int:
         return sum(len(connections) for connections in self._sessions.values())
@@ -84,16 +94,34 @@ class LiveRegistry:
 
     def receive(self, message: HubMessage) -> None:
         """The hub receiver. It must not block and must not raise (packet 026)."""
-        if not isinstance(message, HubSignal):
+        if isinstance(message, HubEvent):
+            self._fan_out(message)
             return
         if message.channel is Channel.SESSION_ENDED:
             self._close_session(uuid.UUID(message.payload))
         elif message.channel is Channel.DISCLOSURE_CHANGED:
             self._reconcile_now.set()
 
-    def listening(self) -> None:
-        """The hub listen hook: a `NOTIFY` can be lost while `LISTEN` was down (DEC-45.8)."""
-        self._reconcile_now.set()
+    def _fan_out(self, event: HubEvent) -> None:
+        """Queue the frames of one event on every subscription of its topic (packet 028)."""
+        outgoing = safe_event_frames(event.event_id, event.event_type, event.payload)
+        position = self.position()
+        for item in outgoing:
+            for connection, subscription in self.topics.watchers(item.topic):
+                # Round 2, finding 8: an event at or before the subscribe snapshot is in the
+                # state that the client refetches. No replay (RT-07).
+                if position is not None and position <= subscription.cutoff:
+                    continue
+                connection.enqueue(item.render(subscription.sub), item.check, subscription)
+
+    async def listening(self) -> None:
+        """The hub listen hook: a `NOTIFY` can be lost while `LISTEN` was down (DEC-45.8).
+
+        Packet 028 (spec 027, "Follow-ups"): the hub awaits this hook before it reads the
+        backlog. The reconciliation query and its close requests therefore come first, so a
+        connection of an ended session takes no backlog frame. The query has its 1-second bound
+        and fails closed."""
+        await self.reconcile()
 
     def _close_session(
         self, session_id: uuid.UUID, reason: CloseReason = CloseReason.SESSION_ENDED

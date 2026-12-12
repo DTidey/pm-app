@@ -99,6 +99,7 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
             MessageGate(),
             admission.csrf_token,
             registry.cleanup,
+            registry.topics,
         )
         registry.add(connection)  # before the place is free, so the process count never drops
     return connection
