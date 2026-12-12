@@ -282,12 +282,15 @@ async def test_neighbour_outside_destination_counts_as_left(app: FastAPI, world:
     assert (await _orders(world, project))[0][:2] == ["A", "X"]
 
 
-# AC6 (CON-01, KX-08): a stale revision gives the move's 409 first, also with a drop position
+# AC6 (CON-01, KX-08): a stale revision gives the move's 409 first, also with a drop position.
+# Round 5 (Codex finding 3): the request fails two checks at once. The revision is stale, and the
+# only named neighbour does not exist (every neighbour left: `reorder_conflict`). The answer is
+# the revision conflict, which AC6 gives first.
 async def test_stale_revision_with_drop(app: FastAPI, world: World) -> None:
     _project, cards = await _setup(app, world)
     owner = await world.browser(app, "owner")
     assert (await move(owner, cards["A"], "blocked")).status == 200
-    result = await _drop(owner, cards["A"], "in_progress", **_ids(after_id=cards["X"]))
+    result = await _drop(owner, cards["A"], "in_progress", after_id=str(uuid.uuid7()))
     assert (result.status, result.json()["type"]) == (409, "revision_conflict")
     assert (await task_row(world.engine, cards["A"]["id"]))["workflow_state"] == "blocked"
 
