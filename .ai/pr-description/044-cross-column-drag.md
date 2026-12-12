@@ -49,6 +49,20 @@
   - Finding 8: the move route documents both `422` formats, and the drop tests check both content types. The shared response is a follow-up.
   - Generalising check: the reload after a create also moved cards under a drag. It now waits too. The spec lists every board path during a drag or a pending move.
 
+## Merge with main
+- Packet 045 (PR #82) merged to `main` as `54fca68`. This branch merges `origin/main` in one merge commit, with no rebase.
+- Conflict: `log/changelog-2026-12-12.md`. Both packets appended sections. The resolution keeps the packet 045 sections first, then the packet 044 sections.
+- Git merged these files by itself, with no conflict:
+  - `CHANGELOG.md`: the packet 045 entry comes before the packet 044 entry.
+  - `api/src/pm/modules/tasks/schemas.py` and `service.py`: the packet 045 create with assignees and the packet 044 move with `drop` both stay. Both run in `run_protected_write()` with the DEC-29.4 lock order.
+  - `api/tests/test_lock_inventory.py` and `test_lock_order_board.py`: the entries and tests of both packets stay. Packet 045 adds create sites only, so the drop paths need no new entry.
+  - `web/src/boardApi.ts`: the additions of both packets stay.
+- One test failed after the merge. The packet 045 Create task form reads the project and the eligible people. The packet 044 test "the refresh after a create waits for the drag end" had no stubs for these reads. A separate commit adds `taskFormRoutes()` from packet 045. No behaviour changes.
+- Checks after the merge:
+  - `make lint` passes: ruff, ruff format (542 files), mypy strict (312 files), import-linter (4 contracts kept), tsc and ESLint.
+  - `make test`: pytest 3432 passed, 0 skipped. Vitest 630 passed in 29 files. The web build and the no-eval check pass.
+  - `make security` and `make precommit` pass.
+
 ## Review round 5
 - David chose one final round for the four Codex round 4 findings.
 - Finding 1: after a successful move the notice is "The move is saved." with no task ID. It names the task only when the board shows the card or the task read answers `200`. A `403` or `404` keeps the ID out.
@@ -119,8 +133,8 @@
   - No response, event or error holds a rank.
 
 ## Validation
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (537 files), mypy strict (310 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 5: pytest 3400 passed, 0 skipped, in 13 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 616 passed in 28 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (542 files), mypy strict (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: After the merge with main: pytest 3432 passed, 0 skipped, in 14 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 630 passed in 29 files. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
 - [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
