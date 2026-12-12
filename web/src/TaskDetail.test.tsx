@@ -547,3 +547,26 @@ test("a focus reload refreshes the assignee candidates", async () => {
   await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2));
   await waitFor(() => expect(within(select).queryByRole("option", { name: "Bea Builder" })).toBeNull());
 });
+
+// Packet 043 round 3 (generalising check): after a reload, Add waits for the candidates of that
+// load, so it never combines an older eligibility list with the newer task
+test("Add waits for the candidates of the current load", async () => {
+  const held = deferred();
+  const lists: (() => Response | Promise<Response>)[] = [
+    () => json({ items: [ADA, BEA], total: 2, next_cursor: null }),
+    () => held.promise,
+  ];
+  const fetchMock = stub({ [CANDIDATES]: () => (lists.shift() ?? (() => json({}, 500)))() });
+  renderTask();
+  const select = await screen.findByLabelText("Add assignee");
+  await within(select).findByRole("option", { name: "Bea Builder" });
+  fireEvent.change(select, { target: { value: BEA.id } });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, CANDIDATES)).toHaveLength(2));
+  const add = screen.getByRole("button", { name: "Add" });
+  expect(add).toHaveProperty("disabled", true);
+  fireEvent.click(add);
+  expect(callsTo(fetchMock, ADD)).toHaveLength(0);
+  await act(async () => held.resolve(json({ items: [ADA, BEA], total: 2, next_cursor: null })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", false));
+});

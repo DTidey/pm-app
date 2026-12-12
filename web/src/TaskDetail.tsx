@@ -5,14 +5,22 @@
 // Packet 043: the project-link control comes after the facts. It shows only for an actor who can
 // perform the operation (KX-07). The server checks every request. The screens only hide what a
 // role cannot use.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
-import { type BoardReturn, type Navigate, PROJECTS_PATH, boardReturn, projectPath } from "./route";
+import {
+  type BoardReturn,
+  type Navigate,
+  PROJECTS_PATH,
+  boardReturn,
+  projectPath,
+  rememberTaskOpening,
+  taskOpening,
+} from "./route";
 import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
 import type { TaskDetail as Task } from "./taskApi";
@@ -74,11 +82,17 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setAlert(nextAlert);
   };
   const task = page.task?.kind === "ok" ? page.task.data : null;
-  // The project of the task at the first load: the board that can have opened this page.
-  const [opening, setOpening] = useState<string | null | undefined>(undefined);
+  // The project of the task at the first load: the board that can have opened this page. Round
+  // 3: it lives in the history entry too, so a remount after a move reads the first value.
+  const [opening, setOpening] = useState<string | null | undefined>(() => taskOpening(taskId));
   if (opening === undefined && task !== null) {
     setOpening(task.project?.id ?? null);
   }
+  useEffect(() => {
+    if (opening !== undefined && taskOpening(taskId) !== opening) {
+      rememberTaskOpening(taskId, opening);
+    }
+  }, [opening, taskId]);
   const writer = canWrite(me.role);
   const back = backLink(task, opening);
 

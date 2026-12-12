@@ -156,6 +156,29 @@ export function boardReturn(): BoardReturn | null {
   return typeof projectId === "string" && typeof query === "string" ? { projectId, query } : null;
 }
 
+// Packet 043 (round 3): the task page keeps the project of the task at its first load in its
+// own history entry, merged with the board return. A remount (Back, then Forward) reads it
+// again, so a project-link move or a detachment does not lose the board that opened the task.
+// The entry holds IDs only (DEC-29.5). Undefined when the entry holds none for this task.
+export function taskOpening(taskId: string): string | null | undefined {
+  const state: unknown = window.history.state;
+  if (typeof state !== "object" || state === null) {
+    return undefined;
+  }
+  const { openingTaskId, openingProjectId } = state as { openingTaskId?: unknown; openingProjectId?: unknown };
+  if (openingTaskId !== taskId) {
+    return undefined;
+  }
+  return typeof openingProjectId === "string" || openingProjectId === null ? openingProjectId : undefined;
+}
+
+export function rememberTaskOpening(taskId: string, projectId: string | null): void {
+  const state: unknown = window.history.state;
+  const base = typeof state === "object" && state !== null ? state : {};
+  const next = { ...base, openingTaskId: taskId, openingProjectId: projectId };
+  window.history.replaceState(withAccount(next), "", window.location.href);
+}
+
 // Packet 024: the board marks its own history entry before it opens a task, so the browser Back
 // button is a return (KX-07). The address does not change.
 export function markBoardEntry(state: BoardReturn): void {

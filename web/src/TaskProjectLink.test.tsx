@@ -434,3 +434,76 @@ test("Back link without a board state follows the task", async () => {
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   expect(await screen.findByRole("link", { name: "All projects" })).toBeTruthy();
 });
+
+// Round 3 (finding 1, AC-15, section 2.1): another tab changes the team from Platform to Data. A
+// focus reload shows the new task, and its choices are held. The old list names Platform, so the
+// preview goes, Move task is off and no write is sent. The choices of the new load enable it.
+test("a reload after a team change holds the confirmation until its choices arrive", async () => {
+  const held = deferred();
+  const optionAnswers: (() => Response | Promise<Response>)[] = [() => json(options()), () => held.promise];
+  const fetchMock = stub({
+    [TASK]: answers(task(), task({ team: DATA, detail_revision: 2 })),
+    [OPTIONS]: () => (optionAnswers.shift() ?? (() => json({}, 500)))(),
+  });
+  renderTask();
+  const form = await openForm();
+  choose(form, "operational");
+  expect(within(form).getByText("Contributor members of Platform")).toBeTruthy();
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(callsTo(fetchMock, OPTIONS)).toHaveLength(2));
+  expect(within(form).getByText("The choices are being refreshed.")).toBeTruthy();
+  expect(within(form).queryByText(/Contributor members of/)).toBeNull();
+  const confirm = within(form).getByRole("button", { name: "Move task" });
+  expect(confirm).toHaveProperty("disabled", true);
+  fireEvent.submit(form);
+  fireEvent.click(confirm);
+  expect(callsTo(fetchMock, LINK)).toHaveLength(0);
+  await act(async () => held.resolve(json(options({ team: DATA }))));
+  expect(await within(form).findByText("Contributor members of Data")).toBeTruthy();
+  expect(within(form).getByRole("button", { name: "Move task" })).toHaveProperty("disabled", false);
+  expect(within(form).queryByText("The choices are being refreshed.")).toBeNull();
+});
+
+// Round 3 (finding 3, packet 024): Back, then Forward, remounts the task page after a move or a
+// detachment. The history entry keeps the opening board, so Back to board still returns there
+// with its filters.
+test.each([
+  ["move", ORG_ID],
+  ["detach", "operational"],
+])("Back to board survives a remount after a %s", async (_case, destination) => {
+  const query = "sort=title&dir=desc";
+  window.history.replaceState({ projectId: PROJECT_ID, query }, "", `/tasks/${TASK_ID}`);
+  const moved = task({ project: destination === ORG_ID ? ORGANISATION.project : null, detail_revision: 2 });
+  stub({ [TASK]: answers(task(), moved), [LINK]: answers(moved) });
+  renderTask();
+  const form = await openForm();
+  choose(form, destination);
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  expect(await screen.findByText("Project changed.")).toBeTruthy();
+  cleanup();
+  vi.unstubAllGlobals();
+  stub({ [TASK]: answers(moved), [LINK]: answers(moved) });
+  const { navigate } = renderTask();
+  await screen.findByRole("heading", { name: "Budget review (T-43)" });
+  const link = screen.getByRole("link", { name: "Back to board" });
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}?${query}`);
+  fireEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(`/projects/${PROJECT_ID}?${query}`, { projectId: PROJECT_ID, query });
+});
+
+// Round 3 adversarial: an entry that names another task gives no opening board
+test("an opening board of another task is ignored", async () => {
+  window.history.replaceState(
+    { projectId: PROJECT_ID, query: "sort=title", openingTaskId: "other", openingProjectId: ORG_ID },
+    "",
+    `/tasks/${TASK_ID}`,
+  );
+  stub();
+  renderTask();
+  await screen.findByRole("heading", { name: "Budget review (T-43)" });
+  const link = screen.getByRole("link", { name: "Back to board" });
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  await waitFor(() =>
+    expect(window.history.state).toMatchObject({ openingTaskId: TASK_ID, openingProjectId: PROJECT_ID }),
+  );
+});

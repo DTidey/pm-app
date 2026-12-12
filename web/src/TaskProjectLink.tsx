@@ -95,7 +95,9 @@ interface TaskProjectLinkProps {
 
 export function TaskProjectLink(props: TaskProjectLinkProps) {
   const { task, busy, csrfToken, request, write, report } = props;
-  const [options, setOptions] = useState<ProjectLinkOptions | null>(null);
+  // Round 3: each answer keeps the task load that asked for it (`load`, the task object of that
+  // load). The preview and the confirmation use only an answer of the current load.
+  const [answer, setAnswer] = useState<{ data: ProjectLinkOptions; load: TaskDetail } | null>(null);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState("");
   const [pending, setPending] = useState(false);
@@ -112,10 +114,15 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         return; // the page closed, or a newer load asked again
       }
       // A denied or failed list shows no control. The server still checks every request.
-      setOptions(result.kind === "ok" ? result.data : null);
+      setAnswer(result.kind === "ok" ? { data: result.data, load: task } : null);
     });
   }, [request, task]);
 
+  const options = answer?.data ?? null;
+  // Round 3 (AC-15, section 2.1): after a task reload, the shown list can belong to an older
+  // load, for example before another tab changed the team. Its audience is then not the audience
+  // of the move that the current revision would make, so the preview and the confirmation wait.
+  const current = answer !== null && answer.load === task;
   const choices = options === null ? [] : options.destinations;
   const canDetach = options?.detach === true;
   if (options === null || (!canDetach && choices.length === 0)) {
@@ -130,7 +137,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !valid) {
+    if (pending || !valid || !current) {
       return;
     }
     setPending(true);
@@ -187,9 +194,10 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       {options.total > choices.length && (
         <p>The list shows the first {choices.length} of {options.total} projects.</p>
       )}
-      {valid && <Preview task={task} options={options} chosen={chosen} />}
+      {!current && <p role="status">The choices are being refreshed.</p>}
+      {valid && current && <Preview task={task} options={options} chosen={chosen} />}
       <div className="actions">
-        <button type="submit" disabled={pending || busy || !valid}>
+        <button type="submit" disabled={pending || busy || !valid || !current}>
           Move task
         </button>
         <button type="button" disabled={pending} onClick={close}>
