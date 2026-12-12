@@ -103,3 +103,7 @@
 - The P revalidation of the preview at save and the P flag on ineligible retained assignees are not built (spec Follow-ups).
 - AT-106 grant removal (David, 2026-12-11): a grant gives no project-link authority (AC-15). So the pair proves the commit order and the loss of read access only. The next DEC records this reading.
 - `test_task_edit_api.py::test_invalid_body` changes two packet 019 cases, because AT-18 makes `project_id` a field of the general update.
+- Web preview timing after a failed move (Codex round 4, David PM-86 A). If the task reload fails after a failed move, a later options load can show fresh options next to old task details. Confirming then sends the old revision, and the server rejects it with `409`.
+- The move handler waits for the task and activity reloads before it clears the options and shows the error. On a slow reload, the old audience stays on screen for that time.
+- The round 4 Vitest test does not prove the new clear, because the options request in the test also fails.
+- The real control for these three cases is on the server: the expected revision check (`409`) and the access check on every write. Follow-up: a small web packet clears the options when the move answer arrives. It reloads the options only after a successful task reload, and tests a held response.
