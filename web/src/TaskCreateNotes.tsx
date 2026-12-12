@@ -1,8 +1,12 @@
 // Packet 045: "Show owner/team/visibility implications before the user saves" (KX-06). The texts
-// come from AC-03 and AC-04 (who reads a project task, suspension first, retired teams give
-// nothing), AC-15, AC-17 and LIF-03 (who moves it to another project or to operational work, and when), AC-18
-// (team membership opens no restricted project) and AC-02 (viewers read counts of readable
-// projects only). They name no grantee: the grant list is for the owner and administrators (AC-12).
+// come from these rules:
+// - AC-03 and AC-04: who reads a project task, suspension first, retired teams give nothing
+// - AC-15, AC-17 and LIF-03: who moves the task to another project or to operational work, and when
+// - AC-04: an owner acts only as an enabled Contributor or administrator
+// - DEC-32.1: membership of a retired team gives nothing, also for AC-17
+// - AC-18: team membership opens no restricted project
+// - AC-02: viewers read the counts of readable projects only.
+// The notes name no grantee: the grant list is for the owner and administrators (AC-12).
 import type { ProjectSummary } from "./projectsApi";
 import { personName } from "./taskApi";
 
@@ -23,6 +27,8 @@ export function TaskCreateNotes({ project, team }: TaskCreateNotesProps) {
           service administrator, or a person who owns both projects. Moving the task out of the project to operational
           work needs a service administrator, or the project owner as a member of the responsible team.
           Each project of a move must be open: Planned, Active or On Hold, and not archived.
+          The project owner has these rights only as a Contributor or service administrator who is not suspended.
+          Membership of a retired team does not count.
         </li>
         <li>
           {team === null ? "Responsible team: choose a team." : `Responsible team: ${team.name}.`}

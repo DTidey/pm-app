@@ -202,7 +202,7 @@ test("the notes of an organisation project follow the chosen team", async () => 
   stubApi(routes());
   await readyForm();
   expect(noteTexts()).toEqual([
-    "Project: Website relaunch. Project owner: Olive Owner. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived.",
+    "Project: Website relaunch. Project owner: Olive Owner. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived. The project owner has these rights only as a Contributor or service administrator who is not suspended. Membership of a retired team does not count.",
     "Responsible team: choose a team.",
     "Visibility: organisation. Every Contributor and service administrator who is not suspended can read the task.",
     "Portfolio viewers see no task records. A Portfolio viewer who can read Website relaunch sees only its task counts.",
@@ -316,4 +316,118 @@ test("a validation message at assignee_ids shows at the picker", async () => {
   expect(error.getAttribute("role")).toBe("alert");
   expect(picker().getAttribute("aria-describedby")).toBe(error.id);
   expect(screen.getByRole("group", { name: "Assignees (optional)" })).toBeTruthy();
+});
+
+function focusWindow() {
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
+// Review round 3, finding 1 (AC-29): the project read answers 404 and the people reload fails
+// with 500. No person name stays, and Create stays disabled.
+test("a not-found project read clears the people when the people reload fails", async () => {
+  let project = () => json(projectSummary());
+  let people = () => peoplePage([ADA, BOB]);
+  stubApi(routes({ [PROJECT_READ]: () => project(), [PEOPLE_READ]: () => people() }));
+  await readyForm();
+  addPerson(ADA);
+  project = () => json({ type: "not_found" }, 404);
+  people = () => json({ type: "failed" }, 500);
+  focusWindow();
+  await screen.findByText("The owner and visibility notes failed to load. Create waits for them.");
+  await waitFor(() => expect(screen.queryByText(/Ada Lovelace|Bob Builder/)).toBeNull());
+  expect(screen.queryByLabelText("Add assignee")).toBeNull();
+  expect(screen.getByText("No assignees")).toBeTruthy();
+  expect(createButton().disabled).toBe(true);
+});
+
+// Review round 3, finding 1: the same with the people reload still pending. A late successful
+// people answer does not bring the list back. Only a people read after a successful project read
+// shows it again.
+test("a not-found project read clears the people while the people reload is pending", async () => {
+  const late = deferred();
+  let project = () => json(projectSummary());
+  let people: () => Response | Promise<Response> = () => peoplePage([ADA, BOB]);
+  const fetchMock = stubApi(routes({ [PROJECT_READ]: () => project(), [PEOPLE_READ]: () => people() }));
+  await readyForm();
+  addPerson(ADA);
+  project = () => json({ type: "not_found" }, 404);
+  people = () => late.promise;
+  focusWindow();
+  await screen.findByText("The owner and visibility notes failed to load. Create waits for them.");
+  expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
+  expect(createButton().disabled).toBe(true);
+  await act(async () => {
+    late.resolve(peoplePage([ADA, BOB]));
+    await late.promise;
+  });
+  expect(screen.queryByLabelText("Add assignee")).toBeNull();
+  expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
+  project = () => json(projectSummary());
+  people = () => peoplePage([BOB]);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(picker()).getAllByRole("option")).toHaveLength(2));
+  expect(callsTo(fetchMock, PEOPLE_READ).length).toBeGreaterThanOrEqual(3);
+  expect(screen.getByText("No assignees")).toBeTruthy();
+  expect(createButton().disabled).toBe(false);
+});
+
+// A Refresh that holds the board queue, so the next create waits in it.
+function queuedRoutes(overrides: Record<string, Handler>) {
+  const refresh = deferred();
+  let boardReads = 0;
+  const handlers = routes({
+    [BOARD]: () => (++boardReads === 2 ? refresh.promise : json(board([]))),
+    ...overrides,
+  });
+  return { handlers, refresh };
+}
+
+// Review round 3, finding 2 (a): a people reload removes a chosen person while the create waits
+// in the board queue. The create builds its body when it starts, so it does not send that person.
+test("a queued create does not send a person that a reload removed", async () => {
+  let people = [ADA, BOB];
+  const { handlers, refresh } = queuedRoutes({ [PEOPLE_READ]: () => peoplePage(people) });
+  const fetchMock = stubApi(handlers);
+  await readyForm();
+  addPerson(ADA);
+  addPerson(BOB);
+  fillAndChooseTeam();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  fireEvent.click(createButton());
+  people = [ADA];
+  focusWindow();
+  await waitFor(() => expect(screen.queryByText(/Bob Builder/)).toBeNull());
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(0);
+  await act(async () => {
+    refresh.resolve(json(board([])));
+    await refresh.promise;
+  });
+  await waitFor(() => expect(callsTo(fetchMock, CREATE)).toHaveLength(1));
+  expect(bodyOf(callsTo(fetchMock, CREATE)[0])).toMatchObject({ assignee_ids: [ADA.id] });
+});
+
+// Review round 3, finding 2 (b): the project visibility changes while the create waits. No create
+// goes out, and the form shows its message with the new notes.
+test("a queued create sends nothing when the notes changed", async () => {
+  let visibility: "organisation" | "restricted" = "restricted";
+  const { handlers, refresh } = queuedRoutes({ [PROJECT_READ]: () => json(projectSummary(visibility)) });
+  const fetchMock = stubApi(handlers);
+  await readyForm();
+  expect(noteTexts()[2]).toMatch(/^Visibility: restricted\./);
+  fillAndChooseTeam();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  fireEvent.click(createButton());
+  visibility = "organisation";
+  focusWindow();
+  await waitFor(() => expect(noteTexts()[2]).toMatch(/^Visibility: organisation\./));
+  await act(async () => {
+    refresh.resolve(json(board([])));
+    await refresh.promise;
+  });
+  expect((await screen.findByText("The notes changed. Read them and create again.")).getAttribute("role")).toBe("alert");
+  expect(callsTo(fetchMock, CREATE)).toHaveLength(0);
+  expect(createButton().disabled).toBe(false);
+  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
 });
