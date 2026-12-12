@@ -188,7 +188,7 @@ async def _insert_assignees(
     people = sorted(body.assignee_ids)
     if not people:
         return []
-    rows =[
+    rows = [
         {"task_id": task_id, "user_id": person, "created_by": actor.user_id} for person in people
     ]
     await connection.execute(task_assignment.insert(), rows)
