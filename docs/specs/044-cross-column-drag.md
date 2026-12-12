@@ -9,7 +9,9 @@
 ## Problem statement
 - KX-04 (C, DEC-27): "A drag to another column places the card at the drop position on the board where the drag happened. On the other board, the card goes to the bottom of the destination column."
 - On `main`, a drop in another column does nothing (`web/src/BoardColumn.tsx`). The move route has no drop position. Only Move to moves a card to another column.
-- DEC-47.3 (C): "A small packet builds a drag to another column with a drop position (KX-04, DEC-27)." It comes before Increment 2 acceptance and packet 033 (DEC-47.14).
+- DEC-47.3 (C) decides the packet:
+  - "A small packet builds a drag to another column with a drop position (KX-04, DEC-27)."
+  - It comes before Increment 2 acceptance and packet 033 (DEC-47.14).
 - DEC-47.18 (C) lists what this packet closes:
   - the KX-04 drag to another column with a drop position (DEC-27)
   - the project-board part of AT-95 bullet 3
@@ -45,7 +47,7 @@
 | Spec 025 section c | P | `docs/specs/025-live-updates-design.md` | The events of a move: two `column.changed {workflow}` and one `task.changed {workflow}` |
 
 AT mapping:
-- AT-95 bullet 3 (C): the project-board drag. "Do the test with a drag on a project board and with a drag on a team board." The team board drag waits for the team board screen (Increment 3). The API takes a team board drop already.
+- AT-95 bullet 3 (C): the project-board drag. AT-95 also asks for a drag on a team board. That drag waits for the team board screen (Increment 3). The API takes a team board drop already.
 - AT-139 bullet 2 (C): the project-board drag part. "A drag to another column must place the card at the bottom of the destination column on that board."
 - AT-139 bullet 3 (C): the drag part. "On the other board where the task appears, the card must go to the bottom of the destination column (DEC-27)."
 - AT-31 (C, Increment 2 part): Move to stays the keyboard and simple-pointer alternative to the drag.
@@ -115,7 +117,7 @@ In this order, inside one `run_protected_write()` transaction:
 6. A move out of Done: the team row `FOR SHARE` (packet 023).
 7. The activity insert, then the outbox lock.
 
-The moved row is updated once. With a repair, `repair_column(..., write_moved=False)` writes the other cards and returns the key of the moved card. The move UPDATE writes it. A second UPDATE of the same row in one transaction runs the foreign key checks again, and they take `KEY SHARE` locks on the team and user rows.
+The moved row is updated once. With a repair, `repair_column(..., write_moved=False)` writes the other cards and returns the key of the moved card. The move UPDATE writes it. A second UPDATE of the same row in one transaction runs the foreign key checks again. These checks take `KEY SHARE` locks on the team and user rows.
 
 ### Effects
 - `workflow_state`, `workflow_revision + 1`, `state_entered_at`, `updated_at` and `updated_by` change, as for Move to.
@@ -161,7 +163,7 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 ```
 
 ## Acceptance criteria
-- AC1: KX-04 and DEC-27. A drop with neighbours or an edge places the card there on the project board, and at the bottom of the destination column on the team board. The order stays after a reload.
+- AC1: KX-04 and DEC-27. A drop with neighbours or an edge places the card there on the project board. On the team board, the card goes to the bottom of the destination column. The order stays after a reload.
 - AC2: KX-04 and DEC-27. A team board drop places the card there on the team board, and at the bottom of the destination column on the project board.
 - AC3: KX-04, KX-11 and AT-139. A move without a drop position places the card at the bottom of the destination column in the manual order on both boards. The sorted board shows the sort, and the manual order shows the card at the bottom.
 - AC4: KX-08, CON-01 and ACT-01. A drop is one write. Only the workflow fields and the two ranks of the task change. The detail and scope revisions stay. The write records one `task.workflow_changed` entry.
@@ -224,9 +226,9 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 ## Follow-ups
 - ARCHITECTURE.md 5.3, the P bullet on the status change. Proposed wording: "P: The status change is the move route of section 10.2. Without a drop position, it places the card at the bottom of the destination column on every board where the task appears. Packet 044 adds the optional `drop` object of a drag to another column. It uses the neighbour model of the reorder endpoint."
 - ARCHITECTURE.md 3.3 and 9.2 (P, dnd-kit). Proposed wording: "P: The project board uses the HTML drag events (packets 017 and 044). A later decision chooses whether a library such as dnd-kit replaces them, for example for touch drag."
-- ARCHITECTURE.md 4.5 and spec 035, "Write paths": add the paths "move with a drop position", "move drop respace" and "move drop repair" with the lock list of this spec.
+- ARCHITECTURE.md 4.5 and spec 035, "Write paths": add three paths with the lock list of this spec. The paths are "move with a drop position", "move drop respace" and "move drop repair".
 - Spec 017, "Follow-ups": the drag to another column with a drop position is built (packet 044).
-- 06-delivery-and-acceptance: result notes. Proposed wording: "Result (2026-12-12): packet 044 passes the project-board drag of AT-95 bullet 3 and of AT-139 bullets 2 and 3 through its API and web tests."
+- 06-delivery-and-acceptance: result notes. Proposed wording: "Result (2026-12-12): packet 044 passes the project-board drag of AT-95 bullet 3 and AT-139 bullets 2 and 3. Its API and web tests show it."
 - Increment 3: the team board screen uses `boardDrag.ts` and `"board": "team"`. The API takes a team board drop already.
 - The KX-09 column selector for phones waits for this packet.
 

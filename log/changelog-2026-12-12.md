@@ -63,3 +63,34 @@
 ## Why further cases are Open Risks
 - David decided PM-85 A: this is the last round, and further race cases of this class are non-blocking.
 - The real control is the check before send under both locks, with the fail-closed deadline. A race case can give an extra frame, an extra refetch or a late closure. It cannot give a frame that the check before send denies.
+
+# Packet 044: drag to another column with a drop position
+
+## Why the drop position is part of the move
+- KX-08 says that dragging and Move to invoke one narrow workflow operation. A second route for a drag breaks that rule.
+- So `POST /api/v1/tasks/{task_id}/move` takes an optional `drop` object. Without it, the move is the packet 012 move.
+
+## Why the drop reuses the reorder neighbour model
+- KX-10 decides the answers when a named neighbour left. One model keeps one behaviour for the drag within a column and the drag to another column.
+- The helpers moved from `reorder.py` to `placement.py`. `reorder.py` imports `service.py`, so the move service cannot import `reorder.py` without an import cycle.
+
+## Why cards stay draggable while sorted
+- KX-11 turns off "drag to reorder within a column" while sorted. It also says that a move to another column still works.
+- AT-139 bullet 2 tests a drag to another column while sorted. ARCHITECTURE.md 5.3 says "Moves to another column stay available".
+- The brief said "No drag while a sort is active ... as today". The brief also closes the AT-139 drag. So the packet reads that sentence as the drag within a column.
+
+## Why the client sends no drop position while sorted
+- The sort lives in the page address only (KX-11). The server does not know it.
+- Without a position, the move puts the card at the bottom on both boards, which is the KX-04 rule for a sorted drag.
+
+## Why the drop locks the whole destination column
+- The respace and the repair can write any card of the destination column on the drop board, also cards that the actor cannot read.
+- `lock_task_rows()` locks the moved task and every card of that column in one statement, in ID order. The move then takes its own row lock again in the same mode, so nothing is upgraded.
+
+## Why the repair writes the moved row once
+- The first version wrote the moved row in the move UPDATE and again in the repair. The lock recorder showed `KEY SHARE` locks on the team and user rows after the task rows.
+- PostgreSQL runs the foreign key checks of an UPDATE again when the old row version was written by the same transaction (`RI_FKey_fk_upd_check_required`).
+- `repair_column(..., write_moved=False)` now returns the moved key, and the move UPDATE writes it. The exact lock list of `test_move_drop_repair` checks this.
+
+## Why a drop below the cards goes after the last loaded card
+- KX-10 and DEC-44.5 place a card relative to its visible neighbours. Cards that are not loaded keep their place.

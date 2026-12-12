@@ -6,10 +6,10 @@ Spec: `docs/specs/044-cross-column-drag.md`
 
 ## What changed
 - `POST /api/v1/tasks/{task_id}/move` takes an optional `drop` object: the board, and the neighbours or a column edge.
-- With `drop`, the card goes to the drop position on that board, and to the bottom of the destination column on the other board (KX-04, DEC-27 clause 6).
+- With `drop`, the card goes to the drop position on that board (KX-04). On the other board, it goes to the bottom of the destination column (DEC-27 clause 6).
 - Without `drop`, the move is unchanged: the bottom on both boards. A sorted drop sends no `drop` (KX-04, KX-11).
 - The neighbour helpers of packet 017 moved from `reorder.py` to `placement.py`. The reorder behaviour does not change.
-- A drop locks every task row of the destination column on the drop board, with the moved task, in ID order, before the task row lock of the move (DEC-29.4 step 4).
+- A drop locks the moved task and every task row of the destination column on the drop board, in ID order. This comes before the task row lock of the move (DEC-29.4 step 4).
 - `repair_column()` returns the moved key and can skip its write, so the move updates the moved row once.
 - The project board takes a drop on a card of another column and on the area of another column (`web/src/boardDrag.ts`). Cards stay draggable while sorted, for the drag to another column.
 
@@ -20,7 +20,7 @@ Spec: `docs/specs/044-cross-column-drag.md`
   - `owner` owns Intranet refresh (organisation) and Private budget (restricted, no grant).
   - `owner` and `contributor` are Platform members. `contributor` is not a Data member.
   - `admin` owns Finance review. The owner cannot read its tasks.
-- `_setup()` in `test_task_drop_api.py` creates a new organisation project with A in To Do, and X, Y and Z in In Progress, in that order on both boards.
+- `_setup()` in `test_task_drop_api.py` creates a new organisation project. A is in To Do. X, Y and Z are in In Progress, in that order on both boards.
 - `board_order()` reads a whole column on the owner role in `(rank, id)` order, also archived and unreadable cards.
 - `test_lock_order_board.py` records the row locks that `pgrowlocks` reports and the advisory locks. It compares them with the exact DEC-29.4 list of the spec.
 - `test_lock_order_concurrency.py` holds both writes at a barrier before their column locks, then lets them race. A spy on the retry check of the write helper records every deadlock or lock timeout.
@@ -67,7 +67,7 @@ The packet 017 reorder tests (`api/tests/test_task_reorder_api.py`) and the move
   - The `409` body for an unreadable neighbour is byte for byte the body for a missing card, and does not name the hidden card: `test_unreadable_neighbour_counts_as_left`.
   - A refused drop writes no event: `test_drop_events`.
   - The respace and the repair write an unreadable card of the team column. Its row is in the one ordered lock statement: `test_move_drop_respace`, `test_move_drop_repair`.
-  - The repair writes the moved row once, so no foreign key lock on the team or user rows comes after the task rows: `test_move_drop_repair` (exact lock list).
+  - The repair writes the moved row once. So no foreign key lock on the team or user rows follows the task rows: `test_move_drop_repair` (exact lock list).
   - A conflict body with the type `constructor` gets the general conflict reason, not an object property: `a drop answered with %i %s restores the board`.
   - A drop after `dragEnd`, and a drop with no `dragStart`, send nothing: `a drop without an ongoing drag sends nothing`.
   - A card that a focus reload removed during the drag is not sent: `a card that left the board during the drag is not moved`.

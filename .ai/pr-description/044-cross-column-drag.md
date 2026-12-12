@@ -1,0 +1,91 @@
+## Summary
+- Builds the drag of a card to another column with a drop position (KX-04, DEC-27), as DEC-47.3 decides. It comes before Increment 2 acceptance and packet 033 (DEC-47.14).
+- It closes the items of DEC-47.18: the KX-04 drag with a drop position, the project-board part of AT-95 bullet 3, the project-board drag part of AT-139 bullet 2 and the "drag" of the Increment 2 row.
+- API: `POST /api/v1/tasks/{task_id}/move` takes an optional `drop` object:
+  - `{"board": "project" | "team", "before_id"?, "after_id"?, "to"?}`, with the validation of the reorder body.
+  - The status change and the position change are one write in one transaction, with the CON-01 expected revisions.
+  - Without `drop`, nothing changes: the bottom of the destination column on both boards (Move to).
+- Placement:
+  - The board where the drag happened: between the named neighbours that are still in the destination column, or at the named edge (KX-10 model).
+  - The other board: the bottom of the destination column (DEC-27 clause 6).
+  - A sorted drop sends no `drop`, so the card goes to the bottom on both boards (KX-04, KX-11). The server does not know the sort, because it lives in the page address only.
+- Answers, as the reorder gives them:
+  - One named neighbour left: the card goes next to the other one.
+  - Every named neighbour left: `409 reorder_conflict` with the current card. An unreadable, archived or source-column neighbour counts as left.
+  - A project board drop of an operational task: `409 reorder_conflict`. A team board drop without the team board: `403`.
+  - A drop on a move to the current column, or a card as its own neighbour: `422`.
+  - A stale revision: `409 revision_conflict`, as before.
+- Effects: one `task.workflow_changed` activity entry and the events of a move (two `column.changed {workflow}`, one `task.changed {workflow}`). No new payload key. No migration.
+- Locks (DEC-29.4): after the column locks, the moved task and every task of the destination column on the drop board are locked in one statement, in ID order. The respace and the repair can write any of them. `repair_column()` returns the moved key, so the moved row is updated once.
+- The neighbour helpers of packet 017 move from `reorder.py` to `placement.py`, with no change of behaviour. `reorder.py` imports `service.py`, so the move cannot import `reorder.py`.
+- Web (project board): `web/src/boardDrag.ts` owns the drag for every column.
+  - A drop on a card of another column puts the card directly above that card. A drop on the column area goes below the last loaded card. An empty column sends no `drop`.
+  - While sorted, cards stay draggable to another column, with no `drop`. A drop in the same column stays off, and the "drag to reorder is off" notice stays (KX-11, AT-139).
+  - The drop runs in the one-request board queue, as Move to does. A refused drop announces its reason and reloads the board. Move to stays the non-drag alternative.
+- The team board screen does not exist on `main`. The API takes a team board drop already, for Increment 3.
+
+## Spec
+- Spec: `docs/specs/044-cross-column-drag.md`
+- Test plan: `docs/test-plans/044-cross-column-drag.md`
+- PR draft path: `.ai/pr-description/044-cross-column-drag.md`
+- Requirements covered:
+  - KX-04 (with the paging guarantees), KX-08, KX-09 (drag part), KX-10, KX-11, CON-01, ACT-01, RT-02 and LIF-03 (C)
+  - AC-08, AC-08 note 10 and AC-18 (C)
+  - DEC-27 clause 6, DEC-29.4, DEC-37.9, DEC-44.5, DEC-47.3, DEC-47.14 and DEC-47.18 (C)
+  - ARCHITECTURE.md 5.3 and spec 025 section c.
+- Acceptance tests: AT-95 bullet 3 (project-board drag), AT-139 bullets 2 and 3 (project-board drag part), AT-31 (Move to stays).
+
+## Acceptance Criteria
+- [x] AC1: KX-04 and DEC-27. A drop with neighbours or an edge places the card there on the project board, and at the bottom on the team board. The order stays after a reload.
+- [x] AC2: KX-04 and DEC-27. A team board drop places the card there, and at the bottom on the project board.
+- [x] AC3: KX-04, KX-11 and AT-139. A move without a drop position goes to the bottom in the manual order on both boards. Clearing the sort shows the card at the bottom.
+- [x] AC4: KX-08, CON-01 and ACT-01. One write. Only the workflow fields and the two ranks change. One `task.workflow_changed` entry.
+- [x] AC5: Spec 025 section c. The events of a move, in order. A refused drop writes no event.
+- [x] AC6: KX-10. One neighbour left: next to the other. Every neighbour left: `409 reorder_conflict`, nothing changes. Unreadable, archived and source-column neighbours count as left. A stale revision gives `409 revision_conflict` first.
+- [x] AC7: AC-08, AC-17, AC-18 and LIF-03. `404` without access, `403` for an archived task, a Closed project or a team board drop without the team board. `409` for a project board drop of an operational task. `422` for malformed bodies, a self neighbour and a drop in the current column.
+- [x] AC8: DEC-29.4. The exact lock list with no upgrade, also with a respace and a repair. The lock inventory lists the new site.
+- [x] AC9: DEC-29.4. A drop and a reorder in the same destination column finish in both orders with no deadlock and no retry.
+- [x] AC10: KX-04 and DEC-27 (web). The drop sends `before_id` and `after_id` of its position. The column area sends `before_id` of the last loaded card. An empty column sends no `drop`.
+- [x] AC11: KX-11 and AT-139 (web). While sorted, a drop in another column sends no `drop`, and a drop in the same column sends nothing.
+- [x] AC12: The one-request queue (web). Nothing moves during a drop. No second drop. No drop without an ongoing drag. A viewer cannot drag.
+- [x] AC13: KX-08 (web). A refused drop announces its reason, and the board reload restores the server state.
+- [x] AC14: `CHANGELOG.md`, the log entry, the test plan and this draft describe the change.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [ ] No meaningful security impact
+- [x] Auth/authz behavior changed (a team board drop also needs the team board, as a team board reorder)
+- [ ] Secrets or credential handling changed
+- [x] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - The drop checks run after `authorize(..., Action.TASK_MOVE, ...)` (`service._checked_drop()`), so a denied caller never gets the `409 reorder_conflict` body.
+  - A team board drop calls `authorize_team_board()`, as a team board reorder does.
+  - An unreadable neighbour gives the same `409` body as a missing card, with no sign of the hidden card.
+  - Every row that the respace or the repair writes is in the step 4 statement (`lock_task_rows()`).
+  - No response, event or error holds a rank.
+
+## Validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: LINT_RESULT
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: TEST_RESULT
+- [x] `UV_NO_SYNC=1 make security`: SECURITY_RESULT
+- [x] `UV_NO_SYNC=1 make precommit`: PRECOMMIT_RESULT
+- [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+
+## Changelog
+- [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
+
+## Open Risks
+- Brief reading. The brief said "No drag while a sort is active ... as today". KX-11, KX-04, AT-139 bullet 2 and ARCHITECTURE.md 5.3 require the drag to another column while sorted. The packet keeps only the drag within a column off while sorted. The spec decision log records this reading.
+- The sorted rule depends on the client. A client that sends a drop position while sorted gets that position. This exposes nothing: a manual-order drag gives the same result.
+- The drop names loaded cards only. A drop below the last loaded card of a long column goes directly after that card (KX-10, "relative to its visible neighbours").
+- RT-02 ("that card does not move until the drop ends") becomes a live rule when the board gets its live client (packets 029 and 030). Today a focus reload during a drag can remove the card. The drop then sends nothing.
+- Packets 045 and 046 run in parallel. This packet changes none of their files and adds no migration.
+- Follow-ups in the spec: ARCHITECTURE.md 5.3 (the move route with `drop`), ARCHITECTURE.md 3.3 and 9.2 (HTML drag events, dnd-kit is P), ARCHITECTURE.md 4.5 and spec 035 (three new write paths), spec 017 and the 06 result notes.
