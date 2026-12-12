@@ -205,3 +205,7 @@ def test_openapi_move_validation_formats(app: FastAPI) -> None:
     assert set(content) == {"application/problem+json", "application/json"}
     assert content["application/problem+json"]["example"]["type"] == "invalid_reference"
     assert set(content["application/json"]["example"]) == {"detail"}
+    # Round 4 (Codex finding 3): the generated validation schema stays, and it resolves
+    schema = content["application/json"]["schema"]
+    assert schema == {"$ref": "#/components/schemas/HTTPValidationError"}
+    assert "HTTPValidationError" in app.openapi()["components"]["schemas"]

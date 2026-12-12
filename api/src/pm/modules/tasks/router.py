@@ -56,7 +56,12 @@ MOVE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
         " (`detail` list).",
         "content": {
             **INVALID_REFERENCE_RESPONSE[422]["content"],
-            "application/json": {"example": {"detail": [MISSING_FIELD]}},
+            # Round 4 (Codex finding 3): keep the schema that FastAPI generates for a validation
+            # error. A route-level 422 replaces the generated entry, so the route names it again.
+            "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"},
+                "example": {"detail": [MISSING_FIELD]},
+            },
         },
     }
 }
