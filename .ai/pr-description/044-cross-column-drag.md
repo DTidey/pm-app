@@ -49,6 +49,14 @@
   - Finding 8: the move route documents both `422` formats, and the drop tests check both content types. The shared response is a follow-up.
   - Generalising check: the reload after a create also moved cards under a drag. It now waits too. The spec lists every board path during a drag or a pending move.
 
+## Review round 5
+- David chose one final round for the four Codex round 4 findings.
+- Finding 1: after a successful move the notice is "The move is saved." with no task ID. It names the task only when the board shows the card or the task read answers `200`. A `403` or `404` keeps the ID out.
+- Finding 2: the task read uses the abort signal of the view reads. A view change aborts it and frees the board queue. A late `401` after a view change still ends the session.
+- Finding 3: the AC6 precedence test fails two checks at once. It expects `revision_conflict`, which AC6 gives first.
+- Finding 4: the test plan now says that the concurrency test polls `pg_locks`.
+- The five new web tests fail on the round 4 code. Two packet 013 tests now expect the generic notice before the reload.
+
 ## Review round 4
 - David chose to fix all four Codex round 3 findings in this round.
 - Finding 1: the reloaded board can lack the moved card. Then its task ID and the "Open <ID>" link show only after a task read answers `200`. The read runs in the current board queue unit. A `403` or `404` gives "The move is saved. The board does not show the task now." with no ID and no link. A `401` ends the session.
@@ -112,7 +120,7 @@
 
 ## Validation
 - [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (537 files), mypy strict (310 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 4: pytest 3400 passed, 0 skipped, in 14 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 611 passed in 28 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 5: pytest 3400 passed, 0 skipped, in 13 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 616 passed in 28 files. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
 - [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
@@ -129,6 +137,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Open Risks
+- Further timing cases in the saved notice and link logic for a card that the board does not show are follow-ups. The server move transaction is the access control.
 - Brief reading. The brief said "No drag while a sort is active ... as today". KX-11, KX-04, AT-139 bullet 2 and ARCHITECTURE.md 5.3 require the drag to another column while sorted. The packet keeps only the drag within a column off while sorted. The spec decision log records this reading.
 - The sorted rule depends on the client. A client that sends a drop position while sorted gets that position. This exposes nothing: a manual-order drag gives the same result.
 - The drop names loaded cards only. A drop below the last loaded card of a long column goes directly after that card (KX-10, "relative to its visible neighbours").

@@ -158,3 +158,13 @@
 
 ## Why the route names the validation schema
 - FastAPI does not merge a route-level `422` with the entry that it generates. The route entry therefore names `HTTPValidationError` by reference.
+
+# Packet 044, review round 5 (Codex round 4, final round)
+
+## Why the move notice waits for the access decision
+- The notice named the task as soon as the move succeeded. The task read can still answer `403` or `404` afterwards.
+- So the notice says "The move is saved." until the board shows the card or the task read answers `200`.
+
+## Why the task read uses the view abort signal
+- A view change left the task read in the queue, and other reads waited for it.
+- The task read now runs through `read()` with the view abort signal. A view change aborts it, and a late `401` still ends the session.

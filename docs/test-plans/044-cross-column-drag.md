@@ -21,6 +21,14 @@ Spec: `docs/specs/044-cross-column-drag.md`
   - Findings 6 to 8: the concurrency test matches PIDs and the lock key. The busy drag-end test proves the cleanup. The move route documents both `422` formats.
 - The project board takes a drop on a card of another column and on the area of another column (`web/src/boardDrag.ts`). Cards stay draggable while sorted, for the drag to another column.
 
+## Review round 5
+- Codex round 4, finding 1: the move notice is "The move is saved." with no task ID (AC20). It names the task when the board shows the card or the task read answers `200`.
+- Finding 2: the task read uses the abort signal of the view reads. A view change aborts it and frees the queue. A late `401` still ends the session (AC19, AC20).
+- Finding 3: `test_stale_revision_with_drop` fails two checks at once: a stale revision and a neighbour that does not exist. The answer is `revision_conflict`, which AC6 gives first.
+- Finding 4: this plan now says that the concurrency test polls `pg_locks`.
+- Two packet 013 tests in `web/src/Board.test.tsx` now expect "The move is saved." before the reload.
+- The five new web tests fail on the round 4 code.
+
 ## Review round 4
 - Codex round 3, finding 1: the saved link needs a task read that answers `200` in the board queue (AC20).
 - Finding 2: a sort change and a Done scope change start a new view generation, as a filter change does (AC21).
@@ -76,7 +84,7 @@ Spec: `docs/specs/044-cross-column-drag.md`
 | AC17 | `web/src/BoardDrop.test.tsx`: `a drop outside the loaded page shows the saved message and a task link`, `Move to into a paged column shows the saved message and a task link`, `a moved card that the board shows gets no task link` |
 | AC18 | `web/src/BoardDrop.test.tsx`: `a focus reload during a drag waits until the drag ends`, `a deferred focus reload runs once after the drag ends`, `a denial during a drag clears the board and the drag`, `the refresh after a create waits for the drag end` |
 | AC19 | `web/src/BoardDrop.test.tsx`: `a denial after a hidden-card move clears the saved notice and link`, `a background denial clears the saved notice and link`, `a filter change during the follow-up read keeps the saved message`, `a filter change that still shows the moved card gives no link` |
-| AC20 | `web/src/BoardDrop.test.tsx`: `the saved link follows a task read that answers 200`, `a task read answered with %i gives the notice without the ID` (404, 403), `a task read answered with 401 ends the session`, `the task read runs in the board queue`, `a moved card that the board shows gets no task link`, `a reorder whose card leaves the column names no task` |
+| AC20 | `web/src/BoardDrop.test.tsx`: `the task ID stays hidden until the task read answers 200`, `the task ID never shows when the task read answers %i` (404, 403), `a view change cancels the task read and the queue moves on`, `a late 401 on the task read after a view change ends the session`, `the saved link follows a task read that answers 200`, `a task read answered with %i gives the notice without the ID` (404, 403), `a task read answered with 401 ends the session`, `the task read runs in the board queue`, `a moved card that the board shows gets no task link`, `a reorder whose card leaves the column names no task` |
 | AC21 | `web/src/BoardDrop.test.tsx`: `a sort change during the follow-up read drops the old answer`, `a Done scope change during the follow-up read drops the old answer` |
 | AC22 | `api/tests/test_task_move_retired.py`: `test_openapi_move_validation_formats` |
 
@@ -114,7 +122,7 @@ Round 2 proof: `test_move_drop_respace_and_repair` and `test_reorder_respace_and
 
 ## Notes
 - Flaky risks:
-  - The concurrency test polls `pg_stat_activity` every 50 milliseconds for at most 10 seconds. The hold has a 10-second timeout, so the test cannot hang.
+  - The concurrency test polls `pg_locks` every 50 milliseconds for at most 10 seconds. It looks for the advisory lock of the destination column that is not granted yet. The hold has a 10-second timeout, so the test cannot hang.
   - The web tests wait for the reload request and for the rendered columns with `waitFor()`.
 - Determinism considerations:
   - The board order assertions read whole columns on the owner role in `(rank, id)` order.
