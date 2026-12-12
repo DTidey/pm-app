@@ -1,0 +1,388 @@
+"""`fixture-scale` on PostgreSQL 17 in testcontainers -- packet 046 (AC1-AC9).
+
+The tests run `python -m pm.operator fixture-scale` in-process at divisor 10, in the identity
+database of the packet 007 tests (migration role, revision head). `clean_identity` empties the
+tables first, and the fixture empties them again afterwards. The full-size run takes about
+13 seconds, so it is part of the default run (the packet 046 limit is 60 seconds).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import time
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+import fake_issuer
+from access_support import value
+from identity_support import execute, scalar
+from pm.auth.models import user
+from pm.modules.projects.models import project
+from pm.operator.__main__ import main
+from pm.operator.scale import profile as p
+from pm.operator.scale.generate import digest, generate
+from pm.operator.scale.load import code_head, prepare_load, write_scale_fixture
+from pm.policy.actor import Actor, load_actor
+from pm.policy.selectors import eligible_assignees, visible_projects, visible_tasks
+
+ISSUER = fake_issuer.ISSUER
+REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
+REFERENCE_ARG = REFERENCE.isoformat()
+DIVISOR = 10
+TABLES = (
+    "user", "team", "team_membership", "project", "project_access_grant", "task",
+    "task_assignment", "activity",
+)  # fmt: skip
+TRUNCATE = 'TRUNCATE "user", session, login_request, admin_audit CASCADE'
+
+
+@pytest.fixture
+def scale_env(
+    identity_urls: tuple[str, str], clean_identity: Engine, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Engine]:
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", identity_urls[0])
+    monkeypatch.setenv("PM_OIDC_ISSUER", ISSUER)
+    monkeypatch.setenv("PM_ENVIRONMENT", "test")
+    yield clean_identity
+    execute(clean_identity, TRUNCATE)  # no large leftover for the next test
+
+
+def _run(*extra: str) -> int:
+    args = ["fixture-scale", "--reference-time", REFERENCE_ARG, "--divisor", str(DIVISOR)]
+    return main([*args, *extra])
+
+
+async def _run_async(*extra: str) -> int:
+    # main() runs its own event loop, so async tests call it in a thread.
+    return await asyncio.to_thread(_run, *extra)
+
+
+def _counts(engine: Engine) -> dict[str, int]:
+    return {table: int(scalar(engine, f'SELECT count(*) FROM "{table}"')) for table in TABLES}
+
+
+def _revision(engine: Engine) -> int:
+    return int(scalar(engine, "SELECT value FROM disclosure_revision"))
+
+
+def _table_digests(engine: Engine) -> dict[str, str]:
+    return {
+        table: str(scalar(engine, f"SELECT md5(coalesce(string_agg(t::text, E'\\n'"
+                                  f" ORDER BY t::text), '')) FROM \"{table}\" t"))
+        for table in TABLES
+    }  # fmt: skip
+
+
+# AC8: the command loads an empty database, prints its report and changes access state once.
+def test_command_loads_and_prints(scale_env: Engine, capsys: pytest.CaptureFixture[str]) -> None:
+    revision, events = _revision(scale_env), int(scalar(scale_env, "SELECT count(*) FROM outbox"))
+    assert _run() == 0
+    lines = capsys.readouterr().out.splitlines()
+    data = generate(p.DEFAULT_SEED, REFERENCE, ISSUER, p.ScaleProfile(DIVISOR))
+    assert lines[0] == (
+        f"fixture-scale: generator {p.GENERATOR_VERSION}, schema {code_head()}, seed 46,"
+        f" divisor 10, reference time {REFERENCE_ARG}"
+    )
+    assert lines[1:9] == [f"fixture-scale: {name} {count}" for name, count in data.counts().items()]
+    assert lines[9] == f"fixture-scale: largest board {data.largest_project} 500 tasks"
+    assert lines[10] == f"fixture-scale: digest {digest(data)}"
+    assert lines[11].startswith("fixture-scale: loaded in ")
+    workload = [line for line in lines if line.startswith("fixture-scale: workload ")]
+    assert workload[0] == (
+        f"fixture-scale: workload fix02-user-0006 contributor"
+        f" projects={data.workload[0].visible_projects} tasks={data.workload[0].readable_tasks}"
+    )
+    assert len(workload) == len(lines) - 12 == 30
+    assert _counts(scale_env) == data.counts()
+    assert _revision(scale_env) == revision + 1
+    assert scalar(scale_env, "SELECT count(*) FROM outbox") == events + 1
+    kind = "SELECT payload->>'kind' FROM outbox WHERE event_type = 'access.changed' ORDER BY pos"
+    assert scalar(scale_env, kind + " DESC LIMIT 1") == "fixture_scale"
+    assert scalar(scale_env, "SELECT last_value FROM task_display_number_seq") == 5000
+    assert scalar(scale_env, "SELECT last_value FROM project_display_number_seq") == 500
+
+
+# AC2, AC4: the loaded rows agree with their history (ACT-01) and lie before the reference.
+def test_history_matches_rows(scale_env: Engine) -> None:
+    assert _run() == 0
+    mismatches = scalar(
+        scale_env,
+        "SELECT count(*) FROM task t WHERE"
+        " t.created_at <> (SELECT occurred_at FROM activity WHERE task_id = t.id"
+        "   AND action = 'task.created')"
+        " OR t.updated_at <> (SELECT max(occurred_at) FROM activity WHERE task_id = t.id)"
+        " OR t.workflow_revision <> 1 + (SELECT count(*) FROM activity WHERE task_id = t.id"
+        "   AND action = 'task.workflow_changed')"
+        " OR t.state_entered_at <> (SELECT max(occurred_at) FROM activity WHERE task_id = t.id"
+        "   AND action IN ('task.created', 'task.workflow_changed'))"
+        " OR (SELECT count(*) FROM task_assignment WHERE task_id = t.id)"
+        "   <> (SELECT count(*) FROM activity WHERE task_id = t.id"
+        "   AND action = 'task.assignee_added')",
+    )
+    assert mismatches == 0
+    late = scalar(
+        scale_env,
+        "SELECT (SELECT count(*) FROM activity WHERE occurred_at >= :ref)"
+        " + (SELECT count(*) FROM task t JOIN project p ON p.id = t.project_id"
+        "    WHERE t.created_at <= p.created_at)",
+        ref=REFERENCE,
+    )
+    assert late == 0
+
+
+# AC5: the largest board in the database.
+def test_largest_board(scale_env: Engine) -> None:
+    assert _run() == 0
+    boards = scalar(
+        scale_env,
+        "SELECT json_agg(n ORDER BY n DESC) FROM (SELECT count(*) AS n FROM task"
+        " WHERE project_id IS NOT NULL AND NOT archived GROUP BY project_id) b",
+    )
+    assert boards[0] == 500 > boards[1]
+    teams = scalar(scale_env, "SELECT max(n) FROM (SELECT count(*) AS n FROM task"
+                              " WHERE NOT archived GROUP BY team_id) b")  # fmt: skip
+    assert teams < 500
+    largest = scalar(
+        scale_env,
+        "SELECT json_build_object('visibility', p.visibility, 'status', p.lifecycle_status,"
+        " 'archived', p.archived, 'tasks', count(t.id), 'archived_tasks', count(*) FILTER"
+        " (WHERE t.archived), 'teams', count(DISTINCT t.team_id), 'retired', bool_or(tm.retired),"
+        " 'old_done', count(*) FILTER (WHERE t.workflow_state = 'done'"
+        "   AND t.state_entered_at <= :ref - interval '30 days'))"
+        " FROM project p JOIN task t ON t.project_id = p.id JOIN team tm ON tm.id = t.team_id"
+        " GROUP BY p.id ORDER BY count(t.id) DESC LIMIT 1",
+        ref=REFERENCE,
+    )
+    assert largest == {
+        "visibility": "restricted", "status": "active", "archived": False, "tasks": 500,
+        "archived_tasks": 0, "teams": 4, "retired": False, "old_done": 0,
+    }  # fmt: skip
+
+
+# AC6: project boards and team boards have different orders for the same tasks.
+def test_board_orders_differ(scale_env: Engine) -> None:
+    assert _run() == 0
+    groups = scalar(
+        scale_env,
+        "SELECT json_agg(json_build_object('largest', project_id = (SELECT project_id FROM task"
+        "   WHERE project_id IS NOT NULL GROUP BY project_id ORDER BY count(*) DESC LIMIT 1),"
+        " 'differ', p_order <> t_order)) FROM (SELECT project_id,"
+        " array_agg(id ORDER BY project_board_rank, id) AS p_order,"
+        " array_agg(id ORDER BY team_board_rank, id) AS t_order FROM task"
+        " WHERE project_id IS NOT NULL GROUP BY project_id, team_id, workflow_state"
+        " HAVING count(*) > 1) g",
+    )
+    largest = [group["differ"] for group in groups if group["largest"]]
+    others = [group["differ"] for group in groups if not group["largest"]]
+    assert len(largest) == p.LARGEST_BOARD_TEAMS * 4
+    assert all(largest) and all(others)
+    duplicates = scalar(
+        scale_env,
+        "SELECT (SELECT count(*) FROM (SELECT 1 FROM task WHERE project_id IS NOT NULL"
+        "   GROUP BY project_id, workflow_state, project_board_rank HAVING count(*) > 1) a)"
+        " + (SELECT count(*) FROM (SELECT 1 FROM task"
+        "   GROUP BY team_id, workflow_state, team_board_rank HAVING count(*) > 1) b)",
+    )
+    assert duplicates == 0
+
+
+async def _actor(connection: AsyncConnection, subject: str) -> Actor:
+    user_id = await connection.scalar(select(user.c.id).where(user.c.okta_subject == subject))
+    assert isinstance(user_id, uuid.UUID)
+    actor = await load_actor(connection, user_id)
+    assert actor is not None
+    return actor
+
+
+async def _selector_counts(engine: AsyncEngine, subject: str) -> tuple[int, int]:
+    async with engine.connect() as connection:
+        actor = await _actor(connection, subject)
+        projects = select(func.count()).select_from(visible_projects(actor).subquery())
+        tasks = select(func.count()).select_from(visible_tasks(actor).subquery())
+        return (await connection.scalar(projects)) or 0, (await connection.scalar(tasks)) or 0
+
+
+# AC7 (FIX-03): the expected counts of the generator equal the production selector counts for
+# every workload account, and a retired-team member reads no retired-team-only project.
+async def test_expected_counts_match_selectors(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    assert await _run_async() == 0
+    data = generate(p.DEFAULT_SEED, REFERENCE, ISSUER, p.ScaleProfile(DIVISOR))
+    for account in data.workload:
+        counts = await _selector_counts(owner_async_engine, account.subject)
+        assert counts == (account.visible_projects, account.readable_tasks), account.subject
+    retired_only = await value(
+        owner_async_engine,
+        "SELECT array_agg(g.project_id) FROM project_access_grant g JOIN team t"
+        " ON t.id = g.team_id AND t.retired GROUP BY t.id",
+    )
+    assert len(retired_only) == 10
+    for subject in ("fix02-user-0014", "fix02-user-0061"):  # workload members of the team
+        async with owner_async_engine.connect() as connection:
+            actor = await _actor(connection, subject)
+            visible = visible_projects(actor).with_only_columns(project.c.id)
+            seen = (await connection.scalars(visible)).all()
+        assert not set(seen) & set(retired_only)
+
+
+# AC4: the creator and the assignees of every 10th task are eligible now (TK-03.P, AC-17).
+async def test_assignees_are_eligible(scale_env: Engine, owner_async_engine: AsyncEngine) -> None:
+    assert await _run_async() == 0
+    async with owner_async_engine.connect() as connection:
+        rows = (
+            await connection.execute(
+                text(
+                    "SELECT t.project_id, t.team_id, t.created_by,"
+                    " array_remove(array_agg(a.user_id), NULL) AS assignees FROM task t"
+                    " LEFT JOIN task_assignment a ON a.task_id = t.id"
+                    " WHERE t.display_number % 10 = 0 GROUP BY t.id"
+                )
+            )
+        ).all()
+        assert len(rows) == 500
+        for row in rows:
+            eligible = eligible_assignees(row.project_id, row.team_id)
+            people = set((await connection.scalars(eligible.with_only_columns(user.c.id))).all())
+            assert {row.created_by, *row.assignees} <= people
+
+
+# AC3: the same seed loads the same rows a second time. Another seed loads other rows.
+def test_database_digest_repeats(scale_env: Engine) -> None:
+    assert _run() == 0
+    first = _table_digests(scale_env)
+    execute(scale_env, TRUNCATE)
+    assert _run() == 0  # the old outbox rows and the revision row stay: still empty
+    assert _table_digests(scale_env) == first
+    subjects = "SELECT string_agg(okta_subject || role, ',' ORDER BY okta_subject) FROM \"user\""
+    before = scalar(scale_env, subjects)
+    execute(scale_env, TRUNCATE)
+    assert _run("--seed", "47") == 0
+    other = _table_digests(scale_env)
+    assert all(other[table] != first[table] for table in TABLES)
+    assert scalar(scale_env, subjects) == before  # subjects and roles do not depend on the seed
+
+
+# AC9: a database with rows is refused, with the table names, and nothing changes.
+def test_command_refuses_non_empty(scale_env: Engine, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run() == 0
+    before, revision = _table_digests(scale_env), _revision(scale_env)
+    capsys.readouterr()
+    assert _run("--seed", "47") == 1
+    error = capsys.readouterr().err
+    assert error.startswith("fixture-scale: refused: the database is not empty: activity, project")
+    assert _table_digests(scale_env) == before
+    assert _revision(scale_env) == revision
+
+
+# AC9 (adversarial): one login request is enough to refuse.
+def test_command_refuses_one_login_request(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    execute(
+        scale_env,
+        "INSERT INTO login_request (handle_hash, state, nonce, code_verifier)"
+        " VALUES ('\\x01', 's', 'n', 'v')",
+    )
+    assert _run() == 1
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is not empty: login_request\n"
+    )
+    assert _counts(scale_env)["user"] == 0
+
+
+# AC9: a schema revision that is not the code head is refused.
+def test_command_refuses_old_schema(scale_env: Engine, capsys: pytest.CaptureFixture[str]) -> None:
+    head = code_head()
+    execute(scale_env, "UPDATE alembic_version SET version_num = '0008'")
+    try:
+        assert _run() == 1
+    finally:
+        execute(scale_env, "UPDATE alembic_version SET version_num = :head", head=head)
+    assert capsys.readouterr().err == (
+        f"fixture-scale: refused: the schema revision is 0008, and the generator needs {head}\n"
+    )
+    assert _counts(scale_env)["user"] == 0
+
+
+# AC9 (FIX-03): production is refused before any connection.
+def test_command_refuses_production(
+    scale_env: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PM_ENVIRONMENT", "production")
+    monkeypatch.setenv("PM_OIDC_ISSUER", "https://login.example.test/oauth2/default")
+    assert _run() == 1
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: PM_ENVIRONMENT is production (FIX-03)\n"
+    )
+    assert _counts(scale_env)["user"] == 0
+
+
+# AC9: the shared development database is refused before any connection. The host does not
+# exist, so a connection attempt would fail with another message.
+@pytest.mark.parametrize("database", ["pm_app_dev", "Pm_App_Dev"])
+def test_command_refuses_dev_database(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], database: str
+) -> None:
+    url = f"postgresql+psycopg://u:p@db.invalid:5432/{database}?sslmode=require"
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
+    monkeypatch.setenv("PM_OIDC_ISSUER", ISSUER)
+    monkeypatch.setenv("PM_ENVIRONMENT", "test")
+    assert _run() == 1
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database pm_app_dev is the shared development database\n"
+    )
+
+
+# AC9: invalid input exits with status 2.
+@pytest.mark.parametrize(
+    "extra", [["--divisor", "7"], ["--seed", "-1"], ["--reference-time", "2026-12-12"]]
+)
+def test_command_rejects_invalid_input(scale_env: Engine, extra: list[str]) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["fixture-scale", *extra])
+    assert raised.value.code == 2
+    assert _counts(scale_env)["user"] == 0
+
+
+# AC4, AC9 (adversarial): a row that breaks a constraint rolls the whole load back.
+async def test_failed_load_writes_nothing(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    data = generate(p.DEFAULT_SEED, REFERENCE, ISSUER, p.ScaleProfile(DIVISOR))
+    tasks = data.table("task")
+    title = tasks.columns.index("title")
+    last: list[Any] = list(tasks.rows[-1])
+    last[title] = "   "  # ck_task_title
+    tasks.rows[-1] = tuple(last)
+    revision = _revision(scale_env)
+    with pytest.raises(Exception, match="ck_task_title"):
+        async with owner_async_engine.begin() as connection:
+            await prepare_load(connection)
+            await write_scale_fixture(connection, data)
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+    assert _revision(scale_env) == revision
+
+
+# AC1: the full profile on PostgreSQL 17, with its run time.
+def test_full_size_run(scale_env: Engine, capsys: pytest.CaptureFixture[str]) -> None:
+    started = time.monotonic()
+    assert main(["fixture-scale", "--reference-time", REFERENCE_ARG]) == 0
+    seconds = time.monotonic() - started
+    output = capsys.readouterr().out
+    counts = _counts(scale_env)
+    assert (counts["user"], counts["team"], counts["project"], counts["task"]) == (
+        350, 20, 500, 50_000,
+    )  # fmt: skip
+    projects = scalar(scale_env, "SELECT count(*) FROM task WHERE project_id IS NOT NULL")
+    largest = scalar(scale_env, "SELECT max(n) FROM (SELECT count(*) AS n FROM task"
+                                " WHERE project_id IS NOT NULL GROUP BY project_id) b")  # fmt: skip
+    assert (projects, largest) == (40_000, 5_000)
+    with capsys.disabled():
+        print(f"\nFIX-02 full-size run: {seconds:.1f} s, {counts}\n{output}")
