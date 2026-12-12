@@ -15,7 +15,7 @@
   - assignees (30% none, 50% one, 20% two to four), long text at the maximum lengths, 3% archived tasks
   - manual orders on project boards and team boards that differ for the same tasks, on the largest board too (DEC-23)
   - the task history: created, assignee added and workflow changed events that agree with each task row (ACT-01).
-- The 30 AT-32 workload accounts are a stable list: `fix02-user-0006` to `fix02-user-0015` (Contributors) and `fix02-user-0056` to `fix02-user-0075` (Portfolio viewers). The command prints the expected visible projects and readable tasks of each. The generator computes them without the production selectors (FIX-03).
+- The 30 AT-32 workload accounts are a stable list: `fix02-user-0006` to `fix02-user-0025` (20 Contributors) and `fix02-user-0056` to `fix02-user-0065` (10 Portfolio viewers). David chose this split after round 3. The command prints the expected visible projects and readable tasks of each. The generator computes them without the production selectors (FIX-03).
 - Refusals, with exit status 1 and no write:
   - `PM_ENVIRONMENT=production` (FIX-03)
   - the database name `pm_app_dev` in the URL, before any connection, in any letter case and in a `dbname` query parameter. `current_database()` is checked again after the connection
@@ -23,17 +23,20 @@
   - a database with rows in any table of any non-system schema, except `alembic_version`, `disclosure_revision` and `outbox`. The command locks the checked tables `IN EXCLUSIVE MODE NOWAIT` until the commit, so no insert lands between the check and the commit.
   - a busy database: another transaction already holds a lock on a checked table (round 3)
   - a database with no Alembic tables, or with a missing table or sequence of the load (round 3). These checks run before the first lock.
+  - round 4: a database without the `outbox_pos` sequence or without the one `disclosure_revision` row.
 - The load writes access state, so it follows `dev-seed` (DEC-29.4, AC-25 rule 20):
   - `disclosure_revision` `FOR UPDATE` first
   - one increment and one `access.changed` event (kind `fixture_scale`)
   - the outbox lock last.
+- Round 4: the load transaction runs at `READ COMMITTED`. The command sets the level, so a server default cannot change it.
 - The sequence restart (`ALTER SEQUENCE ... RESTART WITH n`) and `ANALYZE` of the loaded tables run in the same transaction. A failure leaves the database as it was.
 - The divisor divides the task volumes only. Accounts, teams, projects, grants and memberships keep their full size. So the access paths, the workload accounts and the board-size ratios stay the same in tests.
 - No migration, route, live code, Compose or web change.
 
 ## Full-size run
 - PostgreSQL 17.12 in testcontainers, on this machine, while other jobs ran. Seed 46, divisor 1, reference time `2026-12-12T00:00:00+00:00`.
-- Generator version 3 (round 3). In the final `make test` run, the command reported `loaded in 10.3 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 12.0 seconds. A separate run reported `loaded in 9.7 s` (11.3 seconds for the test).
+- Generator version 4 (round 4). In the final `make test` run, the command reported `loaded in 9.7 s`. The whole test took 11.3 seconds. A separate run of the scale tests reported `loaded in 9.7 s` (11.4 seconds for the test).
+- Round 3, generator version 3: in the final `make test` run, the command reported `loaded in 10.3 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 12.0 seconds. A separate run reported `loaded in 9.7 s` (11.3 seconds for the test).
 - Round 2, generator version 2: `loaded in 9.4 s`, 10.9 seconds for the test.
 - Round 1, generator version 1: `loaded in 10.7 s`, 12.6 seconds for the test.
 - Row counts:
@@ -49,7 +52,8 @@
 | `task_assignment` | 54,997 |
 | `activity` | 139,997 |
 
-- Largest board: 5,000 tasks. Digest `3b6bdfc63d7f7115b286bcdcc7c7103ff45214c9b29440c7e8b23a5e436e343c` (the issuer of the tests).
+- Round 4: the row counts are the same as in round 3, because the rows of seed 46 did not change.
+- Largest board: 5,000 tasks. Digest `52dc15aa4b67c16d4861ef811d0d076802a47f19fcc441c3a1463b60cf807603` (generator version 4, the issuer of the tests). It covers the rows and the workload list.
 - The full-size run is part of the default `make test` (`test_full_size_run`), because it finishes well below 60 seconds.
 
 ## Spec
@@ -68,7 +72,7 @@
 ## Acceptance Criteria
 - [x] AC1: The full profile has exactly 350 accounts, 20 teams, 500 projects and 50,000 tasks. 40,000 are project tasks and 10,000 are operational tasks. The largest board has 5,000 tasks. A full-size run loads the profile into PostgreSQL 17. The PR draft records the run time and every row count.
 - [x] AC2: The divisor 10 profile has 5,000 tasks (4,000 and 1,000) and a largest board of 500 tasks. Accounts, teams, projects, grants and memberships are the same as the full profile. Every class share of the "Profile" table is exact. A load into PostgreSQL 17 matches these counts.
-- [x] AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. A pinned digest for seed 46 at divisor 10 guards the generator version.
+- [x] AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. The digest covers the workload list too. A pinned digest for seed 46 at divisor 10 guards the generator version.
 - [x] AC4: The loaded data passes every constraint and foreign key, because the load uses the real schema. Every timestamp is before the reference time, and each project is older than its tasks. Each task row agrees with its history (ACT-01). Each assignee is eligible (TK-03.P, AC-17).
 - [x] AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Each of the 4 teams has tasks on it. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller, with and without the older Done cards. This holds at every seed and every divisor.
 - [x] AC6: Project boards and team boards have different manual orders for the same tasks. Take every project, team and state with more than one task in a board view. Their order on the project board differs from their order on the team board. The views are the default view, the expanded Done view and all tasks. This includes the largest board. Every board column has unique keys.
@@ -77,9 +81,9 @@
 - [x] AC9: The command refuses four targets with exit status `1`, a clear message and no write:
   - production
   - the database name `pm_app_dev`, before it connects
-  - a schema that is not at the code head, with no Alembic tables or with a missing relation
+  - a schema that is not at the code head, with no Alembic tables, with a missing relation or sequence, or without the `disclosure_revision` row
   - a database that is not empty, in any schema, or busy with another write.
-  It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit.
+  It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit. The load runs at `READ COMMITTED`, whatever the server default is.
 - [x] AC10: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the deferred FIX-02 parts and the docs changes under "Follow-ups".
 
 ## Tests
@@ -109,6 +113,7 @@
   - `test_load_blocks_concurrent_insert`: inserts into `login_request` and `"user"` wait for the open load. A read does not wait.
   - `test_command_refuses_other_schema`: one row in `p046_extra.notes` refuses the load.
   - `test_failure_after_copy_rolls_back`: `publish` raises after `COPY`. Every table stays empty, and the sequences and the revision keep their values.
+  - Round 4: `test_load_runs_at_read_committed`, `test_digest_covers_the_workload_list`, and two more cases of `test_command_refuses_wrong_schema` (no `outbox_pos`, no `disclosure_revision` row).
   - Round 3: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (5 cases in fresh databases), `test_largest_board_has_every_home_team` and the three board views in `test_board_orders_differ` and `test_board_orders_differ_at_every_seed`.
   - `test_history_matches_rows` needs exactly one creation event with the actor and the details of the task row. Deleting one creation event gives one mismatch.
 
@@ -127,6 +132,16 @@
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
+Round 4:
+- The checks ran on the round 4 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
+- `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint. The first run found one mypy error in the new isolation test. The fix is in this branch.
+- `make test`, pytest: 3427 passed, 0 failed, 0 skipped, in 16 minutes 43 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run and the seven fresh-database cases included.
+- `make test`, web: Vitest passed 27 files and 574 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- Test first: the new tests failed on the round 3 code, as the test plan records.
+- `.github/scripts/validate_pr.py` passed on this draft, with `fe01851` as the base.
+
 Round 3:
 - The checks ran on the round 3 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
 - `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
@@ -208,6 +223,10 @@ Round 1:
 - Codex round 3, non-blocking, deferred:
   - check the payloads of every history event in the database test, not only the creation event
   - decide how the command treats a very early ISO reference time, for example a year before 1970.
+- Codex review of the round 3 tip `29e31e7`, findings 5 and 6. David kept both under Follow-ups in round 4:
+  - finding 5: the contents of the history events
+  - finding 6: the README example.
+- `dev-seed` has the gap of round 4 item 2 (Codex finding 3 on `29e31e7`). Without the `disclosure_revision` row, its `FOR UPDATE` locks nothing and its increment updates nothing, and it exits with `0`. A later packet adds the same preflight check there. This packet does not change `dev-seed`.
 - The definition of an active user (00-overview, P) stays open. Packet 033 needs it for the AT-32 load.
 
 ## Review round 2 (Codex, tip `d1882df`)
@@ -233,5 +252,32 @@ Round 1:
 - Not changed, as Hermes decided: forced row-level security and REPEATABLE READ. The operator engine sets no isolation level, so the load runs at READ COMMITTED. Only the read snapshots of the API use REPEATABLE READ (`api/src/pm/db/engine.py`).
 - The generated rows changed, so the generator version is 3 with a new pinned digest.
 
+## Review round 4 (Codex, tip `29e31e7`)
+David chose one more round. The items follow his list.
+- Item 1, isolation level (Codex finding 2): fixed. The command sets `READ COMMITTED` on its connection before `BEGIN`. `test_load_runs_at_read_committed` sets the database default to `serializable` and reads `SHOW transaction_isolation` inside the load. The value is `read committed`. Before the fix it was `serializable`.
+- Item 2, missing `disclosure_revision` row (Codex finding 3): fixed. The preflight counts the rows of `disclosure_revision` and refuses unless it finds exactly one. The message is "the table disclosure_revision has 0 rows, and the load needs its one row", with exit status 1. Before the fix, the load exited with `0`. `dev-seed` is not changed. "Follow-ups" lists the same gap there.
+- Item 3, `outbox_pos` (Codex finding 4): fixed. The preflight checks `outbox_pos` with the other relations. Before the fix, the load failed after `COPY` with `failed (ProgrammingError)`.
+- Item 4, the `FOR UPDATE` wait (Codex finding 1): not changed, as David decided. The wait cannot deadlock:
+  - `disclosure_revision` `FOR UPDATE` is the first row lock of the load. While it waits, the load holds only the `ACCESS SHARE` locks of its preflight reads: the catalogue, `alembic_version` and `disclosure_revision`.
+  - `ACCESS SHARE` conflicts only with `ACCESS EXCLUSIVE`, that is DDL (PostgreSQL 17, "Table-Level Locks"). No application write waits for these locks.
+  - A deadlock needs a cycle. The writer that holds the row never waits for the load, so no cycle exists. The load waits until that writer commits.
+  - The other writers that lock the row take it as their first lock too (DEC-29.4, `api/tests/test_lock_order_*.py`).
+- Codex findings 5 and 6 (history event contents, README example): deferred under "Follow-ups", as David decided.
+- Item 5, workload account split (David): done. The 30 accounts are `fix02-user-0006` to `fix02-user-0025` (20 Contributors) and `fix02-user-0056` to `fix02-user-0065` (10 Portfolio viewers):
+  - The total stays 30. The account totals of FIX-02 stay 350 accounts, with 50 Contributors and 295 Portfolio viewers.
+  - All 30 accounts are enabled. Viewers `0056`-`0060` still read organisation projects only.
+  - At every seed, at least two workload Contributors write on the largest board (`test_workload_writers_on_largest_board_at_every_seed`).
+  - The command output, the README and the spec name the new list.
+- Generalisation: the load uses three sequences and one singleton row. The preflight now checks all of them:
+  - `project_display_number_seq` and `task_display_number_seq` (round 3), which the load restarts
+  - `outbox_pos` (round 4), which `publish()` uses
+  - the `disclosure_revision` row (round 4), which the load locks and increments.
+  - The schema at `0009` has no other sequence and no identity or serial column. `COPY` writes every ID and display number. `disclosure_revision` is the only table with a single-row check.
+- Generator version 4 and a new pinned digest:
+  - The new split changes the generated rows only at the seeds where the largest board needs extra writer grants. Among seeds 0-49 at divisor 100, these are seeds 1, 15, 17, 19, 35, 41, 43 and 48.
+  - At seed 46 the rows stay the same, and the row digest did not change. Packet 033 records the digest to name its data, and the 30 accounts are part of that data.
+  - So the digest now covers the rows, then the workload list. `test_digest_covers_the_workload_list` sets the round 3 list: the rows are equal, and the digest differs.
+  - The new pinned digest for seed 46 at divisor 10 is `6ffc2fc792a3ac5c6676de678a6f16c63416fb663a60ee9dbc22d47b087bdc2a`.
+
 ## Questions for David
-- The 10 Contributor and 20 Portfolio viewer mix of the 30 workload accounts is an assumption. AT-32 says only "across contributors and viewers". Is 10/20 right, or does packet 033 want another mix?
+- None. David decided the workload split after round 3 (20 Contributors, 10 Portfolio viewers).
