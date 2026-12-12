@@ -21,12 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
 from pm.common.problems import TEAM_RETIRED, ConflictError
-from pm.live.enums import Change
+from pm.live.enums import Change, EventType
 from pm.live.outbox import column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
+from pm.modules.tasks.assignment import lock_users, record_assignment
 from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
 from pm.modules.tasks.errors import RevisionConflictError
 from pm.modules.tasks.models import task, task_assignment
@@ -51,7 +52,7 @@ from pm.policy.actions import (
 )
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, InvalidReferenceError, NotFoundError
-from pm.policy.selectors import visible_tasks, visible_teams
+from pm.policy.selectors import eligible_assignees, visible_tasks, visible_teams
 from pm.policy.write import LockMode, WriteAuthority, lock_projects, run_protected_write
 
 
@@ -166,11 +167,48 @@ async def _reference_team(
     return TeamRecord.from_row(row)
 
 
+async def _check_assignees(connection: AsyncConnection, body: TaskCreate) -> None:
+    """Packet 045 (TK-03.P, AC-17): every new assignee is eligible now, under the rule of the
+    assignee add. A missing, ineligible or hidden person: one answer, and nothing is written."""
+    if not body.assignee_ids:
+        return
+    eligible = eligible_assignees(body.project_id, body.team_id).where(
+        user.c.id.in_(body.assignee_ids)
+    )
+    found = await connection.scalar(select(func.count()).select_from(eligible.subquery()))
+    if found != len(body.assignee_ids):
+        raise InvalidReferenceError()
+
+
+async def _insert_assignees(
+    connection: AsyncConnection, actor: Actor, task_id: uuid.UUID, body: TaskCreate
+) -> list[uuid.UUID]:
+    """Packet 045: the assignment rows, then the activity and the notification of each person, in
+    ID order (ACT-01, NT-01). Returns the notified people."""
+    people = sorted(body.assignee_ids)
+    if not people:
+        return []
+    rows = [
+        {"task_id": task_id, "user_id": person, "created_by": actor.user_id} for person in people
+    ]
+    await connection.execute(task_assignment.insert(), rows)
+    notified = []
+    for person in people:
+        if await record_assignment(connection, actor, task_id, body.project_id, person):
+            notified.append(person)
+    return notified
+
+
 async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCreate) -> uuid.UUID:
-    """KX-04 and ARCHITECTURE.md 5.3: the bottom of To Do on every board where the task appears."""
+    """KX-04 and ARCHITECTURE.md 5.3: the bottom of To Do on every board where the task appears.
+
+    Packet 045: with assignees, the actor and assignee `user` rows are locked at step 5 in ID
+    order before the task insert, so no foreign key check of this write takes another one."""
     columns = task_columns(body.project_id, body.team_id, {WorkflowState.TODO})
     await lock_columns(connection, columns)
     ranks = {column.board: await bottom_rank(connection, column) for column in columns}
+    if body.assignee_ids:
+        await lock_users(connection, {actor.user_id, *body.assignee_ids})
     task_id = uuid.uuid7()
     await connection.execute(
         task.insert().values(
@@ -197,7 +235,9 @@ async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCrea
 
 
 async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> TaskView:
-    """AC-06 (project task) or AC-07 and AC-17 (operational task). New tasks start in To Do."""
+    """AC-06 (project task) or AC-07 and AC-17 (operational task). New tasks start in To Do.
+    Packet 045 (KX-06): the assignees are checked after the create authority and saved in the
+    same transaction."""
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskView:
         fresh = authority.actor
@@ -208,9 +248,17 @@ async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> Ta
         team_record = await _reference_team(connection, fresh, body.team_id)
         if not authorize(fresh, Action.TASK_CREATE, TaskCreateRecord(locked_project, team_record)):
             raise ForbiddenError()
+        await _check_assignees(connection, body)
         task_id = await _insert_task(connection, fresh, body)
+        notified = await _insert_assignees(connection, fresh, task_id, body)
         row = await _read_row(connection, fresh, task_id)
         column_changed(authority.events, row, WorkflowState.TODO.value, Change.CREATED)
+        # Packet 045: the event of each notification, as the assignee add sends it. No detail
+        # events: no client holds the page or the card of a task that did not exist.
+        for person in notified:
+            authority.events.add(
+                EventType.NOTIFICATIONS_CHANGED, {"user_id": person, "task_id": task_id}
+            )
         return _view_from_row(row)
 
     return await run_protected_write(engine, actor.user_id, {}, work)
