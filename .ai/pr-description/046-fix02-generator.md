@@ -169,7 +169,8 @@
   - 250,000 comments: Increment 3 ("comments").
   - 1,000 risks/issues and 1,000 written updates: Increment 4 ("risks/issues and written updates").
   - Custom fields (DEC-16). The split follows the record type:
-    - Increment 3: organisation task fields and project custom fields on tasks, all nine types, with the CF-11 maximums and a select field with 100 options
+    - Increment 3: organisation task fields and project custom fields on tasks, all nine types
+    - Increment 3: the CF-11 maximums and a select field with 100 options, for tasks
     - Increment 4: organisation project fields, organisation risk/issue fields and project custom fields on risks/issues
     - Increment 4: the separate CF-02 check that no project custom field targets a project record, when project and risk/issue fields exist.
   - RAG ratings in all four states with history (DEC-22): Increment 4 ("manual RAG rating with reason and history").

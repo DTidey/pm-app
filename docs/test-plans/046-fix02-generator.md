@@ -26,7 +26,9 @@ Spec: `docs/specs/046-fix02-generator.md`
 - Round 2: the seed-range tests call `generate_people()`, `generate_projects()` and `plan_tasks()` directly, for seeds 0-49. They skip the text and the rows, so they stay fast.
 - Round 2: `test_load_blocks_concurrent_insert` holds an open load transaction after `prepare_load()`. A second connection sets `lock_timeout` to 500 ms and inserts. The insert fails with a lock timeout, so it waits for the load. After the rollback, the same insert succeeds.
 - Round 2: `test_failure_after_copy_rolls_back` replaces `publish` in `load.py` with a function that raises `OSError`. That step runs after `COPY`, the sequence restart and `ANALYZE`.
-- Round 2: `HISTORY_MISMATCHES` in `test_scale_load.py` counts the tasks without exactly one creation event, or with a creation event whose actor or details differ from the task row. The test deletes one creation event and expects one mismatch.
+- Round 2: `HISTORY_MISMATCHES` in `test_scale_load.py` counts two kinds of task:
+  - a task without exactly one creation event
+  - a task whose creation event has another actor or other details than the task row. The test deletes one creation event and expects one mismatch.
 - The pinned digest in `test_scale_profile.py` belongs to generator version 2. A change of the generated rows needs a new `GENERATOR_VERSION` and a new pinned value.
 
 ## Acceptance criteria and tests

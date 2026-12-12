@@ -119,7 +119,7 @@
 - PostgreSQL 17: "a RESTART operation on a sequence is transactional". `RESTART WITH n` makes the next `nextval()` return `n`, so the load uses the last display number plus one.
 
 ## Why ANALYZE runs before the commit
-- An ANALYZE in a second transaction could fail after the data committed. The command then reported a failure for a database that held the fixture.
+- An ANALYZE in a second transaction can fail after the data committed. The command then reported a failure for a database that held the fixture.
 - ANALYZE can run in a transaction block, and it counts the rows that the transaction inserted.
 
 ## Why the placement has a cap
