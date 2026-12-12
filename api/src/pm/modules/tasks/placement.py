@@ -63,9 +63,14 @@ async def plan_placement(
     Review round 2: nothing is written here. The respace and the repair are planned in memory, so
     the caller writes each row once (`write_ranks()`, and the move UPDATE for the moved card).
     """
-    original = await column_keys(connection, column, moved)
+    every = await column_keys(connection, column)
+    # Round 3: a reorder keeps the old key of the moved card for the repair trigger. A drop to
+    # another column has no old key in the destination column.
+    old = next((key for key, task_id in every if task_id == moved), None)
+    original = [(key, task_id) for key, task_id in every if task_id != moved]
     if body.to is not None:
-        return finish(original, original, moved, edge_key(original, top=body.to is ReorderEdge.TOP))
+        new_key = edge_key(original, top=body.to is ReorderEdge.TOP)
+        return finish(original, original, moved, new_key, old)
     keys = {task_id: key for key, task_id in original}
     named = [await _readable(connection, actor, n) for n in (body.before_id, body.after_id)]
     before_id, after_id = [n if n in keys else None for n in named]  # left the column: None
@@ -78,4 +83,4 @@ async def plan_placement(
     current = {task_id: key for key, task_id in planned}
     before = current[before_id] if before_id is not None else None
     after = current[after_id] if after_id is not None else None
-    return finish(original, planned, moved, between_key(planned, before, after))
+    return finish(original, planned, moved, between_key(planned, before, after), old)

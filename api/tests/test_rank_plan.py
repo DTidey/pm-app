@@ -85,3 +85,13 @@ def test_needs_repair_cases() -> None:
     assert needs_repair([("a1", a)], LONG)
     assert needs_repair([(LONG, a)], "a1")
     assert not needs_repair([("a1", a)], "a2")
+
+
+# Round 3 (Codex finding 4): the old key of a reordered card counts for the repair trigger
+def test_old_key_starts_repair() -> None:
+    a, moved = _ids(2)
+    original = [("a5", a)]
+    assert needs_repair(original, "a6", LONG)
+    plan = finish(original, original, moved, "a6", LONG)
+    assert [task_id for task_id, _key in plan.others] == [a]  # the other card is rekeyed
+    assert finish(original, original, moved, "a6").others == []  # no old key: no repair

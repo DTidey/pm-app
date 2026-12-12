@@ -90,17 +90,13 @@ async def bottom_rank(connection: AsyncConnection, column: Column) -> str:
 # team and user rows after the task rows (DEC-29.4). Call each helper under the column lock.
 
 
-async def column_keys(
-    connection: AsyncConnection, column: Column, exclude: uuid.UUID
-) -> list[tuple[str, uuid.UUID]]:
-    """Every (key, task ID) of the whole column in (rank, id) order, without `exclude`: archived
-    tasks and tasks that no actor reads too, so the order is the same for every reader."""
+async def column_keys(connection: AsyncConnection, column: Column) -> list[tuple[str, uuid.UUID]]:
+    """Every (key, task ID) of the whole column in (rank, id) order: archived tasks and tasks
+    that no actor reads too, so the order is the same for every reader. Review round 3: the moved
+    card is in the list when it is in this column (a reorder), so its old key counts for the
+    repair trigger."""
     rank, _scope = _rank_and_scope(column.board)
-    statement = (
-        select(rank, task.c.id)
-        .where(_in_column(column), task.c.id != exclude)
-        .order_by(rank, task.c.id)
-    )
+    statement = select(rank, task.c.id).where(_in_column(column)).order_by(rank, task.c.id)
     return [(key, task_id) for key, task_id in (await connection.execute(statement)).all()]
 
 

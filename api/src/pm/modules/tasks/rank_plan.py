@@ -62,16 +62,21 @@ def between_key(rows: Rows, before: str | None, after: str | None) -> str:
     return str(generate_key_between(lower, after))
 
 
-def needs_repair(rows: Rows, new_key: str) -> bool:
-    """True when the new key or the longest key of the column is longer than the limit (P)."""
-    return any(len(key) > RANK_REPAIR_LENGTH for key in [new_key, *(each for each, _id in rows)])
+def needs_repair(rows: Rows, new_key: str, old_key: str | None = None) -> bool:
+    """True when the new key or the longest key of the column is longer than the limit (P).
+    Review round 3: `old_key` is the key of a reordered card before the move. It is a key of the
+    column, so it counts too (packet 017 AC6)."""
+    keys = [new_key, *(each for each, _id in rows), *([old_key] if old_key is not None else [])]
+    return any(len(key) > RANK_REPAIR_LENGTH for key in keys)
 
 
-def finish(original: Rows, planned: Rows, moved: uuid.UUID, new_key: str) -> RankPlan:
+def finish(
+    original: Rows, planned: Rows, moved: uuid.UUID, new_key: str, old_key: str | None = None
+) -> RankPlan:
     """The plan, with a rank repair when a key is too long: every key of the column is rewritten
     in the current (rank, id) order, with the moved card at its new key. Only changed rows are
     listed, so a row that keeps its key is not written."""
-    if needs_repair(planned, new_key):
+    if needs_repair(planned, new_key, old_key):
         # The new key lies strictly between its neighbours, so no other key equals it.
         order = sorted([*planned, (new_key, moved)])
         fresh = generate_n_keys_between(None, None, len(order))

@@ -532,16 +532,38 @@ async def test_long_keys_repaired(app: FastAPI, world: World) -> None:
 
 
 # AC6 adversarial: a short new key in a column that holds one over-long key repairs too
+# Packet 044 round 3 (Codex finding 4): the reordered card holds the only overlong key. Its old key
+# still starts the full-column repair, so B is rekeyed too. B starts at "a5", which no repair key
+# of a two-card column equals.
 async def test_one_long_key_starts_repair(app: FastAPI, world: World) -> None:
     project, cards = await _fresh(app, world, "A", "B")
     await run(world.engine, "UPDATE task SET project_board_rank = :rank WHERE id = :id",
               rank="a0" + "V" * 80, id=uuid.UUID(cards["A"]["id"]))  # fmt: skip
+    await run(world.engine, "UPDATE task SET project_board_rank = 'a5' WHERE id = :id",
+              id=uuid.UUID(cards["B"]["id"]))  # fmt: skip
     owner = await world.browser(app, "owner")
     assert (await reorder(owner, cards["A"]["id"], to="bottom")).status == 200
     assert await _todo(owner, project) == ["B", "A"]
     longest = await value(world.engine, "SELECT max(char_length(project_board_rank)) FROM task"
                           " WHERE project_id = :p", p=uuid.UUID(project))  # fmt: skip
     assert longest <= 64
+    assert (await task_row(world.engine, cards["B"]["id"]))["project_board_rank"] != "a5"
+
+
+# Packet 044 round 3: a drop has no old key in the destination column. A short destination
+# column is not repaired, so its keys stay.
+async def test_drop_from_long_key_does_not_repair_destination(app: FastAPI, world: World) -> None:
+    project, cards = await _fresh(app, world, "A", "B")
+    owner = await world.browser(app, "owner")
+    moved = (await move(owner, cards["B"], "blocked")).json()
+    before = (await task_row(world.engine, moved["id"]))["project_board_rank"]
+    await run(world.engine, "UPDATE task SET project_board_rank = :rank WHERE id = :id",
+              rank="a0" + "V" * 80, id=uuid.UUID(cards["A"]["id"]))  # fmt: skip
+    body = {"status": "blocked", "expected_workflow_revision": 1, "expected_scope_revision": 1,
+            "drop": {"board": "project", "before_id": moved["id"]}}  # fmt: skip
+    assert (await post(owner, f"/api/v1/tasks/{cards['A']['id']}/move", body)).status == 200
+    assert (await task_row(world.engine, moved["id"]))["project_board_rank"] == before
+    assert await board_order(world.engine, "project", project, "blocked") == ["B", "A"]
 
 
 # Adversarial (AC3, AC4): bodies that are not valid give 422, and nothing changes
