@@ -195,27 +195,55 @@ async def test_reorder_against_move_on_one_column(
     assert (columns["team:todo"], columns["team:done"]) == (["A", "C"], ["B"])
 
 
-async def _wait_for_column_lock(world: World) -> list[Any]:
-    """Wait until a backend waits for an advisory (board column) lock, at most 10 seconds.
-    Returns the PIDs that block it (`pg_blocking_pids`)."""
+class _PidHold:
+    """Run `lock_task_rows()`, record the backend PID of its transaction, then wait for
+    `release`. The transaction keeps every lock that it took."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, module: Any) -> None:
+        self.arrived = asyncio.Event()
+        self.release = asyncio.Event()
+        self.pid: int | None = None
+        original = module.lock_task_rows
+
+        async def run_then_hold(connection: Any, *args: Any) -> Any:
+            result = await original(connection, *args)
+            if self.pid is None:  # a retry does not hold again
+                self.pid = await connection.scalar(text("SELECT pg_backend_pid()"))
+                self.arrived.set()
+                async with asyncio.timeout(HOLD_SECONDS):
+                    await self.release.wait()
+            return result
+
+        monkeypatch.setattr(module, "lock_task_rows", run_then_hold)
+
+
+async def _column_waiter(world: World, column: Column) -> tuple[int, list[int]]:
+    """The backend that waits for the advisory lock of `column`, and the PIDs that block it
+    (`pg_blocking_pids`). Polls for at most 10 seconds. Round 3 (Codex finding 6): it matches the
+    lock key, not any advisory waiter of the database."""
+    unsigned = column.lock_key & 0xFFFFFFFFFFFFFFFF
     query = text(
-        "SELECT pg_blocking_pids(pid) FROM pg_stat_activity"
-        " WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'"
-        " AND datname = current_database()"
+        "SELECT pid, pg_blocking_pids(pid) FROM pg_locks"
+        " WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1"
+        " AND classid::bigint = :high AND objid::bigint = :low"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
     )
+    params = {"high": unsigned >> 32, "low": unsigned & 0xFFFFFFFF}
     async with asyncio.timeout(HOLD_SECONDS):
         while True:
             async with world.engine.connect() as connection:
-                blockers = (await connection.execute(query)).scalars().all()
-            if blockers:
-                return list(blockers)
+                rows = (await connection.execute(query, params)).all()
+            if rows:
+                ((pid, blockers),) = rows
+                return pid, list(blockers)
             await asyncio.sleep(0.05)
 
 
 # Packet 044 AC9: a drop between X and Y in In Progress and a reorder of Z to the top of the same
 # column, on the project board. Review round 2 (Codex finding 5): the first write holds after it
-# has the destination column lock and every task row of that column. The test proves that the
-# second write waits for the column lock (`pg_blocking_pids`), then releases the first. So each
+# has the destination column lock and every task row of that column. Round 3 (finding 6): the
+# test finds the backend that waits for the advisory lock of that column. It checks that
+# `pg_blocking_pids()` names exactly the first write, then releases it. So each
 # order runs in its own lock order. Both give In Progress [Z, X, A, Y] on the project board, and
 # the drop puts A at the bottom of the team column (DEC-27). No deadlock and no retry.
 @pytest.mark.parametrize("first", ["drop", "reorder"])
@@ -227,7 +255,7 @@ async def test_drop_against_reorder_in_destination(
         await _move(runtime, world, task_id, IN_PROGRESS)
     retries = _spy_on_retries(monkeypatch)
     held = task_service if first == "drop" else reorder_module  # each module binds the helper
-    hold = _hold_after(monkeypatch, held, "lock_task_rows")
+    hold = _PidHold(monkeypatch, held)
     owner = await world.actor("owner")
     drop = TaskMove(
         status=IN_PROGRESS,
@@ -241,13 +269,23 @@ async def test_drop_against_reorder_in_destination(
         "reorder": lambda: reorder_task(runtime, owner, z, top),
     }
     holding = asyncio.ensure_future(writes[first]())
-    async with asyncio.timeout(HOLD_SECONDS):
-        await hold.arrived.wait()
-    waiting = asyncio.ensure_future(writes["reorder" if first == "drop" else "drop"]())
-    assert len(await _wait_for_column_lock(world)) == 1  # one holder: the first write
-    assert not waiting.done()
-    hold.release.set()
-    results = await asyncio.gather(holding, waiting, return_exceptions=True)
+    waiting: asyncio.Future[Any] | None = None
+    try:
+        async with asyncio.timeout(HOLD_SECONDS):
+            await hold.arrived.wait()
+        waiting = asyncio.ensure_future(writes["reorder" if first == "drop" else "drop"]())
+        destination = Column(Board.PROJECT, INTRANET, IN_PROGRESS)
+        second, blockers = await _column_waiter(world, destination)
+        assert (second != hold.pid, blockers) == (True, [hold.pid])  # the first write blocks it
+        assert not waiting.done()
+        hold.release.set()
+        results = await asyncio.gather(holding, waiting, return_exceptions=True)
+    finally:
+        hold.release.set()
+        pending = [task for task in (holding, waiting) if task is not None and not task.done()]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     assert not any(isinstance(result, BaseException) for result in results), results
     assert retries == []
     columns = await _columns(world, TODO, IN_PROGRESS)
