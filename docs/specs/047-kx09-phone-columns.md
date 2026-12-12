@@ -86,11 +86,17 @@ Out of scope / non-goals:
 - The page address and the history state do not change. The AT-108 address checker therefore needs no new query key.
 - An unknown stored value gives To Do. A select value that is not a column of the board answer changes nothing.
 - When the browser blocks the storage, the choice stays in page memory for the current page.
-- Every board load keeps the choice: Refresh, a window focus load, the reload after a move or a create, a filter or sort change and a later live load (DEC-17).
+- Every board load keeps the choice. Examples are Refresh, a window focus load, the reload after a move or a create, and a filter or sort change. A later live load (DEC-17) also keeps it.
 - Sign-out and an account switch clear the session storage (DEC-29.5, `clearBrowserState()`).
 
 ### Actions on the narrow view (KX-09, KX-07, KX-10, KX-11)
-- These stay as on the wide board, as native buttons, links and selects: Create task, Refresh, Sort by, the filters, the task title link, Move to, the reorder actions (Move up, Move down, Move to top, Move to bottom) and Load more.
+- These controls stay as on the wide board, as native buttons, links and selects:
+  - Create task, Refresh and Sort by
+  - the filters
+  - the task title link
+  - Move to
+  - the reorder actions: Move up, Move down, Move to top and Move to bottom
+  - Load more.
 - The task link opens the task page. KX-07 asks for a full page on narrow screens, and the task page is a full page.
 - Move to announces the result in the status line or the alert line, as now (packets 013 and 044). The moved card leaves the chosen column. The destination count in the selector grows after the reload.
 - Drag inside the chosen column still works with a pointer. A drag to another column is not possible, because only one column shows.
@@ -176,7 +182,7 @@ In Progress (4)
 - Team board narrow view (Increment 3): the team board can reuse `useNarrowView()`, `ColumnSelector` and `columnChoice.ts` with the team ID.
 - 06-delivery-and-acceptance.md, the Increment 2 part of AT-31: we recommend the note "narrow view: packet 047".
 - `docs/reviews/increment-2-acceptance.md`, section 7.2, the row "Use keyboard/narrow view": the KX-09 part can change to built when this packet merges.
-- Packet 033: the manual sessions of AT-31 check the selector by keyboard, pointer and screen reader at 320, 390 and 768 CSS pixels and at 200% zoom.
+- Packet 033: the manual sessions of AT-31 check the selector by keyboard, pointer and screen reader. We recommend the widths 320, 390 and 768 CSS pixels and 200% zoom.
 
 ## Open risks
 - Focus after Move to: the focused Move to button leaves with its card, on both viewports. Focus then goes to the page body. The move is announced. A later packet can move focus to the selector or to the next card.
@@ -187,4 +193,4 @@ In Progress (4)
 - 2026-12-12: a native select, not a tab list. A select works by tap and by keyboard with no custom key handling, and screen readers announce the option text with the count.
 - 2026-12-12: the session storage, not the page address, holds the choice. The address checker of AT-108 has no `column` key, and packet 048 changes that checker in parallel.
 - 2026-12-12: the breakpoint stays at 60rem, the value of main, and the hook is its one source.
-- 2026-12-12: the other columns are not rendered on the narrow view, so assistive technology does not reach hidden cards.
+- 2026-12-12: the other columns are not rendered on the narrow view, so the Vitest tests can prove that only one column shows.

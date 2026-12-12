@@ -231,6 +231,12 @@ Release policy:
   - the form offers the eligible people of the project through the existing people route. A "Before you save" section shows the project owner, the responsible team and the visibility. Create waits for the notes. No new route and no migration.
   - review round 2: the form keeps only people that the last successful list confirmed, and an access loss clears the choice. The notes state the full AC-15, AC-17, LIF-03, AC-02, AC-03 and AC-04 conditions.
   - review round 3: a `404` or `403` of the project read also clears the people. A queued create builds its body when it starts and sends nothing when the notes changed. The owner note adds the AC-04 and DEC-32.1 conditions.
+- The narrow view of the project board with the KX-09 column selector (packet `047-kx09-phone-columns`, KX-09, DEC-47.8, AT-31):
+  - on a viewport of 60rem or less, a native select labelled "Column" chooses the one column that the board shows. Each option names the column and its count under the active filters. Four columns never share the viewport
+  - the session storage of the tab keeps the choice for each project as a column key. A reload and a return from the task page keep it. The page address and the history state do not change. Sign-out clears it (DEC-29.5)
+  - Create task, the filters, the task link, Move to and the reorder actions stay on the narrow view. Moves stay announced, and the four empty states stay distinct
+  - the create form gives focus to its Title field when it opens, and back to Create task when it closes
+  - the stylesheet follows the class `board-narrow`, so `useNarrowView.ts` holds the one board breakpoint. No API change and no new dependency.
 - The live subscriptions and the per-recipient check (packet `028-live-subscriptions`, DEC-45, DEC-47.15, AC-27, ADR-0009):
   - the client messages `subscribe {sub, topic}` and `unsubscribe {sub}` for `project-board:{id}`, `task:{id}` and `user:{id}`. The check uses the REST read policy in a snapshot that loads the actor first. The answer is `subscribed {sub}`
   - a denied, missing, hidden or unknown topic gets `error {sub, code: not_found}`. The 51st subscription gets `error {sub, code: limit}`. A malformed message or a duplicate open `sub` closes with `protocol`
