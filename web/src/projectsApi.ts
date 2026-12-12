@@ -38,6 +38,20 @@ export function listProjects(interaction: Interaction): Promise<ApiResult<Projec
   return requestJson<ProjectPage>(`/api/v1/projects?limit=${PROJECT_PAGE_LIMIT}`, { interaction });
 }
 
+// Packet 045 (KX-06): the fields of one project that the task create notes show. Every project
+// reader reads them (`ProjectView`). The grant list is for the owner and administrators only.
+export interface ProjectSummary {
+  id: string;
+  display_id: string;
+  name: string;
+  owner: { id: string; name: string };
+  visibility: Visibility;
+}
+
+export function getProject(projectId: string, interaction: Interaction): Promise<ApiResult<ProjectSummary>> {
+  return requestJson<ProjectSummary>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { interaction });
+}
+
 // Creating a project is a user action (SES-01 item 3).
 export function createProject(
   body: ProjectCreateBody,

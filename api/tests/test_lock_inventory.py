@@ -38,7 +38,13 @@ Site = tuple[str, str, str]  # (module, function, lock)
 
 # The tests that record the locks of each write path (spec 035, "Write paths").
 PATHS: dict[str, list[str]] = {
-    "create": ["test_create_project_task", "test_create_operational_task"],
+    # Packet 045: the create with assignees, and against a concurrent membership removal.
+    "create": [
+        "test_create_project_task",
+        "test_create_operational_task",
+        "test_create_with_assignees",
+        "test_create_with_assignee_against_member_removal",
+    ],
     "move": ["test_move", "test_opposite_moves_across_two_columns"],
     "move out of Done": ["test_move_out_of_done"],
     "reorder": ["test_reorder", "test_reorder_against_move_on_one_column"],
@@ -169,13 +175,15 @@ SITES: dict[Site, list[str]] = {
         "dev-seed",
     ],
     ("pm.modules.tasks.assignees", "_insert", "insert task_assignment"): ["assignee add"],
+    ("pm.modules.tasks.service", "_insert_assignees", "insert task_assignment"): ["create"],
     (
         "pm.modules.notifications.service",
         "record_assignment_notification",
         "insert notification",
-    ): ["assignee add"],
-    # Step 5 after the task row: the actor and assignee `user` rows before the insert (packet 041)
-    ("pm.modules.tasks.assignees", "_lock_users", "for"): ["assignee add"],
+    ): ["assignee add", "create"],
+    # Step 5 after the task row: the actor and assignee `user` rows before the insert (packet
+    # 041). Packet 045 moved the helper to `assignment.py`. The create calls it too.
+    ("pm.modules.tasks.assignment", "lock_users", "for"): ["assignee add", "create"],
     # Step 5 after the task row: the team row FOR SHARE of a move out of Done (packet 023)
     ("pm.modules.tasks.service", "_refuse_retired_reopen", "for"): ["move out of Done"],
     # Step 6: the outbox lock, the last lock of every path with an event

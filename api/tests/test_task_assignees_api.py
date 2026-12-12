@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-import pm.modules.tasks.assignees as assignees_module
+import pm.modules.tasks.assignment as assignment_module
 from access_support import World, get, run
 from detail_support import (
     DETAIL_KEYS,
@@ -223,7 +223,8 @@ async def test_add_is_atomic(app: FastAPI, world: World, monkeypatch: pytest.Mon
 
     owner = await world.browser(app, "owner")
     created = await new_task(owner)
-    monkeypatch.setattr(assignees_module, "record_assignment_notification", fail_after)
+    # Packet 045: the add writes its notification through the shared `assignment.py`.
+    monkeypatch.setattr(assignment_module, "record_assignment_notification", fail_after)
     with pytest.raises(RuntimeError):
         await assign(owner, created["id"], world.users["contributor"])
     assert await count(world.engine, "SELECT count(*) FROM task_assignment") == 0

@@ -14,7 +14,13 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from pm.common.text import StorableText
 from pm.modules.projects.enums import Visibility
-from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, Board, WorkflowState
+from pm.modules.tasks.enums import (
+    ASSIGNEES_MAX,
+    DESCRIPTION_MAX,
+    TASK_TITLE_MAX,
+    Board,
+    WorkflowState,
+)
 
 
 class _Strict(BaseModel):
@@ -34,13 +40,26 @@ Title = Annotated[
 Description = Annotated[StorableText, Field(max_length=DESCRIPTION_MAX)]
 
 
+def distinct(value: list[uuid.UUID]) -> list[uuid.UUID]:
+    """Packet 045 (task fields table, P): no duplicate assignment, so each person once."""
+    if len(set(value)) != len(value):
+        raise ValueError("must name each person once")
+    return value
+
+
+AssigneeIds = Annotated[list[uuid.UUID], Field(max_length=ASSIGNEES_MAX), AfterValidator(distinct)]
+
+
 class TaskCreate(_Strict):
-    """KX-06: title (required), description (optional), one team, project or operational."""
+    """KX-06: title (required), description (optional), one team, project or operational.
+
+    Packet 045: optional multiple assignees (TK-03), saved in the same transaction."""
 
     title: Title
     description: Description | None = None
     team_id: uuid.UUID
     project_id: uuid.UUID | None = None
+    assignee_ids: AssigneeIds = []
 
 
 class ReorderEdge(StrEnum):

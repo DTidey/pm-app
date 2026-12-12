@@ -19,6 +19,7 @@ class WorkflowState(StrEnum):
 DISPLAY_PREFIX = "T-"  # DEC-26
 TASK_TITLE_MAX = 250  # 01-work-management, section 12.1 (P)
 DESCRIPTION_MAX = 20000  # 01-work-management, section 12.1 (P), projects and tasks
+ASSIGNEES_MAX = 100  # packet 045: the assignees of one create request (P, the BK-01 bound)
 
 
 class Board(StrEnum):

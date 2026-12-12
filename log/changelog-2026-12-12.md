@@ -64,6 +64,58 @@
 - David decided PM-85 A: this is the last round, and further race cases of this class are non-blocking.
 - The real control is the check before send under both locks, with the fail-closed deadline. A race case can give an extra frame, an extra refetch or a late closure. It cannot give a frame that the check before send denies.
 
+# Packet 045, KX-06 in the task create form
+
+## Why the form reuses the board people route
+- The brief allowed a new candidate read by team and project. For a project task, the candidates do not depend on the team (TK-03.P: "Project-task assignment does not require membership of the responsible team").
+- `GET /api/v1/projects/{project_id}/board/people` (packet 024) returns `eligible_project_people(project_id)`. That is the exact candidate set of a project task. It reads its actor in its snapshot (packet 039).
+- The form exists only on the project board. A new route duplicates the read, its cursor and its inventory entries for no gain. The team board form (Increment 3) needs the operational candidates, so that route waits for it.
+
+## Why the assignee check comes after the create authority
+- A viewer or an actor who cannot create in the project must learn nothing about people. So the order is: role, project, team, `authorize()`, then the people.
+- An ineligible and an unknown ID get the same body as the assignee add. So the create tells the actor nothing beyond the eligible list, which the actor reads already.
+
+## Why the `user` rows are locked before the task insert
+- The task insert checks the foreign key `created_by` and takes `FOR KEY SHARE` on the actor row. With assignees, a later lock of a lower assignee ID breaks the ID order of DEC-29.4 step 5.
+- So `lock_users()` runs after the column locks and before the insert, with the actor and all assignees in one statement. Every later foreign key check finds its row held. The recorder test shows the exact records in both ID orders.
+- A create without assignees skips the lock, so its packet 035 records do not change.
+
+## Why the create emits no detail events for its assignees
+- The assignee add emits `column.changed {detail}` and `task.changed {detail}` so that open boards and task pages reload.
+- No client can hold the page or the card of a task that did not exist before the commit. `column.changed {created}` already reloads the To Do column with the assignees.
+- `notifications.changed` stays, because an assignee's inbox and unread count exist already.
+
+## Why 100 assignees at most
+- KX-06 sets no limit. A bound keeps one request and one transaction small. BK-01 uses 100 for one bulk selection, so the same number is easy to explain.
+
+## Why Create waits for the notes
+- KX-06 says "Show owner/team/visibility implications before the user saves". A form that saves while the notes are missing breaks that rule.
+- A failed project read shows a message and "Try again". A window focus reloads it too.
+
+## Why the notes name no grantee
+- Every project reader reads the owner and the visibility (`ProjectView`). The grant list is for the owner and administrators only (AC-12). So a restricted project note says "the people and teams with access" without names.
+
+## Packet 045 review round 2: why the form keeps only confirmed people
+- The first version hid a person that a reload removed, but kept the person in the state. A later failed reload showed the person again and sent the ID.
+- The rule now: the form shows and sends only people that the last successful list confirmed. A `404` or `403` means access loss, so the choice clears.
+- A plain failure keeps the last successful list. The server still checks every ID, and the form sends nothing that the server never confirmed.
+- The state update runs during render when the people answer changes. This is the React pattern for state that follows an input, and it needs no effect.
+
+## Packet 045 review round 2: why the notes now state each full condition
+- A note that shortens a rule tells the user something false. For example, an owner of one project alone cannot move the task to another project.
+- So each note states the full AC-15, AC-17, AC-02, AC-03 and AC-04 condition. The owner note also states LIF-03, because the server checks it on every move.
+
+## Packet 045 review round 3: why the project read also clears the people
+- The people list belongs to the project. When the project read answers `404` or `403`, the user lost access to the project and so to its people (AC-29).
+- A people reload can fail with `500` or still wait. So the form cannot wait for the people read to clear the names.
+- After an access loss, a late successful people answer does not show the list again. A people read must follow a successful project read. The form asks for it at once.
+
+## Packet 045 review round 3: why a queued create checks the notes again
+- A create can wait in the board queue behind a Refresh. A reload can change the people or the notes in that time.
+- The create builds its body when it starts, from refs, as it reads the CSRF token. So it never sends a person that the form removed.
+- The user confirmed the notes that the form showed at Create. When they changed, the create sends nothing and asks the user to read them again.
+- No new loading state in `useApiData`: the check compares the last successful answers only. The server checks eligibility in the write transaction for the race after the send.
+
 # Packet 044: drag to another column with a drop position
 
 ## Why the drop position is part of the move

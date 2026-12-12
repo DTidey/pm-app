@@ -20,6 +20,7 @@ import {
   json,
   settle,
   stubApi,
+  taskFormRoutes,
   watchBody,
 } from "./testSupport";
 
@@ -380,6 +381,7 @@ test("a focus check that returns another user drops every draft and all data of 
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
     [BOARD]: sequence(A_BOARD, () => lateA.promise, () => json(board([card(2, "todo")]))),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     "POST /api/v1/tasks": () => json({ display_id: "T-3" }, 201),
   });
@@ -414,6 +416,7 @@ test("a focus check that returns the same user keeps the draft and the board", a
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
     [BOARD]: () => json(board([first, second])),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     [`POST /api/v1/tasks/${second.id}/reorder`]: () => json(second),
     [`GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`]: () =>
@@ -460,6 +463,7 @@ test("a create queued behind a Refresh sends the token rotated meanwhile", async
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
     [BOARD]: sequence(A_BOARD, () => pendingRefresh.promise, A_BOARD),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     "POST /api/v1/tasks": () => json({ display_id: "T-3" }, 201),
   });
@@ -483,6 +487,7 @@ test("a focus check that returns signed out leaves nothing of the old user", asy
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json({ type: "unauthenticated" }, 401)),
     [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -511,6 +516,7 @@ test("a restored page hides all content until /me answers, then shows the new us
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => restoredMe.promise),
     [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -566,6 +572,7 @@ test("a 401 while the account switch clears the browser state stops the switch",
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     "POST /api/v1/tasks": () => create.promise,
   });
@@ -638,6 +645,7 @@ async function resumeWith(meAnswer: Handler, extra: Record<string, Handler> = {}
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
     [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     ...extra,
   });
@@ -692,6 +700,7 @@ test("a focus that follows a hidden period also hides the content until /me answ
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -713,6 +722,7 @@ test("a plain focus with no hidden period hides nothing while /me runs", async (
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -733,6 +743,7 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
     [BOARD]: sequence(A_BOARD, () => json({ type: "unauthenticated" }, 401)),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -771,6 +782,7 @@ test("a failed resume check keeps the content hidden until a later check confirm
       () => json(ME),
     ),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -793,6 +805,7 @@ function twoPendingReads(extra: Record<string, Handler> = {}) {
   const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => older.promise, () => newer.promise),
     [BOARD]: sequence(A_BOARD, A_BOARD, () => json(board([card(2, "todo")]))),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     ...extra,
   });
@@ -864,6 +877,7 @@ test("an older /me that fails after a boundary changes nothing", async () => {
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => restoreRead.promise, () => resumeRead.promise),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -1283,6 +1297,7 @@ test("a page restored from the back-forward cache hides the content before the f
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => restoredMe.promise),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -1304,6 +1319,7 @@ test("a resumed tab hides the content in the visibilitychange task, before the f
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
     [BOARD]: A_BOARD,
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -1325,6 +1341,7 @@ test("a screen 401 that answers before /me purges the history state and the stor
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
     [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -1361,6 +1378,7 @@ test("a screen 401 shows the sign-in link only after the Cache Storage purge end
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => focusMe.promise),
     [BOARD]: sequence(A_BOARD, () => json({}, 401)),
+    ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
@@ -1431,7 +1449,7 @@ test("after a screen 401, Back to a stamped entry of A drops its filter while si
     "/my-tasks?state=todo&state=in_progress&state=blocked&state=done",
   );
   window.history.pushState(null, "", `/projects/${PROJECT_ID}`);
-  signedIn({ [BOARD]: () => json({ type: "unauthenticated" }, 401), [TEAMS]: TEAM_PAGE });
+  signedIn({ [BOARD]: () => json({ type: "unauthenticated" }, 401), ...taskFormRoutes(), [TEAMS]: TEAM_PAGE });
   render(<App />);
   await screen.findByRole("link", { name: "Sign in" });
   act(() => {

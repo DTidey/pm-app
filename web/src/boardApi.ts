@@ -58,6 +58,8 @@ export interface TaskCreateBody {
   description?: string;
   team_id?: string;
   project_id: string;
+  // Packet 045 (KX-06): the chosen assignees. The server saves them with the task.
+  assignee_ids?: string[];
 }
 
 // Packet 024: the filter parameters follow the sort (KX-03). No filter adds nothing.
@@ -125,6 +127,27 @@ export function getBoardPeople(
     path += `&cursor=${encodeURIComponent(cursor)}`;
   }
   return requestJson<PersonPage>(path, { interaction });
+}
+
+// Packet 045 (KX-06): every page of the eligible people of the project. They are the assignee
+// candidates of a new project task, whatever the team (TK-03.P).
+export async function listEligiblePeople(
+  projectId: string,
+  interaction: Interaction,
+): Promise<ApiResult<Person[]>> {
+  const people: Person[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page: ApiResult<PersonPage> = await getBoardPeople(projectId, cursor, interaction);
+    if (page.kind !== "ok") {
+      return page;
+    }
+    people.push(...page.data.items);
+    cursor = page.data.next_cursor;
+    if (cursor === null) {
+      return { kind: "ok", data: people };
+    }
+  }
 }
 
 // Packet 017 (KX-10): the board and the column that the board showed, and the placement. No

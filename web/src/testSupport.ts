@@ -64,6 +64,25 @@ export function board(
   return result;
 }
 
+// Packet 045: the two reads of the Create task form, the project (for the notes) and the eligible
+// people (for the assignee picker). A test that opens the form spreads `taskFormRoutes()` into its
+// handlers. An organisation project and no eligible person by default.
+export const PROJECT_READ = `GET /api/v1/projects/${PROJECT_ID}`;
+export const PEOPLE_READ = `GET /api/v1/projects/${PROJECT_ID}/board/people?limit=200`;
+export const OWNER = { id: "0190-owner", name: "Olive Owner" };
+
+export function projectSummary(visibility: "organisation" | "restricted" = "organisation") {
+  return { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch", owner: OWNER, visibility };
+}
+
+export function peoplePage(items: { id: string; name: string }[], next_cursor: string | null = null) {
+  return json({ items, total: items.length, next_cursor });
+}
+
+export function taskFormRoutes(): Record<string, Handler> {
+  return { [PROJECT_READ]: () => json(projectSummary()), [PEOPLE_READ]: () => peoplePage([]) };
+}
+
 // Requests that no handler answers. The production code catches a rejected fetch, so a throw
 // alone does not fail a test. `testSetup.ts` checks this list after every test.
 const unexpected: string[] = [];
