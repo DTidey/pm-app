@@ -65,13 +65,26 @@ class TeamChangedEntry(_Entry):
     to_team: TeamLabel
 
 
+class ProjectChangedEntry(_Entry):
+    """Packet 043: a project-link change. A null project is operational work."""
+
+    action: Literal["task.project_changed"]
+    from_project: ProjectLabel | None
+    to_project: ProjectLabel | None
+
+
 class AssigneeEntry(_Entry):
     action: Literal["task.assignee_added", "task.assignee_removed"]
     assignee: UserRef
 
 
 ActivityEntry = Annotated[
-    CreatedEntry | WorkflowEntry | EditedEntry | TeamChangedEntry | AssigneeEntry,
+    CreatedEntry
+    | WorkflowEntry
+    | EditedEntry
+    | TeamChangedEntry
+    | ProjectChangedEntry
+    | AssigneeEntry,
     Field(discriminator="action"),
 ]
 

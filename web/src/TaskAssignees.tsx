@@ -32,16 +32,25 @@ interface TaskAssigneesProps {
 export function TaskAssignees(props: TaskAssigneesProps) {
   const { task, writer, busy, csrfToken, request, write, report } = props;
   const [candidates, setCandidates] = useState<Person[] | null>(null);
+  // Packet 043 round 3: the task load that the shown list belongs to. Add waits for a list of the
+  // current load, so it never combines an older eligibility list with a newer task.
+  const [listLoad, setListLoad] = useState<TaskDetail | null>(null);
   const [chosen, setChosen] = useState("");
   const loads = useRef(0);
-  // Review round 1: eligibility depends on the responsible team and the project, so the list
-  // reloads when either changes. A stale list goes at once, and an older answer changes nothing.
+  const shownScope = useRef("");
+  // Review round 1: eligibility depends on the responsible team and the project. A list of
+  // another scope goes at once, and an older answer changes nothing. Packet 043 (round 2):
+  // eligibility also depends on grants and memberships, which the task fields do not show, so
+  // the list reloads after every load of the task, also a focus reload.
   const scope = `${task.team.id}:${task.project?.id ?? ""}`;
 
   useEffect(() => {
     const load = ++loads.current;
-    setCandidates(null);
-    setChosen("");
+    if (shownScope.current !== scope) {
+      shownScope.current = scope;
+      setCandidates(null);
+      setChosen("");
+    }
     if (!writer) {
       return;
     }
@@ -51,8 +60,10 @@ export function TaskAssignees(props: TaskAssigneesProps) {
       }
       // A denied or failed list shows no add control. The server still checks every add.
       setCandidates(result.kind === "ok" ? result.data : null);
+      setListLoad(task);
     });
-  }, [writer, request, task.id, scope]);
+  }, [writer, request, task, scope]);
+  const current = listLoad === task;
 
   const assigned = new Set(task.assignees.map((person) => person.id));
   const free = (candidates ?? []).filter((person) => !assigned.has(person.id));
@@ -112,10 +123,10 @@ export function TaskAssignees(props: TaskAssigneesProps) {
           </select>
           <button
             type="button"
-            disabled={busy || selected === ""}
+            disabled={busy || selected === "" || !current}
             onClick={() => {
               const person = free.find((item) => item.id === selected);
-              if (person !== undefined) {
+              if (person !== undefined && current) {
                 void change(person, true);
               }
             }}

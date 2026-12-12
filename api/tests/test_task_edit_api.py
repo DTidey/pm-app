@@ -170,12 +170,14 @@ async def test_stale_revision(app: FastAPI, world: World) -> None:
     assert len(await events(world.engine, created["id"])) == 2
 
 
-# AC5 (AC-15 "every write path"): a project field, an empty body and invalid values give 422
+# AC5: an empty body and invalid values give 422. Packet 043 (AT-18): `project_id` is now a field
+# of the general update with the AC-15 checks, so only a malformed value or a body that also
+# changes the team gives 422 here (test_project_link_api.py has the link cases).
 @pytest.mark.parametrize(
     "body",
     [
-        {"project_id": None},
-        {"title": "T", "project_id": str(uuid.uuid7())},
+        {"project_id": "not-a-uuid"},
+        {"team_id": str(DATA), "project_id": None},
         {},
         {"title": " "},
         {"title": None},

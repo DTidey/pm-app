@@ -2,20 +2,30 @@
 // title and ID, status, project or Operational, responsible team, assignees, description and
 // activity. There are no custom fields and no comments yet, so those sections are absent.
 //
-// No project-link control: no project-link operation exists (KX-07: only for an actor who can
-// perform it). The server checks every request. The screens only hide what a role cannot use.
-import { useLayoutEffect, useRef, useState } from "react";
+// Packet 043: the project-link control comes after the facts. It shows only for an actor who can
+// perform the operation (KX-07). The server checks every request. The screens only hide what a
+// role cannot use.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
-import { type BoardReturn, type Navigate, PROJECTS_PATH, boardReturn, projectPath } from "./route";
+import {
+  type BoardReturn,
+  type Navigate,
+  PROJECTS_PATH,
+  boardReturn,
+  projectPath,
+  rememberTaskOpening,
+  taskOpening,
+} from "./route";
 import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
+import { TaskProjectLink } from "./TaskProjectLink";
 import { useTaskPage } from "./useTaskPage";
 
 interface TaskDetailProps {
@@ -29,13 +39,19 @@ interface TaskDetailProps {
 // history state holds the sort keys only, and they pass the board's own parser again.
 // Packet 024: also the filter keys. The board entry gets the same state, so the board restores
 // its text term from page memory (KX-07).
-function backLink(task: Task | null): { to: string; label: string; state?: BoardReturn } {
-  if (task?.project == null) {
+// Packet 043 (round 2): the state is validated against the project of the task at the first
+// load of the page (`opening`), so a project-link move or a detachment still returns to the
+// board that opened the task, with its filters.
+function backLink(
+  task: Task | null,
+  opening: string | null | undefined,
+): { to: string; label: string; state?: BoardReturn } {
+  const state = boardReturn();
+  const projectId = state != null && state.projectId === opening ? opening : task?.project?.id;
+  if (projectId == null) {
     return { to: PROJECTS_PATH, label: "All projects" };
   }
-  const projectId = task.project.id;
   const board = projectPath(projectId);
-  const state = boardReturn();
   if (state?.projectId !== projectId) {
     return { to: board, label: "Back to board" };
   }
@@ -66,8 +82,19 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setAlert(nextAlert);
   };
   const task = page.task?.kind === "ok" ? page.task.data : null;
+  // The project of the task at the first load: the board that can have opened this page. Round
+  // 3: it lives in the history entry too, so a remount after a move reads the first value.
+  const [opening, setOpening] = useState<string | null | undefined>(() => taskOpening(taskId));
+  if (opening === undefined && task !== null) {
+    setOpening(task.project?.id ?? null);
+  }
+  useEffect(() => {
+    if (opening !== undefined && taskOpening(taskId) !== opening) {
+      rememberTaskOpening(taskId, opening);
+    }
+  }, [opening, taskId]);
   const writer = canWrite(me.role);
-  const back = backLink(task);
+  const back = backLink(task, opening);
 
   return (
     <section aria-labelledby="task-heading">
@@ -97,6 +124,16 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
             <dt>Responsible team</dt>
             <dd>{task.team.name}</dd>
           </dl>
+          {writer && (
+            <TaskProjectLink
+              task={task}
+              busy={page.busy}
+              csrfToken={csrfToken}
+              request={page.request}
+              write={page.write}
+              report={report}
+            />
+          )}
           <TaskAssignees
             task={task}
             writer={writer}

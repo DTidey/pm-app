@@ -53,6 +53,8 @@ PATHS: dict[str, list[str]] = {
     "reorder, stale column": ["test_reorder_stale_column"],
     "text edit": ["test_text_edit"],
     "team change": ["test_team_change", "test_move_against_team_change"],
+    # Packet 043: the project-link change, an access change like the team change.
+    "project link": ["test_project_link"],
     # Packet 041 (PM-40 A) closes the step 5 order gap of packet 035.
     "assignee add": ["test_assignee_add", "test_opposite_assignee_adds"],
     "assignee remove": ["test_assignee_remove"],
@@ -66,7 +68,15 @@ PATHS: dict[str, list[str]] = {
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
-TASK_PATHS = ["create", "move", "text edit", "team change", "assignee add", "assignee remove"]
+TASK_PATHS = [
+    "create",
+    "move",
+    "text edit",
+    "team change",
+    "project link",
+    "assignee add",
+    "assignee remove",
+]
 
 SITES: dict[Site, list[str]] = {
     # Step 3: the board column locks, and their callers
@@ -76,6 +86,7 @@ SITES: dict[Site, list[str]] = {
         "reorder",
         "reorder, stale column",
         "team change",
+        "project link",
         "dev-seed",
     ],
     ("pm.modules.tasks.service", "_insert_task", "lock_columns"): ["create"],
@@ -85,17 +96,23 @@ SITES: dict[Site, list[str]] = {
         "reorder, stale column",
     ],
     ("pm.modules.tasks.edit", "_new_team_columns", "lock_columns"): ["team change"],
+    ("pm.modules.tasks.link", "lock_link_projects", "lock_columns"): ["project link"],
     ("pm.operator.demo_fixture", "lock_demo_columns", "lock_columns"): ["dev-seed"],
     # Step 4: the task row locks, and their callers
     ("pm.modules.tasks.service", "_lock_task", "for"): [
         "move",
         "text edit",
         "team change",
+        "project link",
         "assignee add",
         "assignee remove",
     ],
     ("pm.modules.tasks.service", "move_task.work", "_lock_task"): ["move"],
-    ("pm.modules.tasks.edit", "_update", "_lock_task"): ["text edit", "team change"],
+    ("pm.modules.tasks.edit", "_update", "_lock_task"): [
+        "text edit",
+        "team change",
+        "project link",
+    ],
     ("pm.modules.tasks.assignees", "_locked_record", "_lock_task"): [
         "assignee add",
         "assignee remove",
@@ -116,7 +133,11 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
     ("pm.operator.demo_fixture", "_insert_task", "task.insert"): ["dev-seed"],
     ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move"],
-    ("pm.modules.tasks.edit", "_apply", "task.update"): ["text edit", "team change"],
+    ("pm.modules.tasks.edit", "_apply", "task.update"): [
+        "text edit",
+        "team change",
+        "project link",
+    ],
     ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
     ("pm.modules.tasks.reorder", "_write_rank", "task.update"): ["reorder", "reorder repair"],
     ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): [

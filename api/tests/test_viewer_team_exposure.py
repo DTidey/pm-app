@@ -55,6 +55,10 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/tasks/{task_id}/assignee-candidates": [
         f"/api/v1/tasks/{uuid.uuid7()}/assignee-candidates"
     ],
+    # Packet 043: the project-link options. A viewer reads no task, so 404.
+    "/api/v1/tasks/{task_id}/project-link-options": [
+        f"/api/v1/tasks/{uuid.uuid7()}/project-link-options"
+    ],
     # Packet 024: a viewer gets 403 on the people of a visible board and 404 on the others, and
     # 403 on both My tasks routes (AC-21).
     "/api/v1/projects/{project_id}/board/people": [
@@ -94,6 +98,8 @@ API_WRITE_ROUTES = {
     # task read above. Viewers get 404 (test_task_edit_denials.py).
     "/api/v1/tasks/{task_id}/assignees",
     "/api/v1/tasks/{task_id}/assignees/{user_id}",
+    # Packet 043: the project-link change. Viewers get 404 (test_project_link_denials.py).
+    "/api/v1/tasks/{task_id}/project-link",
     # Packet 031: Mark read and Mark all read. Viewers get 403 (test_inbox_api.py).
     "/api/v1/me/notifications/{notification_id}/read",
     "/api/v1/me/notifications/read-all",

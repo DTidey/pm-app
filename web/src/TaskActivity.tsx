@@ -34,6 +34,8 @@ export function describe(entry: ActivityEntry): string {
       return `Changed ${entry.fields.map((field) => FIELD_NAMES[field]).join(" and ")}.`;
     case "task.team_changed":
       return `Changed the responsible team from ${teamName(entry.from_team)} to ${teamName(entry.to_team)}.`;
+    case "task.project_changed":
+      return `Changed the project from ${projectText(entry.from_project)} to ${projectText(entry.to_project)}.`;
     case "task.assignee_added":
       return `Added ${personName(entry.assignee)} as an assignee.`;
     case "task.assignee_removed":

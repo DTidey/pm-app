@@ -191,6 +191,13 @@ def eligible_assignees(
 
 
 def _writer() -> ColumnElement[bool]:
+    return task_reader()
+
+
+def task_reader() -> ColumnElement[bool]:
+    """The condition that the outer `user` row can read task records at all: an enabled
+    Contributor or administrator (AC-01, AC-02, AC-04). Packet 043 uses it for the destination
+    audience of a project-link change."""
     return and_(
         user.c.suspended.is_(False),
         user.c.role.in_([Role.CONTRIBUTOR.value, Role.SERVICE_ADMINISTRATOR.value]),

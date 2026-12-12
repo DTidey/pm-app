@@ -13,6 +13,10 @@ first, then the same locks, and the increment in the same transaction. No lock i
 Packet 026 (spec 025, sections c and d3): a text change adds `column.changed {detail}` and
 `task.changed {detail}`. A team change adds `column.changed {scope}` and `task.changed {scope}`
 with the old team, and the increment adds `access.changed` with the old and new team.
+
+Packet 043 (AC-15): a body with another `project_id` is a project-link change (`link.py`). It is
+an access change too, so it restarts in the same way. The link endpoint calls `update_task()`
+with a body that holds only `project_id`, so both write paths run the same checks.
 """
 
 from __future__ import annotations
@@ -32,20 +36,23 @@ from pm.modules.activity.service import edited_details, record_task_activity, te
 from pm.modules.tasks.detail import read_detail
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.errors import RevisionConflictError
+from pm.modules.tasks.link import (
+    NewProject,
+    check_link,
+    link_change,
+    link_values,
+    lock_link_projects,
+    new_project,
+    record_link,
+)
 from pm.modules.tasks.models import task
 from pm.modules.tasks.ranks import Board, Column, bottom_rank, lock_columns
 from pm.modules.tasks.schemas import TaskDetail, TaskUpdate
 from pm.modules.tasks.service import _lock_task, _read_row, _reference_team
-from pm.policy.actions import Action, ProjectRecord, TaskRecord, TaskUpdateRecord, authorize
+from pm.policy.actions import Action, TaskRecord, TaskUpdateRecord, authorize
 from pm.policy.actor import Actor
-from pm.policy.errors import ForbiddenError
-from pm.policy.write import (
-    LockMode,
-    WriteAuthority,
-    bump_disclosure_revision,
-    lock_projects,
-    run_protected_write,
-)
+from pm.policy.errors import ForbiddenError, NotFoundError
+from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 TEXT_FIELDS = ("title", "description")
 Work = Callable[[AsyncConnection, WriteAuthority], Awaitable[TaskDetail]]
@@ -76,24 +83,52 @@ async def _new_team_columns(connection: AsyncConnection, actor: Actor, team_id: 
     await lock_columns(connection, [Column(Board.TEAM, team_id, state) for state in WorkflowState])
 
 
+@dataclass(frozen=True)
+class _Scope:
+    """The task after a team change, for the event payloads."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID | None
+    team_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class _Changes:
+    """What one update changes: text fields, the team (packet 019) or the project (packet 043)."""
+
+    fields: list[str]
+    new_team: uuid.UUID | None
+    link: NewProject | None
+
+
+async def _values(connection: AsyncConnection, locked: Any, changes: _Changes) -> dict[str, Any]:
+    """The scope columns of the change: the team (packet 019) or the project (packet 043)."""
+    values: dict[str, Any] = {}
+    if changes.new_team is not None:
+        # KX-04: the card enters the new team board at the bottom of its current column. The
+        # project board rank stays: the task stays on its project board.
+        column = Column(Board.TEAM, changes.new_team, WorkflowState(locked.workflow_state))
+        values["team_id"] = changes.new_team
+        values["team_board_rank"] = await bottom_rank(connection, column)
+    if changes.link is not None:
+        values.update(await link_values(connection, locked, changes.link))
+    if values:
+        values["scope_revision"] = task.c.scope_revision + 1  # CON-01: a scope change
+    return values
+
+
 async def _apply(
     connection: AsyncConnection,
     actor: Actor,
     locked: Any,
     body: TaskUpdate,
-    new_team: uuid.UUID | None,
+    changes: _Changes,
     events: OutboxEvents,
 ) -> None:
     """Write the changed values and one event for each kind of change (ACT-01)."""
-    fields = _changed_fields(body, locked)
+    fields, new_team = changes.fields, changes.new_team
     values: dict[str, Any] = {name: getattr(body, name) for name in fields}
-    if new_team is not None:
-        # KX-04: the card enters the new team board at the bottom of its current column. The
-        # project board rank stays: the task stays on its project board.
-        column = Column(Board.TEAM, new_team, WorkflowState(locked.workflow_state))
-        values["team_id"] = new_team
-        values["team_board_rank"] = await bottom_rank(connection, column)
-        values["scope_revision"] = task.c.scope_revision + 1  # CON-01: a team change
+    values.update(await _values(connection, locked, changes))
     if not values:
         return
     values.update(
@@ -112,6 +147,8 @@ async def _apply(
             connection, action=ActivityAction.TASK_TEAM_CHANGED, details=details, **event
         )
     _live_events(events, locked, fields, new_team)
+    if changes.link is not None:
+        await record_link(connection, actor, locked, changes.link, events)
 
 
 def _live_events(
@@ -128,15 +165,6 @@ def _live_events(
         task_changed(events, moved, Change.SCOPE, ["team_id"], old_team_id=locked.team_id)
 
 
-@dataclass(frozen=True)
-class _Scope:
-    """The task after a team change, for the event payloads."""
-
-    id: uuid.UUID
-    project_id: uuid.UUID | None
-    team_id: uuid.UUID
-
-
 def _team_change(locked: Any, new_team: uuid.UUID) -> dict[str, Any]:
     """The `access.changed` payload: the hub reads the old and the new team (spec 025, d3)."""
     return {
@@ -149,7 +177,21 @@ def _team_change(locked: Any, new_team: uuid.UUID) -> dict[str, Any]:
 
 
 class _AccessChangeNeeded(Exception):
-    """The body names another team: restart the update as an access change (packet 036)."""
+    """The body names another team (packet 036) or another project (packet 043): restart the
+    update as an access change."""
+
+
+def _check(actor: Actor, locked: Any, projects: Any, changes: _Changes, link_request: bool) -> None:
+    """AC-08 and AC-17 (packet 019). A project-link change also needs AC-15. Every denial of a
+    request that names `project_id`, also the current project, gets the missing-task answer
+    (section 2.1, DEC-37.8). A text-only update keeps its 403."""
+    project = projects.get(locked.project_id) if locked.project_id is not None else None
+    record = TaskRecord(locked.id, locked.team_id, locked.archived, project)
+    allowed = authorize(actor, Action.TASK_UPDATE, TaskUpdateRecord(record, changes.new_team))
+    if not allowed:
+        raise NotFoundError() if link_request else ForbiddenError()
+    if changes.link is not None:
+        check_link(actor, record, projects, changes.link)
 
 
 async def _update(
@@ -163,31 +205,32 @@ async def _update(
 ) -> TaskDetail:
     """One attempt of the update, after the `disclosure_revision` lock of `run_protected_write()`.
 
-    In the shared mode, no team change can commit during the transaction (each one holds the row
-    exclusively), so the unlocked first read shows the committed team. A different team then
-    restarts the update before any other lock.
+    In the shared mode, no team or project change can commit during the transaction (each one
+    holds the row exclusively), so the unlocked first read shows the committed scope. A different
+    team or project then restarts the update before any other lock.
     """
     seen = await _read_row(connection, actor, task_id)  # no lock yet: it names the locks
-    new_team = _new_team(body, seen)
-    if new_team is not None and not access_change:
+    changes = _Changes(_changed_fields(body, seen), _new_team(body, seen), new_project(body, seen))
+    scope_change = changes.new_team is not None or changes.link is not None
+    if scope_change and not access_change:
         raise _AccessChangeNeeded()
-    projects: dict[uuid.UUID, ProjectRecord] = {}
-    if seen.project_id is not None:
-        projects = await lock_projects(connection, actor, {seen.project_id: LockMode.SHARE})
-    if new_team is not None:
-        await _new_team_columns(connection, actor, new_team)
+    projects = await lock_link_projects(connection, actor, seen, changes.link)
+    if changes.new_team is not None:
+        await _new_team_columns(connection, actor, changes.new_team)
     locked = await _lock_task(connection, actor, task_id)
     if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
-    record = TaskRecord(locked.id, locked.team_id, locked.archived, projects.get(seen.project_id))
-    if not authorize(actor, Action.TASK_UPDATE, TaskUpdateRecord(record, new_team)):
-        raise ForbiddenError()
+    _check(actor, locked, projects, changes, "project_id" in body.model_fields_set)
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
-    await _apply(connection, actor, locked, body, new_team, events)
-    if new_team is not None:
+    changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link)
+    await _apply(connection, actor, locked, body, changes, events)
+    if changes.new_team is not None:
         # AC-25 rule 20: old-team access ends
-        await bump_disclosure_revision(connection, events, _team_change(locked, new_team))
+        await bump_disclosure_revision(connection, events, _team_change(locked, changes.new_team))
+    if changes.link is not None:
+        # AC-25 rule 20: the readers of the old scope can lose access
+        await bump_disclosure_revision(connection, events, link_change(locked, changes.link))
     return await read_detail(connection, actor, task_id)
 
 

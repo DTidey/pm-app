@@ -36,6 +36,11 @@ from pm.policy.errors import NotFoundError
 from pm.policy.selectors import visible_projects, visible_tasks, visible_teams
 from pm.policy.snapshot import actor_snapshot
 
+# Packet 043 (round 2): the actions that this reader can show. A row with another action, for
+# example one that a later revision added and a downgrade kept (NOT VALID), is left out of the
+# page and the total. It names no data and never raises.
+READABLE_ACTIONS = frozenset(action.value for action in ActivityAction)
+
 HIDDEN_TEAM = TeamLabel(id=None, name=None)
 HIDDEN_PROJECT = ProjectLabel(id=None, display_id=None, name=None)
 
@@ -73,7 +78,7 @@ async def _labels(connection: AsyncConnection, actor: Actor, rows: list[Any]) ->
     readable_teams = visible_teams(actor).where(team.c.id.in_(team_ids))
     for found_team in (await connection.execute(readable_teams)).all():
         labels.teams[str(found_team.id)] = TeamLabel(id=found_team.id, name=found_team.name)
-    project_ids = _ids(rows, ("project_id",))
+    project_ids = _ids(rows, ("project_id", "from_project_id", "to_project_id"))
     readable_projects = visible_projects(actor).where(project.c.id.in_(project_ids))
     for found in (await connection.execute(readable_projects)).all():
         display_id = f"{PROJECT_PREFIX}{found.display_number}"
@@ -108,6 +113,11 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
             from_team=labels.team(details["from_team_id"]),
             to_team=labels.team(details["to_team_id"]),
         )
+    elif action is ActivityAction.TASK_PROJECT_CHANGED:
+        entry.update(
+            from_project=labels.project(details["from_project_id"]),
+            to_project=labels.project(details["to_project_id"]),
+        )
     else:
         entry.update(assignee=labels.user(details["user_id"]))
     return entry
@@ -127,7 +137,9 @@ async def task_activity(
         if (await connection.execute(readable)).one_or_none() is None:
             raise NotFoundError()
         entries = select(activity).where(
-            activity.c.task_id == task_id, activity.c.audience == Audience.TASK_READERS.value
+            activity.c.task_id == task_id,
+            activity.c.audience == Audience.TASK_READERS.value,
+            activity.c.action.in_(sorted(READABLE_ACTIONS)),
         )
         page = entries.order_by(activity.c.occurred_at.desc(), activity.c.id.desc()).limit(
             limit + 1

@@ -91,6 +91,9 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/tasks/{task_id}/assignees/{user_id}",
             "/api/v1/tasks/{task_id}/assignee-candidates",
             "/api/v1/tasks/{task_id}/activity",
+            # Packet 043 AC16: the project-link change and its options.
+            "/api/v1/tasks/{task_id}/project-link",
+            "/api/v1/tasks/{task_id}/project-link-options",
             # Packet 024 AC10: the people of the board filter and My tasks.
             "/api/v1/projects/{project_id}/board/people",
             "/api/v1/my-tasks",

@@ -217,6 +217,10 @@ REQUESTS: dict[str, Paths] = {
         f"/api/v1/tasks/{t}/assignee-candidates"
     ),
     "/api/v1/tasks/{task_id}/activity": lambda w, t: f"/api/v1/tasks/{t}/activity",
+    # Packet 043: the project-link options.
+    "/api/v1/tasks/{task_id}/project-link-options": lambda w, t: (
+        f"/api/v1/tasks/{t}/project-link-options"
+    ),
     "/api/v1/search": lambda w, t: "/api/v1/search?q=zephyr",
     "/api/v1/teams": lambda w, t: "/api/v1/teams",
     "/api/v1/teams/{team_id}": lambda w, t: f"/api/v1/teams/{PLATFORM}",
