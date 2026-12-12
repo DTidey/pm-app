@@ -29,6 +29,7 @@ from identity_support import execute, scalar
 from pm.auth.models import user
 from pm.modules.projects.models import project
 from pm.operator.__main__ import main
+from pm.operator.scale import command as command_module
 from pm.operator.scale import load
 from pm.operator.scale import profile as p
 from pm.operator.scale.generate import digest, generate
@@ -607,8 +608,19 @@ def _upgrade(revision: str) -> None:
             ["CREATE SCHEMA elsewhere", "ALTER DATABASE {name} SET search_path TO elsewhere"],
             "the database has no Alembic revision. Run migrate to {head} first",
         ),
+        # Round 4 (finding 4): publish() takes nextval('outbox_pos') after COPY.
+        ("head", ["DROP SEQUENCE outbox_pos"], "the schema has no outbox_pos at revision {head}"),
+        # Round 4 (finding 3): without the one row, the lock and the increment change nothing.
+        (
+            "head",
+            ["DELETE FROM disclosure_revision"],
+            "the table disclosure_revision has 0 rows, and the load needs its one row",
+        ),
     ],
-    ids=["no-alembic", "revision-0002", "missing-table", "missing-sequence", "other-schema"],
+    ids=[
+        "no-alembic", "revision-0002", "missing-table", "missing-sequence", "other-schema",
+        "missing-outbox-sequence", "no-revision-row",
+    ],
 )  # fmt: skip
 def test_command_refuses_wrong_schema(
     fresh_database: tuple[str, Engine],
@@ -629,3 +641,33 @@ def test_command_refuses_wrong_schema(
     assert capsys.readouterr().err == f"fixture-scale: refused: {message.format(head=head)}\n"
     if revision == "head" and not damage[0].startswith("CREATE SCHEMA"):
         assert scalar(engine, 'SELECT count(*) FROM "user"') == 0
+        assert scalar(engine, "SELECT count(*) FROM outbox") == 0
+
+
+# ---- Round 4 ----
+
+
+# AC9 (round 4, finding 2): the load sets READ COMMITTED itself. The database default here is
+# SERIALIZABLE, so the level inside the load comes from the command, not from the server.
+def test_load_runs_at_read_committed(
+    fresh_database: tuple[str, Engine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name, engine = fresh_database
+    _upgrade("head")
+    execute(engine, f"ALTER DATABASE {name} SET default_transaction_isolation TO 'serializable'")
+    engine.dispose()
+    seen: dict[str, str] = {}
+    original = command_module.prepare_load
+
+    async def observed(connection: AsyncConnection) -> str:
+        for setting in ("default_transaction_isolation", "transaction_isolation"):
+            seen[setting] = str(await connection.scalar(text(f"SHOW {setting}")))
+        return await original(connection)
+
+    monkeypatch.setattr(command_module, "prepare_load", observed)
+    assert _run() == 0
+    assert seen == {
+        "default_transaction_isolation": "serializable",
+        "transaction_isolation": "read committed",
+    }
+    assert scalar(engine, "SELECT count(*) FROM task") == 5_000

@@ -37,9 +37,10 @@ from pm.operator.scale.tasks import (
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
 ISSUER = "https://issuer.example.test"
 TEST_DIVISOR = 10
-# AC3 (FIX-03): the digest of generator version 3 for seed 46 at divisor 10. A change of the
-# generated rows changes it. Then raise GENERATOR_VERSION and pin the new value.
-PINNED_DIGEST = "1b827e12c92b71e7ea2221c36f53deef9796cbd07f41a6cb4a43561c0301bce2"
+# AC3 (FIX-03): the digest of generator version 4 for seed 46 at divisor 10. A change of the
+# generated rows or of the workload list changes it. Then raise GENERATOR_VERSION and pin the
+# new value.
+PINNED_DIGEST = "6ffc2fc792a3ac5c6676de678a6f16c63416fb663a60ee9dbc22d47b087bdc2a"
 
 
 @cache
@@ -151,6 +152,15 @@ def test_digest_changes(seed: int, reference: datetime.datetime, issuer: str, di
     assert digest(other) != digest(scaled())
 
 
+# AC3 (round 4, adversarial): the round 3 workload list (10 Contributors, 20 viewers) leaves
+# every row of seed 46 the same, and the digest still changes, because it covers the list.
+def test_digest_covers_the_workload_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(p, "WORKLOAD", (*range(6, 16), *range(56, 76)))
+    old = generate(p.DEFAULT_SEED, REFERENCE, ISSUER, p.ScaleProfile(TEST_DIVISOR))
+    assert old.tables == scaled().tables
+    assert digest(old) != digest(scaled())
+
+
 # AC3 (adversarial): the same instant in another time zone gives the same rows.
 def test_reference_time_zone_is_normalised() -> None:
     other = REFERENCE.astimezone(datetime.timezone(datetime.timedelta(hours=5)))
@@ -228,14 +238,17 @@ def test_denied_paths_exist() -> None:
 def test_workload_accounts() -> None:
     data = scaled()
     subjects = [account.subject for account in data.workload]
-    assert subjects == [f"fix02-user-{n:04d}" for n in (*range(6, 16), *range(56, 76))]
+    # Round 4 (David): 20 Contributors read task boards, 10 Portfolio viewers read projects.
+    assert subjects == [f"fix02-user-{n:04d}" for n in (*range(6, 26), *range(56, 66))]
     assert Counter(account.role for account in data.workload) == {
-        "contributor": 10, "portfolio_viewer": 20,
+        "contributor": 20, "portfolio_viewer": 10,
     }  # fmt: skip
+    assert not set(p.WORKLOAD) & p.SUSPENDED
     counts = {account.number: account for account in data.workload}
     assert all(counts[n].visible_projects == 350 for n in p.ORG_ONLY_VIEWERS)
-    assert all(counts[n].readable_tasks == 0 for n in range(56, 76))
-    assert any(counts[n].visible_projects > 350 for n in range(61, 76))
+    assert all(counts[n].readable_tasks == 0 for n in range(56, 66))
+    assert all(counts[n].readable_tasks > 0 for n in range(6, 26))
+    assert any(counts[n].visible_projects > 350 for n in range(61, 66))
     assert subjects == [account.subject for account in scaled(7).workload]
 
 
