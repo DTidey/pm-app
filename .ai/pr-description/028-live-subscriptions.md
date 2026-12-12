@@ -73,7 +73,7 @@
 ## Open Risks
 - The examination cost grows with the subscribed users. Packet 033 measures it with the access-change wait (DEC-37.15).
 - A change whose payload has no known keys gives no `view.refetch`. The closure does not depend on it.
-- Packet 043 (project-link change) runs in parallel. Its `access.changed` payload can need a new row in the spec table "The undo of the change". Until then, the examination only closes subscriptions for it.
+- Packet 043 (project-link change, PR #80) is on main now. Its `access.changed` payload can need a new row in the spec table "The undo of the change". Until then, the examination only closes subscriptions for it.
 - Codex round 2, finding 13 (not fixed in code): `task.left_board` has no field for the departing scope. No Increment 2 write publishes it. Packet 043, or the first packet that publishes it, defines the field.
 - A stalled access step closes the connection with `unavailable`. Packet 033 measures the access step under load.
 - Known limits of the race class. The real control for each is the check before send. The spec, "Risks and open items", gives each one:
@@ -81,7 +81,11 @@
   - a closure can act on a state that changes during the hub wait
   - a change without a hub cursor counts for every inbox
   - a folded refetch reloads the whole view.
-- The closures wait up to 2 seconds for the hub. A later hub read lets the closure go first, and the scope frame is then dropped.
+- Codex review round 4, findings 3 to 5, are cases of the race class (David, PM-85 A):
+  - The subscribe retry checks its deadline only after a stalled query returns. A retry can register after the 2-second budget.
+  - The hand-off removes duplicate frames inside one batch only. A hidden frame can move a readable duplicate into the next batch. The client then gets one extra checked frame.
+  - The closure timer starts when the watcher applies the closure, and it is not cancelled after the send. Earlier waits can take delivery past 5 seconds.
+- Over the pending ceiling, a folded `view.refetch` keeps only the check of its topic. It then reveals that the topic changed, but not what changed. A burst of hidden events under the ceiling gives no frame.
 
 ## Follow-ups
 - ARCHITECTURE.md 6.1, 6.4 and 6.8: the proposed wording is in the spec, "Follow-ups".
@@ -166,5 +170,11 @@ Round 4 results, on `d1f7a52` (the code of round 4. The docs commit after it cha
 - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
 - `make precommit` commands: the ruff and ruff-format hooks pass.
 - `.github/scripts/validate_pr.py` passes on this PR draft.
+
+## Hermes fix after round 4 (Codex review of `cbee8f0`, David PM-88 C)
+Hermes fixed findings 1, 2 and 6 by hand. Each code fix has a test that failed on `cbee8f0` first:
+1. The late-hub drain uses the validation and the safe parse of the hub fan-out (`safe_event_frames()`). A malformed row gives no frame and does not stop the drain. Test: `test_drain_skips_malformed_rows` (failed: a parse error stopped the drain).
+2. The pending ceiling keeps a reserve of one topic-only `view.refetch` for each subscription. Ordinary items stop at the ceiling less the reserve. When a fold takes the queue over the ceiling, the pending refetches keep only their topic check, largest first. If the queue is still over the ceiling, the connection closes as a slow client. Tests: `test_fold_keeps_the_ceiling` (failed: 1,001 checks against 1,000), `test_fold_keeps_the_byte_ceiling` (failed: 2,097,242 bytes against 2,097,152).
+6. The Open Risks list above matches the round 4 code. Findings 3 to 5 are in that list.
 
 Generated with [Claude Code](https://claude.com/claude-code)
