@@ -63,3 +63,35 @@
 ## Why further cases are Open Risks
 - David decided PM-85 A: this is the last round, and further race cases of this class are non-blocking.
 - The real control is the check before send under both locks, with the fail-closed deadline. A race case can give an extra frame, an extra refetch or a late closure. It cannot give a frame that the check before send denies.
+
+# Packet 045, KX-06 in the task create form
+
+## Why the form reuses the board people route
+- The brief allowed a new candidate read by team and project. For a project task, the candidates do not depend on the team (TK-03.P: "Project-task assignment does not require membership of the responsible team").
+- `GET /api/v1/projects/{project_id}/board/people` (packet 024) returns `eligible_project_people(project_id)`. That is the exact candidate set of a project task. It reads its actor in its snapshot (packet 039).
+- The form exists only on the project board. A new route duplicates the read, its cursor and its inventory entries for no gain. The team board form (Increment 3) needs the operational candidates, so that route waits for it.
+
+## Why the assignee check comes after the create authority
+- A viewer or an actor who cannot create in the project must learn nothing about people. So the order is: role, project, team, `authorize()`, then the people.
+- An ineligible and an unknown ID get the same body as the assignee add. So the create tells the actor nothing beyond the eligible list, which the actor reads already.
+
+## Why the `user` rows are locked before the task insert
+- The task insert checks the foreign key `created_by` and takes `FOR KEY SHARE` on the actor row. With assignees, a later lock of a lower assignee ID breaks the ID order of DEC-29.4 step 5.
+- So `lock_users()` runs after the column locks and before the insert, with the actor and all assignees in one statement. Every later foreign key check finds its row held. The recorder test shows the exact records in both ID orders.
+- A create without assignees skips the lock, so its packet 035 records do not change.
+
+## Why the create emits no detail events for its assignees
+- The assignee add emits `column.changed {detail}` and `task.changed {detail}` so that open boards and task pages reload.
+- No client can hold the page or the card of a task that did not exist before the commit. `column.changed {created}` already reloads the To Do column with the assignees.
+- `notifications.changed` stays, because an assignee's inbox and unread count exist already.
+
+## Why 100 assignees at most
+- KX-06 sets no limit. A bound keeps one request and one transaction small. BK-01 uses 100 for one bulk selection, so the same number is easy to explain.
+
+## Why Create waits for the notes
+- KX-06 says "Show owner/team/visibility implications before the user saves". A form that saves while the notes are missing breaks that rule.
+- A failed project read shows a message and "Try again". A window focus reloads it too.
+
+## Why the notes name no grantee
+- Every project reader reads the owner and the visibility (`ProjectView`). The grant list is for the owner and administrators only (AC-12). So a restricted project note says "the people and teams with access" without names.
+
