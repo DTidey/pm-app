@@ -13,10 +13,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pm.config import Environment, OperatorSettings
-from pm.operator.database import operator_engine
+from pm.operator.database import operator_engine, target_database_names
 from pm.operator.scale import profile as p
 from pm.operator.scale.generate import digest, generate
-from pm.operator.scale.load import Refused, prepare_load, refuse_dev_url, write_scale_fixture
+from pm.operator.scale.load import (
+    Refused,
+    prepare_load,
+    refuse_dev_database,
+    write_scale_fixture,
+)
 from pm.operator.scale.rows import ScaleData
 
 PREFIX = "fixture-scale:"
@@ -103,7 +108,7 @@ async def run_fixture_scale(settings: OperatorSettings, arguments: argparse.Name
     try:
         if settings.environment is Environment.PRODUCTION:
             raise Refused("PM_ENVIRONMENT is production (FIX-03)")
-        refuse_dev_url(settings.migration_database_url.get_secret_value())
+        refuse_dev_database(target_database_names(settings))
     except Refused as refusal:
         print(f"{PREFIX} refused: {refusal}", file=sys.stderr)
         return EXIT_REFUSED

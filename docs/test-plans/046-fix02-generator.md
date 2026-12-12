@@ -37,14 +37,14 @@ Spec: `docs/specs/046-fix02-generator.md`
 | AC6 | `test_scale_load.py::test_board_orders_differ` |
 | AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`. `test_scale_load.py::test_expected_counts_match_selectors` |
 | AC8 | `test_scale_load.py::test_command_loads_and_prints`. `tests/test_entrypoint.py`: `test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched` |
-| AC9 | `test_scale_load.py`: `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_url` (3 cases), `test_other_database_names_pass`, the argument tests |
+| AC9 | `test_scale_load.py`: `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
 | AC10 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft. `.github/scripts/validate_pr.py` |
 
 ## Adversarial cases
 Beyond the edge cases of the spec:
 - `test_command_refuses_one_login_request`: one sign-in request row is enough to refuse the load.
 - `test_failed_load_writes_nothing`: a title of three spaces in the last task row breaks `ck_task_title`. The whole load rolls back, and the disclosure revision does not change.
-- `test_refuse_dev_url`: `pm_app_dev` in upper case and in a `dbname` query parameter. `test_other_database_names_pass`: `pm_app_dev_scale` is a different name and passes.
+- `test_refuse_dev_database`: `pm_app_dev` in upper case and in a `dbname` query parameter. `test_other_database_names_pass`: `pm_app_dev_scale` is a different name and passes.
 - `test_seed_argument_rejects`: an Arabic-Indic digit, a negative value, a fraction and an empty value.
 - `test_digest_changes`: one second more of reference time, another issuer and another divisor each change the digest. `test_reference_time_zone_is_normalised`: the same instant in another time zone gives the same rows.
 - `test_command_refuses_dev_database`: the URL names a host that does not exist, so a connection attempt gives another message. The test proves that the command refuses before it connects.

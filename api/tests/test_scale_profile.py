@@ -14,10 +14,11 @@ from functools import cache
 
 import pytest
 
+from pm.operator.database import url_database_names
 from pm.operator.scale import profile as p
 from pm.operator.scale.command import divisor_argument, reference_argument, seed_argument
 from pm.operator.scale.generate import digest, generate
-from pm.operator.scale.load import Refused, refuse_dev_url
+from pm.operator.scale.load import Refused, refuse_dev_database
 from pm.operator.scale.rows import ScaleData
 
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
@@ -259,14 +260,16 @@ def test_arguments_accept() -> None:
         "postgresql+psycopg://u:p@db.example.test/other?dbname=pm_app_dev&sslmode=require",
     ],
 )
-def test_refuse_dev_url(url: str) -> None:
+def test_refuse_dev_database(url: str) -> None:
     with pytest.raises(Refused, match="pm_app_dev"):
-        refuse_dev_url(url)
+        refuse_dev_database(url_database_names(url))
 
 
 def test_other_database_names_pass() -> None:
-    refuse_dev_url("postgresql+psycopg://u:p@db.example.test/pm_app_dev_scale?sslmode=require")
-    refuse_dev_url("postgresql+psycopg://u:p@db.example.test/pm_scale?sslmode=require")
+    for name in ("pm_app_dev_scale", "pm_scale"):
+        url = f"postgresql+psycopg://u:p@db.example.test/{name}?sslmode=require"
+        assert url_database_names(url) == [name]
+        refuse_dev_database(url_database_names(url))
 
 
 # Divisor 100 (the brief's example) keeps every class: some projects have no task then.

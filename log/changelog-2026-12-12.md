@@ -100,3 +100,7 @@
 
 ## Why the full-size run is in `make test`
 - The run takes about 13 seconds in the tests: about 3 seconds to generate, the rest for `COPY`, the index updates and `ANALYZE`. The brief allows a default run below 60 seconds.
+
+## Why `operator/database.py` gives the database names
+- `test_only_alembic_env_uses_migration_settings` (OI-12) allows only `operator/database.py` to read the migration URL among the operator modules. The first `fixture-scale` code read it for the `pm_app_dev` check.
+- `target_database_names()` in `operator/database.py` now returns the names of the URL. The command never holds the URL.

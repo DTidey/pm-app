@@ -12,7 +12,7 @@ from typing import Any
 
 from alembic.script import ScriptDirectory
 from psycopg import sql
-from sqlalchemy import make_url, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 import pm.db
@@ -37,11 +37,9 @@ def _is_dev_database(name: str | None) -> bool:
     return name is not None and name.strip().lower() == DEV_DATABASE
 
 
-def refuse_dev_url(url: str) -> None:
-    """Refuse `pm_app_dev` before any connection: the path and a `dbname` query parameter."""
-    parsed = make_url(url)
-    query = parsed.query.get("dbname", ())
-    names = [parsed.database, *([query] if isinstance(query, str) else query)]
+def refuse_dev_database(names: list[str]) -> None:
+    """Refuse `pm_app_dev` before any connection. `names` come from the URL: the path and a
+    `dbname` query parameter (`target_database_names()`)."""
     if any(_is_dev_database(name) for name in names):
         raise Refused(f"the database {DEV_DATABASE} is the shared development database")
 

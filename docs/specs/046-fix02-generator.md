@@ -91,7 +91,7 @@ Out of scope / non-goals:
   - `tasks.py`: tasks, board ranks, assignments and the task activity.
   - `access.py`: the project readers and the expected counts of the workload accounts.
   - `generate.py`: `generate(seed, reference, issuer, profile)` and `digest(data)`.
-  - `load.py`: `prepare_load(connection)` (the first lock and the checks), `write_scale_fixture(connection, data)` (the `COPY` writes) and `refuse_dev_url(url)`.
+  - `load.py`: `prepare_load(connection)` (the first lock and the checks), `write_scale_fixture(connection, data)` (the `COPY` writes) and `refuse_dev_database(names)`. `pm/operator/database.py` gives the names of the URL (`target_database_names()`), because only that module reads the migration URL (OI-12).
   - `command.py`: the arguments, the load transaction and the report of `fixture-scale`.
 - `api/src/pm/operator/__main__.py`: the new command `fixture-scale`.
 - `deploy/app/entrypoint.sh`: `fixture-scale` joins the operator case branch and the usage text.
@@ -227,7 +227,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - AC6 -> `test_board_orders_differ`
 - AC7 -> `test_denied_paths_exist`, `test_workload_accounts`, `test_expected_counts_match_selectors`
 - AC8 -> `test_command_loads_and_prints`, `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
-- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_url`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_rejects_invalid_input` and the argument tests
+- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_rejects_invalid_input` and the argument tests
 - AC10 -> review of the documents and `validate_pr.py`
 
 ## Decision log
