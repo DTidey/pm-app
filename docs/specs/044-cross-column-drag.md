@@ -155,6 +155,9 @@ No event holds a rank or a neighbour. A refused drop adds no event. No new paylo
 - Round 3 (Codex finding 1, AC-29): a board read that answers `401`, `403` or `404` applies at once, also during a drag. The columns go, so the drag ends. The deferred load is dropped.
 - Round 3 (Codex finding 2): a denied board read also clears the saved notice, its task ID and the "Open <ID>" link.
 - Round 3 (Codex finding 3, KX-08): a saved move stays pending until a load of the current view completes. A filter change can drop the follow-up read of the move. The read of the new filter then decides the saved message and the link.
+- Round 4 (Codex finding 1, KX-08 "permitted task link"): for a card that the board does not show, the board first reads the task. The read runs in the current queue unit, so no other board request is in flight. Only a `200` answer gives the task ID and the "Open <ID>" link. A `403` or `404` gives "The move is saved. The board does not show the task now." with no ID and no link. A `401` ends the session. A card on the board needs no read.
+- Round 4 (Codex finding 2): every view change starts a new view generation by one rule. The view changes are a filter change, a sort change and a Done scope change. The change aborts the reads in flight, and an old answer changes nothing. So an old read never decides the saved notice of the new view.
+- Round 4 (generalising check): a reorder whose column reload no longer shows the card keeps no task ID in its notice. The notice is "The reorder is saved. The board does not show the task now."
 - After the answer, the board reloads from the server. A refused move announces its reason and the reload restores the server state:
   - `reorder_conflict`: "The cards of that column changed. The board is reloaded."
   - the other answers keep the Move to messages.
@@ -196,6 +199,9 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - AC17: KX-08 (web, round 2). After a saved drop or Move to, the reloaded board can lack the card. Then the board shows the saved message and a link to the task page.
 - AC18: RT-02 and AC-29 (web, round 3). A background load during a drag waits and runs once after the drag ends. A denied board read during a drag applies at once and ends the drag.
 - AC19: AC-29 and KX-08 (web, round 3). A denied board read clears the saved notice, the task ID and the link. A filter change during the follow-up read of a move keeps the move pending until the new view decides.
+- AC20: KX-08 (web, round 4). The saved task ID and link show only after a task read in the board queue answers `200`. A `403` or `404` gives the saved notice without the ID and the link. A `401` ends the session. A card on the board gets no task read.
+- AC21: AC19 for every view change (web, round 4). A sort change and a Done scope change drop an old board read as a filter change does. An old read never decides the saved notice.
+- AC22: OpenAPI (round 4). The `422` entry of the move route keeps the generated `HTTPValidationError` schema next to the problem body.
 
 ## Board paths during a drag or a pending move (round 3)
 This list answers the generalising check of Codex round 2. Each path can change the columns or the saved notice.
@@ -205,7 +211,8 @@ This list answers the generalising check of Codex round 2. Each path can change 
 | Window focus reload | Waits, then runs once after the drag ends | Waits in the queue. Its load decides a pending saved message |
 | Reload after a create | Waits, then runs once after the drag ends | Waits in the queue. Its load decides a pending saved message |
 | Refresh | No click is possible during a native drag. In a test, it runs. A denial ends the drag. An answer with new revisions cancels the drop | Disabled while busy |
-| Filter, sort or Done scope change | No change is possible during a native drag | Its load waits in the queue. The read of the new view decides the saved message |
+| Filter, sort or Done scope change | No change is possible during a native drag | Round 4: each starts a new view generation. It aborts the reads in flight, and the read of the new view decides the saved message |
+| Task read before the saved link | Runs only after a move, so no drag is active | Runs in the queue unit of the deciding load. A view change during the read hands the decision to the new view |
 | Load more | No click is possible during a native drag | Disabled while busy |
 | Column reload after a reorder | Runs only after a write, so no drag is active | Part of the reorder unit |
 | A denied read (`401`, `403`, `404`) | Applies at once and ends the drag | Clears the pending saved message, the notice and the link |
@@ -264,6 +271,9 @@ This list answers the generalising check of Codex round 2. Each path can change 
 - AC17 -> `web/src/BoardDrop.test.tsx`: `a drop outside the loaded page shows the saved message and a task link`, `Move to into a paged column shows the saved message and a task link`, `a moved card that the board shows gets no task link`
 - AC18 -> `web/src/BoardDrop.test.tsx`: `a focus reload during a drag waits until the drag ends`, `a deferred focus reload runs once after the drag ends`, `a denial during a drag clears the board and the drag`, `the refresh after a create waits for the drag end`
 - AC19 -> `web/src/BoardDrop.test.tsx`: `a denial after a hidden-card move clears the saved notice and link`, `a background denial clears the saved notice and link`, `a filter change during the follow-up read keeps the saved message`, `a filter change that still shows the moved card gives no link`
+- AC20 -> `web/src/BoardDrop.test.tsx`: `the saved link follows a task read that answers 200`, `a task read answered with %i gives the notice without the ID` (404, 403), `a task read answered with 401 ends the session`, `the task read runs in the board queue`, `a moved card that the board shows gets no task link`, `a reorder whose card leaves the column names no task`
+- AC21 -> `web/src/BoardDrop.test.tsx`: `a sort change during the follow-up read drops the old answer`, `a Done scope change during the follow-up read drops the old answer`, `a filter change during the follow-up read keeps the saved message`
+- AC22 -> `api/tests/test_task_move_retired.py`: `test_openapi_move_validation_formats`
 
 ## Follow-ups
 - ARCHITECTURE.md 5.3, the P bullet on the status change. Proposed wording: "P: The status change is the move route of section 10.2. Without a drop position, it places the card at the bottom of the destination column on every board where the task appears. Packet 044 adds the optional `drop` object of a drag to another column. It uses the neighbour model of the reorder endpoint."
@@ -274,6 +284,8 @@ This list answers the generalising check of Codex round 2. Each path can change 
 - Increment 3: the team board screen uses `boardDrag.ts` and `"board": "team"`. The API takes a team board drop already.
 - The KX-09 column selector for phones waits for this packet.
 - `api/src/pm/common/problems.py` (round 3, Codex finding 8): `INVALID_REFERENCE_RESPONSE` names only the problem body for `422`. Every route with a body also answers the FastAPI `detail` list as `application/json`. This packet documents both formats on the move route only. Proposed: add the `application/json` example to the shared response in a later packet.
+- Round 4 (Codex finding 3): every route with a route-level `422` loses the generated `HTTPValidationError` schema in OpenAPI. The move route names it again. Proposed: the shared response in `pm.common.problems` names the schema too, in the same later packet.
+- Round 4 (generalising check): the "Task <ID> created." notice after a create keeps its ID. The user created that task in this project a moment ago, through the board. `TaskForm.tsx` belongs to packet 045, so this packet does not change it.
 
 ## Risks and open items
 - The server does not know the sort, so the sorted rule depends on the client. A client that sends a drop position while sorted gets the drop position. This is safe: the user can do the same with a manual-order drag. The board sends none while sorted (AC11).
@@ -300,4 +312,7 @@ This list answers the generalising check of Codex round 2. Each path can change 
 - 2026-12-12 (round 3, Codex finding 4): the moved card's old key counts for the repair trigger of a reorder. `column_keys()` now reads the whole column with the moved card. It has one caller, `plan_placement()`.
 - 2026-12-12 (round 3, Codex finding 6): the concurrency test finds the waiting backend by the advisory lock key of the destination column. It matches the blocker by its PID.
 - 2026-12-12 (round 3, Codex finding 8): the move route documents both `422` formats in its own route entry. The shared response in `pm.common.problems` is a follow-up.
+- 2026-12-12 (round 4, Codex finding 1): a card can be missing from the board. Then the board reads the task before it shows the ID and the link. A board answer alone cannot prove that the task is still permitted. The read runs in the queue unit of the deciding load, as KX-08 asks for a "permitted task link".
+- 2026-12-12 (round 4, Codex finding 2): one rule for every view change. The filter generation of packet 024 is now the view generation.
+- 2026-12-12 (round 4, Codex finding 3): the route entry names `HTTPValidationError` by reference. FastAPI does not merge a route-level `422` with its generated entry.
 - 2026-12-12: the HTML drag events, no library. The brief forbids a new dependency, and packet 017 uses the same events.

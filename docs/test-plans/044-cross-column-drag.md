@@ -21,6 +21,14 @@ Spec: `docs/specs/044-cross-column-drag.md`
   - Findings 6 to 8: the concurrency test matches PIDs and the lock key. The busy drag-end test proves the cleanup. The move route documents both `422` formats.
 - The project board takes a drop on a card of another column and on the area of another column (`web/src/boardDrag.ts`). Cards stay draggable while sorted, for the drag to another column.
 
+## Review round 4
+- Codex round 3, finding 1: the saved link needs a task read that answers `200` in the board queue (AC20).
+- Finding 2: a sort change and a Done scope change start a new view generation, as a filter change does (AC21).
+- Finding 3: the move route keeps the generated `HTTPValidationError` schema (AC22).
+- Finding 4: the PR draft risk text describes the deferred focus reload.
+- Generalising check: the reorder notice names no task when the column no longer shows the card.
+- The web tests stub the task read as `GET /api/v1/tasks/<id>`. The queue test holds that read and shows that a focus load waits for it.
+
 ## How the tests run
 - The API tests run on PostgreSQL 17 in testcontainers (`make test`). Each test gets a fresh access fixture from packet 008.
 - Every API request runs as the runtime role through the application.
@@ -68,8 +76,13 @@ Spec: `docs/specs/044-cross-column-drag.md`
 | AC17 | `web/src/BoardDrop.test.tsx`: `a drop outside the loaded page shows the saved message and a task link`, `Move to into a paged column shows the saved message and a task link`, `a moved card that the board shows gets no task link` |
 | AC18 | `web/src/BoardDrop.test.tsx`: `a focus reload during a drag waits until the drag ends`, `a deferred focus reload runs once after the drag ends`, `a denial during a drag clears the board and the drag`, `the refresh after a create waits for the drag end` |
 | AC19 | `web/src/BoardDrop.test.tsx`: `a denial after a hidden-card move clears the saved notice and link`, `a background denial clears the saved notice and link`, `a filter change during the follow-up read keeps the saved message`, `a filter change that still shows the moved card gives no link` |
+| AC20 | `web/src/BoardDrop.test.tsx`: `the saved link follows a task read that answers 200`, `a task read answered with %i gives the notice without the ID` (404, 403), `a task read answered with 401 ends the session`, `the task read runs in the board queue`, `a moved card that the board shows gets no task link`, `a reorder whose card leaves the column names no task` |
+| AC21 | `web/src/BoardDrop.test.tsx`: `a sort change during the follow-up read drops the old answer`, `a Done scope change during the follow-up read drops the old answer` |
+| AC22 | `api/tests/test_task_move_retired.py`: `test_openapi_move_validation_formats` |
 
 The packet 017 reorder tests (`api/tests/test_task_reorder_api.py`) and the move tests (`api/tests/test_task_move_api.py`, `api/tests/test_outbox_events.py`) run unchanged against the new planner. `test_task_reorder_api.py::test_lock_order` now checks the calls project, column, task rows, then one `write_ranks()`.
+
+Round 4 proof: the seven new round 4 tests of `BoardDrop.test.tsx` fail on the round 3 `useBoard.ts`.
 
 Round 3 proof: `test_one_long_key_starts_repair` fails on the round 2 code. The other card keeps the key `a5`.
 

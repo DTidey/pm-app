@@ -144,3 +144,17 @@
 ## Why the move route documents two 422 formats
 - A missing reference answers a problem body. A malformed field answers the FastAPI `detail` list as `application/json`.
 - The move route names both. The shared `INVALID_REFERENCE_RESPONSE` lives outside the tasks module, so its change is a follow-up.
+
+# Packet 044, review round 4 (Codex round 3)
+
+## Why the saved link needs a task read
+- KX-08 asks for a "permitted task link". A board answer without the card does not prove that the user can still read the task.
+- An owner can link the task to a restricted project after the move. The board still answers `200`, but the task answers `404` for this user.
+- So the board reads the task before it shows the ID and the link. The read runs in the queue unit of the deciding load, so the one-request rule holds.
+
+## Why every view change starts a new generation
+- Only a filter change dropped an old board read. A sort or Done scope change let an old answer decide the saved notice of the new view.
+- One rule now covers the three view changes. The filter generation of packet 024 becomes the view generation.
+
+## Why the route names the validation schema
+- FastAPI does not merge a route-level `422` with the entry that it generates. The route entry therefore names `HTTPValidationError` by reference.

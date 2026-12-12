@@ -49,6 +49,19 @@
   - Finding 8: the move route documents both `422` formats, and the drop tests check both content types. The shared response is a follow-up.
   - Generalising check: the reload after a create also moved cards under a drag. It now waits too. The spec lists every board path during a drag or a pending move.
 
+## Review round 4
+- David chose to fix all four Codex round 3 findings in this round.
+- Finding 1: the reloaded board can lack the moved card. Then its task ID and the "Open <ID>" link show only after a task read answers `200`. The read runs in the current board queue unit. A `403` or `404` gives "The move is saved. The board does not show the task now." with no ID and no link. A `401` ends the session.
+- Finding 2: every view change (filter, sort or Done scope) starts a new view generation by one rule. An old read never decides the saved notice of the new view.
+- Finding 3: the move route `422` names the generated `HTTPValidationError` schema again, next to the `detail` example and the problem body.
+- Finding 4: the RT-02 risk below describes the deferred focus reload and the remaining live-update work.
+- Generalising check:
+  - A reorder whose column reload no longer shows the card keeps no task ID in its notice.
+  - The "Task <ID> created." notice keeps its ID: the user created the task through this board a moment ago. Packet 045 owns `TaskForm.tsx`.
+  - Every board read that a view change must drop uses the view generation. These are the board loads, the column pages, the column reload after a reorder and the task read. The filter option reads do not depend on the view.
+  - The other routes with a route-level `422` are a follow-up in `pm.common.problems`.
+- The seven new web tests of findings 1 and 2 fail on the round 3 code.
+
 ## Spec
 - Spec: `docs/specs/044-cross-column-drag.md`
 - Test plan: `docs/test-plans/044-cross-column-drag.md`
@@ -80,6 +93,9 @@
 - [x] AC17: KX-08 (web). A moved card that the reloaded board hides gets the saved message and a task link.
 - [x] AC18: RT-02 and AC-29 (web). A background load during a drag waits and runs once after it. A denied read during a drag applies at once and ends the drag.
 - [x] AC19: AC-29 and KX-08 (web). A denied read clears the saved notice, the task ID and the link. A filter change during the follow-up read keeps the move pending until the new view decides.
+- [x] AC20: KX-08 (web). The saved task ID and link show only after a task read in the board queue answers `200`. A `403` or `404` gives the notice without them. A `401` ends the session.
+- [x] AC21: AC19 for every view change (web). A sort change and a Done scope change drop an old board read as a filter change does.
+- [x] AC22: OpenAPI. The move route `422` keeps the generated `HTTPValidationError` schema.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -96,7 +112,7 @@
 
 ## Validation
 - [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (537 files), mypy strict (310 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 3: pytest 3400 passed, 0 skipped, in 14 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 603 passed in 28 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 4: pytest 3400 passed, 0 skipped, in 14 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 611 passed in 28 files. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
 - [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.
@@ -116,7 +132,7 @@
 - Brief reading. The brief said "No drag while a sort is active ... as today". KX-11, KX-04, AT-139 bullet 2 and ARCHITECTURE.md 5.3 require the drag to another column while sorted. The packet keeps only the drag within a column off while sorted. The spec decision log records this reading.
 - The sorted rule depends on the client. A client that sends a drop position while sorted gets that position. This exposes nothing: a manual-order drag gives the same result.
 - The drop names loaded cards only. A drop below the last loaded card of a long column goes directly after that card (KX-10, "relative to its visible neighbours").
-- RT-02 ("that card does not move until the drop ends") becomes a live rule when the board gets its live client (packets 029 and 030). Today a focus reload during a drag can move or change the card. The drop then sends nothing and shows a notice.
+- RT-02 ("that card does not move until the drop ends"): since round 3, two reloads wait during a drag. They are the focus reload and the reload after a create. They run once after the drag ends. A denial still applies at once. Live updates come with the live board client (packets 029 and 030). That client must defer its column reloads during a drag in the same way. Until then, the drag-start revision check is the second guard.
 - An open Create form can still submit while the board queue is busy. Its request waits in the queue. Packet 045 owns `TaskForm.tsx`.
 - Packets 045 and 046 run in parallel. This packet changes none of their files and adds no migration.
 - Follow-ups in the spec:

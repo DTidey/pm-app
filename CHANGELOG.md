@@ -243,6 +243,7 @@ Release policy:
   - the drop runs in the one-request board queue, as Move to does. A refused drop announces its reason and reloads the board.
   - review round 2: a drop or a reorder plans the respace and the repair in memory. It writes each row once, so no project or team lock follows the task rows. The drag keeps the card and revisions of its start and cancels a stale drop with a notice. A drop from outside the board moves nothing. A moved card that the reloaded board hides gets a saved message and a task link (KX-08). The concurrency test proves that the second writer waits.
   - review round 3: a background load (window focus, the reload after a create) waits while a drag runs, then runs once. A denied board read applies at once, ends the drag and clears the saved notice and link. A saved move stays pending until a load of the current view decides the saved message. A reorder counts the old key of the moved card for the repair. The move route documents both `422` formats.
+  - review round 4: the saved task ID and link of a hidden card show only after a task read answers 200 in the board queue. A 403 or 404 gives the notice without them. A sort or Done scope change drops an old board read, as a filter change does. A reorder notice names no task that the column no longer shows. The move route keeps the generated validation schema in OpenAPI.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
