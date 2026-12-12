@@ -63,3 +63,40 @@
 ## Why further cases are Open Risks
 - David decided PM-85 A: this is the last round, and further race cases of this class are non-blocking.
 - The real control is the check before send under both locks, with the fail-closed deadline. A race case can give an extra frame, an extra refetch or a late closure. It cannot give a frame that the check before send denies.
+
+# Packet 046, FIX-02 scale profile generator (DEC-47.9)
+
+## Why the divisor scales only the task volumes
+- Board sizes depend on the ratio of tasks to projects and teams. When accounts, teams and projects keep their full size, the ratio of the largest board to the team boards stays the same at every divisor.
+- Every access path is structural: roles, memberships, grants, the retired team and suspended accounts. They stay complete in the tests, and the 30 workload accounts are the same accounts.
+- The brief named 1/100 as an example. At 1/100 most projects have no task, so the tests use 1/10. Divisor 100 still works, and a test checks it.
+
+## Why each class is a quota and not a random draw
+- A random draw gives shares near the target. A quota with the largest remainder method gives exact shares at divisors 1 and 10, so the tests can assert them exactly.
+- A seeded shuffle places each quota, so the classes are not correlated with each other.
+
+## Why each part has its own random stream
+- `random.Random("fix02:<seed>:<part>")` hashes a string seed with SHA-512. The stream is the same in every process and every Python version that keeps seed version 2.
+- A later packet adds comments, risks/issues or updates as a new part with a new stream. The rows of the existing tables then stay the same, and only the digest of the new table is new.
+
+## Why the IDs are deterministic UUIDv7 values
+- The time part is the time of the row, so ID order follows creation order, as for `uuid.uuid7()` in the API.
+- The random part comes from the stream of the table, so a rerun gives the same IDs and the digest can cover them.
+
+## Why the project board order can differ by a swap
+- The project board is a seeded shuffle, and the team board follows the display numbers. A small group (4 Blocked tasks of one team on the largest board) kept the same order by chance in the first test run.
+- The generator now swaps the first and the last task of such a group. The order on the project board then always differs from the team board, for every seed.
+
+## Why the load bumps the disclosure revision
+- The load writes memberships and grants, which are access state (AC-25 rule 20). It follows the `dev-seed` transaction: `disclosure_revision` `FOR UPDATE` first, one increment, one `access.changed` event and the outbox lock last (DEC-29.4).
+- The empty-database check runs after the first lock, in the same transaction as the writes.
+
+## Why the schema check compares with the code head
+- FIX-03 asks to version the generator and the schema. With a constant revision, the generator fails after every unrelated migration, for example the migrations of packets 044 and 045.
+- The head of the migrations in the package is the schema that the code expects. A later migration that adds a column with a default keeps the generator working. A migration that breaks it fails the scale tests.
+
+## Why `outbox` counts as empty
+- The load itself writes one `outbox` row. After a test truncates the data tables, the old event stays. Outbox rows are internal events and no business data.
+
+## Why the full-size run is in `make test`
+- The run takes about 13 seconds in the tests: about 3 seconds to generate, the rest for `COPY`, the index updates and `ANALYZE`. The brief allows a default run below 60 seconds.

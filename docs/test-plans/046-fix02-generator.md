@@ -1,0 +1,65 @@
+# Test Plan: fix02-generator
+
+Path: `docs/test-plans/046-fix02-generator.md`
+
+Spec: `docs/specs/046-fix02-generator.md`
+
+## What changed
+- `api/src/pm/operator/scale/` (new): the generator of the FIX-02 scale profile, the loader and the command code.
+- `api/src/pm/operator/__main__.py`: the new command `fixture-scale`.
+- `deploy/app/entrypoint.sh`: the image entry point dispatches `fixture-scale`.
+- `tests/test_entrypoint.py`: one more case of `test_operator_commands`, `fixture-scale` with arguments.
+- `api/tests/test_scale_profile.py` (new): tests of the generated rows in memory. No database.
+- `api/tests/test_scale_load.py` (new): tests of the command and the loaded rows on PostgreSQL 17 in testcontainers.
+- No route, API answer, live code, web code or migration changes.
+
+## How the tests run
+- `test_scale_profile.py` calls `generate()` directly. It runs without Docker.
+- `test_scale_load.py` runs `python -m pm.operator fixture-scale` in-process, through `main()`. It uses the identity database of the packet 007 tests, at the Alembic head, with the migration (owner) role.
+  - The fixture `scale_env` uses `clean_identity`, so the tables are empty first. It empties them again afterwards.
+  - The tests use divisor 10 and the reference time `2026-12-12T00:00:00+00:00`.
+  - Async tests call `main()` in a thread, because `main()` runs its own event loop.
+- `test_full_size_run` loads the full profile. It takes about 13 seconds, so it is part of the default run.
+- `test_expected_counts_match_selectors` compares the counts that the generator computes in plain Python (`access.py`) with the production selectors `visible_projects()` and `visible_tasks()`. The generator never calls the selectors (FIX-03).
+- `test_assignees_are_eligible` checks the creator and the assignees of every 10th task with the production selector `eligible_assignees()`.
+- `test_database_digest_repeats` compares an MD5 value of the text of every row of each table, in sorted order, after two loads of the same seed.
+- The pinned digest in `test_scale_profile.py` belongs to generator version 1. A change of the generated rows needs a new `GENERATOR_VERSION` and a new pinned value.
+
+## Acceptance criteria and tests
+
+| AC | Tests |
+|---|---|
+| AC1 | `test_scale_profile.py::test_full_profile_counts`, `test_scale_load.py::test_full_size_run` |
+| AC2 | `test_scale_profile.py`: `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_divisor_100_keeps_classes`. `test_scale_load.py::test_command_loads_and_prints` |
+| AC3 | `test_scale_profile.py`: `test_digest_is_deterministic` (pinned digest), `test_digest_changes` (5 cases), `test_reference_time_zone_is_normalised`. `test_scale_load.py::test_database_digest_repeats` |
+| AC4 | `test_scale_profile.py`: `test_ids_are_uuid7_and_unique`, `test_times_before_reference`, `test_reference_time_needs_a_zone`. `test_scale_load.py`: `test_history_matches_rows`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing` |
+| AC5 | `test_scale_profile.py::test_largest_board_in_memory`, `test_scale_load.py::test_largest_board` |
+| AC6 | `test_scale_load.py::test_board_orders_differ` |
+| AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`. `test_scale_load.py::test_expected_counts_match_selectors` |
+| AC8 | `test_scale_load.py::test_command_loads_and_prints`. `tests/test_entrypoint.py`: `test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched` |
+| AC9 | `test_scale_load.py`: `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_url` (3 cases), `test_other_database_names_pass`, the argument tests |
+| AC10 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft. `.github/scripts/validate_pr.py` |
+
+## Adversarial cases
+Beyond the edge cases of the spec:
+- `test_command_refuses_one_login_request`: one sign-in request row is enough to refuse the load.
+- `test_failed_load_writes_nothing`: a title of three spaces in the last task row breaks `ck_task_title`. The whole load rolls back, and the disclosure revision does not change.
+- `test_refuse_dev_url`: `pm_app_dev` in upper case and in a `dbname` query parameter. `test_other_database_names_pass`: `pm_app_dev_scale` is a different name and passes.
+- `test_seed_argument_rejects`: an Arabic-Indic digit, a negative value, a fraction and an empty value.
+- `test_digest_changes`: one second more of reference time, another issuer and another divisor each change the digest. `test_reference_time_zone_is_normalised`: the same instant in another time zone gives the same rows.
+- `test_command_refuses_dev_database`: the URL names a host that does not exist, so a connection attempt gives another message. The test proves that the command refuses before it connects.
+
+## Mapping to the acceptance tests in 06
+- AT-32 (C / P, representative workload): this packet supplies the dataset and the 30 workload accounts. It runs no workload. The execution state of AT-32 stays Not run (TEST-01).
+- AT-130 (C, live-update metric): packet 033 measures it at the AT-32 workload on this dataset. Not run.
+- AT-131 (C / P, performance mix): the dataset part for the tables on `main` only. Dashboards, reports and custom fields do not exist yet. Not run.
+- No other AT applies. The tests of this packet are fixture checks (FIX-02, FIX-03), not acceptance cases.
+
+## Commands
+```bash
+UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest api/tests/test_scale_profile.py api/tests/test_scale_load.py -q
+UV_NO_SYNC=1 make lint
+UV_NO_SYNC=1 make test
+UV_NO_SYNC=1 make security
+UV_NO_SYNC=1 make precommit
+```

@@ -58,7 +58,8 @@ In scope:
 - A generator package `api/src/pm/operator/scale/`. It is deterministic: a fixed seed, an injected reference time and synthetic identities.
 - Rows for the tables on `main`: `user`, `team`, `team_membership`, `project`, `project_access_grant`, `task`, `task_assignment` and `activity`.
 - A bulk loader that writes the rows with PostgreSQL `COPY ... FROM STDIN` through psycopg, in one transaction.
-- The operator command `fixture-scale`, with refusals for production, for the database name `pm_app_dev`, for a schema that is not at the code head and for a database that is not empty.
+- The image entry point `deploy/app/entrypoint.sh` dispatches `fixture-scale` to `python -m pm.operator`, like the other operator commands.
+- The operator command `fixture-scale`. It refuses production, the database name `pm_app_dev`, a schema that is not at the code head and a database that is not empty.
 - A scale divisor for tests. It divides the task volumes and keeps every proportion and every case class.
 - The stable list of 30 workload accounts, with the expected counts of each account.
 - Tests on testcontainers, one recorded full-size run, `README.md`, `CHANGELOG.md`, the log, the test plan and the PR draft.
@@ -70,7 +71,7 @@ Out of scope / non-goals:
 - Changes in `api/src/pm/live/`, in the API routes and in the web app.
 - A migration. The generator writes the columns that exist at revision `0009`.
 - Edits of `docs/requirements/`, `docs/ARCHITECTURE.md`, the ADRs, other specs and `.github/`.
-- The `operator` Compose service. The command runs through the same image entry point as the other operator commands. No Compose change is necessary.
+- A Compose change. The `operator` service runs any operator command that the image entry point dispatches.
 
 ## Assumptions
 - The database is at the Alembic head of the code. On this branch the head is `0009`.
@@ -90,9 +91,11 @@ Out of scope / non-goals:
   - `tasks.py`: tasks, board ranks, assignments and the task activity.
   - `access.py`: the project readers and the expected counts of the workload accounts.
   - `generate.py`: `generate(seed, reference, issuer, profile)` and `digest(data)`.
-  - `load.py`: `load_scale_fixture(connection, ...)`, the refusals and the `COPY` writes.
+  - `load.py`: `prepare_load(connection)` (the first lock and the checks), `write_scale_fixture(connection, data)` (the `COPY` writes) and `refuse_dev_url(url)`.
+  - `command.py`: the arguments, the load transaction and the report of `fixture-scale`.
 - `api/src/pm/operator/__main__.py`: the new command `fixture-scale`.
-- `pyproject.toml`: the import-linter exception for `pm.operator.scale.load`. It is the same reviewed operator exception as the access and demo fixtures. No new dependency.
+- `deploy/app/entrypoint.sh`: `fixture-scale` joins the operator case branch and the usage text.
+- No import-linter change. The generator imports no table module. The loader names the tables in `COPY` statements. No new dependency.
 
 ### CLI
 ```
@@ -122,7 +125,7 @@ The FIX-02 counts (C) and the workload assumptions of this packet. The assumptio
 | Long text | 2% of tasks: title of 250 and description of 20,000 characters. 10 projects: name of 200 and description of 20,000 characters. One team name of 100 characters | the same | FIX-02 (C) "long text". The limits are the section 12.1 maximums |
 | Archived tasks | 3% of the tasks outside the largest board | the same | Assumption |
 
-Each class is an exact quota, then a seeded shuffle places it. So the shares are exact at every divisor.
+Each class count is its share of its task group, rounded with the largest remainder method. A seeded shuffle places the classes. The task groups are the largest board, the other project tasks and the operational tasks. At divisors 1 and 10 every share is exact.
 
 ### Generated data rules
 - Identities: issuer `PM_OIDC_ISSUER`, subject `fix02-user-NNNN`, name `Scale user NNNN`, e-mail `fix02-user-NNNN@example.invalid` (RFC 2606). Account `NNNN` runs from `0001` to `0350`.
@@ -134,8 +137,9 @@ Each class is an exact quota, then a seeded shuffle places it. So the shares are
 - Display numbers are explicit: projects `1`-`500`, tasks `1`-`N`. The load sets both sequences to the last number.
 - Readers of a project: the rules of AC-03 and AC-04, computed in Python. Administrators, the owner, organisation visibility, a user grant, or a membership of an active granted team. A suspended account reads nothing.
 - Each project task has a creator and assignees who are enabled Contributors or administrators who read the project (TK-03.P, `eligible_project_people`). Each operational task has a creator and assignees who are enabled Contributors or administrators and members of its active team (AC-17).
-- History (ACT-01): each task has a `task.created` event, one `task.assignee_added` event for each assignee, and a `task.workflow_changed` event from To do when its state is not To do. The task row agrees with its history: `created_at`, `state_entered_at`, `updated_at`, `updated_by` and `workflow_revision`.
-- Board orders (DEC-23): each board column gets fresh fractional keys from the pinned `fractional_indexing` library. The team board order follows the display numbers. The project board order is a seeded shuffle. So the two orders differ for the same tasks.
+- History (ACT-01): each task has a `task.created` event and one `task.assignee_added` event for each assignee. A task outside To do also has a `task.workflow_changed` event from To do.
+- Board orders (DEC-23): each board column gets fresh fractional keys from the pinned `fractional_indexing` library. The team board order follows the display numbers. The project board order is a seeded shuffle.
+- Where the shuffle keeps the team board order of the tasks of one team, the generator swaps the first and the last of them. So the two orders always differ for the same tasks.
 - The largest project has tasks on 4 active teams. Every other project board and every team board has fewer tasks than the largest board.
 
 ### Command output
@@ -151,7 +155,7 @@ fixture-scale: loaded in 12.3 s
 fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 ...
 ```
-- The workload lines give the subject, the role and the expected counts: visible projects with the default archive scope, and readable task records.
+- The workload lines give the subject, the role and the expected counts. `projects` counts the visible projects, archived projects included, as `visible_projects()` with no filter. `tasks` counts the readable task records, as `visible_tasks()` with no filter.
 - The digest is a SHA-256 value of the generated rows. The same seed, reference time, issuer and divisor give the same digest.
 
 ### Error handling
@@ -162,19 +166,28 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - The Alembic revision of the database is not the code head (FIX-03).
   - A table has rows. The message names the tables. Only `alembic_version`, `disclosure_revision` and `outbox` can hold rows. `disclosure_revision` always has its one row, and `outbox` holds internal events only.
   - A database or network failure. The message names the error class only (OPS-04, as `notifications-purge`).
-- Exit status `2`, invalid input: invalid settings, a seed that is not a non-negative integer, a reference time without a time zone, or a divisor that does not divide 5,000 or is larger than 100.
+- Exit status `2`, invalid input:
+  - invalid settings
+  - a seed that is not a non-negative integer
+  - a reference time without a time zone
+  - a divisor that does not divide 5,000 or is larger than 100.
 - A refusal writes nothing. The load is one transaction.
 
 ## Acceptance criteria
-- AC1: The full profile has exactly 350 accounts, 20 teams, 500 projects, 50,000 tasks (40,000 project tasks and 10,000 operational tasks) and a largest board of 5,000 tasks. A full-size run loads it into PostgreSQL 17, and the PR draft records the run time and every row count.
+- AC1: The full profile has exactly 350 accounts, 20 teams, 500 projects and 50,000 tasks. 40,000 are project tasks and 10,000 are operational tasks. The largest board has 5,000 tasks. A full-size run loads the profile into PostgreSQL 17. The PR draft records the run time and every row count.
 - AC2: The divisor 10 profile has 5,000 tasks (4,000 and 1,000) and a largest board of 500 tasks. Accounts, teams, projects, grants and memberships are the same as the full profile. Every class share of the "Profile" table is exact. A load into PostgreSQL 17 matches these counts.
 - AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. A pinned digest for seed 46 at divisor 10 guards the generator version.
 - AC4: The loaded data passes every constraint and foreign key, because the load uses the real schema. Every timestamp is before the reference time, and each project is older than its tasks. Each task row agrees with its history (ACT-01). Each assignee is eligible (TK-03.P, AC-17).
 - AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller.
-- AC6: Project boards and team boards have different manual orders for the same tasks. This holds on the largest board in every column with more than one task, and it holds for most other shared column pairs.
-- AC7: The denied and restricted paths exist: restricted projects with no grant, with a grant to the retired team only and with a grant to a suspended account only. For each of the 30 workload accounts, the expected counts of the generator equal the counts of the production selectors `visible_projects()` and `visible_tasks()`. Workload viewers `0056`-`0060` read organisation projects only.
-- AC8: The command `fixture-scale` loads an empty database, prints the generator version, schema revision, seed, divisor, reference time, the counts, the digest, the run time and the 30 workload lines, and exits with `0`. It increments the disclosure revision once and writes one `access.changed` event.
-- AC9: The command refuses, with exit status `1`, a clear message and no write: production, the database name `pm_app_dev` (before it connects), a schema that is not at the code head and a database that is not empty. It exits with `2` for invalid input.
+- AC6: Project boards and team boards have different manual orders for the same tasks. For every project, team and state with more than one task, the order on the project board differs from the order on the team board. This includes the largest board. Every board column has unique keys.
+- AC7: The denied and restricted paths exist. Restricted projects have no grant, a grant to the retired team only or a grant to a suspended account only. For each of the 30 workload accounts, the expected counts of the generator equal the counts of `visible_projects()` and `visible_tasks()`. Workload viewers `0056`-`0060` read organisation projects only.
+- AC8: The command `fixture-scale` loads an empty database and exits with `0`. The image entry point dispatches it too. It prints the generator version, the schema revision, the seed, the divisor and the reference time. It also prints the counts, the digest, the run time and the 30 workload lines. It increments the disclosure revision once and writes one `access.changed` event.
+- AC9: The command refuses four targets with exit status `1`, a clear message and no write:
+  - production
+  - the database name `pm_app_dev`, before it connects
+  - a schema that is not at the code head
+  - a database that is not empty.
+  It exits with `2` for invalid input.
 - AC10: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the deferred FIX-02 parts and the docs changes under "Follow-ups".
 
 ## Security considerations
@@ -194,6 +207,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - Dependency or supply-chain impact: none. psycopg and `fractional_indexing` are pinned already.
 - Security notes for reviewers/testers:
   - The empty-database check and the load run in one transaction after the `disclosure_revision` lock.
+  - The loader writes the protected tables directly, as the access and demo fixtures do. This is the reviewed operator exception of POL-01 (ARCHITECTURE.md 4.5). It imports no table module, so import-linter needs no new exception.
   - A sign-in during the load is not blocked. It can add a row after the check. The fixture rows then still load, or a unique conflict rolls the whole load back.
 
 ## Edge cases
@@ -205,18 +219,21 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - Account numbers and the workload list do not change with the seed or the divisor.
 
 ## Test guidance
-- AC1 -> `test_full_profile_counts`, the full-size run (`FIX02_FULL=1`)
-- AC2 -> `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_load_counts`
-- AC3 -> `test_digest_is_deterministic`, `test_digest_changes_with_seed`, `test_pinned_digest`, `test_database_digest_repeats`
-- AC4 -> `test_history_matches_rows`, `test_times_before_reference`, `test_assignees_are_eligible`
-- AC5 -> `test_largest_board`
+- AC1 -> `test_full_profile_counts`, `test_full_size_run` (part of the default run, about 13 seconds)
+- AC2 -> `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_command_loads_and_prints`
+- AC3 -> `test_digest_is_deterministic` (with the pinned digest), `test_digest_changes`, `test_reference_time_zone_is_normalised`, `test_database_digest_repeats`
+- AC4 -> `test_history_matches_rows`, `test_times_before_reference`, `test_ids_are_uuid7_and_unique`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing`
+- AC5 -> `test_largest_board`, `test_largest_board_in_memory`
 - AC6 -> `test_board_orders_differ`
-- AC7 -> `test_denied_paths_exist`, `test_expected_counts_match_selectors`, `test_org_only_viewers`
-- AC8 -> `test_command_loads_and_prints`
-- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_old_schema`, `test_command_rejects_invalid_input`
+- AC7 -> `test_denied_paths_exist`, `test_workload_accounts`, `test_expected_counts_match_selectors`
+- AC8 -> `test_command_loads_and_prints`, `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
+- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_url`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_rejects_invalid_input` and the argument tests
 - AC10 -> review of the documents and `validate_pr.py`
 
 ## Decision log
 - 2026-12-12: The divisor divides only the task volumes. Accounts, teams, projects and grants keep their full size. So the access paths, the 30 workload accounts and the ratio of the largest board to the team boards stay the same in tests. The brief names 1/100 as an example. The tests use 1/10, so every project of the profile has tasks.
 - 2026-12-12: The generator compares the schema with the code head, not with a constant. A later migration that adds a column with a default keeps the generator working. A migration that breaks it fails the scale tests.
 - 2026-12-12: The load follows the `dev-seed` transaction pattern. It increments the disclosure revision once, because it writes access state.
+- 2026-12-12: The full-size run takes about 13 seconds in the tests, so it is part of the default `make test`. The brief allows this below 60 seconds.
+- 2026-12-12: The first `make test` run found that the image entry point dispatches only listed operator commands (`test_every_operator_command_is_dispatched`). The packet adds `fixture-scale` there.
+- 2026-12-12: The first test run found one Blocked column of the largest board where the shuffle kept the team board order (4 tasks). The generator now swaps two tasks in that case, so AC6 holds for every seed.

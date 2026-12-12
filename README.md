@@ -564,6 +564,7 @@ The image entry point runs these one-off commands. They use the migration (owner
 | `sessions-purge` | Deletes every session and sign-in request. Every user must sign in again. Use it after a database restore (SES-01) |
 | `notifications-purge` | Deletes the notifications that are older than 90 days (NT-03). The API runs the same purge at start-up and every hour. Task activity stays |
 | `dev-seed` | Development only. Gives the synthetic Dex users their roles, then writes the access fixture |
+| `fixture-scale [--seed N] [--reference-time ISO] [--divisor N]` | Loads the FIX-02 scale profile into an empty database (packet 046). Refer to "Scale fixture" |
 
 For example, for the first administrator:
 
@@ -579,6 +580,31 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.e
 - A rerun for an administrator changes nothing. Each run writes one entry in the `admin_audit` table and in the `pm.audit` log.
 - When no enabled administrator remains, run the command for another named person.
 - The first person who signs in never becomes an administrator.
+
+### Scale fixture
+
+`fixture-scale` loads the FIX-02 scale profile (packet 046) for performance measurements, for example packet 033:
+
+- 350 accounts, 20 teams, 500 projects, 50,000 tasks and a largest board of 5,000 tasks
+- synthetic identities at the issuer `PM_OIDC_ISSUER`, with the subjects `fix02-user-0001` to `fix02-user-0350`
+- the 30 AT-32 workload accounts: `fix02-user-0006` to `fix02-user-0015` (Contributors) and `fix02-user-0056` to `fix02-user-0075` (Portfolio viewers).
+
+Rules:
+
+- Use a separate, empty database at the Alembic head. The command refuses a database with rows and a schema at another revision.
+- Never use the shared development database. The command refuses the name `pm_app_dev` before it connects, and it refuses production.
+- The defaults are seed `46`, divisor `1` (the full profile) and the start of the current UTC day as the reference time. Load the data on the day of the measurement, because the KX-05 Done window counts from the real time of a board read.
+- The command prints the counts and a digest of the rows. It prints one line for each workload account, with the expected visible projects and readable tasks. The same seed, reference time, issuer and divisor give the same digest.
+- A full-size load takes about 11 seconds on a local PostgreSQL 17 container.
+
+For example:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/scale.env run --rm \
+  operator fixture-scale --reference-time 2026-12-12T00:00:00+00:00
+```
+
+`scale.env` names the empty scale database in `PM_MIGRATION_DATABASE_URL`. Run `migrate` with the same file first.
 
 ## Conventions
 
