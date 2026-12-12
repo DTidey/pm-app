@@ -43,6 +43,9 @@ class _StalledScreen:
     def dropped(self, index: int) -> None:
         return None
 
+    def sent(self, index: int) -> None:
+        return None
+
 
 # Finding 6 (AC5): a stalled access query ends within the send budget, the transaction rolls back
 # and releases both locks, and no frame reaches the socket

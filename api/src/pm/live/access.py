@@ -45,6 +45,7 @@ from pm.live.affected import inbox_affected
 from pm.live.checks import permitted, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
+from pm.live.fanout import event_frames
 from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
@@ -63,6 +64,9 @@ HUB_WAIT_SECONDS = 2.0  # round 2, finding 7: the closures wait this long for th
 FAIL_CLOSED_SECONDS = 4.0  # from the last confirmed state, + the 1-second close frame = P 5 s
 MIN_BOUND_SECONDS = 0.01
 HIGHEST_POS = select(func.coalesce(func.max(outbox.c.pos), 0))
+CLOSURE_DELIVERY_SECONDS = 2.0  # round 4 (finding 6): the delivery deadline of a closure
+DRAIN_ROWS = 200  # round 4 (finding 5): the queued scope events of one closure, at most
+FRAME_EVENTS = (EventType.COLUMN_CHANGED, EventType.TASK_CHANGED, EventType.TASK_LEFT_BOARD)
 
 Entry = tuple[LiveConnection, Subscription]
 
@@ -77,17 +81,22 @@ class Examination:
     ended_users: set[uuid.UUID] = field(default_factory=set)
     # Round 3 (finding 3, rule R1): the highest outbox position that the decision snapshots saw
     target: int = 0
+    # Round 4 (finding 1): each inbox subscription and the position up to which it was examined
+    seen: list[tuple[Subscription, int]] = field(default_factory=list)
+    # Round 4 (finding 5): the committed frame events of each closing subscription, from the
+    # decision snapshot, after the hub cursor of that moment
+    drains: dict[int, list[Row]] = field(default_factory=dict)
 
 
-# Round 3 (finding 2): an access.changed payload with the outbox position at which the hub gave it
-Change = tuple[int | None, Mapping[str, Any]]
+# An access.changed row of the outbox: its position and its payload (round 4, finding 1)
+Change = tuple[int, Mapping[str, Any]]
+Row = tuple[int, str, Mapping[str, Any]]
 
 
 class AccessWatcher:
     def __init__(self, registry: LiveRegistry) -> None:
         self._registry = registry
         self._wake = asyncio.Event()
-        self._changes: list[Change] = []  # access.changed payloads not yet examined
         self._seen: int | None = None  # the last revision value read
         self._examined: int | None = None  # the revision of the last examination snapshot
         self._registered: list[Subscription] = []  # registrations not yet covered (round 2)
@@ -98,8 +107,8 @@ class AccessWatcher:
         """The hub receiver. It must not block and must not raise (packet 026)."""
         if isinstance(message, HubEvent):
             if message.event_type == EventType.ACCESS_CHANGED:
-                # The hub cursor names this event while the receivers run (round 3, finding 2)
-                self._changes.append((self._registry.position(), message.payload))
+                # Round 4 (finding 1): only a wake. The examination reads the changes in its
+                # decision snapshot, so no copy from before the snapshot is used.
                 self._wake.set()
         elif isinstance(message, HubSignal) and message.channel is Channel.DISCLOSURE_CHANGED:
             self._wake.set()
@@ -145,7 +154,6 @@ class AccessWatcher:
     async def tick(self, woke: bool) -> bool:
         """One read, and an examination when needed. Return False when it could not confirm."""
         if not self._entries():
-            self._changes.clear()
             self._registered.clear()
             self._examined = None
             return True
@@ -157,16 +165,14 @@ class AccessWatcher:
         entries = self._entries()
         registered = len(self._registered)
         stale = any(item.revision < revision for item in self._registered[:registered])
-        if not (woke or self._changes or stale or revision != self._examined):
+        if not (woke or stale or revision != self._examined):
             del self._registered[:registered]
             return True
-        changes = list(self._changes)
-        examining = self._examine(entries, changes, revision)
+        examining = self._examine(entries, revision)
         result = await self._bounded(examining, self._bound(EXAMINE_BOUND_SECONDS))
         if result is None:
             return False
         await self._await_hub(result.target)
-        del self._changes[: len(changes)]
         del self._registered[:registered]
         self._examined = result.revision
         self._apply(result)
@@ -216,9 +222,7 @@ class AccessWatcher:
         async with self._registry.engine.connect() as connection:
             return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
 
-    async def _examine(
-        self, entries: list[Entry], changes: list[Change], revision: int
-    ) -> Examination:
+    async def _examine(self, entries: list[Entry], revision: int) -> Examination:
         """Re-check every subscription, one snapshot for each user. The examined revision is the
         lowest one that a snapshot saw, so a change during the run starts another run."""
         by_user: dict[uuid.UUID, list[Entry]] = defaultdict(list)
@@ -233,57 +237,122 @@ class AccessWatcher:
                     # Round 3 (finding 3, rule R1): the hub wait target from this snapshot. A
                     # change commits its revision and its events together, so the target covers
                     # the events of every change that this snapshot shows.
-                    highest = await connection.scalar(HIGHEST_POS)
-                    result.target = max(result.target, int(highest or 0))
-                    await _examine_user(connection, actor, user_entries, changes, result)
+                    highest = int(await connection.scalar(HIGHEST_POS) or 0)
+                    result.target = max(result.target, highest)
+                    cursor = self._registry.position()  # the hub gave every event up to it
+                    decision = _Decision(connection, actor, highest, cursor)
+                    await decision.examine(user_entries, result)
             except UnauthenticatedError:  # missing or suspended in the snapshot
                 result.ended_users.add(user_id)
         result.revision = min(seen, default=revision)
         return result
 
     def _apply(self, result: Examination) -> None:
+        """Synchronous (rule R1): the hub cursor read here is the cursor of every step."""
+        deadline = asyncio.get_running_loop().time() + CLOSURE_DELIVERY_SECONDS
         for connection in self._registry.connections():
             if connection.user_id in result.ended_users:
                 connection.request_close(CloseReason.SESSION_ENDED)
         for connection, subscription in result.closures:
-            connection.close_subscription(subscription)
+            self._drain(connection, subscription, result.drains.get(id(subscription), []))
+            connection.close_subscription(subscription, deadline)
         for connection, subscription in result.refetches:
             connection.refetch(subscription)  # round 2, finding 3: bound to the subscription
+        for subscription, position in result.seen:
+            subscription.seen = max(subscription.examined_up_to, position)
+
+    def _drain(
+        self, connection: LiveConnection, subscription: Subscription, rows: list[Row]
+    ) -> None:
+        """Round 4 (finding 5): queue the committed frame events of a closing subscription that
+        the hub has not given yet. The hub gives them later to no one, because the subscription
+        leaves the index now, so each event reaches it once. Each frame keeps its check."""
+        position = self._registry.position() or 0
+        for pos, event_type, payload in rows:
+            if pos <= position or pos <= subscription.cutoff:
+                continue  # the hub gave it while the subscription was in the index
+            for item in event_frames(event_type, payload):
+                if item.topic == subscription.topic:
+                    connection.enqueue(item.render(subscription.sub), item.check, subscription)
 
     def _fail_closed(self) -> None:
         logger.warning("Live access check failed closed: connections close")
         for connection in self._registry.connections():
             connection.request_close(CloseReason.UNAVAILABLE)
-        self._changes.clear()
         self._registered.clear()
         self._examined = None
         self._confirmed_at = asyncio.get_running_loop().time()
 
 
-async def _examine_user(
-    connection: AsyncConnection,
-    actor: Actor,
-    entries: list[Entry],
-    changes: list[Change],
-    result: Examination,
-) -> None:
-    """The re-check of one user's subscriptions, and the inbox refetch decision. Round 3
-    (finding 2): an inbox counts only the changes after its own cutoff. A change at or before
-    the cutoff was already in the state that its subscribe snapshot read."""
-    allowed = await permitted(connection, actor, [topic_check(s.topic) for _c, s in entries])
-    decided: dict[tuple[int, ...], bool] = {}
-    for entry, readable in zip(entries, allowed, strict=True):
-        if not readable:
-            result.closures.append(entry)
-            continue
-        if entry[1].topic.kind is not TopicKind.USER:
-            continue
-        cutoff = entry[1].cutoff
-        after = tuple(n for n, (pos, _p) in enumerate(changes) if pos is None or pos > cutoff)
-        if not after:
-            continue
-        if after not in decided:
-            payloads = [changes[n][1] for n in after]
-            decided[after] = await inbox_affected(connection, actor, payloads)
-        if decided[after]:
-            result.refetches.append(entry)
+@dataclass
+class _Decision:
+    """The decision for one user, in that user's snapshot (rule R1)."""
+
+    connection: AsyncConnection
+    actor: Actor
+    highest: int  # the highest outbox position of the snapshot
+    cursor: int | None  # the hub cursor when the snapshot opened
+
+    async def examine(self, entries: list[Entry], result: Examination) -> None:
+        """Close the unreadable subscriptions, and refetch the affected inboxes. Round 4
+        (finding 1): the access changes come from this snapshot, after the position up to which
+        each inbox was examined. A change at or before it was already decided."""
+        subscriptions = [subscription for _c, subscription in entries]
+        allowed = await permitted(
+            self.connection, self.actor, [topic_check(s.topic) for s in subscriptions]
+        )
+        inboxes = [
+            entry
+            for entry, readable in zip(entries, allowed, strict=True)
+            if readable and entry[1].topic.kind is TopicKind.USER
+        ]
+        for entry, readable in zip(entries, allowed, strict=True):
+            if not readable:
+                result.closures.append(entry)
+                result.drains[id(entry[1])] = await self._frame_rows(entry[1])
+        if inboxes:
+            await self._refetches(inboxes, result)
+
+    async def _refetches(self, inboxes: list[Entry], result: Examination) -> None:
+        low = min(entry[1].examined_up_to for entry in inboxes)
+        changes = await self._changes_after(low)
+        decided: dict[tuple[int, ...], bool] = {}
+        for entry in inboxes:
+            result.seen.append((entry[1], self.highest))
+            after = tuple(n for n, (pos, _p) in enumerate(changes) if pos > entry[1].examined_up_to)
+            if not after:
+                continue
+            if after not in decided:
+                payloads = [changes[n][1] for n in after]
+                decided[after] = await inbox_affected(self.connection, self.actor, payloads)
+            if decided[after]:
+                result.refetches.append(entry)
+
+    async def _changes_after(self, low: int) -> list[Change]:
+        statement = (
+            select(outbox.c.pos, outbox.c.payload)
+            .where(outbox.c.event_type == EventType.ACCESS_CHANGED.value, outbox.c.pos > low)
+            .order_by(outbox.c.pos)
+        )
+        rows = await self.connection.execute(statement)
+        return [(int(row.pos), row.payload) for row in rows]
+
+    async def _frame_rows(self, subscription: Subscription) -> list[Row]:
+        """The frame events of the topic after the hub cursor and the cutoff, at most 200."""
+        topic = subscription.topic
+        if topic.kind is TopicKind.USER:
+            return []
+        field_name = "task_id" if topic.kind is TopicKind.TASK else "project_id"
+        low = max(self.cursor or 0, subscription.cutoff)
+        statement = (
+            select(outbox.c.pos, outbox.c.event_type, outbox.c.payload)
+            .where(
+                outbox.c.pos > low,
+                outbox.c.event_type.in_([event.value for event in FRAME_EVENTS]),
+                outbox.c.payload[field_name].astext == str(topic.id),
+            )
+            .order_by(outbox.c.pos)
+            .limit(DRAIN_ROWS)
+        )
+        rows = await self.connection.execute(statement)
+        return [(int(row.pos), row.event_type, row.payload) for row in rows]

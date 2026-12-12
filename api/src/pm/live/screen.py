@@ -48,6 +48,7 @@ class BatchScreen:
         self._user_id = user_id
         self._items = items
         self._wanted = wanted
+        self._sent_keys: dict[tuple[int, str], int] = {}
         self.dropped_count = 0
 
     def checks_needed(self, count: int) -> bool:
@@ -58,10 +59,20 @@ class BatchScreen:
         return await _passes(connection, self._user_id, snapshots)
 
     def wanted(self, index: int) -> bool:
-        return self._wanted(self._items[index])
+        """The binding of the frame. Round 4 (finding 4): a frame identical to one that this
+        batch already sent is a duplicate: it leaves once, at the first frame that passed."""
+        item = self._items[index]
+        if item.checks and self._sent_keys.get(item.key, index) != index:
+            return False
+        return self._wanted(item)
 
     def dropped(self, index: int) -> None:
         self.dropped_count += 1
+
+    def sent(self, index: int) -> None:
+        item = self._items[index]
+        if item.checks:
+            self._sent_keys.setdefault(item.key, index)
 
 
 async def screen_queue(

@@ -28,8 +28,10 @@ from subscription_support import (
     RESEARCH,
     board,
     closed,
+    denied,
     next_frame,
     running,
+    subscribe,
     subscribed,
     token_of,
 )
@@ -77,7 +79,7 @@ async def test_examination_failure_fails_closed(
         async def failing(*args: Any) -> None:
             raise _database_down()
 
-        monkeypatch.setattr(access_module, "_examine_user", failing)
+        monkeypatch.setattr(access_module._Decision, "examine", failing)
         path = f"/api/v1/teams/{PLATFORM}/memberships/{world.users['contributor']}"
         assert (await send(admin, "DELETE", path)).status == 204
         committed = time.monotonic()
@@ -86,8 +88,9 @@ async def test_examination_failure_fails_closed(
 
 
 # AC8 adversarial: an access change commits after the subscribe snapshot and before the
-# subscription is registered. The watcher has already examined the new revision, so only the
-# revision of the subscription makes it examine again and close the subscription
+# subscription is registered. The watcher has already examined the new revision. Round 4: the
+# hub gives the change before the registration, so the subscribe reads its snapshot again and
+# denies. Without that, the revision of the subscription makes the watcher close it
 async def test_change_during_subscribe(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,7 +102,7 @@ async def test_change_during_subscribe(
     async def racing(engine: Any, user_id: Any, topic: Any) -> tuple[int, int] | None:
         allowed = await real(engine, user_id, topic)
         revision = allowed[0] if allowed is not None else None
-        if topic.id == RESEARCH:
+        if topic.id == RESEARCH and not seen:
             path = f"/api/v1/teams/{PLATFORM}/memberships/{world.users['contributor']}"
             assert (await send(admin, "DELETE", path)).status == 204
             await asyncio.sleep(2.0)  # the watcher reads and examines the new revision first
@@ -110,7 +113,10 @@ async def test_change_during_subscribe(
     token = await token_of(world, app, "contributor")
     async with live_client(url, token) as client:
         await subscribed(client, "i", board(INTRANET))  # the watcher now reads every second
-        await subscribed(client, "r", board(RESEARCH))
-        assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
+        answer = await subscribe(client, "r", board(RESEARCH))
+        if answer == {"type": "subscribed", "sub": "r"}:
+            assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
+        else:
+            assert answer == denied("r")
     ((checked, read, examined),) = seen
     assert checked is not None and read == examined == checked + 1

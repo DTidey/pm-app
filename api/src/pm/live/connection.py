@@ -158,6 +158,7 @@ class LiveConnection:
         self.topics = topics if topics is not None else TopicIndex()
         self.subscriptions: dict[str, Subscription] = {}
         self._queue = OutQueue()
+        self._deadlines: list[asyncio.TimerHandle] = []  # round 4: the closure deadlines
         self._wakeup = asyncio.Event()
         self._close_requested = asyncio.Event()
         self._close_reason: CloseReason | None = None
@@ -173,6 +174,7 @@ class LiveConnection:
         check: Check | None = None,
         subscription: Subscription | None = None,
         binding: Binding | None = None,
+        deadline: float | None = None,
     ) -> bool:
         """Queue one frame for the writer. Return True when queued.
 
@@ -186,11 +188,22 @@ class LiveConnection:
             binding = Binding.EVENT if check is not None else Binding.ANSWER
         checks = [check] if check is not None else []
         item = Queued(text, len(text.encode("utf-8")), binding, subscription, checks)
+        item.deadline = deadline
         if not self._queue.push(item):
             self.request_close(CloseReason.SLOW_CLIENT)
             return False
+        if deadline is not None:  # round 4 (finding 6): fail closed when it does not leave
+            loop = asyncio.get_running_loop()
+            self._deadlines.append(loop.call_at(deadline, self._deadline_due, item))
         self._wakeup.set()
         return True
+
+    def _deadline_due(self, item: Queued) -> None:
+        """Round 4 (finding 6, AC-27 rule 18): a closure that is still queued at its deadline
+        closes the connection. A close request also cancels a hand-off that waits on a lock."""
+        if item in self._queue and self._close_reason is None:
+            logger.warning("Live closure of connection %s missed its deadline", self.id)
+            self.request_close(CloseReason.UNAVAILABLE)
 
     def subscribed(self, subscription: Subscription | None) -> bool:
         """True while the subscription is the open one of its `sub`."""
@@ -224,14 +237,18 @@ class LiveConnection:
         self.topics.remove(self, subscription)
         return True
 
-    def close_subscription(self, subscription: Subscription) -> None:
+    def close_subscription(self, subscription: Subscription, deadline: float | None = None) -> None:
         """AC-27 rule 18: close a subscription that the user can no longer read. Its frames that
         are already queued still pass in order, each with its check before send, and
-        `subscription.closed` follows them (round 2, finding 7). No new frame joins them."""
+        `subscription.closed` follows them (round 2, finding 7). No new frame joins them.
+        Round 4 (finding 6): `subscription.closed` must leave by `deadline`, else the connection
+        closes with `unavailable`."""
         if self.drop_subscription(subscription):
             subscription.closing = True
             closed = frame("subscription.closed", sub=subscription.sub, reason=CloseFor.ACCESS)
-            self.enqueue(closed, subscription=subscription, binding=Binding.CLOSURE)
+            self.enqueue(
+                closed, subscription=subscription, binding=Binding.CLOSURE, deadline=deadline
+            )
 
     def refetch(self, subscription: Subscription) -> None:
         """AC-29 rule 2: `view.refetch`, bound to its subscription (round 2). Round 3 (finding 1,
@@ -269,6 +286,8 @@ class LiveConnection:
         finally:
             # Round 2, finding 11: also after a cancel or a defect, no subscription stays
             self._forget_subscriptions()
+            for handle in self._deadlines:
+                handle.cancel()
             for task in tasks:  # the timer can wait in a query: do not wait for its cancel
                 self._cleanup.adopt(task)
 

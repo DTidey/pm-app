@@ -1,18 +1,21 @@
-"""The outbound queue of one live connection (packet 027, packet 028 rounds 2 and 3).
+"""The outbound queue of one live connection (packet 027, packet 028 rounds 2 to 4).
 
 P (ARCHITECTURE.md 6.8, DEC-45.12): 500 frames or 1 MiB. A frame with checks waits in the queue
 before its check. Rule R2 of spec 028: an item whose check is not complete (a pending item) never
 changes the order of the frames that leave, and never counts toward a slow-client closure. So:
-- a pending item that is identical to a queued one of the same subscription merges its checks
-  into it, in place (spec 025, section d, New: coalescing). The queued frame keeps its position,
-  and it leaves when one of its checks passes. A frame that a running hand-off took never merges
+- round 4 (finding 4): a new item merges into a queued identical item of the same subscription
+  only when the queued item already holds every check of the new item. The queued item then
+  leaves whenever the new one would, and earlier, so the merge changes nothing that the client
+  sees. Any other identical item queues on its own. The hand-off sends one of them, the first
+  that passes, and drops the later ones of the same batch (spec 025, section d: coalescing)
 - the connection closes as a slow client as soon as the ready items (checked, or with no check)
   are over the limit. Pending items never count. Over the limit as a whole, the writer screens
   the pending items before the next hand-off and drops those that fail
-- when the pending items reach twice the limit, a further pending item of a subscription folds
-  into one `view.refetch {sub}` of that subscription, with the checks of every folded item. The
-  memory stays bounded, the order of the other frames does not change, and the refetch leaves
-  only when one of its checks passes.
+- round 4 (finding 3): the pending items count with the checks that they retain. When they reach
+  twice the limit, a further pending item of a subscription folds into one `view.refetch {sub}`
+  of that subscription, with the checks of every folded item. A frame retains at most 64
+  checks. At that bound, the refetch keeps only the check of its topic. The memory stays bounded
+  and the refetch leaves only when its check passes.
 """
 
 from __future__ import annotations
@@ -22,14 +25,16 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from pm.live.checks import Check
+from pm.live.checks import Check, topic_check
 from pm.live.protocol import frame
 from pm.live.topics import Subscription
 
 QUEUE_FRAMES = 500  # P (ARCHITECTURE.md 6.8)
 QUEUE_BYTES = 1024 * 1024
-HARD_FRAMES = 2 * QUEUE_FRAMES  # New (rounds 2, 3): the ceiling of pending items before a fold
+HARD_FRAMES = 2 * QUEUE_FRAMES  # New (rounds 2-4): the ceiling of pending weight before a fold
 HARD_BYTES = 2 * QUEUE_BYTES
+MAX_CHECKS_PER_FRAME = 64  # New (round 4): the checks that one frame retains
+CHECK_BYTES = 64  # round 4: the size that one retained check counts toward the byte ceiling
 
 
 class Binding(StrEnum):
@@ -51,25 +56,48 @@ class Queued:
     subscription: Subscription | None = None
     checks: list[Check] = field(default_factory=list)
     screened: bool = False  # a check passed in a screen. The hand-off still checks it again
+    deadline: float | None = None  # round 4: the delivery deadline of `subscription.closed`
+    collapsed: bool = False  # round 4: the checks are the topic check only, after the bound
 
     @property
     def pending(self) -> bool:
         """R2: the item has checks, and no screen has passed it yet."""
         return bool(self.checks) and not self.screened
 
+    @property
+    def key(self) -> tuple[int, str]:
+        return id(self.subscription), self.frame
+
+    @property
+    def weight(self) -> int:
+        return max(1, len(self.checks))
+
+    @property
+    def cost(self) -> int:
+        return self.size + CHECK_BYTES * len(self.checks)
+
     def merge(self, checks: list[Check]) -> None:
+        """Add checks. At the bound, the frame keeps only the check of its topic (round 4), and
+        later checks add nothing: the topic check already lets it leave."""
+        if self.collapsed:
+            return
         for check in checks:
             if check not in self.checks:
                 self.checks.append(check)
+        if len(self.checks) > MAX_CHECKS_PER_FRAME and self.subscription is not None:
+            self.checks = [topic_check(self.subscription.topic)]
+            self.collapsed = True
 
 
 class OutQueue:
     def __init__(self) -> None:
         self._items: deque[Queued] = deque()
-        self._index: dict[tuple[int, str], Queued] = {}  # the coalescing key of checked items
+        self._index: dict[tuple[int, str], Queued] = {}  # the latest checked item of each key
         self.bytes = 0
-        self.pending_count = 0
-        self.pending_bytes = 0
+        self.pending_items = 0
+        self.pending_count = 0  # the pending weight: the retained checks of pending items
+        self.pending_bytes = 0  # the pending cost: sizes and retained checks
+        self.pending_size = 0  # the pending sizes only
         self.in_flight = 0  # the leading items that the running hand-off took
 
     def __len__(self) -> int:
@@ -78,25 +106,36 @@ class OutQueue:
     def __iter__(self) -> Iterator[Queued]:
         return iter(list(self._items))
 
+    def __contains__(self, item: object) -> bool:
+        return any(queued is item for queued in self._items)
+
     def push(self, item: Queued) -> bool:
         """Queue `item`. Return False when the connection must close as a slow client."""
-        if item.checks and self._merge(item):
+        if item.checks and self._merge(item, subset=True):
             return True
-        if item.checks and self._pending_full(item.size):
+        if item.checks and self._pending_full(item):
             return self._fold(item)
         self._append(item)
         return not self.ready_over_limit()
 
-    def _merge(self, item: Queued) -> bool:
-        """Merge into an identical queued item that no hand-off took. Its position stays."""
-        queued = self._index.get((id(item.subscription), item.frame))
+    def _merge(self, item: Queued, *, subset: bool) -> bool:
+        """Merge into the latest identical item that no hand-off took. With `subset`, only when
+        that item already holds every check of `item`, so the order seen never changes."""
+        queued = self._index.get(item.key)
         if queued is None or self._items.index(queued) < self.in_flight:
             return False
+        if subset and not set(item.checks) <= set(queued.checks):
+            return False
+        self._uncount(queued)
         queued.merge(item.checks)
+        self._count(queued)
         return True
 
-    def _pending_full(self, size: int) -> bool:
-        return self.pending_count >= HARD_FRAMES or self.pending_bytes + size > HARD_BYTES
+    def _pending_full(self, item: Queued) -> bool:
+        return (
+            self.pending_count + item.weight > HARD_FRAMES
+            or self.pending_bytes + item.cost > HARD_BYTES
+        )
 
     def _fold(self, item: Queued) -> bool:
         """Fold a pending item into the `view.refetch` of its subscription (R2, bounded memory)."""
@@ -104,23 +143,39 @@ class OutQueue:
         if subscription is None:
             return False
         text = frame("view.refetch", sub=subscription.sub)
-        refetch = Queued(text, len(text.encode()), Binding.SUBSCRIPTION, subscription, item.checks)
-        if not self._merge(refetch):
+        refetch = Queued(
+            text, len(text.encode()), Binding.SUBSCRIPTION, subscription, list(item.checks)
+        )
+        if not self._merge(refetch, subset=False):
+            refetch.merge([])  # applies the bound
             self._append(refetch)
         return True
 
-    def _append(self, item: Queued) -> None:
-        self._items.append(item)
+    def _count(self, item: Queued) -> None:
         self.bytes += item.size
         if item.pending:
-            self.pending_count += 1
-            self.pending_bytes += item.size
+            self.pending_items += 1
+            self.pending_count += item.weight
+            self.pending_bytes += item.cost
+            self.pending_size += item.size
+
+    def _uncount(self, item: Queued) -> None:
+        self.bytes -= item.size
+        if item.pending:
+            self.pending_items -= 1
+            self.pending_count -= item.weight
+            self.pending_bytes -= item.cost
+            self.pending_size -= item.size
+
+    def _append(self, item: Queued) -> None:
+        self._items.append(item)
+        self._count(item)
         if item.checks:
-            self._index[(id(item.subscription), item.frame)] = item
+            self._index[item.key] = item
 
     def _ready_over(self, frames: int, size: int) -> bool:
-        ready = len(self._items) - self.pending_count
-        return ready > frames or self.bytes - self.pending_bytes > size
+        ready = len(self._items) - self.pending_items
+        return ready > frames or self.bytes - self.pending_size > size
 
     def over_limit(self) -> bool:
         """The whole queue is over the P limit: the writer screens before the next hand-off."""
@@ -132,10 +187,12 @@ class OutQueue:
 
     def mark_screened(self, item: Queued) -> None:
         """A screen passed the item. Only an item still in the queue changes the counts."""
-        if item.pending and item in self._items:
-            self.pending_count -= 1
-            self.pending_bytes -= item.size
-        item.screened = True
+        if item in self:
+            self._uncount(item)
+            item.screened = True
+            self._count(item)
+        else:
+            item.screened = True
 
     def pop_front(self, count: int) -> None:
         for _ in range(count):
@@ -158,14 +215,11 @@ class OutQueue:
         count = len(self._items)
         self._items.clear()
         self._index.clear()
-        self.bytes = self.pending_count = self.pending_bytes = 0
+        self.bytes = self.pending_items = self.pending_count = 0
+        self.pending_bytes = self.pending_size = 0
         return count
 
     def _forget(self, item: Queued) -> None:
-        self.bytes -= item.size
-        if item.pending:
-            self.pending_count -= 1
-            self.pending_bytes -= item.size
-        key = (id(item.subscription), item.frame)
-        if self._index.get(key) is item:
-            del self._index[key]
+        self._uncount(item)
+        if self._index.get(item.key) is item:
+            del self._index[item.key]

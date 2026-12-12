@@ -99,3 +99,17 @@ async def test_scope_visible(world: World, runtime: AsyncEngine) -> None:
             ]
             row = (await connection.execute(select(*conditions))).one()
         assert [bool(item) for item in row] == wanted, name
+
+
+# Round 4 (finding 3): the access query runs in batches. 1,200 task IDs, two of them readable,
+# give the same results as one check each
+async def test_permitted_in_batches(world: World, runtime: AsyncEngine) -> None:
+    shown = await insert_task(world.engine, PLATFORM, INTRANET, created_by=world.users["owner"])
+    hidden = await insert_task(world.engine, PLATFORM, PRIVATE, created_by=world.users["owner"])
+    missing = [uuid.uuid7() for _ in range(1200)]
+    checks: list[Check | None] = [Check(task=item) for item in missing]
+    checks[100] = Check(task=shown)
+    checks[1100] = Check(task=hidden)
+    checks[700] = Check(task=shown, old_scope=Scope(None, PLATFORM))
+    results = await _results(runtime, world, "contributor", checks)
+    assert [index for index, ok in enumerate(results) if ok] == [100, 700]

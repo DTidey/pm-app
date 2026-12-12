@@ -43,8 +43,9 @@ def _subscription(sub: str) -> Subscription:
     return Subscription(sub, Topic(TopicKind.TASK, uuid.uuid7()), 1)
 
 
-# Finding 4 (AC5): a frame gains a check while the screen waits for PostgreSQL. The next frame
-# keeps its own result: the readable frame is not dropped, and the grown frame stays unscreened
+# Finding 4 (AC5): a frame gains a check while the screen waits for PostgreSQL. Round 4: only a
+# fold grows the checks of a queued frame. The next frame keeps its own result: the readable
+# frame is not dropped, and the grown frame stays pending
 async def test_grown_checks_do_not_shift_results(monkeypatch: pytest.MonkeyPatch) -> None:
     held = asyncio.Event()
     entered = asyncio.Event()
@@ -57,20 +58,20 @@ async def test_grown_checks_do_not_shift_results(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(screen_module, "permitted_for", fake)
     first, second = _subscription("a"), _subscription("b")
     queue = OutQueue()
-    assert queue.push(_event(first, "frame-a", HIDDEN))
+    assert queue._fold(_event(first, "frame-a", HIDDEN))  # a refetch of `a`
     assert queue.push(_event(second, "frame-b", READABLE))
     dropped: list[int] = []
     screening = asyncio.create_task(
         screen_queue(cast(Any, _FakeEngine()), uuid.uuid7(), queue, lambda _: True, dropped.append)
     )
     await asyncio.wait_for(entered.wait(), 5)
-    assert queue.push(_event(first, "frame-a", LATER))  # coalesces: frame-a gains a check
+    assert queue._fold(_event(first, "frame-a", LATER))  # the refetch of `a` gains a check
     held.set()
     await screening
-    left = {item.frame: item for item in queue}
-    assert set(left) == {"frame-a", "frame-b"}
-    assert left["frame-b"].screened
-    assert not left["frame-a"].screened  # its checks changed: the next screen decides
+    left = {item.subscription.sub: item for item in queue if item.subscription is not None}
+    assert set(left) == {"a", "b"}
+    assert left["b"].screened
+    assert not left["a"].screened  # its checks changed: the next screen decides
     assert sum(dropped) == 0
 
 

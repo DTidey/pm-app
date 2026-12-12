@@ -61,6 +61,13 @@ class Subscription:
     # Round 2, finding 7: closed for access. Its frames that are already queued still drain,
     # each with its own check, before `subscription.closed`.
     closing: bool = False
+    # Round 4 (finding 1): the outbox position up to which the access changes were decided for
+    # this inbox. None: its cutoff
+    seen: int | None = None
+
+    @property
+    def examined_up_to(self) -> int:
+        return self.seen if self.seen is not None else self.cutoff
 
 
 @dataclass
@@ -75,6 +82,9 @@ class TopicIndex:
     # Round 3 (finding 6): True once the hub has its first cursor. The app sets it. A subscribe
     # snapshot before that cursor could miss the events between the two (rule R1).
     ready: Callable[[], bool] = field(default=lambda: True)
+    # Round 4 (finding 2): the hub cursor, the position of the last event that the hub gave. The
+    # app sets it. None: no cursor applies.
+    position: Callable[[], int | None] = field(default=lambda: None)
 
     def add(self, connection: LiveConnection, subscription: Subscription) -> None:
         self._watchers[subscription.topic].setdefault(connection, []).append(subscription)

@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 HUB_READY_SECONDS = 5.0  # round 3 (finding 6, rule R3): the bound of the wait for the hub
 HUB_READY_POLL_SECONDS = 0.05
+SUBSCRIBE_RETRY_SECONDS = 2.0  # round 4 (finding 2, rule R3): the bound of the snapshot retries
+SUBSCRIBE_ATTEMPTS = 3  # at least one retry, at most two
 
 
 async def _hub_ready(connection: LiveConnection) -> bool:
@@ -75,21 +77,36 @@ async def _subscribe(
         connection.enqueue(frame("error", sub=message.sub, code=ErrorCode.LIMIT))
         return None
     topic = parse_topic(message.topic)
-    allowed = None
-    if topic is not None and not await _hub_ready(connection):
+    if topic is None:
+        _deny(connection, message, "unknown")
+        return None
+    if not await _hub_ready(connection):
         return CloseReason.UNAVAILABLE
-    if topic is not None:
+    loop = asyncio.get_running_loop()
+    end = loop.time() + SUBSCRIBE_RETRY_SECONDS
+    for attempt in range(1, SUBSCRIBE_ATTEMPTS + 1):
         try:
             allowed = await subscribe_allowed(engine, connection.user_id, topic)
         except UnauthenticatedError:
             return CloseReason.SESSION_ENDED
         except SQLAlchemyError, OSError:
             return CloseReason.UNAVAILABLE
-    if topic is None or allowed is None:
-        kind = topic.kind.value if topic is not None else "unknown"
-        logger.info("Live subscription denied (%s) for user %s", kind, connection.user_id)
-        connection.enqueue(frame("error", sub=message.sub, code=ErrorCode.NOT_FOUND))
-        return None
-    revision, cutoff = allowed
-    connection.open_subscription(Subscription(message.sub, topic, revision, cutoff))
-    return None
+        if allowed is None:
+            _deny(connection, message, topic.kind.value)
+            return None
+        revision, cutoff = allowed
+        # Round 4 (finding 2, rule R1): one synchronous step from here. The hub gave every event
+        # up to its cursor. When the cursor is past the cutoff, the hub gave events after the
+        # snapshot while the subscription was not in the index: read the snapshot again.
+        position = connection.topics.position()
+        if position is None or position <= cutoff:
+            connection.open_subscription(Subscription(message.sub, topic, revision, cutoff))
+            return None
+        if attempt > 1 and loop.time() >= end:
+            break  # a second snapshot also came too late
+    return CloseReason.UNAVAILABLE  # fail closed (rule R3): the client reconnects
+
+
+def _deny(connection: LiveConnection, message: Subscribe, kind: str) -> None:
+    logger.info("Live subscription denied (%s) for user %s", kind, connection.user_id)
+    connection.enqueue(frame("error", sub=message.sub, code=ErrorCode.NOT_FOUND))

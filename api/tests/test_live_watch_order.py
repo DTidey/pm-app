@@ -137,7 +137,7 @@ async def test_stalled_examination_closes_within_deadline(
         async def stalled(*args: Any) -> None:
             await asyncio.Event().wait()
 
-        monkeypatch.setattr(access_module, "_examine_user", stalled)
+        monkeypatch.setattr(access_module._Decision, "examine", stalled)
         path = f"/api/v1/teams/{PLATFORM}/memberships/{world.users['contributor']}"
         assert (await send(admin, "DELETE", path)).status == 204
         committed = time.monotonic()

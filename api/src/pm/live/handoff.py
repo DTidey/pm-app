@@ -89,6 +89,10 @@ class Screen(Protocol):
         """The frame was not sent and will not be sent."""
         ...
 
+    def sent(self, index: int) -> None:
+        """Round 4: the frame went to the socket."""
+        ...
+
 
 class _AllowAll:
     def checks_needed(self, count: int) -> bool:
@@ -101,6 +105,9 @@ class _AllowAll:
         return True
 
     def dropped(self, index: int) -> None:
+        return None
+
+    def sent(self, index: int) -> None:
         return None
 
 
@@ -246,6 +253,7 @@ class _Sender:
                     if self._drop(index):
                         continue
                     await self.send(frame)
+                    self.screen.sent(index)
             except TimeoutError:
                 # The wait on the socket used up the budget: a slow client, unless the session
                 # ended.

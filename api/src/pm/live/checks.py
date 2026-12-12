@@ -57,40 +57,51 @@ def topic_check(topic: Topic) -> Check:
     return Check(inbox=topic.id)
 
 
+ID_BATCH = 500  # round 4 (finding 3): the IDs of one access query
+SCOPE_BATCH = 100  # round 4: the scope conditions of one access query
+
+
+def _batches[T](items: list[T], size: int) -> list[list[T]]:
+    return [items[start : start + size] for start in range(0, len(items), size)]
+
+
 async def _readable_tasks(
     connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
 ) -> set[uuid.UUID]:
-    if not ids:
-        return set()
-    statement = visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id.in_(sorted(ids)))
-    return set((await connection.execute(statement)).scalars())
+    readable: set[uuid.UUID] = set()
+    for part in _batches(sorted(ids), ID_BATCH):
+        statement = visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id.in_(part))
+        readable |= set((await connection.execute(statement)).scalars())
+    return readable
 
 
 async def _readable_boards(
     connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
 ) -> set[uuid.UUID]:
-    if not ids:
-        return set()
-    rows = await connection.execute(visible_projects(actor).where(project.c.id.in_(sorted(ids))))
-    return {
-        row.id
-        for row in rows
-        if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row))
-    }
+    readable: set[uuid.UUID] = set()
+    for part in _batches(sorted(ids), ID_BATCH):
+        rows = await connection.execute(visible_projects(actor).where(project.c.id.in_(part)))
+        readable |= {
+            row.id
+            for row in rows
+            if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row))
+        }
+    return readable
 
 
 async def _readable_scopes(
     connection: AsyncConnection, actor: Actor, scopes: set[Scope]
 ) -> set[Scope]:
-    if not scopes:
-        return set()
     ordered = sorted(scopes, key=lambda scope: (str(scope.project_id), str(scope.team_id)))
-    conditions = [
-        scope_visible(actor, scope.project_id, scope.team_id).label(f"s{index}")
-        for index, scope in enumerate(ordered)
-    ]
-    row = (await connection.execute(select(*conditions))).one()
-    return {scope for scope, readable in zip(ordered, row, strict=True) if readable}
+    readable: set[Scope] = set()
+    for part in _batches(ordered, SCOPE_BATCH):
+        conditions = [
+            scope_visible(actor, scope.project_id, scope.team_id).label(f"s{index}")
+            for index, scope in enumerate(part)
+        ]
+        row = (await connection.execute(select(*conditions))).one()
+        readable |= {scope for scope, ok in zip(part, row, strict=True) if ok}
+    return readable
 
 
 async def permitted(
