@@ -12,7 +12,9 @@ import asyncio
 import datetime
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -105,10 +107,16 @@ def test_command_loads_and_prints(scale_env: Engine, capsys: pytest.CaptureFixtu
     assert lines[10] == f"fixture-scale: digest {digest(data)}"
     assert lines[11].startswith("fixture-scale: loaded in ")
     workload = [line for line in lines if line.startswith("fixture-scale: workload ")]
-    assert workload[0] == (
-        f"fixture-scale: workload fix02-user-0006 contributor"
-        f" projects={data.workload[0].visible_projects} tasks={data.workload[0].readable_tasks}"
-    )
+    # Round 5 (finding 3): all 30 lines, in the stable order, with the 20/10 split.
+    numbers = (*range(6, 26), *range(56, 66))
+    assert workload == [
+        f"fixture-scale: workload fix02-user-{number:04d}"
+        f" {'contributor' if number < 56 else 'portfolio_viewer'}"
+        f" projects={account.visible_projects} tasks={account.readable_tasks}"
+        for number, account in zip(numbers, data.workload, strict=True)
+    ]
+    roles = Counter(line.split()[3] for line in workload)
+    assert roles == {"contributor": 20, "portfolio_viewer": 10}
     assert len(workload) == len(lines) - 12 == 30
     assert _counts(scale_env) == data.counts()
     assert _revision(scale_env) == revision + 1
@@ -671,3 +679,74 @@ def test_load_runs_at_read_committed(
         "transaction_isolation": "read committed",
     }
     assert scalar(engine, "SELECT count(*) FROM task") == 5_000
+
+
+# ---- Round 5 ----
+
+# The load waits for the disclosure_revision row lock (the statement holds both names).
+LOAD_WAITS = (
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+    " AND wait_event_type = 'Lock' AND query ILIKE '%disclosure_revision%FOR UPDATE%'"
+)
+
+
+def _wait_for(engine: Engine, query: str) -> None:
+    deadline = time.monotonic() + 30
+    while not scalar(engine, query):
+        assert time.monotonic() < deadline, "the load never waited for the row lock"
+        time.sleep(0.05)
+
+
+# AC9 (round 5, finding 1): the row goes away while the load waits for its FOR UPDATE lock.
+# Under READ COMMITTED the lock then returns no row. The load refuses and rolls back, so no
+# load commits without a revision bump.
+def test_revision_row_deleted_while_load_waits(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    revision = _revision(scale_env)
+    events = scalar(scale_env, "SELECT count(*) FROM outbox")
+    try:
+        with scale_env.connect() as holder, ThreadPoolExecutor(1) as pool:
+            transaction = holder.begin()
+            holder.execute(text("SELECT value FROM disclosure_revision FOR UPDATE"))
+            loading = pool.submit(_run)
+            _wait_for(scale_env, LOAD_WAITS)
+            holder.execute(text("DELETE FROM disclosure_revision"))
+            transaction.commit()
+            assert loading.result(timeout=120) == 1
+    finally:
+        execute(
+            scale_env,
+            "INSERT INTO disclosure_revision (id, value) VALUES (1, :value) ON CONFLICT DO NOTHING",
+            value=revision,
+        )
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the table disclosure_revision has 0 rows,"
+        " and the load needs its one row\n"
+    )
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+    assert scalar(scale_env, "SELECT count(*) FROM outbox") == events
+
+
+# AC9 (round 5, finding 2): text() reads "\:" as an escaped colon, so a quoted name with "\:"
+# named another table. The table with the row is "p046\:odd", and "p046:odd" is empty.
+ODD_TABLES = ('"p046\\:odd"', '"p046:odd"')
+
+
+def test_command_checks_names_with_colons(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        with scale_env.begin() as connection:  # driver SQL: no text() parsing in the setup
+            for name in ODD_TABLES:
+                connection.exec_driver_sql(f"CREATE TABLE {name} (x int)")
+            connection.exec_driver_sql(f"INSERT INTO {ODD_TABLES[0]} VALUES (1)")
+        assert _run() == 1
+    finally:
+        with scale_env.begin() as connection:
+            for name in ODD_TABLES:
+                connection.exec_driver_sql(f"DROP TABLE IF EXISTS {name}")
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is not empty: public.p046\\:odd\n"
+    )
+    assert _counts(scale_env)["user"] == 0
