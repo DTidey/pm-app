@@ -182,7 +182,9 @@ async def test_create_assignee_list_validation(app: FastAPI, world: World, case:
 async def test_create_assignee_activity_and_notifications(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     people = sorted([world.users["stranger"], world.users["contributor"], world.users["owner"]])
-    result = await _create(owner, [str(person) for person in people])
+    # Review round 2: the request names the people in descending ID order, so a create that
+    # kept the request order fails the ascending assertions below.
+    result = await _create(owner, [str(person) for person in reversed(people)])
     assert result.status == 201, result.body
     task_id = result.json()["id"]
     rows = await activity_rows(world.engine, task_id)
@@ -194,6 +196,7 @@ async def test_create_assignee_activity_and_notifications(app: FastAPI, world: W
     added = {row["details"]["user_id"]: row["id"] for row in rows[1:]}
     others = {str(p) for p in people} - {str(world.users["owner"])}
     assert by_recipient == {person: added[person] for person in others}
+    assert [note["recipient_id"] for note in notes] == sorted(others, key=uuid.UUID)
     assert all(note["read_at"] is None for note in notes)
 
 
@@ -218,7 +221,8 @@ async def test_create_with_assignees_events(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     start = await highest_pos(world.engine)
     others = sorted([world.users["stranger"], world.users["contributor"]])
-    result = await _create(owner, [str(p) for p in [*others, world.users["owner"]]])
+    # Review round 2: descending ID order in the request, ascending order in the outbox
+    result = await _create(owner, [str(p) for p in [*reversed(others), world.users["owner"]]])
     assert result.status == 201, result.body
     task_id = result.json()["id"]
     found = [(row["event_type"], row["payload"]) for row in await outbox_after(world.engine, start)]
