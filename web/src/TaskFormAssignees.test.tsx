@@ -202,10 +202,10 @@ test("the notes of an organisation project follow the chosen team", async () => 
   stubApi(routes());
   await readyForm();
   expect(noteTexts()).toEqual([
-    "Project: Website relaunch. Project owner: Olive Owner. The project owner and service administrators can move the task to another project or out of the project.",
+    "Project: Website relaunch. Project owner: Olive Owner. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived.",
     "Responsible team: choose a team.",
-    "Visibility: organisation. All Contributors and service administrators can read the task.",
-    "Portfolio viewers see only the task counts of the project.",
+    "Visibility: organisation. Every Contributor and service administrator who is not suspended can read the task.",
+    "Portfolio viewers see no task records. A Portfolio viewer who can read Website relaunch sees only its task counts.",
   ]);
   fireEvent.change(screen.getByLabelText("Responsible team"), { target: { value: DATA.id } });
   expect(noteTexts()[1]).toBe("Responsible team: Data.");
@@ -220,7 +220,7 @@ test("the notes of a restricted project say who reads the task", async () => {
   fireEvent.change(screen.getByLabelText("Responsible team"), { target: { value: DATA.id } });
   expect(noteTexts().slice(1, 3)).toEqual([
     "Responsible team: Data. Members of Data can read the task only if they have access to Website relaunch.",
-    "Visibility: restricted. Only the project owner, the people and teams with access to Website relaunch, and service administrators can read the task.",
+    "Visibility: restricted. Only Contributors and service administrators who are not suspended can read the task. A Contributor also needs access to Website relaunch: as its owner, by a named grant or through a granted team that is not retired.",
   ]);
 });
 
