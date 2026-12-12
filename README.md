@@ -587,14 +587,16 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.e
 
 - 350 accounts, 20 teams, 500 projects, 50,000 tasks and a largest board of 5,000 tasks
 - synthetic identities at the issuer `PM_OIDC_ISSUER`, with the subjects `fix02-user-0001` to `fix02-user-0350`
-- the 30 AT-32 workload accounts: `fix02-user-0006` to `fix02-user-0015` (Contributors) and `fix02-user-0056` to `fix02-user-0075` (Portfolio viewers).
+- the 30 AT-32 workload accounts: `fix02-user-0006` to `fix02-user-0025` (20 Contributors) and `fix02-user-0056` to `fix02-user-0065` (10 Portfolio viewers). The list does not depend on the seed or the divisor.
 
 Rules:
 
 - Use a separate, empty database at the Alembic head. The command refuses a database with rows and a schema at another revision.
+- The command also refuses a schema without a table or a sequence of the load, or without the one `disclosure_revision` row.
+- The load runs at the `READ COMMITTED` isolation level, whatever the server default is.
 - Never use the shared development database. The command refuses the name `pm_app_dev` before it connects, and it refuses production.
 - The defaults are seed `46`, divisor `1` (the full profile) and the start of the current UTC day as the reference time. Load the data on the day of the measurement, because the KX-05 Done window counts from the real time of a board read.
-- The command prints the counts and a digest of the rows. It prints one line for each workload account, with the expected visible projects and readable tasks. The same seed, reference time, issuer and divisor give the same digest.
+- The command prints the counts and a digest of the rows and the workload list. It prints one line for each workload account, with the expected visible projects and readable tasks. The same seed, reference time, issuer and divisor give the same digest.
 - A full-size load takes about 11 seconds on a local PostgreSQL 17 container.
 
 For example:

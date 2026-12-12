@@ -156,3 +156,28 @@
 
 ## Why the README example sets PM_DATABASE_URL
 - Compose checks every `${...:?}` variable of the file before it runs any service. `docker compose config` stops without `PM_DATABASE_URL`, also for the `operator` service.
+
+# Packet 046, review round 4 (Codex, tip 29e31e7)
+
+## Why the load sets READ COMMITTED
+- The operator engine set no isolation level, so the load used the server default. `default_transaction_isolation` can name another level for the database or the role.
+- At `REPEATABLE READ` or `SERIALIZABLE`, the checks and the locks behave differently. For example, a serialization failure can end the load late.
+- The command sets the level on its connection before `BEGIN`. The test sets the database default to `serializable` and reads `SHOW transaction_isolation` inside the load.
+
+## Why a missing disclosure_revision row is a refusal
+- Without the row, `FOR UPDATE` locks nothing and the increment updates no row. The load committed with exit status 0 and no access change.
+- The check runs in the preflight, before the first lock. The runtime role has no `DELETE` on the table, so the row cannot go away between the check and the lock.
+- `dev-seed` has the same gap. This packet does not change it. The PR draft lists it under Follow-ups.
+
+## Why the preflight checks outbox_pos
+- `publish()` takes `nextval('outbox_pos')` after `COPY`. Without the sequence, the load failed late with a raw `ProgrammingError`.
+- The schema has three sequences, all now in the preflight. It has no identity or serial column, and `COPY` writes every ID. `disclosure_revision` is the only singleton row.
+
+## Why the workload split is 20/10
+- David decided it after round 3. With 10 Contributors, only 10 of the 30 accounts read task boards.
+- The new list is `0006`-`0025` and `0056`-`0065`. All are enabled, and `0056`-`0060` still read organisation projects only.
+
+## Why the digest covers the workload list
+- At seed 46 the new split gives the same rows. The rows change only at the seeds where the largest board needs extra writer grants, for example seeds 1, 15 and 48.
+- Packet 033 records the digest to name its data, and the workload list is part of that data. A row digest gave the same value for two different lists.
+- So the digest covers the rows and then the workload list. The generator version is 4, with a new pinned digest.

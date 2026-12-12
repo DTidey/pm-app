@@ -34,7 +34,11 @@ Spec: `docs/specs/046-fix02-generator.md`
 - Round 3: the board order tests use three views. The default view hides archived tasks and Done tasks outside the KX-05 window. The expanded view hides archived tasks. The third view holds all tasks.
 - Round 3: `test_largest_board_has_every_home_team` runs `_place()` with a stub `random.Random` whose `choice()` always returns the first candidate.
 - Round 3, test first: the new order and home team tests failed on the round 2 generator. The failures were seed 46 at divisor 10 and the stub draw. They pass on the round 3 generator.
-- The pinned digest in `test_scale_profile.py` belongs to generator version 3. A change of the generated rows needs a new `GENERATOR_VERSION` and a new pinned value.
+- Round 4: `test_load_runs_at_read_committed` migrates a fresh database and sets its `default_transaction_isolation` to `serializable`. It wraps `prepare_load` in `command.py` and reads `SHOW transaction_isolation` inside the load. The value is `read committed`.
+- Round 4: `test_command_refuses_wrong_schema` has two more cases. One drops `outbox_pos`, and one deletes the `disclosure_revision` row. Both refuse, and `user` and `outbox` stay empty.
+- Round 4: `test_digest_covers_the_workload_list` sets the round 3 workload list. The rows of seed 46 are the same, and the digest differs.
+- Round 4, test first: the new workload, outbox and revision row tests and the isolation test failed on the round 3 tip. The revision row case exited with `0`. The outbox case gave `failed (ProgrammingError)`. The isolation inside the load was `serializable`.
+- The pinned digest in `test_scale_profile.py` belongs to generator version 4. A change of the generated rows or of the workload list needs a new `GENERATOR_VERSION` and a new pinned value.
 
 ## Acceptance criteria and tests
 
@@ -42,13 +46,13 @@ Spec: `docs/specs/046-fix02-generator.md`
 |---|---|
 | AC1 | `test_scale_profile.py::test_full_profile_counts`, `test_scale_load.py::test_full_size_run` |
 | AC2 | `test_scale_profile.py`: `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_divisor_100_keeps_classes`. `test_scale_load.py::test_command_loads_and_prints` |
-| AC3 | `test_scale_profile.py`: `test_digest_is_deterministic` (pinned digest), `test_digest_changes` (5 cases), `test_reference_time_zone_is_normalised`. `test_scale_load.py::test_database_digest_repeats` |
+| AC3 | `test_scale_profile.py`: `test_digest_is_deterministic` (pinned digest), `test_digest_changes` (5 cases), `test_digest_covers_the_workload_list`, `test_reference_time_zone_is_normalised`. `test_scale_load.py::test_database_digest_repeats` |
 | AC4 | `test_scale_load.py::test_failure_after_copy_rolls_back`. `test_scale_profile.py`: `test_ids_are_uuid7_and_unique`, `test_times_before_reference`, `test_reference_time_needs_a_zone`. `test_scale_load.py`: `test_history_matches_rows`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing` |
 | AC5 | `test_scale_profile.py`: `test_largest_board_has_every_home_team`, `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (2 divisors, seeds 0-49 and 8). `test_scale_load.py::test_largest_board` |
 | AC6 | `test_scale_load.py::test_board_orders_differ` (three views), `test_scale_profile.py::test_board_orders_differ_at_every_seed` (three views, 2 divisors, seeds 0-49 and 46) |
 | AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`. `test_scale_load.py`: `test_expected_counts_match_selectors`, `test_workload_writers_on_largest_board` (seed 48) |
 | AC8 | `test_scale_load.py::test_command_loads_and_prints`. `tests/test_entrypoint.py`: `test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched` |
-| AC9 | `test_scale_load.py`: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (no Alembic tables, revision 0002, a missing table, a missing sequence, another schema), `test_load_blocks_concurrent_insert`, `test_command_refuses_other_schema`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
+| AC9 | `test_scale_load.py`: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (no Alembic tables, revision 0002, a missing table, a missing sequence, another schema, no `outbox_pos`, no `disclosure_revision` row), `test_load_runs_at_read_committed`, `test_load_blocks_concurrent_insert`, `test_command_refuses_other_schema`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
 | AC10 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft. `.github/scripts/validate_pr.py` |
 
 ## Adversarial cases
@@ -63,6 +67,9 @@ Beyond the edge cases of the spec:
 - Round 2: `test_failure_after_copy_rolls_back`: a failure after `COPY` keeps the sequences at their start values.
 - Round 3: `test_command_refuses_wrong_schema` with a database whose search path names an empty schema. The tables exist, but not where the command looks.
 - Round 3: `test_command_refuses_busy_database` checks that the command does not wait for the lock.
+- Round 4: `test_load_runs_at_read_committed` with a server default of `serializable`. Only the explicit level of the command gives `read committed`.
+- Round 4: `test_command_refuses_wrong_schema` without the `disclosure_revision` row. The table exists, so only the row check finds the gap.
+- Round 4: `test_digest_covers_the_workload_list`: the same rows with another workload list give another digest.
 - `test_command_refuses_dev_database`: the URL names a host that does not exist, so a connection attempt gives another message. The test proves that the command refuses before it connects.
 
 ## Mapping to the acceptance tests in 06

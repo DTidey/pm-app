@@ -112,7 +112,7 @@ The FIX-02 counts (C) and the workload assumptions of this packet. The assumptio
 |---|---|---|---|
 | Accounts | 350: 5 administrators, 50 Contributors, 295 Portfolio viewers | the same | FIX-02 (C). The role mix follows "About 50 contributors, 200–300 portfolio readers" (04) |
 | Suspended accounts | 5 Contributors, 10 Portfolio viewers | the same | Assumption. A denied path |
-| Workload accounts | 30: 10 Contributors, 20 Portfolio viewers, all enabled | the same | AT-32 (C): "30 active users total across contributors and viewers". The 10/20 mix is an assumption |
+| Workload accounts | 30: 20 Contributors, 10 Portfolio viewers, all enabled | the same | AT-32 (C): "30 active users total across contributors and viewers". David chose the 20/10 mix after round 3, so 20 accounts read task boards |
 | Teams | 20: 19 active, 1 retired | the same | FIX-02 (C). The retired team is a denied path (DEC-32.1) |
 | Memberships | each Contributor in 2 or 3 active teams, about 60% of viewers in 1 or 2 active teams, 6 members in the retired team | the same | Assumption |
 | Projects | 500: 350 organisation, 150 restricted | the same | FIX-02 (C). The restricted share is an assumption |
@@ -130,7 +130,7 @@ Each class count is its share of its task group, rounded with the largest remain
 ### Generated data rules
 - Identities: issuer `PM_OIDC_ISSUER`, subject `fix02-user-NNNN`, name `Scale user NNNN`, e-mail `fix02-user-NNNN@example.invalid` (RFC 2606). Account `NNNN` runs from `0001` to `0350`.
 - Roles by account number: `0001`-`0005` administrators, `0006`-`0055` Contributors, `0056`-`0350` Portfolio viewers. Suspended: `0051`-`0055` and `0341`-`0350`.
-- Workload accounts: Contributors `0006`-`0015` and Portfolio viewers `0056`-`0075`. The list does not depend on the seed.
+- Workload accounts (round 4): Contributors `0006`-`0025` and Portfolio viewers `0056`-`0065`. The list does not depend on the seed or the divisor.
 - Workload viewers `0056`-`0060` get no membership and no user grant. They read organisation projects only.
 - IDs are UUIDv7 values. The time part is the time of the row, and the random part comes from the seeded stream of its table.
 - Every timestamp is before the reference time. Each project is older than its tasks.
@@ -147,7 +147,7 @@ Each class count is its share of its task group, rounded with the largest remain
 ### Command output
 The command prints lines like these:
 ```
-fixture-scale: generator 2, schema 0009, seed 46, divisor 1, reference time 2026-12-12T00:00:00+00:00
+fixture-scale: generator 4, schema 0009, seed 46, divisor 1, reference time 2026-12-12T00:00:00+00:00
 fixture-scale: user 350
 fixture-scale: team 20
 ...
@@ -158,7 +158,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 ...
 ```
 - The workload lines give the subject, the role and the expected counts. `projects` counts the visible projects, archived projects included, as `visible_projects()` with no filter. `tasks` counts the readable task records, as `visible_tasks()` with no filter.
-- The digest is a SHA-256 value of the generated rows. The same seed, reference time, issuer and divisor give the same digest.
+- The digest is a SHA-256 value of the generated rows, then of the workload list (round 4). The same seed, reference time, issuer and divisor give the same digest.
 
 ### Error handling
 - Exit status `1`, refused, with one line on standard error that names the reason:
@@ -167,7 +167,9 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - `current_database()` is `pm_app_dev`, in any letter case. The command refuses before it writes.
   - The Alembic revision of the database is not the code head (FIX-03).
   - Round 3: the database has no `alembic_version` table, or a relation of the load is missing at the code head. The relations are the eight loaded tables, the two display number sequences, `disclosure_revision` and `outbox`.
-  - Round 3: the name, revision and relation checks run before the first lock. They read only the catalogue and `alembic_version`. Then the command takes `disclosure_revision` `FOR UPDATE` as its first lock (DEC-29.4).
+  - Round 4: the `outbox_pos` sequence is missing. `publish()` takes `nextval('outbox_pos')` after `COPY`.
+  - Round 4: the `disclosure_revision` table does not have exactly one row. Without the row, the lock and the increment change nothing.
+  - Round 3: the name, revision and relation checks run before the first lock. They read only the catalogue, `alembic_version` and, in round 4, the row count of `disclosure_revision`. Then the command takes `disclosure_revision` `FOR UPDATE` as its first lock (DEC-29.4).
   - A table has rows. The command checks every ordinary and partitioned table in every schema except `pg_catalog`, `information_schema` and the `pg_toast` and `pg_temp` schemas. The message names the tables as `schema.table`.
   - Only `alembic_version`, `disclosure_revision` and `outbox` of the current schema can hold rows. `disclosure_revision` always has its one row, and `outbox` holds internal events only.
   - Before the check, the command locks every checked table `IN EXCLUSIVE MODE` until the commit. This mode blocks every insert and row lock of other transactions and allows reads (PostgreSQL 17, "Table-Level Locks"). So no row arrives between the check and the commit.
@@ -179,6 +181,8 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - a reference time without a time zone
   - a divisor that does not divide 5,000 or is larger than 100.
 - A refusal writes nothing. The load is one transaction.
+- Round 4: the load transaction runs at `READ COMMITTED`. The command sets the level on its connection, so a server default (`default_transaction_isolation`) cannot change it.
+- Round 4: the load uses three sequences and one singleton row. These are the two display number sequences, `outbox_pos` and the `disclosure_revision` row. The preflight checks each of them. The schema has no other sequence, no identity column and no other singleton row. `COPY` writes every ID.
 - Every step of the load is transactional (round 2):
   - The display number sequences restart with `ALTER SEQUENCE ... RESTART WITH n`. PostgreSQL 17 docs: "a RESTART operation on a sequence is transactional". `setval()` is not undone on rollback, so the load does not use it.
   - `ANALYZE` of the loaded tables runs before the commit.
@@ -187,7 +191,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 ## Acceptance criteria
 - AC1: The full profile has exactly 350 accounts, 20 teams, 500 projects and 50,000 tasks. 40,000 are project tasks and 10,000 are operational tasks. The largest board has 5,000 tasks. A full-size run loads the profile into PostgreSQL 17. The PR draft records the run time and every row count.
 - AC2: The divisor 10 profile has 5,000 tasks (4,000 and 1,000) and a largest board of 500 tasks. Accounts, teams, projects, grants and memberships are the same as the full profile. Every class share of the "Profile" table is exact. A load into PostgreSQL 17 matches these counts.
-- AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. A pinned digest for seed 46 at divisor 10 guards the generator version.
+- AC3: The same seed, reference time, issuer and divisor give the same digest, in memory and in the database after a second load. Another seed gives another digest. The digest covers the workload list too. A pinned digest for seed 46 at divisor 10 guards the generator version.
 - AC4: The loaded data passes every constraint and foreign key, because the load uses the real schema. Every timestamp is before the reference time, and each project is older than its tasks. Each task row agrees with its history (ACT-01). Each assignee is eligible (TK-03.P, AC-17).
 - AC5: The largest board is one restricted, Active, unarchived project with 4 active teams. Each of the 4 teams has tasks on it. Its tasks are all unarchived, and its Done tasks are inside the KX-05 window of the reference time. Every other project board and every team board is smaller, with and without the older Done cards. This holds at every seed and every divisor.
 - AC6: Project boards and team boards have different manual orders for the same tasks. Take every project, team and state with more than one task in a board view. Their order on the project board differs from their order on the team board. The views are the default view, the expanded Done view and all tasks. This includes the largest board. Every board column has unique keys.
@@ -196,9 +200,9 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - AC9: The command refuses four targets with exit status `1`, a clear message and no write:
   - production
   - the database name `pm_app_dev`, before it connects
-  - a schema that is not at the code head, with no Alembic tables or with a missing relation
+  - a schema that is not at the code head, with no Alembic tables, with a missing relation or sequence, or without the `disclosure_revision` row
   - a database that is not empty, in any schema, or busy with another write.
-  It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit.
+  It exits with `2` for invalid input. While the load runs, an insert into a checked table waits for the commit. The load runs at `READ COMMITTED`, whatever the server default is.
 - AC10: `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the deferred FIX-02 parts and the docs changes under "Follow-ups".
 
 ## Security considerations
@@ -233,13 +237,13 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 ## Test guidance
 - AC1 -> `test_full_profile_counts`, `test_full_size_run` (part of the default run, about 13 seconds)
 - AC2 -> `test_scaled_profile_counts`, `test_class_shares_are_exact`, `test_structure_classes`, `test_command_loads_and_prints`
-- AC3 -> `test_digest_is_deterministic` (with the pinned digest), `test_digest_changes`, `test_reference_time_zone_is_normalised`, `test_database_digest_repeats`
+- AC3 -> `test_digest_is_deterministic` (with the pinned digest), `test_digest_changes`, `test_digest_covers_the_workload_list`, `test_reference_time_zone_is_normalised`, `test_database_digest_repeats`
 - AC4 -> `test_history_matches_rows`, `test_times_before_reference`, `test_ids_are_uuid7_and_unique`, `test_assignees_are_eligible`, `test_failed_load_writes_nothing`, `test_failure_after_copy_rolls_back`
 - AC5 -> `test_largest_board`, `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (seeds 0-49 and 8, divisors 100 and 10), `test_largest_board_has_every_home_team`
 - AC6 -> `test_board_orders_differ` (three views), `test_board_orders_differ_at_every_seed` (three views, seeds 0-49 and 46, divisors 100 and 10)
 - AC7 -> `test_denied_paths_exist`, `test_workload_accounts`, `test_expected_counts_match_selectors`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`, `test_workload_writers_on_largest_board` (seed 48)
 - AC8 -> `test_command_loads_and_prints`, `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
-- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (5 cases), `test_command_rejects_invalid_input` and the argument tests
+- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (7 cases), `test_load_runs_at_read_committed`, `test_command_rejects_invalid_input` and the argument tests
 - AC10 -> review of the documents and `validate_pr.py`
 
 ## Decision log
@@ -258,3 +262,9 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - one task on each home team of the largest board
   - the inversion inside each board view. The generated rows changed again, so the generator version is 3.
 - 2026-12-12: The first test run found one Blocked column of the largest board where the shuffle kept the team board order (4 tasks). The generator now swaps two tasks in that case, so AC6 holds for every seed.
+- 2026-12-12 (round 4, Codex findings 2-4 of round 3): three fixes.
+  - The load sets `READ COMMITTED` on its connection.
+  - The preflight refuses a database without the one `disclosure_revision` row. Before, the load exited with `0` and changed no access state.
+  - The preflight checks `outbox_pos` too.
+- 2026-12-12 (round 4): Codex finding 1 of round 3 (the `FOR UPDATE` wait) does not change. Every other writer takes `disclosure_revision` first too (DEC-29.4), so the wait cannot deadlock.
+- 2026-12-12 (round 4, David): the 30 workload accounts are 20 Contributors and 10 Portfolio viewers. At seed 46 the rows stay the same, so the digest now covers the workload list too. The generator version is 4.
