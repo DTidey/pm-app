@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import random
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from functools import cache
+from typing import Any
 
 import pytest
 
@@ -23,14 +26,20 @@ from pm.operator.scale.load import Refused, refuse_dev_database
 from pm.operator.scale.people import People, generate_people
 from pm.operator.scale.projects import ProjectPlan, generate_projects
 from pm.operator.scale.rows import ScaleData
-from pm.operator.scale.tasks import TaskPlan, plan_tasks
+from pm.operator.scale.tasks import (
+    TaskPlan,
+    _place,
+    in_default_view,
+    in_expanded_view,
+    plan_tasks,
+)
 
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
 ISSUER = "https://issuer.example.test"
 TEST_DIVISOR = 10
-# AC3 (FIX-03): the digest of generator version 2 for seed 46 at divisor 10. A change of the
+# AC3 (FIX-03): the digest of generator version 3 for seed 46 at divisor 10. A change of the
 # generated rows changes it. Then raise GENERATOR_VERSION and pin the new value.
-PINNED_DIGEST = "7391d1c16b3896941a00ed8453a9b716029d0135e12c23970db4f387f890efb8"
+PINNED_DIGEST = "1b827e12c92b71e7ea2221c36f53deef9796cbd07f41a6cb4a43561c0301bce2"
 
 
 @cache
@@ -354,18 +363,55 @@ def test_denied_paths_at_every_seed() -> None:
                 assert not any(reads_project(n, plan.access, people) for n in p.ORG_ONLY_VIEWERS)
 
 
-# AC6 (round 2, general check): the two orders differ for every project, team and state with
-# more than one task, at every seed (divisor 100 keeps the run short).
-def test_board_orders_differ_at_every_seed() -> None:
-    for seed in SEEDS:
+def _same_order_groups(plans: list[TaskPlan], view: Callable[[TaskPlan], bool]) -> int:
+    """The project, team and state groups with more than one task in the board view whose
+    project board order equals their team board order."""
+    groups: dict[tuple[object, ...], list[TaskPlan]] = {}
+    for plan in plans:
+        if plan.project is not None and view(plan):
+            groups.setdefault((plan.project, plan.team, plan.state), []).append(plan)
+    same = 0
+    for group in groups.values():
+        if len(group) > 1:
+            by_project = sorted(group, key=lambda t: t.ranks["project"])
+            by_team = sorted(group, key=lambda t: t.ranks["team"])
+            same += by_project == by_team
+    return same
+
+
+# AC6 (round 2, round 3 finding 4): the two orders differ for every project, team and state with
+# more than one task, in the default board view (no archived task, no Done task outside the
+# KX-05 window) and in the expanded Done view, at every seed. Seed 46 at divisor 10 kept tasks
+# 703 and 1329 in the same order before round 3.
+@pytest.mark.parametrize("divisor", [100, 10])
+def test_board_orders_differ_at_every_seed(divisor: int) -> None:
+    for seed in (46, *SEEDS):
         people, projects, largest = _structure(seed)
-        plans = plan_tasks(seed, REFERENCE, p.ScaleProfile(100), people, projects, largest)
-        groups: dict[tuple[object, ...], list[TaskPlan]] = {}
-        for plan in plans:
-            if plan.project is not None:
-                groups.setdefault((plan.project, plan.team, plan.state), []).append(plan)
-        for group in groups.values():
-            if len(group) > 1:
-                by_project = sorted(group, key=lambda t: t.ranks["project"])
-                by_team = sorted(group, key=lambda t: t.ranks["team"])
-                assert by_project != by_team, seed
+        plans = plan_tasks(seed, REFERENCE, p.ScaleProfile(divisor), people, projects, largest)
+        for view in (in_default_view, in_expanded_view, _all_tasks):
+            assert _same_order_groups(plans, view) == 0, (seed, view.__name__)
+
+
+def _all_tasks(_plan: TaskPlan) -> bool:
+    """Every task of the column, archived tasks included (the rank calculations)."""
+    return True
+
+
+class _FirstChoice(random.Random):
+    """A stub stream whose choice() always returns the first candidate."""
+
+    def choice(self, seq: Any) -> Any:
+        return seq[0]
+
+
+# AC5 (round 3, finding 3): the largest board has a task on each of its home teams, even when
+# every draw takes the same team.
+def test_largest_board_has_every_home_team() -> None:
+    people, projects, largest = _structure(p.DEFAULT_SEED)
+    plans = plan_tasks(p.DEFAULT_SEED, REFERENCE, p.ScaleProfile(100), people, projects, largest)
+    for plan in plans:
+        plan.project, plan.team = None, 0
+    _place(_FirstChoice(1), plans, projects, largest)
+    teams = {plan.team for plan in plans if plan.project == largest}
+    assert teams == set(projects[largest].home_teams)
+    assert len(teams) == p.LARGEST_BOARD_TEAMS

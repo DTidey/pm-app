@@ -16,12 +16,15 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, func, select, text
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, create_engine, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 import fake_issuer
 from access_support import value
+from conftest import ALEMBIC_INI, with_database
 from identity_support import execute, scalar
 from pm.auth.models import user
 from pm.modules.projects.models import project
@@ -200,22 +203,36 @@ def test_largest_board(scale_env: Engine) -> None:
 
 
 # AC6: project boards and team boards have different orders for the same tasks.
+# Round 3 (finding 4): the board views. The default view hides archived tasks and Done tasks
+# outside the KX-05 window (30 days before the read, here the reference time). The expanded Done
+# view hides archived tasks only.
+BOARD_VIEWS = {
+    "all": "true",
+    "expanded": "NOT archived",
+    "default": "NOT archived AND (workflow_state <> 'done'"
+    " OR state_entered_at > CAST(:ref AS timestamptz) - interval '30 days')",
+}
+
+
 def test_board_orders_differ(scale_env: Engine) -> None:
     assert _run() == 0
-    groups = scalar(
-        scale_env,
-        "SELECT json_agg(json_build_object('largest', project_id = (SELECT project_id FROM task"
-        "   WHERE project_id IS NOT NULL GROUP BY project_id ORDER BY count(*) DESC LIMIT 1),"
-        " 'differ', p_order <> t_order)) FROM (SELECT project_id,"
-        " array_agg(id ORDER BY project_board_rank, id) AS p_order,"
-        " array_agg(id ORDER BY team_board_rank, id) AS t_order FROM task"
-        " WHERE project_id IS NOT NULL GROUP BY project_id, team_id, workflow_state"
-        " HAVING count(*) > 1) g",
-    )
-    largest = [group["differ"] for group in groups if group["largest"]]
-    others = [group["differ"] for group in groups if not group["largest"]]
-    assert len(largest) == p.LARGEST_BOARD_TEAMS * 4
-    assert all(largest) and all(others)
+    for name, view in BOARD_VIEWS.items():
+        groups = scalar(
+            scale_env,
+            "SELECT json_agg(json_build_object('largest', project_id = (SELECT project_id"
+            "   FROM task WHERE project_id IS NOT NULL GROUP BY project_id"
+            "   ORDER BY count(*) DESC LIMIT 1),"
+            " 'differ', p_order <> t_order)) FROM (SELECT project_id,"
+            " array_agg(id ORDER BY project_board_rank, id) AS p_order,"
+            " array_agg(id ORDER BY team_board_rank, id) AS t_order FROM task"
+            f" WHERE project_id IS NOT NULL AND {view}"
+            " GROUP BY project_id, team_id, workflow_state HAVING count(*) > 1) g",
+            ref=REFERENCE,
+        )
+        largest = [group["differ"] for group in groups if group["largest"]]
+        others = [group["differ"] for group in groups if not group["largest"]]
+        assert len(largest) == p.LARGEST_BOARD_TEAMS * 4, name
+        assert all(largest) and all(others), name
     duplicates = scalar(
         scale_env,
         "SELECT (SELECT count(*) FROM (SELECT 1 FROM task WHERE project_id IS NOT NULL"
@@ -513,3 +530,102 @@ async def test_workload_writers_on_largest_board(
             assert reads == (actor.user_id in eligible)
             writers += reads
     assert writers >= p.LARGEST_BOARD_WORKLOAD_WRITERS
+
+
+# ---- Round 3 ----
+
+
+# AC9 (round 3, finding 1): a writer that holds a lock on "user" (an open sign-in) makes the
+# command refuse at once as busy. A wait could deadlock, because the lock order is the name order.
+def test_command_refuses_busy_database(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with scale_env.connect() as holder:
+        transaction = holder.begin()
+        holder.execute(
+            text(
+                'INSERT INTO "user" (id, okta_issuer, okta_subject)'
+                " VALUES (gen_random_uuid(), 'https://issuer.example.test', 'signing-in')"
+            )
+        )
+        started = time.monotonic()
+        assert _run() == 1
+        assert time.monotonic() - started < 30  # NOWAIT: no lock wait
+        transaction.rollback()
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is busy: another transaction writes to it\n"
+    )
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+@pytest.fixture
+def fresh_database(owner_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, Engine]]:
+    """A new, empty database in the test container, with no Alembic tables. Dropped after."""
+    name = f"p046_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.exec_driver_sql(f"CREATE DATABASE {name}")
+    url = with_database(owner_url, name)
+    engine = create_engine(url)
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
+    monkeypatch.setenv("PM_OIDC_ISSUER", ISSUER)
+    monkeypatch.setenv("PM_ENVIRONMENT", "test")
+    try:
+        yield name, engine
+    finally:
+        engine.dispose()
+        with admin.connect() as connection:
+            connection.exec_driver_sql(f"DROP DATABASE {name} WITH (FORCE)")
+        admin.dispose()
+
+
+def _upgrade(revision: str) -> None:
+    # PM_MIGRATION_DATABASE_URL names the fresh database. No runtime role: no grants.
+    command.upgrade(Config(str(ALEMBIC_INI)), revision)
+
+
+# AC9 (round 3, finding 2 and the general check): a target that is not a database at the code
+# head refuses with status 1 and a clear message, never a raw driver error. Nothing is written.
+@pytest.mark.parametrize(
+    ("revision", "damage", "message"),
+    [
+        (None, [], "the database has no Alembic revision. Run migrate to {head} first"),
+        ("0002", [], "the schema revision is 0002, and the generator needs {head}"),
+        (
+            "head",
+            ["DROP TABLE task_assignment"],
+            "the schema has no task_assignment at revision {head}",
+        ),
+        (
+            "head",
+            ["ALTER TABLE task ALTER COLUMN display_number DROP DEFAULT",
+             "DROP SEQUENCE task_display_number_seq"],
+            "the schema has no task_display_number_seq at revision {head}",
+        ),
+        (
+            "head",
+            ["CREATE SCHEMA elsewhere", "ALTER DATABASE {name} SET search_path TO elsewhere"],
+            "the database has no Alembic revision. Run migrate to {head} first",
+        ),
+    ],
+    ids=["no-alembic", "revision-0002", "missing-table", "missing-sequence", "other-schema"],
+)  # fmt: skip
+def test_command_refuses_wrong_schema(
+    fresh_database: tuple[str, Engine],
+    capsys: pytest.CaptureFixture[str],
+    revision: str | None,
+    damage: list[str],
+    message: str,
+) -> None:
+    name, engine = fresh_database
+    if revision is not None:
+        _upgrade(revision)
+    for statement in damage:
+        execute(engine, statement.format(name=name))
+    engine.dispose()  # a new connection reads the new search path
+    capsys.readouterr()  # the Alembic log of the setup
+    assert _run() == 1
+    head = code_head()
+    assert capsys.readouterr().err == f"fixture-scale: refused: {message.format(head=head)}\n"
+    if revision == "head" and not damage[0].startswith("CREATE SCHEMA"):
+        assert scalar(engine, 'SELECT count(*) FROM "user"') == 0
