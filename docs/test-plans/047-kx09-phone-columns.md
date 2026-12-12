@@ -12,6 +12,7 @@ Path: `docs/test-plans/047-kx09-phone-columns.md`
 ## Acceptance tests (06)
 - AT-31 (C / P), the Increment 2 part (DEC-47.7): "the narrow view with the KX-09 column selector (DEC-47.8)". The Vitest tests below cover the selector, the counts, the kept actions and the focus. Packet 033 runs the manual keyboard, pointer and screen-reader sessions and the screen sizes.
 - AT-136 (UX-01 checklist), the C item "Empty, no-match, loading-failure and denied states are distinct (KX-09)": the AC8 tests.
+- AT-108 (C, AC-29, DEC-29.5), round 2: "a cold start as account B does not get the stored choice of account A" in `web/src/BoardNarrowAccount.test.tsx`. The Playwright AT-108 cases do not change.
 
 ## Acceptance criteria coverage
 Web tests (Vitest, `web/src/BoardNarrow.test.tsx`). A `matchMedia` stub gives the narrow or the wide answer and can change it.
@@ -69,7 +70,38 @@ Beyond the edge cases of the spec:
 - `UV_NO_SYNC=1 make precommit`
 
 ## Not covered by automated tests
-- Key activation of a native control. jsdom does not activate a button or a select by a key press. The tests prove that each control is native and takes focus. Packet 033 runs the manual keyboard sessions.
+- Native key activation of a control. jsdom does not activate a button or a link by a key press. The round 2 helper `pressEnter()` sends the activation click that a browser sends for Enter. The manual AT-31 browser session in packet 033 proves the native key activation.
 - Real screen sizes, 320 CSS pixel reflow and 200% zoom. Packet 033 records them (DEC-47.7).
 - Screen-reader output of the option text.
 - The E2E smoke test does not change. It runs on a wide viewport.
+
+## Round 2
+Codex reviewed tip `7154493`. Every new test below ran on that tip first. The tests for findings 1 to 3 failed there. The tests for findings 4 and 5 are test-only changes.
+
+Web tests (Vitest). The viewport stub `stubViewport()` and the key helper `pressEnter()` are in `web/src/testSupport.ts`.
+- Finding 1 (AC3, AT-108), `web/src/BoardNarrowAccount.test.tsx`:
+  - "a cold start as account B does not get the stored choice of account A". Failed first: "expected 'blocked' to be 'todo'".
+  - "the same account keeps its choice after a full page load"
+  - "a stored choice without an owner gives To Do and is removed". Failed first: "expected 'blocked' to be 'todo'".
+  - "the stored choice holds the account ID and the column key only". Failed first: the value was the bare key, not JSON.
+- Finding 2 (AC10), `web/src/BoardNarrow.test.tsx`:
+  - "a viewport change during a drag of T-2 (source leaves the view) ends the drag". Failed first: "expected 'Blocked (0)' to be 'Blocked (1)'".
+  - "a viewport change during a drag of T-1 (source stays in the view) ends the drag". Failed first with the same message.
+  - "a column choice during a drag ends the drag". Failed first: one board read, not two.
+  - "a Refresh that removes the dragged card ends the drag". Failed first: two board reads, not three.
+- Finding 3 (AC7), `web/src/BoardNarrow.test.tsx`:
+  - "Cancel after a failed refresh gives focus to Refresh". Failed first: focus on `<body>`.
+  - "Cancel during a pending load after a failure gives focus to the board heading". Failed first: focus on `<body>`.
+  - The round 1 test "focus goes into the create form and back to Create task" covers the good board.
+- Finding 4 (AC1, AC2, AC3):
+  - The viewport stub accepts only the literal `(max-width: 60rem)`. Any other query throws.
+  - "a chosen column survives a round trip through the wide view with no board request"
+- Finding 5 (AC6, AT-31):
+  - "Enter on a reorder action and on the task link works on the narrow view"
+- The round 1 storage tests now seed and expect the stamped value.
+
+Adversarial cases of round 2:
+1. A stored value of the round 1 format, with no owner, gives To Do and is removed.
+2. A drag whose source column stays visible still ends on a viewport change.
+3. A Refresh that removes the dragged card ends the drag, with no viewport change.
+4. Refresh disabled by a pending load: focus goes to the board heading, not to the body.

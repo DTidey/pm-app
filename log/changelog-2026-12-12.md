@@ -250,3 +250,20 @@
 ## Why focus handling for the create form
 - KX-09 says "Restore focus after dialogs". The create form is the one dialog of the board. It replaces the Create task button, so on main the focus went to the page body when the form opened and again when it closed.
 - The board now moves focus to the Title field on open and back to Create task on close. This applies on both viewports, because the form is the same.
+
+# Packet 047, review round 2
+
+## Why the stored choice names its account
+- The App purges the browser state only when a `/me` answer differs from an earlier one in the same App. A full page load as another account starts a new App with no earlier account. So no purge runs, and the entry of account A stays.
+- The history entries had the same gap. Packet 034 closed it with the account that wrote each entry (PM-33 A). The column choice now follows that rule.
+- The board renders only after a confirmed `/me` answer, so it always reads with a known account.
+
+## Why the drag ends on a layout change
+- The narrow view renders one column. A viewport change or a column choice can remove the dragged card from the page. The browser then sends its dragend to a detached node, and React never sees it.
+- Without that dragend, the drag gate of packet 044 stays active, and every background load waits for ever.
+- A load can also remove or move the dragged card. So the rule checks the rendered card, not only the layout.
+- The drag ends with a notice. A later drop then does nothing, and the user knows why.
+
+## Why the board heading is the last focus target
+- After a failed read, Create task is not rendered. While a load runs, Refresh is disabled, and a disabled button cannot take focus.
+- The board heading exists in every board state. `tabindex="-1"` lets the script focus it without adding a tab stop.

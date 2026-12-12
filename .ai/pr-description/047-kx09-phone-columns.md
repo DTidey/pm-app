@@ -26,13 +26,14 @@
 ## Acceptance Criteria
 - [x] AC1: When `(max-width: 60rem)` matches, the board shows a native select labelled "Column". It has one option for each column in the order of the board answer, with the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
 - [x] AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
-- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory.
+- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108).
 - [x] AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
 - [x] AC5: A later board load with new totals changes the counts and keeps the chosen column.
-- [x] AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`.
-- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create.
+- [x] AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
+- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading.
 - [x] AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
 - [x] AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
+- [x] AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -41,11 +42,13 @@
 - [ ] Secrets or credential handling changed
 - [ ] Input validation, data exposure, file access, network access, or dependencies changed
 - Reviewer focus:
-  - the session storage holds a project ID and a column key only, and `clearBrowserState()` clears it on sign-out and on an account switch
+  - the session storage holds a project ID, an account ID and a column key only. `clearBrowserState()` clears it on sign-out and on an account switch
+  - round 2: `readColumn()` gives To Do for an entry of another account or without an owner, and removes it. This also applies on a cold start as another account (AT-108)
   - a stored or selected value that is not a column key gives To Do or no change
   - the narrow view uses the same board read and write routes, so it shows no card that the board read does not return.
 
 ## Validation
+Round 1 (tip `7154493`):
 - [x] `UV_NO_SYNC=1 make lint`
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
@@ -57,6 +60,14 @@
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
   - `.github/scripts/validate_pr.py` passes on this draft.
+
+Round 2 (code tip `7c22acf`):
+- `make lint`: ruff, ruff format (545 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- `make test`: pytest 3432 passed, 0 skipped, on PostgreSQL 17 in testcontainers. Vitest 662 passed in 31 files (12 new in round 2). The web build and the no-eval check pass.
+- `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- `make precommit`: ruff and ruff-format pass.
+- Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`.
+- `.github/scripts/validate_pr.py` passes on this draft.
 
 ## GitHub Checks
 - Required checks for `main`:
@@ -83,5 +94,36 @@
 
 ## Open Risks
 - Focus after Move to: the focused Move to button leaves with its card, on both viewports. Focus then goes to the page body. The move is announced. A later packet can move focus to the selector or to the next card.
-- jsdom does not activate a native control by a key press. The Vitest tests prove that each control is native and takes focus. Packet 033 proves the key activation in the manual sessions.
+- jsdom does not activate a native control by a key press. The Vitest helper `pressEnter()` sends the activation click that a browser sends, unless a key handler cancels the key. The manual AT-31 session in packet 033 proves the native key activation.
 - Between 60rem and 61rem, the wide board is 1rem too narrow and can scroll sideways. Main has the same limit.
+
+## Round 2
+Codex reviewed tip `7154493`. Each fix has a test that failed on that tip first. The test plan lists each failure message.
+
+1. Finding 1 (blocking, AC3, DEC-29.5, AT-108): the stored choice crossed accounts on a cold start in the same tab.
+   - Fix: the entry is `{"account": <account ID>, "column": <column key>}`. `readColumn()` takes the account of the confirmed `/me` answer. An entry of another account or without an owner gives To Do and is removed.
+   - Failing first: "a cold start as account B does not get the stored choice of account A" gave "expected 'blocked' to be 'todo'".
+2. Finding 2 (blocking, AC2, AC5, RT-02): a viewport change during a drag removed the source card, so the drag gate stayed active.
+   - Fix: `useBoardDrag()` ends the drag when the layout changes or its card leaves its start column. The status line says why, and the deferred load runs once.
+   - Failing first: both viewport cases gave "expected 'Blocked (0)' to be 'Blocked (1)'". The column choice and Refresh cases read the board once too few.
+3. Finding 3 (blocking, AC7): Cancel after a failed refresh sent focus to the page body.
+   - Fix: focus goes to Create task, then to an enabled Refresh, then to the board heading (`tabindex="-1"`).
+   - Failing first: both cases had focus on `<body>`.
+4. Finding 4: the viewport stub accepts only the literal `(max-width: 60rem)`. A new test round-trips Blocked through narrow, wide and narrow, with no extra board read.
+5. Finding 5: a new test presses Enter on a reorder action and on the task link. The manual AT-31 session proves the native key activation.
+
+Generalising checks:
+- Storage writes that this packet adds (`grep` of `web/src` for `sessionStorage` and `localStorage`, tests excluded):
+  - `web/src/columnChoice.ts`, `saveColumn()`: `setItem`, stamped with the account ID
+  - `web/src/columnChoice.ts`, `readColumn()`: `removeItem` of a foreign or invalid entry
+  - `web/src/api.ts`, `clearBrowserState()`: the existing `clear()`, unchanged.
+- Paths that can unmount a dragged card or its column:
+  - viewport change: the layout key ends the drag (test)
+  - column choice: the layout key ends the drag (test)
+  - Refresh, and a filter, sort or Done scope load: the drag ends when the card leaves its start column (Refresh test)
+  - Load more: it appends cards, so the card node stays
+  - failed or denied read: the columns unmount, and the packet 044 unmount cleanup ends the drag.
+- Focus restore paths:
+  - selector change: focus stays on the select, which exists with every board answer
+  - create form close: Create task, Refresh, then the heading. The heading exists in the ok, failed, empty and filtered states
+  - Move to and task return: this packet adds no focus change. "Open Risks" keeps the Move to case.

@@ -237,6 +237,7 @@ Release policy:
   - Create task, the filters, the task link, Move to and the reorder actions stay on the narrow view. Moves stay announced, and the four empty states stay distinct
   - the create form gives focus to its Title field when it opens, and back to Create task when it closes
   - the stylesheet follows the class `board-narrow`, so `useNarrowView.ts` holds the one board breakpoint. No API change and no new dependency.
+  - review round 2: the stored choice names its account, so a cold start as another account gets To Do (AT-108). A viewport change, a column choice or a load that removes the dragged card ends the drag, and the deferred load runs once. After the create form closes, focus goes to Create task, Refresh or the board heading, never to the page body.
 - The live subscriptions and the per-recipient check (packet `028-live-subscriptions`, DEC-45, DEC-47.15, AC-27, ADR-0009):
   - the client messages `subscribe {sub, topic}` and `unsubscribe {sub}` for `project-board:{id}`, `task:{id}` and `user:{id}`. The check uses the REST read policy in a snapshot that loads the actor first. The answer is `subscribed {sub}`
   - a denied, missing, hidden or unknown topic gets `error {sub, code: not_found}`. The 51st subscription gets `error {sub, code: limit}`. A malformed message or a duplicate open `sub` closes with `protocol`

@@ -81,7 +81,10 @@ Out of scope / non-goals:
 
 ### The choice
 - The default is To Do.
-- A choice saves the column key in the session storage of the tab. The key is `pm.board-column.<project ID>`. The value is `todo`, `in_progress`, `blocked` or `done`.
+- A choice saves an entry in the session storage of the tab. The key is `pm.board-column.<project ID>`.
+- Round 2: the value is the JSON object `{"account": <account ID>, "column": <column key>}`. The column key is `todo`, `in_progress`, `blocked` or `done`. The entry holds no name and no task data.
+- Round 2 (AT-108, AC-29): the board reads the entry only with the account of the confirmed `/me` answer. The board renders only after that answer, so no read comes before it.
+- Round 2: an entry of another account, an entry without an owner and an entry that is not valid give To Do. The board then removes the entry. This rule follows the history entries of `route.ts` (PM-33 A).
 - So the choice stays after a reload and after a return from the task page. A choice for one project does not apply to another project.
 - The page address and the history state do not change. The AT-108 address checker therefore needs no new query key.
 - An unknown stored value gives To Do. A select value that is not a column of the board answer changes nothing.
@@ -100,10 +103,12 @@ Out of scope / non-goals:
 - The task link opens the task page. KX-07 asks for a full page on narrow screens, and the task page is a full page.
 - Move to announces the result in the status line or the alert line, as now (packets 013 and 044). The moved card leaves the chosen column. The destination count in the selector grows after the reload.
 - Drag inside the chosen column still works with a pointer. A drag to another column is not possible, because only one column shows.
+- Round 2 (RT-02): a drag ends when the layout changes or when its card is no longer rendered in its start column. Examples are a viewport change, a column choice and a load that removes or moves the card. The status line then says "The board view changed during the drag. Drag the card again." A background load that waited for the drag then runs once.
 
 ### Focus after the create form (KX-09 "Restore focus after dialogs")
 - The create form opens in place of the Create task button. Focus goes to its Title field.
 - When the form closes, by Cancel or after a create, focus goes back to the Create task button.
+- Round 2: after a failed board read, Create task is not rendered. Focus then goes to Refresh. While a board request runs, Refresh is disabled. Focus then goes to the board heading, which has `tabindex="-1"`. Focus never falls to the page body.
 - This applies on both viewports. The form is the only dialog of the board.
 
 ### Empty states (KX-09, UX-01)
@@ -135,19 +140,20 @@ In Progress (4)
 ## Acceptance criteria
 - AC1: When `(max-width: 60rem)` matches, the board shows a native select labelled "Column". It has one option for each column in the order of the board answer, with the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
 - AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
-- AC3: The default choice is To Do. A choice shows that column. The session storage holds the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory.
+- AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108).
 - AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
 - AC5: A later board load with new totals changes the counts and keeps the chosen column.
-- AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`.
-- AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create.
+- AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
+- AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading.
 - AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
 - AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
+- AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data.
 
 ## Security considerations
 - Auth/authz impact: none. The narrow view uses the same board read and the same write routes. It shows no card that the board read does not return.
 - Input handling or injection risk: the stored value and the select value must be one of the four column keys. Any other value gives To Do or no change. React renders the option text as text.
 - Secrets or credential handling: none.
-- Data exposure or privacy impact: the session storage holds a project ID and a column key only, no name or value (DEC-29.5). Sign-out and an account switch clear it. The page address and the history state do not change.
+- Data exposure or privacy impact: the session storage holds a project ID, an account ID and a column key only. It holds no name or value (DEC-29.5). Sign-out and an account switch clear it. Round 2: a cold start as another account gets To Do and removes the entry, so one account never sees the choice of another. The page address and the history state do not change.
 - File system access impact: none.
 - Network or external service impact: none. No new request.
 - Dependency or supply-chain impact: none. No new package.
@@ -171,6 +177,8 @@ In Progress (4)
 - AC7 -> "focus goes into the create form and back to Create task", "after a create, focus goes back to Create task and the count grows"
 - AC8 -> the two empty-state tests and "the narrow view says Loading before the first answer"
 - AC9 -> review of the documents, `validate_pr.py`
+- AC10 -> "a viewport change during a drag of %s (source %s) ends the drag", "a column choice during a drag ends the drag", "a Refresh that removes the dragged card ends the drag"
+- Round 2 additions to AC2, AC3, AC6 and AC7: the test plan lists them.
 - Adversarial cases beyond the edge cases. The test plan describes them.
   - A stored value with markup gives To Do and does not reach the page.
   - A stored choice of another project does not apply.
@@ -186,7 +194,7 @@ In Progress (4)
 
 ## Open risks
 - Focus after Move to: the focused Move to button leaves with its card, on both viewports. Focus then goes to the page body. The move is announced. A later packet can move focus to the selector or to the next card.
-- jsdom does not activate a native control by a key press. The Vitest tests prove that each control is native and takes focus. Packet 033 proves the key activation in the manual sessions.
+- jsdom does not activate a native control by a key press. The Vitest helper `pressEnter()` sends the activation click that a browser sends, unless a key handler cancels the key. The manual AT-31 session in packet 033 proves the native key activation.
 - Between 60rem and 61rem, the wide board is 1rem too narrow and can scroll sideways. Main has the same limit.
 
 ## Decision log
@@ -194,3 +202,26 @@ In Progress (4)
 - 2026-12-12: the session storage, not the page address, holds the choice. The address checker of AT-108 has no `column` key, and packet 048 changes that checker in parallel.
 - 2026-12-12: the breakpoint stays at 60rem, the value of main, and the hook is its one source.
 - 2026-12-12: the other columns are not rendered on the narrow view, so the Vitest tests can prove that only one column shows.
+- 2026-12-12, round 2: the stored choice names its account, as the history entries do. A full page load as another account runs no purge, so only an owner check protects the entry.
+- 2026-12-12, round 2: a lost drag ends with a notice. A silent end leaves a later drop with no effect and no reason.
+- 2026-12-12, round 2: the focus order after the create form is Create task, Refresh, then the board heading. The heading exists in every board state.
+
+## Round 2
+Codex reviewed tip `7154493`. Each fix has a test that failed on that tip first.
+
+1. Finding 1 (blocking, AC3, DEC-29.5, AT-108): the stored choice crossed accounts on a cold start.
+   - Fix: `columnChoice.ts` stores `{account, column}`. `readColumn()` takes the account of the confirmed session. An entry of another account or without an owner gives To Do and is removed.
+   - Failing-first evidence: "a cold start as account B does not get the stored choice of account A" failed with "expected 'blocked' to be 'todo'". "the stored choice holds the account ID and the column key only" failed because the value was the bare key.
+2. Finding 2 (blocking, AC2, AC5, RT-02): a viewport change during a drag removed the source card. Its dragend never reached React, so background loads stayed deferred.
+   - Fix: `useBoardDrag()` takes the rendered columns and a layout key. The drag ends when the layout changes or its card is no longer rendered in its start column.
+   - Failing-first evidence: both viewport cases failed with "expected 'Blocked (0)' to be 'Blocked (1)'". The column choice case and the Refresh case failed with one board read fewer than expected.
+3. Finding 3 (blocking, AC7): Cancel after a failed refresh sent focus to the page body.
+   - Fix: the focus goes to Create task, then to an enabled Refresh, then to the board heading.
+   - Failing-first evidence: both focus cases failed with focus on `<body>`.
+4. Finding 4: the viewport stub now accepts only the literal `(max-width: 60rem)`. A new test round-trips Blocked through narrow, wide and narrow, with no extra board read. This is a test change only.
+5. Finding 5: a new test presses Enter on "Move T-1 down" and on the task link. It checks the reorder request and the task route. This is a test change only. The manual AT-31 session proves the native key activation.
+
+Generalising checks:
+- Storage writes of this packet: `saveColumn()` is the only write, and it stamps the account. `readColumn()` removes foreign entries. `clearBrowserState()` still clears the whole session storage.
+- Paths that can remove a dragged card: a viewport change and a column choice end the drag by the layout key. A filter, sort or Done scope load and a Refresh end it when the card leaves its start column. Load more keeps the card node. A failed or denied read unmounts the columns, and the unmount cleanup of packet 044 ends the drag.
+- Focus targets: the selector keeps its own focus after a change, and it exists with every board answer. The create form close uses the chain above, and the heading exists in every board state. This packet adds no focus change after a move or a task return.
