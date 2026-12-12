@@ -25,6 +25,7 @@ from pm.operator.scale.rows import ScaleData
 
 PREFIX = "fixture-scale:"
 EXIT_OK, EXIT_REFUSED = 0, 1
+ISOLATION_LEVEL = "READ COMMITTED"
 
 
 def seed_argument(value: str) -> int:
@@ -69,10 +70,14 @@ async def _load(
     issuer: str,
     profile: p.ScaleProfile,
 ) -> tuple[str, ScaleData]:
-    async with engine.begin() as connection:
-        revision = await prepare_load(connection)
-        data = generate(seed, reference, issuer, profile)
-        await write_scale_fixture(connection, data)
+    async with engine.connect() as connection:
+        # Round 4: explicit, so a server default (default_transaction_isolation) cannot change
+        # it. The checks and the locks assume the PostgreSQL default that dev-seed relies on.
+        await connection.execution_options(isolation_level=ISOLATION_LEVEL)
+        async with connection.begin():
+            revision = await prepare_load(connection)
+            data = generate(seed, reference, issuer, profile)
+            await write_scale_fixture(connection, data)
     return revision, data
 
 

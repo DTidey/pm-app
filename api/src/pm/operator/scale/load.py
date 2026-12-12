@@ -37,7 +37,11 @@ LOADED_TABLES = (
     "user", "team", "team_membership", "project", "project_access_grant", "task",
     "task_assignment", "activity",
 )  # fmt: skip
-_REQUIRED = (*LOADED_TABLES, *SEQUENCES.values(), "disclosure_revision", "outbox")
+# Round 4: every sequence the load uses. publish() takes nextval('outbox_pos') after COPY. The
+# schema has no other sequence and no identity column, and COPY writes every ID itself.
+_REQUIRED = (
+    *LOADED_TABLES, *SEQUENCES.values(), "disclosure_revision", "outbox", "outbox_pos",
+)  # fmt: skip
 LOCK_NOT_AVAILABLE = "55P03"
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
@@ -113,7 +117,8 @@ async def _exists(connection: AsyncConnection, name: str) -> bool:
 
 async def _check_schema(connection: AsyncConnection) -> str:
     """Round 3: the name, the Alembic revision and every relation of the load, before any
-    application lock. A missing table is a refusal, never a raw driver error."""
+    application lock. A missing table is a refusal, never a raw driver error. Round 4: every
+    sequence of the load and the one `disclosure_revision` row too."""
     if _is_dev_database(await connection.scalar(text("SELECT current_database()"))):
         raise Refused(f"the database {DEV_DATABASE} is the shared development database")
     head = code_head()
@@ -125,6 +130,13 @@ async def _check_schema(connection: AsyncConnection) -> str:
     missing = [name for name in _REQUIRED if not await _exists(connection, name)]
     if missing:
         raise Refused(f"the schema has no {', '.join(missing)} at revision {head}")
+    # Round 4: without the row, FOR UPDATE locks nothing and the increment updates nothing, so
+    # the load would succeed with no access change. The runtime role cannot delete it.
+    rows = await connection.scalar(text("SELECT count(*) FROM disclosure_revision"))
+    if rows != 1:
+        raise Refused(
+            f"the table disclosure_revision has {rows} rows, and the load needs its one row"
+        )
     return head
 
 
