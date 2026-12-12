@@ -157,6 +157,7 @@ test("a search field that shows an old term for one frame fails the leak check",
 
 // Packet 034 round 2: an address may hold only the known query keys, each with its own values.
 const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
+const OTHER_ID = "019ae4c0-0000-7000-8000-000000000401";
 
 test("addresses with known query keys and values pass the address check", () => {
   for (const address of [
@@ -239,6 +240,47 @@ test("an account stamp with a full ID passes, and any other account value fails"
   for (const state of [{ account: "owner@example.invalid" }, { account: ID, title: "x" }]) {
     expect(returnStateProblems(state, []), JSON.stringify(state)).not.toEqual([]);
   }
+});
+
+// Packet 048: the task opening of packet 043 round 3 holds IDs only. It passes alone, with an
+// account stamp, with a board return, or with both.
+test("a task opening with full IDs passes the state check", () => {
+  const opening = { openingTaskId: ID, openingProjectId: OTHER_ID };
+  const path = `/tasks/${ID}`;
+  for (const state of [
+    opening,
+    { ...opening, openingProjectId: null },
+    { ...opening, account: OTHER_ID },
+    { ...opening, projectId: OTHER_ID, query: "sort=title&dir=asc" },
+    { ...opening, account: OTHER_ID, projectId: OTHER_ID, query: "" },
+  ]) {
+    expect(returnStateProblems(state, ["Private budget"], path), JSON.stringify(state)).toEqual([]);
+  }
+  const write: HistoryWrite = { method: "replaceState", url: `https://pm.localhost${path}`, state: opening };
+  expect(historyWriteProblems([write], ["Private budget"])).toEqual([]);
+});
+
+test("a task opening with data, a non-ID, a missing half or another task fails", () => {
+  const path = `/tasks/${ID}`;
+  for (const state of [
+    { openingTaskId: ID, openingProjectId: "Private budget" },
+    { openingTaskId: "T-1", openingProjectId: OTHER_ID },
+    { openingTaskId: ID, openingProjectId: "P-12" },
+    { openingTaskId: ID },
+    { openingProjectId: OTHER_ID },
+    { openingTaskId: ID, openingProjectId: OTHER_ID, title: "x" },
+    { openingTaskId: ID, openingProjectId: OTHER_ID, projectId: OTHER_ID },
+    { openingTaskId: ID, openingProjectId: OTHER_ID, account: "owner@example.invalid" },
+    { openingTaskId: OTHER_ID, openingProjectId: OTHER_ID },
+  ]) {
+    expect(returnStateProblems(state, ["Private budget"], path), JSON.stringify(state)).not.toEqual([]);
+  }
+  const write: HistoryWrite = {
+    method: "replaceState",
+    url: `https://pm.localhost/projects/${OTHER_ID}`,
+    state: { openingTaskId: ID, openingProjectId: OTHER_ID },
+  };
+  expect(historyWriteProblems([write], [])).not.toEqual([]);
 });
 
 // Round 4 (F6): a restore from the back-forward cache without a first-frame report fails.

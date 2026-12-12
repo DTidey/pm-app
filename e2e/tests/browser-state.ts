@@ -72,8 +72,21 @@ export function addressProblems(address: string, forbidden: string[]): string[] 
 // Round 3: the history state that the app writes is null or the board return state
 // (web/src/route.ts, BoardReturn): exactly `projectId`, a full ID, and `query`, a page query of
 // known keys and values. Round 4 (PM-33 A): a write can also name its `account`, a full ID, with
-// or without the board return.
-export function returnStateProblems(state: unknown, forbidden: string[]): string[] {
+// or without the board return. Packet 048: the task page also writes its opening
+// (rememberTaskOpening(), packet 043 round 3): `openingTaskId`, a full ID, and
+// `openingProjectId`, a full ID or null. A state holds one or more of these three key groups.
+const STATE_GROUPS = [["account"], ["projectId", "query"], ["openingProjectId", "openingTaskId"]];
+const STATE_KEY_SETS = new Set(
+  [1, 2, 3, 4, 5, 6, 7].map((mask) =>
+    STATE_GROUPS.filter((_group, index) => (mask >> index) & 1)
+      .flat()
+      .sort()
+      .join(","),
+  ),
+);
+
+// `path`, when known, is the path of the entry: a task opening belongs to its own task page only.
+export function returnStateProblems(state: unknown, forbidden: string[], path?: string): string[] {
   if (state === null || state === undefined) {
     return [];
   }
@@ -84,15 +97,38 @@ export function returnStateProblems(state: unknown, forbidden: string[]): string
   }
   const record = state as Record<string, unknown>;
   const keys = Object.keys(record).sort();
-  if (!["account,projectId,query", "projectId,query", "account"].includes(keys.join(","))) {
+  if (!STATE_KEY_SETS.has(keys.join(","))) {
     problems.push(`keys ${keys.join(",")}`);
   }
   if ("account" in record && (typeof record.account !== "string" || !ID.test(record.account))) {
     problems.push(`account ${String(record.account)}`);
   }
-  if (keys.join(",") === "account") {
-    return problems;
+  if ("openingTaskId" in record || "openingProjectId" in record) {
+    problems.push(...openingProblems(record, path));
   }
+  if ("projectId" in record || "query" in record) {
+    problems.push(...boardReturnProblems(record, forbidden));
+  }
+  return problems;
+}
+
+// Packet 048: the task opening holds IDs only, and on a known path it names the task of the page.
+function openingProblems(record: Record<string, unknown>, path?: string): string[] {
+  const problems: string[] = [];
+  const { openingTaskId, openingProjectId } = record;
+  if (typeof openingTaskId !== "string" || !ID.test(openingTaskId)) {
+    problems.push(`openingTaskId ${String(openingTaskId)}`);
+  } else if (path !== undefined && path !== `/tasks/${openingTaskId}`) {
+    problems.push(`openingTaskId ${openingTaskId} on the path ${path}`);
+  }
+  if (openingProjectId !== null && (typeof openingProjectId !== "string" || !ID.test(openingProjectId))) {
+    problems.push(`openingProjectId ${String(openingProjectId)}`);
+  }
+  return problems;
+}
+
+function boardReturnProblems(record: Record<string, unknown>, forbidden: string[]): string[] {
+  const problems: string[] = [];
   if (typeof record.projectId !== "string" || !ID.test(record.projectId)) {
     problems.push(`projectId ${String(record.projectId)}`);
   }
@@ -138,7 +174,9 @@ export function historyWriteProblems(writes: HistoryWrite[], forbidden: string[]
   const problems = shown.length === 0 ? ["no history write recorded"] : [];
   for (const write of shown) {
     problems.push(...addressProblems(write.url, forbidden));
-    problems.push(...returnStateProblems(write.state, forbidden).map((item) => `${write.url}: ${item}`));
+    const path = new URL(write.url).pathname;
+    const state = returnStateProblems(write.state, forbidden, path);
+    problems.push(...state.map((item) => `${write.url}: ${item}`));
   }
   return problems;
 }
@@ -457,6 +495,20 @@ export async function returnState(page: Page): Promise<{ projectId?: string } | 
   return page.evaluate(() => window.history.state as { projectId?: string } | null);
 }
 
+// Packet 048: the only history state that the task page of the signed-in user can hold after an
+// account switch: the task opening of that user (rememberTaskOpening(), packet 043 round 3),
+// with the account of that user and the project that this user reads for the task. In-page
+// reads without the X-PM-Interaction marker, as in visibleData().
+export async function ownTaskOpening(page: Page): Promise<Record<string, unknown>> {
+  return page.evaluate(async () => {
+    const taskId = window.location.pathname.split("/")[2];
+    const read = async (path: string) => (await fetch(path, { cache: "no-store" })).json();
+    const me = (await read("/api/v1/me")) as { id: string };
+    const task = (await read(`/api/v1/tasks/${taskId}`)) as { project: { id: string } | null };
+    return { account: me.id, openingTaskId: taskId, openingProjectId: task.project?.id ?? null };
+  });
+}
+
 export async function storedSeeds(page: Page): Promise<string[]> {
   return page.evaluate(async (seed) => {
     const found = [];
@@ -516,6 +568,7 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
       .map((field) => field.value),
     history: JSON.stringify(window.history.state) ?? "",
     historyState: window.history.state as unknown,
+    path: window.location.pathname,
     storage: [localStorage.length, sessionStorage.length],
     caches: "caches" in window ? (await caches.keys()).length : 0,
   }));
@@ -524,7 +577,7 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
     expect(state.fields.join("\n"), `a form field holds "${text}"`).not.toContain(text);
     expect(state.history, `history state holds "${text}"`).not.toContain(text);
   }
-  expect(returnStateProblems(state.historyState, forbidden), "history state").toEqual([]);
+  expect(returnStateProblems(state.historyState, forbidden, state.path), "history state").toEqual([]);
   expect(state.storage, "localStorage and sessionStorage").toEqual([0, 0]);
   expect(state.caches, "Cache Storage").toBe(0);
 }

@@ -16,6 +16,7 @@ import {
   historyWriteProblems,
   loginOnDex,
   onlyFirst,
+  ownTaskOpening,
   project,
   recordAddresses,
   recordApiCaching,
@@ -92,6 +93,8 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(card(column(two, "To Do"), KNOWN_TASK)).toBeVisible();
   });
 
+  // Packet 048: the account of A, from the task opening of A on the task page of tab two.
+  let firstAccount = "";
   await test.step("tab two: the return from the known task restores the filter for A", async () => {
     await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
     await expect(two).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
@@ -102,6 +105,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
     await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
     expect((await returnState(two))?.projectId, "the board return state of A").toBe(website.id);
+    const opening = await ownTaskOpening(two);
+    await expect.poll(() => returnState(two), "the task opening of A").toMatchObject(opening);
+    firstAccount = String(opening.account);
   });
 
   await test.step("seed the session storage of tabs one and two", async () => {
@@ -167,7 +173,12 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await focusTab(context, two);
     await expectSignedInAs(two, second, forbidden);
     await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
-    expect(await returnState(two), "the board return state of A").toBeNull();
+    // Packet 048: the purge removed the state of A. The task page of B then writes the task
+    // opening of B, stamped with the account of B. Any key of A, or the account of A, fails.
+    const own = await ownTaskOpening(two);
+    expect(own.account, "the account of B").not.toBe(firstAccount);
+    expect(own.openingProjectId, "the project of the task, as B reads it").toBe(website.id);
+    await expect.poll(() => returnState(two), "only the task opening of B").toEqual(own);
     expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
   });
 
