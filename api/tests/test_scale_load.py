@@ -657,7 +657,7 @@ def test_load_runs_at_read_committed(
     execute(engine, f"ALTER DATABASE {name} SET default_transaction_isolation TO 'serializable'")
     engine.dispose()
     seen: dict[str, str] = {}
-    original = command_module.prepare_load
+    original = load.prepare_load  # command.py imports it from load.py
 
     async def observed(connection: AsyncConnection) -> str:
         for setting in ("default_transaction_isolation", "transaction_isolation"):
