@@ -56,6 +56,7 @@ In scope:
 - `e2e/tests/browser-state.ts`: `returnStateProblems()` accepts the task opening key group. A new helper `ownTaskOpening()` reads the expected task opening of the signed-in user.
 - `e2e/tests/at108-account-switch.spec.ts`: the step "tab two gets the focus" accepts only the task opening of B.
 - `e2e/tests/leak-check.spec.ts`: unit tests of the checker.
+- `tests/test_e2e_at108.py`: the repository test pinned the old allow-list line. It now pins the key groups, the path check and the account-switch checks of this packet.
 - Documents: this spec, the test plan, the PR draft, `CHANGELOG.md` and the log.
 
 Out of scope / non-goals:
@@ -124,6 +125,7 @@ Out of scope / non-goals:
 - AC1 -> review of the section "Finding"
 - AC2 -> `leak-check.spec.ts`: "a task opening with full IDs passes the state check"
 - AC3 -> `leak-check.spec.ts`: "a task opening with data, a non-ID, a missing half or another task fails", run against the checker of `main` (it must fail there) and of this packet
+- AC2, AC3, AC4 -> `tests/test_e2e_at108.py::test_task_opening_group_and_own_opening_of_b` and `test_round3_address_and_history_checks` (in `make test`)
 - AC4 -> `at108-account-switch.spec.ts`, steps "tab two: the return from the known task restores the filter for A" and "tab two gets the focus", in `make e2e-dev`
 - AC5 -> `git diff --stat main`
 - AC6 -> review of the documents, `validate_pr.py`
@@ -140,7 +142,7 @@ Out of scope / non-goals:
   - We recommend option A. It needs no decision change and keeps the DEC-39 security reason.
 
 ## Open risks
-- This packet did not run `make e2e-dev`. The brief forbids it. So no local run proves the 6 cases now pass. Steps after line 170 of the account-switch case did not run in the failing runs, so a later step can possibly fail.
+- This packet did not run `make e2e-dev`. The constraints of the packet brief forbid it. So no local run proves the 6 cases now pass. Steps after line 170 of the account-switch case did not run in the failing runs, so a later step can possibly fail.
 - The account-switch check reads the expected state from the API as B. When the server gives B a wrong project, the test does not see it. The API tests of packets 019 and 043 cover the task read.
 
 ## Decision log

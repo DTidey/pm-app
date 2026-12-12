@@ -220,3 +220,26 @@
 ## Why the task read uses the view abort signal
 - A view change left the task read in the queue, and other reads waited for it.
 - The task read now runs through `read()` with the view abort signal. A view change aborts it, and a late `401` still ends the session.
+
+# Packet 048: the e2e history state check and the task opening
+
+## Why the test changes and not the app
+- The account-switch case expected `null` on the task page of B. It got `account`, `openingTaskId` and `openingProjectId`.
+- The purge on the switch sets the state of the task page entry to `null` before its first `await` (`clearBrowserState()`). Only then does `apply()` set the history account to B.
+- The screen key holds the user ID, so the task page of B mounts fresh. It reads the purged state, loads the task as B and writes its own opening with the account of B.
+- Website relaunch (`...0401`) has organisation visibility, and B is in team Platform of the task (`...0501`). So B reads both IDs.
+- So the state is the own state of B. A purge of B's own opening would break the packet 043 return after Back and Forward, and it would protect nothing.
+
+## Why the checker accepts every combination of the three key groups
+- Each group comes from its own write path: `withAccount()` adds `account`, the board adds `projectId` and `query`, and the task page adds the opening.
+- A list of only the four key sets seen in the failing runs depends on the order of the writes. A combination rule with a strict value check for each group is simpler and just as strict for data.
+
+## Why the opening is tied to its path
+- The opening keys belong to one task entry. An opening on another path means that a state travelled to an entry where no task page wrote it. The checker reports that, so a later change cannot carry an opening of A to another entry unseen.
+
+## Why the account-switch case reads the account of A
+- The opening of A and of B hold the same two IDs, because both users read the same task in the same project. Only the account tells them apart.
+- The case keeps the account of A from the task opening of A before the switch. After the switch, the state must equal the reads of B and must not hold that account.
+
+## Why `make e2e-dev` did not run
+- The brief of this packet asks for the run in its scope and forbids it in its constraints. The prohibition won. A person with write access must run `E2E` on the branch before merge.
