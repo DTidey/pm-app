@@ -35,6 +35,7 @@
 
 ## Full-size run
 - PostgreSQL 17.12 in testcontainers, on this machine, while other jobs ran. Seed 46, divisor 1, reference time `2026-12-12T00:00:00+00:00`.
+- Round 5, generator version 4: in the final `make test` run, the command reported `loaded in 9.6 s`. The whole test took 11.2 seconds. The row counts and the digest did not change.
 - Generator version 4 (round 4). In the final `make test` run, the command reported `loaded in 9.7 s`. The whole test took 11.3 seconds. A separate run of the scale tests reported `loaded in 9.7 s` (11.4 seconds for the test).
 - Round 3, generator version 3: in the final `make test` run, the command reported `loaded in 10.3 s`: generation (about 3 seconds), `COPY`, the index updates and `ANALYZE`. The whole test took 12.0 seconds. A separate run reported `loaded in 9.7 s` (11.3 seconds for the test).
 - Round 2, generator version 2: `loaded in 9.4 s`, 10.9 seconds for the test.
@@ -112,7 +113,8 @@
   - `test_denied_paths_at_every_seed` and `test_board_orders_differ_at_every_seed` (seeds 0-49).
   - `test_load_blocks_concurrent_insert`: inserts into `login_request` and `"user"` wait for the open load. A read does not wait.
   - `test_command_refuses_other_schema`: one row in `p046_extra.notes` refuses the load.
-  - `test_failure_after_copy_rolls_back`: `publish` raises after `COPY`. Every table stays empty, and the sequences and the revision keep their values.
+  - `test_failure_after_copy_rolls_back`: `publish` raises after `COPY`. Every table stays empty, and the two display number sequences and the revision keep their values.
+  - Round 5: `test_revision_row_deleted_while_load_waits` (two connections), `test_command_checks_names_with_colons`, and all 30 workload lines in `test_command_loads_and_prints`.
   - Round 4: `test_load_runs_at_read_committed`, `test_digest_covers_the_workload_list`, and two more cases of `test_command_refuses_wrong_schema` (no `outbox_pos`, no `disclosure_revision` row).
   - Round 3: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (5 cases in fresh databases), `test_largest_board_has_every_home_team` and the three board views in `test_board_orders_differ` and `test_board_orders_differ_at_every_seed`.
   - `test_history_matches_rows` needs exactly one creation event with the actor and the details of the task row. Deleting one creation event gives one mismatch.
@@ -128,10 +130,20 @@
   - A new operator command writes accounts, memberships and grants. It runs as the migration role, like the other operator commands (OI-12). It bumps the disclosure revision once and publishes `access.changed`, so live connections re-check access.
   - It refuses production (FIX-03) and the shared development database `pm_app_dev`. It refuses a database that has data, so it never mixes the fixture into real data.
   - The identities are synthetic, with `example.invalid` e-mail addresses. No credential, session or token is created.
-  - Input: three validated arguments. The `COPY` statements compose constant table and column names with `psycopg.sql.Identifier`. The emptiness check and the `LOCK TABLE` statement quote catalogue names. `ALTER SEQUENCE` names constant sequences and an integer. Bandit: one reasoned `nosec B608` (catalogue names) and one `nosec B311` (the seeded generator is the purpose, no secret).
+  - Input: three validated arguments. The `COPY` statements compose constant table and column names with `psycopg.sql.Identifier`. Round 5: the emptiness check, `LOCK TABLE`, `ALTER SEQUENCE` and `ANALYZE` compose their names with `psycopg.sql.Identifier` too, on the driver connection. So no name goes through SQLAlchemy `text()`. Bandit: one reasoned `nosec B311` (the seeded generator is the purpose, no secret). Round 5 removed the `nosec B608` marker.
   - A database failure prints the error class only (OPS-04). No new dependency.
 
 ## Validation
+Round 5:
+- The checks ran on the round 5 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
+- `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint.
+- `make test`, pytest: 3429 passed, 0 failed, 0 skipped, in 17 minutes 7 seconds. So every Docker test ran on PostgreSQL 17 in testcontainers, the full-size run and the two new round 5 tests included.
+- `make test`, web: Vitest passed 27 files and 574 tests. The web build and `check:no-eval` passed.
+- `make security` passed. Bandit is clean. pip-audit found no known vulnerabilities. npm audit found 0 vulnerabilities in `web/` and `e2e/`.
+- `make precommit` passed (ruff and ruff-format).
+- Test first: the two new round 5 tests failed on the round 4 tip. In both, the command exited with `0`.
+- `.github/scripts/validate_pr.py` passed on this draft, with `fe01851` as the base.
+
 Round 4:
 - The checks ran on the round 4 tip, with `main` at `fe01851`. Every command ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. The shared `.venv` did not change.
 - `make lint` passed: Ruff, `ruff format --check`, mypy strict (320 files), import-linter with 4 contracts kept, `tsc` and ESLint. The first run found one mypy error in the new isolation test. The fix is in this branch.
@@ -201,6 +213,7 @@ Round 1:
 - The capacity cap changes the project weights a little near the cap. At divisor 100 and the full size, the cap rarely applies.
 - The pinned digest depends on Python's seed version 2 and the Mersenne Twister algorithm. A future Python change to `random` fails the pinned test. Then the generator version goes up.
 - The measured run time comes from a local container on a shared machine. The central instance can be slower or faster.
+- Round 5: further race and naming edge cases in the preflight checks are best-effort. The controls are the `pm_app_dev` refusal and the refusal of a database that is not empty.
 - The packets 044 and 045 add migrations `0010` and `0011`. The schema check compares with the code head, so the generator keeps working when their columns have defaults. A new required column without a default fails the scale tests on merge.
 
 ## Follow-ups
@@ -278,6 +291,23 @@ David chose one more round. The items follow his list.
   - At seed 46 the rows stay the same, and the row digest did not change. Packet 033 records the digest to name its data, and the 30 accounts are part of that data.
   - So the digest now covers the rows, then the workload list. `test_digest_covers_the_workload_list` sets the round 3 list: the rows are equal, and the digest differs.
   - The new pinned digest for seed 46 at divisor 10 is `6ffc2fc792a3ac5c6676de678a6f16c63416fb663a60ee9dbc22d47b087bdc2a`.
+
+## Review round 5 (Codex, tip `69c7afc`)
+David chose one final round for these four findings only.
+- Finding 1 (blocking, `load.py:135`): fixed. The load no longer counts the `disclosure_revision` row before the lock:
+  - `SELECT value FROM disclosure_revision FOR UPDATE` is the check. It must return exactly one row. Otherwise the command refuses with "the table disclosure_revision has 0 rows, and the load needs its one row", exit status 1 and a rollback.
+  - Under `READ COMMITTED`, a row that another transaction deletes during the lock wait is not returned. So the load cannot commit without a revision bump.
+  - It is the same lock as `lock_disclosure_revision(exclusive=True)`, still the first lock of the load (DEC-29.4).
+  - `test_revision_row_deleted_while_load_waits` uses two connections. One holds the row, the load waits, then the first connection deletes the row and commits. Before the fix, the load exited with `0`.
+- Finding 2 (blocking, `load.py:99` and `load.py:107`): fixed. SQLAlchemy `text()` reads `\:` as an escaped colon:
+  - `LOCK TABLE` and the emptiness checks now compose each name with `psycopg.sql.Identifier` and run on the driver connection, in the same transaction.
+  - Generalisation: `ALTER SEQUENCE` and `ANALYZE` use the same path. They name only constants. `to_regclass()` gets its name as a bound value, so `text()` does not parse it. No other statement of the load puts an identifier in SQL text.
+  - `test_command_checks_names_with_colons` creates `"p046\:odd"` with one row and an empty `"p046:odd"`. The command refuses and names `public.p046\:odd`. Before the fix, the load exited with `0`.
+  - The busy refusal now catches `psycopg.errors.LockNotAvailable` (SQLSTATE `55P03`). `test_command_refuses_busy_database` still passes.
+- Finding 3 (non-blocking): fixed. `test_command_loads_and_prints` checks all 30 workload lines in order, and the split of 20 Contributors and 10 Portfolio viewers.
+- Finding 4 (non-blocking): fixed. The spec now says that a failure after `COPY` keeps the two display number sequences and the revision. A failure after `nextval('outbox_pos')` leaves a gap in `outbox_pos`. The live hub skips such a gap (DEC-37.10). The test plan and this draft name the display number sequences too.
+- Open Risks has the new bullet on best-effort preflight edge cases.
+- The generated rows, the workload list and the digest do not change, so the generator version stays 4. The full-size digest is still `52dc15aa4b67c16d4861ef811d0d076802a47f19fcc441c3a1463b60cf807603`.
 
 ## Questions for David
 - None. David decided the workload split after round 3 (20 Contributors, 10 Portfolio viewers).
