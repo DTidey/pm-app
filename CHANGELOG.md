@@ -223,6 +223,7 @@ Release policy:
   - the "Change project" control on the task page, for an actor with choices only. Before confirmation it shows the destination audience and the description that becomes visible
   - migration `0009`: the activity action `task.project_changed`
   - review round 2: the options and the assignee candidates reload after every task load. The audience leaves out people who read no task and retired teams. The page keeps the answer of a refused move. The activity read leaves out unknown actions. "Back to board" keeps the opening board. Every denied request with `project_id` gets `404`.
+  - review round 3: the preview and the confirmation use only options of the current task load, and the assignee Add waits for candidates of the current load. The task history entry keeps the opening board for a remount. Rollback limit: an image before this packet fails on the activity read of a task with a `task.project_changed` row.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

@@ -78,3 +78,19 @@
 - Packet 024 validated the history state against the project of the task. After a move, the task has another project, so the state of the opening board failed that check.
 - The page records the project of the task at its first load and validates the state against it.
 
+# Packet 043: review round 3
+
+## Why the options keep their task load
+- After a reload, the form showed the old options with the new task. The confirmation then sent the new revision with an old audience.
+- Each answer now keeps the task object of its load. The preview and "Move task" need the answer of the current load.
+- The list stays while newer options load, so the choice is not lost. The form says that the choices are being refreshed.
+- The assignee Add combined an older candidate list with a newer task in the same way. It now waits for the list of the current load.
+
+## Why the rollback limit is stated, not fixed
+- The tolerant reader runs only in this release and later. An earlier image has the old reader, which raises on an unknown action.
+- ARCHITECTURE.md asks for expand and contract or a stated rollback limit. The packet stays whole, so the spec states the limit and a Follow-up asks David to choose.
+
+## Why the opening board is in the history entry
+- Component state ends at an unmount. Back and then Forward remount the page, and the first load then shows the new project.
+- The history entry of the task page survives the remount. It holds the task ID and the project ID only (DEC-29.5), with the account stamp.
+

@@ -158,7 +158,9 @@ The payload keys of `access.changed` have no source project key. `task.left_boar
 - The task detail screen asks for the options after each load of the task, also a focus reload with unchanged task details. Ownership, memberships and grants can change the options, and the task fields do not show them.
 - Each options answer belongs to the load that asked for it. The screen discards an older answer.
 - The task page shows the answer of a refused move. It stays visible when the refreshed options hide the form.
+- Round 3: the preview and "Move task" use only options of the current task load. While newer options load, the form keeps the list, disables the confirmation and says "The choices are being refreshed."
 - "Back to board" returns to the board that opened the task, with its filters, also after a move or a detachment (packet 024).
+- Round 3: the history entry of the task page keeps that board, so a remount after Back and Forward still finds it.
 - The "Change project" button shows only when `detach` is true or a destination exists.
 - The form lists the destinations. "Operational (no project)" shows when `detach` is true.
 - Before the user confirms, the form shows:
@@ -208,13 +210,13 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - AC6: LIF-03. A Completed, Cancelled or archived source or destination gives `404`. An archived task gives `404` for every request that names `project_id`, on both write paths. A text-only update of an archived task keeps `403`.
 - AC7: AT-18 and AT-98. The task keeps its ID, display ID, team, assignments and activity. Destination visibility applies at once. A reader who loses access gets `404`.
 - AC8: KX-04 and AT-95 bullet 6. The card goes to the bottom of its column on the destination project board. The team board order does not change. A task that leaves a project board and returns goes to the bottom of its column there.
-- AC9: ACT-01. The move writes one `task.project_changed` entry. The read shows the old and new project labels, redacted for a reader who cannot read a project now. Migration `0009` adds the action to `ck_activity_action`. The activity read leaves out an action that it does not know, with no error, so a downgrade that keeps rows cannot break it.
+- AC9: ACT-01. The move writes one `task.project_changed` entry. The read shows the old and new project labels, redacted for a reader who cannot read a project now. Migration `0009` adds the action to `ck_activity_action`. The new activity read leaves out an action that it does not know, with no error. A rollback to an image before packet 043 fails on the activity read of a task that has a `task.project_changed` row. Refer to "Rollback limit" in "Risks and open items".
 - AC10: AC-25 rule 20. A link change increments the disclosure revision exactly once, in its transaction. A refused link change and a body with the current project do not increment it.
 - AC11: DEC-29.4. The link change rolls back its shared attempt, then restarts with `disclosure_revision` `FOR UPDATE` first. The locks follow the DEC-29.4 order with no lock upgrade. The lock inventory lists the new sites.
 - AC12: AT-106 project-link scenario and AC-28. The revocations are a downgrade, an owner transfer and a membership removal. In both orders, the link is rejected with nothing committed, or it stays and the next request is denied. Against a grant removal, the link commits in both orders and the grantee loses read access. A concurrent move of the same task waits and then gets `409`.
 - AC13: The events of spec 025 section c, in the order of "Events". No event names a title, a name or text.
 - AC14: The options route returns the destinations and `detach` that the authority rules allow, each with its audience. The audience names only people who read tasks, by the read policy. A task that the actor cannot read gets `404`. The route reads its actor in its snapshot.
-- AC15: KX-07. The web control shows only for an actor with options. The options reload after each task load and discard stale answers. Before confirmation it shows the destination audience, the 01-work-management statements and the description. The page shows the saved, denied, conflict and failure answers, also when the control goes. "Back to board" keeps the opening board.
+- AC15: KX-07. The web control shows only for an actor with options. The options reload after each task load and discard stale answers. The preview and the confirmation use only options of the current load. Before confirmation it shows the destination audience, the 01-work-management statements and the description. The page shows the saved, denied, conflict and failure answers, also when the control goes. "Back to board" keeps the opening board, also after a remount.
 - AC16: The write inventory, the route inventory and the read snapshot inventory list the new routes. `CHANGELOG.md`, the log entry, the test plan and the PR draft describe the change.
 
 ## Security considerations
@@ -282,10 +284,12 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - 01-work-management, "Change task project link": the P revalidation of the preview at save is not built. A later packet builds it, or a DEC removes it.
 - 01-work-management, section 5.1: the P flag on ineligible retained assignees after a project move is not built.
 - Next DEC (David, 2026-12-11). Proposed wording: "AT-106: for a project-link move, a grant removal does not reject the write, because grants give no link authority (AC-15)."
-- Migration `0006` has the same downgrade exposure as `0009`. A downgrade keeps the rows of its new actions (NOT VALID). A reader that predates an action failed on such a row. From packet 043, the activity read leaves out unknown actions. A reader of an older release still fails on these rows. So a downgrade of code and schema together needs a check of the activity rows first.
+- Migration `0006` has the same downgrade exposure as `0009`. A downgrade keeps the rows of its new actions (NOT VALID). A reader that predates an action fails on such a row. From packet 043, the activity read leaves out unknown actions. A reader of an earlier image still fails on these rows. Refer to "Rollback limit".
+- Decide whether the tolerant activity reader ships in a release before the project-link write (expand/contract), or the documented rollback limit is accepted.
 - Increment 3 (comments): the AT-105 preview and the AT-18 preservation of comments. The preview text already names comments.
 
 ## Risks and open items
+- Rollback limit (round 3). Before a rollback to an image before packet 043, count the `task.project_changed` rows in `activity`. If there are any, roll forward with a fix instead. The other option is expand and contract: ship the tolerant activity reader alone in an earlier release. Migration `0006` has the same limit for its actions.
 - AT-106 grant removal (David's decision, 2026-12-11). A project grant never gives project-link authority (AC-15). So a grant removal cannot reject a project-link move. For a project-link move, the grant-removal pair proves the commit order only. The grantee loses read access in both orders. `test_at106_grant_removal` expects `200` in both orders and checks the loss of access. A Follow-up proposes the DEC wording.
 - Packet 028 changes `api/src/pm/live/` in parallel. The `access.changed` payload has no source project key until a later change adds it.
 
@@ -300,4 +304,7 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - 2026-12-11 (round 2): the options reload after every task load. Ownership, memberships and grants change the options, and the task fields do not show them. The assignee candidates of packet 019 had the same flaw, and they now reload in the same way.
 - 2026-12-11 (round 2): the audience uses `task_reader()`, the read-policy rule for people, inside the options snapshot. A retired team gives a `null` operational audience.
 - 2026-12-11 (round 2): the activity read filters unknown actions in SQL, so the page, the total and the cursor agree.
+- 2026-12-11 (round 3): the tolerant reader does not protect a rollback to an earlier image, because that image has the old reader. The spec states the rollback limit, and the packet stays whole (Follow-ups).
+- 2026-12-11 (round 3): each options answer keeps the task load that asked for it. The preview and the confirmation use only an answer of the current load. The assignee Add follows the same rule.
+- 2026-12-11 (round 3): the opening board lives in the history entry of the task page, merged with the board return. A remount after a move reads it again.
 - 2026-12-11 (round 2): every denial of a request with `project_id` is `404`, also for the current project. The scope check before the authorisation can give `409` only after a concurrent scope change, and the `disclosure_revision` lock prevents one. So no denied caller can reach it.

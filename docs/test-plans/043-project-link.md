@@ -5,6 +5,10 @@ Path: `docs/test-plans/043-project-link.md`
 Spec: `docs/specs/043-project-link.md`
 
 ## What changed
+- Round 3 (review findings 1 to 3):
+  - The preview and "Move task" use only options of the current task load. The assignee Add waits for candidates of the current load.
+  - The history entry of the task page keeps the opening board for a remount.
+  - The spec corrects AC9 and states the rollback limit.
 - Round 2 (review findings 1 to 8):
   - The options reload after every task load and discard stale answers. The assignee candidates reload in the same way.
   - The audience names only people who read tasks: no suspended owner, no Portfolio viewer owner, no retired team.
@@ -62,13 +66,13 @@ Spec: `docs/specs/043-project-link.md`
 | AC6 | `test_project_link_denials.py`: `test_lifecycle_denials` (6 cases), `test_archived_task_link_requests` |
 | AC7 | `test_project_link_api.py`: `test_identity_and_history_kept`, `test_destination_visibility_applies` |
 | AC8 | `test_project_link_api.py`: `test_card_goes_to_bottom`, `test_leave_and_return_goes_to_bottom` |
-| AC9 | `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`: `test_project_link_action`, `test_runtime_role_privileges_unchanged`, `test_downgrade_keeps_history`. `api/tests/test_activity_unknown_actions.py`: `test_rollback_after_committed_move`, `test_unknown_action_left_out`. `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade` (head `0009`) |
+| AC9 | `test_project_link_api.py`: `test_activity_entry`, `test_activity_redaction`. `api/tests/test_project_link_migration.py`: `test_project_link_action`, `test_runtime_role_privileges_unchanged`, `test_downgrade_keeps_history`. `api/tests/test_activity_unknown_actions.py`: `test_reader_leaves_out_an_action_it_does_not_know`, `test_unknown_action_left_out`. These tests prove the tolerant reader only, not a rollback to an earlier image (spec, "Rollback limit"). `api/tests/test_database.py`: `test_alembic_upgrade_and_downgrade` (head `0009`) |
 | AC10 | `api/tests/test_project_link_access.py`: `test_link_bumps_once`, `test_no_bump_without_change` (2 cases), `test_link_rollback_keeps_revision`. `test_project_link_denials.py`: `test_at105_owner_not_member`, `test_denials_match_missing_task` (no increment) |
 | AC11 | `test_project_link_access.py`: `test_link_restarts_as_access_change`. `api/tests/test_lock_order_board.py`: `test_project_link` (3 directions). `api/tests/test_lock_inventory.py`: `test_every_lock_site_is_listed`, `test_every_path_has_tests` |
 | AC12 | `test_project_link_access.py`: `test_at106_downgrade`, `test_at106_owner_transfer`, `test_at106_membership_removal`, `test_at106_grant_removal` (each in 2 orders), `test_move_waits_for_link`, `test_concurrent_links`, `test_link_against_team_change` |
 | AC13 | `test_project_link_access.py`: `test_link_events`, `test_link_events_operational` |
 | AC14 | `api/tests/test_project_link_options.py`: `test_owner_on_operational_task`, `test_restricted_to_organisation_choice`, `test_administrator_choices`, `test_no_authority_no_choices`, `test_unreadable_task`, `test_lifecycle_limits_choices`, `test_every_offered_choice_works` (owner, administrator), `test_owner_who_reads_no_task` (suspended, Portfolio viewer), `test_detach_task_of_retired_team`. `api/tests/test_read_snapshot_inventory.py` |
-| AC15 | `web/src/TaskProjectLink.test.tsx`: 21 tests, among them `a focus reload refreshes the choices`, `a stale choices answer is discarded`, `a denial stays visible after an empty refresh`, `a denial stays visible after a failed refresh`, `the audience leaves out people who read no task` and `Back to board after a %s` (move, detach). `web/src/TaskDetail.test.tsx`: the packet 019 tests, and `a focus reload refreshes the assignee candidates` |
+| AC15 | `web/src/TaskProjectLink.test.tsx`: 21 tests, among them `a focus reload refreshes the choices`, `a stale choices answer is discarded`, `a denial stays visible after an empty refresh`, `a denial stays visible after a failed refresh`, `the audience leaves out people who read no task` and `Back to board after a %s` (move, detach), `a reload after a team change holds the confirmation until its choices arrive`, `Back to board survives a remount after a %s` (move, detach) and `an opening board of another task is ignored`. `web/src/TaskDetail.test.tsx`: the packet 019 tests, `a focus reload refreshes the assignee candidates` and `Add waits for the candidates of the current load` |
 | AC16 | `api/tests/test_write_inventory.py::test_every_write_uses_the_helper`, `api/tests/test_route_protection.py`, `api/tests/test_viewer_team_exposure.py::test_route_inventory`, `api/tests/test_read_snapshot_inventory.py`, review of `CHANGELOG.md`, `log/changelog-2026-12-11.md` and this plan |
 
 ## Edge cases
