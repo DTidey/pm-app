@@ -13,7 +13,7 @@ from enum import StrEnum
 from pm.modules.projects.enums import LifecycleStatus
 from pm.modules.tasks.enums import WorkflowState
 
-GENERATOR_VERSION = 2  # 2: capped placement, workload writers on the largest board (round 2)
+GENERATOR_VERSION = 3  # 3: home teams first, inversions inside each board view (round 3)
 DEFAULT_SEED = 46
 MAX_DIVISOR = 100
 _VOLUME_GCD = 5_000  # the largest board; every task volume is a multiple of it

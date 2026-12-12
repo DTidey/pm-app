@@ -18,6 +18,7 @@ from typing import Any
 from alembic.script import ScriptDirectory
 from psycopg import sql
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 import pm.db
@@ -31,6 +32,13 @@ ACCESS_KIND = "fixture_scale"
 # revision row (migration 0003) and internal events.
 INTERNAL_TABLES = frozenset({"alembic_version", "disclosure_revision", "outbox"})
 SEQUENCES = {"project": "project_display_number_seq", "task": "task_display_number_seq"}
+# Every relation that the load writes, in load order (round 3: a missing one is a refusal).
+LOADED_TABLES = (
+    "user", "team", "team_membership", "project", "project_access_grant", "task",
+    "task_assignment", "activity",
+)  # fmt: skip
+_REQUIRED = (*LOADED_TABLES, *SEQUENCES.values(), "disclosure_revision", "outbox")
+LOCK_NOT_AVAILABLE = "55P03"
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -80,7 +88,15 @@ async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
     if not tables:
         return []
     names = ", ".join(quoted for _label, quoted in tables)
-    await connection.execute(text(f"LOCK TABLE {names} IN EXCLUSIVE MODE"))
+    try:
+        # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for
+        # example a sign-in between its "user" and session inserts, makes the load refuse at
+        # once. A wait here can deadlock with it, because the lock order is the name order.
+        await connection.execute(text(f"LOCK TABLE {names} IN EXCLUSIVE MODE NOWAIT"))
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+            raise
+        raise Refused("the database is busy: another transaction writes to it") from error
     found = []
     for label, quoted in tables:
         exists = f"SELECT EXISTS (SELECT 1 FROM {quoted})"  # nosec B608
@@ -89,16 +105,36 @@ async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
     return found
 
 
-async def prepare_load(connection: AsyncConnection) -> str:
-    """Take the first lock (DEC-29.4 step 1), then check the target and lock every checked
-    table. Return the schema revision."""
-    await lock_disclosure_revision(connection, exclusive=True)
+async def _exists(connection: AsyncConnection, name: str) -> bool:
+    """True when the name resolves to a relation in the search path. Reads the catalogue only."""
+    found = await connection.scalar(text("SELECT to_regclass(:name)"), {"name": f'"{name}"'})
+    return found is not None
+
+
+async def _check_schema(connection: AsyncConnection) -> str:
+    """Round 3: the name, the Alembic revision and every relation of the load, before any
+    application lock. A missing table is a refusal, never a raw driver error."""
     if _is_dev_database(await connection.scalar(text("SELECT current_database()"))):
         raise Refused(f"the database {DEV_DATABASE} is the shared development database")
-    revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
     head = code_head()
+    if not await _exists(connection, "alembic_version"):
+        raise Refused(f"the database has no Alembic revision. Run migrate to {head} first")
+    revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
     if revision != head:
         raise Refused(f"the schema revision is {revision}, and the generator needs {head}")
+    missing = [name for name in _REQUIRED if not await _exists(connection, name)]
+    if missing:
+        raise Refused(f"the schema has no {', '.join(missing)} at revision {head}")
+    return head
+
+
+async def prepare_load(connection: AsyncConnection) -> str:
+    """Check the target, then take the first lock (DEC-29.4 step 1) and lock every checked
+    table. Return the schema revision.
+
+    The checks before the first lock read only the catalogue and `alembic_version`."""
+    head = await _check_schema(connection)
+    await lock_disclosure_revision(connection, exclusive=True)
     tables = await _non_empty_tables(connection)
     if tables:
         raise Refused(f"the database is not empty: {', '.join(tables)}")

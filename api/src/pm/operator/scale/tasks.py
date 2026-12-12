@@ -115,6 +115,11 @@ class _Capacity:
                 return chosen
         raise ValueError("the active teams have no room for another task")
 
+    def take(self, team: int) -> int:
+        """Round 3: a fixed team, so the largest board has a task on each of its home teams."""
+        self.teams[team] += 1
+        return team
+
 
 def _project_choice(
     rng: random.Random, others: list[ProjectPlan], weights: list[float], capacity: _Capacity
@@ -137,8 +142,10 @@ def _place(
     weights = [min(rng.paretovariate(PARETO_ALPHA), PARETO_CAP) for _ in others]
     capacity = _Capacity(cap=sum(1 for plan in plans if plan.group is Group.LARGEST) - 1)
     for group in Group:
-        for plan in (plan for plan in plans if plan.group is group):
-            if group is Group.LARGEST:
+        for number, plan in enumerate(plan for plan in plans if plan.group is group):
+            if group is Group.LARGEST and number < len(largest.home_teams):
+                plan.project, plan.team = largest.index, capacity.take(largest.home_teams[number])
+            elif group is Group.LARGEST:
                 plan.project, plan.team = largest.index, capacity.team(rng, largest.home_teams)
             elif group is Group.PROJECT:
                 project = _project_choice(rng, others, weights, capacity)
@@ -171,16 +178,37 @@ def _people(rng: random.Random, plan: TaskPlan, pool: list[int]) -> None:
     plan.assignees = sorted(rng.sample(pool, min(size, len(pool))))
 
 
+def in_default_view(plan: TaskPlan) -> bool:
+    """The board read without the expanded Done section: no archived task, and no Done task
+    outside the KX-05 window of the reference time."""
+    return not plan.archived and (plan.state is not WorkflowState.DONE or plan.in_window)
+
+
+def in_expanded_view(plan: TaskPlan) -> bool:
+    """The board read with the older Done tasks: every task that is not archived."""
+    return not plan.archived
+
+
 def _differ(column: list[TaskPlan]) -> None:
     """In a shuffled project column, the tasks of each team must not keep their team board
-    order (display order). Where the shuffle kept it, swap the first and the last of them."""
+    order (display order) in any board view (round 3).
+
+    The default view is a subset of the expanded view, which is a subset of all tasks. So one
+    inverted pair in the smallest view with two tasks inverts every larger view. Where the
+    shuffle kept the order there, swap the first and the last of them."""
     positions: dict[int, list[int]] = {}
     for position, plan in enumerate(column):
         positions.setdefault(plan.team, []).append(position)
     for team_positions in positions.values():
-        numbers = [column[i].number for i in team_positions]
+        shown = team_positions
+        for view in (in_default_view, in_expanded_view):
+            visible = [i for i in team_positions if view(column[i])]
+            if len(visible) > 1:
+                shown = visible
+                break
+        numbers = [column[i].number for i in shown]
         if len(numbers) > 1 and numbers == sorted(numbers):
-            first, last = team_positions[0], team_positions[-1]
+            first, last = shown[0], shown[-1]
             column[first], column[last] = column[last], column[first]
 
 
