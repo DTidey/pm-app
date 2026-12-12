@@ -161,7 +161,7 @@ The form keeps title, description and responsible team, as in packet 013. New, b
 - Owner note (AC-15, AC-17, AC-04, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived."
 - With no team chosen: "Responsible team: choose a team."
 - With a team chosen: "Responsible team: <team name>."
-- With a team chosen and a restricted project, also (AC-04, AC-18): "Members of <team name> can read the task only if they have access to <project name>."
+- With a team chosen and a restricted project, the team note adds a sentence (AC-04, AC-18). The sentence is "Members of <team name> can read the task only if they have access to <project name>."
 - Organisation visibility (AC-03, AC-04): "Visibility: organisation. Every Contributor and service administrator who is not suspended can read the task."
 - Restricted visibility (AC-03, AC-04, DEC-32.1): "Visibility: restricted. Only Contributors and service administrators who are not suspended can read the task. A Contributor also needs access to <project name>: as its owner, by a named grant or through a granted team that is not retired."
 - Always (AC-02, AC-03, AC-04): "Portfolio viewers see no task records. A Portfolio viewer who can read <project name> sees only its task counts."
@@ -252,7 +252,7 @@ POST /api/v1/tasks
   - An assignee at creation who loses access and then cannot read the task.
 
 ## Follow-ups
-- 01-work-management.md, KX-06: no text change is needed. We recommend that the next requirement edit adds a P note: "(packet 045) The create form shows the owner, the responsible team and the visibility of the project in a 'Before you save' section."
+- 01-work-management.md, KX-06: no text change is needed. We recommend a P note in the next requirement edit. Proposed wording: "(packet 045) The create form shows the owner, the team and the visibility in a 'Before you save' section."
 - 06-delivery-and-acceptance.md, the Increment 2 row: we recommend the note "KX-06 assignees and notes: packet 045".
 - docs/reviews/increment-2-acceptance.md, section 7.2: the row "Project/task creation" can change from "Partly built" to "Built" when this packet merges.
 - A team board create form (Increment 3) needs a candidate read for operational tasks, by team. We recommend `GET /api/v1/teams/{team_id}/assignee-candidates` with `actor_snapshot()` and a route inventory entry.

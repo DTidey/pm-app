@@ -95,3 +95,13 @@
 ## Why the notes name no grantee
 - Every project reader reads the owner and the visibility (`ProjectView`). The grant list is for the owner and administrators only (AC-12). So a restricted project note says "the people and teams with access" without names.
 
+## Packet 045 review round 2: why the form keeps only confirmed people
+- The first version hid a person that a reload removed, but kept the person in the state. A later failed reload showed the person again and sent the ID.
+- The rule now: the form shows and sends only people that the last successful list confirmed. A `404` or `403` means access loss, so the choice clears.
+- A plain failure keeps the last successful list. The server still checks every ID, and the form sends nothing that the server never confirmed.
+- The state update runs during render when the people answer changes. This is the React pattern for state that follows an input, and it needs no effect.
+
+## Packet 045 review round 2: why the notes now state each full condition
+- A note that shortens a rule tells the user something false. For example, an owner of one project alone cannot move the task to another project.
+- So each note states the full AC-15, AC-17, AC-02, AC-03 and AC-04 condition. The owner note also states LIF-03, because the server checks it on every move.
+

@@ -9,11 +9,15 @@
 - No new route, no migration, no new dependency. `web/src/Board.tsx` does not change.
 
 ## Notes text and its source
-- "Project: <project name>. Project owner: <owner name>. The project owner and service administrators can move the task to another project or out of the project." (AC-15)
-- "Responsible team: choose a team." or "Responsible team: <team name>." With a restricted project also: "Members of <team name> can read the task only if they have access to <project name>." (AC-04, AC-17, AC-18)
-- "Visibility: organisation. All Contributors and service administrators can read the task." or "Visibility: restricted. Only the project owner, the people and teams with access to <project name>, and service administrators can read the task." (AC-03, AC-04)
-- "Portfolio viewers see only the task counts of the project." (AC-02)
-- The notes name no grantee, because the grant list is for the owner and administrators only (AC-12).
+Review round 2 states the full condition of each rule.
+- Owner note (AC-15, AC-17, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived."
+- Team note without a team: "Responsible team: choose a team."
+- Team note with a team: "Responsible team: <team name>."
+- A restricted project adds a sentence to the team note (AC-04, AC-18). The sentence is "Members of <team name> can read the task only if they have access to <project name>."
+- Organisation visibility (AC-03, AC-04): "Visibility: organisation. Every Contributor and service administrator who is not suspended can read the task."
+- Restricted visibility (AC-03, AC-04, DEC-32.1): "Visibility: restricted. Only Contributors and service administrators who are not suspended can read the task. A Contributor also needs access to <project name>: as its owner, by a named grant or through a granted team that is not retired."
+- Viewer note (AC-02, AC-03, AC-04): "Portfolio viewers see no task records. A Portfolio viewer who can read <project name> sees only its task counts."
+- The notes name no grantee, because only the owner and administrators read the grant list (AC-12).
 
 ## Spec
 - Spec: `docs/specs/045-task-create-kx06.md`
@@ -34,7 +38,7 @@
 - [x] AC4: A create with assignees writes, in one transaction: the `task.created` activity, then one `task.assignee_added` activity for each person in ascending ID order. It writes one notification for each person other than the actor, which names that activity row. The outbox gets `column.changed {created}` and then one `notifications.changed` for each notified person, with the payload keys of the assignee add. A self-assignment writes the activity but no notification and no `notifications.changed`.
 - [x] AC5: The create with assignees takes its locks in the DEC-29.4 order of "Lock order", with the exact records and modes. The `user` rows come in ascending ID order in both ID orders of actor and assignee. No lock is upgraded. A create without assignees keeps its packet 035 records. A create that fails the assignee check takes no `user` lock. The lock inventory lists the moved `lock_users()` and the new insert site.
 - [x] AC6: Concurrency tests with holds, not sleeps, in both orders. The two writes are an operational create with a team member as assignee and the removal of that member from the team. The second write waits for a lock of the first. No database error reaches the retry check. Create first: the task has the assignee, and the membership is gone. Removal first: the create gets `422 invalid_reference`, and no task exists.
-- [x] AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a reloaded list is not sent. A failed list shows its message, and the form still creates the task without assignees.
+- [x] AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a successful reload is removed and does not come back after a later failed reload. A reload with `404` or `403` clears the choice. A failed list shows its message, and the form still creates the task without assignees.
 - [x] AC8: The web form shows the "Before you save" notes with the texts of "Web (KX-06)". The team note changes when the user changes the team. The visibility note follows the project visibility. "Create" stays disabled until the notes are shown. A failed project read shows its message and "Try again".
 - [x] AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013.
 - [x] AC10: The new controls have labels and are native controls: one select and named buttons ("Add", "Remove <name>", "Try again"). The notes are a section with a heading. (AT-31, Increment 2 part, keyboard and simple pointer.)
@@ -76,7 +80,7 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Follow-ups
-- 01-work-management.md, KX-06: no text change is needed. We recommend that the next requirement edit adds a P note: "(packet 045) The create form shows the owner, the responsible team and the visibility of the project in a 'Before you save' section."
+- 01-work-management.md, KX-06: no text change is needed. We recommend a P note in the next requirement edit. Proposed wording: "(packet 045) The create form shows the owner, the team and the visibility in a 'Before you save' section."
 - 06-delivery-and-acceptance.md, the Increment 2 row: we recommend the note "KX-06 assignees and notes: packet 045".
 - `docs/reviews/increment-2-acceptance.md`, section 7.2: the row "Project/task creation" can change from "Partly built" to "Built" when this packet merges.
 - A team board create form (Increment 3) needs a candidate read for operational tasks, by team. We recommend `GET /api/v1/teams/{team_id}/assignee-candidates` with `actor_snapshot()` and a route inventory entry.
@@ -85,6 +89,16 @@
 ## Parallel packets
 - Packets 044 and 046 start from the same `main` commit. This packet changes `web/src/TaskForm.tsx`, `web/src/boardApi.ts` (two additions), `web/src/projectsApi.ts`, `web/src/testSupport.ts`, `web/src/App.test.tsx` (form stubs only) and the task create API. Packet 044 also changes `web/src/boardApi.ts` and the task API files. The packet that merges second merges `main` and keeps both.
 - No migration, so no `0011`.
+
+## Review round 2
+- Finding 1 (blocking): the form showed a removed person again after a failed reload and sent the stale ID. Now the form keeps only people that the last successful list confirmed. A successful reload removes absent people from the choice. A `404` or `403` reload clears the choice. Two new Vitest cases cover it.
+- Finding 2 (blocking): the owner and viewer notes shortened AC-15, AC-17 and AC-02. The notes now state each full condition, and also the LIF-03 open-project condition. The spec, this draft and the Vitest expectations use the new text.
+- Finding 3: the API order tests now send the IDs in descending order and assert ascending order.
+- Finding 4: the test plan gives each test its own bullet.
+- Generalising checks:
+  - The team select and the project notes already show only values of the last answer, so no other stale value stays.
+  - The lock recorder "several" case already sends a list out of ID order.
+  - The web body test asserts the order of choice, which differs from ID order.
 
 ## Open Risks
 - The concurrency test proves the order for one interleaving of each order. The DEC-29.4 recorder test is the general argument.

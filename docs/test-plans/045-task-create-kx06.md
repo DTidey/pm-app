@@ -21,19 +21,49 @@ Path: `docs/test-plans/045-task-create-kx06.md`
 
 ## Acceptance criteria coverage
 API tests (`api/tests/test_task_create_assignees_api.py`, PostgreSQL 17 in testcontainers):
-- AC1: `test_create_without_assignees_unchanged` (omitted, empty), `test_create_with_one_assignee`, `test_create_with_several_assignees`.
-- AC2: `test_create_ineligible_assignee` (missing, suspended, viewer, outsider, stranger), `test_create_operational_assignee_rule` (contributor 201, admin 422, stranger 422), `test_create_assignee_check_after_authority` (viewer 403, non-member 403, retired team 422).
-- AC3: `test_create_assignee_list_validation` (duplicate, too many, not a uuid).
-- AC4: `test_create_assignee_activity_and_notifications`, `test_create_self_assignment`, `test_create_with_assignees_events`.
+- AC1:
+  - `test_create_without_assignees_unchanged` (omitted, empty)
+  - `test_create_with_one_assignee`
+  - `test_create_with_several_assignees`
+- AC2:
+  - `test_create_ineligible_assignee` (missing, suspended, viewer, outsider, stranger)
+  - `test_create_operational_assignee_rule` (contributor 201, admin 422, stranger 422)
+  - `test_create_assignee_check_after_authority` (viewer 403, non-member 403, retired team 422)
+- AC3:
+  - `test_create_assignee_list_validation` (duplicate, too many, not a uuid)
+- AC4:
+  - `test_create_assignee_activity_and_notifications`
+  - `test_create_self_assignment`
+  - `test_create_with_assignees_events`
+  - Review round 2: the order tests send the IDs in descending order and assert ascending order.
 
 Lock-order tests (PostgreSQL 17 in testcontainers, `pgrowlocks` recorder of packet 035):
-- AC5: `test_create_with_assignees` in `api/tests/test_lock_order_board.py` (actor-lower-id, actor-higher-id, several, self), `test_create_ineligible_assignee_locks_no_user`, the unchanged `test_create_project_task` and `test_create_operational_task`, `test_every_lock_site_is_listed` and `test_every_path_has_tests` in `api/tests/test_lock_inventory.py`.
-- AC6: `test_create_with_assignee_against_member_removal` (create first, removal first) in `api/tests/test_lock_order_assignees.py`. Holds and `pg_blocking_pids()`, no sleeps. The retry spy of packet 035 sees every database error.
+- AC5:
+  - `test_create_with_assignees` in `api/tests/test_lock_order_board.py` (actor-lower-id, actor-higher-id, several, self)
+  - `test_create_ineligible_assignee_locks_no_user` in the same file
+  - the unchanged `test_create_project_task` and `test_create_operational_task` in the same file
+  - `test_every_lock_site_is_listed` in `api/tests/test_lock_inventory.py`
+  - `test_every_path_has_tests` in `api/tests/test_lock_inventory.py`
+- AC6:
+  - `test_create_with_assignee_against_member_removal` (create first, removal first) in `api/tests/test_lock_order_assignees.py`
+  - The test uses holds and `pg_blocking_pids()`, no sleeps. The retry spy of packet 035 sees every database error.
 
 Web tests (Vitest, `web/src/TaskFormAssignees.test.tsx` unless named):
-- AC7: "the picker adds and removes people, and the body names the chosen ones" (two pages), "a chosen person missing from the reloaded list is dropped", "a failed people list still allows a create without assignees". The packet 013 tests in `TaskForm.test.tsx` show that a body with no chosen person has no `assignee_ids`.
-- AC8: "the notes of an organisation project follow the chosen team", "the notes of a restricted project say who reads the task", "Create stays disabled until the notes load, and Try again reloads them".
-- AC9: "invalid_reference reloads the people and keeps the eligible choice", "a validation message at assignee_ids shows at the picker", and "invalid_reference reloads the team list without the old team" in `TaskForm.test.tsx`.
+- AC7:
+  - "the picker adds and removes people, and the body names the chosen ones" (two pages)
+  - "a chosen person missing from the reloaded list is dropped"
+  - "a removed person stays removed after a failed reload" (review round 2)
+  - "a not-found reload clears every chosen person" (review round 2)
+  - "a failed people list still allows a create without assignees"
+  - the packet 013 tests in `TaskForm.test.tsx`: a body with no chosen person has no `assignee_ids`
+- AC8:
+  - "the notes of an organisation project follow the chosen team"
+  - "the notes of a restricted project say who reads the task"
+  - "Create stays disabled until the notes load, and Try again reloads them"
+- AC9:
+  - "invalid_reference reloads the people and keeps the eligible choice"
+  - "a validation message at assignee_ids shows at the picker"
+  - "invalid_reference reloads the team list without the old team" in `TaskForm.test.tsx`
 - AC10: the role and label queries of the tests above find these controls:
   - the group "Assignees (optional)" and the select "Add assignee"
   - the buttons "Add", "Remove <name>" and "Try again"
@@ -58,3 +88,10 @@ Web tests (Vitest, `web/src/TaskFormAssignees.test.tsx` unless named):
 ## Notes
 - Flaky risks: the concurrency test waits for a lock wait with a 50 ms poll, at most 10 seconds, as packet 041 does. The holds have a 10 second limit.
 - Determinism considerations: the people and the notifications come in ID order. The web tests use the fetch stub of packet 013, with no timers.
+
+## Review round 2
+- Finding 1: the form keeps only people that the last successful list confirmed. Two new Vitest cases cover a failed reload after a removal and a `404` reload.
+- Finding 2: the notes state the full AC-15, AC-17, LIF-03, AC-02, AC-03 and AC-04 conditions. The two notes tests assert the new text.
+- Finding 3: the order tests send the IDs in descending order.
+- Finding 4: each test of a mapping has its own bullet.
+
