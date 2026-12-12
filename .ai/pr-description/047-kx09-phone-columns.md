@@ -51,10 +51,11 @@
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - Results:
-  - `make lint`: ruff, ruff format (544 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: RESULTS_PENDING
+  - `make lint`: ruff, ruff format (545 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3432 passed, 0 skipped. The Docker tests ran on PostgreSQL 17 in testcontainers. Vitest 650 passed in 30 files (20 new in `BoardNarrow.test.tsx`). The web build and the no-eval check pass.
+  - Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. A first run without `PYTHONPATH` loaded the `pm` package of the main checkout through the shared `.venv`. `test_every_operator_command_is_dispatched` then failed on a `fixture-scale` command of that checkout. This branch has no such command.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
-  - `make precommit`: PRECOMMIT_PENDING
+  - `make precommit`: ruff and ruff-format pass.
   - `.github/scripts/validate_pr.py` passes on this draft.
 
 ## GitHub Checks
