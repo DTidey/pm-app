@@ -57,7 +57,12 @@
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
-- Results: VALIDATION_RESULTS
+- Results:
+  - `make lint`: ruff, ruff format, mypy (308 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3383 passed, 0 skipped. The Docker tests ran on PostgreSQL 17 in testcontainers. Vitest 582 passed in 28 files. The web build and the no-eval check pass.
+  - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+  - `make precommit`: ruff and ruff-format pass.
+  - `.github/scripts/validate_pr.py` passes on this draft.
 
 ## GitHub Checks
 - Required checks for `main`:
