@@ -241,6 +241,7 @@ Release policy:
   - the drop locks every task row of the destination column on the drop board in ID order (DEC-29.4). The neighbour helpers of packet 017 move to `placement.py`
   - the project board takes a drop on a card or on the area of another column. While a sort is active, a drop in another column sends no position, so the card goes to the bottom on both boards (KX-11). A drop in the same column stays off while sorted
   - the drop runs in the one-request board queue, as Move to does. A refused drop announces its reason and reloads the board.
+  - review round 2: a drop or a reorder plans the respace and the repair in memory. It writes each row once, so no project or team lock follows the task rows. The drag keeps the card and revisions of its start and cancels a stale drop with a notice. A drop from outside the board moves nothing. A moved card that the reloaded board hides gets a saved message and a task link (KX-08). The concurrency test proves that the second writer waits.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

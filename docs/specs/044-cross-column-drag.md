@@ -56,7 +56,7 @@ AT mapping:
 In scope:
 - `POST /api/v1/tasks/{task_id}/move`: an optional `drop` object in the body.
 - `api/src/pm/modules/tasks/placement.py`: the neighbour model of packet 017, moved out of `reorder.py`, so the move and the reorder share it.
-- `repair_column()` returns the repaired key of the moved card and can skip its write.
+- `api/src/pm/modules/tasks/rank_plan.py` (round 2): the respace and the repair of a placement, planned in memory. The move and the reorder write each row once.
 - The web project board: a drop in another column (`web/src/boardDrag.ts`).
 - Tests, the test plan, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft.
 
@@ -82,7 +82,8 @@ Out of scope / non-goals:
   - `drop` uses the validation of the reorder body (`check_placement()` in `schemas.py`). It names one or two different neighbours, or one edge, never both. Other fields get `422`.
 - Without `drop`, the move is unchanged: the bottom of the destination column on every board where the task appears (KX-04, Move to).
 - `api/src/pm/modules/tasks/schemas.py`: `TaskDrop`, `TaskMove.drop` and `check_placement()`.
-- `api/src/pm/modules/tasks/placement.py`: `board_column()`, `authorize_team_board()` and `new_rank()`, moved from `reorder.py` with no change of behaviour.
+- `api/src/pm/modules/tasks/placement.py`: `board_column()` and `authorize_team_board()`, moved from `reorder.py`, and `plan_placement()`.
+- `api/src/pm/modules/tasks/ranks.py`: `column_keys()` reads the whole column once. `write_ranks()` writes each changed row once.
 
 ### Placement
 | Case | Board where the drag happened | Other board |
@@ -94,7 +95,7 @@ Out of scope / non-goals:
 - One named neighbour left the destination column: the card goes next to the other one (KX-10).
 - Every named neighbour left: `409 reorder_conflict` with the current card. Nothing changes (KX-10).
 - A neighbour counts as left when it is not in the destination column of that board, the actor cannot read it, or it is archived. The answer is the same as for a missing card (AC-08 note 12, P).
-- The rank helpers are the ones of packet 017: the respace of equal keys and the inline rank repair (ARCHITECTURE.md 5.3, P).
+- The respace of equal keys and the inline rank repair keep the packet 017 rules (ARCHITECTURE.md 5.3, P). Round 2: `plan_placement()` computes both in memory from one read of the column.
 
 ### Checks and answers
 In this order, inside one `run_protected_write()` transaction:
@@ -117,7 +118,11 @@ In this order, inside one `run_protected_write()` transaction:
 6. A move out of Done: the team row `FOR SHARE` (packet 023).
 7. The activity insert, then the outbox lock.
 
-The moved row is updated once. With a repair, `repair_column(..., write_moved=False)` writes the other cards and returns the key of the moved card. The move UPDATE writes it. A second UPDATE of the same row in one transaction runs the foreign key checks again. These checks take `KEY SHARE` locks on the team and user rows.
+Each row is updated once (round 2, Codex finding 1):
+- PostgreSQL runs the foreign key checks of an UPDATE again when the same transaction wrote the old row version.
+- These checks lock the project, team and user rows of that task with `KEY SHARE`. In a team column, a task of another project then locks its project after the task rows. DEC-29.4 forbids that order.
+- So `plan_placement()` plans the respace and the repair in memory. `write_ranks()` writes each other changed row once, in ID order.
+- The move UPDATE writes the moved row once, with its new key. The reorder writes the moved row in the same `write_ranks()` call.
 
 ### Effects
 - `workflow_state`, `workflow_revision + 1`, `state_entered_at`, `updated_at` and `updated_by` change, as for Move to.
@@ -140,7 +145,11 @@ No event holds a rank or a neighbour. A refused drop adds no event. No new paylo
 - A drop in an empty column sends no `drop`.
 - While a sort is active, a drop in another column sends no `drop`. A drop in the same column sends nothing. The board keeps "Sorted by <field> — drag to reorder is off".
 - A drop in the same column in manual order stays the packet 017 reorder.
-- The drop calls the same queued `move` unit as Move to. While any board request runs or waits, no card is draggable and every write control is disabled.
+- The drop calls the same queued `move` unit as Move to. While any board request runs or waits, no drag starts and no drop is taken. Move to, the reorder actions, Load more and Refresh are disabled.
+- An open Create form can still submit while the queue is busy. Its request waits in the same queue (packet 017). Packet 045 owns `TaskForm.tsx`, so this packet does not change it.
+- Round 2 (Codex finding 2): the drag captures the card, its column and its workflow and scope revisions when it starts. At the drop, the card must still be in that column with the same revisions. Otherwise the drop sends nothing, and the board says "This card changed during the drag. Drag it again."
+- Round 2 (Codex finding 3): the drag-end cleanup stays active while the queue is busy. A drop counts only when it carries the data type of a card drag of this board (`application/x-pm-card`). A file or text dragged from elsewhere moves nothing.
+- Round 2 (Codex finding 4, KX-08): after a saved move, the reloaded board can lack the card. Examples are a card below the loaded page or outside the filter. Then the board says "<ID> moved to <column>. The board does not show it now." It also shows the link "Open <ID>" to the task page. The link has the same form as the card titles. Drop and Move to share this rule.
 - After the answer, the board reloads from the server. A refused move announces its reason and the reload restores the server state:
   - `reorder_conflict`: "The cards of that column changed. The board is reloaded."
   - the other answers keep the Move to messages.
@@ -170,13 +179,16 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - AC5: Spec 025 section c. A drop writes the events of a move in their order. A refused drop writes no event.
 - AC6: KX-10. One neighbour that left: the card goes next to the other one. Every neighbour left: `409 reorder_conflict` with the current card, and nothing changes. An unreadable, archived or source-column neighbour counts as left, with the same answer as a missing card. A stale revision gives `409 revision_conflict` first.
 - AC7: AC-08, AC-17, AC-18 and LIF-03. A reader without access and a Portfolio viewer get `404`. An archived task or a Closed project gets `403`. A team board drop without the team board gets `403`. A project board drop of an operational task gets `409 reorder_conflict`. A drop on a move to the current column, a card as its own neighbour and malformed drop bodies get `422`. Nothing changes.
-- AC8: DEC-29.4. The drop takes the locks of "Lock order" with no lock upgrade, also with a respace and a repair of the destination column. The lock inventory lists the new site.
-- AC9: DEC-29.4. A drop and a reorder in the same destination column, in both orders, finish with no deadlock and no retry. The result is the serial result.
+- AC8: DEC-29.4. The drop takes the locks of "Lock order" with no lock upgrade, also with a respace and a repair of the destination column. Each row is written once, so no project or team row lock follows the task rows. This also applies to a reorder. The lock inventory lists the new site.
+- AC9: DEC-29.4. A drop and a reorder in the same destination column run in both orders. The first holds the column lock, and the second provably waits for it. Both finish with no deadlock and no retry, with the serial result.
 - AC10: KX-04 and DEC-27 (web). A drop on a card of another column sends the move with `before_id` and `after_id` of that position. A drop on the column area sends `before_id` of the last loaded card. A drop in an empty column sends no `drop`. The board then reloads.
 - AC11: KX-11 and AT-139 (web). While a sort is active, a drop in another column sends the move without `drop`, and a drop in the same column sends nothing.
 - AC12: The one-request board queue (web). While a drop runs, nothing moves on screen, no card is draggable, and a second drop sends nothing. A drop without an ongoing drag, and a card that left the board during the drag, send nothing. A Portfolio viewer cannot drag.
 - AC13: KX-08 (web). A refused drop announces its reason, and the board reload restores the server state.
 - AC14: `CHANGELOG.md`, the log entry, the test plan and the PR draft describe the change.
+- AC15: CON-01 and KX-08 (web, round 2). A drop sends nothing when a reload during the drag moved the card or changed its workflow or scope revision. The board shows a notice.
+- AC16: The one-request board queue (web, round 2). A drag cancelled while the queue is busy leaves no drag behind. A drop without the card drag data type sends nothing.
+- AC17: KX-08 (web, round 2). After a saved drop or Move to, the reloaded board can lack the card. Then the board shows the saved message and a link to the task page.
 
 ## Security considerations
 - Auth/authz impact:
@@ -195,7 +207,8 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - Availability: a drop locks the task rows of one destination column for one short transaction, as a reorder does. The column lock already serialises every rank writer of that column.
 - Security notes for reviewers and testers:
   - Check that the drop checks run after `authorize(..., Action.TASK_MOVE, ...)`.
-  - Check that every row that the respace or the repair writes is in the step 4 statement.
+  - Check that every row that the respace or the repair writes is in the step 4 statement, and that each row is written once.
+  - Check that the web drop sends the revisions of the drag start, never the revisions of a later reload (CON-01).
 
 ## Edge cases
 - A drop at the top or bottom edge of the destination column: `to` or one neighbour.
@@ -206,6 +219,9 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - A drop of a Done task of a retired team to another column: `409 team_retired` (packet 023).
 - A drop to Done while Done shows the 30-day window: the position uses the visible neighbours.
 - A drop while a filter is active: the position uses the visible neighbours (DEC-44.5).
+- A reload during the drag that changes the card: the drop sends nothing and shows a notice.
+- A file or text dropped from outside the board: nothing happens.
+- A moved card that lands outside the loaded page or the filter: the saved message and a task link.
 
 ## Test guidance
 - AC1 -> `api/tests/test_task_drop_api.py`: `test_drop_between_neighbours`, `test_drop_forms`, `test_drop_survives_reload`
@@ -215,13 +231,16 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - AC5 -> `test_task_drop_api.py`: `test_drop_events`
 - AC6 -> `test_task_drop_api.py`: `test_one_neighbour_left`, `test_every_neighbour_left`, `test_unreadable_neighbour_counts_as_left`, `test_neighbour_outside_destination_counts_as_left`, `test_stale_revision_with_drop`
 - AC7 -> `test_task_drop_api.py`: `test_denied_drop_is_not_found`, `test_drop_refused_by_lifecycle`, `test_team_board_drop_needs_membership`, `test_operational_task_on_project_board`, `test_drop_in_current_column_and_self`, `test_adversarial_drop_bodies`, `test_adversarial_same_neighbours`. `api/tests/test_task_move_retired.py`: `test_openapi_move_conflicts`
-- AC8 -> `api/tests/test_lock_order_board.py`: `test_move_drop`, `test_move_drop_respace`, `test_move_drop_repair`. `api/tests/test_lock_inventory.py`
+- AC8 -> `api/tests/test_lock_order_board.py`: `test_move_drop`, `test_move_drop_respace`, `test_move_drop_repair`, `test_move_drop_respace_and_repair`, `test_reorder_respace_and_repair`. `api/tests/test_rank_plan.py`. `api/tests/test_lock_inventory.py`
 - AC9 -> `api/tests/test_lock_order_concurrency.py`: `test_drop_against_reorder_in_destination`
 - AC10 -> `web/src/BoardDrop.test.tsx`: `a drop of %s sends the move with its drop position`, `a drop in an empty column sends the move without a drop position`
 - AC11 -> `web/src/BoardDrop.test.tsx`: `a sorted drop in another column sends no drop position`. `web/src/BoardOrder.test.tsx`: `Sort by updates the address, reloads, and turns reordering off`
 - AC12 -> `web/src/BoardDrop.test.tsx`: `a pending drop keeps the board still and blocks other drops`, `a drop without an ongoing drag sends nothing`, `a card that left the board during the drag is not moved`, `a Portfolio viewer cannot drag to another column`
 - AC13 -> `web/src/BoardDrop.test.tsx`: `a drop answered with %i %s restores the board`
 - AC14 -> review of the documents
+- AC15 -> `web/src/BoardDrop.test.tsx`: `a drop after a reload with a newer revision sends nothing`, `a drop after a scope change sends nothing`, `a card that left the board during the drag is not moved`
+- AC16 -> `web/src/BoardDrop.test.tsx`: `an external drop after a drag cancelled during a reload sends nothing`, `an external drop during an unfinished drag sends nothing`
+- AC17 -> `web/src/BoardDrop.test.tsx`: `a drop outside the loaded page shows the saved message and a task link`, `Move to into a paged column shows the saved message and a task link`, `a moved card that the board shows gets no task link`
 
 ## Follow-ups
 - ARCHITECTURE.md 5.3, the P bullet on the status change. Proposed wording: "P: The status change is the move route of section 10.2. Without a drop position, it places the card at the bottom of the destination column on every board where the task appears. Packet 044 adds the optional `drop` object of a drag to another column. It uses the neighbour model of the reorder endpoint."
@@ -235,7 +254,7 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 ## Risks and open items
 - The server does not know the sort, so the sorted rule depends on the client. A client that sends a drop position while sorted gets the drop position. This is safe: the user can do the same with a manual-order drag. The board sends none while sorted (AC11).
 - The position names loaded cards only. A drop below the last loaded card of a long column goes directly after that card. This follows KX-10 ("relative to its visible neighbours").
-- A drag of a card whose board reload removes it during the drag sends nothing. The user sees the card leave the board. RT-02 ("that card does not move until the drop ends") becomes a live rule when the board gets its live client (packets 029 and 030).
+- A reload during a drag can move or change the dragged card. The drop then sends nothing and shows a notice (AC15). RT-02 ("that card does not move until the drop ends") becomes a live rule when the board gets its live client (packets 029 and 030).
 - Packets 045 and 046 run in parallel. This packet changes no file of those packets.
 
 ## Decision log
@@ -245,4 +264,9 @@ POST /api/v1/tasks/<X>/move {"status": "in_progress", ..., "drop": {"board": "pr
 - 2026-12-12: the client sends no drop position while sorted. The sort lives in the page address only (KX-11), so the server cannot know it.
 - 2026-12-12: the neighbour helpers moved from `reorder.py` to `placement.py`. `reorder.py` imports `service.py`, so the move service cannot import `reorder.py` without an import cycle.
 - 2026-12-12: the repair returns the moved key and the move writes it once. A second UPDATE of the same row in one transaction runs the foreign key checks again (PostgreSQL `RI_FKey_fk_upd_check_required`). They take `KEY SHARE` locks on the team and user rows that the lock list does not need.
+- 2026-12-12 (round 2, Codex finding 1): the respace and the repair still wrote some neighbour rows twice. The placement now plans both in memory (`rank_plan.py`) and writes each row once. The reorder had the same double write, found by the generalising check, and uses the same plan. The new exact lock tests fail on the round 1 code.
+- 2026-12-12 (round 2, Codex finding 2): the drag keeps the card that it saw at the start. Reading the card again at the drop sent newer revisions for a stale action (CON-01).
+- 2026-12-12 (round 2, Codex finding 3): a card drag carries its own data type. A stale drag state alone then cannot turn a foreign drop into a move.
+- 2026-12-12 (round 2, Codex finding 4): the saved message and link follow KX-08 for every move. The check runs on the reloaded board answer, which the server pages and filters.
+- 2026-12-12 (round 2, Codex finding 5): the concurrency test holds the first writer after its locks and checks `pg_blocking_pids`. The barrier alone did not prove the lock order of each run.
 - 2026-12-12: the HTML drag events, no library. The brief forbids a new dependency, and packet 017 uses the same events.

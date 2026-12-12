@@ -94,3 +94,27 @@
 
 ## Why a drop below the cards goes after the last loaded card
 - KX-10 and DEC-44.5 place a card relative to its visible neighbours. Cards that are not loaded keep their place.
+
+# Packet 044, review round 2 (Codex round 1)
+
+## Why the placement plans its keys in memory
+- Round 1 wrote the moved row once. The respace and the repair still wrote some neighbour rows twice.
+- In a team column, such a neighbour can belong to another project. Its second UPDATE runs the foreign key checks again and locks that project after the task rows (DEC-29.4).
+- `rank_plan.py` computes the respace and the repair from one read of the column. `write_ranks()` then writes each changed row once.
+- The generalising check found the same double write in the reorder. The reorder now uses the same plan. The new lock tests fail on the round 1 code for both writes.
+
+## Why the drag keeps the card of its start
+- The drop read the card again from the current board. A focus reload during the drag gave it newer revisions, so a stale action passed the CON-01 check.
+- The drag now keeps the card, its column and its revisions. A changed card cancels the drop with a notice, and the user drags again.
+
+## Why a card drag carries its own data type
+- While the board was busy, the cards had no drag-end handler. A cancelled drag left its state behind, and a later file drop on a column moved the card.
+- The drag-end handler now stays attached. A drop also needs the data type `application/x-pm-card`, so a foreign drop never moves a card, even with a stale drag state.
+
+## Why the saved message checks the reloaded board
+- KX-08 asks for a saved message and a task link when a moved card falls outside the filter or the page. The server pages and filters the board, so only the reloaded answer can tell.
+- The link uses the same `Link` form as the card titles, with the board return state.
+
+## Why the concurrency test holds the first writer
+- The barrier checked the arrival order before the shared column lock. So both runs possibly took the locks in the same order.
+- The first writer now holds after its column lock and its task rows. The test checks with `pg_blocking_pids()` that the second writer waits for it.
