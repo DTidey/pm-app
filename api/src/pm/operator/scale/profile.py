@@ -13,7 +13,7 @@ from enum import StrEnum
 from pm.modules.projects.enums import LifecycleStatus
 from pm.modules.tasks.enums import WorkflowState
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2  # 2: capped placement, workload writers on the largest board (round 2)
 DEFAULT_SEED = 46
 MAX_DIVISOR = 100
 _VOLUME_GCD = 5_000  # the largest board; every task volume is a multiple of it
@@ -38,6 +38,8 @@ VIEWER_TEAM_SHARES = {0: 40, 1: 50, 2: 10}  # percent of viewers with 0, 1 or 2 
 PROJECTS = 500
 LARGEST_BOARD_TEAMS = 4
 LARGEST_BOARD_TEAM_GRANTS = 2
+# AT-32 "large/restricted boards": workload Contributors who read and write the largest board.
+LARGEST_BOARD_WORKLOAD_WRITERS = 2
 LONG_TEXT_PROJECTS = 10
 ARCHIVED_PROJECTS = 25
 SHORT_PROJECT_DESCRIPTIONS = 60  # percent of the projects without long text

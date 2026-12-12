@@ -11,9 +11,11 @@ import datetime
 import json
 import random
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
+from itertools import accumulate
 
 from fractional_indexing import generate_n_keys_between
 
@@ -93,22 +95,56 @@ def _group(rng: random.Random, group: Group, size: int) -> list[TaskPlan]:
     ]  # fmt: skip
 
 
+@dataclass
+class _Capacity:
+    """No other project board and no team board reaches the size of the largest board, at every
+    seed and divisor (AC5). The cap counts every task, archived and old Done tasks included, so
+    it holds for every board view."""
+
+    cap: int
+    projects: Counter[int] = field(default_factory=Counter)
+    teams: Counter[int] = field(default_factory=Counter)
+
+    def team(self, rng: random.Random, preferred: list[int]) -> int:
+        """A seeded choice among the preferred teams with room, else among all active teams."""
+        for candidates in (preferred, list(range(p.TEAMS - 1))):
+            room = [t for t in candidates if self.teams[t] < self.cap]
+            if room:
+                chosen = rng.choice(room)
+                self.teams[chosen] += 1
+                return chosen
+        raise ValueError("the active teams have no room for another task")
+
+
+def _project_choice(
+    rng: random.Random, others: list[ProjectPlan], weights: list[float], capacity: _Capacity
+) -> ProjectPlan:
+    """A weighted, seeded choice of a project with room. A full project is drawn again."""
+    cumulative = list(accumulate(weights))
+    while True:
+        (project,) = rng.choices(others, cum_weights=cumulative)
+        if capacity.projects[project.index] < capacity.cap:
+            capacity.projects[project.index] += 1
+            return project
+
+
 def _place(
     rng: random.Random, plans: list[TaskPlan], projects: list[ProjectPlan], largest_index: int
 ) -> None:
-    """The project and the team of each task."""
+    """The project and the team of each task. The largest board takes its teams first."""
     largest = projects[largest_index]
     others = [plan for plan in projects if plan is not largest]
     weights = [min(rng.paretovariate(PARETO_ALPHA), PARETO_CAP) for _ in others]
-    project_plans = [plan for plan in plans if plan.group is Group.PROJECT]
-    chosen = rng.choices(others, weights, k=len(project_plans))
-    for plan, project in zip(project_plans, chosen, strict=True):
-        plan.project, plan.team = project.index, rng.choice(project.home_teams)
-    for plan in plans:
-        if plan.group is Group.LARGEST:
-            plan.project, plan.team = largest.index, rng.choice(largest.home_teams)
-        elif plan.group is Group.OPERATIONAL:
-            plan.team = rng.randrange(p.TEAMS - 1)
+    capacity = _Capacity(cap=sum(1 for plan in plans if plan.group is Group.LARGEST) - 1)
+    for group in Group:
+        for plan in (plan for plan in plans if plan.group is group):
+            if group is Group.LARGEST:
+                plan.project, plan.team = largest.index, capacity.team(rng, largest.home_teams)
+            elif group is Group.PROJECT:
+                project = _project_choice(rng, others, weights, capacity)
+                plan.project, plan.team = project.index, capacity.team(rng, project.home_teams)
+            else:
+                plan.team = capacity.team(rng, list(range(p.TEAMS - 1)))
 
 
 def _times(rng: random.Random, plan: TaskPlan, reference: datetime.datetime) -> None:

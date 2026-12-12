@@ -8,7 +8,6 @@ import sys
 import time
 
 import psycopg
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -74,8 +73,6 @@ async def _load(
         revision = await prepare_load(connection)
         data = generate(seed, reference, issuer, profile)
         await write_scale_fixture(connection, data)
-    async with engine.begin() as connection:
-        await connection.execute(text("ANALYZE"))  # fresh planner statistics for packet 033
     return revision, data
 
 

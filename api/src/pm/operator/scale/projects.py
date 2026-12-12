@@ -82,6 +82,17 @@ def _access(
     return access
 
 
+def _grant_workload_writers(rng: random.Random, access: ProjectAccess, people: People) -> None:
+    """AT-32: at least two workload Contributors read the largest board, so they can write on it
+    at every seed. Add user grants for the missing ones, chosen by the seed."""
+    contributors = [n for n in p.WORKLOAD if n in p.CONTRIBUTORS]
+    readers = [n for n in contributors if reads_project(n, access, people)]
+    missing = p.LARGEST_BOARD_WORKLOAD_WRITERS - len(readers)
+    if missing > 0:
+        others = [n for n in contributors if n not in readers]
+        access.user_grants |= set(rng.sample(others, missing))
+
+
 def _home_teams(rng: random.Random, access: ProjectAccess, largest: bool) -> list[int]:
     """The teams of the project's tasks: its active granted teams first, then random ones."""
     teams = sorted(access.team_grants - {p.RETIRED_TEAM})
@@ -127,6 +138,8 @@ def _project(
     owner = rng.choice([n for n in range(1, p.ACCOUNTS + 1) if is_writer(n)])
     largest = index == context.largest
     access = _access(rng, grant_class, owner, largest)
+    if largest:
+        _grant_workload_writers(rng, access, people)
     name, description = _text(rng, index, index in context.long_text, context.short[index])
     start, target = _dates(rng, created)
     priority = rng.choice(list(Priority)).value
