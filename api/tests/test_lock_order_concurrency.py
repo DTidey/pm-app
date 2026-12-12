@@ -195,19 +195,39 @@ async def test_reorder_against_move_on_one_column(
     assert (columns["team:todo"], columns["team:done"]) == (["A", "C"], ["B"])
 
 
+async def _wait_for_column_lock(world: World) -> list[Any]:
+    """Wait until a backend waits for an advisory (board column) lock, at most 10 seconds.
+    Returns the PIDs that block it (`pg_blocking_pids`)."""
+    query = text(
+        "SELECT pg_blocking_pids(pid) FROM pg_stat_activity"
+        " WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'"
+        " AND datname = current_database()"
+    )
+    async with asyncio.timeout(HOLD_SECONDS):
+        while True:
+            async with world.engine.connect() as connection:
+                blockers = (await connection.execute(query)).scalars().all()
+            if blockers:
+                return list(blockers)
+            await asyncio.sleep(0.05)
+
+
 # Packet 044 AC9: a drop between X and Y in In Progress and a reorder of Z to the top of the same
-# column, on the project board. Both lock the destination column, then every task row of it in
-# ID order. Both serial orders give In Progress [Z, X, A, Y] on the project board, and the drop
-# puts A at the bottom of the team column (DEC-27). No deadlock and no retry.
-@pytest.mark.parametrize("order", [["drop", "reorder"], ["reorder", "drop"]])
+# column, on the project board. Review round 2 (Codex finding 5): the first write holds after it
+# has the destination column lock and every task row of that column. The test proves that the
+# second write waits for the column lock (`pg_blocking_pids`), then releases the first. So each
+# order runs in its own lock order. Both give In Progress [Z, X, A, Y] on the project board, and
+# the drop puts A at the bottom of the team column (DEC-27). No deadlock and no retry.
+@pytest.mark.parametrize("first", ["drop", "reorder"])
 async def test_drop_against_reorder_in_destination(
-    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, order: list[str]
+    world: World, runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
     a, x, y, z = [await _new(runtime, world, title) for title in ("A", "X", "Y", "Z")]
     for task_id in (x, y, z):
         await _move(runtime, world, task_id, IN_PROGRESS)
     retries = _spy_on_retries(monkeypatch)
-    overlap = _barrier_before_columns(monkeypatch, task_service, reorder_module)
+    held = task_service if first == "drop" else reorder_module  # each module binds the helper
+    hold = _hold_after(monkeypatch, held, "lock_task_rows")
     owner = await world.actor("owner")
     drop = TaskMove(
         status=IN_PROGRESS,
@@ -220,7 +240,15 @@ async def test_drop_against_reorder_in_destination(
         "drop": lambda: move_task(runtime, owner, a, drop),
         "reorder": lambda: reorder_task(runtime, owner, z, top),
     }
-    await _in_order(order, writes, overlap)
+    holding = asyncio.ensure_future(writes[first]())
+    async with asyncio.timeout(HOLD_SECONDS):
+        await hold.arrived.wait()
+    waiting = asyncio.ensure_future(writes["reorder" if first == "drop" else "drop"]())
+    assert len(await _wait_for_column_lock(world)) == 1  # one holder: the first write
+    assert not waiting.done()
+    hold.release.set()
+    results = await asyncio.gather(holding, waiting, return_exceptions=True)
+    assert not any(isinstance(result, BaseException) for result in results), results
     assert retries == []
     columns = await _columns(world, TODO, IN_PROGRESS)
     assert columns["project:in_progress"] == ["Z", "X", "A", "Y"]
