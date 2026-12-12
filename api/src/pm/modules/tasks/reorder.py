@@ -27,16 +27,8 @@ from pm.live.enums import Change
 from pm.live.outbox import column_changed
 from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.errors import ReorderConflictError
-from pm.modules.tasks.models import task
-from pm.modules.tasks.placement import authorize_team_board, board_column, new_rank
-from pm.modules.tasks.ranks import (
-    Column,
-    column_order,
-    lock_columns,
-    lock_task_rows,
-    needs_repair,
-    repair_column,
-)
+from pm.modules.tasks.placement import authorize_team_board, board_column, plan_placement
+from pm.modules.tasks.ranks import column_order, lock_columns, lock_task_rows, write_ranks
 from pm.modules.tasks.schemas import TaskCard, TaskReorder
 from pm.modules.tasks.service import _read_row, read_card
 from pm.policy.actions import Action, ProjectRecord, TaskRecord, authorize
@@ -54,17 +46,6 @@ def _authorize(actor: Actor, locked: Any, project: ProjectRecord | None) -> None
     record = TaskRecord(locked.id, locked.team_id, locked.archived, project)
     if not authorize(actor, Action.TASK_REORDER, record):
         raise ForbiddenError()
-
-
-async def _write_rank(
-    connection: AsyncConnection, column: Column, moved: uuid.UUID, key: str
-) -> None:
-    """Write the new key on the named board only. Repair the column when a key is too long."""
-    if await needs_repair(connection, column, key):
-        await repair_column(connection, column, moved, key)
-        return
-    rank = task.c.project_board_rank if column.board is Board.PROJECT else task.c.team_board_rank
-    await connection.execute(task.update().where(task.c.id == moved).values({rank.key: key}))
 
 
 async def reorder_task(
@@ -93,10 +74,11 @@ async def reorder_task(
         if column is None or WorkflowState(locked.workflow_state) is not body.column:
             raise await _conflict(connection, fresh, task_id)
         before = await column_order(connection, column)
-        key = await new_rank(connection, fresh, column, task_id, body)
-        if key is None:
+        plan = await plan_placement(connection, fresh, column, task_id, body)
+        if plan is None:
             raise await _conflict(connection, fresh, task_id)
-        await _write_rank(connection, column, task_id, key)
+        # Review round 2 (packet 044): every row of the plan, the moved card too, is written once
+        await write_ranks(connection, column, [*plan.others, (task_id, plan.moved_key)])
         if await column_order(connection, column) != before:  # AC3: no event for no change
             column_changed(
                 authority.events, locked, body.column.value, Change.ORDER, on=[body.board.value]

@@ -34,16 +34,15 @@ from pm.modules.projects.models import project
 from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
 from pm.modules.tasks.errors import ReorderConflictError, RevisionConflictError
 from pm.modules.tasks.models import task, task_assignment
-from pm.modules.tasks.placement import authorize_team_board, board_column, new_rank
+from pm.modules.tasks.placement import authorize_team_board, board_column, plan_placement
 from pm.modules.tasks.ranks import (
     Board,
     Column,
     bottom_rank,
     lock_columns,
     lock_task_rows,
-    needs_repair,
-    repair_column,
     task_columns,
+    write_ranks,
 )
 from pm.modules.tasks.schemas import (
     ProjectRef,
@@ -262,12 +261,14 @@ async def _destination_ranks(
         if column != target
     }
     if drop is not None:
-        key = await new_rank(connection, actor, drop[1], row.id, drop[0])
-        if key is None:
+        placement, target = drop
+        plan = await plan_placement(connection, actor, target, row.id, placement)
+        if plan is None:
             raise ReorderConflictError(await read_card(connection, actor, row.id))
-        if await needs_repair(connection, drop[1], key):  # the moved row is written once, later
-            key = await repair_column(connection, drop[1], row.id, key, write_moved=False)
-        ranks[drop[1].board] = key
+        # Review round 2: each other row of the respace or the repair is written once here. The
+        # move UPDATE writes the moved row once, so no foreign key check runs twice.
+        await write_ranks(connection, target, plan.others)
+        ranks[target.board] = plan.moved_key
     return ranks
 
 

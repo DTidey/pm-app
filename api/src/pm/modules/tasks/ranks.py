@@ -14,7 +14,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 
-from fractional_indexing import generate_key_between, generate_n_keys_between
+from fractional_indexing import generate_key_between
 from sqlalchemy import ColumnElement, bindparam, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -84,51 +84,24 @@ async def bottom_rank(connection: AsyncConnection, column: Column) -> str:
 
 
 # Packet 017: the reorder helpers (KX-10, ARCHITECTURE.md 5.3 "Reorder endpoint" and "Rank
-# repair"). Call each of them under the column lock. `exclude` is the card that moves: its old
-# key does not count.
+# repair"). Packet 044, review round 2: a placement reads the keys of the whole column once,
+# plans the respace and the repair in memory (`rank_plan.py`), then writes each row once. A second
+# UPDATE of a row in one transaction runs its foreign key checks again, and they lock the project,
+# team and user rows after the task rows (DEC-29.4). Call each helper under the column lock.
 
 
-async def rank_of(connection: AsyncConnection, column: Column, task_id: uuid.UUID) -> str | None:
-    """The key of a task on the column's board, or None when the task is not in the column."""
+async def column_keys(
+    connection: AsyncConnection, column: Column, exclude: uuid.UUID
+) -> list[tuple[str, uuid.UUID]]:
+    """Every (key, task ID) of the whole column in (rank, id) order, without `exclude`: archived
+    tasks and tasks that no actor reads too, so the order is the same for every reader."""
     rank, _scope = _rank_and_scope(column.board)
-    found: str | None = await connection.scalar(
-        select(rank).where(_in_column(column), task.c.id == task_id)
+    statement = (
+        select(rank, task.c.id)
+        .where(_in_column(column), task.c.id != exclude)
+        .order_by(rank, task.c.id)
     )
-    return found
-
-
-async def edge_rank(
-    connection: AsyncConnection, column: Column, exclude: uuid.UUID, *, first: bool
-) -> str | None:
-    """The first (or last) key of the whole column, for Move to top (or bottom)."""
-    rank, _scope = _rank_and_scope(column.board)
-    edge = func.min(rank) if first else func.max(rank)
-    found: str | None = await connection.scalar(
-        select(edge).where(_in_column(column), task.c.id != exclude)
-    )
-    return found
-
-
-async def next_rank(
-    connection: AsyncConnection, column: Column, after: str, exclude: uuid.UUID
-) -> str | None:
-    """The smallest key of the whole column that is larger than `after`."""
-    rank, _scope = _rank_and_scope(column.board)
-    found: str | None = await connection.scalar(
-        select(func.min(rank)).where(_in_column(column), rank > after, task.c.id != exclude)
-    )
-    return found
-
-
-async def previous_rank(
-    connection: AsyncConnection, column: Column, before: str, exclude: uuid.UUID
-) -> str | None:
-    """The largest key of the whole column that is smaller than `before`."""
-    rank, _scope = _rank_and_scope(column.board)
-    found: str | None = await connection.scalar(
-        select(func.max(rank)).where(_in_column(column), rank < before, task.c.id != exclude)
-    )
-    return found
+    return [(key, task_id) for key, task_id in (await connection.execute(statement)).all()]
 
 
 async def column_order(connection: AsyncConnection, column: Column) -> list[uuid.UUID]:
@@ -164,11 +137,11 @@ async def lock_task_rows(
     return list((await connection.scalars(statement)).all())
 
 
-async def _write_ranks(
+async def write_ranks(
     connection: AsyncConnection, column: Column, keys: list[tuple[uuid.UUID, str]]
 ) -> None:
-    """Write new keys in task ID order. `lock_task_rows()` locked every one of these rows first,
-    in ID order (DEC-29.4 step 4)."""
+    """Write new keys on the column's board, one UPDATE for each row, in task ID order.
+    `lock_task_rows()` locked every one of these rows first, in ID order (DEC-29.4 step 4)."""
     if not keys:
         return
     rank, _scope = _rank_and_scope(column.board)
@@ -177,71 +150,3 @@ async def _write_ranks(
     )
     rows = [{"b_id": task_id, "b_rank": key} for task_id, key in sorted(keys)]
     await connection.execute(statement, rows)
-
-
-async def respace_run(
-    connection: AsyncConnection, column: Column, key: str, exclude: uuid.UUID
-) -> None:
-    """ARCHITECTURE.md 5.3: respace a run of equal keys before a card is placed next to it.
-
-    The first task of the run, in ID order, keeps the key. The others get keys between it and the
-    next larger key, in ID order, so the (rank, id) order stays the same.
-    """
-    rank, _scope = _rank_and_scope(column.board)
-    run = (
-        await connection.scalars(
-            select(task.c.id)
-            .where(_in_column(column), rank == key, task.c.id != exclude)
-            .order_by(task.c.id)
-        )
-    ).all()
-    if len(run) < 2:
-        return
-    upper = await next_rank(connection, column, key, exclude)
-    fresh = generate_n_keys_between(key, upper, len(run) - 1)
-    await _write_ranks(connection, column, list(zip(run[1:], fresh, strict=True)))
-
-
-async def needs_repair(connection: AsyncConnection, column: Column, new_key: str) -> bool:
-    """True when the new key or the longest key of the column is longer than the limit."""
-    if len(new_key) > RANK_REPAIR_LENGTH:
-        return True
-    rank, _scope = _rank_and_scope(column.board)
-    longest = await connection.scalar(
-        select(func.max(func.char_length(rank))).where(_in_column(column))
-    )
-    return longest is not None and int(longest) > RANK_REPAIR_LENGTH
-
-
-async def repair_column(
-    connection: AsyncConnection,
-    column: Column,
-    moved: uuid.UUID,
-    new_key: str,
-    *,
-    write_moved: bool = True,
-) -> str:
-    """ARCHITECTURE.md 5.3 "Rank repair", inline: rewrite every key of the column in the current
-    (rank, id) order, with the moved card at its new key. The visible order stays the same.
-
-    Returns the repaired key of the moved card. Packet 044: a move writes that key in its own
-    UPDATE (`write_moved=False`), so the moved row is updated once in the transaction."""
-    rank, _scope = _rank_and_scope(column.board)
-    rows = (
-        await connection.execute(
-            select(rank, task.c.id)
-            .where(_in_column(column), task.c.id != moved)
-            .order_by(rank, task.c.id)
-        )
-    ).all()
-    # The new key lies strictly between its neighbours, so no other key equals it.
-    order = sorted([(key, task_id) for key, task_id in rows] + [(new_key, moved)])
-    fresh = generate_n_keys_between(None, None, len(order))
-    keys = [(task_id, key) for (_old, task_id), key in zip(order, fresh, strict=True)]
-    await _write_ranks(
-        connection,
-        column,
-        [(task_id, key) for task_id, key in keys if write_moved or task_id != moved],
-    )
-    moved_key: str = next(key for task_id, key in keys if task_id == moved)
-    return moved_key

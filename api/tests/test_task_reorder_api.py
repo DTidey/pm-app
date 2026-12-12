@@ -393,7 +393,7 @@ async def test_reorder_races_move(
 
 
 # AC5 (DEC-29.4): the project row, then the column lock, then the task rows in ID order, and
-# only then the respace writes (review round 2: no row is written before it is locked)
+# only then the one rank write (review round 2: no row is written before it is locked)
 async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     project, cards = await _fresh(app, world, "A", "B", "C", "D")
     ids = [uuid.UUID(cards[name]["id"]) for name in ("A", "B", "C")]
@@ -402,13 +402,11 @@ async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.Monkey
     )
     calls: list[str] = []
     locked: list[list[uuid.UUID]] = []
-    reorder_module, placement_module = "pm.modules.tasks.reorder", "pm.modules.tasks.placement"
-    # Packet 044: the respace runs in the shared placement module
-    spies = (("lock_projects", "project", reorder_module),
-             ("lock_columns", "column", reorder_module),
-             ("lock_task_rows", "task rows", reorder_module),
-             ("respace_run", "respace", placement_module))  # fmt: skip
-    for name, label, module in spies:
+    module = "pm.modules.tasks.reorder"
+    # Packet 044 round 2: the respace is planned in memory and written in one write_ranks() call
+    spies = (("lock_projects", "project"), ("lock_columns", "column"),
+             ("lock_task_rows", "task rows"), ("write_ranks", "write"))  # fmt: skip
+    for name, label in spies:
         original = getattr(__import__(module, fromlist=[name]), name)
 
         async def spy(*args: Any, _original: Any = original, _label: str = label) -> Any:
@@ -423,8 +421,7 @@ async def test_lock_order(app: FastAPI, world: World, monkeypatch: pytest.Monkey
     result = await reorder(owner, cards["D"]["id"], before_id=cards["A"]["id"],
                            after_id=cards["B"]["id"])  # fmt: skip
     assert result.status == 200
-    assert calls[:3] == ["project", "column", "task rows"]
-    assert set(calls[3:]) == {"respace"}
+    assert calls == ["project", "column", "task rows", "write"]
     column_ids = await value(world.engine, "SELECT json_agg(id ORDER BY id) FROM task"
                              " WHERE project_id = :p AND workflow_state = 'todo'",
                              p=uuid.UUID(project))  # fmt: skip

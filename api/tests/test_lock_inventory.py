@@ -47,11 +47,11 @@ PATHS: dict[str, list[str]] = {
     "reorder respace": ["test_reorder_respace"],
     # Round 3 (Codex finding 2): an operational task on the project board, a 409 and a rollback.
     "reorder, operational task on the project board": ["test_reorder_operational_on_project_board"],
-    "reorder repair": ["test_reorder_repair"],
+    "reorder repair": ["test_reorder_repair", "test_reorder_respace_and_repair"],
     # Packet 044: a move with a drop position, with its respace and its repair
     "move with a drop position": ["test_move_drop", "test_drop_against_reorder_in_destination"],
     "move drop respace": ["test_move_drop_respace"],
-    "move drop repair": ["test_move_drop_repair"],
+    "move drop repair": ["test_move_drop_repair", "test_move_drop_respace_and_repair"],
     # Round 4 (Codex finding 2): a valid named column that the target card left. A 409 and a
     # rollback, after the column lock and the task row locks (David, PM-44 A, 2026-12-10).
     "reorder, stale column": ["test_reorder_stale_column"],
@@ -155,8 +155,9 @@ SITES: dict[Site, list[str]] = {
         "project link",
     ],
     ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
-    ("pm.modules.tasks.reorder", "_write_rank", "task.update"): ["reorder", "reorder repair"],
-    ("pm.modules.tasks.ranks", "_write_ranks", "task.update"): [
+    # Packet 044 round 2: every rank write of a placement, each row once
+    ("pm.modules.tasks.ranks", "write_ranks", "task.update"): [
+        "reorder",
         "reorder respace",
         "reorder repair",
         "move drop respace",

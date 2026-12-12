@@ -442,6 +442,58 @@ async def test_move_drop_repair(world: World, runtime: AsyncEngine, recorder: Lo
     assert order == ["Row 0", "Moved", "Row 1"]
 
 
+def _no_row_lock_after_tasks(write: Transaction) -> None:
+    """No project or team row lock comes after the first task row lock (DEC-29.4)."""
+    order = [(step, table) for step, table, _key in write.order()]
+    first_task = next(index for index, (_step, table) in enumerate(order) if table == "task")
+    late = [table for _step, table in order[first_task:] if table in {"project", "team"}]
+    assert late == [], order
+
+
+TWIN_KEY = "a1" + "V" * (RANK_REPAIR_LENGTH + 6)  # equal and too long: a respace, then a repair
+
+
+# Packet 044 AC8, review round 2 (Codex finding 1): the destination team column holds two equal,
+# overlong keys of two projects (Intranet refresh and Finance review). The drop respaces the run
+# and repairs the column. The plan is made in memory, so each row is written once. A second write
+# of a row would run its foreign key checks again and lock the Finance project and the team row
+# after the task rows.
+async def test_move_drop_respace_and_repair(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    moved, neighbour, twin = await _progress_column(runtime, world, [TWIN_KEY, TWIN_KEY])
+    recorder.clear()
+    await _drop(runtime, world, moved, TaskDrop(board=Board.TEAM, before_id=neighbour))
+    write = _only_write(recorder)
+    _check(write, _with_owner(_drop_locks(INTRANET, [moved, neighbour, twin]), world))
+    _no_row_lock_after_tasks(write)
+    order = await board_order(world.engine, "team", PLATFORM, IN_PROGRESS.value)
+    assert order == ["Row 0", "Moved", "Row 1"]
+    keys = [(await task_row(world.engine, row))["team_board_rank"] for row in (neighbour, twin)]
+    assert all(len(key) <= RANK_REPAIR_LENGTH for key in keys)
+
+
+# Packet 044 review round 2 (generalising check): the reorder had the same double write. The same
+# column in To Do, with the moved card there. Each row is written once, so the exact list holds
+# no project, team or user lock after the task rows.
+async def test_reorder_respace_and_repair(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    moved, neighbour, twin = await _team_column(runtime, world, [TWIN_KEY, TWIN_KEY])
+    recorder.clear()
+    body = TaskReorder(board=Board.TEAM, column=TODO, before_id=neighbour)
+    await reorder_task(runtime, await world.actor("owner"), moved, body)
+    write = _only_write(recorder)
+    column = Column(Board.TEAM, PLATFORM, TODO)
+    _check(write, _reorder_locks(INTRANET, column, [moved, neighbour, twin]))
+    _no_row_lock_after_tasks(write)
+    assert await board_order(world.engine, "team", PLATFORM, TODO.value) == [
+        "Row 0",
+        "Moved",
+        "Row 1",
+    ]
+
+
 # AC2 (text edit): no column lock. The project, then the task row.
 async def test_text_edit(world: World, runtime: AsyncEngine, recorder: LockRecorder) -> None:
     created = await _new(runtime, world, "Edited")
