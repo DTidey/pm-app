@@ -238,9 +238,11 @@ test("conflict keeps the choice and confirms again", async () => {
   choose(form, ORG_ID);
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   expect(await screen.findByText(LINK_CONFLICT_MESSAGE)).toBeTruthy();
-  expect(await within(form).findByText("Their notes")).toBeTruthy();
-  expect(within(form).getByLabelText("Move to")).toHaveProperty("value", ORG_ID);
-  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  // Round 4: a conflict clears the choices, and the form comes back with the new options load.
+  const again = await screen.findByRole("form", { name: "Change project" });
+  expect(await within(again).findByText("Their notes")).toBeTruthy();
+  expect(within(again).getByLabelText("Move to")).toHaveProperty("value", ORG_ID);
+  fireEvent.click(within(again).getByRole("button", { name: "Move task" }));
   expect(await screen.findByText("Project changed.")).toBeTruthy();
   expect(headersOf(callsTo(fetchMock, LINK)[1])["If-Match"]).toBe('"2"');
 });
@@ -506,4 +508,38 @@ test("an opening board of another task is ignored", async () => {
   await waitFor(() =>
     expect(window.history.state).toMatchObject({ openingTaskId: TASK_ID, openingProjectId: PROJECT_ID }),
   );
+});
+
+// Round 4 (PM-84 A): a denied move, then a failed task reload. The old choices and the preview
+// go, nothing stale shows while no options load succeeds, and the denial stays visible.
+test("a denied move with a failed reload shows no stale choices", async () => {
+  const optionAnswers: (() => Response)[] = [() => json(options())];
+  const fetchMock = stub({
+    [TASK]: (() => {
+      let first = true;
+      return () => {
+        if (first) {
+          first = false;
+          return json(task());
+        }
+        return json({}, 500);
+      };
+    })(),
+    [LINK]: () => json({ type: "not_found", title: "The record was not found.", status: 404 }, 404),
+    [OPTIONS]: () => (optionAnswers.shift() ?? (() => json({}, 500)))(),
+  });
+  renderTask();
+  const form = await openForm();
+  choose(form, ORG_ID);
+  expect(within(form).getByText(/All Contributors and service administrators/)).toBeTruthy();
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  await waitFor(() => expect(callsTo(fetchMock, OPTIONS)).toHaveLength(2));
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Change project" })).toBeNull());
+  expect(screen.queryByText(/All Contributors and service administrators/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change project" })).toBeNull();
+  expect(screen.getByText(/The task did not reload/)).toBeTruthy();
+  expect(
+    screen.getByText("You cannot move this task to that project, or the task or the project is no longer available."),
+  ).toBeTruthy();
+  expect(callsTo(fetchMock, LINK)).toHaveLength(1);
 });

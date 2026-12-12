@@ -107,6 +107,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   // do not show. So they reload after every load of the task: the first load, a focus reload and
   // the reload after each write answer. Each answer belongs to the load that asked for it, and an
   // older answer changes nothing. The shown choices stay until the newer answer arrives.
+  // Round 4 (PM-84 A): a failed move asks again for the current task, after it cleared the list.
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const load = ++loads.current;
     void request(() => getProjectLinkOptions(task.id, "background")).then((result) => {
@@ -116,7 +118,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       // A denied or failed list shows no control. The server still checks every request.
       setAnswer(result.kind === "ok" ? { data: result.data, load: task } : null);
     });
-  }, [request, task]);
+  }, [request, task, refresh]);
 
   const options = answer?.data ?? null;
   // Round 3 (AC-15, section 2.1): after a task reload, the shown list can belong to an older
@@ -155,6 +157,12 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     }
     // Round 2: the page shows the answer, so it stays when the refreshed choices hide the form.
     report("", FAILURES[result.kind] ?? "The move failed. Try again.");
+    // Round 4 (PM-84 A): the reload after the failure can fail too, and then the task and its
+    // list stay the same objects. So the list goes now, an answer still in flight is dropped,
+    // and nothing shows until a new options load for the current task succeeds.
+    loads.current += 1;
+    setAnswer(null);
+    setRefresh((value) => value + 1);
   };
 
   if (!open) {

@@ -286,6 +286,7 @@ PATCH /api/v1/tasks/<Intranet task> {"project_id": "<Research>", "team_id": "<Da
 - Next DEC (David, 2026-12-11). Proposed wording: "AT-106: for a project-link move, a grant removal does not reject the write, because grants give no link authority (AC-15)."
 - Migration `0006` has the same downgrade exposure as `0009`. A downgrade keeps the rows of its new actions (NOT VALID). A reader that predates an action fails on such a row. From packet 043, the activity read leaves out unknown actions. A reader of an earlier image still fails on these rows. Refer to "Rollback limit".
 - Decide whether the tolerant activity reader ships in a release before the project-link write (expand/contract), or the documented rollback limit is accepted.
+- "Back to board" (PM-84 A): another user can move the task before its first detail load. Then the opening board is the new project, and the page ignores the board return.
 - Increment 3 (comments): the AT-105 preview and the AT-18 preservation of comments. The preview text already names comments.
 
 ## Risks and open items
