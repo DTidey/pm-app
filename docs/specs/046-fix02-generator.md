@@ -169,7 +169,8 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - Round 3: the database has no `alembic_version` table, or a relation of the load is missing at the code head. The relations are the eight loaded tables, the two display number sequences, `disclosure_revision` and `outbox`.
   - Round 4: the `outbox_pos` sequence is missing. `publish()` takes `nextval('outbox_pos')` after `COPY`.
   - Round 4: the `disclosure_revision` table does not have exactly one row. Without the row, the lock and the increment change nothing.
-  - Round 3: the name, revision and relation checks run before the first lock. They read only the catalogue, `alembic_version` and, in round 4, the row count of `disclosure_revision`. Then the command takes `disclosure_revision` `FOR UPDATE` as its first lock (DEC-29.4).
+  - Round 3: the name, revision and relation checks run before the first lock. They read only the catalogue and `alembic_version`. Then the command takes `disclosure_revision` `FOR UPDATE` as its first lock (DEC-29.4).
+  - Round 5: the `FOR UPDATE` query is the row check. It must return exactly one row. Under `READ COMMITTED`, a row that another transaction deletes while the load waits is not returned. So the load refuses and rolls back.
   - A table has rows. The command checks every ordinary and partitioned table in every schema except `pg_catalog`, `information_schema` and the `pg_toast` and `pg_temp` schemas. The message names the tables as `schema.table`.
   - Only `alembic_version`, `disclosure_revision` and `outbox` of the current schema can hold rows. `disclosure_revision` always has its one row, and `outbox` holds internal events only.
   - Before the check, the command locks every checked table `IN EXCLUSIVE MODE` until the commit. This mode blocks every insert and row lock of other transactions and allows reads (PostgreSQL 17, "Table-Level Locks"). So no row arrives between the check and the commit.
@@ -182,11 +183,12 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - a divisor that does not divide 5,000 or is larger than 100.
 - A refusal writes nothing. The load is one transaction.
 - Round 4: the load transaction runs at `READ COMMITTED`. The command sets the level on its connection, so a server default (`default_transaction_isolation`) cannot change it.
-- Round 4: the load uses three sequences and one singleton row. These are the two display number sequences, `outbox_pos` and the `disclosure_revision` row. The preflight checks each of them. The schema has no other sequence, no identity column and no other singleton row. `COPY` writes every ID.
+- Round 4: the load uses three sequences and one singleton row. These are the two display number sequences, `outbox_pos` and the `disclosure_revision` row. The preflight checks each sequence, and the `FOR UPDATE` lock checks the row (round 5). The schema has no other sequence, no identity column and no other singleton row. `COPY` writes every ID.
 - Every step of the load is transactional (round 2):
   - The display number sequences restart with `ALTER SEQUENCE ... RESTART WITH n`. PostgreSQL 17 docs: "a RESTART operation on a sequence is transactional". `setval()` is not undone on rollback, so the load does not use it.
   - `ANALYZE` of the loaded tables runs before the commit.
-  - A failure after `COPY` leaves every table empty and the sequences and the disclosure revision unchanged.
+  - A failure after `COPY` leaves every table empty. The two display number sequences and the disclosure revision keep their values.
+  - Round 5 correction: `outbox_pos` is not transactional. A failure after `publish()` took `nextval('outbox_pos')` leaves a gap in the outbox positions. The live hub skips a missing position as a permanent gap (DEC-37.10, `api/src/pm/live/hub.py`).
 
 ## Acceptance criteria
 - AC1: The full profile has exactly 350 accounts, 20 teams, 500 projects and 50,000 tasks. 40,000 are project tasks and 10,000 are operational tasks. The largest board has 5,000 tasks. A full-size run loads the profile into PostgreSQL 17. The PR draft records the run time and every row count.
@@ -213,6 +215,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - Input handling or injection risk:
   - The arguments are a seed, a time and a divisor. `argparse` and explicit checks validate them.
   - The table and column names in the `COPY` statements are constants in the code, composed with `psycopg.sql.Identifier`. No input reaches SQL text.
+  - Round 5: every statement with a table or sequence name uses `psycopg.sql.Identifier` and runs on the driver connection. These are `LOCK TABLE`, the emptiness checks, `ALTER SEQUENCE` and `ANALYZE`. SQLAlchemy `text()` reads `\:` in a name as an escaped colon, so it is not used for them.
 - Secrets or credential handling: none. The command prints no URL and no password. A database failure prints the error class only.
 - Data exposure or privacy impact:
   - Synthetic identities only, with `example.invalid` e-mail addresses (FIX-03 "No real people").
@@ -242,8 +245,8 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
 - AC5 -> `test_largest_board`, `test_largest_board_in_memory`, `test_largest_board_at_every_seed` (seeds 0-49 and 8, divisors 100 and 10), `test_largest_board_has_every_home_team`
 - AC6 -> `test_board_orders_differ` (three views), `test_board_orders_differ_at_every_seed` (three views, seeds 0-49 and 46, divisors 100 and 10)
 - AC7 -> `test_denied_paths_exist`, `test_workload_accounts`, `test_expected_counts_match_selectors`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`, `test_workload_writers_on_largest_board` (seed 48)
-- AC8 -> `test_command_loads_and_prints`, `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
-- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (7 cases), `test_load_runs_at_read_committed`, `test_command_rejects_invalid_input` and the argument tests
+- AC8 -> `test_command_loads_and_prints` (all 30 workload lines), `tests/test_entrypoint.py` (`test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched`)
+- AC9 -> `test_command_refuses_production`, `test_command_refuses_dev_database`, `test_refuse_dev_database`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_other_schema`, `test_load_blocks_concurrent_insert`, `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (7 cases), `test_load_runs_at_read_committed`, `test_revision_row_deleted_while_load_waits`, `test_command_checks_names_with_colons`, `test_command_rejects_invalid_input` and the argument tests
 - AC10 -> review of the documents and `validate_pr.py`
 
 ## Decision log
@@ -268,3 +271,8 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - The preflight checks `outbox_pos` too.
 - 2026-12-12 (round 4): Codex finding 1 of round 3 (the `FOR UPDATE` wait) does not change. Every other writer takes `disclosure_revision` first too (DEC-29.4), so the wait cannot deadlock.
 - 2026-12-12 (round 4, David): the 30 workload accounts are 20 Contributors and 10 Portfolio viewers. At seed 46 the rows stay the same, so the digest now covers the workload list too. The generator version is 4.
+- 2026-12-12 (round 5, Codex): four fixes. The generated rows and the digest do not change, so the generator version stays 4.
+  - The `FOR UPDATE` lock of `disclosure_revision` is the row check. The count before the lock is removed.
+  - Every statement with a table or sequence name uses `psycopg.sql.Identifier`.
+  - The command test checks all 30 workload lines.
+  - A failure after `COPY` can leave a gap in `outbox_pos`. The spec now says so.

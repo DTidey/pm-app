@@ -38,6 +38,10 @@ Spec: `docs/specs/046-fix02-generator.md`
 - Round 4: `test_command_refuses_wrong_schema` has two more cases. One drops `outbox_pos`, and one deletes the `disclosure_revision` row. Both refuse, and `user` and `outbox` stay empty.
 - Round 4: `test_digest_covers_the_workload_list` sets the round 3 workload list. The rows of seed 46 are the same, and the digest differs.
 - Round 4, test first: the new workload, outbox and revision row tests and the isolation test failed on the round 3 tip. The revision row case exited with `0`. The outbox case gave `failed (ProgrammingError)`. The isolation inside the load was `serializable`.
+- Round 5: `test_revision_row_deleted_while_load_waits` uses two connections. The first holds the `disclosure_revision` row `FOR UPDATE`. The command runs in a thread and waits for that lock, as `pg_stat_activity` shows. Then the first connection deletes the row and commits. The command refuses with exit status 1. No table, outbox row or revision changes. The test puts the row back afterwards.
+- Round 5: `test_command_checks_names_with_colons` creates the table `"p046\:odd"` with one row and the empty table `"p046:odd"`. The setup uses `exec_driver_sql`, so `text()` does not change the names. The command refuses and names `public.p046\:odd`.
+- Round 5: `test_command_loads_and_prints` checks all 30 workload lines in order, and the split of 20 Contributors and 10 Portfolio viewers.
+- Round 5, test first: the two new tests failed on the round 4 tip. In both, the command exited with `0`.
 - The pinned digest in `test_scale_profile.py` belongs to generator version 4. A change of the generated rows or of the workload list needs a new `GENERATOR_VERSION` and a new pinned value.
 
 ## Acceptance criteria and tests
@@ -52,7 +56,7 @@ Spec: `docs/specs/046-fix02-generator.md`
 | AC6 | `test_scale_load.py::test_board_orders_differ` (three views), `test_scale_profile.py::test_board_orders_differ_at_every_seed` (three views, 2 divisors, seeds 0-49 and 46) |
 | AC7 | `test_scale_profile.py`: `test_denied_paths_exist`, `test_workload_accounts`, `test_denied_paths_at_every_seed`, `test_workload_writers_on_largest_board_at_every_seed`. `test_scale_load.py`: `test_expected_counts_match_selectors`, `test_workload_writers_on_largest_board` (seed 48) |
 | AC8 | `test_scale_load.py::test_command_loads_and_prints`. `tests/test_entrypoint.py`: `test_operator_commands[fixture-scale]`, `test_every_operator_command_is_dispatched` |
-| AC9 | `test_scale_load.py`: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (no Alembic tables, revision 0002, a missing table, a missing sequence, another schema, no `outbox_pos`, no `disclosure_revision` row), `test_load_runs_at_read_committed`, `test_load_blocks_concurrent_insert`, `test_command_refuses_other_schema`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
+| AC9 | `test_scale_load.py`: `test_command_refuses_busy_database`, `test_command_refuses_wrong_schema` (no Alembic tables, revision 0002, a missing table, a missing sequence, another schema, no `outbox_pos`, no `disclosure_revision` row), `test_load_runs_at_read_committed`, `test_revision_row_deleted_while_load_waits`, `test_command_checks_names_with_colons`, `test_load_blocks_concurrent_insert`, `test_command_refuses_other_schema`, `test_command_refuses_non_empty`, `test_command_refuses_one_login_request`, `test_command_refuses_old_schema`, `test_command_refuses_production`, `test_command_refuses_dev_database` (2 cases), `test_command_rejects_invalid_input` (3 cases). `test_scale_profile.py`: `test_refuse_dev_database` (3 cases), `test_other_database_names_pass`, the argument tests |
 | AC10 | Review of `README.md`, `CHANGELOG.md`, `log/changelog-2026-12-12.md` and the PR draft. `.github/scripts/validate_pr.py` |
 
 ## Adversarial cases
@@ -64,12 +68,14 @@ Beyond the edge cases of the spec:
 - `test_digest_changes`: one second more of reference time, another issuer and another divisor each change the digest. `test_reference_time_zone_is_normalised`: the same instant in another time zone gives the same rows.
 - Round 2: `test_load_blocks_concurrent_insert` inserts into `login_request` and into `"user"` while the load is open. A plain read of `login_request` does not wait.
 - Round 2: `test_command_refuses_other_schema`: one row in `p046_extra.notes`, outside the current schema, refuses the load.
-- Round 2: `test_failure_after_copy_rolls_back`: a failure after `COPY` keeps the sequences at their start values.
+- Round 2: `test_failure_after_copy_rolls_back`: a failure after `COPY` keeps the two display number sequences at their start values.
 - Round 3: `test_command_refuses_wrong_schema` with a database whose search path names an empty schema. The tables exist, but not where the command looks.
 - Round 3: `test_command_refuses_busy_database` checks that the command does not wait for the lock.
 - Round 4: `test_load_runs_at_read_committed` with a server default of `serializable`. Only the explicit level of the command gives `read committed`.
 - Round 4: `test_command_refuses_wrong_schema` without the `disclosure_revision` row. The table exists, so only the row check finds the gap.
 - Round 4: `test_digest_covers_the_workload_list`: the same rows with another workload list give another digest.
+- Round 5: `test_revision_row_deleted_while_load_waits`: the row goes away during the lock wait, after every earlier check passed.
+- Round 5: `test_command_checks_names_with_colons`: two table names that `text()` makes equal.
 - `test_command_refuses_dev_database`: the URL names a host that does not exist, so a connection attempt gives another message. The test proves that the command refuses before it connects.
 
 ## Mapping to the acceptance tests in 06

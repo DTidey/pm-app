@@ -181,3 +181,18 @@
 - At seed 46 the new split gives the same rows. The rows change only at the seeds where the largest board needs extra writer grants, for example seeds 1, 15 and 48.
 - Packet 033 records the digest to name its data, and the workload list is part of that data. A row digest gave the same value for two different lists.
 - So the digest covers the rows and then the workload list. The generator version is 4, with a new pinned digest.
+
+# Packet 046, review round 5 (Codex, tip 69c7afc)
+
+## Why the FOR UPDATE lock is the row check
+- Round 4 counted the `disclosure_revision` row before the lock. A transaction that holds the row can delete it while the load waits. The load then got no row, bumped nothing and exited with `0`.
+- Under `READ COMMITTED`, a `FOR UPDATE` wait on a deleted row returns no row. So the lock query checks the result itself: exactly one row, or a refusal and a rollback.
+- The load runs its own `SELECT value FROM disclosure_revision FOR UPDATE`, because `lock_disclosure_revision()` returns nothing. It is the same lock, so DEC-29.4 does not change.
+
+## Why names go through psycopg sql.Identifier
+- SQLAlchemy `text()` reads `\:` as an escaped colon. So the quoted name `"p046\:odd"` became `"p046:odd"`, and the check read another table.
+- psycopg `sql.Identifier` quotes the name in psycopg itself, and the statement goes to the driver with no SQLAlchemy parsing. The `COPY` statements of the load already used it.
+- `ALTER SEQUENCE` and `ANALYZE` name only constants, but they use the same path, so no statement with an identifier goes through `text()`.
+
+## Why the generator version stays 4
+- The generated rows, the workload list and the digest do not change in round 5.

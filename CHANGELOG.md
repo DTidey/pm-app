@@ -243,6 +243,7 @@ Release policy:
   - review round 2: the empty check covers every non-system schema and locks the checked tables until the commit. The sequence restart and `ANALYZE` are in the load transaction, so a failure changes nothing. At every seed and divisor the designated board is strictly the largest, and at least two workload Contributors write on it. Generator version 2.
   - review round 3: the command refuses a busy database (`NOWAIT`). Before the first lock, it refuses a database with no Alembic tables and a schema with a missing relation. The largest board has a task on each of its 4 teams. The two orders differ in every board view. The README example sets `PM_DATABASE_URL`. Generator version 3.
   - review round 4: the load runs at `READ COMMITTED`, whatever the server default is. The command refuses a schema without the `outbox_pos` sequence or without the `disclosure_revision` row. The 30 workload accounts are 20 Contributors and 10 Portfolio viewers. The digest covers the workload list too. Generator version 4.
+  - review round 5: the `FOR UPDATE` lock of `disclosure_revision` checks for its one row, so a row deleted during the lock wait is a refusal. Every statement with a table or sequence name uses psycopg `sql.Identifier`, so a name with `\:` is checked correctly.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
