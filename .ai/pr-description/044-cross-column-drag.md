@@ -38,6 +38,16 @@
   - Finding 5: the concurrency test holds the first writer after its locks and proves with `pg_blocking_pids()` that the second writer waits.
   - Finding 6: the spec says that the card controls are disabled while the queue is busy, and that an open Create form can still queue.
   - Finding 7: two long sentences of this draft are split.
+- Round 3 (Codex round 2):
+  - Finding 1: a background load (window focus, the reload after a create) waits while a drag runs. It runs once after the drop, the drag end or the end of the columns (RT-02). A board read that answers `401`, `403` or `404` applies at once and ends the drag. The drag-start revision check stays.
+  - Finding 2: a denied board read clears the saved notice, the task ID and the "Open <ID>" link (AC-29).
+  - Finding 3: a saved move stays pending until a load of the current view completes. That load decides the saved message, also after a filter change.
+  - Finding 4: a reorder counts the old key of the moved card for the repair trigger (packet 017 AC6). The extended repair test fails on the round 2 code.
+  - Finding 5: the long lock step in the spec is split. A 25-word check ran over every added sentence.
+  - Finding 6: the concurrency test matches the blocked PID and the lock key of the destination column. A `finally` block cancels and joins both writers.
+  - Finding 7: the busy drag-end test checks that the drag state clears while busy. A later drop with the card data type sends nothing.
+  - Finding 8: the move route documents both `422` formats, and the drop tests check both content types. The shared response is a follow-up.
+  - Generalising check: the reload after a create also moved cards under a drag. It now waits too. The spec lists every board path during a drag or a pending move.
 
 ## Spec
 - Spec: `docs/specs/044-cross-column-drag.md`
@@ -68,6 +78,8 @@
 - [x] AC15: CON-01 and KX-08 (web). A drop sends nothing when a reload moved the card or changed a revision during the drag. A notice shows.
 - [x] AC16: The one-request queue (web). A drag cancelled while busy leaves no drag behind. A drop without the card drag data type sends nothing.
 - [x] AC17: KX-08 (web). A moved card that the reloaded board hides gets the saved message and a task link.
+- [x] AC18: RT-02 and AC-29 (web). A background load during a drag waits and runs once after it. A denied read during a drag applies at once and ends the drag.
+- [x] AC19: AC-29 and KX-08 (web). A denied read clears the saved notice, the task ID and the link. A filter change during the follow-up read keeps the move pending until the new view decides.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -84,7 +96,7 @@
 
 ## Validation
 - [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format (537 files), mypy strict (310 files), import-linter (4 contracts kept), tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 2: pytest 3397 passed, 0 skipped, in 13 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 596 passed in 28 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: Round 3: pytest 3400 passed, 0 skipped, in 14 minutes (the Docker and testcontainers tests ran on PostgreSQL 17). Vitest 603 passed in 28 files. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit clean, pip-audit no known vulnerabilities, npm audit 0 vulnerabilities in `web/` and `e2e/`.
 - [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff-format hooks pass.
 - [x] `.github/scripts/validate_pr.py` passes with this draft as the PR body.

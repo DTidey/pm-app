@@ -118,3 +118,29 @@
 ## Why the concurrency test holds the first writer
 - The barrier checked the arrival order before the shared column lock. So both runs possibly took the locks in the same order.
 - The first writer now holds after its column lock and its task rows. The test checks with `pg_blocking_pids()` that the second writer waits for it.
+
+# Packet 044, review round 3 (Codex round 2)
+
+## Why a background load waits for the drag end
+- RT-02 says that a dragged card does not move until the drop ends. A focus reload during a drag moved or removed the card under the pointer.
+- The window focus reload and the reload after a create now wait while a drag runs. They run once after the drop, the drag end or the end of the columns.
+- The drag-start revision check stays as the second guard, for a read that is not deferred.
+
+## Why a denial does not wait
+- AC-29 removes data that the user can no longer read at once. So a board read that answers `401`, `403` or `404` applies at once, also during a drag.
+- The columns go with the denial, so the drag ends with them. The deferred load and the pending saved message are dropped.
+
+## Why a denial clears the saved link
+- The link names a task. After a denial, the user possibly cannot read that task, so the page must not show its ID or its link.
+
+## Why a saved move waits for the current view
+- A filter change drops the follow-up read of a move. Round 2 then lost the saved message, although the new view hid the card.
+- The move now stays pending in the queue state. The first load of the current view decides the saved message and the link.
+
+## Why a reorder counts the old key of its card
+- The column read left out the moved card. When it held the only overlong key, the reorder skipped the full-column repair of packet 017 AC6.
+- The read now includes the moved card, so its old key counts. A drop has no old key in the destination column, so it does not change.
+
+## Why the move route documents two 422 formats
+- A missing reference answers a problem body. A malformed field answers the FastAPI `detail` list as `application/json`.
+- The move route names both. The shared `INVALID_REFERENCE_RESPONSE` lives outside the tasks module, so its change is a follow-up.
