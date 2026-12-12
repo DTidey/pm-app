@@ -14,6 +14,7 @@ import {
   historyWriteProblems,
   isApplicationAddress,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -131,6 +132,8 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   });
   // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
   // gets ("My tasks", "Create task", the search label of a Contributor).
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     MY_TASKS,
@@ -146,7 +149,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
       steps += 1;
       if (isApplicationAddress(page.url())) {
         seen.push(new URL(page.url()).pathname);
-        await expectSignedInAs(page, second, forbiddenForSecond);
+        await expectSignedInAs(page, second, forbiddenForSecond, hiddenForSecond);
       }
     }
     expect(new URL(page.url()).pathname, "Back reaches the list entry of A").toBe("/projects");
@@ -158,7 +161,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     for (let step = 0; step < backSteps; step += 1) {
       expect(await historyStep(page, "forward"), "a Forward entry").toBe(true);
       if (isApplicationAddress(page.url())) {
-        await expectSignedInAs(page, second, forbiddenForSecond);
+        await expectSignedInAs(page, second, forbiddenForSecond, hiddenForSecond);
       }
     }
     expect(new URL(page.url()).pathname).toBe("/");

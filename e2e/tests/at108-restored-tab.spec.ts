@@ -13,6 +13,7 @@ import {
   historyWriteProblems,
   loginOnDex,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -67,6 +68,8 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
     await loginOnDex(one, second);
     return visibleData(one);
   });
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
   const forbidden = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     MY_TASKS,
@@ -80,7 +83,7 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
     restoreFrom = reports.mark();
     await two.goBack({ waitUntil: "commit" });
     expect(new URL(two.url()).pathname).toBe(boardPath);
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
     // B cannot read Data warehouse, so the board shows the answer for a missing project.
     await expect(two.getByRole("alert")).toHaveText("This project was not found.");
   });

@@ -14,6 +14,7 @@ import {
   focusTab,
   historyWriteProblems,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -146,13 +147,15 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     expect(await storedSeeds(one), "seeded entries at B's first view").toEqual([]);
   });
   const secondData = await visibleData(one);
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(data, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(person, onlyFirst(data, secondData)),
     MY_TASKS,
     CREATE_TASK,
     "Search projects and tasks",
   ];
-  await expectSignedInAs(one, second, forbiddenForSecond);
+  await expectSignedInAs(one, second, forbiddenForSecond, hiddenForSecond);
 
   await test.step("no frame of either tab after the sign-out showed data of A", async () => {
     // Tab one clears before it renders. Tab two learns of the sign-out at its focus (focusLeaks,

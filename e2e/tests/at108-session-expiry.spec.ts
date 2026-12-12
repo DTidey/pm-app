@@ -19,6 +19,7 @@ import {
   historyWriteProblems,
   loginOnDex,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -149,6 +150,8 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
   // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
   // gets.
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(data, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(person, onlyFirst(data, secondData)),
     MY_TASKS,
@@ -159,7 +162,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
 
   await test.step("B uses Back and Forward in tab one through the entries of A", async () => {
     const seen = await backAndForward(one, "/projects", 8, () =>
-      expectSignedInAs(one, second, forbiddenForSecond),
+      expectSignedInAs(one, second, forbiddenForSecond, hiddenForSecond),
     );
     console.log(`session expiry: pages of B ${JSON.stringify(seen)}`);
     expect(seen, "the task page entry of A").toContain(taskPath);
@@ -171,7 +174,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
     const from = tabs.reportsOf(three).mark();
     expect(await historyStep(three, "back"), "a Back entry").toBe(true);
     expect(new URL(three.url()).pathname).toBe(taskPath);
-    await expectSignedInAs(three, second, forbiddenForSecond);
+    await expectSignedInAs(three, second, forbiddenForSecond, hiddenForSecond);
     expectRestoredFromCache(tabs.reportsOf(three).reports, taskPath, cacheNotUsed, from);
   });
 

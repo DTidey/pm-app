@@ -328,7 +328,7 @@ def test_round3_address_and_history_checks() -> None:
         "new RegExp(`^/tasks/${UUID}$`),",
         "unexpected fragment",
         "export function returnStateProblems(",
-        'if (!STATE_KEY_SETS.has(keys.join(","))) {',
+        "problems.push(...keyProblems(record), ...accountProblems(record, context));",
         "export async function recordHistoryWrites(",
         'for (const method of ["pushState", "replaceState"] as const) {',
         'const problems = shown.length === 0 ? ["no history write recorded"] : [];',
@@ -401,13 +401,21 @@ def test_switch_return_from_the_known_task() -> None:
 def test_task_opening_group_and_own_opening_of_b() -> None:
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
     for text in (
-        '["account"], ["projectId", "query"], ["openingProjectId", "openingTaskId"]',
-        "path !== `/tasks/${openingTaskId}`",
-        "const state = returnStateProblems(write.state, forbidden, path);",
-        "returnStateProblems(state.historyState, forbidden, state.path)",
+        '["account"], ["projectId", "query"], ["openingTaskId", "openingProjectId"]',
+        "context.path !== `/tasks/${openingTaskId}`",
+        "const state = returnStateProblems(write.state, forbidden, { ...context, path });",
+        "returnStateProblems(state.historyState, forbidden, { ...context, path: state.path })",
         "export async function ownTaskOpening(page: Page)",
+        # Round 2: each key on its own, the signed-out and signed-in context, the hidden IDs
+        "keys.filter((key) => !STATE_KEYS.includes(key))",
+        'problems.push("a task opening without an account");',
+        "await expectNoStoredData(page, forbidden, { account: null });",
+        "await expectNoStoredData(page, forbidden, { account, hidden });",
+        "export function onlyFirstIds(first: Visible, second: Visible): string[] {",
+        "writes.push({ ...write, page: source.page });",
     ):
         assert text in shared, text
+    assert "keys.join(" not in shared
     spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
     for text in (
         "firstAccount = String(opening.account);",
@@ -417,7 +425,34 @@ def test_task_opening_group_and_own_opening_of_b() -> None:
     ):
         assert text in spec, text
     checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
-    assert "a task opening with data, a non-ID, a missing half or another task fails" in checks
+    for text in (
+        "a task opening with data, a non-ID, a missing half or another task fails",
+        "a key that joins the names of a key group with commas fails the state check",
+        "an account stamp or a task opening on a signed-out page fails the state check",
+        "a stamp of another account or an ID that only A reads fails the state check of B",
+    ):
+        assert text in checks, text
+
+
+# Packet 048 round 2: the account switch proves the write order of tab two, and the cases that
+# know the data of A and B pass the IDs that only A reads to the state check of B
+def test_switch_write_order_and_hidden_ids() -> None:
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    for text in (
+        'expect(writes[0].state, "the first write of tab two after the switch: the purge")',
+        "const byLoadOfB = loads.some((load) => load.requested >= 1 && load.answered <= at);",
+        "historyWriteProblems(after, notInAddresses, context)",
+    ):
+        assert text in spec, text
+    for name in sorted(CASES):
+        case = (TESTS / name).read_text("utf-8")
+        if "expectSignedInAs(" in case:
+            assert "const hiddenForSecond = onlyFirstIds(" in case, name
+            assert re.search(r"expectSignedInAs\([^)]*\)", case) is not None, name
+            assert all(
+                call.endswith("hiddenForSecond)")
+                for call in re.findall(r"expectSignedInAs\([^)]*\)", case)
+            ), name
 
 
 # Round 4 (PM-33 A, F1): the screen 401 case holds the Cache Storage delete of the purge and

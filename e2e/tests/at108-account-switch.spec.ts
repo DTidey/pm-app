@@ -3,9 +3,10 @@
 // filter (packet 024) in two tabs. User B signs in in a third tab, and the callback ends the
 // session of A. Each tab of A shows only B at its next focus: no search term, no filter and no
 // data of A.
-import { expect, test } from "@playwright/test";
+import { type Request, expect, test } from "@playwright/test";
 
 import {
+  type HistoryWrite,
   backAndForward,
   expectIdOnlyAddresses,
   expectRestoredFromCache,
@@ -16,6 +17,7 @@ import {
   historyWriteProblems,
   loginOnDex,
   onlyFirst,
+  onlyFirstIds,
   ownTaskOpening,
   project,
   recordAddresses,
@@ -95,6 +97,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
 
   // Packet 048: the account of A, from the task opening of A on the task page of tab two.
   let firstAccount = "";
+  let secondAccount = "";
   await test.step("tab two: the return from the known task restores the filter for A", async () => {
     await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
     await expect(two).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
@@ -127,6 +130,25 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await three.goto(OTHER_DOCUMENT);
   });
 
+  // Round 2 (packet 048): the history writes of tab two after the switch, and each read of the
+  // known task by tab two, with the number of those writes at its request and at its answer.
+  const switchMark = historyWrites.length;
+  const tabTwoWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === two);
+  const knownTaskPath = `/api/v1/tasks/${firstData.tasks.find((task) => task.title === KNOWN_TASK)?.id}`;
+  const taskRequests = new Map<Request, number>();
+  const taskLoads: { requested: number; answered: number }[] = [];
+  two.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === knownTaskPath) {
+      taskRequests.set(request, tabTwoWrites().length);
+    }
+  });
+  two.on("response", (response) => {
+    const requested = taskRequests.get(response.request());
+    if (requested !== undefined) {
+      taskLoads.push({ requested, answered: tabTwoWrites().length });
+    }
+  });
+
   const shownBefore = [await shownText(one), await shownText(two)];
   const secondData = await test.step("tab three: B signs in through Dex in the same browser", async () => {
     tabs.arm();
@@ -135,17 +157,19 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await loginOnDex(three, second);
     return visibleData(three);
   });
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
   const forbidden = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     SEARCH_TERM,
   ];
   // The text filter is never in an address or a history state (KX-07).
   const notInAddresses = [...forbidden, TEXT_TERM];
-  await expectSignedInAs(three, second, forbidden);
+  await expectSignedInAs(three, second, forbidden, hiddenForSecond);
 
   await test.step("tab one gets the focus: B on My tasks with the default filters", async () => {
     await focusTab(context, one);
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
     await expect(one.getByRole("heading", { name: MY_TASKS })).toBeVisible();
     expect(new URL(one.url()).search, "the filter of A in the address").toBe("");
     await expect(one.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
@@ -158,26 +182,46 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await one.goBack({ waitUntil: "commit" });
     await expect(one).toHaveURL(/\/search$/);
     await expect(one.getByText(/^Enter a project name, a task title/)).toBeVisible();
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
   });
 
   await test.step("B uses Back and Forward in tab one through the entries of A", async () => {
-    await backAndForward(one, "/", 4, () => expectSignedInAs(one, second, forbidden));
+    await backAndForward(one, "/", 4, () => expectSignedInAs(one, second, forbidden, hiddenForSecond));
     await expect(one).toHaveURL(/\/search$/);
     expect(await historyStep(one, "forward"), "the My tasks entry").toBe(true);
     await expect(one).toHaveURL(/\/my-tasks$/);
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab two gets the focus: B on the task page, with no return state of A", async () => {
     await focusTab(context, two);
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
     await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
     // Packet 048: the purge removed the state of A. The task page of B then writes the task
     // opening of B, stamped with the account of B. Any key of A, or the account of A, fails.
+    // Round 2: the write order proves which load wrote the state. Take it before the reads of
+    // ownTaskOpening(), because they read the task too.
+    const opened = (write: HistoryWrite) => JSON.stringify(write.state ?? null).includes("openingTaskId");
+    await expect.poll(() => tabTwoWrites().some(opened), "a task opening write of tab two").toBe(true);
+    const writes = tabTwoWrites();
+    const loads = [...taskLoads];
     const own = await ownTaskOpening(two);
+    secondAccount = String(own.account);
     expect(own.account, "the account of B").not.toBe(firstAccount);
     expect(own.openingProjectId, "the project of the task, as B reads it").toBe(website.id);
+    const sequence = writes.map((write) => describeWrite(write, secondAccount, firstAccount));
+    const evidence = `writes ${sequence.join(" | ")}; task reads ${JSON.stringify(loads)}`;
+    console.log(`account switch: tab two after the switch: ${evidence}`);
+    test.info().annotations.push({ type: "tab two write order", description: evidence });
+    expect(writes.length, "writes of tab two after the switch").toBeGreaterThan(0);
+    expect(writes[0].state, "the first write of tab two after the switch: the purge").toBeNull();
+    const at = writes.findIndex((write) => sameState(write.state, own));
+    expect(at, "the write of the task opening of B").toBeGreaterThan(0);
+    expect(writes.slice(0, at).map((write) => write.state), "the writes before it").toEqual(
+      Array.from({ length: at }, () => null),
+    );
+    const byLoadOfB = loads.some((load) => load.requested >= 1 && load.answered <= at);
+    expect(byLoadOfB, "a task read of tab two after the purge answers before the opening").toBe(true);
     await expect.poll(() => returnState(two), "only the task opening of B").toEqual(own);
     expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
   });
@@ -190,7 +234,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await two.getByRole("button", { name: "Show filters" }).click();
     await expect(two.getByLabel("Title or ID")).toHaveValue("");
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
   });
 
   await test.step("B goes Back to the filtered board entry of A: the filter stays empty", async () => {
@@ -205,23 +249,23 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(two.getByLabel("Title or ID")).toHaveValue("");
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
     expect(await returnState(two), "the state of the entry of A").toBeNull();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
     expect(await historyStep(two, "forward"), "the task page entry").toBe(true);
     expect(await historyStep(two, "forward"), "the board entry of B").toBe(true);
     await expect(column(two, "To Do")).toBeVisible();
     await expect(two.getByText("No filters.")).toBeVisible();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab three: the project list of B", async () => {
     await focusTab(context, three);
     await three.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(three.getByRole("link", { name: "Website relaunch" })).toBeVisible();
-    await expectSignedInAs(three, second, forbidden);
+    await expectSignedInAs(three, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab three: Back to the board of A from the cache, then Forward, as B", async () => {
-    const check = () => expectSignedInAs(three, second, forbidden);
+    const check = () => expectSignedInAs(three, second, forbidden, hiddenForSecond);
     const from = tabs.reportsOf(three).mark();
     await backAndForward(three, privatePath, 6, check, async () => {
       expectRestoredFromCache(tabs.reportsOf(three).reports, privatePath, cacheNotUsed, from);
@@ -244,7 +288,33 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with data of A after the switch").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), notInAddresses);
+    // Round 2 (packet 048): after the switch, every write holds only the account of B and no ID
+    // that only A reads.
     expect(historyWriteProblems(historyWrites, notInAddresses), "history writes").toEqual([]);
+    const after = historyWrites.slice(switchMark);
+    const context = { account: secondAccount, hidden: hiddenForSecond };
+    expect(historyWriteProblems(after, notInAddresses, context), "history writes after the switch").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
+
+// Round 2 (packet 048): one history write in the evidence of the write order. It names the keys
+// and the account, never a value.
+function describeWrite(write: HistoryWrite, second: string, first: string): string {
+  const path = new URL(write.url).pathname.replace(/[0-9a-f-]{36}/g, "<id>");
+  if (write.state === null || typeof write.state !== "object") {
+    return `${write.method} ${path} ${String(write.state)}`;
+  }
+  const record = write.state as Record<string, unknown>;
+  const owner = record.account === second ? "B" : record.account === first ? "A" : "other";
+  return `${write.method} ${path} ${Object.keys(record).sort().join("+")} (account ${owner})`;
+}
+
+function sameState(state: unknown, expected: Record<string, unknown>): boolean {
+  if (state === null || typeof state !== "object") {
+    return false;
+  }
+  const record = state as Record<string, unknown>;
+  const keys = Object.keys(expected);
+  return Object.keys(record).length === keys.length && keys.every((key) => record[key] === expected[key]);
+}
