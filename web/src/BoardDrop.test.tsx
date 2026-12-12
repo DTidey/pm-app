@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Me } from "./api";
 import { Board } from "./Board";
 import { CARD_DRAG_TYPE, STALE_DRAG } from "./boardDrag";
-import { REORDER_HIDDEN, SAVED_HIDDEN } from "./useBoard";
+import { MOVE_SAVED, REORDER_HIDDEN, SAVED_HIDDEN } from "./useBoard";
 import type { TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
@@ -878,4 +878,123 @@ test("a reorder whose card leaves the column names no task", async () => {
     expect(screen.getByRole("status").textContent).toBe(REORDER_HIDDEN),
   );
   expect(screen.queryByText(/T-2\b/)).toBeNull();
+});
+
+// ---- Review round 5 (Codex round 4) ----
+
+// Finding 1 (AC20): the notice names no task while the task read is pending. After a 200 it shows
+// the ID and the link.
+test("the task ID stays hidden until the task read answers 200", async () => {
+  const task = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(PAGED, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: () => task.promise,
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1));
+  expect(screen.getByRole("status").textContent).toBe(MOVE_SAVED);
+  expect(screen.queryByText(/T-1\b/)).toBeNull();
+  await act(async () => {
+    task.resolve(json({ id: T1.id }));
+  });
+  await screen.findByRole("link", { name: "Open T-1" });
+  expect(screen.getByRole("status").textContent).toBe(
+    "T-1 moved to In Progress. The board does not show it now.",
+  );
+});
+
+// Finding 1: after a 403 or 404 the ID never shows, also not while the read was pending
+test.each([
+  [404, "not_found"],
+  [403, "forbidden"],
+])(
+  "the task ID never shows when the task read answers %i",
+  async (status, type) => {
+    const task = deferred();
+    const fetchMock = stubApi({
+      [BOARD]: answers(PAGED, HIDES),
+      [moveKey(T1)]: () => json(MOVED),
+      [TASK_READ]: () => task.promise,
+    });
+    renderBoard();
+    await screen.findByText("T-1");
+    drag("T-1", region(/^In Progress/));
+    await waitFor(() => expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1));
+    expect(screen.queryByText(/T-1\b/)).toBeNull();
+    await act(async () => {
+      task.resolve(json({ type, status }, status));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(SAVED_HIDDEN),
+    );
+    expect(screen.queryByText(/T-1\b/)).toBeNull();
+  },
+);
+
+// A pending answer that rejects when its abort signal fires, as fetch does
+function abortable(init: RequestInit | undefined): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => {
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+}
+
+// Finding 2 (AC19, AC20): a view change aborts a pending task read and frees the board queue. The
+// read of the new view runs next and decides. Here it shows the card, so the ID shows without a
+// link.
+test("a view change cancels the task read and the queue moves on", async () => {
+  let taskSignal: AbortSignal | undefined;
+  const fetchMock = stubApi({
+    [BOARD]: answers(PAGED, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: (init) => {
+      taskSignal = init?.signal ?? undefined;
+      return abortable(init);
+    },
+    [SORTED]: () => json(board([P1, MOVED])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "title" },
+  });
+  await waitFor(() => expect(callsTo(fetchMock, SORTED)).toHaveLength(1));
+  expect(taskSignal?.aborted).toBe(true);
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(
+      "T-1 moved to In Progress.",
+    ),
+  );
+  expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1);
+  expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
+});
+
+// Finding 2: a 401 that arrives after a view change still ends the session at once
+test("a late 401 on the task read after a view change ends the session", async () => {
+  const task = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(PAGED, HIDES),
+    [moveKey(T1)]: () => json(MOVED),
+    [TASK_READ]: () => task.promise, // ignores the abort signal, so its answer comes late
+    [SORTED]: () => json(board([P1, MOVED])),
+  });
+  const { onSignedOut } = renderBoard();
+  await screen.findByText("T-1");
+  drag("T-1", region(/^In Progress/));
+  await waitFor(() => expect(callsTo(fetchMock, TASK_READ)).toHaveLength(1));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "title" },
+  });
+  expect(onSignedOut).not.toHaveBeenCalled();
+  await act(async () => {
+    task.resolve(json({ type: "unauthenticated", status: 401 }, 401));
+  });
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
+  expect(screen.queryByRole("link", { name: "Open T-1" })).toBeNull();
 });

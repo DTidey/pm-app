@@ -223,17 +223,31 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
 // task ID and the link only when the task read answers 200 for this user. The read runs in the
 // current queue unit, so no other board request is in flight. A 403 or 404 gives the saved
 // notice without the ID and the link. A 401 ends the session. A card on the board needs no read.
+//
+// Round 5 (Codex findings 1 and 2): the move notice names the task only here, after the board
+// shows the card or the task read answers 200. The task read is a view read: a view change
+// aborts it and frees the queue, and a late 401 still ends the session (`read()`).
 async function decideSaved(ctx: Context) {
   const pending = ctx.moved;
   ctx.moved = null;
-  if (pending === null || shows(ctx.view(), pending.card.id)) {
+  if (pending === null) {
     return;
   }
-  const generation = ctx.generation();
-  const task = await ctx.request(() => getTask(pending.card.id, "background"));
-  if (generation !== ctx.generation()) {
-    ctx.moved = pending; // a view change during the read: the load of the new view decides
+  const label = WORKFLOW_LABELS[pending.status];
+  if (shows(ctx.view(), pending.card.id)) {
+    ctx.report(`${pending.card.display_id} moved to ${label}.`, "");
     return;
+  }
+  let task: ApiResult<unknown>;
+  try {
+    task = await read(ctx, ctx.generation(), (signal) =>
+      getTask(pending.card.id, "background", signal),
+    );
+  } catch (error) {
+    if (error instanceof FilterChanged) {
+      ctx.moved = pending; // a view change during the read: the load of the new view decides
+    }
+    throw error;
   }
   if (task.kind === "signed-out") {
     ctx.signedOut();
@@ -243,7 +257,6 @@ async function decideSaved(ctx: Context) {
     ctx.report(SAVED_HIDDEN, "");
     return;
   }
-  const label = WORKFLOW_LABELS[pending.status];
   ctx.report(`${pending.card.display_id} moved to ${label}. The board does not show it now.`, "");
   ctx.notes().saved(pending.card);
 }
@@ -251,6 +264,8 @@ async function decideSaved(ctx: Context) {
 // Round 4: the saved notice when the task read does not permit the link. It names no task.
 export const SAVED_HIDDEN = "The move is saved. The board does not show the task now.";
 export const REORDER_HIDDEN = "The reorder is saved. The board does not show the task now.";
+// Round 5: the move notice before the board or the task read permits the task ID.
+export const MOVE_SAVED = "The move is saved.";
 
 // A column answer replaces the column of the board answer it belongs to. The queue keeps the
 // answers in order. The identity check is the second line of defence.
@@ -333,7 +348,7 @@ async function move(
     return;
   }
   if (outcome.kind === "ok") {
-    ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
+    ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
     ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
