@@ -34,7 +34,7 @@ import {
 } from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
-import { type BoardView, useBoard } from "./useBoard";
+import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
@@ -81,7 +81,15 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
     setHidden(null);
   };
   const chosen = { order, done, filters };
-  const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, setHidden);
+  // Round 3 (AC-29): a denied board read clears the saved notice, its task ID and the link.
+  const notes: BoardNotes = {
+    saved: setHidden,
+    denied: () => {
+      setNotice("");
+      setHidden(null);
+    },
+  };
+  const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
@@ -183,6 +191,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           shown={shown}
           busy={busy}
           onCancel={(reason) => report(reason, "")}
+          onDragState={board.dragState}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
@@ -204,6 +213,7 @@ interface BoardColumnsProps {
   shown: BoardView;
   busy: boolean;
   onCancel: (reason: string) => void;
+  onDragState: (active: boolean) => void;
   onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   onLoadMore: (status: WorkflowState) => void;
@@ -216,7 +226,8 @@ interface BoardColumnsProps {
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
-  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel: props.onCancel }, busy);
+  const { onCancel, onDragState } = props;
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (

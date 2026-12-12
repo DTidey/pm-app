@@ -11,7 +11,7 @@
 // revisions when it starts. A reload during the drag can change them. The drop then sends nothing
 // and says why, so a stale drag never sends newer revisions (CON-01, KX-08). The drag-end cleanup
 // stays active while the board is busy, and a drop counts only when the drag started on this board.
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
 import type { WorkflowState } from "./labels";
@@ -28,6 +28,8 @@ export interface DragActions {
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   // A drop that sends nothing, with the reason.
   onCancel: (reason: string) => void;
+  // Round 3 (RT-02): true while a drag runs, so the board defers its background loads.
+  onDragState?: (active: boolean) => void;
 }
 
 type Handlers<T extends HTMLElement> = {
@@ -71,16 +73,29 @@ function unchanged(columns: Column[], dragged: Dragged) {
 
 export function useBoardDrag(columns: Column[], actions: DragActions, busy: boolean): BoardDrag {
   const [dragged, setDragged] = useState<Dragged | null>(null);
-  const { onMove, onReorder, onCancel } = actions;
+  const { onMove, onReorder, onCancel, onDragState } = actions;
   const enabled = onMove !== undefined && !busy;
+  const report = useRef(onDragState);
+  report.current = onDragState;
+  // The columns go away (a denial, another project): the drag ends with them.
+  useEffect(() => () => report.current?.(false), []);
+  const track = (next: Dragged | null) => {
+    setDragged(next);
+    report.current?.(next !== null);
+  };
 
   // `index` is the card that took the drop, or null for the column outside its cards.
   const drop = (target: Column, index: number | null) => {
     const started = dragged;
-    setDragged(null);
     if (started === null || onMove === undefined) {
+      track(null);
       return;
     }
+    act(started, target, index, onMove);
+    track(null); // after the action, so its request runs before a deferred load
+  };
+  type Move = NonNullable<DragActions["onMove"]>;
+  const act = (started: Dragged, target: Column, index: number | null, move: Move) => {
     const from = unchanged(columns, started);
     if (from === null) {
       onCancel(STALE_DRAG);
@@ -88,7 +103,7 @@ export function useBoardDrag(columns: Column[], actions: DragActions, busy: bool
     }
     if (from.column.status !== target.status) {
       const position = onReorder === undefined ? null : crossPlacement(target.items, index);
-      onMove(from.card, target.status, position ?? undefined);
+      move(from.card, target.status, position ?? undefined);
       return;
     }
     const placement = index === null ? null : dropPlacement(target.items, from.index, index);
@@ -108,7 +123,7 @@ export function useBoardDrag(columns: Column[], actions: DragActions, busy: bool
       drop(target, index);
     }
   };
-  const end = () => setDragged(null); // also while busy: a cancelled drag leaves nothing behind
+  const end = () => track(null); // also while busy: a cancelled drag leaves nothing behind
 
   return {
     dragging: dragged?.card.id ?? null,
@@ -120,7 +135,7 @@ export function useBoardDrag(columns: Column[], actions: DragActions, busy: bool
       return {
         draggable: true,
         onDragStart: (event) => {
-          setDragged({ card, status: column.status });
+          track({ card, status: column.status });
           // Firefox starts a drag only with data. The ID is a server ID, not user text.
           event.dataTransfer?.setData(CARD_DRAG_TYPE, card.id);
           event.dataTransfer?.setData("text/plain", card.id);

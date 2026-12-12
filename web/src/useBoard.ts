@@ -46,8 +46,19 @@ export interface Chosen {
 }
 
 export type Report = (notice: string, alert: string) => void;
-// Packet 044 round 2 (KX-08): a saved move whose card the reloaded board does not show.
-export type Saved = (card: TaskCard) => void;
+// Packet 044 (KX-08): `saved` names a saved move whose card the current board does not show.
+// Round 3: `denied` clears that notice and its link when a board read denies access (AC-29).
+export interface BoardNotes {
+  saved: (card: TaskCard) => void;
+  denied: () => void;
+}
+// Round 3 (RT-02): the drag state of the board. A background load waits for the drag end.
+interface DragGate {
+  active: boolean;
+  deferred: boolean;
+}
+// The answers of a board read that deny access. They apply at once, also during a drag.
+const DENIALS: ReadonlySet<Kind> = new Set<Kind>(["signed-out", "forbidden", "not-found"]);
 type Kind = ApiResult<unknown>["kind"];
 
 const MOVE_FAILURES: Partial<Record<Kind, string>> = {
@@ -89,7 +100,10 @@ interface Context {
   setMounted: (on: boolean) => void;
   signedOut: () => void;
   report: Report;
-  saved: Saved;
+  notes: () => BoardNotes;
+  drag: DragGate;
+  // Round 3 (KX-08): a saved move waits here until a load of the current view decides.
+  moved: { card: TaskCard; status: WorkflowState } | null;
 }
 
 type Run = <T>(work: () => Promise<T>) => Promise<T>;
@@ -194,7 +208,23 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
       ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
       : answer,
   );
+  if (answer.kind === "ok") {
+    decideSaved(ctx);
+  }
   return answer.kind;
+}
+
+// KX-08 (round 3): the board answer of the current view decides the saved message of a pending
+// move. A read that a filter change dropped does not decide: the next read of the new filter does.
+function decideSaved(ctx: Context) {
+  const pending = ctx.moved;
+  ctx.moved = null;
+  if (pending === null || shows(ctx.view(), pending.card.id)) {
+    return;
+  }
+  const label = WORKFLOW_LABELS[pending.status];
+  ctx.report(`${pending.card.display_id} moved to ${label}. The board does not show it now.`, "");
+  ctx.notes().saved(pending.card);
 }
 
 // A column answer replaces the column of the board answer it belongs to. The queue keeps the
@@ -279,15 +309,10 @@ async function move(
   }
   if (outcome.kind === "ok") {
     ctx.report(`${card.display_id} moved to ${WORKFLOW_LABELS[status]}.`, "");
+    ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3).
   const reloaded = await followUp(() => load(ctx, "background"));
-  if (outcome.kind === "ok" && reloaded === "ok" && !shows(ctx.view(), card.id)) {
-    // KX-08: the card falls outside the current filter or the loaded page
-    const label = WORKFLOW_LABELS[status];
-    ctx.report(`${card.display_id} moved to ${label}. The board does not show it now.`, "");
-    ctx.saved(card);
-  }
   if (outcome.kind !== "ok") {
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
@@ -323,28 +348,37 @@ export function useBoard(
   chosen: Chosen,
   onSignedOut: () => void,
   report: Report,
-  saved: Saved,
+  notes: BoardNotes,
 ) {
   const { busy, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
-  const latest = useRef({ chosen, csrfToken, onSignedOut, report, saved });
+  const latest = useRef({ chosen, csrfToken, onSignedOut, report, notes });
   useLayoutEffect(() => {
-    latest.current = { chosen, csrfToken, onSignedOut, report, saved };
+    latest.current = { chosen, csrfToken, onSignedOut, report, notes };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
   // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
+    const gate: DragGate = { active: false, deferred: false };
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     let generation = 0;
     let reads = new AbortController();
-    return {
+    const context: Context = {
       projectId,
       csrfToken: () => latest.current.csrfToken,
       view: () => (shown?.kind === "ok" ? shown.data : null),
       apply: (next) => {
         shown = next;
         setResult(next);
+        if (DENIALS.has(next.kind)) {
+          // Round 3 (AC-29): a denial applies at once. It ends the drag (the columns go), drops a
+          // deferred load and a pending saved message, and clears the saved notice and link.
+          gate.active = false;
+          gate.deferred = false;
+          context.moved = null;
+          latest.current.notes.denied();
+        }
       },
       chosen: () => latest.current.chosen,
       generation: () => generation,
@@ -374,15 +408,36 @@ export function useBoard(
       },
       signedOut: () => latest.current.onSignedOut(),
       report: (notice, alert) => latest.current.report(notice, alert),
-      saved: (card) => latest.current.saved(card),
+      notes: () => latest.current.notes,
+      drag: gate,
+      moved: null,
     };
+    return context;
   });
   // Every board unit runs in the queue and stops quietly when the board closed.
   const unit = useCallback(
     (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
     [run],
   );
-  useBoardLoads(unit, ctx, chosen);
+  // Round 3 (RT-02): a background load waits while a drag runs, and runs once after it.
+  const background = useCallback(() => {
+    if (ctx.drag.active) {
+      ctx.drag.deferred = true;
+      return Promise.resolve(undefined);
+    }
+    return unit(() => load(ctx, "background"));
+  }, [unit, ctx]);
+  const dragState = useCallback(
+    (active: boolean) => {
+      ctx.drag.active = active;
+      if (!active && ctx.drag.deferred) {
+        ctx.drag.deferred = false;
+        void unit(() => load(ctx, "background"));
+      }
+    },
+    [unit, ctx],
+  );
+  useBoardLoads(unit, ctx, chosen, background);
   // Review round 6: a write that a child component sends (Create task) also runs in the queue and
   // through `request`. It resolves to null when the board closed, so the caller does nothing more.
   // The raw queue stays inside this hook, so no call site can bypass the guard.
@@ -395,7 +450,9 @@ export function useBoard(
     result,
     busy,
     guarded,
-    refresh: (interaction: Interaction) => unit(() => load(ctx, interaction)),
+    refresh: (interaction: Interaction) =>
+      interaction === "background" ? background() : unit(() => load(ctx, interaction)),
+    dragState,
     loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
     move: (card: TaskCard, status: WorkflowState, drop?: Placement) =>
       unit(() => move(ctx, card, status, drop)),
@@ -411,17 +468,18 @@ function useBoardLoads(
   unit: (work: () => Promise<unknown>) => Promise<undefined>,
   ctx: Context,
   chosen: Chosen,
+  background: () => Promise<undefined>,
 ) {
   const mountInteraction = useContext(MountInteraction);
   useEffect(() => {
     ctx.setMounted(true);
-    const onFocus = () => void unit(() => load(ctx, "background"));
+    const onFocus = () => void background(); // round 3: deferred while a drag runs
     window.addEventListener("focus", onFocus);
     return () => {
       ctx.setMounted(false);
       window.removeEventListener("focus", onFocus);
     };
-  }, [unit, ctx]);
+  }, [ctx, background]);
 
   const first = useRef(true);
   const { order, done } = chosen;
