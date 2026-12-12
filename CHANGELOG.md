@@ -230,6 +230,7 @@ Release policy:
   - the create locks the actor and assignee `user` rows `FOR KEY SHARE` in ID order before the task insert (DEC-29.4, step 5). The lock and the per-assignment effects move to `api/src/pm/modules/tasks/assignment.py`, which the assignee add shares
   - the form offers the eligible people of the project through the existing people route. A "Before you save" section shows the project owner, the responsible team and the visibility. Create waits for the notes. No new route and no migration.
   - review round 2: the form keeps only people that the last successful list confirmed, and an access loss clears the choice. The notes state the full AC-15, AC-17, LIF-03, AC-02, AC-03 and AC-04 conditions.
+  - review round 3: a `404` or `403` of the project read also clears the people. A queued create builds its body when it starts and sends nothing when the notes changed. The owner note adds the AC-04 and DEC-32.1 conditions.
 - The live subscriptions and the per-recipient check (packet `028-live-subscriptions`, DEC-45, DEC-47.15, AC-27, ADR-0009):
   - the client messages `subscribe {sub, topic}` and `unsubscribe {sub}` for `project-board:{id}`, `task:{id}` and `user:{id}`. The check uses the REST read policy in a snapshot that loads the actor first. The answer is `subscribed {sub}`
   - a denied, missing, hidden or unknown topic gets `error {sub, code: not_found}`. The 51st subscription gets `error {sub, code: limit}`. A malformed message or a duplicate open `sub` closes with `protocol`

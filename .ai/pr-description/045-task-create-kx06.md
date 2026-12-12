@@ -10,7 +10,7 @@
 
 ## Notes text and its source
 Review round 2 states the full condition of each rule.
-- Owner note (AC-15, AC-17, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived."
+- Owner note (AC-15, AC-17, AC-04, DEC-32.1, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived. The project owner has these rights only as a Contributor or service administrator who is not suspended. Membership of a retired team does not count."
 - Team note without a team: "Responsible team: choose a team."
 - Team note with a team: "Responsible team: <team name>."
 - A restricted project adds a sentence to the team note (AC-04, AC-18). The sentence is "Members of <team name> can read the task only if they have access to <project name>."
@@ -38,9 +38,9 @@ Review round 2 states the full condition of each rule.
 - [x] AC4: A create with assignees writes, in one transaction: the `task.created` activity, then one `task.assignee_added` activity for each person in ascending ID order. It writes one notification for each person other than the actor, which names that activity row. The outbox gets `column.changed {created}` and then one `notifications.changed` for each notified person, with the payload keys of the assignee add. A self-assignment writes the activity but no notification and no `notifications.changed`.
 - [x] AC5: The create with assignees takes its locks in the DEC-29.4 order of "Lock order", with the exact records and modes. The `user` rows come in ascending ID order in both ID orders of actor and assignee. No lock is upgraded. A create without assignees keeps its packet 035 records. A create that fails the assignee check takes no `user` lock. The lock inventory lists the moved `lock_users()` and the new insert site.
 - [x] AC6: Concurrency tests with holds, not sleeps, in both orders. The two writes are an operational create with a team member as assignee and the removal of that member from the team. The second write waits for a lock of the first. No database error reaches the retry check. Create first: the task has the assignee, and the membership is gone. Removal first: the create gets `422 invalid_reference`, and no task exists.
-- [x] AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a successful reload is removed and does not come back after a later failed reload. A reload with `404` or `403` clears the choice. A failed list shows its message, and the form still creates the task without assignees.
+- [x] AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a successful reload is removed and does not come back after a later failed reload. A reload with `404` or `403` clears the choice. A project read with `404` or `403` clears the list and the choice too. A failed list shows its message, and the form still creates the task without assignees.
 - [x] AC8: The web form shows the "Before you save" notes with the texts of "Web (KX-06)". The team note changes when the user changes the team. The visibility note follows the project visibility. "Create" stays disabled until the notes are shown. A failed project read shows its message and "Try again".
-- [x] AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013.
+- [x] AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013. A queued create sends the people and the team that are current when it starts. It sends nothing when the notes changed while it waited.
 - [x] AC10: The new controls have labels and are native controls: one select and named buttons ("Add", "Remove <name>", "Try again"). The notes are a section with a heading. (AT-31, Increment 2 part, keyboard and simple pointer.)
 - [x] AC11: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
 
@@ -100,6 +100,17 @@ Review round 2 states the full condition of each rule.
   - The team select and the project notes already show only values of the last answer, so no other stale value stays.
   - The lock recorder "several" case already sends a list out of ID order.
   - The web body test asserts the order of choice, which differs from ID order.
+
+## Review round 3
+- Finding 1 (blocking, AC-29): a `404` or `403` answer of the project read now clears the people list and the choice too. The people read already did so. No list shows again until a people read follows a successful project read.
+- Finding 2 (blocking, AC-29 queued update): a create that waits in the board queue builds its body when it starts. It uses the current team and the current confirmed people.
+- The form keeps the notes that the user saw at Create. When they changed while the create waited, no request goes out. The form shows "The notes changed. Read them and create again."
+- The form does not close the race after the request goes out. The server checks eligibility again in the write transaction.
+- Finding 3 (AC-04, DEC-32.1): the owner note now says that the owner acts only when not suspended. It also says that membership of a retired team does not count.
+- Generalising checks:
+  - The teams read hides every team after a failed answer, and the queued create reads the current team.
+  - The notes show only a successful project answer, and Create waits for it.
+  - Each note sentence states the full condition of the rules that it cites.
 
 ## Open Risks
 - The concurrency test proves the order for one interleaving of each order. The DEC-29.4 recorder test is the general argument.

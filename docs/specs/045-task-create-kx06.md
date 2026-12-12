@@ -153,12 +153,14 @@ The form keeps title, description and responsible team, as in packet 013. New, b
 - The form shows and sends only people that the last successful list confirmed (review round 2):
   - a successful reload removes every absent person from the choice
   - a reload that answers `404` or `403` (access loss) clears the choice
+  - review round 3 (AC-29): a `404` or `403` answer of the project read also clears the list and the choice
+  - after an access loss, no list shows until a successful people read follows a successful project read
   - any other failed reload keeps the last successful list, so a removed person never comes back.
 - A failed list shows "The people list failed to load. You can create the task without assignees." The form can still create the task.
 - The body holds `assignee_ids` only when the user chose at least one person.
 
 **Owner, team and visibility notes.** A section with the heading "Before you save". It reads the project (`GET /api/v1/projects/{project_id}`) and the chosen team. The notes are:
-- Owner note (AC-15, AC-17, AC-04, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived."
+- Owner note (AC-15, AC-17, AC-04, DEC-32.1, LIF-03): "Project: <project name>. Project owner: <owner name>. Moving the task to another project needs a service administrator, or a person who owns both projects. Moving the task out of the project to operational work needs a service administrator, or the project owner as a member of the responsible team. Each project of a move must be open: Planned, Active or On Hold, and not archived. The project owner has these rights only as a Contributor or service administrator who is not suspended. Membership of a retired team does not count."
 - With no team chosen: "Responsible team: choose a team."
 - With a team chosen: "Responsible team: <team name>."
 - With a team chosen and a restricted project, the team note adds a sentence (AC-04, AC-18). The sentence is "Members of <team name> can read the task only if they have access to <project name>."
@@ -170,7 +172,8 @@ Sources of the notes, with the full condition of each rule:
 - AC-15: project A to project B needs the owner of both projects or an administrator. Project to operational work needs the source owner or an administrator.
 - AC-17: operational work also needs membership of the destination team or administrator authority. The server applies both rules to a project-link change (packet 043).
 - AC-03 and AC-04: the owner, named grantees and members of granted teams read a restricted project task, with role limits. Suspension comes first.
-- DEC-32.1: a retired team gives no access.
+- DEC-32.1: a retired team gives no access. This also applies to the team membership condition of AC-17.
+- AC-04: an owner must be an enabled Contributor or administrator to use owner business-write powers.
 - AC-18: team membership never opens a restricted project.
 - AC-02: a Portfolio viewer reads no task record. A viewer reads the task counts of a project only where the viewer can read that project.
 - The notes name no grantee, because only the owner and administrators read the grant list (AC-12).
@@ -180,6 +183,10 @@ The team note changes when the user changes the team.
 
 Before save:
 - "Create" stays disabled until the notes are shown. KX-06 asks for the notes "before the user saves".
+- Review round 3 (AC-29, queued update): a create can wait in the board queue. It builds its body when it starts, from the current team and the current confirmed people.
+- The form keeps the notes that the user saw at Create. The queued create compares them with the current notes when it starts.
+- When the notes changed, or the project read lost access, the create sends nothing. The form shows "The notes changed. Read them and create again."
+- The form does not close the race after the request goes out. The server checks eligibility again in the write transaction.
 - A failed project read shows "The owner and visibility notes failed to load. Create waits for them." and a "Try again" button.
 
 Errors:
@@ -208,9 +215,9 @@ POST /api/v1/tasks
 - AC4: A create with assignees writes, in one transaction: the `task.created` activity, then one `task.assignee_added` activity for each person in ascending ID order. It writes one notification for each person other than the actor, which names that activity row. The outbox gets `column.changed {created}` and then one `notifications.changed` for each notified person, with the payload keys of the assignee add. A self-assignment writes the activity but no notification and no `notifications.changed`.
 - AC5: The create with assignees takes its locks in the DEC-29.4 order of "Lock order", with the exact records and modes. The `user` rows come in ascending ID order in both ID orders of actor and assignee. No lock is upgraded. A create without assignees keeps its packet 035 records. A create that fails the assignee check takes no `user` lock. The lock inventory lists the moved `lock_users()` and the new insert site.
 - AC6: Concurrency tests with holds, not sleeps, in both orders. The two writes are an operational create with a team member as assignee and the removal of that member from the team. The second write waits for a lock of the first. No database error reaches the retry check. Create first: the task has the assignee, and the membership is gone. Removal first: the create gets `422 invalid_reference`, and no task exists.
-- AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a successful reload is removed and does not come back after a later failed reload. A reload with `404` or `403` clears the choice. A failed list shows its message, and the form still creates the task without assignees.
+- AC7: The web form shows the "Add assignee" picker with the eligible people of the project, every page. The user adds and removes people. The create body holds `assignee_ids` only when the user chose people. A chosen person missing from a successful reload is removed and does not come back after a later failed reload. A reload with `404` or `403` clears the choice. A project read with `404` or `403` clears the list and the choice too. A failed list shows its message, and the form still creates the task without assignees.
 - AC8: The web form shows the "Before you save" notes with the texts of "Web (KX-06)". The team note changes when the user changes the team. The visibility note follows the project visibility. "Create" stays disabled until the notes are shown. A failed project read shows its message and "Try again".
-- AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013.
+- AC9: On `422 invalid_reference` the form shows its message and reloads the teams, the people and the project. The entered text and the still eligible chosen people stay. A `422` validation message at `assignee_ids` shows at the picker with `aria-describedby`. A pending create blocks a second submission, as in packet 013. A queued create sends the people and the team that are current when it starts. It sends nothing when the notes changed while it waited.
 - AC10: The new controls have labels and are native controls: one select and named buttons ("Add", "Remove <name>", "Try again"). The notes are a section with a heading. (AT-31, Increment 2 part, keyboard and simple pointer.)
 - AC11: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
 

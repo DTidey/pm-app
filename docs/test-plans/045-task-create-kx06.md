@@ -54,6 +54,8 @@ Web tests (Vitest, `web/src/TaskFormAssignees.test.tsx` unless named):
   - "a chosen person missing from the reloaded list is dropped"
   - "a removed person stays removed after a failed reload" (review round 2)
   - "a not-found reload clears every chosen person" (review round 2)
+  - "a not-found project read clears the people when the people reload fails" (review round 3)
+  - "a not-found project read clears the people while the people reload is pending" (review round 3)
   - "a failed people list still allows a create without assignees"
   - the packet 013 tests in `TaskForm.test.tsx`: a body with no chosen person has no `assignee_ids`
 - AC8:
@@ -64,6 +66,8 @@ Web tests (Vitest, `web/src/TaskFormAssignees.test.tsx` unless named):
   - "invalid_reference reloads the people and keeps the eligible choice"
   - "a validation message at assignee_ids shows at the picker"
   - "invalid_reference reloads the team list without the old team" in `TaskForm.test.tsx`
+  - "a queued create does not send a person that a reload removed" (review round 3)
+  - "a queued create sends nothing when the notes changed" (review round 3)
 - AC10: the role and label queries of the tests above find these controls:
   - the group "Assignees (optional)" and the select "Add assignee"
   - the buttons "Add", "Remove <name>" and "Try again"
@@ -94,4 +98,10 @@ Web tests (Vitest, `web/src/TaskFormAssignees.test.tsx` unless named):
 - Finding 2: the notes state the full AC-15, AC-17, LIF-03, AC-02, AC-03 and AC-04 conditions. The two notes tests assert the new text.
 - Finding 3: the order tests send the IDs in descending order.
 - Finding 4: each test of a mapping has its own bullet.
+
+## Review round 3
+- Finding 1: two new Vitest cases cover a project read with `404` while the people reload fails or is still pending.
+- Finding 2: two new Vitest cases hold the board queue with a Refresh. A people reload or a project reload then changes the form while the create waits.
+- Finding 3: the organisation notes test asserts the new owner note.
+- All four new cases fail against the round 2 version of `TaskForm.tsx`. They pass against the round 3 version.
 

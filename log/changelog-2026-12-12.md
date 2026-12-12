@@ -105,3 +105,14 @@
 - A note that shortens a rule tells the user something false. For example, an owner of one project alone cannot move the task to another project.
 - So each note states the full AC-15, AC-17, AC-02, AC-03 and AC-04 condition. The owner note also states LIF-03, because the server checks it on every move.
 
+## Packet 045 review round 3: why the project read also clears the people
+- The people list belongs to the project. When the project read answers `404` or `403`, the user lost access to the project and so to its people (AC-29).
+- A people reload can fail with `500` or still wait. So the form cannot wait for the people read to clear the names.
+- After an access loss, a late successful people answer does not show the list again. A people read must follow a successful project read. The form asks for it at once.
+
+## Packet 045 review round 3: why a queued create checks the notes again
+- A create can wait in the board queue behind a Refresh. A reload can change the people or the notes in that time.
+- The create builds its body when it starts, from refs, as it reads the CSRF token. So it never sends a person that the form removed.
+- The user confirmed the notes that the form showed at Create. When they changed, the create sends nothing and asks the user to read them again.
+- No new loading state in `useApiData`: the check compares the last successful answers only. The server checks eligibility in the write transaction for the race after the send.
+
