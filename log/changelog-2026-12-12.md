@@ -33,3 +33,33 @@
 ## Why the screen copies its checks
 - `push()` can merge new checks into an item while the screen waits for PostgreSQL. The old code read the check counts again after the query, so one item used the results of the next one.
 - The screen now copies the checks of each item before the query. A result applies only to an item whose checks did not change. A changed item stays pending, and the next screen decides.
+
+# Packet 028, review round 4 (David, PM-85 A)
+
+## Why the examination reads the access changes in its snapshot
+- The watcher copied the changes that the hub gave before it opened the user snapshot. A change that committed between the two was in the snapshot but not in the copy, so the state before was wrong.
+- Each user snapshot now reads the `access.changed` rows of the outbox after the position up to which each inbox was examined. The hub events only wake the watcher.
+
+## Why a subscribe checks the hub cursor in the step that registers it
+- The hub gave events after the subscribe snapshot while the subscription was not in the topic index. Those events reached no one.
+- One synchronous step now compares the hub cursor with the cutoff and registers. A cursor past the cutoff means a missed event, so the snapshot runs again. A slow snapshot gets at least one retry. After that, a fixed bound applies, and the connection fails closed.
+
+## Why an item merges only into an item that holds all its checks
+- A merge in place kept the position of the first item. When that item was hidden, the readable frame moved ahead of another readable frame.
+- When the queued item holds every check of the new item, it leaves whenever the new item leaves, and not later. So that merge changes nothing that the client sees. Any other identical item queues on its own, and the hand-off sends the first one that passes.
+
+## Why the retained checks have a bound
+- A folded refetch collected one check for each folded event, with no limit.
+- A frame now retains at most 64 checks, and the pending ceiling counts each one. At the bound, the refetch keeps the check of its topic. This is an Open Risk: under load, the refetch can leave for a readable topic whose events were all hidden.
+
+## Why the scope events queue before a late closure
+- AC11 needs the scope frame before the closure. A hub later than the 2-second wait let the closure go first.
+- The user snapshot reads the frame events of each closing topic after the hub cursor. At apply, the watcher queues those that the hub has not given. The subscription leaves the index in the same step, so each event reaches it once.
+
+## Why a closure has a delivery deadline
+- A hand-off can wait on the session row lock with no bound (DEC-37.15). A queued closure then waited too.
+- A timer fires 2 seconds after the closure queues. If the closure is still in the queue, the connection closes with `unavailable`. The close request cancels the waiting hand-off.
+
+## Why further cases are Open Risks
+- David decided PM-85 A: this is the last round, and further race cases of this class are non-blocking.
+- The real control is the check before send under both locks, with the fail-closed deadline. A race case can give an extra frame, an extra refetch or a late closure. It cannot give a frame that the check before send denies.

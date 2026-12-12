@@ -140,3 +140,27 @@ Changes to earlier tests:
 - `test_live_watch_order.py`, `test_live_inbox_before.py` and `test_live_access_watch.py`: `_read_revision()` returns the revision only.
 
 Rules check: the spec, "Rules of the live check", maps every path to R1, R2 and R3. It also lists every value read before an `await` and used after it. The review found no case beyond the findings. One guard became redundant and is gone: the open-subscription test in `LiveConnection.refetch()`. The send-time binding does the same test.
+
+## Round 4 (Codex review of `d72910c`, David PM-85 A)
+Each new test ran first against the code of `d72910c`, with no code change. Then the code changed, and the test passed.
+
+| Finding | Test | On `d72910c` | After the fix |
+|---|---|---|---|
+| 1 | `test_live_round4.py::test_change_between_copy_and_snapshot` | Failed: an inbox with no change got `view.refetch` | Passes: no frame |
+| 2 | `test_live_round4.py::test_event_during_subscribe_check` | Failed: the cutoff was before the event, and no frame came | Passes: the snapshot ran again |
+| 3 | `test_live_queue_bounds.py::test_retained_checks_are_bounded` | Failed: one frame kept 192 checks | Passes: the topic check only |
+| 3 | `test_live_queue_bounds.py::test_checks_count_toward_ceiling` | Failed: the checks did not count | Passes |
+| 4 | `test_live_queue_bounds.py::test_hidden_first_duplicate_keeps_order` | Failed: order `k`, `y` | Passes: `y`, `k` with and without the hidden event |
+| 4 | `test_live_round4.py::test_hidden_duplicate_queued_first` | Failed: order `k`, `y` | Passes |
+| 5 | `test_live_round4.py::test_scope_event_when_hub_is_late` | Failed: the closure came with no scope frame | Passes: one `task.changed`, then the closure |
+| 6 | `test_live_round4.py::test_closure_deadline_fails_closed` | Failed: no close while the hand-off waited on the session row | Passes: 4002 within 5 seconds |
+
+`test_live_checks.py::test_permitted_in_batches` (finding 3) also passes on `d72910c`: one query of 1,200 IDs works. It shows that the batches give the same results.
+
+Changes to earlier tests:
+- `test_live_access_watch.py::test_change_during_subscribe`: the retry of finding 2 now sees the change, so the answer can be the denial.
+- `test_live_access_watch.py::test_examination_failure_fails_closed` and `test_live_watch_order.py::test_stalled_examination_closes_within_deadline` patch `_Decision.examine`.
+- `test_live_screen.py::test_grown_checks_do_not_shift_results`: only a fold grows the checks of a queued frame now, so the test grows one through a fold.
+- `test_live_handoff_bound.py`: its screen has the new `sent()` method.
+
+Run on `d1f7a52`: pytest 3,262 passed, 0 skipped, with Docker for every testcontainers test. Vitest 546 passed.

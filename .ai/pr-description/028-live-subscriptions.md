@@ -5,7 +5,11 @@
   - Each message passes `MessageGate` first. A malformed message or a duplicate open `sub` closes with 1008 `protocol`.
   - The check runs the REST read policy (`visible_projects()` with `project.board.read`, `visible_tasks()`, the own inbox with `inbox.use`) in `actor_snapshot()`.
   - Allowed: `subscribed {sub}`. Denied, missing, hidden or unknown: `error {sub, code: not_found}`. The 51st: `error {sub, code: limit}`.
-- Event frames (`pm.live.fanout`, `pm.live.registry`): `column.changed {sub, column, change}` and `task.left_board {sub, task_id}` on board topics, `task.changed {sub, task_id, change}` on the task topic and `notifications.changed {sub}` on the own `user` topic. `access.changed` never becomes a frame.
+- Event frames (`pm.live.fanout`, `pm.live.registry`), by topic:
+  - board topics: `column.changed {sub, column, change}` and `task.left_board {sub, task_id}`
+  - the task topic: `task.changed {sub, task_id, change}`
+  - the own `user` topic: `notifications.changed {sub}`.
+  - `access.changed` never becomes a frame.
 - The check before send (`pm.live.handoff`, `pm.live.checks`):
   - `hand_off()` takes a `Screen`. After the `disclosure_revision` lock and the session step, it loads the actor and checks the batch with at most three queries.
   - A task frame passes when the recipient reads the task now or in its old scope (`scope_visible()`, New in `pm.policy.selectors`).
@@ -34,7 +38,7 @@
 - [x] AC2: A denial gets `error {sub, code: not_found}`, the same bytes as for a missing record (AT-83, AT-92 viewer part).
 - [x] AC3: The 51st open subscription gets `error {sub, code: limit}`. After an unsubscribe a new one succeeds.
 - [x] AC4: The hub events become the frames of the spec table, with the listed keys only (AT-100, AT-104 rank part). A subscribe waits for the first hub cursor.
-- [x] AC5: `hand_off()` checks every event frame after both locks, for the old and the new scope, within the send budget. A frame whose check or binding fails is dropped and counted. A pending item never closes the connection and never changes the order of frames (AT-102).
+- [x] AC5: `hand_off()` checks every event frame and every `view.refetch` after both locks, for the old and the new scope, within the send budget. A frame whose check or binding fails is dropped and counted. A pending item never closes the connection and never changes the order of frames (AT-102).
 - [x] AC6: Membership removal and downgrade close the subscription within 5 seconds. Suspension closes the connection. A remaining route keeps it (AT-88).
 - [x] AC7: The operational-task team change closes the old-team task subscription and sends `view.refetch` to the inbox. The refetch omits the entry. An unrelated connected user gets no frame. Both states use the same policy inputs. The refetch is bound to its subscription, gets its topic check and counts only the changes after its cutoff.
 - [x] AC8: The 1-second revision read closes a subscription without the hub. No registration escapes an examination. Unconfirmed access closes every connection with `unavailable` within 5 seconds of the last confirmed state.
@@ -131,6 +135,33 @@ Generalising check: the spec lists every value read before an `await` and used a
 Round 3 results, on `8eb5652` (the code of round 3. The docs commit after it changes Markdown only):
 - `make lint` commands: ruff check, ruff format check, mypy (293 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
 - pytest: 3,253 passed, 0 skipped, no xfail. Docker ran every testcontainers test.
+- Vitest: 546 passed in 26 files. The web build and the no-eval check pass.
+- `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
+- `make precommit` commands: the ruff and ruff-format hooks pass.
+- `.github/scripts/validate_pr.py` passes on this PR draft.
+
+## Round 4 (Codex review of `d72910c`, David PM-85 A, last round)
+Hermes judged findings 1 to 7 valid. Each code fix has a test that failed on `d72910c` first:
+1. The examination reads the `access.changed` rows in each user snapshot, after the position up to which each inbox was examined. Test: `test_change_between_copy_and_snapshot` (failed: an inbox with no change got `view.refetch`).
+2. After the subscribe snapshot, one synchronous step compares the hub cursor with the cutoff and registers. If the cursor passed it, the snapshot runs again, within a fixed bound, then the connection fails closed. Test: `test_event_during_subscribe_check` (failed: the cutoff was before the event, and no frame came).
+3. A frame retains at most 64 checks, and the pending ceiling counts them. At the bound, a folded refetch keeps only its topic check. The access query runs in batches. Tests: `test_retained_checks_are_bounded` (failed: 192 checks), `test_checks_count_toward_ceiling` (failed), `test_permitted_in_batches`.
+4. An item merges only into an item that already holds all its checks. The hand-off sends the first authorised one of identical frames in a batch. Tests: `test_hidden_first_duplicate_keeps_order` and `test_hidden_duplicate_queued_first` (both failed: order `k`, `y`).
+5. When the hub is late, the watcher queues the committed scope events of a closing topic before the closure, each with its check. Test: `test_scope_event_when_hub_is_late` (failed: the closure came with no scope frame).
+6. `subscription.closed` has a delivery deadline of 2 seconds, then the connection closes with `unavailable`. Test: `test_closure_deadline_fails_closed` (failed: no close while the hand-off waited on the session row).
+7. The spec states the topic check of `view.refetch` in both sections. This summary splits the event list by topic.
+
+Open Risks (David, PM-85 A): further race cases of this class are non-blocking. The real control is the check before send under both locks, with the fail-closed deadline. The spec, "Risks and open items", has a section "Open Risks".
+
+Generalising check of `api/src/pm/live/`:
+- Reads outside the decision snapshot: the revision read only starts an examination. The screen reads in its own transaction, but it only drops. The cursor checks are synchronous. No other case.
+- Unbounded lists for each frame: the retained checks (now 64) and the queued scope events of a closure (200). The other lists are bounded by the subscriptions or the message rate.
+- Queued controls without a deadline: `view.refetch` only. No rule sets one, and it is listed under Open Risks.
+
+Changes to earlier tests: the subscribe race test accepts a denial after the retry, and the stalled examination tests patch `_Decision.examine`. The screen test grows a frame through a fold, the only way that a queued frame gains checks now.
+
+Round 4 results, on `d1f7a52` (the code of round 4. The docs commit after it changes Markdown only):
+- `make lint` commands: ruff check, ruff format check, mypy (295 files), import-linter (4 contracts kept), `tsc` and ESLint. All pass.
+- pytest: 3,262 passed, 0 skipped, no xfail. Docker ran every testcontainers test.
 - Vitest: 546 passed in 26 files. The web build and the no-eval check pass.
 - `make security` commands: Bandit, pip-audit (no known vulnerabilities), `npm audit` in `web/` and `e2e/` (0 vulnerabilities).
 - `make precommit` commands: the ruff and ruff-format hooks pass.
