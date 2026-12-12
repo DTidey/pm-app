@@ -87,6 +87,10 @@ Review round 2 states the full condition of each rule.
 - `docs/reviews/increment-2-acceptance.md`, section 7.2: the row "Project/task creation" can change from "Partly built" to "Built" when this packet merges.
 - A team board create form (Increment 3) needs a candidate read for operational tasks, by team. We recommend `GET /api/v1/teams/{team_id}/assignee-candidates` with `actor_snapshot()` and a route inventory entry.
 - Spec 041 names `_lock_users()` in `assignees.py`. This packet moves it to `assignment.py` as `lock_users()`. We recommend a one-line note in spec 041 with the next docs pass.
+- Board refresh `404` after a revoke (`web/src/Board.tsx:155`, review round 3 finding 1): the create form stays open with the names. A create in the queue behind that refresh can still send the IDs. Proposed fix: close the form and clear the choice on that answer. The server refuses the write.
+- Old people answer on recovery (`web/src/TaskForm.tsx:80`, finding 2): an older people answer can come in the same render as a recovered project read. Then the old list shows again. Proposed fix: tag each people read with a sequence number and keep only the latest.
+- Queued create and a pending project read (`web/src/TaskForm.tsx:170`, finding 3): a create in the queue can start before a newer project read gives its answer. Proposed fix: wait for the newer project read before the create builds its body.
+- No message when the server refuses the people read (`web/src/TaskForm.tsx:257`, finding 4): the picker shows no "unavailable" text on `403` or `404`. Proposed fix: show "People are not available for this project."
 
 ## Parallel packets
 - Packets 044 and 046 start from the same `main` commit. This packet changes `web/src/TaskForm.tsx`, `web/src/boardApi.ts` (two additions), `web/src/projectsApi.ts`, `web/src/testSupport.ts`, `web/src/App.test.tsx` (form stubs only) and the task create API. Packet 044 also changes `web/src/boardApi.ts` and the task API files. The packet that merges second merges `main` and keeps both.
@@ -117,3 +121,4 @@ Review round 2 states the full condition of each rule.
 - The concurrency test proves the order for one interleaving of each order. The DEC-29.4 recorder test is the general argument.
 - The notes text is a P choice of this packet. No requirement gives the exact words. David can change the words without an API change.
 - The picker reads every eligible person of the project. At FIX-02 scale the list is short. A large organisation needs a search picker later.
+- The form handles browser-side races on a best-effort basis (David decided this after review round 3). The server create transaction is the control. It checks access and assignee eligibility again in the write. Codex review round 3 at `179cb9c` found these browser cases. The follow-ups below record them.
