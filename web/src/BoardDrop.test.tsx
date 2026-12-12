@@ -31,6 +31,7 @@ import {
   json,
   settle,
   stubApi,
+  taskFormRoutes,
 } from "./testSupport";
 
 const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
@@ -671,6 +672,7 @@ test("a filter change that still shows the moved card gives no link", async () =
 // the background. That refresh waits for the drag end too, so no card moves under the drag.
 test("the refresh after a create waits for the drag end", async () => {
   const fetchMock = stubApi({
+    ...taskFormRoutes(), // packet 045: the form reads the project and the eligible people
     [BOARD]: answers(board([T1, P1]), board([T1, P1, card(3, "todo")])),
     [TEAMS]: () =>
       json({
