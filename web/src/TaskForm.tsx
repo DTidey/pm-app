@@ -1,14 +1,19 @@
 // Packet 013: Create task on a project board (KX-06, AC-06). The project context is fixed.
-import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
+// Packet 045 (KX-06): optional multiple assignees, and the owner, team and visibility notes
+// before save.
+import { type FormEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult } from "./api";
-import { createTask } from "./boardApi";
+import type { ApiResult, Interaction } from "./api";
+import { type Person, createTask, listEligiblePeople } from "./boardApi";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
+import { getProject } from "./projectsApi";
+import { TaskAssigneePicker } from "./TaskAssigneePicker";
+import { TaskCreateNotes } from "./TaskCreateNotes";
 import { type Team, listUsableTeams } from "./teamsApi";
 import { useApiData } from "./useApiData";
 
-const FIELDS = ["title", "description", "team_id"];
+const FIELDS = ["title", "description", "team_id", "assignee_ids"];
 
 export interface CreatedTask {
   display_id: string;
@@ -34,10 +39,20 @@ function selectedTeam(teams: Team[], chosen: string): string {
   return teams.length === 1 ? teams[0].id : "";
 }
 
+// Packet 045: a chosen person who is not in the reloaded list is dropped, so the form never sends
+// that person (the packet 013 team rule). A failed list keeps the choice: the server checks it.
+function stillEligible(chosen: Person[], people: Person[] | null): Person[] {
+  if (people === null) {
+    return chosen;
+  }
+  const eligible = new Map(people.map((person) => [person.id, person]));
+  return chosen.flatMap((person) => eligible.get(person.id) ?? []);
+}
+
 function messageOf(result: ApiResult<unknown>): string {
   switch (result.kind) {
     case "invalid-reference":
-      return "The team or the project is not available. The team list is reloaded.";
+      return "The team, the project or a chosen person is not available. The lists are reloaded.";
     case "forbidden":
       return "You cannot create a task in this project.";
     default:
@@ -56,6 +71,11 @@ export function TaskForm(props: TaskFormProps) {
     token.current = csrfToken;
   });
   const teamsData = useApiData(listUsableTeams, onSignedOut);
+  const loadPeople = useCallback((i: Interaction) => listEligiblePeople(projectId, i), [projectId]);
+  const peopleData = useApiData(loadPeople, onSignedOut);
+  const loadProject = useCallback((i: Interaction) => getProject(projectId, i), [projectId]);
+  const projectData = useApiData(loadProject, onSignedOut);
+  const [chosenPeople, setChosenPeople] = useState<Person[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [chosenTeam, setChosenTeam] = useState("");
@@ -65,6 +85,9 @@ export function TaskForm(props: TaskFormProps) {
 
   const teams = teamsData.result?.kind === "ok" ? teamsData.result.data : [];
   const teamId = selectedTeam(teams, chosenTeam);
+  const people = peopleData.result?.kind === "ok" ? peopleData.result.data : null;
+  const assignees = stillEligible(chosenPeople, people);
+  const project = projectData.result?.kind === "ok" ? projectData.result.data : null;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -79,6 +102,7 @@ export function TaskForm(props: TaskFormProps) {
       project_id: projectId,
       ...(description !== "" && { description }),
       ...(teamId !== "" && { team_id: teamId }),
+      ...(assignees.length > 0 && { assignee_ids: assignees.map((person) => person.id) }),
     };
     const result = await (run ?? direct)(() => createTask(body, token.current));
     if (result === null) {
@@ -96,6 +120,8 @@ export function TaskForm(props: TaskFormProps) {
       setErrors({ [FORM_LEVEL]: [messageOf(result)] });
       if (result.kind === "invalid-reference") {
         void teamsData.reload("background");
+        void peopleData.reload("background");
+        void projectData.reload("background");
       }
     }
   };
@@ -146,8 +172,26 @@ export function TaskForm(props: TaskFormProps) {
           <p role="alert">The teams could not be loaded.</p>
         )}
       </div>
+      <TaskAssigneePicker
+        people={people}
+        failed={peopleData.result !== null && peopleData.result.kind !== "ok"}
+        chosen={assignees}
+        disabled={pending}
+        errors={errors.assignee_ids}
+        onChange={setChosenPeople}
+      />
+      {project !== null && <TaskCreateNotes project={project} team={teams.find((team) => team.id === teamId) ?? null} />}
+      {projectData.result !== null && projectData.result.kind !== "ok" && (
+        <div className="actions">
+          <p role="alert">The owner and visibility notes could not be loaded. Create waits for them.</p>
+          <button type="button" onClick={() => void projectData.reload("user")}>
+            Try again
+          </button>
+        </div>
+      )}
       <div className="actions">
-        <button type="submit" disabled={pending}>
+        {/* KX-06: the notes show before the user saves, so Create waits for them. */}
+        <button type="submit" disabled={pending || project === null}>
           Create
         </button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}
