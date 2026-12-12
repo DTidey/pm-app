@@ -15,7 +15,7 @@
 // Packet 047: the narrow view (KX-09). Below the board breakpoint, a labelled column selector with
 // counts chooses the one column that the board shows. The create form takes focus when it opens,
 // and Create task gets it back when the form closes.
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
@@ -82,12 +82,13 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
   const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const createButton = useCreateFocus(formOpen);
+  const { createButton, refreshButton } = useCreateFocus(formOpen);
   // KX-09: the column of the narrow view. It survives a reload and every board load.
-  const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId));
+  // Round 2 (AT-108): only the account of the confirmed session reads and writes it.
+  const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId, me.id));
   const narrow = useNarrowView();
   const chooseColumn = (status: WorkflowState) => {
-    saveColumn(projectId, status);
+    saveColumn(projectId, me.id, status);
     setColumn(status);
   };
   const report = (nextNotice: string, nextAlert: string) => {
@@ -147,7 +148,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       </p>
       {result === null && (
         <>
-          <h2 id="board-heading">Board</h2>
+          <h2 id="board-heading" tabIndex={-1}>Board</h2>
           <p>Loading.</p>
         </>
       )}
@@ -161,6 +162,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           )}
           <button
             type="button"
+            ref={refreshButton}
             disabled={busy}
             onClick={() => {
               report("", "");
@@ -226,19 +228,24 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
 }
 
 // The create form opens in place of Create task. Focus goes to its title field, and back to
-// Create task when the form closes (KX-09).
-function useCreateFocus(formOpen: boolean): RefObject<HTMLButtonElement | null> {
+// Create task when the form closes (KX-09). Round 2: after a failed load, Create task is gone, so
+// focus goes to Refresh. While a load runs, Refresh is disabled, so focus goes to the board
+// heading. Focus never falls to the page body.
+function useCreateFocus(formOpen: boolean) {
   const createButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (formOpen) {
       document.getElementById("task-title")?.focus();
     } else if (wasOpen.current) {
-      createButton.current?.focus();
+      const targets = [createButton.current, refreshButton.current];
+      const target = targets.find((button) => button !== null && !button.disabled);
+      (target ?? document.getElementById("board-heading"))?.focus();
     }
     wasOpen.current = formOpen;
   }, [formOpen]);
-  return createButton;
+  return { createButton, refreshButton };
 }
 
 interface NarrowView {
@@ -267,11 +274,13 @@ function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
   const { onCancel, onDragState, narrow } = props;
-  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy);
-  const filtered = isFiltered(shown.filters);
-  const doneWindow: DoneWindow = shown.board.done_window;
   const visible =
     narrow === null ? columns : columns.filter((column) => column.status === narrow.chosen);
+  // Round 2: a layout change or a load that removes the dragged card ends the drag.
+  const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy, view);
+  const filtered = isFiltered(shown.filters);
+  const doneWindow: DoneWindow = shown.board.done_window;
   return (
     <>
       {narrow !== null && (
@@ -313,7 +322,7 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
     const { project } = result.data.board;
     return (
       <>
-        <h2 id="board-heading">
+        <h2 id="board-heading" tabIndex={-1}>
           {project.name} ({project.display_id})
         </h2>
         <p>Work you can access</p>
@@ -329,7 +338,7 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
   const message = messages[result.kind] ?? "The board could not be loaded. Try Refresh.";
   return (
     <>
-      <h2 id="board-heading">Board</h2>
+      <h2 id="board-heading" tabIndex={-1}>Board</h2>
       <p role="alert">{message}</p>
     </>
   );

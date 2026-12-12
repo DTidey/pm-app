@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
 import { Board } from "./Board";
+import { CARD_DRAG_TYPE, LOST_DRAG } from "./boardDrag";
 import type { ProjectBoard, TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
@@ -12,44 +13,25 @@ import {
   PROJECT_ID,
   VIEWER,
   board,
+  bodyOf,
   callsTo,
   card,
+  deferred,
   json,
+  pressEnter,
+  settle,
   stubApi,
+  stubViewport,
   taskFormRoutes,
 } from "./testSupport";
-import { NARROW_QUERY } from "./useNarrowView";
 
 const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
 const MINE = `${BOARD}&assignment=me`;
 const TEAMS = "GET /api/v1/teams?limit=200";
 const STORED = `pm.board-column.${PROJECT_ID}`;
+// Round 2 (AT-108): the stored entry names the account that wrote it.
+const choiceOf = (column: string) => JSON.stringify({ account: CONTRIBUTOR.id, column });
 const moveKey = (c: TaskCard) => `POST /api/v1/tasks/${c.id}/move`;
-
-// A matchMedia stub for the board breakpoint. `resize` changes the answer and tells listeners.
-function stubViewport(narrow: boolean) {
-  let matches = narrow;
-  const listeners = new Set<() => void>();
-  const list = {
-    get matches() {
-      return matches;
-    },
-    media: NARROW_QUERY,
-    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
-    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
-  };
-  const matchMedia = vi.fn((query: string) => {
-    expect(query).toBe(NARROW_QUERY);
-    return list;
-  });
-  vi.stubGlobal("matchMedia", matchMedia);
-  return {
-    resize(next: boolean) {
-      matches = next;
-      act(() => listeners.forEach((listener) => listener()));
-    },
-  };
-}
 
 beforeEach(() => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
@@ -137,7 +119,7 @@ test("the stored choice is the column key under the project ID", async () => {
   await screen.findByText("T-1");
   fireEvent.change(selector(), { target: { value: "blocked" } });
   expect(Object.keys(window.sessionStorage)).toEqual([STORED]);
-  expect(window.sessionStorage.getItem(STORED)).toBe("blocked");
+  expect(window.sessionStorage.getItem(STORED)).toBe(choiceOf("blocked"));
   expect(window.history.state).toBeNull();
   expect(window.location.search).toBe("");
 });
@@ -155,7 +137,7 @@ test("the counts follow the active filters", async () => {
 // AC5: a board load with new totals changes the counts and keeps the chosen column.
 test("a later board load changes a count and keeps the choice", async () => {
   stubViewport(true);
-  window.sessionStorage.setItem(STORED, "blocked");
+  window.sessionStorage.setItem(STORED, choiceOf("blocked"));
   const fetchMock = stubApi({
     [BOARD]: boards(board(CARDS), board([...CARDS, card(5, "blocked")])),
   });
@@ -327,7 +309,7 @@ test("a viewport change switches between four columns and the selector", async (
 // Adversarial: an unknown stored value gives To Do, and no value of the storage reaches the page.
 test("an unknown stored column gives To Do", async () => {
   stubViewport(true);
-  window.sessionStorage.setItem(STORED, "<b>archived</b>");
+  window.sessionStorage.setItem(STORED, choiceOf("<b>archived</b>"));
   stubApi({ [BOARD]: boards(board(CARDS)) });
   renderBoard();
   await screen.findByText("T-1");
@@ -338,7 +320,7 @@ test("an unknown stored column gives To Do", async () => {
 // Adversarial: the choice of one project does not apply to another project.
 test("a stored column of another project does not apply", async () => {
   stubViewport(true);
-  window.sessionStorage.setItem("pm.board-column.0190a000-0000-7000-8000-000000000099", "done");
+  window.sessionStorage.setItem("pm.board-column.0190a000-0000-7000-8000-000000000099", choiceOf("done"));
   stubApi({ [BOARD]: boards(board(CARDS)) });
   renderBoard();
   await screen.findByText("T-1");
@@ -374,4 +356,176 @@ test("a value that is not a column changes nothing", async () => {
   fireEvent.change(selector(), { target: { value: "archived" } });
   expect(columnHeadings()).toEqual(["To Do (1)"]);
   expect(window.sessionStorage.getItem(STORED)).toBeNull();
+});
+
+// ---- Review round 2 ----
+
+const COLUMN_TODO = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`;
+const reorderKey = (c: TaskCard) => `POST /api/v1/tasks/${c.id}/reorder`;
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
+
+function startDrag(displayId: string) {
+  const item = screen.getByText(displayId).closest("li");
+  if (item === null) {
+    throw new Error(`no card ${displayId}`);
+  }
+  fireEvent.dragStart(item, { dataTransfer: dataTransfer() });
+}
+
+function focusWindow() {
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
+// Finding 4 (AC2, AC3): a non-default choice survives narrow, wide and narrow again, and a
+// resize reads nothing.
+test("a chosen column survives a round trip through the wide view with no board request", async () => {
+  const viewport = stubViewport(true);
+  const fetchMock = stubApi({ [BOARD]: boards(board(CARDS)) });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.change(selector(), { target: { value: "blocked" } });
+  viewport.resize(false);
+  expect(columnHeadings()).toHaveLength(4);
+  viewport.resize(true);
+  expect(selector().value).toBe("blocked");
+  expect(columnHeadings()).toEqual(["Blocked (0)"]);
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+});
+
+// Finding 2 (AC2, AC5, RT-02): a viewport change during a drag ends the drag. The source card can
+// leave the page, and its dragend then never reaches the board. The deferred load runs once.
+test.each([
+  ["T-2", "leaves the view"],
+  ["T-1", "stays in the view"],
+])("a viewport change during a drag of %s (source %s) ends the drag", async (source) => {
+  const viewport = stubViewport(false);
+  const fetchMock = stubApi({
+    [BOARD]: boards(board(CARDS), board([...CARDS, card(5, "blocked")])),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  startDrag(source);
+  focusWindow();
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1); // deferred while the drag runs
+  viewport.resize(true);
+  expect(screen.getByRole("status").textContent).toBe(LOST_DRAG);
+  await waitFor(() => expect(optionLabels()[2]).toBe("Blocked (1)"));
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
+  // The drag gate is free: the next focus load runs at once.
+  focusWindow();
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+});
+
+// Finding 2, generalising check: a choice of another column during a drag removes the source.
+test("a column choice during a drag ends the drag", async () => {
+  stubViewport(true);
+  const fetchMock = stubApi({ [BOARD]: boards(board(CARDS)) });
+  renderBoard();
+  await screen.findByText("T-1");
+  startDrag("T-1");
+  focusWindow();
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+  fireEvent.change(selector(), { target: { value: "done" } });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+});
+
+// Finding 2, generalising check: a user load that removes the dragged card ends the drag.
+test("a Refresh that removes the dragged card ends the drag", async () => {
+  stubViewport(false);
+  const fetchMock = stubApi({ [BOARD]: boards(board(CARDS), board([card(1, "todo")])) });
+  renderBoard();
+  await screen.findByText("T-2");
+  startDrag("T-2");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(screen.queryByText("T-2")).toBeNull());
+  focusWindow();
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+});
+
+// Finding 3 (AC7): after a failed refresh, Create task is gone. Cancel gives focus to Refresh.
+test("Cancel after a failed refresh gives focus to Refresh", async () => {
+  stubViewport(true);
+  let reads = 0;
+  stubApi({
+    [BOARD]: () => (++reads === 1 ? json(board([card(1, "todo")])) : json({ status: 500 }, 500)),
+    ...taskFormRoutes(),
+    [TEAMS]: () => json({ items: [] }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  focusWindow();
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" })),
+  );
+});
+
+// Finding 3, adversarial: with Create task gone and Refresh disabled by a pending load, focus
+// goes to the board heading, never to the page body.
+test("Cancel during a pending load after a failure gives focus to the board heading", async () => {
+  stubViewport(true);
+  const held = deferred();
+  let reads = 0;
+  stubApi({
+    [BOARD]: () => {
+      reads += 1;
+      if (reads === 1) {
+        return json(board([card(1, "todo")]));
+      }
+      return reads === 2 ? json({ status: 500 }, 500) : held.promise;
+    },
+    ...taskFormRoutes(),
+    [TEAMS]: () => json({ items: [] }),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  focusWindow();
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  focusWindow();
+  await waitFor(() =>
+    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Board" })),
+  );
+  held.resolve(json(board([card(1, "todo")])));
+  await screen.findByText("T-1");
+});
+
+// Finding 5 (AC6, AT-31): Enter on the focused reorder action sends the reorder. Enter on the
+// focused task link opens the task page.
+test("Enter on a reorder action and on the task link works on the narrow view", async () => {
+  stubViewport(true);
+  const [first, second] = [card(1, "todo"), card(2, "todo")];
+  const navigate = vi.fn();
+  const fetchMock = stubApi({
+    [BOARD]: boards(board([first, second])),
+    [reorderKey(first)]: () => json(first),
+    [COLUMN_TODO]: () =>
+      json({ status: "todo", items: [second, first], total: 2, next_cursor: null, done_window: null }),
+  });
+  render(<Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={navigate} onSignedOut={vi.fn()} />);
+  await screen.findByText("T-1");
+  pressEnter(screen.getByRole("button", { name: "Move T-1 down" }));
+  await waitFor(() => expect(callsTo(fetchMock, reorderKey(first))).toHaveLength(1));
+  expect(bodyOf(callsTo(fetchMock, reorderKey(first))[0])).toMatchObject({ column: "todo" });
+  expect((await screen.findByRole("status")).textContent).toBe("T-1 moved down.");
+  pressEnter(screen.getByRole("link", { name: "Task 2" }));
+  expect(navigate).toHaveBeenCalledWith(`/tasks/${second.id}`, {
+    projectId: PROJECT_ID,
+    query: "",
+  });
 });
