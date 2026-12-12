@@ -157,7 +157,11 @@ def test_script_header() -> None:
         ["fixture-scale", "--seed", "46", "--divisor", "10"],  # packet 046 (DEC-47.9)
     ],
     ids=[
-        "bootstrap", "purge", "dev-seed", "argument-with-spaces", "notifications-purge",
+        "bootstrap",
+        "purge",
+        "dev-seed",
+        "argument-with-spaces",
+        "notifications-purge",
         "fixture-scale",
     ],
 )
