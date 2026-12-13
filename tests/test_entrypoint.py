@@ -154,8 +154,16 @@ def test_script_header() -> None:
         ["dev-seed"],
         ["admin-bootstrap", "--subject", "a b; echo injected"],
         ["notifications-purge"],  # packet 031 (DEC-45.17)
+        ["fixture-scale", "--seed", "46", "--divisor", "10"],  # packet 046 (DEC-47.9)
     ],
-    ids=["bootstrap", "purge", "dev-seed", "argument-with-spaces", "notifications-purge"],
+    ids=[
+        "bootstrap",
+        "purge",
+        "dev-seed",
+        "argument-with-spaces",
+        "notifications-purge",
+        "fixture-scale",
+    ],
 )
 def test_operator_commands(fake_bin: Path, args: list[str]) -> None:
     result = _run(fake_bin, args, {"PM_MIGRATION_DATABASE_URL": "placeholder"})
