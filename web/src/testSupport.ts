@@ -176,3 +176,58 @@ export const testGate = {
   signedOut: vi.fn<() => void>(),
   open: true,
 };
+
+// Packet 047 round 2: a matchMedia stub for the board breakpoint. It accepts only the literal
+// query of spec 047, so a changed breakpoint fails the tests. `resize` changes the answer and
+// tells the listeners.
+export const SPEC_NARROW_QUERY = "(max-width: 60rem)";
+
+export function stubViewport(narrow: boolean) {
+  let matches = narrow;
+  const listeners = new Set<() => void>();
+  const list = {
+    get matches() {
+      return matches;
+    },
+    media: SPEC_NARROW_QUERY,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => {
+      if (query !== SPEC_NARROW_QUERY) {
+        throw new Error(`unexpected media query ${query}`);
+      }
+      return list;
+    }),
+  );
+  return {
+    resize(next: boolean) {
+      matches = next;
+      act(() => listeners.forEach((listener) => listener()));
+    },
+  };
+}
+
+// Packet 047 round 2 (AT-31): Enter on the focused control, as a browser handles it. jsdom has no
+// key activation, so the helper sends the activation click that a browser sends for Enter on a
+// button or a link, unless a key handler cancelled the key. A manual session proves the real key.
+export function pressEnter(control: HTMLElement): void {
+  control.focus();
+  if (document.activeElement !== control) {
+    throw new Error(`the control does not take focus: ${control.outerHTML}`);
+  }
+  const down = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  act(() => {
+    control.dispatchEvent(down);
+  });
+  if (!down.defaultPrevented) {
+    act(() => {
+      control.click();
+    });
+  }
+  act(() => {
+    control.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+  });
+}

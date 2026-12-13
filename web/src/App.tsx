@@ -17,6 +17,7 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board, type TextMemory } from "./Board";
+import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
@@ -143,7 +144,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
     let active = true;
     const read = (interaction: Interaction) => {
       const id = ++sentReads.current;
-      const apply = async (me: Me | null) => {
+      // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
+      const apply = async (me: Me | null, confirmed = true) => {
         if (!active || id <= appliedRead.current) {
           return;
         }
@@ -179,6 +181,11 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // as a new document drops the query and state of an entry of another account.
         setHistoryAccount(me?.id ?? null);
         dropForeignEntry();
+        // Packet 047 round 3: the board column choices of another account go too. Round 4: only
+        // after a confirmed answer. A failed check (for example a 503) keeps the choices.
+        if (confirmed) {
+          dropForeignColumns(me?.id ?? null);
+        }
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.
@@ -197,14 +204,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
       // closed then, and the user can check again.
       const failed = () => {
         if (interaction === "user") {
-          return apply(null);
+          return apply(null, false);
         }
         if (active && id > appliedRead.current && checking.current) {
           checking.current = false;
           setAdminCheck("failed");
         }
       };
-      fetchMe(interaction).then(apply, failed);
+      fetchMe(interaction).then((me) => apply(me), failed);
     };
     recheckAccess.current = () => {
       // Round 5: close the request gate first, in this same call.

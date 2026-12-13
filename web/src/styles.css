@@ -70,7 +70,9 @@ td {
   color: #a40000;
 }
 
-/* KX-01: four columns side by side on a wide screen, one below the other on a narrow one. */
+/* KX-01: four columns side by side on a wide screen. Packet 047 (KX-09): below the breakpoint
+   (NARROW_QUERY in useNarrowView.ts) the board shows only the column that the column selector
+   chooses, at the full width. */
 .board {
   display: grid;
   grid-template-columns: repeat(4, minmax(14rem, 1fr));
@@ -78,10 +80,13 @@ td {
   margin-top: 1rem;
 }
 
-@media (max-width: 60rem) {
-  .board {
-    grid-template-columns: 1fr;
-  }
+.board.board-narrow {
+  grid-template-columns: 1fr;
+}
+
+.column-selector {
+  max-width: 20rem;
+  margin: 1rem 0 0;
 }
 
 .board-column {
