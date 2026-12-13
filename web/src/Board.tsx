@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
-import { useBoardDrag } from "./boardDrag";
+import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar } from "./BoardFilterBar";
 import { readColumn, saveColumn } from "./columnChoice";
 import { ColumnSelector } from "./ColumnSelector";
@@ -109,6 +109,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
+  const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
     replaceQuery(pageQuery(next, filters));
@@ -209,7 +210,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
           onCancel={(reason) => report(reason, "")}
-          onDragState={board.dragState}
+          onDragState={dragState}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
@@ -227,6 +228,34 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   );
 }
 
+// The answers that remove the columns and keep their own notice rule: a denial clears the notice
+// (round 3 of packet 044), and a sign-out shows no board.
+const DENIED: ReadonlySet<ApiResult<BoardView>["kind"]> = new Set([
+  "forbidden",
+  "not-found",
+  "signed-out",
+]);
+
+// Packet 047 round 3 (AC10): a failed read removes the columns during a drag. The drag hook then
+// ends the drag in its unmount cleanup and cannot say why. The board stays, so it shows the
+// lost-drag notice. The failure alert stays, and the deferred load runs once (useBoard).
+function useLostDragNotice(
+  result: ApiResult<BoardView> | null,
+  dragState: (active: boolean) => void,
+  setNotice: (notice: string) => void,
+): (active: boolean) => void {
+  const active = useRef(false);
+  const gone = useRef(false);
+  gone.current = result !== null && result.kind !== "ok" && !DENIED.has(result.kind);
+  return (next: boolean) => {
+    if (!next && active.current && gone.current) {
+      setNotice(LOST_DRAG);
+    }
+    active.current = next;
+    dragState(next);
+  };
+}
+
 // The create form opens in place of Create task. Focus goes to its title field, and back to
 // Create task when the form closes (KX-09). Round 2: after a failed load, Create task is gone, so
 // focus goes to Refresh. While a load runs, Refresh is disabled, so focus goes to the board
@@ -235,17 +264,38 @@ function useCreateFocus(formOpen: boolean) {
   const createButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  // Round 3: the Create task button that got focus at the close. A failed reload can remove it.
+  const held = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
+    held.current = null;
     if (formOpen) {
       document.getElementById("task-title")?.focus();
     } else if (wasOpen.current) {
-      const targets = [createButton.current, refreshButton.current];
-      const target = targets.find((button) => button !== null && !button.disabled);
-      (target ?? document.getElementById("board-heading"))?.focus();
+      held.current = createButton.current;
+      focusAfterForm([createButton.current, refreshButton.current]);
     }
     wasOpen.current = formOpen;
   }, [formOpen]);
+  // Round 3: when that button goes away with the focus, focus goes on to Refresh or the heading.
+  // Focus that the user moved elsewhere stays.
+  useEffect(() => {
+    const button = held.current;
+    if (button === null || button.isConnected) {
+      return;
+    }
+    held.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === button) {
+      focusAfterForm([refreshButton.current]);
+    }
+  });
   return { createButton, refreshButton };
+}
+
+// The first enabled button, or the board heading. Never the page body.
+function focusAfterForm(buttons: (HTMLButtonElement | null)[]) {
+  const target = buttons.find((button) => button !== null && !button.disabled);
+  (target ?? document.getElementById("board-heading"))?.focus();
 }
 
 interface NarrowView {

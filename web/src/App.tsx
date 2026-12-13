@@ -17,6 +17,7 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { Board, type TextMemory } from "./Board";
+import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
@@ -179,6 +180,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // as a new document drops the query and state of an entry of another account.
         setHistoryAccount(me?.id ?? null);
         dropForeignEntry();
+        // Packet 047 round 3: the board column choices of another account go too.
+        dropForeignColumns(me?.id ?? null);
         mountInteraction.current = interaction;
         setResuming(false);
         // Round 4: a /me answer that applies is the current truth about the role.

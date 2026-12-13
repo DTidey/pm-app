@@ -86,3 +86,47 @@ test("the stored choice holds the account ID and the column key only", async () 
   expect(stored).toEqual({ account: ACCOUNT_A.id, column: "done" });
   expect(Object.keys(window.sessionStorage)).toEqual([STORED]);
 });
+
+// ---- Review round 3, item 1 (AT-108, DEC-29.5) ----
+
+const LIST = "GET /api/v1/projects?limit=200";
+const PROJECT_2 = "0190a000-0000-7000-8000-000000000002";
+const STORED_2 = `pm.board-column.${PROJECT_2}`;
+const ownedBy = (account: string, column: string) => JSON.stringify({ account, column });
+
+// A cold start on the project list, not on a board.
+async function listLoad(me: typeof ACCOUNT_A | null) {
+  window.history.replaceState(null, "", "/projects");
+  stubApi({
+    "GET /api/v1/me": () => (me === null ? json({ type: "unauthenticated" }, 401) : json(me)),
+    [LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+}
+
+test("a cold start as account B on the project list removes every choice of account A", async () => {
+  window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_A.id, "blocked"));
+  window.sessionStorage.setItem(STORED_2, ownedBy(ACCOUNT_A.id, "done"));
+  await listLoad(ACCOUNT_B);
+  await screen.findByText(/Bea Account/);
+  expect(window.sessionStorage.getItem(STORED)).toBeNull();
+  expect(window.sessionStorage.getItem(STORED_2)).toBeNull();
+});
+
+test("a cold start as account B keeps the choices of B and drops the others", async () => {
+  window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_B.id, "blocked"));
+  window.sessionStorage.setItem(STORED_2, "done");
+  window.sessionStorage.setItem("unrelated", "kept");
+  await listLoad(ACCOUNT_B);
+  await screen.findByText(/Bea Account/);
+  await waitFor(() => expect(window.sessionStorage.getItem(STORED_2)).toBeNull());
+  expect(window.sessionStorage.getItem(STORED)).toBe(ownedBy(ACCOUNT_B.id, "blocked"));
+  expect(window.sessionStorage.getItem("unrelated")).toBe("kept");
+});
+
+test("a cold start with no session removes every column choice", async () => {
+  window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_A.id, "blocked"));
+  await listLoad(null);
+  await screen.findByRole("link", { name: /sign in/i });
+  expect(window.sessionStorage.getItem(STORED)).toBeNull();
+});

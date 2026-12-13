@@ -529,3 +529,115 @@ test("Enter on a reorder action and on the task link works on the narrow view", 
     query: "",
   });
 });
+
+// ---- Review round 3 ----
+
+// Item 2 (AC7): after a create, the reload fails and Create task goes away. Focus then goes to
+// Refresh, not to the page body.
+async function createWithHeldReload(held: ReturnType<typeof deferred>) {
+  let reads = 0;
+  stubApi({
+    ...taskFormRoutes(),
+    [BOARD]: () => (++reads === 1 ? json(board([card(1, "todo")])) : held.promise),
+    [TEAMS]: () => json({ items: [{ ...PLATFORM, retired: false, description: null }] }),
+    "POST /api/v1/tasks": () => json({ display_id: "T-3", status: "todo" }, 201),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "New" } });
+  await waitFor(() =>
+    expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe(
+      PLATFORM.id,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Create task" })),
+  );
+}
+
+test("a failed reload after a create moves focus from Create task to Refresh", async () => {
+  stubViewport(true);
+  const held = deferred();
+  await createWithHeldReload(held);
+  await act(async () => {
+    held.resolve(json({ status: 500 }, 500));
+    await held.promise;
+  });
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" })),
+  );
+});
+
+test("a failed reload after a create keeps focus that the user moved", async () => {
+  stubViewport(true);
+  const held = deferred();
+  await createWithHeldReload(held);
+  const toggle = screen.getByRole("button", { name: "Show filters" });
+  toggle.focus();
+  await act(async () => {
+    held.resolve(json({ status: 500 }, 500));
+    await held.promise;
+  });
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  await settle();
+  expect(document.activeElement).toBe(toggle);
+});
+
+// Item 3 (AC10): a failed Refresh during a drag removes the columns. The board shows the
+// lost-drag notice and keeps the failure alert. The deferred load runs exactly once.
+test("a failed Refresh during a drag shows the lost-drag notice and keeps the alert", async () => {
+  stubViewport(false);
+  const held = deferred();
+  let reads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => {
+      reads += 1;
+      if (reads === 1) {
+        return json(board(CARDS));
+      }
+      return reads === 2 ? json({ status: 500 }, 500) : held.promise;
+    },
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  startDrag("T-2");
+  focusWindow();
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1); // deferred while the drag runs
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("The board could not be loaded. Try Refresh.");
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  expect(screen.getByRole("status").textContent).toBe(LOST_DRAG);
+  expect(screen.getByRole("alert").textContent).toBe("The board could not be loaded. Try Refresh.");
+  await act(async () => {
+    held.resolve(json(board(CARDS)));
+    await held.promise;
+  });
+  await screen.findByText("T-2");
+  await settle();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(3);
+});
+
+// Item 3: a denied Refresh during a drag keeps its own rule (packet 044 round 3). The denial
+// clears the notice and drops the deferred load.
+test("a denied Refresh during a drag shows the denial and no lost-drag notice", async () => {
+  stubViewport(false);
+  let reads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++reads === 1 ? json(board(CARDS)) : json({ status: 403 }, 403)),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  startDrag("T-2");
+  focusWindow();
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("You do not have access to this board.");
+  await settle();
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
+});

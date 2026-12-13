@@ -63,3 +63,25 @@ export function saveColumn(projectId: string, account: string, column: WorkflowS
     // storage blocked or full: the board keeps the choice in page memory only
   }
 }
+
+// Round 3 (AT-108, DEC-29.5): at each confirmed /me answer, before any screen renders, remove
+// every choice that the confirmed account did not write. With no account (signed out), remove
+// every choice. So the choices of another account never stay, also for projects that the new
+// account does not open.
+export function dropForeignColumns(account: string | null): void {
+  try {
+    const storage = window.sessionStorage;
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    for (const key of keys) {
+      if (key === null || !key.startsWith(PREFIX)) {
+        continue;
+      }
+      const stored = parse(storage.getItem(key));
+      if (account === null || stored === null || stored.account !== account) {
+        storage.removeItem(key);
+      }
+    }
+  } catch {
+    // storage blocked by the browser: it holds no choice
+  }
+}
