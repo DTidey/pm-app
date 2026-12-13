@@ -24,16 +24,16 @@
   - DEC-29.5 and DEC-17 (C).
 
 ## Acceptance Criteria
-- [x] AC1: When `(max-width: 60rem)` matches, the board shows a native select labelled "Column". It has one option for each column in the order of the board answer, with the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
+- [x] AC1: The narrow view applies when `(max-width: 60rem)` matches. The board then shows a native select labelled "Column". The select has one option for each column, in the order of the board answer. Each option has the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
 - [x] AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
-- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108).
+- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108). Each confirmed `/me` answer removes every choice of another account. With no session, it removes every choice.
 - [x] AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
 - [x] AC5: A later board load with new totals changes the counts and keeps the chosen column.
-- [x] AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
-- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading.
+- [x] AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. These controls are native controls that take focus: Create task, the filter toggle, the task link, Move to and the reorder actions. None has a negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
+- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading. When a failed reload removes Create task with the focus, focus moves on in the same way. Focus that the user moved elsewhere stays.
 - [x] AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
-- [x] AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
-- [x] AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data.
+- [x] AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
+- [x] AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data. A failed read that removes the columns also shows the notice and keeps its failure alert. A denied read keeps the rule of packet 044: no notice and no deferred load.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -64,6 +64,14 @@ Round 1 (tip `7154493`):
 Round 2 (code tip `7c22acf`):
 - `make lint`: ruff, ruff format (545 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
 - `make test`: pytest 3432 passed, 0 skipped, on PostgreSQL 17 in testcontainers. Vitest 662 passed in 31 files (12 new in round 2). The web build and the no-eval check pass.
+- `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- `make precommit`: ruff and ruff-format pass.
+- Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`.
+- `.github/scripts/validate_pr.py` passes on this draft.
+
+Round 3 (code tip `e84cccb`):
+- `make lint`: ruff, ruff format (545 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- `make test`: pytest 3432 passed, 0 skipped, on PostgreSQL 17 in testcontainers. Vitest 669 passed in 31 files (7 new in round 3). The web build and the no-eval check pass.
 - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
 - `make precommit`: ruff and ruff-format pass.
 - Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`.
@@ -127,3 +135,20 @@ Generalising checks:
   - selector change: focus stays on the select, which exists with every board answer
   - create form close: Create task, Refresh, then the heading. The heading exists in the ok, failed, empty and filtered states
   - Move to and task return: this packet adds no focus change. "Open Risks" keeps the Move to case.
+
+## Round 3
+Codex reviewed tip `6f10572`. Each fix for items 1 to 3 has a test that failed on that tip first. The test plan lists each failure.
+
+1. Review item 1 (blocking, AC3, DEC-29.5, AT-108): a cold start as account B left the choices of account A in the session storage. These were the choices for other projects.
+   - Fix: `dropForeignColumns(account)` in `columnChoice.ts`. `App.tsx` calls it at each confirmed `/me` answer, next to `dropForeignEntry()`. It removes every column choice of another account, or every choice when signed out.
+   - Failing first: the entries of account A stayed after a cold start as account B on the project list.
+2. Review item 2 (blocking, AC7): a failed reload after a create removed Create task while it had the focus.
+   - Fix: focus then moves to Refresh or the board heading. Focus that the user moved elsewhere stays.
+   - Failing first: focus was on `<body>`.
+3. Review item 3 (blocking, AC10): a failed Refresh during a drag removed the columns and showed no lost-drag notice.
+   - Fix: the board wraps the drag state and shows the notice. The failure alert stays, and the deferred load runs once. A denial keeps the packet 044 rule.
+   - Failing first: the status line was empty.
+4. Review item 4: the spec lists the current `columnChoice.ts` signatures, and AC1 and AC6 have shorter sentences.
+
+Generalising check:
+- The only storage key of this packet is `pm.board-column.<project ID>`, written by `saveColumn()`. `dropForeignColumns()` removes it at the first confirmed `/me` answer of another account, not only when a board reads it.

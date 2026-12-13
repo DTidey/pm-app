@@ -59,7 +59,10 @@ Out of scope / non-goals:
 ## Proposed behavior / API
 ### Public interface
 - `web/src/useNarrowView.ts`: `NARROW_QUERY = "(max-width: 60rem)"` and `useNarrowView(): boolean`. The hook uses `useSyncExternalStore` with the `change` event of the media query list.
-- `web/src/columnChoice.ts`: `readColumn(projectId): WorkflowState` and `saveColumn(projectId, status)`.
+- `web/src/columnChoice.ts` (revised in rounds 2 and 3):
+  - `readColumn(projectId, account): WorkflowState`
+  - `saveColumn(projectId, account, status)`
+  - `dropForeignColumns(account)`, where `account` is the account ID or null. `web/src/App.tsx` calls it at each confirmed `/me` answer.
 - `web/src/ColumnSelector.tsx`: `ColumnSelector({ columns, chosen, onChoose })`.
 - No new route, no new query key, no new history state key and no migration.
 
@@ -85,6 +88,7 @@ Out of scope / non-goals:
 - Round 2: the value is the JSON object `{"account": <account ID>, "column": <column key>}`. The column key is `todo`, `in_progress`, `blocked` or `done`. The entry holds no name and no task data.
 - Round 2 (AT-108, AC-29): the board reads the entry only with the account of the confirmed `/me` answer. The board renders only after that answer, so no read comes before it.
 - Round 2: an entry of another account, an entry without an owner and an entry that is not valid give To Do. The board then removes the entry. This rule follows the history entries of `route.ts` (PM-33 A).
+- Round 3: each confirmed `/me` answer removes every entry that the confirmed account did not write, before any screen renders. With no session, it removes every entry. So the choices of another account do not stay for projects that the new account does not open.
 - So the choice stays after a reload and after a return from the task page. A choice for one project does not apply to another project.
 - The page address and the history state do not change. The AT-108 address checker therefore needs no new query key.
 - An unknown stored value gives To Do. A select value that is not a column of the board answer changes nothing.
@@ -138,16 +142,16 @@ In Progress (4)
 ```
 
 ## Acceptance criteria
-- AC1: When `(max-width: 60rem)` matches, the board shows a native select labelled "Column". It has one option for each column in the order of the board answer, with the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
+- AC1: The narrow view applies when `(max-width: 60rem)` matches. The board then shows a native select labelled "Column". The select has one option for each column, in the order of the board answer. Each option has the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
 - AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
-- AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108).
+- AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108). Each confirmed `/me` answer removes every choice of another account. With no session, it removes every choice.
 - AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
 - AC5: A later board load with new totals changes the counts and keeps the chosen column.
-- AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. Create task, the filter toggle, the task link, Move to and the reorder actions are native controls that take focus and have no negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
-- AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading.
+- AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. These controls are native controls that take focus: Create task, the filter toggle, the task link, Move to and the reorder actions. None has a negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
+- AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading. When a failed reload removes Create task with the focus, focus moves on in the same way. Focus that the user moved elsewhere stays.
 - AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
-- AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
-- AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data.
+- AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
+- AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data. A failed read that removes the columns also shows the notice and keeps its failure alert. A denied read keeps the rule of packet 044: no notice and no deferred load.
 
 ## Security considerations
 - Auth/authz impact: none. The narrow view uses the same board read and the same write routes. It shows no card that the board read does not return.
@@ -225,3 +229,20 @@ Generalising checks:
 - Storage writes of this packet: `saveColumn()` is the only write, and it stamps the account. `readColumn()` removes foreign entries. `clearBrowserState()` still clears the whole session storage.
 - Paths that can remove a dragged card: a viewport change and a column choice end the drag by the layout key. A filter, sort or Done scope load and a Refresh end it when the card leaves its start column. Load more keeps the card node. A failed or denied read unmounts the columns, and the unmount cleanup of packet 044 ends the drag.
 - Focus targets: the selector keeps its own focus after a change, and it exists with every board answer. The create form close uses the chain above, and the heading exists in every board state. This packet adds no focus change after a move or a task return.
+
+## Round 3
+Codex reviewed tip `6f10572`. Each fix for items 1 to 3 has a test that failed on that tip first.
+
+1. Review item 1 (blocking, AC3, DEC-29.5, AT-108): `readColumn()` removed a foreign entry only for the project that the new account opened. The entries of other projects stayed.
+   - Fix: the new `dropForeignColumns(account)` removes every `pm.board-column.*` entry of another account, without an owner or not valid. `App.tsx` calls it at each confirmed `/me` answer, next to `dropForeignEntry()`. With no session, it removes every entry. `readColumn()` keeps its owner check. `clearBrowserState()` still clears the storage.
+   - Failing-first evidence: the entry of account A stayed. The failing test was "a cold start as account B on the project list removes every choice of account A". The other two new cases failed in the same way.
+2. Review item 2 (blocking, AC7): after a create, focus went to Create task. A failed reload then removed Create task, and focus fell to the page body.
+   - Fix: the board remembers the Create task button that got focus at the form close. When that button goes away and focus is on the body, focus moves to Refresh or the board heading. Focus that the user moved elsewhere stays.
+   - Failing-first evidence: "a failed reload after a create moves focus from Create task to Refresh" failed with focus on `<body>`.
+3. Review item 3 (blocking, AC10): a failed Refresh during a drag removed the columns. The unmount cleanup released the drag gate but showed no notice.
+   - Fix: the board, which stays mounted, wraps the drag state. When a drag ends because a failed read removed the columns, it sets the lost-drag notice. It does not touch the failure alert. A denial keeps the packet 044 rule: the notice clears, and the deferred load drops.
+   - Failing-first evidence: "a failed Refresh during a drag shows the lost-drag notice and keeps the alert" failed with an empty status line.
+4. Review item 4: "Public interface" now lists the current signatures. AC1 and AC6 have shorter sentences.
+
+Generalising check:
+- `pm.board-column.<project ID>` is the only storage key that this packet writes (`saveColumn()`). `dropForeignColumns()` removes it at the first confirmed `/me` answer of another account, before any screen reads it. The removal does not wait for a board read.

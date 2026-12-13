@@ -13,6 +13,7 @@ Path: `docs/test-plans/047-kx09-phone-columns.md`
 - AT-31 (C / P), the Increment 2 part (DEC-47.7): "the narrow view with the KX-09 column selector (DEC-47.8)". The Vitest tests below cover the selector, the counts, the kept actions and the focus. Packet 033 runs the manual keyboard, pointer and screen-reader sessions and the screen sizes.
 - AT-136 (UX-01 checklist), the C item "Empty, no-match, loading-failure and denied states are distinct (KX-09)": the AC8 tests.
 - AT-108 (C, AC-29, DEC-29.5), round 2: "a cold start as account B does not get the stored choice of account A" in `web/src/BoardNarrowAccount.test.tsx`. The Playwright AT-108 cases do not change.
+- AT-108 (C, AC-29, DEC-29.5), round 3: the three round 3 cases of review item 1 in the same file. "Round 3" below names them.
 
 ## Acceptance criteria coverage
 Web tests (Vitest, `web/src/BoardNarrow.test.tsx`). A `matchMedia` stub gives the narrow or the wide answer and can change it.
@@ -105,3 +106,24 @@ Adversarial cases of round 2:
 2. A drag whose source column stays visible still ends on a viewport change.
 3. A Refresh that removes the dragged card ends the drag, with no viewport change.
 4. Refresh disabled by a pending load: focus goes to the board heading, not to the body.
+
+## Round 3
+Codex reviewed tip `6f10572`. Every new test below ran on that tip first. The tests for review items 1 to 3 failed there, except two guard cases. The guard cases protect rules that the fixes must keep.
+
+Web tests (Vitest):
+- Review item 1 (AC3, AT-108), `web/src/BoardNarrowAccount.test.tsx`:
+  - "a cold start as account B on the project list removes every choice of account A". Failed first: the entry of account A stayed.
+  - "a cold start as account B keeps the choices of B and drops the others". Failed first: the entry without an owner stayed. An unrelated session storage key stays.
+  - "a cold start with no session removes every column choice". Failed first: the entry stayed.
+- Review item 2 (AC7), `web/src/BoardNarrow.test.tsx`:
+  - "a failed reload after a create moves focus from Create task to Refresh". Failed first: focus on `<body>`.
+  - "a failed reload after a create keeps focus that the user moved". Guard case: it passed on `6f10572` and passes now.
+- Review item 3 (AC10), `web/src/BoardNarrow.test.tsx`:
+  - "a failed Refresh during a drag shows the lost-drag notice and keeps the alert". Failed first: the status line was empty. It also checks that the deferred load runs exactly once.
+  - "a denied Refresh during a drag shows the denial and no lost-drag notice". Guard case: it passed on `6f10572` and passes now. A denial drops the deferred load (packet 044 round 3), so the board reads twice.
+
+Adversarial cases of round 3:
+1. An unrelated session storage key survives the purge.
+2. A stored choice without an owner is removed at the first confirmed `/me` answer.
+3. A signed-out cold start removes every column choice.
+4. Focus that the user moved before the failed reload stays where the user put it.
