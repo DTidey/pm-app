@@ -26,11 +26,11 @@
 ## Acceptance Criteria
 - [x] AC1: The narrow view applies when `(max-width: 60rem)` matches. The board then shows a native select labelled "Column". The select has one option for each column, in the order of the board answer. Each option has the text "<column name> (<count>)". The board shows only the chosen column. The board container has the class `board-narrow`.
 - [x] AC2: When the query does not match, the board shows the four columns and no selector. A viewport change switches between the two views with no reload. The stylesheet has no board media query.
-- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108). Each confirmed `/me` answer removes every choice of another account. With no session, it removes every choice.
+- [x] AC3: The default choice is To Do. A choice shows that column. The session storage holds the account ID and the column key under `pm.board-column.<project ID>`, and nothing else. The page address and the history state do not change. The choice stays after a reload. An unknown stored value gives To Do. A choice of another project does not apply. A value that is not a column changes nothing. Blocked storage keeps the choice in page memory. An entry of another account or without an owner gives To Do and is removed, also on a cold start as another account (AT-108). Each confirmed `/me` answer removes every choice of another account. With no session, it removes every choice. A failed `/me` check removes nothing.
 - [x] AC4: Each count is the `total` of its column in the current board answer, so the counts follow the active filters.
 - [x] AC5: A later board load with new totals changes the counts and keeps the chosen column.
 - [x] AC6: On the narrow view, Move to moves the card and announces the move. The destination count grows after the reload. A refused move shows its alert. These controls are native controls that take focus: Create task, the filter toggle, the task link, Move to and the reorder actions. None has a negative `tabindex`. Enter on a focused reorder action sends the reorder. Enter on the focused task link opens the task page.
-- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading. When a failed reload removes Create task with the focus, focus moves on in the same way. Focus that the user moved elsewhere stays.
+- [x] AC7: The create form gives focus to its Title field when it opens. Focus goes back to Create task after Cancel and after a create. Without Create task, focus goes to Refresh. With Refresh disabled, focus goes to the board heading. When a failed reload removes Create task with the focus, focus moves on in the same way. Focus that the user moved elsewhere stays, also during the save.
 - [x] AC8: The narrow view keeps the four distinct states: "No tasks.", "No tasks match the filters.", the failed read alert and the denied alert. The first load and a failed or denied read show no selector.
 - [x] AC9: `CHANGELOG.md`, `log/changelog-2026-12-12.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet. The PR draft lists the document changes under "Follow-ups".
 - [x] AC10: A viewport change, a column choice or a load that removes the dragged card ends the drag. The status line shows the lost-drag notice. The deferred background load runs once, and the counts show its data. A failed read that removes the columns also shows the notice and keeps its failure alert. A denied read keeps the rule of packet 044: no notice and no deferred load.
@@ -77,6 +77,15 @@ Round 3 (code tip `e84cccb`):
 - Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`.
 - `.github/scripts/validate_pr.py` passes on this draft.
 
+Round 4 (code tip `efa7a2a`, after the merge of `origin/main` at `0a1702a`):
+- `make lint`: ruff, ruff format (563 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass.
+- `make test`: pytest 3510 passed, 0 skipped, on PostgreSQL 17 in testcontainers. Vitest 674 passed in 31 files (5 new in round 4). The web build and the no-eval check pass.
+- The first `make test` run had one failure: `api/tests/test_live_deadlines.py::test_deadline_passed_during_hello` (WebSocket `403`). This packet changes no API code. The test passed three times alone, and the full rerun passed. We think that it is a timing flake under machine load.
+- `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- `make precommit`: ruff and ruff-format pass.
+- Every target ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`.
+- `.github/scripts/validate_pr.py` passes on this draft.
+
 ## GitHub Checks
 - Required checks for `main`:
   - `test`
@@ -96,6 +105,7 @@ Round 3 (code tip `e84cccb`):
 - Packet 033: the manual sessions of AT-31 check the selector by keyboard, pointer and screen reader. We recommend the widths 320, 390 and 768 CSS pixels and 200% zoom.
 
 ## Parallel packets
+- Round 4: the branch merged `origin/main` at `0a1702a`, which adds packet 046. `CHANGELOG.md` and `log/changelog-2026-12-12.md` keep both sides, with the entries of main first.
 - Packet 048 changes `web/src/route.ts` and `e2e/tests/browser-state.ts`. This packet changes neither file. The choice is not in the address or the history state, so the AT-108 checker needs no new key.
 - Packet 046 changes only the operator.
 - The packet that merges second merges `main` and keeps both.
@@ -152,3 +162,21 @@ Codex reviewed tip `6f10572`. Each fix for items 1 to 3 has a test that failed o
 
 Generalising check:
 - The only storage key of this packet is `pm.board-column.<project ID>`, written by `saveColumn()`. `dropForeignColumns()` removes it at the first confirmed `/me` answer of another account, not only when a board reads it.
+
+## Round 4
+Codex reviewed tip `4d6a40c`. David decided that this round is the final round. Each fix has a test that failed on that tip first.
+
+1. B1 (AC3): a failed `/me` check on page load, for example a 503, removed the saved column choices.
+   - Fix: the column purge runs only for a confirmed answer: another account or a sign-out. The history purge (PM-33 A) does not change.
+   - Failing first: the 503 case found no entry.
+2. B2 (AC7): a finished create took focus back from a control that the user chose during the save.
+   - Fix: focus moves to Create task only when it is on the page body, which is where focus in the removed form goes.
+   - Failing first: focus was on Create task, not on the filter toggle.
+3. NB3: a sorted narrow board started a native drag that can do nothing.
+   - Fix: a sorted board with one column shown has no draggable card. Move to stays. The wide sorted board keeps its drag.
+   - Failing first: the card had `draggable="true"`.
+
+Follow-ups from round 4 (not fixed in this round):
+- Focus after a save when the user clicked an area that cannot take focus: the browser puts focus on the body. The board then moves focus to Create task.
+- After a failed `/me` check, the column choices of the last account stay until the next confirmed answer. The sign-in view reads none of them.
+- `test_deadline_passed_during_hello` failed once under machine load and then passed. We recommend a check of its timing margin in a later packet.

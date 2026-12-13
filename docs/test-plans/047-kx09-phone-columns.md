@@ -127,3 +127,15 @@ Adversarial cases of round 3:
 2. A stored choice without an owner is removed at the first confirmed `/me` answer.
 3. A signed-out cold start removes every column choice.
 4. Focus that the user moved before the failed reload stays where the user put it.
+
+## Round 4
+Codex reviewed tip `4d6a40c`. Every new test below ran on that tip first. The guard cases passed there and pass now.
+
+- B1 (AC3, AT-108), `web/src/BoardNarrowAccount.test.tsx`:
+  - "a 503 on the page-load /me check keeps the saved column choice". Failed first: the entry was removed.
+  - "a confirmed account change in the session removes the saved column choice". Guard case.
+- B2 (AC7), `web/src/BoardNarrow.test.tsx`:
+  - "a finished create keeps focus that the user moved during the save". Failed first: focus was on Create task.
+- NB3 (AC6, KX-11), `web/src/BoardNarrow.test.tsx`:
+  - "a sorted narrow board has no draggable card and keeps Move to". Failed first: the card had `draggable="true"`.
+  - "a sorted wide board keeps draggable cards". Guard case for the packet 044 drag to another column.
