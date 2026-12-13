@@ -400,10 +400,10 @@ const NO_REPORT: Leak[] = [{ event: "change", path: "", found: ["no report recor
 // The frame check of a tab that learns of a session end only at its next focus (packet 034).
 // Until the tab hears from the server, it keeps the view that it already shows (AC-29 rule 9:
 // content already shown cannot be recalled), and its focus refresh can render that view again.
-// KNOWN GAP until packet 029 (David, PM-23 A, 2026-12-09): the frame that the focus refresh
-// renders before /me answers is accepted here. In an account switch it can show the refetched
-// answer of B under the user bar of A. The live channel of packet 029 clears every tab at once
-// and drops the queued refetch. Then this check becomes the strict check (`leaks`). The check:
+// Packet 029 closed the known gap of packet 034 (David, PM-23 A, 2026-12-09): the live channel
+// clears every tab at once, so the two-tab, account-switch and expiry cases use the strict check
+// (`leaks`). Only a tab without live delivery still uses this check: the screen 401 case, with a
+// silent live mock. The check:
 // - before the first frame without the user bar of A, a frame shows no text of A that was not
 //   already on the screen before the session ended
 // - from that frame on, no frame shows any text of A.
@@ -697,6 +697,20 @@ export function recordApiCaching(context: BrowserContext): string[] {
 
 // The text that a tab shows now, before the session ends in another tab or on the server: the
 // page text and the values of the visible form fields, as the recorder of leaks.ts reports them.
+// Packet 029: the view of a page stays the same over two reads 250 ms apart. A case that arms
+// the recorder at a sign-out first lets the focus refresh of the tab end, so a frame of the still
+// valid session does not count as a frame after the session end.
+export async function waitForStableView(page: Page): Promise<void> {
+  let last = "";
+  const stable = async () => {
+    const now = await shownText(page);
+    const same = now === last;
+    last = now;
+    return same;
+  };
+  await expect.poll(stable, { message: "a stable view", intervals: [250] }).toBe(true);
+}
+
 export async function shownText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const fields = [

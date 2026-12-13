@@ -157,14 +157,16 @@ def test_each_case_checks_frames_addresses_and_caching(name: str) -> None:
     assert "AT-108" in spec
 
 
-# AC7: only the cases where a tab learns of the session end at its next focus use the focus
-# check, and they report the frames before the session check. Back, Forward and the restored tab
-# use the strict check: no frame after the session end shows any text of A.
-FOCUS_CASES = {
+# AC7: only a tab that learns of the session end at its next focus uses the focus check, and it
+# reports the frames before the session check. Packet 029 (AC13, PM-23 A): the live channel
+# clears every tab at once, so only the screen 401 case, with a silent live mock, keeps it.
+FOCUS_CASES = {"at108-screen-signed-out.spec.ts"}
+# Packet 029 AC13: the cases where a background tab clears through the live channel. They use the
+# strict check for every tab, and the tab clears before the test gives it the focus.
+LIVE_CASES = {
     "at108-two-tabs.spec.ts",
     "at108-account-switch.spec.ts",
     "at108-session-expiry.spec.ts",
-    "at108-screen-signed-out.spec.ts",
 }
 
 
@@ -174,9 +176,40 @@ def test_focus_check_only_for_focus_cases(name: str) -> None:
     if name in FOCUS_CASES:
         assert "focusLeaks(" in spec and "staleFrames(" in spec
         assert 'type: "frames before the session check"' in spec
+        assert "await context.routeWebSocket(LIVE, () => undefined);" in spec
+    elif name in LIVE_CASES:
+        assert "focusLeaks(" not in spec and "staleFrames(" not in spec
+        assert "with no focus" in spec
+        assert ".leaks(0, forbidden" in spec
     else:
         assert "focusLeaks(" not in spec and "focusTab(" not in spec
         assert ".leaks(0, " in spec
+
+
+# Packet 029 AC13 (adversarial): a live case that focuses the background tab before it checks
+# the clearing does not prove the live purge
+@pytest.mark.parametrize(
+    ("name", "step"),
+    [
+        ("at108-two-tabs.spec.ts", "tab two clears at once, with no focus"),
+        ("at108-session-expiry.spec.ts", "tab one clears with no focus"),
+        ("at108-session-expiry.spec.ts", "tab two clears with no focus"),
+        ("at108-account-switch.spec.ts", "tab one shows B with no focus"),
+        ("at108-account-switch.spec.ts", "tab two shows B with no focus"),
+    ],
+)
+def test_live_cases_check_before_any_focus(name: str, step: str) -> None:
+    spec = (TESTS / name).read_text("utf-8")
+    body = spec.split(step, 1)[1].split("test.step(", 1)[0]
+    assert "focusTab(" not in body
+
+
+# Packet 029 AC13: the old page of A sends no read after the switch
+def test_switch_has_no_old_read() -> None:
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    assert "expectNoOldRead(hold);" in spec
+    assert 'expect(old, "a read of the old page of A from before the purge").toEqual([]);' in spec
+    assert "releaseBeforePurge" not in spec
 
 
 # AC7: the negative control of the focus check runs in the leak-check project, before the cases
@@ -219,11 +252,12 @@ def test_shared_checks() -> None:
         assert text in shared, text
 
 
-# AC7 (PM-23 A): the code names the focus frame before /me answers as a known gap of packet 029
+# AC7 (PM-23 A): the code names the closed gap and the one case that keeps the focus check
 def test_focus_gap_is_named() -> None:
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
     comment = shared.split("export function focusLeaks", 1)[0]
-    assert "KNOWN GAP until packet 029 (David, PM-23 A, 2026-12-09)" in comment
+    assert "Packet 029 closed the known gap of packet 034 (David, PM-23 A, 2026-12-09)" in comment
+    assert "KNOWN GAP" not in comment
 
 
 # AC7 round 2: the recorder reports visible form values and visibility changes
@@ -531,10 +565,9 @@ def test_round3_hold_query_phases_and_account() -> None:
         "holdTaskReads(two, knownTaskPath, () => tabTwoWrites().length, continueRead);",
         "realProject: website.id,\n      writtenProject: website.id,",
         'expect(new URL(two.url()).pathname, "the board of B").toBe(`/projects/${website.id}`);',
-        # Round 4 (F3): the reads after the purge first, the old read last, with no change
+        # Round 4 (F3): the reads after the purge first. Packet 029: no old read exists
         "hold.releaseAfterPurge();",
-        "await expectOldReadChangesNothing(page, hold, writesOf);",
-        'expect(await shownText(page), "the view after the old read").toBe(before.view);',
+        "expectNoOldRead(hold);",
         # Round 4 (F2): the changed answer is a separate case
         'test("after an account switch the task opening comes from the answer to B (AT-108)"',
         "realProject: website.id,\n      writtenProject: warehouse.id,",

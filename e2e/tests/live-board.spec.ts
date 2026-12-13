@@ -1,0 +1,119 @@
+// Packet 029 AC14 (AT-62 and AT-96 project board parts, RT-01, RT-02): two users view the same
+// project board. User A moves and reorders cards through the API. The board of user B shows each
+// change with no reload and no Refresh, and its connection indicator shows Live. The whole live
+// path runs: the outbox, the hub, Nginx, the WebSocket and the column reload of the web client.
+// Packet 033 measures the time (AT-130).
+import { type Page, expect, test } from "@playwright/test";
+
+import { USERS, card, column, signIn } from "./support";
+
+// A new project of this run, so the case changes no data that another case reads.
+const PROJECT = `Live board ${Date.now().toString(36)}`;
+const TITLES = ["Live first", "Live second", "Live third"];
+
+interface Created {
+  id: string;
+}
+
+// One API write in the page of A, with the CSRF token of the session and no user-action marker.
+async function write(page: Page, path: string, body: unknown): Promise<Record<string, unknown>> {
+  const answer = await page.evaluate(
+    async ({ path: target, body: payload }) => {
+      const me = (await (await fetch("/api/v1/me")).json()) as { csrf_token: string };
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PM-CSRF-Token": me.csrf_token },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    },
+    { path, body },
+  );
+  expect(answer.status, `POST ${path}`).toBeLessThan(300);
+  return answer.body;
+}
+
+function titlesOf(page: Page, label: string): Promise<string[]> {
+  // The title of each card is its only link.
+  return column(page, label).getByRole("link").allInnerTexts();
+}
+
+test("a move and a reorder of user A reach the board of user B with no reload (AT-62, AT-96)", async ({
+  browser,
+}) => {
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const a = await contextA.newPage();
+  const b = await contextB.newPage();
+
+  const { projectId, tasks } = await test.step("A creates a project with three tasks", async () => {
+    await signIn(a, USERS.owner);
+    const project = (await write(a, "/api/v1/projects", {
+      name: PROJECT,
+      priority: "medium",
+      visibility: "organisation",
+    })) as unknown as Created;
+    const teams = await a.evaluate(async () => (await (await fetch("/api/v1/teams?limit=200")).json()) as {
+      items: { id: string; name: string }[];
+    });
+    const platform = teams.items.find((team) => team.name === "Platform");
+    expect(platform, "the team Platform").toBeDefined();
+    const created: Created[] = [];
+    for (const title of TITLES) {
+      created.push(
+        (await write(a, "/api/v1/tasks", {
+          title,
+          team_id: platform?.id,
+          project_id: project.id,
+        })) as unknown as Created,
+      );
+    }
+    return { projectId: project.id, tasks: created };
+  });
+
+  await test.step("B opens the board: it shows Live", async () => {
+    await signIn(b, USERS.contributor);
+    await b.goto(`/projects/${projectId}`);
+    await expect(card(column(b, "To Do"), TITLES[2])).toBeVisible();
+    await expect(b.getByText("Live", { exact: true })).toBeVisible();
+    expect(await titlesOf(b, "To Do")).toEqual(TITLES);
+    // A marker in the page of B. A reload of the document would remove it.
+    await b.evaluate(() => {
+      (window as unknown as { pmE2eLive?: boolean }).pmE2eLive = true;
+    });
+  });
+
+  await test.step("A moves a card: B sees it in In Progress with no reload", async () => {
+    const [first] = tasks;
+    const task = await a.evaluate(
+      async (id) => (await (await fetch(`/api/v1/tasks/${id}`)).json()) as Record<string, number>,
+      first.id,
+    );
+    await write(a, `/api/v1/tasks/${first.id}/move`, {
+      status: "in_progress",
+      expected_workflow_revision: task.workflow_revision,
+      expected_scope_revision: task.scope_revision,
+    });
+    await expect(card(column(b, "In Progress"), TITLES[0])).toBeVisible();
+    await expect(b.getByRole("heading", { name: "To Do (2)" })).toBeVisible();
+    await expect(b.getByRole("heading", { name: "In Progress (1)" })).toBeVisible();
+  });
+
+  await test.step("A moves the last card to the top: B sees the new order with no reload", async () => {
+    await write(a, `/api/v1/tasks/${tasks[2].id}/reorder`, {
+      board: "project",
+      column: "todo",
+      to: "top",
+    });
+    await expect.poll(() => titlesOf(b, "To Do")).toEqual([TITLES[2], TITLES[1]]);
+  });
+
+  await test.step("B's page never reloaded, and the board still shows Live", async () => {
+    const marker = await b.evaluate(() => (window as unknown as { pmE2eLive?: boolean }).pmE2eLive);
+    expect(marker, "the page marker of B").toBe(true);
+    await expect(b.getByText("Live", { exact: true })).toBeVisible();
+  });
+
+  await contextA.close();
+  await contextB.close();
+});

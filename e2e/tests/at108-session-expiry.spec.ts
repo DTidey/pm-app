@@ -1,8 +1,9 @@
 // Packet 034 AC5 (AT-108, AC-29 rule 7, SES-01): session expiry. The e2e stack sets the idle
 // limit to its minimum, 60 seconds (PM_SESSION_IDLE_SECONDS, MIN_IDLE_SECONDS). The server adds
 // a tolerance of 30 seconds (IDLE_TOLERANCE). User A leaves three tabs open until the session
-// expires. Each open tab shows no signed-in data at its next focus. The next action signs in
-// again, as user B. Round 2: the board return state and seeded storage entries prove the purge,
+// expires. Packet 029: the live channel closes each connection at the deadline (4001), so each
+// open tab clears at once, with no focus, and its frames pass the strict check. The next action
+// signs in again, as user B. Round 2: the board return state and seeded storage entries prove the purge,
 // and B uses Back and Forward and a tab restored from the back-forward cache.
 import { expect, test } from "@playwright/test";
 
@@ -13,7 +14,6 @@ import {
   expectSignedInAs,
   expectSignedOut,
   firstUserTexts,
-  focusLeaks,
   focusTab,
   historyStep,
   historyWriteProblems,
@@ -29,8 +29,6 @@ import {
   recordHistoryWrites,
   recordTabs,
   seedBrowserStorage,
-  shownText,
-  staleFrames,
   storedSeeds,
   visibleData,
 } from "./browser-state";
@@ -44,7 +42,6 @@ import {
   column,
   escapeRegExp,
   signIn,
-  signedInText,
 } from "./support";
 
 const person = USERS.contributor;
@@ -119,8 +116,9 @@ test("an expired session shows no signed-in data, and the next action signs in a
     }
   });
 
-  const shownBefore = [await shownText(one), await shownText(two)];
   await test.step("wait without user action until the server ends the session", async () => {
+    // Packet 029: the purge of each tab can come before the poll sees the 401.
+    endFrom = historyWrites.length;
     tabs.arm();
     // An in-page read carries the session cookie, but no X-PM-Interaction marker, so it never
     // counts as activity (SES-01 item 3). It changes no view of the application.
@@ -134,16 +132,13 @@ test("an expired session shows no signed-in data, and the next action signs in a
       .toBe(401);
   });
 
-  await test.step("tab one gets the focus: the sign-in link, no return state, no seeds", async () => {
-    endFrom = historyWrites.length;
-    await focusTab(context, one);
+  await test.step("tab one clears with no focus: the sign-in link, no return state, no seeds", async () => {
     await expectSignedOut(one, forbidden);
     expect(await one.evaluate(() => window.history.state), "the board return state").toBeNull();
     expect(await storedSeeds(one), "seeded entries after the expiry").toEqual([]);
   });
 
-  await test.step("tab two gets the focus: the sign-in link and no seeds", async () => {
-    await focusTab(context, two);
+  await test.step("tab two clears with no focus: the sign-in link and no seeds", async () => {
     await expectSignedOut(two, forbidden);
     expect(await storedSeeds(two), "seeded entries after the expiry").toEqual([]);
   });
@@ -189,19 +184,13 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
 
   await test.step("no frame after the expiry showed data of A", async () => {
-    // Tabs one and two learn of the expiry at their focus (focusLeaks, the known gap until packet
-    // 029, David, PM-23 A). After the new sign-in, tab one and tab three use the strict check.
-    const userBar = signedInText(person);
-    const beforeSignIn = tabs.reportsOf(one).reports.slice(0, signInFrom);
+    // Packet 029 replaces the focus check of packet 034 (PM-23 A): every tab uses the strict check.
     const leaks = [
-      ...focusLeaks(beforeSignIn, forbidden, userBar, shownBefore[0]),
-      ...tabs.reportsOf(two).focusLeaks(0, forbidden, userBar, shownBefore[1]),
+      ...tabs.reportsOf(one).leaks(0, forbidden, signInFrom),
+      ...tabs.reportsOf(two).leaks(0, forbidden),
       ...tabs.reportsOf(one).leaks(signInFrom, forbiddenForSecond),
       ...tabs.reportsOf(three).leaks(0, forbiddenForSecond),
     ];
-    const stale = [beforeSignIn, tabs.reportsOf(two).reports].map((list) => staleFrames(list, userBar));
-    console.log(`session expiry: frames before the session check ${stale}`);
-    test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the expiry").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
     const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };

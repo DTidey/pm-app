@@ -448,4 +448,50 @@ test("a board without a live client shows no indicator", async () => {
   expect(screen.queryByText(/^Reconnecting/)).toBeNull();
 });
 
+// AC5: a queued Load more after a live reload uses the fresh cursor of the reload
+test("Load more after a live reload uses the cursor of the reload", async () => {
+  const cards = [card(1, "todo"), card(2, "todo")];
+  const fresh = { ...page(cards, "todo", 4), next_cursor: "fresh" };
+  const more = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&cursor=fresh`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards, { todo: 3 }, { todo: "old" })),
+    [column("todo")]: answers(fresh),
+    [more]: answers({ ...page([card(3, "todo"), card(4, "todo")], "todo", 4), next_cursor: null }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "created");
+  await screen.findByText("2 of 4 shown");
+  fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  await screen.findByText("T-4");
+  expect(callsTo(fetchMock, more)).toHaveLength(1);
+});
+
+// AC5 (packet 024): a filter change drops a queued live unit. The load of the new filter runs
+test("a filter change drops a queued live reload, and the board loads the new filter", async () => {
+  const one = card(1, "todo");
+  const held = deferred();
+  const filtered = `${BOARD}&q=one`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [filtered]: answers(board([one])),
+    [column("todo")]: () => held.promise,
+    [column("blocked")]: () => json(page([], "blocked")),
+    [`GET /api/v1/projects/${PROJECT_ID}/board/people?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    ["GET /api/v1/teams?limit=200"]: () => json({ items: [] }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1)); // in flight
+  changed(server.last, sub, "blocked");
+  await wait(400); // the blocked unit waits behind it
+  fireEvent.click(screen.getByRole("button", { name: "Show filters" }));
+  fireEvent.change(screen.getByLabelText("Title or ID"), { target: { value: "one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  held.resolve(json(page([one], "todo")));
+  await waitFor(() => expect(callsTo(fetchMock, filtered)).toHaveLength(1));
+  await wait(100);
+  expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
+});
+
 export type { ProjectBoard };

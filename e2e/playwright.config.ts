@@ -38,6 +38,8 @@ export default defineConfig({
   projects: [
     { name: "sign-in", testMatch: "sign-in.spec.ts" },
     { name: "walk-through", testMatch: "walk-through.spec.ts", dependencies: ["sign-in"] },
+    // Packet 029: two users on one new project board. A change of one reaches the other live.
+    { name: "live-board", testMatch: "live-board.spec.ts", dependencies: ["sign-in"] },
     // Review round 4: the negative control of the N-017 leak check, on static pages. The Back
     // test runs only when the control passes.
     { name: "leak-check", testMatch: "leak-check.spec.ts" },
