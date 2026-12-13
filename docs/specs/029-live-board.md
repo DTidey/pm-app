@@ -232,7 +232,7 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 - `at108-account-switch`: tabs one and two show B after the sign-in of B in tab three, with no focus. Their frames use the strict check. The tab of A sends no read of the old page after the switch. The held reads of packet 048 therefore hold no read from before the purge. `expectOldReadChangesNothing()` becomes `expectNoOldRead()`.
 - `at108-session-expiry`: tabs one and two show the sign-in link after the expiry, with no focus. Their frames use the strict check.
 - Round 2: `at108-account-switch` also records both tabs of its second case and runs the strict check (finding 9).
-- Round 2 (PM-108 A): `at108-evicted-tab.spec.ts`. Eleven tabs of one session open a board, so one tab is evicted with 4003. A sign-out in another tab clears the evicted tab with no focus, through the session signal.
+- Round 2 (PM-108 A): `at108-evicted-tab.spec.ts`. A board tab and a second tab of one session open ten more sockets, so the board tab is evicted with 4003. A sign-out in the second tab clears the evicted tab with no focus, through the session signal.
 - `at108-screen-signed-out`: the case tests the order of a screen 401 and the `/me` 401 at a focus. A live channel ends the session before the focus. So the test routes the live connection of the case to a silent mock (`routeWebSocket`). The focus check stays only for this case. It models a tab without live delivery, for example on a network that blocks WebSocket.
 - `live-board.spec.ts` (New): two users on one new project board. A moves and reorders cards. The board of B shows each change with no reload, and shows Live.
 

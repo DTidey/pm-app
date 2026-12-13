@@ -158,3 +158,7 @@
 ## Why the session channel closes at pagehide
 - The first round 2 run of `make e2e-dev` failed three back-forward cache cases. Chromium gave the reason `BroadcastChannelOnMessage`: a cached page whose channel receives a message leaves the cache.
 - The channel now closes at `pagehide`, as the live socket does. A restored page opens it again before its `/me` read.
+
+## Why the evicted-tab case opens plain sockets
+- The first version opened eleven board tabs. In one run, Chromium never started the navigation of the eleventh tab, and the page stayed blank.
+- The case now opens ten plain sockets from a second tab of the same session. The server counts them toward the session limit, so the board tab is still the oldest and closes with 4003.

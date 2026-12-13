@@ -1,9 +1,11 @@
 // Packet 029 round 2 (PM-108 A, AT-108, AC-29 rule 7): a tab that the server evicted with 4003
-// (connection_limit) has no live socket. User A opens the board of Data warehouse in eleven tabs
-// of one session, so the oldest live connection closes with 4003 and its tab waits. A signs out
-// in another tab. The session-end signal over BroadcastChannel reaches the evicted tab, which
-// clears with no focus. Every frame of that tab passes the strict check.
-import { type Page, expect, test } from "@playwright/test";
+// (connection_limit) has no live socket. User A opens the board of Data warehouse in one tab. A
+// second tab of the same session then opens ten more live sockets, so the oldest connection of
+// the session, the board tab, closes with 4003 and waits. (Eleven board tabs stall the navigation
+// of the last tab in Chromium, so plain sockets fill the limit.) A signs out in the second tab.
+// The session-end signal over BroadcastChannel reaches the evicted tab, which clears with no
+// focus. Every frame of that tab passes the strict check.
+import { expect, test } from "@playwright/test";
 
 import {
   currentAccount,
@@ -20,11 +22,12 @@ import {
   waitForStableView,
 } from "./browser-state";
 import { forbiddenTexts } from "./leaks";
-import { USERS, column, signIn, signOut } from "./support";
+import { USERS, signIn, signOut } from "./support";
 
 const person = USERS.owner;
-// The P limit of ARCHITECTURE.md 6.8: 10 connections for each session. The eleventh evicts one.
-const TABS = 11;
+// The P limit of ARCHITECTURE.md 6.8: 10 connections for each session. With the board tab and
+// the app socket of the second tab, ten more sockets pass the limit.
+const EXTRA_SOCKETS = 10;
 
 test("a tab evicted with 4003 clears with no focus when another tab signs out (AT-108)", async ({
   context,
@@ -43,29 +46,24 @@ test("a tab evicted with 4003 clears with no focus when another tab signs out (A
   const boardPath = `/projects/${project(data, "Data warehouse").id}`;
   const forbidden = forbiddenTexts(person, [...data.projects.map((item) => item.name), ...data.titles]);
 
-  const pages: Page[] = [first];
-  await test.step(`A opens the board in ${TABS} tabs: one tab loses its live connection`, async () => {
+  const other = await context.newPage();
+  addresses.push(recordAddresses(other));
+  await test.step("A opens the board, then ten more sockets in a second tab: the board tab loses its socket", async () => {
     await first.goto(boardPath);
     await expect(first.getByText("Live", { exact: true })).toBeVisible();
-    for (let n = 1; n < TABS; n++) {
-      const page = await context.newPage();
-      addresses.push(recordAddresses(page));
-      await page.goto(boardPath);
-      await expect(column(page, "To Do")).toBeVisible();
-      pages.push(page);
-    }
-    // The registry closes the oldest connection of the session with 4003. Its tab shows
-    // Reconnecting and does not reconnect on a timer (web/src/live.ts).
-    await expect
-      .poll(async () => {
-        const states = await Promise.all(pages.map((page) => page.getByText(/^Reconnecting/).count()));
-        return states.filter((count) => count > 0).length;
-      }, { message: "one evicted tab" })
-      .toBe(1);
+    await other.goto("/projects");
+    await expect(other.getByRole("link", { name: "Data warehouse" })).toBeVisible();
+    // The session now has two live connections. Ten more sockets of the same session make the
+    // registry close the oldest one, the board tab, with 4003 (P limit of ARCHITECTURE.md 6.8).
+    await other.evaluate((count) => {
+      const url = `wss://${location.host}/api/v1/live`;
+      const held = Array.from({ length: count }, () => new WebSocket(url, "pm.live.v1"));
+      (window as unknown as { pmE2eSockets?: WebSocket[] }).pmE2eSockets = held;
+    }, EXTRA_SOCKETS);
+    // The evicted tab shows Reconnecting and does not reconnect on a timer (web/src/live.ts).
+    await expect(first.getByText(/^Reconnecting/)).toBeVisible();
   });
-  const states = await Promise.all(pages.map((page) => page.getByText(/^Reconnecting/).count()));
-  const evicted = pages[states.findIndex((count) => count > 0)];
-  const other = pages.find((page) => page !== evicted) as Page;
+  const evicted = first;
   await waitForStableView(evicted);
 
   const endFrom = historyWrites.length;
