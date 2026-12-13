@@ -11,6 +11,8 @@ import {
   expectSignedInAs,
   firstUserTexts,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   loginOnDex,
   onlyFirst,
   onlyFirstIds,
@@ -41,8 +43,14 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   const addresses = recordAddresses(two);
   const cacheNotUsed = await recordCacheNotUsed(context, two);
 
+  // Round 3 (packet 048): the accounts and the write indexes of the session phases.
+  let firstAccount = "";
+  let endFrom = 0;
+  let secondFrom = 0;
+  let secondAccount = "";
   await test.step("A signs in in tab one", async () => {
     await signIn(one, first);
+    firstAccount = await currentAccount(one);
   });
 
   const firstData = await test.step("tab two: the board of Data warehouse as a full page load", async () => {
@@ -62,10 +70,13 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
   const secondData = await test.step("tab one: A signs out, then B signs in", async () => {
     // Round 2: the recorder counts from before the account transition of tab one.
     tabs.arm();
+    endFrom = historyWrites.length;
     await signOut(one);
+    secondFrom = historyWrites.length;
     await one.goto("/");
     await one.getByRole("link", { name: "Sign in" }).click();
     await loginOnDex(one, second);
+    secondAccount = await currentAccount(one);
     return visibleData(one);
   });
   // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
@@ -95,7 +106,9 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
     const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...reports.leaks(0, forbidden)];
     expect(leaks, "frames with data of A after the sign-out of A").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
-    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+    const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };
+    const phases = sessionEndPhases(historyWrites, firstAccount, endFrom, second);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

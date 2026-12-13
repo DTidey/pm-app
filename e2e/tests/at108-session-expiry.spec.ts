@@ -17,6 +17,8 @@ import {
   focusTab,
   historyStep,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   loginOnDex,
   onlyFirst,
   onlyFirstIds,
@@ -69,9 +71,13 @@ test("an expired session shows no signed-in data, and the next action signs in a
   const cacheNotUsed = await recordCacheNotUsed(context, three);
 
   let taskPath = "";
+  // Round 3 (packet 048): the accounts and the write indexes of the session phases.
+  let firstAccount = "";
+  let endFrom = 0;
   const data = await test.step("A signs in in tab one and opens a task page from the board", async () => {
     await focusTab(context, one);
     await signIn(one, person);
+    firstAccount = await currentAccount(one);
     await one.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(one.getByRole("link", { name: "Data warehouse" })).toBeVisible();
     const visible = await visibleData(one);
@@ -129,6 +135,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
 
   await test.step("tab one gets the focus: the sign-in link, no return state, no seeds", async () => {
+    endFrom = historyWrites.length;
     await focusTab(context, one);
     await expectSignedOut(one, forbidden);
     expect(await one.evaluate(() => window.history.state), "the board return state").toBeNull();
@@ -142,10 +149,13 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
 
   const signInFrom = tabs.reportsOf(one).mark();
+  const secondFrom = historyWrites.length;
+  let secondAccount = "";
   const secondData = await test.step("the next action in tab one signs in again, as B", async () => {
     await focusTab(context, one);
     await one.getByRole("link", { name: "Sign in" }).click();
     await loginOnDex(one, second);
+    secondAccount = await currentAccount(one);
     return visibleData(one);
   });
   // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
@@ -194,7 +204,9 @@ test("an expired session shows no signed-in data, and the next action signs in a
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the expiry").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
-    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+    const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };
+    const phases = sessionEndPhases(historyWrites, firstAccount, endFrom, second);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

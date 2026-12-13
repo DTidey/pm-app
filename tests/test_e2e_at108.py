@@ -403,7 +403,7 @@ def test_task_opening_group_and_own_opening_of_b() -> None:
     for text in (
         '["account"], ["projectId", "query"], ["openingTaskId", "openingProjectId"]',
         "context.path !== `/tasks/${openingTaskId}`",
-        "const state = returnStateProblems(write.state, forbidden, { ...context, path });",
+        "const state = returnStateProblems(write.state, forbidden, { ...phase.context, path });",
         "returnStateProblems(state.historyState, forbidden, { ...context, path: state.path })",
         "export async function ownTaskOpening(page: Page)",
         # Round 2: each key on its own, the signed-out and signed-in context, the hidden IDs
@@ -421,7 +421,7 @@ def test_task_opening_group_and_own_opening_of_b() -> None:
         "firstAccount = String(opening.account);",
         'expect(own.account, "the account of B").not.toBe(firstAccount);',
         'expect(own.openingProjectId, "the project of the task, as B reads it").toBe(website.id);',
-        'await expect.poll(() => returnState(two), "only the task opening of B").toEqual(own);',
+        'await expect.poll(() => returnState(two), "only the task opening of B")',
     ):
         assert text in spec, text
     checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
@@ -440,8 +440,9 @@ def test_switch_write_order_and_hidden_ids() -> None:
     spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
     for text in (
         'expect(writes[0].state, "the first write of tab two after the switch: the purge")',
-        "const byLoadOfB = loads.some((load) => load.requested >= 1 && load.answered <= at);",
-        "historyWriteProblems(after, notInAddresses, context)",
+        "const byLoadOfB = loads.some(",
+        "(load) => load.status === 200 && load.requested >= 1 && load.answered >= releasedAt",
+        "historyWriteProblems(historyWrites, notInAddresses, phases)",
     ):
         assert text in spec, text
     for name in sorted(CASES):
@@ -513,3 +514,40 @@ def test_fresh_signed_out_entry_has_no_filter() -> None:
         'expect(await page.evaluate(() => window.history.state), "the history state").toBeNull();'
         in spec
     )
+
+
+# Packet 048 round 3: the account switch holds the task read of B and changes its project, the
+# board return query is checked for hidden IDs, every case splits its write log into session
+# phases, and the account read must answer 200 with a full ID
+def test_round3_hold_query_phases_and_account() -> None:
+    spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
+    for text in (
+        "await two.route(isKnownTask, holdTaskRead);",
+        'expect(await returnState(two), "the state of tab two while the read of B waits")',
+        'expect(at, "the opening of B comes after the release")',
+        "const expected = { ...own, openingProjectId: warehouse.id };",
+        "status: response.status()",
+    ):
+        assert text in spec, text
+    shared = (TESTS / "browser-state.ts").read_text("utf-8")
+    for text in (
+        "problems.push(...hiddenProblems([record.query, ...queryValues(record.query)], context));",
+        "const decoded = safeDecode(text);",
+        "export function sessionEndPhases(",
+        "export function purgeIndex(",
+        'expect(me.status, "GET /api/v1/me").toBe(200);',
+        "const account = await currentAccount(page);",
+    ):
+        assert text in shared, text
+    for name in sorted(CASES):
+        case = (TESTS / name).read_text("utf-8")
+        assert "historyWriteProblems(historyWrites, " in case, name
+        assert ", phases)" in case, name
+        if name != "at108-account-switch.spec.ts":
+            assert "sessionEndPhases(historyWrites, firstAccount, endFrom" in case, name
+    checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
+    for text in (
+        "an ID that only A reads in the query of a board return fails the state check of B",
+        "a write of A after the purge fails the phase check of the write log",
+    ):
+        assert text in checks, text
