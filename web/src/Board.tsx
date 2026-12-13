@@ -15,6 +15,9 @@
 // Packet 047: the narrow view (KX-09). Below the board breakpoint, a labelled column selector with
 // counts chooses the one column that the board shows. The create form takes focus when it opens,
 // and Create task gets it back when the form closes.
+//
+// Packet 029: the live board (RT-01, RT-02, RT-07). useLiveBoard subscribes to the board topic
+// and queues the column reloads in the useBoard() queue. The indicator shows Live or Reconnecting.
 import { useEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
@@ -29,6 +32,8 @@ import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
 import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
+import { useLiveClient } from "./liveContext";
+import { LiveIndicator } from "./LiveIndicator";
 import {
   type BoardReturn,
   type Navigate,
@@ -42,6 +47,7 @@ import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
+import { useLiveBoard } from "./useLiveBoard";
 import { useNarrowView } from "./useNarrowView";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
@@ -109,6 +115,8 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
+  const client = useLiveClient();
+  const live = useLiveBoard(client, projectId, board, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
@@ -154,6 +162,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         </>
       )}
       {result !== null && <BoardHeader result={result} />}
+      {client !== null && shown !== null && (
+        <LiveIndicator live={live} updatedAt={board.updatedAt} />
+      )}
       {result !== null && result.kind !== "signed-out" && (
         <div className="actions">
           {writer && result.kind === "ok" && !formOpen && (

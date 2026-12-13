@@ -21,6 +21,7 @@ import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
+import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import { Search } from "./Search";
@@ -114,6 +115,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [inboxDenied, setInboxDenied] = useState(false);
   // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
   const lastRole = useRef<Role | null>(null);
+  // Packet 029: the session signals of the live client, set by the effect below.
+  const liveSignals = useRef<LiveSignals | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -269,9 +272,23 @@ export function App({ navigate = replaceLocation }: AppProps) {
       }
     };
     window.addEventListener("pageshow", restored);
+    // Packet 029 (AT-108, AC-29 rule 7, DEC-29.5): the live channel reports the session end (a
+    // 4001 close) to every tab at once. The tab takes the resume path: a new boundary, the hide
+    // in this event task before the next paint, then /me. The /me path purges, or shows the new
+    // user of an account switch. The live client dropped its queued refetches first.
+    // A refused handshake has one form (spec 027), so the client asks for a /me check.
+    liveSignals.current = {
+      ended: () => {
+        boundary();
+        flushSync(() => setResuming(true));
+        read("background");
+      },
+      check: () => read("background"),
+    };
     return () => {
       active = false;
       recheckAccess.current = null;
+      liveSignals.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);
@@ -288,6 +305,20 @@ export function App({ navigate = replaceLocation }: AppProps) {
     [onSignedOut],
   );
   const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
+  // Packet 029: one live connection for each signed-in tab, for the whole session. Another user,
+  // a new epoch or a new CSRF token closes it and opens a new one. No session, no connection.
+  const live = useLiveSession(
+    session.status === "signed-in"
+      ? {
+          key: `${session.me.id}:${session.epoch}:${session.me.csrf_token}`,
+          csrfToken: session.me.csrf_token,
+        }
+      : null,
+    {
+      ended: () => liveSignals.current?.ended(),
+      check: () => liveSignals.current?.check(),
+    },
+  );
   const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
   // Packet 018, round 4: every admin screen reports a possible loss of admin access here (an
   // admin 403, an own role change or an own suspension). The screens close at once, and /me is
@@ -421,6 +452,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           )}
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
           <MountInteraction.Provider value={readMountInteraction}>
+            <LiveContext.Provider value={live}>
             <Screen
               key={`${session.me.id}:${accessGeneration}`}
               route={route}
@@ -435,6 +467,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               inboxDenied={inboxDenied}
               onInboxDenied={inboxAccessLost}
             />
+            </LiveContext.Provider>
           </MountInteraction.Provider>
         </div>
       )}

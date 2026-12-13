@@ -1,10 +1,15 @@
 // Packet 013, round 3: shared Vitest setup. A request that no stub handler answers fails the
 // test, also when the production code catches the rejected fetch.
 // Packet 018, round 5: every test starts with the open test gate of testSupport.
+// Packet 029: every test gets an inert WebSocket that never opens, so the live client of the app
+// sends nothing and no test opens a real socket. The live tests give their own fake socket.
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { registerAdminGate } from "./adminSession";
+import { InertSocket } from "./liveTestSupport";
 import { takeUnexpectedRequests, testGate } from "./testSupport";
+
+globalThis.WebSocket = InertSocket as unknown as typeof WebSocket;
 
 let restoreGate: () => void = () => undefined;
 

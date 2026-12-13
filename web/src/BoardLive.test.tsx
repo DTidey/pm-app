@@ -1,0 +1,451 @@
+// Packet 029 AC3 to AC12: the live project board, with a real LiveClient on a fake socket.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { Board } from "./Board";
+import type { ProjectBoard, TaskCard } from "./boardApi";
+import { CARD_DRAG_TYPE, LOST_DRAG } from "./boardDrag";
+import { LiveClient } from "./live";
+import { LiveContext } from "./liveContext";
+import { FakeServer } from "./liveTestSupport";
+import {
+  CONTRIBUTOR,
+  type Handler,
+  PROJECT_ID,
+  board,
+  callsTo,
+  card,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+  stubViewport,
+} from "./testSupport";
+
+const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
+const TOPIC = `project-board:${PROJECT_ID}`;
+const column = (status: string, extra = "") =>
+  `GET /api/v1/projects/${PROJECT_ID}/board/columns/${status}?done=recent${extra}&limit=50`;
+const MARKER = "X-PM-Interaction";
+
+let clients: LiveClient[] = [];
+
+afterEach(() => {
+  cleanup();
+  clients.forEach((client) => client.dispose());
+  clients = [];
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+// Answers the reads in order. The last answer repeats.
+function answers(...bodies: unknown[]): Handler {
+  let index = 0;
+  return () => json(bodies[Math.min(index++, bodies.length - 1)]);
+}
+
+function page(cards: TaskCard[], status: string, total = cards.length) {
+  return { status, items: cards, total, next_cursor: null, done_window: null };
+}
+
+function renderLive() {
+  const server = new FakeServer();
+  const signals = { onSessionEnded: vi.fn(), onCheckSession: vi.fn() };
+  const client = new LiveClient({
+    csrfToken: CONTRIBUTOR.csrf_token,
+    url: "wss://pm.localhost:8443/api/v1/live",
+    socket: server.factory,
+    random: () => 0,
+    ...signals,
+  });
+  clients.push(client);
+  client.start();
+  const onSignedOut = vi.fn<() => void>();
+  render(
+    <LiveContext.Provider value={client}>
+      <Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={onSignedOut} />
+    </LiveContext.Provider>,
+  );
+  return { server, client, signals };
+}
+
+// The board shows its first answer, the connection opens and the server confirms the board
+// subscription. The board then loads again (RT-07).
+async function liveBoard(fetchMock: ReturnType<typeof stubApi>) {
+  const live = renderLive();
+  await screen.findByRole("heading", { level: 2, name: "Website relaunch (P-7)" });
+  live.server.accept();
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+  await screen.findByText("Live");
+  return { ...live, sub: live.server.last.subOf(TOPIC) };
+}
+
+function changed(socket: FakeServer["last"], sub: string, status: string, change = "order") {
+  socket.frame({ type: "column.changed", sub, column: status, change });
+}
+
+function titles(name: RegExp): string[] {
+  return within(screen.getByRole("region", { name }))
+    .queryAllByText(/^T-\d+$/)
+    .map((element) => element.textContent ?? "");
+}
+
+const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
+const item = (displayId: string) => screen.getByText(displayId).closest("li") as HTMLElement;
+
+const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+// AC11 (AT-96, live reorder part), AC5, AC12
+test("a reorder frame reloads the column in the new order, once for two frames, without the marker", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two, one], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  expect(titles(/^To Do/)).toEqual(["T-1", "T-2"]);
+  changed(server.last, sub, "todo");
+  changed(server.last, sub, "todo");
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(0);
+  await waitFor(() => expect(titles(/^To Do/)).toEqual(["T-2", "T-1"]));
+  await wait(400);
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+  for (const call of [...callsTo(fetchMock, column("todo")), callsTo(fetchMock, BOARD)[1]]) {
+    expect(headersOf(call)[MARKER]).toBeUndefined();
+  }
+});
+
+// AC5: two columns of one move, one unit each. The counts update in place (AT-62)
+test("a move gives one reload for each named column, and the counts update in place", async () => {
+  const one = card(1, "todo");
+  const moved = { ...one, status: "in_progress" as const, workflow_revision: 2 };
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [column("todo")]: answers(page([], "todo")),
+    [column("in_progress")]: answers(page([moved], "in_progress")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "workflow");
+  changed(server.last, sub, "in_progress", "workflow");
+  await screen.findByRole("heading", { name: "In Progress (1)" });
+  expect(screen.getByRole("heading", { name: "To Do (0)" })).toBeTruthy();
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+  expect(callsTo(fetchMock, column("in_progress"))).toHaveLength(1);
+  // AC7: the card moved to another reloaded column, so no departure notice
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+// AC5: a column with a queued unit that has not started gets no second unit
+test("a column waiting in the queue gets no second unit, and a frame during its run queues one more", async () => {
+  const one = card(1, "todo");
+  const held = deferred();
+  let reloads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [column("todo")]: () => (++reloads === 1 ? held.promise : json(page([one], "todo"))),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(reloads).toBe(1)); // running
+  changed(server.last, sub, "todo");
+  await wait(400); // a second unit waits behind the first
+  changed(server.last, sub, "todo");
+  await wait(400); // the same column already waits: no third unit
+  held.resolve(json(page([one], "todo")));
+  await waitFor(() => expect(reloads).toBe(2));
+  await wait(100);
+  expect(reloads).toBe(2);
+});
+
+// AC5: the reload uses the filters of packet 024 that are current when it starts
+test("a live reload keeps the filters of the address", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?assignment=me`);
+  const filteredBoard = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent&assignment=me`;
+  const reload = column("todo", "&assignment=me");
+  const fetchMock = stubApi({
+    [filteredBoard]: answers(board([card(1, "todo")])),
+    [reload]: answers(page([card(1, "todo")], "todo")),
+  });
+  const { server } = renderLive();
+  await screen.findByText("T-1");
+  server.accept();
+  await waitFor(() => expect(callsTo(fetchMock, filteredBoard)).toHaveLength(2));
+  changed(server.last, server.last.subOf(TOPIC), "todo");
+  await waitFor(() => expect(callsTo(fetchMock, reload)).toHaveLength(1));
+});
+
+// AC6 (RT-02, AT-62): no card moves under an ongoing drag. The reload runs after the drop
+test("a live reload waits while a drag runs, and runs after the drag ends", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  changed(server.last, sub, "todo");
+  server.last.frame({ type: "task.left_board", sub, task_id: one.id });
+  await wait(500);
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(0);
+  expect(titles(/^To Do/)).toEqual(["T-1", "T-2"]);
+  fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(titles(/^To Do/)).toEqual(["T-2"]));
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+});
+
+// AC7 (RT-02): a card that no longer matches the filter leaves with a short notice
+test("a card that leaves a filtered board gives the filter notice, which names no task", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?assignment=me`);
+  const filteredBoard = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent&assignment=me`;
+  const reload = column("todo", "&assignment=me");
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [filteredBoard]: answers(board([one, two])),
+    [reload]: answers(page([two], "todo")),
+  });
+  const { server } = renderLive();
+  await screen.findByText("T-1");
+  server.accept();
+  await waitFor(() => expect(callsTo(fetchMock, filteredBoard)).toHaveLength(2));
+  changed(server.last, server.last.subOf(TOPIC), "todo", "detail");
+  const status = screen.getByRole("status");
+  await waitFor(() =>
+    expect(status.textContent).toBe("A task no longer matches the filters and left the board."),
+  );
+  expect(status.textContent).not.toContain("T-1");
+  expect(screen.queryByText("T-1")).toBeNull();
+});
+
+// AC7: task.left_board removes the card and reloads its column. No filter: "left this board"
+test("task.left_board removes the card, reloads its column and says that a task left", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  server.last.frame({ type: "task.left_board", sub, task_id: one.id });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("A task left this board."));
+  expect(titles(/^To Do/)).toEqual(["T-2"]);
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+});
+
+// AC8 (AT-107, Increment 2 part): after a membership removal, the subscription closes. The board
+// purges at once and loads again. The load gets the denial
+test("subscription.closed purges the board at once and the reload shows the denial", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo")]), board([card(1, "todo")]), { detail: "x" }),
+  });
+  const gone = deferred();
+  let count = 0;
+  fetchMock.mockImplementation(async (input) => {
+    count += 1;
+    if (String(input).endsWith("/board?done=recent") && count >= 3) {
+      return gone.promise;
+    }
+    return json(board([card(1, "todo")]));
+  });
+  const live = renderLive();
+  await screen.findByText("T-1");
+  live.server.accept();
+  await waitFor(() => expect(count).toBe(2));
+  await screen.findByText("Live");
+  live.server.last.frame({ type: "subscription.closed", sub: live.server.last.subOf(TOPIC), reason: "access" });
+  // At once, before the reload answers: no card, the notice, no indicator
+  expect(screen.queryByText("T-1")).toBeNull();
+  expect(screen.queryByRole("region", { name: /^To Do/ })).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("The board is loading again.");
+  expect(screen.queryByText("Live")).toBeNull();
+  gone.resolve(json({ detail: "not found" }, 404));
+  await screen.findByText("This project was not found.");
+  expect(screen.queryByText("T-1")).toBeNull();
+  // No ok load, so no new subscribe
+  expect(live.server.last.sent.filter((m) => m.type === "subscribe")).toHaveLength(1);
+});
+
+// AC8 (AT-107): the drag is cancelled with the lost-drag notice
+test("subscription.closed during a drag ends the drag with the lost-drag notice", async () => {
+  const fetchMock = stubApi({ [BOARD]: answers(board([card(1, "todo"), card(2, "todo")])) });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  server.last.frame({ type: "subscription.closed", sub, reason: "access" });
+  expect(screen.getByRole("status").textContent).toBe(LOST_DRAG);
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  // The board is readable again: it subscribes again after the ok load
+  await waitFor(() => expect(server.last.sent.filter((m) => m.type === "subscribe")).toHaveLength(2));
+  expect(server.last.sent.at(-1)).toMatchObject({ type: "subscribe", topic: TOPIC });
+  expect(screen.queryByText(/^T-1$/)?.closest("li")?.className).toBe("card");
+});
+
+// AC8 (AC-29 rules 2-4, DEC-37.11 web test): view.refetch drops the queued reloads, purges and
+// loads again. The board shows only what the reload returns
+test("view.refetch drops the queued reloads, purges the board and keeps only what the reload returns", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two]), board([one, two]), board([two])),
+    [column("todo")]: answers(page([one, two], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo"); // a debounced reload of the old authority
+  server.last.frame({ type: "view.refetch", sub });
+  expect(screen.queryByText("T-1")).toBeNull();
+  await waitFor(() => expect(titles(/^To Do/)).toEqual(["T-2"]));
+  await wait(400);
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(0);
+  expect(titles(/^To Do/)).toEqual(["T-2"]);
+});
+
+// AC8: after error, no new subscribe on the same connection
+test("an error answer purges and does not subscribe again on the same connection", async () => {
+  const fetchMock = stubApi({ [BOARD]: answers(board([card(1, "todo")])) });
+  const { server, sub } = await liveBoard(fetchMock);
+  server.last.frame({ type: "error", sub, code: "not_found" });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  await screen.findByText("T-1");
+  await wait(50);
+  expect(server.last.sent.filter((m) => m.type === "subscribe")).toHaveLength(1);
+  expect(screen.getByText("Reconnecting.", { exact: false })).toBeTruthy();
+});
+
+// AC4 (RT-02, KX-01): Live, or Reconnecting with the time of the last update
+test("the indicator shows Live, then Reconnecting with the time of the last update", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 11, 13, 9, 5, 7).getTime());
+  const fetchMock = stubApi({ [BOARD]: answers(board([card(1, "todo")])) });
+  const { server } = await liveBoard(fetchMock);
+  const indicator = screen.getByText("Live");
+  expect(indicator.getAttribute("role")).toBeNull();
+  expect(indicator.closest("[aria-live]")).toBeNull();
+  server.last.serverClose(1006);
+  expect(screen.getByText("Reconnecting. Last update at 09:05:07.")).toBeTruthy();
+  vi.restoreAllMocks();
+});
+
+// AC3, AC9 (RT-07, AT-65): a close drops the debounced reload. After the reconnect, the board
+// loads again once and matches the saved state. Nothing is replayed
+test("a reconnect drops the reloads of the old connection and loads the board again", async () => {
+  const one = card(1, "todo");
+  const saved = board([{ ...one, status: "done" }, card(2, "blocked")]);
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one]), board([one]), saved),
+    [column("todo")]: answers(page([], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  server.last.serverClose(1012);
+  await wait(1100); // the 300 ms window passed, and the first retry starts after 1 second
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(0);
+  expect(server.sockets).toHaveLength(2);
+  server.accept();
+  await waitFor(() => expect(titles(/^Done/)).toEqual(["T-1"]));
+  expect(titles(/^Blocked/)).toEqual(["T-2"]);
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(3);
+  expect(headersOf(callsTo(fetchMock, BOARD)[2])[MARKER]).toBeUndefined();
+  await screen.findByText("Live");
+});
+
+// AC3 (AT-65 long outage, AT-132): the server restarts and refuses the first attempts. After a
+// long outage with many changes, one load gives the saved state
+test("a server restart with refused attempts ends with one load of the saved state", async () => {
+  const many = Array.from({ length: 30 }, (_, n) => card(n + 10, n % 2 === 0 ? "done" : "blocked"));
+  const fetchMock = stubApi({ [BOARD]: answers(board([card(1, "todo")]), board([card(1, "todo")]), board(many)) });
+  const { server, signals } = await liveBoard(fetchMock);
+  server.last.serverClose(1012);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await waitFor(() => expect(server.sockets).toHaveLength(attempt + 2), { timeout: 5000 });
+    server.last.serverClose(1006); // the restarting server refuses the handshake
+  }
+  expect(signals.onCheckSession).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(server.sockets).toHaveLength(5), { timeout: 10000 });
+  server.accept();
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Done (15)" })).toBeTruthy());
+  expect(screen.getByRole("heading", { name: "Blocked (15)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "To Do (0)" })).toBeTruthy();
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(3);
+}, 20000);
+
+// AC3 (AT-90, client part): after a reconnect, a board that the user can no longer read shows the
+// denial and no card of the project
+test("a reconnect to a lost board shows the denial and removes every card", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo")]), board([card(1, "todo")]), { detail: "x" }),
+  });
+  fetchMock.mockImplementation(async () =>
+    callsTo(fetchMock, BOARD).length >= 3 ? json({ detail: "not found" }, 404) : json(board([card(1, "todo")])),
+  );
+  const { server } = await liveBoard(fetchMock);
+  server.last.serverClose(1006);
+  await wait(1100);
+  server.last.open();
+  server.last.frame({ type: "error", sub: server.last.subOf(TOPIC), code: "not_found" });
+  await screen.findByText("This project was not found.");
+  expect(screen.queryByText("T-1")).toBeNull();
+});
+
+// AC9 (AT-108, AC-29 rule 4): a 4001 close drops the queued reloads. No queued board read goes out
+test("a 4001 close reports the session end and no queued reload goes out after it", async () => {
+  const one = card(1, "todo");
+  const held = deferred();
+  let reloads = 0;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [column("todo")]: () => (++reloads === 1 ? held.promise : json(page([one], "todo"))),
+    [column("blocked")]: () => json(page([], "blocked")),
+  });
+  const { server, sub, signals } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(reloads).toBe(1)); // in flight
+  changed(server.last, sub, "blocked");
+  await wait(400); // the blocked unit waits in the queue
+  changed(server.last, sub, "todo"); // a debounced frame
+  server.last.serverClose(4001);
+  expect(signals.onSessionEnded).toHaveBeenCalledTimes(1);
+  held.resolve(json(page([one], "todo")));
+  await wait(500);
+  expect(reloads).toBe(1);
+  expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
+  expect(server.sockets).toHaveLength(1);
+});
+
+// AC10 (AT-31, KX-09): a live reload keeps the focus and announces nothing in an alert
+test("a live reload keeps the focus on a control that stays on the page", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two, { ...one, title: "Renamed" }], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  const button = within(screen.getByRole("group", { name: "Move T-2 to" })).getByRole("button", {
+    name: "Blocked",
+  });
+  button.focus();
+  changed(server.last, sub, "todo", "detail");
+  await screen.findByText("Renamed");
+  expect(document.activeElement).toBe(button);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// AC5 (KX-09): the narrow column selector counts follow a live reload
+test("on the narrow view, the column counts follow a live reload", async () => {
+  stubViewport(true);
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo")])),
+    [column("todo")]: answers(page([card(1, "todo"), card(2, "todo")], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  const select = screen.getByRole("combobox", { name: "Column" });
+  expect(within(select).getByRole("option", { name: "To Do (1)" })).toBeTruthy();
+  changed(server.last, sub, "todo", "created");
+  await waitFor(() => expect(within(select).getByRole("option", { name: "To Do (2)" })).toBeTruthy());
+});
+
+// AC4: a board without a live client shows no indicator
+test("a board without a live client shows no indicator", async () => {
+  stubApi({ [BOARD]: answers(board([card(1, "todo")])) });
+  render(<Board projectId={PROJECT_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+  await screen.findByText("T-1");
+  expect(screen.queryByText("Live")).toBeNull();
+  expect(screen.queryByText(/^Reconnecting/)).toBeNull();
+});
+
+export type { ProjectBoard };
