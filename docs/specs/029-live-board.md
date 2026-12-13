@@ -1,0 +1,282 @@
+# Build the live project board in the web client
+
+**Spec file:** `docs/specs/029-live-board.md`  
+**Spec slug:** live-board  
+**Status:** Draft  
+**Owner:** Hermes (for David Tidey)  
+**Date:** 2026-12-13
+
+## Problem statement
+- DEC-45 approves the live updates design of spec 025. Packets 026, 027 and 028 built the server side: the outbox, the hub, `/api/v1/live`, the session rules, the subscriptions and the check before send.
+- The web client has no live code. A second user sees a change only after a Refresh, a focus or a reload. RT-01 and RT-02 (C) need the change "within about 1 second".
+- A background tab learns of a sign-out, an account switch or a session expiry only at its next focus. Packet 034 accepted this gap until packet 029 (David, PM-23 A, 2026-12-09).
+- Packet 029 is the fourth build packet (spec 025, "Build plan", 029). Goal: a live project board in the browser, and the live parts of AT-108.
+- Affected area: new modules in `web/src/`, `useBoard.ts`, `Board.tsx`, `App.tsx`, the AT-108 Playwright cases, one new Playwright case and two API tests.
+- Expected outcome:
+  - A board shows a change of another user without a Refresh. It shows Live or Reconnecting.
+  - A dragged card does not move until the drop. A card that leaves the filter leaves with a short notice.
+  - After a reconnect, the board reads its data again. The server replays nothing.
+  - A sign-out, an account switch or a session expiry clears every open tab at once, with no queued refetch.
+
+## Build plan section 029 (spec 025, quoted)
+> - Scope:
+>   - one live client module in `web/src/`: connection, backoff, `hello`, resubscribe and the refetch of open views on reconnect
+>   - the AC-29 purge on `subscription.closed`, `view.refetch` and `connection.closed`
+>   - the connection indicator (KX-01, RT-02)
+>   - column reloads through the `useBoard()` queue with the 300 ms debounce, the drag hold and the filter-leave notice
+>   - screen-reader announcements without a focus move.
+> - Migration: none.
+> - AT:
+>   - AT-62 (project board parts), AT-96 (the live reorder part) and AT-65 (board part)
+>   - AT-66 (client part) and AT-90 (client part)
+>   - AT-108 (the live parts: no queued refetch after sign-out)
+>   - AT-132 (the RT-07 part, built here).
+> - Evidence for AT-96: an API test that a reorder sends `column.changed {order}` to a second project-board subscriber. A web test shows that the frame reloads the column. Packet 033 measures the time.
+> - Evidence for AT-132: a test that restarts the hub with open connections. The client reconnects and its board matches the saved state. Increment 7 acceptance runs AT-132 itself, with a deploy rehearsal.
+> - Gates (Decision 15): the Increment 2 part of AT-107.
+> - Depends on: 028. Packet 024 (board filters).
+
+Mapping of each line to an acceptance criterion:
+
+| Line of section 029 | AC |
+|---|---|
+| Live client: connection, backoff, `hello`, resubscribe | AC1, AC2 |
+| Refetch of open views on reconnect | AC3 |
+| AC-29 purge on `subscription.closed` and `view.refetch` | AC8 |
+| AC-29 purge on `connection.closed` | AC9 |
+| Connection indicator (KX-01, RT-02) | AC4 |
+| Column reloads through the `useBoard()` queue with the 300 ms debounce | AC5 |
+| Drag hold | AC6 |
+| Filter-leave notice | AC7 |
+| Screen-reader announcements without a focus move | AC10 |
+| Migration: none | AC15 |
+| AT-62 (project board parts) | AC4, AC5, AC6, AC7, AC14 |
+| AT-96 (the live reorder part) and its evidence | AC11 |
+| AT-65 (board part) | AC3 |
+| AT-66 (client part) | AC12 |
+| AT-90 (client part) | AC3, AC8 |
+| AT-108 (the live parts) and the packet 034 Follow-up | AC9, AC13 |
+| AT-132 (the RT-07 part) and its evidence | AC3 |
+| Gate: the Increment 2 part of AT-107 (DEC-45.15, R-014) | AC8 |
+| Depends on 028 and packet 024 | AC5 (the filters of packet 024) |
+
+## Requirements covered
+
+| ID | Status (C/P/O) | Document | What this packet does |
+|---|---|---|---|
+| RT-01 | C | 01-work-management.md | A second viewer of a project board sees a change without a manual refresh. Packet 033 measures the time |
+| RT-02 | C | 01-work-management.md | Column reloads on an event, the drag hold, the filter-leave notice, the connection indicator and the AC-29 removal on the board |
+| RT-05 | C | 01-work-management.md | Every refetch after an event or a reconnect is a background request without the marker |
+| RT-07 | C | 01-work-management.md | After a reconnect, the board reads its data again. No replay. The clearing of queued updates on sign-out and account switch |
+| KX-01 | C | 01-work-management.md | The last-refresh time becomes the connection indicator (RT-02) |
+| KX-09 | C | 01-work-management.md | Live changes on the narrow view. No card moves under an ongoing drag. The counts update |
+| AC-27 rules 15, 19 | C | 03-access-control.md, section 2.5 | The client side: a non-disclosing message and a reload after a closed subscription |
+| AC-29 rules 2-5, 7 | C | 03-access-control.md, section 2.9 | The purge on `subscription.closed`, `view.refetch`, a session end and an account switch, in every tab |
+| DEC-29.1 | C | 07-decision-register.md | Invalidation only. The client never places a card from an event |
+| DEC-29.5 | C | 07-decision-register.md | Every tab clears before it renders, also when the live channel reports the session end |
+| DEC-31.4 (300 ms) | C | ARCHITECTURE.md 5.3, 6.6, 6.8 | The refetch debounce for each view |
+| DEC-45.1, DEC-45.5, DEC-45.6 | C | 07-decision-register.md, section 5.24 | The client of `/api/v1/live`, the `hello` message and the board event shape |
+| DEC-45.15 (R-014) | C | 07-decision-register.md, section 5.24 | The Increment 2 part of AT-107: the purge after a membership removal, the drag cancel and a web test of `view.refetch` |
+| DEC-37.13 (N-017) | C | 07-decision-register.md | The strict frame check in the AT-108 browser cases |
+| ARCHITECTURE.md 6.6, 6.8 (reconnect backoff) | C / P | ARCHITECTURE.md | Client behaviour. The backoff values "1 to 30 seconds with jitter" stay P |
+
+AT mapping:
+- AT-62 (C), project board parts: the move, the create, the edit and the assignment reach a second board through `column.changed`. The counts update in place. The drag hold. The filter-leave notice. The indicator. The team board, task detail and project page parts are later packets.
+- AT-65 (C), board part: the reconnect refetch, also after a long outage with many changes.
+- AT-66 (C), client part: refetches after an event and after a reconnect carry no marker.
+- AT-90 (C), client part: after a reconnect, a board that the user can no longer read gets the denial, and the client removes its data.
+- AT-96 (C), the live reorder part.
+- AT-107 (C), the Increment 2 part (DEC-45.15).
+- AT-108 (C), the live parts.
+- AT-132 (C / P), the RT-07 part.
+- AT-31 (C / P) and AT-136 (C / P): the web tests of announcements without a focus move. Packet 033 runs the manual sessions.
+
+## Scope
+In scope:
+- `web/src/live.ts`: the live client. One connection for each signed-in tab.
+- `web/src/liveContext.ts`: the React context and the hook that owns the client for the session.
+- `web/src/useLiveBoard.ts`: the board subscription, the 300 ms debounce, the drag hold and the reconnect refetch.
+- `web/src/LiveIndicator.tsx`: Live, or Reconnecting with the time of the last update.
+- `web/src/useBoard.ts`: a live column reload unit, the purge, the departure notice and the last update time.
+- `web/src/Board.tsx` and `web/src/App.tsx`: the wiring and the session-end path.
+- `web/src/testSetup.ts`: an inert `WebSocket` for every Vitest test, so no test opens a real socket.
+- Vitest tests with a fake socket.
+- `api/tests/test_live_at96.py` and `api/tests/test_live_restart.py`.
+- The packet 034 Follow-up: the strict frame check in `at108-two-tabs`, `at108-account-switch` and `at108-session-expiry`.
+- `e2e/tests/live-board.spec.ts`: one Playwright case with a live connection, and its project in `e2e/playwright.config.ts`.
+- `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft.
+
+Out of scope / non-goals:
+- Packet 030: the `task:{id}` subscription, the task page reload and the "Changed by" notice. Packet 032: the `user:{id}` subscription and polling. Packet 033: the measurements and the manual sessions.
+- The team board (Increment 3). The project page (Increment 4).
+- Any change in `api/src/pm/`. No server protocol change.
+- A migration. A new dependency: the client uses the browser `WebSocket`.
+- `docs/requirements/`, `docs/ARCHITECTURE.md`, the ADRs, other specs and `.github/`. Refer to "Follow-ups".
+
+## Assumptions
+- The server is as packets 027 and 028 built it. The close code 4001 means that the session ended. A refused handshake has one form, and the browser sees it only as a close before the open.
+- A session that ended never becomes valid again. A 4001 therefore ends the session of the tab for certain.
+- Headless Chromium runs the timers and the socket events of a background tab.
+
+## Proposed behavior / API
+### The live client (`web/src/live.ts`)
+- One `LiveClient` for each signed-in tab and session. `App` creates it when a session is confirmed and closes it when the session, the user or the CSRF token changes.
+- Address: `wss://<host>/api/v1/live` on HTTPS, `ws://` on HTTP. Subprotocol `pm.live.v1`. No token in the address (SES-01 item 10).
+- On open, the client sends `{"type": "hello", "csrf_token": <token>}` first. Then it sends `subscribe` for each open subscription.
+- Each subscribe gets a new `sub` ID (`s1`, `s2`, and so on, for each client). A frame of an old `sub` ID changes nothing.
+- States: `connecting`, `open`, `waiting` (a reconnect timer runs), `stopped` (a session end, a disposal or a `pagehide`).
+- A subscription has its own state: `pending`, `subscribed` or `closed`.
+
+Backoff (P, ARCHITECTURE.md 6.8 and spec 025 section a: "Exponential backoff with jitter, 1 to 30 seconds"):
+- Retry k (k = 0, 1, 2, ...) waits a random time between half and all of `min(30 s, 1 s × 2^k)`, at least 1 second.
+- So the waits are 1 s, 1-2 s, 2-4 s, 4-8 s, 8-16 s, then 15-30 s.
+- k goes back to 0 when a connection receives its first frame. That frame proves that the server accepted `hello`.
+- New (spec 025 section a): a `visibilitychange` to visible and an `online` event end a running wait at once.
+
+Close codes (spec 027, "Frames and close reasons"):
+
+| Close | Client action |
+|---|---|
+| 4001 `session_ended` | Stop. Tell `App` at once. No reconnect |
+| 4003 `connection_limit` | Wait. Reconnect only at the next `visibilitychange` to visible or `online`, so 11 tabs do not push each other out |
+| A close before the open (a refused handshake or no network) | Ask `App` to check the session with `GET /api/v1/me`, without the marker. Then reconnect with backoff |
+| Any other close (4002, 1008, 1009, 1012, an abort) | Reconnect with backoff |
+
+- Watchdog (New, spec 025 section h): 60 seconds without any frame closes the socket, and the client reconnects with backoff.
+- `pagehide`: the client closes the socket and stops. A page with an open socket does not enter the back-forward cache. A restored page gets a new client after `/me`.
+- Frames: `subscribed`, `error`, `subscription.closed`, `view.refetch`, `column.changed`, `task.left_board` and `heartbeat`. The client ignores an unknown frame type and a frame of an unknown `sub`.
+- `error {code}` closes the subscription. The client does not subscribe again until the next connection.
+
+### Session end in the app (`web/src/App.tsx`)
+- On 4001, `App` does what a resumed tab does (packet 034 round 3):
+  1. It starts a new "nothing confirmed" boundary, so no older `/me` answer applies.
+  2. It hides the signed-in content with `flushSync`, in the close event task, before the next paint.
+  3. It reads `GET /api/v1/me` without the marker.
+- The existing `/me` path then decides: a 401 purges and shows the sign-in link. Another user purges and shows that user (the account switch). The same user (a new session) shows the content again.
+- Before the hide, the live client drops every queued refetch, every held reload and every debounce timer. The board also drops its queued reads (a new view generation). So no queued refetch goes out after the session end (AT-108, RT-07, AC-29 rule 4).
+- Every tab has its own connection. The server closes each one with 4001 at a sign-out, at a sign-in that replaces the session and at a deadline. So every tab clears at once, with no focus.
+
+### The board (`web/src/useLiveBoard.ts`, `web/src/useBoard.ts`)
+- The board subscribes to `project-board:{project_id}` while it is mounted and a client exists.
+- `column.changed {column}`: the column joins the waiting set. The first frame of a window starts a 300 ms timer (C, DEC-31.4). The timer does not restart on later frames, so a stream of frames cannot hold the reloads forever.
+- When the timer fires, the board adds one `reloadColumn()` unit to the `useBoard()` queue for each waiting column. A column that already has a queued unit that has not started gets no second unit.
+- Each unit reads the board view, the filters, the sort and the Done scope when it starts, through `reloadColumn()` (packet 024). It reloads the loaded range of the column. A filter change before the unit starts drops it (the view generation of packet 024).
+- `task.left_board {task_id}`: the board removes the card when its batch runs, then reloads its column.
+- Drag hold (C, RT-02, ARCHITECTURE.md 6.6): while a drag runs, the timer still fires, but the units wait. After the drop, the units go to the queue after the drop write. Simple rule: every live reload waits during any drag, not only the reload of the dragged card.
+- Filter-leave notice (C, RT-02): when the last unit of a batch ends, the board counts the cards that left a reloaded column and are on no column now. The status line then says:
+  - with a filter: "A task no longer matches the filters and left the board." or "<n> tasks no longer match the filters and left the board."
+  - without a filter: "A task left this board." or "<n> tasks left this board."
+  - The notice names no task, because the task can be one that the user can no longer read (AC-29 rule 3).
+- Reconnect refetch (C, RT-07): after each `subscribed` of the board subscription, the board queues one background full load. The server sends events only after its subscribe snapshot, so a load after `subscribed` misses nothing. This also covers the first subscribe and a subscribe after a reconnect.
+- Every live reload and every reconnect load is a background request, without the marker (SES-01 item 3, AT-66).
+- Last update time: the time of the last board or column answer that the board applied.
+
+### The connection indicator (`web/src/LiveIndicator.tsx`)
+- C (RT-02, KX-01): "Live" while the client is open and the board subscription is `subscribed`.
+- Otherwise "Reconnecting." and, after a first update, "Last update at HH:MM:SS." in local time.
+- The indicator is plain text. It is not a live region, so a short reconnect does not interrupt a screen reader.
+- The board shows the indicator only when a live client exists and the board answer is ok.
+
+### The AC-29 purge on the board
+- `subscription.closed {reason: access}` and `view.refetch`: the board purges at once:
+  1. It drops the waiting columns, the held reloads and the deferred load.
+  2. It starts a new view generation, so every queued read stops and the reads in flight are aborted.
+  3. It removes the board answer from memory. The columns, the cards and the saved-move link go. A drag in progress ends, because its columns go.
+  4. The status line says "The board is loading again." With a drag in progress, it says the lost-drag notice of packet 047 instead.
+  5. It queues a background full load. The load gets the normal denial, or the board that the user can still read.
+- After `subscription.closed`, the board subscribes again after its next ok load. After `error`, it subscribes again only on the next connection.
+
+### Announcements
+- The live notices use the existing status line (`role="status"`, polite). No live code moves the focus.
+- A live reload keeps the focus on a control that is still on the page. React keeps the nodes of the cards that stay, by card ID.
+
+### Examples
+```text
+client -> {"type":"hello","csrf_token":"<csrf>"}
+client -> {"type":"subscribe","sub":"s1","topic":"project-board:<id>"}
+server -> {"type":"subscribed","sub":"s1"}            -> one background board load
+server -> {"type":"column.changed","sub":"s1","column":"todo","change":"order"}
+                                                       -> 300 ms later: one To Do reload
+server close 4001 session_ended                        -> hide, GET /api/v1/me, purge
+```
+
+### The AT-108 Playwright cases (packet 034 Follow-up)
+- `at108-two-tabs`: tab two shows the sign-in link after the sign-out in tab one, with no focus. Its frames use the strict check (`leaks`).
+- `at108-account-switch`: tabs one and two show B after the sign-in of B in tab three, with no focus. Their frames use the strict check. The tab of A sends no read of the old page after the switch. The held reads of packet 048 therefore hold no read from before the purge. `expectOldReadChangesNothing()` becomes `expectNoOldRead()`.
+- `at108-session-expiry`: tabs one and two show the sign-in link after the expiry, with no focus. Their frames use the strict check.
+- `at108-screen-signed-out`: the case tests the order of a screen 401 and the `/me` 401 at a focus. A live channel ends the session before the focus, so the case gives its tab a live connection that the test routes to a silent mock (`routeWebSocket`). The focus check stays only for this case. It models a tab without live delivery, for example on a network that blocks WebSocket.
+- `live-board.spec.ts` (New): two users on one new project board. A moves and reorders cards. B's board shows each change with no reload, and shows Live.
+
+## Acceptance criteria
+- AC1: The live client opens `/api/v1/live` with the subprotocol `pm.live.v1` and no token in the address. It sends `hello` with the CSRF token of the session first, then one `subscribe` for each open subscription, each with a new `sub` ID. A frame of an unknown `sub`, an unknown frame type and malformed JSON change nothing.
+- AC2: After a close other than 4001 and 4003, the client reconnects with exponential backoff and jitter, from 1 to 30 seconds. The first frame of a connection resets the backoff. A `visibilitychange` to visible or an `online` event ends a wait at once. 60 seconds without a frame closes the socket and starts a reconnect. A 4003 reconnects only at the next `visibilitychange` to visible or `online`. A close before the open asks the app to check the session with `GET /api/v1/me` without the marker. `pagehide` closes the socket and stops the client.
+- AC3: After every `subscribed` of the board subscription, also after a reconnect, the board queues one background full load. After a long outage with many changes, the board then matches the saved state, and no change is applied from a replay. When the server restarts with open connections, the client reconnects and its board matches the saved state (AT-132). After a reconnect, a board that the user can no longer read shows the denial and no card of that project (AT-90).
+- AC4: The board shows "Live" while the client is open and the board subscription is confirmed. Otherwise it shows "Reconnecting." with "Last update at HH:MM:SS." after a first update. The indicator is not a live region.
+- AC5: Each `column.changed` adds its column to a 300 ms window. When the window ends, the board adds one reload unit for each column to the `useBoard()` queue. A column with a queued unit that has not started gets no second unit. The unit uses the filters, the sort and the Done scope that are current when it starts. A filter change drops a queued unit. A queued Load more after a live reload uses the fresh cursor. On the narrow view, the column selector counts follow the reload (KX-09).
+- AC6: While a drag runs, no live reload starts and no card moves. After the drop, the held reloads run after the drop write. `task.left_board` waits in the same way.
+- AC7: When a batch ends and a card left a reloaded column and is on no column, the status line shows the departure notice. The notice says "no longer match the filters" on a filtered board and "left this board" otherwise. It names no task. A card that moved to another reloaded column gives no notice. `task.left_board` removes the card and reloads its column.
+- AC8: `subscription.closed` and `view.refetch` purge the board at once. Queued, held and debounced reloads are dropped, and reads in flight are aborted. The columns, the cards and the saved-move link go. A drag in progress ends with the lost-drag notice. Then a background full load runs. After a membership removal, the board shows the denial and no card of the project (AT-107, Increment 2 part). After `subscription.closed`, the board subscribes again after its next ok load. After `error`, it does not subscribe again on the same connection.
+- AC9: On a 4001 close, the client drops every queued refetch and stops. The app hides the signed-in content before the next paint and reads `GET /api/v1/me` without the marker. A 401 purges the tab and shows the sign-in link. Another user purges and shows that user. No live reload and no queued board read goes out after the 4001. Any other close drops the queued reloads of the old connection and waits for the reconnect refetch.
+- AC10: The live notices use the polite status line. A live reload, a purge and a reconnect do not move the focus. A focused control that stays on the page keeps the focus.
+- AC11: An API test shows that a reorder sends `column.changed {change: order}` for the column to a second project-board subscriber, with no other key. A web test shows that this frame reloads that column, in the new order, without the marker (AT-96, live reorder part).
+- AC12: Every request that a live frame or a reconnect causes carries no `X-PM-Interaction` header (AT-66, client part).
+- AC13: The AT-108 cases two tabs, account switch and session expiry check every frame of every tab with the strict check, and the tabs clear without a focus. In the account switch, the tab of A sends no read of the old page after the switch. The screen 401 case runs with a silent live connection and keeps the focus check. Packet 034 AC1, AC4, AC5 and AC7 are then complete. `make e2e-dev` passes every test.
+- AC14: The Playwright case `live-board.spec.ts` shows a move and a reorder of user A on the board of user B without a reload, and B's board shows "Live".
+- AC15: No file in `api/src/`, no migration and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet.
+
+## Security considerations
+- Auth/authz impact:
+  - The server stays the authority. The client reads every card through the REST routes, which apply POL-01. A frame never places a card (DEC-29.1).
+  - The connection uses the session cookie and the CSRF token in `hello`, as packet 027 requires. The token never goes in the address.
+  - A 4001 or a refused handshake leads to a `/me` check. A session end hides the content before the next paint and purges as the existing `/me` path does (DEC-29.5, AC-29 rule 7).
+- Input handling or injection risk: the client parses each frame as JSON and acts only on known types, known `sub` IDs and the four workflow states. Other values change nothing. No frame text reaches the page.
+- Secrets or credential handling: the CSRF token travels only in the first message. No token is logged or stored.
+- Data exposure or privacy impact:
+  - The purge drops queued and held reloads and removes the board data at once on `subscription.closed` and `view.refetch` (AC-29 rules 2-4).
+  - The departure notice names no task.
+  - Every tab clears at a session end, with no focus (AT-108).
+- File system access impact: none.
+- Network or external service impact: one long-lived WebSocket for each signed-in tab, through the existing Nginx route. Reconnects use backoff from 1 to 30 seconds. A 4003 does not reconnect at once, so tabs of one session do not push each other out in a loop.
+- Dependency or supply-chain impact: none. The browser `WebSocket` only.
+- Security notes for reviewers/testers: examine `onClose()` in `web/src/live.ts`, `liveSessionEnded` in `web/src/App.tsx` and `purge()` in `web/src/useBoard.ts`.
+
+## Edge cases
+- Two `column.changed` frames of one move in one window: one unit for each column, and no departure notice for the moved card.
+- A frame while a column unit waits in the queue: no second unit.
+- A frame while the column unit runs: a new unit after it.
+- A filter change while a live unit waits: the unit drops, and the load of the new filter runs.
+- A 4001 while a debounce timer runs: the timer stops, and no reload goes out.
+- A `subscription.closed` during a drag: the drag ends with the lost-drag notice, and the board loads again.
+- A refused handshake with a valid session (for example a full process): `/me` answers 200, and the client reconnects with backoff.
+- A sign-out in the same tab: the app closes the client. A 4001 that arrives later changes nothing.
+- A sign-in of the same user in another tab: the 4001 leads to `/me`, which gives the same user with a new CSRF token. The content shows again, and a new client connects.
+
+## Test guidance
+- AC1, AC2 -> `web/src/live.test.ts`
+- AC3 -> `web/src/BoardLive.test.tsx` ("a reconnect ...", "a long outage ...", "a server restart ...", "a reconnect to a lost board ..."), `api/tests/test_live_restart.py`
+- AC4, AC5, AC6, AC7, AC8, AC10, AC12 -> `web/src/BoardLive.test.tsx`
+- AC9 -> `web/src/live.test.ts`, `web/src/AppLive.test.tsx`
+- AC11 -> `api/tests/test_live_at96.py`, `web/src/BoardLive.test.tsx` ("a reorder frame reloads the column ...")
+- AC13 -> `e2e/tests/at108-*.spec.ts` in `make e2e-dev`, `tests/test_e2e_at108.py`
+- AC14 -> `e2e/tests/live-board.spec.ts` in `make e2e-dev`
+- AC15 -> `git diff --stat origin/main`, review of the documents
+
+Test plan: `docs/test-plans/029-live-board.md`
+
+## Follow-ups
+- Packet 030: subscribe to `task:{id}` through `useLiveClient()` and the same `subscribe()` interface. A 4001 already hides the task page. The task page reload on reconnect can follow the board pattern (a load after `subscribed`).
+- Packet 032: subscribe to `user:{id}`. The client state (`open` or not) is the "live connection is not open" input of the polling rule. A `visibilitychange` already ends a reconnect wait.
+- Packet 033: measure AT-62 and AT-96 (AT-130). Run the manual screen-reader sessions with live changes during a drag. Examine the focus when a live reload removes the focused card.
+- ARCHITECTURE.md 6.6, proposed wording: "A 4001 close hides the content, drops queued refetches and reads `/me`. A 4003 close reconnects at the next visibility change. The client closes its socket at `pagehide`."
+- ARCHITECTURE.md 6.8, proposed wording for the client reconnect row: "Retry k waits a random time between half and all of min(30 s, 2^k s), at least 1 second."
+- The packet 034 test plan and AC text: record that packet 029 completes AC1, AC4, AC5 and AC7.
+
+## Decision log
+- 2026-12-13: one connection for each signed-in tab, for the whole session, not only while a board is open. Reason: the 4001 close is the signal that clears a background tab at once (AT-108).
+- 2026-12-13: a 4001 reuses the resume path of packet 034 (hide, then `/me`). Reason: the `/me` path already holds the purge and the account switch rules. A second purge path can drift from it.
+- 2026-12-13: the board loads again after every `subscribed`, also the first. Reason: the server sends events only after its subscribe snapshot. A load that started before `subscribed` can miss a change.
+- 2026-12-13: all live reloads wait during any drag. Reason: simpler than a check of which reload affects the dragged card, and KX-09 forbids card moves under an ongoing drag.
+- 2026-12-13: the debounce window starts at the first frame and does not restart. Reason: a steady stream of frames must not hold the reloads past about 1 second (RT-01).
+- 2026-12-13: the departure notice names no task. Reason: the task can be one that the user can no longer read (AC-29 rule 3).
+- 2026-12-13: a 4003 does not reconnect at once. Reason: with 11 tabs, each reconnect closes the oldest tab, which reconnects in turn.
+- 2026-12-13: the screen 401 case keeps the focus check with a silent live mock. Reason: its purpose is the order of two 401 answers at a focus. That path still exists for a tab without live delivery.
