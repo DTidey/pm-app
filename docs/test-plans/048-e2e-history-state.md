@@ -25,6 +25,10 @@ Path: `docs/test-plans/048-e2e-history-state.md`
   - `currentAccount()` and `ownTaskOpening()` require 200 answers and full IDs.
   - The account-switch case holds the task reads of tab two after the switch. It releases them with Data warehouse as the project, and it records the status of each answer.
   - `tests/test_e2e_at108.py::test_round3_hold_query_phases_and_account` pins these checks.
+- Round 4 (final):
+  - The packet 034 account-switch case has its steps back, with the real answer. It checks the board of B exactly: the address and the history state.
+  - A separate case, "after an account switch the task opening comes from the answer to B", holds the reads and changes the project of the answer to Data warehouse.
+  - Both cases release the held reads in order: the reads after the purge first, the old read last. The old read must change neither the state nor the view.
 - No change in `web/`, `api/` or `.github/`.
 
 ## Acceptance tests (06)
@@ -82,6 +86,8 @@ Path: `docs/test-plans/048-e2e-history-state.md`
   - an opening of A after the purge fails, in the signed-out phase and in the phase of B
   - phases that do not start at 0, or that are out of order, fail.
 - AC16 also: the six AT-108 cases in `make e2e-dev`, each with `sessionEndPhases()` or two account phases.
+- AC18: `expectOldReadChangesNothing()` in both account-switch cases, in `make e2e-dev`. The view of B must first be the same over two reads.
+- AC19: the step "B returns to the board from the task: the filter stays empty" checks the path `/projects/<Website relaunch>`, an empty query and the state `{account: <B>}`.
 - AC17: every `expectSignedInAs()` call in `make e2e-dev` reads the account through `currentAccount()`. `tests/test_e2e_at108.py` pins the status check.
 
 ## Adversarial cases
@@ -112,5 +118,8 @@ Beyond the edge cases of the spec:
 ## Results
 - `make e2e-dev` (run `bccf09cd8146`, 2026-12-12, round 2): 37 passed, 0 failed, 0 skipped, in 2.4 minutes.
 - `make e2e-dev` (run `f6aafd6fc114`, 2026-12-13, round 3): 39 passed, 0 failed, 0 skipped, in 2.5 minutes.
-- Each cleanup removed every container, network, volume, image tag and folder of its run.
+- `make e2e-dev` (run `b4736b625fa9`, 2026-12-13, round 4, first try): 38 passed, 2 failed. The view check after the old read compared a view that was still loading the assignee picker of B. The test now waits for a stable view first.
+- `make e2e-dev` (run `9461c9f9bc4a`, 2026-12-13, round 4): 40 passed, 0 failed, 0 skipped, in 2.7 minutes.
+- `make e2e-dev` (run `c62219abccac`, 2026-12-13, round 4, final, after three animation frames replaced the timer): 40 passed, 0 failed, 0 skipped, in 2.6 minutes.
+- Each cleanup removed every container, network, volume, image tag and folder of its run. `make e2e-clean` after the final run found nothing left.
 - The PR draft records the other results.

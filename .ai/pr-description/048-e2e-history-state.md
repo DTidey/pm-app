@@ -2,7 +2,8 @@
 - Since packet 043 (PR #80, merge `2926bf5`), every `E2E` run on `main` fails 6 AT-108 tests. The last green run was on `3a86861`.
 - Cause: the task page of packet 043 round 3 merges `openingTaskId` and `openingProjectId` into its history entry. The history checker of `e2e/tests/browser-state.ts` allowed only `account`, `projectId` and `query`.
 - Finding (account switch): the state that tab two holds after the switch is the own state of B, with IDs that B reads. So the app has no AT-108 fault, and the app does not change.
-- Run evidence: in tab two, the purge writes `null` first. The test holds the task reads of tab two, and the state stays `null` while they wait. The test releases them with Data warehouse as the project. Only then does the task page of B write its opening, with the account of B and Data warehouse. The spec section "Observed write order" gives the recorded line.
+- Run evidence: in the tab of A, the purge writes `null` first. The test holds the task reads of that tab, and the state stays `null` while they wait. It releases the reads after the purge first. Only then does the task page of B write its opening, with the account of B. The old read from before the purge goes last and changes nothing. The spec section "Observed write order" gives the recorded lines.
+- The packet 034 account-switch case keeps its steps and the real answer. B returns to the board of Website relaunch with clean filters. A separate case changes the project of the answer to Data warehouse, and the opening of B names Data warehouse.
 - `returnStateProblems()` accepts the task opening group with full IDs, always with its `account`, on its own task path.
 - Round 2 fixes of the checker:
   - It compares each key on its own, so a key name with commas fails.
@@ -51,14 +52,18 @@
   - then the write of the task opening of B.
 - [x] AC11: Every write before the opening of B is `null`. Every history write after the switch holds only the account of B and no ID that only A reads.
 - [x] AC12: A local `make e2e-dev` run passes every test. The spec records the observed write order of tab two as the evidence for the finding.
-- [x] AC13: The account-switch test holds each read of the known task by tab two after the switch. These rules apply:
-  - While the reads wait, the state of tab two is `null`, and every write of tab two is `null`.
-  - The test releases the reads with the real answer for B, but with Data warehouse as the project.
+- [x] AC13: Both account-switch cases hold each read of the known task in the tab of A after the switch. While the reads wait, the state and every write of that tab are `null`. Round 4: a separate case proves the source of the opening:
+  - It releases the reads with the real answer for B, but with Data warehouse as the project.
   - The opening of B comes after the release, and it names Data warehouse.
+  - The packet 034 case releases the reads with the real answer, so its steps stay as in packet 034.
 - [x] AC14: The write-order evidence records the status of each task answer. Only a 200 answer counts as the load of B.
 - [x] AC15: An ID that only A reads fails in the `query` of a board return: plain, percent-encoded or in upper case. Unit tests in the `leak-check` project prove each form.
 - [x] AC16: Every AT-108 case checks its write log in phases. The writes of A have the account of A. The writes after the purge have `account: null`. The writes of B have the account of B and the IDs that only A reads. A unit test proves that a write of A after the purge fails.
 - [x] AC17: `currentAccount()` and `ownTaskOpening()` require a 200 answer and full IDs. An error answer fails the check and never switches it off.
+- [x] AC18: Round 4: the test releases the held reads in order. These rules apply:
+  - First, the reads that start after the purge. The opening of B follows them.
+  - Last, the old read that starts before the purge. After it ends and the page paints three times, the writes, the history state and the view stay the same.
+- [x] AC19: Round 4: in the packet 034 case, B returns to the board of Website relaunch with clean filters. The address is `/projects/<Website relaunch>` with no query. The history state of the new board entry is exactly `{account: <B>}`.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -78,14 +83,16 @@
 - [x] `UV_NO_SYNC=1 make precommit`
 - [x] `make e2e-dev`
 - Results:
-  - `make lint`: ruff, ruff format (545 files), mypy (312 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3435 passed, 0 skipped. Vitest 630 passed in 29 files. The web build and the no-eval check pass.
+  - `make lint`: ruff, ruff format (563 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3513 passed, 0 skipped. Vitest 630 passed in 29 files. The web build and the no-eval check pass. The counts include packet 046 from `main`.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - `make e2e-dev`, round 3 (run `f6aafd6fc114`, 2026-12-13): 39 passed, 0 failed, 0 skipped, in 2.5 minutes. The run removed every container, network, volume, image tag and folder of its own.
-  - `make e2e-dev`, round 2 (run `bccf09cd8146`, 2026-12-12): 37 passed, 0 failed, 0 skipped.
-  - `make e2e-clean` did not run. No `pm-app-e2e-*` container, network or image tag was left after either run.
-  - The checker tests of the `leak-check` project pass without a stack: 11 passed. The two round 3 tests fail on the round 2 checker.
+  - `make e2e-dev`, round 4 final (run `c62219abccac`, 2026-12-13): 40 passed, 0 failed, 0 skipped, in 2.6 minutes. Both account-switch cases pass.
+  - `make e2e-dev`, round 4 (run `9461c9f9bc4a`): 40 passed. The first round 4 try (run `b4736b625fa9`) had 38 passed and 2 failed, before the stable-view wait.
+  - `make e2e-dev`, rounds 2 and 3: 37 and 39 passed.
+  - `make e2e-clean` ran after the final run. No `pm-app-e2e-*` container of another job existed, and nothing was left to remove.
+  - The first `make test` of round 4 failed 1 test: `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. Three animation frames replace the timer.
+  - The checker tests of the `leak-check` project pass without a stack: 11 passed.
   - A strict `tsc` check of `e2e/tests/*.ts` passes.
   - `.github/scripts/validate_pr.py` passes on this draft.
 
@@ -102,13 +109,17 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Follow-ups
+- F4, F5 and F6 from the Codex review of `a5f0374` stay open by the decision of David (final round 4). A follow-up packet can close each one:
+  - F4 (`e2e/tests/at108-account-switch.spec.ts:536`): only the first and the last task-page write are checked exactly.
+  - F5 (`e2e/tests/browser-state.ts:180`): a tab character inside an ID escapes the hidden-ID check.
+  - F6 (`e2e/tests/browser-state.ts:138`): the signed-out checker accepts a board return with no account.
 - Run `E2E` before merge for a pull request that changes `web/` or `e2e/`. Packet 043 broke `E2E`, and no pull request showed it. DEC-39 states: "The `E2E` workflow never runs on pull requests." The reason in spec 016 is: "Code from a fork never runs in it. Only a push to `main` or a person with write access can start it."
   - Option A, no workflow change: a person with write access starts `E2E` by hand on the PR branch (`gh workflow run e2e.yml --ref <branch>`) before David merges. The PR draft records the run. Only branches of this repository can be the ref, so no code from a fork runs.
   - Option B, a workflow change: `E2E` also runs on `pull_request` for branches of this repository only, with a path filter on `web/**` and `e2e/**`. It stays not required. This changes DEC-39, so it needs a decision register entry first.
   - We recommend option A. It needs no decision change and keeps the DEC-39 security reason.
 
 ## Parallel packets
-- Packet 046 (PR #84) touches only the operator and its tests. No overlap.
+- Packet 046 (PR #84) merged into `main`. This branch merged `origin/main` at `0a1702a` with a merge commit. The 2026-12-12 log keeps both sides, with the entries of `main` first.
 - Packet 047 can change `web/src/Board*`. No overlap.
 - When `CHANGELOG.md` or `log/changelog-2026-12-12.md` conflict, the packet that merges second merges `main` and keeps both entries.
 
@@ -130,9 +141,18 @@
   - The forbidden-text check reads the decoded state text too. The address check already decodes each address.
   - Every `historyWriteProblems()` call in the six AT-108 cases now passes phases.
 
+## Review round 4 (Codex review of `a5f0374`, final round)
+- F2: the packet 034 account-switch case has its steps back, with the real answer. B returns to `/projects/<Website relaunch>` with no query, and the board entry holds exactly `{account: <B>}`. The changed answer with Data warehouse is a separate case.
+- F3: both cases release the held reads in order. The reads after the purge go first. The old read from before the purge goes last, and the test checks that it changes neither the history state nor the view.
+- F1 stays as it is: the checker requires the account with every opening. F4, F5 and F6 are open risks and follow-ups.
+
 ## Open Risks
-- Local `make e2e-dev` runs passed in round 2 and round 3. The `E2E` workflow on GitHub did not run on this branch. A run on a cold runner can possibly differ (packet 022).
-- The held reads get a constructed answer: the real body for B, with Data warehouse as the project. The later steps of tab two follow Data warehouse until the page reads the task again.
+- Local `make e2e-dev` runs passed in rounds 2, 3 and 4. The `E2E` workflow on GitHub did not run on this branch. A run on a cold runner can possibly differ (packet 022).
+- The separate case gets a constructed answer: the real body for B, with Data warehouse as the project. The packet 034 case gets the real answer.
+- F4 (`e2e/tests/at108-account-switch.spec.ts:536`): only the first and the last task-page write are checked exactly.
+- F5 (`e2e/tests/browser-state.ts:180`): a tab character inside an ID escapes the hidden-ID check.
+- F6 (`e2e/tests/browser-state.ts:138`): the signed-out checker accepts a board return with no account.
+- Before the old read goes, the test waits until the view of B is the same over two reads, 250 milliseconds apart. A slower page load can possibly change the view after that wait.
 - The write order depends on the order of the DevTools events of one tab. Playwright gives them in the order of the page.
 - The account-switch check reads the expected state from the API as B. A wrong project in the task read of B is not visible to it. The API tests of packets 019 and 043 cover the task read.
 - The run shows one task read of the old page of A after the switch, with the cookie of B. This is the known gap of packet 029. The frame check found no frame with data of A.

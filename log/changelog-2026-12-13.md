@@ -32,3 +32,25 @@
 
 ## Why `make e2e-clean` did not run
 - The run removed every container, network, volume, image tag and folder of its own. No `pm-app-e2e-*` container was left.
+
+# Packet 048, review round 4 (Codex review of a5f0374, final round)
+
+## Why the changed answer moved into its own case
+- Round 3 changed the project of the answer in the packet 034 case. B then returned to Data warehouse, so the case no longer checked the board of packet 034.
+- The packet 034 case now gets the real answer. It checks the board of B exactly: the path of Website relaunch, no query and the state `{account: <B>}`.
+- The new case keeps the proof of round 3: the opening of B names Data warehouse, so it comes from the answer to B.
+
+## Why the reads go in order
+- Round 3 released every held read at once. So the run did not show what the old read from before the purge does when it ends late.
+- Each held read now has its own release. The reads after the purge go first. The old read goes last, and the writes, the state and the view must stay the same.
+
+## Why the test waits for a stable view before the old read
+- The first round 4 run failed: the view gained the assignee picker of B after the snapshot. The picker comes from the own read of B, not from the old read.
+- The test now waits for the picker and for the same view over two reads, 250 milliseconds apart. Then it releases the old read.
+
+## Why F4, F5 and F6 stay open
+- David made round 4 the final round and moved F4, F5 and F6 out of it. The PR draft lists each one under "Open Risks" and "Follow-ups".
+
+## Why three animation frames and no timer
+- The repository test `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. The first wait after the old read used a timer of 0 milliseconds.
+- Three animation frames replace it. Tasks that the old answer queues run between the frames.
