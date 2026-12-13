@@ -109,10 +109,11 @@
 - [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
 
 ## Follow-ups
-- F4, F5 and F6 from the Codex review of `a5f0374` stay open by the decision of David (final round 4). A follow-up packet can close each one:
+- F4, F5 and F6 from the Codex review of `a5f0374` and F3 from the Codex review of `046f8f1` stay open by the decision of David. A follow-up packet can close each one:
   - F4 (`e2e/tests/at108-account-switch.spec.ts:536`): only the first and the last task-page write are checked exactly.
   - F5 (`e2e/tests/browser-state.ts:180`): a tab character inside an ID escapes the hidden-ID check.
   - F6 (`e2e/tests/browser-state.ts:138`): the signed-out checker accepts a board return with no account.
+  - F3 (`e2e/tests/at108-account-switch.spec.ts:424` and `:524`): give the old read a different answer, for example Website relaunch. Then record if the request completes or the page cancels it. Accept both results.
 - Run `E2E` before merge for a pull request that changes `web/` or `e2e/`. Packet 043 broke `E2E`, and no pull request showed it. DEC-39 states: "The `E2E` workflow never runs on pull requests." The reason in spec 016 is: "Code from a fork never runs in it. Only a push to `main` or a person with write access can start it."
   - Option A, no workflow change: a person with write access starts `E2E` by hand on the PR branch (`gh workflow run e2e.yml --ref <branch>`) before David merges. The PR draft records the run. Only branches of this repository can be the ref, so no code from a fork runs.
   - Option B, a workflow change: `E2E` also runs on `pull_request` for branches of this repository only, with a path filter on `web/**` and `e2e/**`. It stays not required. This changes DEC-39, so it needs a decision register entry first.
@@ -152,6 +153,7 @@
 - F4 (`e2e/tests/at108-account-switch.spec.ts:536`): only the first and the last task-page write are checked exactly.
 - F5 (`e2e/tests/browser-state.ts:180`): a tab character inside an ID escapes the hidden-ID check.
 - F6 (`e2e/tests/browser-state.ts:138`): the signed-out checker accepts a board return with no account.
+- F3 (`e2e/tests/at108-account-switch.spec.ts:424` and `:524`): in the separate case, the old read of A gets the same Data warehouse answer that B already shows. Thus the test cannot prove that the old read has no effect. Also, the completion check accepts a cancelled request.
 - Before the old read goes, the test waits until the view of B is the same over two reads, 250 milliseconds apart. A slower page load can possibly change the view after that wait.
 - The write order depends on the order of the DevTools events of one tab. Playwright gives them in the order of the page.
 - The account-switch check reads the expected state from the API as B. A wrong project in the task read of B is not visible to it. The API tests of packets 019 and 043 cover the task read.
