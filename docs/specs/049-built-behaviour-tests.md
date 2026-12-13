@@ -92,14 +92,14 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 ```
 
 ## Acceptance criteria
-- AC1 (AT-05): Two assignees are added to one task. Each assignee, in its own test case, edits the title, moves the card, removes the other assignee and adds them again. Every write succeeds, and each activity event names that assignee as the actor. The assignee added first has no extra right. The detail lists the assignees in name order, with only `id` and `name`.
-- AC2 (AT-07): A Contributor of Platform and Legacy, and not of Data, edits, assigns and unassigns on a task of team Data. The Contributor is not an assignee. Each write succeeds, and the edit is saved.
-- AC3 (AT-95 bullet 5): An assignee removal keeps the card position. The project board rank and the team board rank of the task do not change. The project board and the team board show the same order as before.
-- AC4 (AT-96, DEC-44.5): While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
+- AC1: (AT-05) Two assignees are added to one task. Each assignee, in its own test case, edits the title, moves the card, removes the other assignee and adds them again. Every write succeeds, and each activity event names that assignee as the actor. The assignee added first has no extra right. The detail lists the assignees in name order, with only `id` and `name`.
+- AC2: (AT-07) A Contributor of Platform and Legacy, and not of Data, edits, assigns and unassigns on a task of team Data. The Contributor is not an assignee. Each write succeeds, and the edit is saved.
+- AC3: (AT-95 bullet 5) An assignee removal keeps the card position. The project board rank and the team board rank of the task do not change. The project board and the team board show the same order as before.
+- AC4: (AT-96, DEC-44.5) While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
   - API: the card lands between the two named visible neighbours in the whole column. The hidden cards keep their order. The filtered board shows the new order.
   - Web: Move up and Move down send the visible neighbours as `before_id` and `after_id`. The column reload keeps the filter.
-- AC5 (AT-98): The display ID stays after a team change and after a change back. The detail, the card and an exact ID search show the same ID. The stored display number does not change. A later task gets another ID.
-- AC6 (AT-139): While the board is sorted by title, Move to places the card at the bottom of the destination column.
+- AC5: (AT-98) The display ID stays after a team change and after a change back. The detail, the card and an exact ID search show the same ID. The stored display number does not change. A later task gets another ID.
+- AC6: (AT-139) While the board is sorted by title, Move to places the card at the bottom of the destination column.
   - API: a move with no position puts the card last in the manual order of Blocked. This holds on the project board and on the team board. The sorted board shows it in title order. The board with no sort shows it at the bottom.
   - Web: Move to while sorted sends no position. After the sort is cleared, the board shows the manual order of the answer, with the moved card at the bottom of Blocked.
 - AC7: The packet changes no application code. Each test passes, or it is an expected failure with a reason that names the AT.
