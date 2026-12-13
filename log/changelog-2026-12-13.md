@@ -82,3 +82,50 @@
 ## Why three animation frames and no timer
 - The repository test `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. The first wait after the old read used a timer of 0 milliseconds.
 - Three animation frames replace it. Tasks that the old answer queues run between the frames.
+
+# Packet 029, live project board
+
+## Why one connection for the whole session, not only on a board
+- The 4001 close is the signal that clears a background tab at once (AT-108, the live parts). A tab on My tasks or a task page needs it too.
+- Packet 030 and packet 032 add their subscriptions to the same connection.
+
+## Why a 4001 close reuses the resume path
+- Packet 034 round 3 built the resume path: a new boundary, the hide with `flushSync` before the next paint, then `/me`.
+- The `/me` path already holds the purge, the account switch, the history account and the column choice purge. A second purge path can drift from it.
+- A session that ended never becomes valid again, so a 4001 always ends the session of the tab. The `/me` answer then decides between "signed out" and "another session".
+
+## Why the live client drops its work before it reports the end
+- The board drops its debounce timer, its held reloads and its queued reads first (a new view generation). Then the app hides the tab.
+- So no queued refetch goes out after the session end (AC-29 rule 4, RT-07). A web test holds one reload in flight and queues another, then sends the 4001: no second request goes out.
+
+## Why the board loads again after every `subscribed`
+- The server sends events only after the subscribe snapshot (packet 028, cutoff). A board load that started before `subscribed` can miss a change that committed between the two.
+- A load after `subscribed` misses nothing. It costs one more board read when a board opens. It also is the reconnect refetch of RT-07.
+
+## Why every live reload waits during any drag
+- RT-02 and ARCHITECTURE.md 6.6 hold the reloads that affect the dragged card. A reload of another column can still move the drop target under the pointer.
+- KX-09: "Do not ... move cards underneath an ongoing drag." Holding all reloads is the simple rule that meets both.
+
+## Why the 300 ms window does not restart
+- A window that restarts on each frame never ends under a steady stream of frames. RT-01 needs the change within about 1 second.
+
+## Why the departure notice names no task
+- A card can leave because the user can no longer read it, for example after a project-link move. AC-29 rule 3: the client removes that data. A notice with the display ID shows it again.
+
+## Why a 4003 close does not reconnect at once
+- The server closes the oldest connection of a session when the eleventh opens. With 11 tabs, each reconnect pushes out another tab, which reconnects in turn.
+- The client reconnects at the next `visibilitychange` to visible or `online`, so the tab that the user looks at takes the slot.
+
+## Why the client closes its socket at `pagehide`
+- Chromium does not keep a page with an open WebSocket in the back-forward cache. The AT-108 restored-tab cases need the cache.
+- A restored page sets the session to "loading", so the app opens a new client after `/me`.
+
+## Why the screen 401 case keeps the focus check
+- The case tests the order of a screen 401 and the `/me` 401 at a focus. With a live channel, the 4001 ends the session before the focus, so the order never happens.
+- The case routes the live connection to a silent Playwright mock (`routeWebSocket`). The tab then models a tab without live delivery, for example on a network that blocks WebSocket. AC-29 rule 9 still covers the view that it shows until the focus.
+
+## The close code of a server restart
+- Uvicorn closes an open WebSocket with 1012 when the process stops (`api/tests/test_live_restart.py`). The client reconnects on every code except 4001 and 4003, so the test asserts only "not 4001".
+
+## Backoff values
+- ARCHITECTURE.md 6.8 (P): "Exponential backoff with jitter, 1 to 30 seconds". Retry k waits a random time between half and all of min(30 s, 2^k s), at least 1 second. The first frame of a connection resets k, because it proves that the server accepted `hello`.

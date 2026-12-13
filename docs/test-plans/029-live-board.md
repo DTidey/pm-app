@@ -1,0 +1,119 @@
+# Test Plan: live-board
+
+Path: `docs/test-plans/029-live-board.md`
+
+## What changed
+- New web modules: `live.ts` (the live client), `liveContext.ts` (the client of the session), `useLiveBoard.ts` (the board subscription) and `LiveIndicator.tsx`.
+- `useBoard.ts`: a live column reload unit, the departure notice and the purge. Also the drop of queued reads at a session end, and the last update time.
+- `Board.tsx` shows the indicator. `App.tsx` owns one live client for each signed-in session and takes the resume path on a 4001 close.
+- `testSetup.ts` gives every Vitest test an inert `WebSocket`. `liveTestSupport.ts` holds the fake sockets.
+- The AT-108 Playwright cases two tabs, account switch and session expiry use the strict frame check. The screen 401 case runs with a silent live mock. New case `e2e/tests/live-board.spec.ts`.
+- Two API tests. No change in `api/src/`, no migration and no new dependency.
+
+## Acceptance tests (06 and 03)
+- AT-62 (C), project board parts: `BoardLive.test.tsx` (the move, the counts in place, the drag hold, the filter-leave notice, the indicator) and `e2e/tests/live-board.spec.ts`. The task detail, team board and project page parts are later packets.
+- AT-65 (C), board part, in `BoardLive.test.tsx`:
+  - "a reconnect drops the reloads of the old connection ..."
+  - "a server restart with refused attempts ..." (a long outage with 30 changes).
+- AT-66 (C), client part: the marker checks in `BoardLive.test.tsx` and `AppLive.test.tsx`.
+- AT-90 (C), client part: "a reconnect to a lost board shows the denial and removes every card".
+- AT-96 (C), live reorder part: `api/tests/test_live_at96.py` and "a reorder frame reloads the column in the new order ...". The Playwright case also reorders. Packet 033 measures the time.
+- AT-107 (C), the Increment 2 part (DEC-45.15, R-014): the purge on `subscription.closed`, the drag cancel and the web test of `view.refetch` in `BoardLive.test.tsx`. Packet 030 adds the editor purge.
+- AT-108 (C), the live parts: `AppLive.test.tsx`, "a 4001 close ..." in `BoardLive.test.tsx`, and the three strict Playwright cases.
+- AT-132 (C / P), RT-07 part: `api/tests/test_live_restart.py` and "a server restart with refused attempts ends with one load of the saved state".
+- AT-31 and AT-136 (C / P): "a live reload keeps the focus on a control that stays on the page". Packet 033 runs the manual sessions.
+
+## Acceptance criteria coverage
+Client (`web/src/live.test.ts`, fake socket and fake timers):
+- AC1:
+  - "the client opens the live address with the subprotocol, sends hello first, then one subscribe each"
+  - "the live address follows the page scheme and host, with no token"
+  - "a subscribe on an open connection goes out at once, and the server answers drive the handlers"
+  - "an unknown sub, an unknown frame type, a heartbeat and malformed JSON change nothing"
+  - "subscription.closed closes the subscription. Renew subscribes again with a new sub, and the old sub is dead"
+  - "error closes the subscription with the kind error", "close() of a subscription sends unsubscribe"
+- AC2:
+  - "after a close the client reconnects with backoff, and subscribes again with new sub IDs"
+  - "the backoff doubles with jitter from 1 to 30 seconds, and the first frame resets it"
+  - "retryDelay stays within half and all of the ceiling, and never under 1 second"
+  - "a visibility change to visible and an online event end a reconnect wait at once"
+  - "60 seconds without a frame close the socket and start a reconnect"
+  - "a 4003 close reconnects only at the next visibility change, not on a timer"
+  - "a close before the open asks for a session check, then reconnects with backoff"
+  - "pagehide closes the socket and stops the client"
+  - "dispose closes the socket, and a late close event of it changes nothing"
+  - "the client tells its listeners each state change"
+- AC9: "a 4001 close drops the queued work first, then reports the session end, and never reconnects"
+
+Board (`web/src/BoardLive.test.tsx`, a real `LiveClient` on a fake socket):
+- AC3:
+  - "a reconnect drops the reloads of the old connection and loads the board again"
+  - "a server restart with refused attempts ends with one load of the saved state"
+  - "a reconnect to a lost board shows the denial and removes every card"
+- AC4:
+  - "the indicator shows Live, then Reconnecting with the time of the last update"
+  - "a board without a live client shows no indicator"
+- AC5:
+  - "a move gives one reload for each named column, and the counts update in place"
+  - "a column waiting in the queue gets no second unit, and a frame during its run queues one more"
+  - "a live reload keeps the filters of the address"
+  - "on the narrow view, the column counts follow a live reload"
+  - "Load more after a live reload uses the cursor of the reload"
+  - "a filter change drops a queued live reload, and the board loads the new filter"
+- AC6: "a live reload waits while a drag runs, and runs after the drag ends"
+- AC7:
+  - "a card that leaves a filtered board gives the filter notice, which names no task"
+  - "task.left_board removes the card, reloads its column and says that a task left"
+  - and the no-notice check in the move test
+- AC8:
+  - "subscription.closed purges the board at once and the reload shows the denial"
+  - "subscription.closed during a drag ends the drag with the lost-drag notice"
+  - "view.refetch drops the queued reloads, purges the board and keeps only what the reload returns"
+  - "an error answer purges and does not subscribe again on the same connection"
+- AC9: "a 4001 close reports the session end and no queued reload goes out after it"
+- AC10: "a live reload keeps the focus on a control that stays on the page"
+- AC11 (web part): "a reorder frame reloads the column in the new order, once for two frames, without the marker"
+- AC12: the marker checks in the reorder test and the reconnect test
+
+App (`web/src/AppLive.test.tsx`):
+- AC9 and AC13:
+  - "a signed-in tab opens one live connection with the CSRF token of its session"
+  - "no session, no live connection"
+  - "a 4001 close hides the content at once, reads /me without the marker and purges on a 401"
+  - "a 4001 close after a sign-in of B shows only B and opens a new connection for B"
+  - "a close before the open checks the session with /me, and a valid session stays signed in"
+  - "a refused handshake of an ended session purges the tab through the /me 401"
+  - "a sign-out in this tab closes the live connection"
+
+API (pytest, PostgreSQL 17 in testcontainers, a real Uvicorn server and a real WebSocket client):
+- AC11: `api/tests/test_live_at96.py::test_reorder_reaches_a_second_board_subscriber`, `test_rejected_reorder_sends_no_frame`
+- AC3: `api/tests/test_live_restart.py::test_restart_closes_reconnects_and_matches_the_saved_state`
+
+Browser (`make e2e-dev`):
+- AC13: `e2e/tests/at108-two-tabs.spec.ts`, `at108-account-switch.spec.ts` (both cases), `at108-session-expiry.spec.ts`, and `at108-screen-signed-out.spec.ts` (both orders, silent live mock). Repository checks in `tests/test_e2e_at108.py`: `test_focus_check_only_for_focus_cases`, `test_live_cases_check_before_any_focus`, `test_switch_has_no_old_read`, `test_focus_gap_is_named`, `test_round3_hold_query_phases_and_account`.
+- AC14: `e2e/tests/live-board.spec.ts`. `tests/test_e2e_runner.py::test_tests_use_roles_and_no_sleep` covers it.
+- AC15: `git diff --stat origin/main` and review of the documents.
+
+## Adversarial cases (beyond the spec edge cases)
+1. A frame with a `sub` of an old subscription after a renew changes nothing ("subscription.closed closes the subscription ...").
+2. Malformed JSON, a JSON array and a frame without `type` change nothing ("an unknown sub ...").
+3. A 4001 close event of a socket that the app already disposed reports nothing. Tests: "dispose closes the socket ..." and "a sign-out in this tab closes the live connection".
+4. A rejected reorder sends no frame (`test_rejected_reorder_sends_no_frame`).
+5. A steady stream of frames for one column queues at most one waiting unit ("a column waiting in the queue gets no second unit ...").
+6. A live case that gives the background tab the focus before the clearing check fails the repository check (`test_live_cases_check_before_any_focus`).
+7. Mutation runs: without the drag hold, and without the drop of queued reads at a 4001, the matching `BoardLive.test.tsx` tests fail.
+
+## Edge cases
+- Two frames of one move in one window: the move test.
+- A filter change while a live unit waits: "a filter change drops a queued live reload, and the board loads the new filter".
+- A refused handshake with a valid session: "a close before the open checks the session ...".
+
+## Commands
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make security`
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make e2e-dev`, then `make e2e-clean`
+
+## Results
+The PR draft records the results of each command and the Playwright summary.
