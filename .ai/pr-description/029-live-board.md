@@ -77,6 +77,21 @@
   - `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
   - Mutation checks: without the drag hold, and without the drop of queued reads at a 4001, the matching `BoardLive.test.tsx` tests fail.
 
+### Round 2 validation (tip after round 2)
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3536 passed. Vitest 773 passed in 34 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev`:
+  - run A (`b15a5294c94c`): 39 passed, 3 failed. The three back-forward cache cases gave the reason `BroadcastChannelOnMessage`. The fix closes the session channel at `pagehide`.
+  - run B (`d7d9bf8f9c0b`): 42 passed.
+  - run C (`27169f560160`): 41 passed, 1 failed. Chromium never started the navigation of the eleventh board tab of the evicted-tab case. The case now fills the session limit with plain sockets.
+  - run D (`b355a2187fb9`): 42 passed (2.8 minutes).
+  - run E (`828308d8206e`): 42 passed (2.9 minutes).
+- [x] `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+- Mutation runs: each fix reverted alone makes its named tests fail. For finding 8, the mutation of the validity check fails the two cases that reach that check. The three other cases stop at the parser.
+
 ## GitHub Checks
 - `test` (workflow `CI`), the three `analyze` checks (workflow `CodeQL`) and `Validate PR title` (workflow `PR Title Check`) must pass.
 - `E2E` does not run on pull requests (DEC-39). We recommend a manual `E2E` run on this branch before the merge (packet 048, "Follow-ups", option A).

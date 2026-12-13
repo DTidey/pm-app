@@ -146,3 +146,9 @@ Two older tests changed with finding 7. Each now expects an inactive control tha
 - `BoardNarrow.test.tsx`: "Cancel during a pending background load after a failure gives focus to Refresh".
 
 Finding 10 is a Follow-up in the PR draft (David).
+
+### Round 2 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3536 passed. Vitest 773 passed in 34 files.
+- `make e2e-dev`: runs D (`b355a2187fb9`) and E (`828308d8206e`) passed 42 tests each. Runs A and C failed first. The PR draft records the cause and the fix of each.
+- `make e2e-clean` leaves nothing of a run.
