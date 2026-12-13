@@ -11,6 +11,11 @@
 // revisions when it starts. A reload during the drag can change them. The drop then sends nothing
 // and says why, so a stale drag never sends newer revisions (CON-01, KX-08). The drag-end cleanup
 // stays active while the board is busy, and a drop counts only when the drag started on this board.
+//
+// Packet 047 round 2 (RT-02): the narrow view renders one column. A viewport change, a column
+// choice or a load can remove the dragged card from the page. The browser then sends its dragend
+// to a detached node, and React never sees it. So the drag ends when the layout changes or its
+// card is no longer rendered in its start column. The deferred background load then runs once.
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
@@ -20,6 +25,7 @@ import { crossPlacement, dropPlacement } from "./placement";
 // The data type of a card drag on this board. A file or text dragged from elsewhere lacks it.
 export const CARD_DRAG_TYPE = "application/x-pm-card";
 export const STALE_DRAG = "This card changed during the drag. Drag it again.";
+export const LOST_DRAG = "The board view changed during the drag. Drag the card again.";
 
 export interface DragActions {
   // Absent for a Portfolio viewer: no card is draggable.
@@ -50,6 +56,19 @@ export interface BoardDrag {
 interface Dragged {
   card: TaskCard;
   status: WorkflowState;
+  layout: string;
+}
+
+// Packet 047 round 2: the columns that the board renders, and a key of the layout (the wide view,
+// or the narrow view with its chosen column).
+export interface DragView {
+  visible: Column[];
+  layout: string;
+}
+
+function rendered(view: DragView, dragged: Dragged): boolean {
+  const column = view.visible.find((each) => each.status === dragged.status);
+  return column?.items.some((item) => item.id === dragged.card.id) ?? false;
 }
 
 function ours(event: DragEvent<HTMLElement>): boolean {
@@ -71,10 +90,18 @@ function unchanged(columns: Column[], dragged: Dragged) {
   return same ? { column, index, card: now } : null;
 }
 
-export function useBoardDrag(columns: Column[], actions: DragActions, busy: boolean): BoardDrag {
+export function useBoardDrag(
+  columns: Column[],
+  actions: DragActions,
+  busy: boolean,
+  view: DragView,
+): BoardDrag {
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const { onMove, onReorder, onCancel, onDragState } = actions;
-  const enabled = onMove !== undefined && !busy;
+  // Packet 047 round 4: with one column shown, a drag can only reorder. A sort turns the reorder
+  // off (KX-11), so a sorted narrow board starts no drag. Move to stays.
+  const reorderOnly = view.visible.length < 2;
+  const enabled = onMove !== undefined && !busy && !(reorderOnly && onReorder === undefined);
   const report = useRef(onDragState);
   report.current = onDragState;
   // The columns go away (a denial, another project): the drag ends with them.
@@ -83,6 +110,17 @@ export function useBoardDrag(columns: Column[], actions: DragActions, busy: bool
     setDragged(next);
     report.current?.(next !== null);
   };
+  // Round 2: the dragged card left the page, so no dragend comes. End the drag and say why.
+  const lost = dragged !== null && (dragged.layout !== view.layout || !rendered(view, dragged));
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useEffect(() => {
+    if (lost) {
+      setDragged(null);
+      report.current?.(false);
+      cancel.current(LOST_DRAG);
+    }
+  }, [lost]);
 
   // `index` is the card that took the drop, or null for the column outside its cards.
   const drop = (target: Column, index: number | null) => {
@@ -135,7 +173,7 @@ export function useBoardDrag(columns: Column[], actions: DragActions, busy: bool
       return {
         draggable: true,
         onDragStart: (event) => {
-          track({ card, status: column.status });
+          track({ card, status: column.status, layout: view.layout });
           // Firefox starts a drag only with data. The ID is a server ID, not user text.
           event.dataTransfer?.setData(CARD_DRAG_TYPE, card.id);
           event.dataTransfer?.setData("text/plain", card.id);

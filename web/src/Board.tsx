@@ -11,13 +11,19 @@
 //
 // Packet 044: a drag to another column moves the card with a drop position (KX-04, DEC-27). It
 // goes through the same queue as Move to.
-import { useState } from "react";
+//
+// Packet 047: the narrow view (KX-09). Below the board breakpoint, a labelled column selector with
+// counts chooses the one column that the board shows. The create form takes focus when it opens,
+// and Create task gets it back when the form closes.
+import { useEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
-import { useBoardDrag } from "./boardDrag";
+import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar } from "./BoardFilterBar";
+import { readColumn, saveColumn } from "./columnChoice";
+import { ColumnSelector } from "./ColumnSelector";
 import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
 import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
@@ -36,6 +42,7 @@ import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
+import { useNarrowView } from "./useNarrowView";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
 // owns it for the signed-in user, so sign-out and an account switch drop it.
@@ -75,6 +82,15 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
   const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const { createButton, refreshButton } = useCreateFocus(formOpen);
+  // KX-09: the column of the narrow view. It survives a reload and every board load.
+  // Round 2 (AT-108): only the account of the confirmed session reads and writes it.
+  const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId, me.id));
+  const narrow = useNarrowView();
+  const chooseColumn = (status: WorkflowState) => {
+    saveColumn(projectId, me.id, status);
+    setColumn(status);
+  };
   const report = (nextNotice: string, nextAlert: string) => {
     setNotice(nextNotice);
     setAlert(nextAlert);
@@ -93,6 +109,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
   const { result, busy } = board;
   const shown = result?.kind === "ok" ? result.data : null;
+  const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
     replaceQuery(pageQuery(next, filters));
@@ -132,7 +149,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       </p>
       {result === null && (
         <>
-          <h2 id="board-heading">Board</h2>
+          <h2 id="board-heading" tabIndex={-1}>Board</h2>
           <p>Loading.</p>
         </>
       )}
@@ -140,12 +157,13 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       {result !== null && result.kind !== "signed-out" && (
         <div className="actions">
           {writer && result.kind === "ok" && !formOpen && (
-            <button type="button" onClick={() => setFormOpen(true)}>
+            <button type="button" ref={createButton} onClick={() => setFormOpen(true)}>
               Create task
             </button>
           )}
           <button
             type="button"
+            ref={refreshButton}
             disabled={busy}
             onClick={() => {
               report("", "");
@@ -189,9 +207,10 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       {shown !== null && (
         <BoardColumns
           shown={shown}
+          narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
           onCancel={(reason) => report(reason, "")}
-          onDragState={board.dragState}
+          onDragState={dragState}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
@@ -209,8 +228,92 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   );
 }
 
+// The answers that remove the columns and keep their own notice rule: a denial clears the notice
+// (round 3 of packet 044), and a sign-out shows no board.
+const DENIED: ReadonlySet<ApiResult<BoardView>["kind"]> = new Set([
+  "forbidden",
+  "not-found",
+  "signed-out",
+]);
+
+// Packet 047 round 3 (AC10): a failed read removes the columns during a drag. The drag hook then
+// ends the drag in its unmount cleanup and cannot say why. The board stays, so it shows the
+// lost-drag notice. The failure alert stays, and the deferred load runs once (useBoard).
+function useLostDragNotice(
+  result: ApiResult<BoardView> | null,
+  dragState: (active: boolean) => void,
+  setNotice: (notice: string) => void,
+): (active: boolean) => void {
+  const active = useRef(false);
+  const gone = useRef(false);
+  gone.current = result !== null && result.kind !== "ok" && !DENIED.has(result.kind);
+  return (next: boolean) => {
+    if (!next && active.current && gone.current) {
+      setNotice(LOST_DRAG);
+    }
+    active.current = next;
+    dragState(next);
+  };
+}
+
+// The create form opens in place of Create task. Focus goes to its title field, and back to
+// Create task when the form closes (KX-09). Round 2: after a failed load, Create task is gone, so
+// focus goes to Refresh. While a load runs, Refresh is disabled, so focus goes to the board
+// heading. Focus never falls to the page body.
+function useCreateFocus(formOpen: boolean) {
+  const createButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  // Round 3: the Create task button that got focus at the close. A failed reload can remove it.
+  const held = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    held.current = null;
+    if (formOpen) {
+      document.getElementById("task-title")?.focus();
+    } else if (wasOpen.current && focusInFormOrBody()) {
+      held.current = createButton.current;
+      focusAfterForm([createButton.current, refreshButton.current]);
+    }
+    wasOpen.current = formOpen;
+  }, [formOpen]);
+  // Round 3: when that button goes away with the focus, focus goes on to Refresh or the heading.
+  // Focus that the user moved elsewhere stays.
+  useEffect(() => {
+    const button = held.current;
+    if (button === null || button.isConnected) {
+      return;
+    }
+    held.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === button) {
+      focusAfterForm([refreshButton.current]);
+    }
+  });
+  return { createButton, refreshButton };
+}
+
+// Round 4: the form has gone, so focus that was in it is now on the body. Focus that the user
+// moved to another control during the save stays there.
+function focusInFormOrBody(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+// The first enabled button, or the board heading. Never the page body.
+function focusAfterForm(buttons: (HTMLButtonElement | null)[]) {
+  const target = buttons.find((button) => button !== null && !button.disabled);
+  (target ?? document.getElementById("board-heading"))?.focus();
+}
+
+interface NarrowView {
+  chosen: WorkflowState;
+  onChoose: (status: WorkflowState) => void;
+}
+
 interface BoardColumnsProps {
   shown: BoardView;
+  // KX-09: on a narrow viewport, the column selector and the one chosen column.
+  narrow: NarrowView | null;
   busy: boolean;
   onCancel: (reason: string) => void;
   onDragState: (active: boolean) => void;
@@ -223,36 +326,46 @@ interface BoardColumnsProps {
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
+// KX-09: a narrow viewport shows the selector and only the chosen column, never four squeezed.
 function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
   const columns: Column[] = shown.board.columns;
-  const { onCancel, onDragState } = props;
-  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy);
+  const { onCancel, onDragState, narrow } = props;
+  const visible =
+    narrow === null ? columns : columns.filter((column) => column.status === narrow.chosen);
+  // Round 2: a layout change or a load that removes the dragged card ends the drag.
+  const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy, view);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
-    <div className="board">
-      {columns.map((column) => (
-        <BoardColumn
-          key={column.status}
-          column={column}
-          filtered={filtered}
-          moving={busy}
-          onMove={onMove}
-          onReorder={onReorder}
-          drag={drag}
-          loadingMore={busy}
-          onLoadMore={() => onLoadMore(column.status)}
-          navigate={navigate}
-          returnTo={returnTo}
-          footer={
-            column.status === "done" && (
-              <DoneWindowNote window={doneWindow} onChange={onDoneScope} />
-            )
-          }
-        />
-      ))}
-    </div>
+    <>
+      {narrow !== null && (
+        <ColumnSelector columns={columns} chosen={narrow.chosen} onChoose={narrow.onChoose} />
+      )}
+      <div className={narrow === null ? "board" : "board board-narrow"}>
+        {visible.map((column) => (
+          <BoardColumn
+            key={column.status}
+            column={column}
+            filtered={filtered}
+            moving={busy}
+            onMove={onMove}
+            onReorder={onReorder}
+            drag={drag}
+            loadingMore={busy}
+            onLoadMore={() => onLoadMore(column.status)}
+            navigate={navigate}
+            returnTo={returnTo}
+            footer={
+              column.status === "done" && (
+                <DoneWindowNote window={doneWindow} onChange={onDoneScope} />
+              )
+            }
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -266,7 +379,7 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
     const { project } = result.data.board;
     return (
       <>
-        <h2 id="board-heading">
+        <h2 id="board-heading" tabIndex={-1}>
           {project.name} ({project.display_id})
         </h2>
         <p>Work you can access</p>
@@ -282,7 +395,7 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
   const message = messages[result.kind] ?? "The board could not be loaded. Try Refresh.";
   return (
     <>
-      <h2 id="board-heading">Board</h2>
+      <h2 id="board-heading" tabIndex={-1}>Board</h2>
       <p role="alert">{message}</p>
     </>
   );

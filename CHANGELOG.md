@@ -263,6 +263,15 @@ Release policy:
   - review round 3: the command refuses a busy database (`NOWAIT`). Before the first lock, it refuses a database with no Alembic tables and a schema with a missing relation. The largest board has a task on each of its 4 teams. The two orders differ in every board view. The README example sets `PM_DATABASE_URL`. Generator version 3.
   - review round 4: the load runs at `READ COMMITTED`, whatever the server default is. The command refuses a schema without the `outbox_pos` sequence or without the `disclosure_revision` row. The 30 workload accounts are 20 Contributors and 10 Portfolio viewers. The digest covers the workload list too. Generator version 4.
   - review round 5: the `FOR UPDATE` lock of `disclosure_revision` checks for its one row, so a row deleted during the lock wait is a refusal. Every statement with a table or sequence name uses psycopg `sql.Identifier`, so a name with `\:` is checked correctly.
+- The narrow view of the project board with the KX-09 column selector (packet `047-kx09-phone-columns`, KX-09, DEC-47.8, AT-31):
+  - on a viewport of 60rem or less, a native select labelled "Column" chooses the one column that the board shows. Each option names the column and its count under the active filters. Four columns never share the viewport
+  - the session storage of the tab keeps the choice for each project as a column key. A reload and a return from the task page keep it. The page address and the history state do not change. Sign-out clears it (DEC-29.5)
+  - Create task, the filters, the task link, Move to and the reorder actions stay on the narrow view. Moves stay announced, and the four empty states stay distinct
+  - the create form gives focus to its Title field when it opens, and back to Create task when it closes
+  - the stylesheet follows the class `board-narrow`, so `useNarrowView.ts` holds the one board breakpoint. No API change and no new dependency.
+  - review round 2: the stored choice names its account, so a cold start as another account gets To Do (AT-108). A viewport change, a column choice or a load that removes the dragged card ends the drag, and the deferred load runs once. After the create form closes, focus goes to Create task, Refresh or the board heading, never to the page body.
+  - review round 3: each confirmed `/me` answer removes every column choice of another account, for every project. A failed reload that removes Create task moves the focus to Refresh. A failed read during a drag shows the lost-drag notice.
+  - review round 4: a failed `/me` check keeps the saved column choices. A finished create leaves focus that the user moved during the save. A sorted narrow board has no draggable card, and Move to stays.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

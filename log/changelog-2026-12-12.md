@@ -354,6 +354,53 @@
 ## Why the generator version stays 4
 - The generated rows, the workload list and the digest do not change in round 5.
 
+# Packet 047
+
+## Why a native select and not a tab list
+- KX-09 asks for "a labelled column selector with counts". A native select is labelled, works by tap and by keyboard, and needs no custom key handling.
+- A tab list needs arrow-key handling and roving focus. That is more code to test, and jsdom cannot prove the key handling.
+- Screen readers announce the option text, so the count is part of each option.
+
+## Why the session storage holds the choice
+- The brief asks that the choice survives a reload. Page memory does not survive a reload.
+- The page address is the other place that survives a reload. A `column` query key fails the AT-108 address checker (`ADDRESS_QUERY` in `e2e/tests/browser-state.ts`). Packet 048 changes that checker in parallel, and this packet does not run the E2E test.
+- The session storage holds a project ID and a column key only (DEC-29.5). `clearBrowserState()` clears it on sign-out and on an account switch. The AT-108 storage check runs after that clear.
+- The key includes the project ID, so a choice on one board does not apply to another board.
+
+## Why the hook is the only breakpoint
+- Main stacked the columns with a CSS media query at 60rem. The narrow view needs the same width in JavaScript, to render one column and the selector.
+- Two copies of one number can drift apart. Vitest cannot read the stylesheet (Vite gives an empty string for CSS in tests), so a test cannot compare them.
+- So the stylesheet now follows the class `board-narrow`, which the board sets from the hook.
+
+## Why 60rem
+- Four columns of 14rem, three gaps of 1rem and 2rem of page padding need 61rem. Below that, four columns do not fit.
+- The value is the breakpoint of main, so the change in layout width is nil. Tablets in portrait and 200% zoom on a 1280-pixel screen also get the selector. 04 section 2 allows a selector "at narrow widths".
+
+## Why the other columns are not rendered
+- CSS alone can hide the other columns. But Vitest runs without the stylesheet, so a test cannot prove that only one column shows.
+- Rendering only the chosen column makes the rule testable. The page, the accessibility tree and the tests then show the same single column.
+
+## Why focus handling for the create form
+- KX-09 says "Restore focus after dialogs". The create form is the one dialog of the board. It replaces the Create task button, so on main the focus went to the page body when the form opened and again when it closed.
+- The board now moves focus to the Title field on open and back to Create task on close. This applies on both viewports, because the form is the same.
+
+# Packet 047, review round 2
+
+## Why the stored choice names its account
+- The App purges the browser state only when a `/me` answer differs from an earlier one in the same App. A full page load as another account starts a new App with no earlier account. So no purge runs, and the entry of account A stays.
+- The history entries had the same gap. Packet 034 closed it with the account that wrote each entry (PM-33 A). The column choice now follows that rule.
+- The board renders only after a confirmed `/me` answer, so it always reads with a known account.
+
+## Why the drag ends on a layout change
+- The narrow view renders one column. A viewport change or a column choice can remove the dragged card from the page. The browser then sends its dragend to a detached node, and React never sees it.
+- Without that dragend, the drag gate of packet 044 stays active, and every background load waits for ever.
+- A load can also remove or move the dragged card. So the rule checks the rendered card, not only the layout.
+- The drag ends with a notice. A later drop then does nothing, and the user knows why.
+
+## Why the board heading is the last focus target
+- After a failed read, Create task is not rendered. While a load runs, Refresh is disabled, and a disabled button cannot take focus.
+- The board heading exists in every board state. `tabindex="-1"` lets the script focus it without adding a tab stop.
+
 # Packet 048: the e2e history state check and the task opening
 
 ## Why the test changes and not the app
