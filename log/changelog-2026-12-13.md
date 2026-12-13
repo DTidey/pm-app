@@ -129,3 +129,32 @@
 
 ## Backoff values
 - ARCHITECTURE.md 6.8 (P): "Exponential backoff with jitter, 1 to 30 seconds". Retry k waits a random time between half and all of min(30 s, 2^k s), at least 1 second. The first frame of a connection resets k, because it proves that the server accepted `hello`.
+
+# Packet 029, review round 2
+
+## Why a 4001 unmounts the screens instead of hiding them
+- A hidden screen keeps its request queue. A queued full read takes the new view generation when it starts, so it can send while `/me` waits (finding 1).
+- An unmount closes the request gate of every screen in the same event task. The last user stays known, so `/me` still decides between a purge, an account switch and a fresh mount.
+- The cost: the same user in a new session loses unsaved text. A session end discards it under AC-29 anyway.
+
+## Why the session signal holds no data (PM-108 A)
+- A receiver must not trust a message: another script of the same origin can post on the channel. So any message only starts the purge and the `/me` read, which the server answers.
+- A tab posts only when it leaves a signed-in state. A receiver that is already signed out ignores the signal. So the posts end after one round.
+
+## Why a 403 from /me counts as a session end
+- PM-108 A names it. A tab that kept its session on a 403 and still posted would start the siblings again on each read.
+
+## Why background work uses aria-disabled
+- A disabled button loses the focus, and the browser moves it to the page body (finding 7). `aria-disabled` keeps the focus and tells a screen reader that the control is inactive.
+- A user action still disables the controls, as packet 013 built. Only the queue knows which unit is background work, so the queue tracks both counts.
+
+## Why an incomplete column gives no departure notice
+- After a reload, a card can be missing from the loaded range because it moved after the range, not because it left (finding 6). The client cannot tell the two apart without another read.
+- A `task.left_board` frame is the server saying that the card left, so it always counts.
+
+## Why the options wait for a readable board
+- After a purge, the reload can be a denial. Options of a denied board are of no use, and their read only gives another denial.
+
+## Why the session channel closes at pagehide
+- The first round 2 run of `make e2e-dev` failed three back-forward cache cases. Chromium gave the reason `BroadcastChannelOnMessage`: a cached page whose channel receives a message leaves the cache.
+- The channel now closes at `pagehide`, as the live socket does. A restored page opens it again before its `/me` read.

@@ -277,6 +277,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // Going back is a navigation, so the read is a user action.
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        openSignal();
         boundary();
         // Packet 034 round 3 (PM-29 A): a restored page paints its old frame otherwise. Commit
         // the hide in the pageshow task, before the browser paints the restored page.
@@ -312,17 +313,29 @@ export function App({ navigate = replaceLocation }: AppProps) {
       ended: () => void sessionEnded(true),
       check: () => read("background"),
     };
-    sessionSignal.current = openSessionSignal(() => {
-      if (lastUser.current !== null) {
-        void sessionEnded(false);
-      }
-    });
+    const openSignal = () => {
+      sessionSignal.current?.close();
+      sessionSignal.current = openSessionSignal(() => {
+        if (lastUser.current !== null) {
+          void sessionEnded(false);
+        }
+      });
+    };
+    openSignal();
+    // Chromium evicts a cached page when its channel receives a message. The channel closes at
+    // pagehide, so the page stays in the back-forward cache, and opens again at a restore.
+    const pageHidden = () => {
+      sessionSignal.current?.close();
+      sessionSignal.current = null;
+    };
+    window.addEventListener("pagehide", pageHidden);
     return () => {
       active = false;
       recheckAccess.current = null;
       liveSignals.current = null;
       sessionSignal.current?.close();
       sessionSignal.current = null;
+      window.removeEventListener("pagehide", pageHidden);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);

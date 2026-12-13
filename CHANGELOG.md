@@ -279,7 +279,9 @@ Release policy:
   - `subscription.closed` and `view.refetch` purge the board at once: queued reloads go, the cards go, a drag ends, and the board loads again
   - a 4001 close hides the tab before the next paint, drops every queued reload and reads `/me`. So a sign-out, an account switch or a session expiry clears every tab at once, with no focus
   - the AT-108 Playwright cases two tabs, account switch and session expiry use the strict frame check. The screen 401 case keeps the focus check with a silent live mock. A new Playwright case shows a move and a reorder of one user on the board of another user
-  - API tests: a reorder sends `column.changed` with `order` to a second board subscriber (AT-96), and a restart of the API process with open connections gives no replay and a matching board (AT-132). No server code change and no new dependency.
+  - API test for AT-96: a reorder sends `column.changed` with `order` to a second board subscriber
+  - API test for AT-132: after a restart of the API process with open connections, the board matches the saved state, with no replay
+  - review round 2: a 4001 unmounts every screen before `/me`. A close before the first valid frame checks `/me` before the next retry. Tabs share a session-end signal over `BroadcastChannel` that holds no user data. Every close drops the queued and held reloads of the old connection. The board purge also closes the create form and drops the filter options. Background work keeps the board controls focusable. No server code change and no new dependency.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

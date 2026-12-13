@@ -456,3 +456,23 @@ test("without BroadcastChannel the app works and posts nothing", async () => {
   server.last.serverClose(4001);
   expect(screen.queryByText("T-1")).toBeNull();
 });
+
+// Round 2: Chromium evicts a cached page when its channel receives a message. The channel
+// closes at pagehide and opens again when the page comes back from the back-forward cache
+test("pagehide closes the session channel, and a restore opens a new one", async () => {
+  useFakeChannel();
+  stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
+  render(<App />);
+  await screen.findByText("T-1");
+  const first = channel();
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  expect(first.closed).toBe(true);
+  expect(FakeChannel.channels.filter((each) => !each.closed)).toHaveLength(0);
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await screen.findByText("T-1");
+  expect(channel()).not.toBe(first);
+});

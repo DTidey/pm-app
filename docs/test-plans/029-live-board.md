@@ -123,3 +123,26 @@ Browser (`make e2e-dev`):
   - run 2 (`5083bc52d1b1`): 41 passed.
   - run 3 (`c9c01af2e2bd`): 41 passed.
 - `make e2e-clean` leaves no container, network, volume, image tag or temporary folder.
+
+## Round 2
+Codex reviewed `6c49699`. Each fix has a test, and each finding has a generalising check. A mutation run reverts each fix alone, and the named tests then fail.
+
+| Finding | Fix | Tests | Generalising check | Mutation run |
+|---|---|---|---|---|
+| 1 | A 4001 unmounts every screen before `/me` | "a 4001 stops a queued board read, and a same-user /me shows only a fresh board" | "after a 4001 on %s, no screen request goes out before /me answers", for six routes | 5 tests fail |
+| 2, first part | A close before the first valid frame checks `/me` before the next retry | "a %i close before the first valid frame checks /me, and the retry waits for the answer" | The same test for 1006, 1008, 1011, 1012 and 4002, and "a %i close after a valid frame retries without a /me check" | 5 tests fail |
+| 2, second part (PM-108 A) | The session-end signal over `BroadcastChannel` | "a tab that waits after a 4003 purges at once on the session signal of a sibling", "an account change posts the session signal ...", "%s only starts the purge and the /me read" | "a %s posts one content-free session signal", for a 4001, a `/me` 401, a `/me` 403, a screen 401 and a sign-out. E2E: `at108-evicted-tab.spec.ts` | 2 tests fail |
+| 3 | The purge closes the create form and drops the filter options | "a purge with the create form and the filters open leaves no text of any read answer" | The same test reads every protected text of every read answer | 1 test fails |
+| 4 | Every close drops the queued and held reloads of the connection | "a %i close drops a queued reload and a drag-held reload of the old connection" | The same test for 1006, 1012, 4002 and 4003 | 4 tests fail |
+| 5 | The deferred load decides the held departures | "%s gives the departure notice once after the drop" | Four kinds of held work, with and without a deferred load | 2 tests fail |
+| 6 | The measured range, and no notice for a card of an incomplete column | "a card pushed after the loaded range by a reorder gives no departure notice" | "task.left_board in a column of %i cards reloads the measured range", for 3, 50, 60 and 100 cards | 1 and 2 tests fail |
+| 7 | Background work sets `aria-disabled`, not `disabled` | "a focused Move to button keeps the focus during a held live reload and after it". E2E: the held reload in `live-board.spec.ts` | "no board control becomes disabled during a %s", for a live reload, a focus load and a reconnect load | 4 tests fail |
+| 8 | Only a valid frame resets the backoff and rearms the watchdog | "%s counts for nothing: no backoff reset and no watchdog rearm" | Five kinds of ignored input | 2 tests fail |
+| 9 | The second account switch case records both tabs | `at108-account-switch.spec.ts`, the step "no frame of either tab after the switch showed data of A" | `tests/test_e2e_at108.py::test_every_live_case_records_and_checks_its_frames` | Review of the repository check |
+| 11 | Each API test of the changelog has its own sentence | Review of `CHANGELOG.md` | `tests/test_packet_029_docs.py`: no sentence of more than 25 words and no semicolon in the documents of this packet | Review of the repository check |
+
+Two older tests changed with finding 7. Each now expects an inactive control that keeps the focus:
+- `Board.test.tsx`: "the move buttons stay disabled until the newest board answer arrives" now checks `aria-disabled` and a click that sends nothing.
+- `BoardNarrow.test.tsx`: "Cancel during a pending background load after a failure gives focus to Refresh".
+
+Finding 10 is a Follow-up in the PR draft (David).
