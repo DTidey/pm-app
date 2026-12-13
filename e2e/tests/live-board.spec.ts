@@ -99,13 +99,43 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
     await expect(b.getByRole("heading", { name: "In Progress (1)" })).toBeVisible();
   });
 
-  await test.step("A moves the last card to the top: B sees the new order with no reload", async () => {
+  await test.step("A moves the last card to the top: B sees the new order, and B's focus stays", async () => {
+    // Packet 029 round 2 (finding 7, AT-31): B's focus is on Move to of a card that stays. The
+    // test holds the column reload of B. During the read and after it, the button keeps the focus.
+    const button = card(column(b, "To Do"), TITLES[1]).getByRole("button", { name: "Blocked", exact: true });
+    await button.focus();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = 0;
+    const isReload = (url: URL) => url.pathname.endsWith("/board/columns/todo");
+    await b.route(isReload, async (route) => {
+      held += 1;
+      await gate;
+      await route.continue();
+    });
     await write(a, `/api/v1/tasks/${tasks[2].id}/reorder`, {
       board: "project",
       column: "todo",
       to: "top",
     });
+    await expect.poll(() => held, { message: "the held column reload of B" }).toBeGreaterThan(0);
+    const during = await button.evaluate((element) => ({
+      focused: element === document.activeElement,
+      disabled: (element as HTMLButtonElement).disabled,
+      inactive: element.getAttribute("aria-disabled"),
+    }));
+    expect(during, "the focused button during the reload").toEqual({
+      focused: true,
+      disabled: false,
+      inactive: "true",
+    });
+    release();
     await expect.poll(() => titlesOf(b, "To Do")).toEqual([TITLES[2], TITLES[1]]);
+    await expect(button).toBeFocused();
+    await expect(button).not.toHaveAttribute("aria-disabled");
+    await b.unroute(isReload);
   });
 
   await test.step("B's page never reloaded, and the board still shows Live", async () => {

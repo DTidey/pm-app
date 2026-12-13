@@ -29,6 +29,7 @@ CASES = {
     "at108-account-switch.spec.ts": "an account switch",
     "at108-session-expiry.spec.ts": "session expiry",
     "at108-screen-signed-out.spec.ts": "a screen 401 in both orders (round 3)",
+    "at108-evicted-tab.spec.ts": "a tab evicted with 4003 (packet 029 round 2)",
 }
 BFCACHE_SWITCH = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
 
@@ -167,6 +168,7 @@ LIVE_CASES = {
     "at108-two-tabs.spec.ts",
     "at108-account-switch.spec.ts",
     "at108-session-expiry.spec.ts",
+    "at108-evicted-tab.spec.ts",
 }
 
 
@@ -196,12 +198,27 @@ def test_focus_check_only_for_focus_cases(name: str) -> None:
         ("at108-session-expiry.spec.ts", "tab two clears with no focus"),
         ("at108-account-switch.spec.ts", "tab one shows B with no focus"),
         ("at108-account-switch.spec.ts", "tab two shows B with no focus"),
+        ("at108-evicted-tab.spec.ts", "the evicted tab clears with no focus"),
     ],
 )
 def test_live_cases_check_before_any_focus(name: str, step: str) -> None:
     spec = (TESTS / name).read_text("utf-8")
     body = spec.split(step, 1)[1].split("test.step(", 1)[0]
     assert "focusTab(" not in body
+
+
+# Packet 029 round 2 (finding 9): generalising check. Every case in a live AT-108 file records its
+# tabs and runs the strict frame check, so a transient frame of A cannot pass unseen
+@pytest.mark.parametrize("name", sorted(LIVE_CASES))
+def test_every_live_case_records_and_checks_its_frames(name: str) -> None:
+    spec = (TESTS / name).read_text("utf-8")
+    cases = spec.split('\ntest("')[1:]
+    assert cases, name
+    for case in cases:
+        title = case.split('"', 1)[0]
+        assert "await recordTabs(context);" in case, title
+        assert "tabs.arm();" in case, title
+        assert ".leaks(0, forbidden" in case, title
 
 
 # Packet 029 AC13: the old page of A sends no read after the switch

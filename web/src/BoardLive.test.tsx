@@ -11,7 +11,10 @@ import { FakeServer } from "./liveTestSupport";
 import {
   CONTRIBUTOR,
   type Handler,
+  OWNER,
+  PEOPLE_READ,
   PROJECT_ID,
+  PROJECT_READ,
   board,
   callsTo,
   card,
@@ -19,6 +22,7 @@ import {
   headersOf,
   json,
   stubApi,
+  projectSummary,
   stubViewport,
 } from "./testSupport";
 
@@ -493,5 +497,211 @@ test("a filter change drops a queued live reload, and the board loads the new fi
   await wait(100);
   expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
 });
+
+// ---- Round 2 of packet 029 (Codex review of 6c49699) ----
+
+const TEAMS = "GET /api/v1/teams?limit=200";
+const PERSON = { id: "0190-person-9", name: "Petra Private" };
+
+// Round 2 (finding 3, AC-29 rule 3): the purge also clears the create form, its project notes and
+// the filter options. The membership removal gives a 404 on the reload.
+// Generalising check: every protected text of every read answer is gone from the page.
+test("a purge with the create form and the filters open leaves no text of any read answer", async () => {
+  const secret = { ...card(1, "todo"), title: "Secret plan" };
+  let denied = false;
+  const fetchMock = stubApi({
+    [BOARD]: () => (denied ? json({ detail: "not found" }, 404) : json(board([secret]))),
+    [PROJECT_READ]: () => (denied ? json({}, 404) : json(projectSummary("restricted"))),
+    [PEOPLE_READ]: () =>
+      denied ? json({}, 404) : json({ items: [PERSON], total: 1, next_cursor: null }),
+    [TEAMS]: () => json({ items: [{ id: "0190-team-9", name: "Hidden team", retired: false }] }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Show filters" }));
+  await screen.findByText("Hidden team");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByText(/Project owner: Olive Owner/);
+  const required = [secret.title, "Website relaunch", OWNER.name, "Hidden team"];
+  for (const text of required) {
+    expect(document.body.textContent).toContain(text);
+  }
+  // Every protected text that a read answer put on the page, also the people of the pickers
+  const shown = [...required, PERSON.name].filter((text) => document.body.textContent?.includes(text));
+  denied = true;
+  server.last.frame({ type: "subscription.closed", sub, reason: "access" });
+  await screen.findByText("This project was not found.");
+  await wait(100);
+  const page = document.body.textContent ?? "";
+  for (const text of shown) {
+    expect(page, `"${text}" after the purge`).not.toContain(text);
+  }
+  expect(screen.queryByRole("heading", { name: "Before you save" })).toBeNull();
+});
+
+// Round 2 (finding 4): every close drops the queued and the held reloads of the old connection.
+// Generalising check: each close code that reconnects, for a queued unit and for a held reload.
+test.each([1006, 1012, 4002, 4003])(
+  "a %i close drops a queued reload and a drag-held reload of the old connection",
+  async (code) => {
+    const [one, two] = [card(1, "todo"), card(2, "todo")];
+    const held = deferred();
+    let todo = 0;
+    const fetchMock = stubApi({
+      [BOARD]: answers(board([one, two])),
+      [column("todo")]: () => (++todo === 1 ? held.promise : json(page([one, two], "todo"))),
+      [column("blocked")]: () => json(page([], "blocked")),
+      [column("done")]: () => json(page([], "done")),
+    });
+    const { server, sub } = await liveBoard(fetchMock);
+    changed(server.last, sub, "todo");
+    await waitFor(() => expect(todo).toBe(1)); // in flight
+    changed(server.last, sub, "blocked");
+    await wait(400); // the blocked unit waits in the queue
+    server.last.serverClose(code);
+    held.resolve(json(page([one, two], "todo")));
+    await wait(100);
+    expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
+    // A held reload: a frame during a drag, then a close, then the drop
+    fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+    window.dispatchEvent(new Event("online")); // reconnect at once
+    server.accept();
+    changed(server.last, server.last.subOf(TOPIC), "done");
+    await wait(400);
+    server.last.serverClose(code);
+    fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+    await wait(200);
+    expect(callsTo(fetchMock, column("done"))).toHaveLength(0);
+  },
+);
+
+// Round 2 (finding 5): a deferred full load after the drop decides the held departures.
+// Generalising check: each kind of held work, with and without a deferred load.
+test.each([
+  ["a held task.left_board", false, "left"],
+  ["a held task.left_board and a deferred load", true, "left"],
+  ["a held column reload", false, "column"],
+  ["a held column reload and a deferred load", true, "column"],
+])("%s gives the departure notice once after the drop", async (_name, deferredLoad, kind) => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two]), board([one, two]), board([two])),
+    [column("todo")]: answers(page([two], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-2"), { dataTransfer: dataTransfer() });
+  if (deferredLoad) {
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  }
+  if (kind === "left") {
+    server.last.frame({ type: "task.left_board", sub, task_id: one.id });
+  } else {
+    changed(server.last, sub, "todo", "detail");
+  }
+  await wait(400);
+  expect(titles(/^To Do/)).toEqual(["T-1", "T-2"]);
+  fireEvent.dragEnd(item("T-2"), { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("A task left this board."));
+  expect(titles(/^To Do/)).toEqual(["T-2"]);
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(deferredLoad ? 3 : 2);
+});
+
+// Round 2 (finding 6): a reorder that brings the 51st card into the first 50 pushes the 50th card
+// after the loaded range. That card still matches, so no departure notice
+test("a card pushed after the loaded range by a reorder gives no departure notice", async () => {
+  const cards = Array.from({ length: 50 }, (_, n) => card(n + 1, "todo"));
+  const fifty = page([card(51, "todo"), ...cards.slice(0, 49)], "todo", 51);
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards, { todo: 51 }, { todo: "next" })),
+    [column("todo")]: answers({ ...fifty, next_cursor: "next" }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await screen.findByText("T-51");
+  await wait(50);
+  expect(screen.queryByText("T-50")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+// Round 2 (finding 6): task.left_board removes the card, but the reload asks for the range that
+// the column had before the removal. Generalising check: several column sizes
+test.each([3, 50, 60, 100])("task.left_board in a column of %i cards reloads the measured range", async (size) => {
+  const cards = Array.from({ length: size }, (_, n) => card(n + 1, "todo"));
+  const limit = Math.max(size, 50);
+  const reload = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=${limit}`;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards)),
+    [reload]: answers(page(cards.slice(1), "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  server.last.frame({ type: "task.left_board", sub, task_id: cards[0].id });
+  await waitFor(() => expect(callsTo(fetchMock, reload)).toHaveLength(1));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("A task left this board."));
+});
+
+// Round 2 (finding 7, AT-31): while the reload is in flight, the focused button keeps the focus.
+// It is not disabled, it is inactive (aria-disabled), and a click sends nothing
+test("a focused Move to button keeps the focus during a held live reload and after it", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: () => held.promise,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  const button = () =>
+    within(screen.getByRole("group", { name: "Move T-2 to" })).getByRole("button", { name: "Blocked" });
+  button().focus();
+  changed(server.last, sub, "todo", "detail");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1));
+  expect(document.activeElement).toBe(button());
+  expect((button() as HTMLButtonElement).disabled).toBe(false);
+  expect(button().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button());
+  held.resolve(json(page([two, { ...one, title: "Renamed" }], "todo")));
+  await screen.findByText("Renamed");
+  expect(document.activeElement).toBe(button());
+  expect(button().getAttribute("aria-disabled")).toBeNull();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+});
+
+// Round 2 (finding 7): generalising check. During any background work (a live reload, a focus
+// load, a reconnect load) no board control becomes disabled
+test.each(["live reload", "focus load", "reconnect load"])(
+  "no board control becomes disabled during a %s",
+  async (work) => {
+    const cards = [card(1, "todo"), card(2, "todo"), card(3, "blocked")];
+    const held = deferred();
+    let boards = 0;
+    const fetchMock = stubApi({
+      [BOARD]: () => (++boards >= 3 ? held.promise : json(board(cards, {}, { todo: "more" }))),
+      [column("todo")]: () => held.promise,
+    });
+    const { server, sub } = await liveBoard(fetchMock);
+    const disabled = () =>
+      screen
+        .getAllByRole("button")
+        .filter((button) => (button as HTMLButtonElement).disabled)
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    const before = disabled();
+    if (work === "live reload") {
+      changed(server.last, sub, "todo");
+      await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1));
+    } else if (work === "focus load") {
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => expect(boards).toBe(3));
+    } else {
+      server.last.serverClose(1012);
+      window.dispatchEvent(new Event("online"));
+      server.accept();
+      await waitFor(() => expect(boards).toBe(3));
+    }
+    expect(disabled()).toEqual(before);
+    held.resolve(json(board(cards)));
+  },
+);
 
 export type { ProjectBoard };

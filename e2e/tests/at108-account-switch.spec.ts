@@ -277,6 +277,8 @@ test("after an account switch the task opening comes from the answer to B (AT-10
   context,
 }) => {
   const historyWrites = await recordHistoryWrites(context);
+  // Packet 029 round 2 (finding 9): the strict frame check of both tabs around the switch.
+  const tabs = await recordTabs(context);
   const [one, two] = [await context.newPage(), await context.newPage()];
 
   const firstData = await test.step("A signs in in tab one and opens the known task from the board", async () => {
@@ -301,6 +303,7 @@ test("after an account switch the task opening comes from the answer to B (AT-10
 
   const secondData = await test.step("tab two: B signs in through Dex in the same browser", async () => {
     await focusTab(context, two);
+    tabs.arm();
     await two.goto("/auth/login");
     await loginOnDex(two, second);
     return visibleData(two);
@@ -319,6 +322,11 @@ test("after an account switch the task opening comes from the answer to B (AT-10
       writtenProject: warehouse.id,
     });
     secondAccount = evidence.account;
+  });
+
+  await test.step("no frame of either tab after the switch showed data of A", async () => {
+    const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...tabs.reportsOf(two).leaks(0, forbidden)];
+    expect(leaks, "frames with data of A after the switch").toEqual([]);
   });
 
   await test.step("every history write holds only the account of its phase", async () => {

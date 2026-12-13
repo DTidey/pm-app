@@ -194,3 +194,265 @@ test("a sign-out in this tab closes the live connection", async () => {
   await settle();
   expect(server.sockets).toHaveLength(1);
 });
+
+// ---- Round 2 of packet 029 (Codex review of 6c49699) ----
+
+// A fake BroadcastChannel: `deliver` is a message from another tab, `posted` what this tab sent.
+class FakeChannel {
+  static channels: FakeChannel[] = [];
+  readonly posted: unknown[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  closed = false;
+  constructor(readonly name: string) {
+    FakeChannel.channels.push(this);
+  }
+  postMessage(data: unknown): void {
+    this.posted.push(data);
+  }
+  close(): void {
+    this.closed = true;
+  }
+  deliver(data: unknown): void {
+    act(() => {
+      this.onmessage?.(new MessageEvent("message", { data }));
+    });
+  }
+}
+
+function channel(): FakeChannel {
+  const open = FakeChannel.channels.filter((each) => !each.closed);
+  expect(open).toHaveLength(1);
+  expect(open[0].name).toBe("pm-session");
+  return open[0];
+}
+
+function useFakeChannel() {
+  FakeChannel.channels = [];
+  vi.stubGlobal("BroadcastChannel", FakeChannel);
+}
+
+// Round 2 (finding 1): a 4001 closes the request gate of the old screen at once. A queued board
+// read never goes out, a late answer of the old board applies nothing, and a same-user /me
+// mounts a fresh board with fresh data only
+test("a 4001 stops a queued board read, and a same-user /me shows only a fresh board", async () => {
+  const focusLoad = deferred();
+  const me = deferred();
+  let boards = 0;
+  const mock = stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => me.promise),
+    [BOARD]: () => {
+      boards += 1;
+      if (boards <= 2) {
+        return json(board([{ ...card(1, "todo"), title: "Old board" }]));
+      }
+      return boards === 3 ? focusLoad.promise : json(board([{ ...card(2, "todo"), title: "Fresh board" }]));
+    },
+  });
+  render(<App />);
+  await screen.findByText("Old board");
+  server.accept();
+  await screen.findByText("Live");
+  await waitFor(() => expect(boards).toBe(2));
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // a held board read
+  });
+  await waitFor(() => expect(boards).toBe(3));
+  // A second focus queues another board read behind the held one. The focus /me answers first
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
+  me.resolve(json(ME));
+  await settle();
+  const later = deferred();
+  const sameUser = { ...ME, csrf_token: "csrf-new" };
+  mock.mockImplementation(async (input, init) => {
+    const key = `${init?.method ?? "GET"} ${String(input)}`;
+    if (key === "GET /api/v1/me") {
+      return later.promise.then(() => json(sameUser)); // one answer for each read
+    }
+    if (key === BOARD) {
+      boards += 1;
+      return json(board([{ ...card(2, "todo"), title: "Fresh board" }]));
+    }
+    return json({ unread: 0 });
+  });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  server.last.serverClose(4001);
+  expect(screen.queryByText("Old board")).toBeNull();
+  // The held read answers, and the queued read never goes out while /me waits
+  await act(async () => focusLoad.resolve(json(board([{ ...card(1, "todo"), title: "Old board" }]))));
+  await settle();
+  expect(boards).toBe(3);
+  expect(screen.queryByText("Old board")).toBeNull();
+  later.resolve(new Response());
+  await screen.findByText("Fresh board");
+  expect(screen.queryByText("Old board")).toBeNull();
+});
+
+// Round 2 (finding 1): generalising check. On every screen, a 4001 stops every request of the
+// old screen until /me answers. A window focus during the wait sends nothing but /me
+test.each([`/projects/${PROJECT_ID}`, "/projects", "/my-tasks", "/inbox", "/search", `/tasks/0190c000-0000-7000-8000-000000000001`])(
+  "after a 4001 on %s, no screen request goes out before /me answers",
+  async (path) => {
+    window.history.replaceState(null, "", path);
+    const me = deferred();
+    let meReads = 0;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === "/api/v1/me") {
+          meReads += 1;
+          return meReads === 1 ? json(ME) : me.promise;
+        }
+        return new Response("{}", { status: 500 });
+      }),
+    );
+    render(<App />);
+    await screen.findByText("Ada Lovelace");
+    await waitFor(() => expect(server.sockets).toHaveLength(1));
+    await settle();
+    server.last.serverClose(4001);
+    const from = calls.length;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+    expect(calls.slice(from).every((url) => url === "/api/v1/me")).toBe(true);
+    me.resolve(new Response("{}", { status: 401 }));
+    await screen.findByRole("link", { name: "Sign in" });
+  },
+);
+
+// Round 2 (PM-108 A): a tab that waits after a 4003 eviction has no socket. The sign-out of a
+// sibling tab reaches it through the session signal. It purges at once and reads /me
+test("a tab that waits after a 4003 purges at once on the session signal of a sibling", async () => {
+  useFakeChannel();
+  const me = deferred();
+  const mock = stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => me.promise),
+    [BOARD]: () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
+  });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.serverClose(4003);
+  await screen.findByText(/^Reconnecting/);
+  channel().deliver("session-end");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  expect(headersOf(callsTo(mock, "GET /api/v1/me")[1])[MARKER]).toBeUndefined();
+  me.resolve(new Response("{}", { status: 401 }));
+  await screen.findByRole("link", { name: "Sign in" });
+  // The receiving tab confirmed the end, so it tells the others once. The message has no data
+  expect(channel().posted).toEqual(["session-end"]);
+});
+
+// Round 2 (PM-108 A): an account change in one tab tells the other tabs. A tab that gets the
+// signal reads /me and shows only B
+test("an account change posts the session signal, and a signal makes a tab of A show only B", async () => {
+  useFakeChannel();
+  const mock = stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: sequence(
+      () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
+      () => json(board([card(2, "todo")])),
+    ),
+  });
+  render(<App />);
+  await screen.findByText("A secret");
+  // The signal of another tab: this tab reads /me and switches
+  channel().deliver("session-end");
+  expect(screen.queryByText("A secret")).toBeNull();
+  await screen.findByText("Bea Byte");
+  await screen.findByText("T-2");
+  expect(screen.queryByText("A secret")).toBeNull();
+  // This tab confirmed an account change, so it posted the signal itself, with no user data
+  expect(channel().posted).toEqual(["session-end"]);
+  expect(JSON.stringify(channel().posted)).not.toContain(ME.id);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+});
+
+// Round 2 (PM-108 A): a receiver never trusts the content. A malformed or crafted message only
+// starts the purge and the /me read. The same user then gets a fresh screen
+test.each([
+  ["a crafted object", { type: "session-end", user: "0190-user-b", html: "<img src=x>" }],
+  ["malformed text", "{not json"],
+  ["a number", 42],
+])("%s only starts the purge and the /me read", async (_name, data) => {
+  useFakeChannel();
+  const mock = stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [BOARD]: () => json(board([card(1, "todo")])),
+  });
+  render(<App />);
+  await screen.findByText("T-1");
+  const before = mock.mock.calls.length;
+  channel().deliver(data);
+  await screen.findByText("T-1");
+  const sent = mock.mock.calls.slice(before).map(([input]) => String(input));
+  expect(sent.filter((url) => url === "/api/v1/me")).toHaveLength(1);
+  expect(sent.every((url) => url === "/api/v1/me" || url.startsWith(`/api/v1/projects/${PROJECT_ID}/board`) || url.includes("unread-count"))).toBe(true);
+  expect(screen.queryByText("0190-user-b")).toBeNull();
+  expect(document.querySelector("img")).toBeNull();
+  // The same user: no session end was confirmed, so nothing is posted
+  expect(channel().posted).toEqual([]);
+});
+
+// Round 2 (PM-108 A): generalising check. Every confirmed session end posts exactly one
+// content-free signal: a 4001, a /me 401, a /me 403, a screen 401 and a sign-out
+test.each(["4001", "me 401", "me 403", "screen 401", "sign-out"])(
+  "a %s posts one content-free session signal",
+  async (end) => {
+    useFakeChannel();
+    const navigate = vi.fn();
+    let ended = false;
+    stubApi({
+      "GET /api/v1/me": () => (ended && end === "me 403" ? json({}, 403) : ended ? json({}, 401) : json(ME)),
+      [BOARD]: () => (ended && end === "screen 401" ? json({}, 401) : json(board([card(1, "todo")]))),
+      "POST /auth/logout": () => new Response(null, { status: 204 }),
+    });
+    render(<App navigate={navigate} />);
+    await liveBoardOf("Ada Lovelace");
+    ended = true;
+    if (end === "4001") {
+      server.last.serverClose(4001);
+    } else if (end === "sign-out") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    } else if (end === "screen 401") {
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    } else {
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    }
+    await waitFor(() => expect(channel().posted.length).toBeGreaterThan(0));
+    await settle();
+    expect(channel().posted.every((data) => data === "session-end")).toBe(true);
+    expect(channel().posted.length).toBeLessThanOrEqual(2);
+  },
+);
+
+// Round 2 (PM-108 A): a signed-out tab ignores the signal, and a browser without
+// BroadcastChannel keeps the old behaviour
+test("a signed-out tab ignores the signal", async () => {
+  useFakeChannel();
+  const mock = stubApi({ "GET /api/v1/me": () => new Response("{}", { status: 401 }) });
+  render(<App />);
+  await screen.findByRole("link", { name: "Sign in" });
+  channel().deliver("session-end");
+  await settle();
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1);
+});
+
+test("without BroadcastChannel the app works and posts nothing", async () => {
+  vi.stubGlobal("BroadcastChannel", undefined);
+  stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.serverClose(4001);
+  expect(screen.queryByText("T-1")).toBeNull();
+});

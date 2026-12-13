@@ -112,8 +112,10 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
     },
   };
   const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
-  // Round 2 (finding 3): after a purge, the options load again only when a board answer is back.
-  const optionsWanted = filtersOpen && board.result !== null;
+  // Round 2 (finding 3): the options load only for a board that the user can read: an ok answer,
+  // or an unknown filter reference. After a purge, they load again only when such an answer is back.
+  const readable = board.result?.kind === "ok" || board.result?.kind === "invalid-reference";
+  const optionsWanted = filtersOpen && readable;
   const filterOptions = useFilterOptions(projectId, board.guarded, optionsWanted, onSignedOut);
   const options = filterOptions.options;
   const { result, busy, working } = board;
