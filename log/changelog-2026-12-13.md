@@ -100,3 +100,21 @@
 
 ## Why no expected failure
 - Every new test passed on the first run against the code on `main` (`dfc61a1`). The built behaviour matches the six bullets, so no test needs `xfail` or `it.fails`.
+
+# Packet 049, review round 2
+
+## Why each write is followed by a check of its effect
+- A Codex review showed that a status code alone can hide a no-op. The API answers 200 for the removal of an absent assignee.
+- So every write now has a check of the stored row: the title, the column, the assignees or the ranks.
+
+## Why A is reordered on both boards before the removals
+- In round 1, A kept its creation ranks. A removal that reset the ranks to the creation ranks then passed.
+- Now A sits between two cards on each board, so a reset or a move to the bottom fails the test.
+
+## Why AT-05 uses a task of team Data
+- In round 1, the second assignee was a Platform member, and the task belonged to Platform. A rule for "the first assignee or a team member" passed both cases.
+- With team Data, neither assignee is a team member. Only the add order differs between the two assignees.
+
+## Why the AT-139 API test is gone
+- `test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) already sends a move with no position from a sorted board. It checks both boards and both views.
+- The API gets the same request from a sorted drag and from Move to. The round 1 test repeated it, so round 2 removes it.

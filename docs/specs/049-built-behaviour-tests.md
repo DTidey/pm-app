@@ -60,13 +60,16 @@ Out of scope / non-goals:
 - Result: all six bullets pass. No test is an expected failure.
 
 ## Existing tests
-None of the six bullets has a test on `main`. These tests are near, but do not prove the bullet:
-- AT-05: `api/tests/test_task_assignees_api.py::test_cards_show_assignees` shows three assignees on one card. No assignee writes.
+Round 2 searched `api/tests/` and `web/src/*.test.tsx` for each AT number and each rule ID. One part of one bullet already has a test on `main`:
+- AT-139, API part: `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044, "AT-139 bullets 2 and 3"). It reads a sorted board and sends a move with no drop position. It then checks the manual order on both boards, the sorted view and the view with no sort. The API gets the same request from a sorted drag and from Move to. So this packet adds no API test for AT-139.
+
+These tests are near the other bullets, but do not prove them:
+- AT-05: `api/tests/test_task_assignees_api.py::test_cards_show_assignees` shows three assignees on one card. `api/tests/test_task_create_assignees_api.py` (packet 045, AC1) creates a task with several equal assignees. Neither test has an assignee write.
 - AT-07: `api/tests/test_task_edit_denials.py::test_who_can_write` uses Platform members and a Contributor of no team. `api/tests/test_task_move_api.py::test_who_moves` covers the move part (a Platform member moves a task of team Data).
 - AT-95 bullet 5: `test_cards_show_assignees` covers the addition only.
 - AT-96: `api/tests/test_task_reorder_api.py::test_between_neighbours` uses neighbours with no hidden card between them.
-- AT-98: `api/tests/test_task_edit_api.py::test_team_change` does not check the display ID.
-- AT-139: `web/src/BoardOrder.test.tsx` "Sort by updates the address, reloads, and turns reordering off" shows the Move to control while sorted. `api/tests/test_task_reorder_api.py::test_new_task_and_move_to_go_to_bottom` shows the placement with no sort.
+- AT-98: `api/tests/test_task_edit_api.py::test_team_change` does not check the display ID. `api/tests/test_project_link_api.py` covers the project-link part, which DEC-47.6 does not name.
+- AT-139, web part: `web/src/BoardDrop.test.tsx` "a sorted drop in another column sends no drop position" covers a drag. `web/src/BoardOrder.test.tsx` "Sort by updates the address, reloads, and turns reordering off" shows the Move to control. Neither test uses Move to while sorted or clears the sort after a move.
 
 ## Proposed behavior / API
 ### Public interface
@@ -76,7 +79,7 @@ None of the six bullets has a test on `main`. These tests are near, but do not p
   - `api/tests/test_task_edit_denials.py`
   - `api/tests/test_task_edit_api.py`
   - `api/tests/test_task_reorder_api.py`
-  - `api/tests/test_board_sort_api.py`
+  - `api/tests/detail_support.py` (the helpers `assigned_names()` and `team_names()`)
   - `web/src/BoardFilters.test.tsx`
   - `web/src/BoardOrder.test.tsx`
 
@@ -92,15 +95,22 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 ```
 
 ## Acceptance criteria
-- AC1: (AT-05) Two assignees are added to one task. Each assignee, in its own test case, edits the title, moves the card, removes the other assignee and adds them again. Every write succeeds, and each activity event names that assignee as the actor. The assignee added first has no extra right. The detail lists the assignees in name order, with only `id` and `name`.
-- AC2: (AT-07) A Contributor of Platform and Legacy, and not of Data, edits, assigns and unassigns on a task of team Data. The Contributor is not an assignee. Each write succeeds, and the edit is saved.
-- AC3: (AT-95 bullet 5) An assignee removal keeps the card position. The project board rank and the team board rank of the task do not change. The project board and the team board show the same order as before.
+- AC1: (AT-05) Two assignees are added to a task of team Data. Neither assignee is a member of Data. Each assignee, in its own test case, edits the title, moves the card, removes the other assignee and adds them again. Every write succeeds and has its effect: the title, the column and the stored assignees change. Each activity event names that assignee as the actor. The assignee added first has no extra right. The detail lists the assignees in name order, with only `id` and `name`.
+- AC2: (AT-07) A Contributor of Platform and Legacy, and not of Data, writes on a task of team Data. The Contributor stays unassigned.
+  - The Contributor edits the title, and the stored title changes.
+  - The Contributor adds another person, and the stored assignment is added.
+  - The owner adds another person first. The Contributor removes that person, and the stored assignment is removed.
+  - The last activity event names the Contributor as the actor.
+- AC3: (AT-95 bullet 5) An assignee removal keeps the card position.
+  - First, the card is reordered on the project board and on the team board. Its ranks then differ from its creation ranks and from the bottom.
+  - After each of two removals, the answer and the stored assignees lose that person.
+  - After each removal, both ranks and both column orders stay the same.
 - AC4: (AT-96, DEC-44.5) While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
   - API: the card lands between the two named visible neighbours in the whole column. The hidden cards keep their order. The filtered board shows the new order.
   - Web: Move up and Move down send the visible neighbours as `before_id` and `after_id`. The column reload keeps the filter.
 - AC5: (AT-98) The display ID stays after a team change and after a change back. The detail, the card and an exact ID search show the same ID. The stored display number does not change. A later task gets another ID.
 - AC6: (AT-139) While the board is sorted by title, Move to places the card at the bottom of the destination column.
-  - API: a move with no position puts the card last in the manual order of Blocked. This holds on the project board and on the team board. The sorted board shows it in title order. The board with no sort shows it at the bottom.
+  - API: the existing test `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) proves the placement. This packet adds no API test for AT-139.
   - Web: Move to while sorted sends no position. After the sort is cleared, the board shows the manual order of the answer, with the moved card at the bottom of Blocked.
 - AC7: The packet changes no application code. Each test passes, or it is an expected failure with a reason that names the AT.
 
@@ -117,10 +127,12 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 ## Edge cases
 - AC1: the add order is not the name order, so a "first assignee" cannot hide behind the name order.
 - AC1: each assignee acts in its own test case, so both the first and the second assignee are tested.
-- AC3: the card is not in creation order before the removal, so a reset to creation order fails the test.
+- AC1: the task team is Data, and neither assignee is a member of Data. A rule for "the first assignee or a team member" fails the `[contributor]` case.
+- AC2: the assignee changes name Stranger, not the acting Contributor. A removal of an absent person cannot pass.
+- AC3: the card is not at its creation place or at the bottom on either board. A reset to the creation ranks or to the bottom fails the test.
 - AC4: hidden cards lie between the visible neighbours.
 - AC5: the team changes twice, and the ID survives the return to the first team.
-- AC6: the manual order of Blocked is not the title order, so the two orders differ.
+- AC6: the manual order of Blocked is not the title order, so the two orders differ on screen.
 
 ## Test guidance
 - AC1 -> `api/tests/test_task_assignees_api.py::test_assignees_have_equal_authority[stranger]` and `[contributor]`
@@ -130,16 +142,18 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 - AC4 -> `web/src/BoardFilters.test.tsx` "Move T-5 up under a filter sends the visible neighbours"
 - AC4 -> `web/src/BoardFilters.test.tsx` "Move T-1 down under a filter sends the visible neighbours"
 - AC5 -> `api/tests/test_task_edit_api.py::test_display_id_stays_after_team_change`
-- AC6 -> `api/tests/test_board_sort_api.py::test_move_to_while_sorted_then_clear`, `web/src/BoardOrder.test.tsx` "Move to while sorted, then a cleared sort shows the card at the bottom"
+- AC6 -> `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044, existing), `web/src/BoardOrder.test.tsx` "Move to while sorted, then a cleared sort shows the card at the bottom"
 - AC7 -> `git diff --stat main` shows test files and documents only. `make test` passes.
 
 ## Follow-ups
 - The other "not run" bullets of `docs/reviews/increment-2-acceptance.md`, section 6, stay open. Examples are AT-31 and AT-96 keyboard activation alone, AT-137, AT-110, AT-111, AT-38, AT-41 and AT-15. DEC-47.6 does not name them.
 
 ## Open risks
-- The web AT-139 test uses a stub API. The bottom placement itself is proved only by the API test.
+- None known. Each write in a new test is followed by a check of its effect.
 
 ## Decision log
 - 2026-12-13: API tests for the authority and data rules, Vitest tests for the request bodies and the shown order. The server decides the placement, so AT-96 and AT-139 have a test at both levels.
 - 2026-12-13: AT-07 uses the existing "contributor" user. The fixture makes this user a member of Platform and Legacy, not of Data. The test checks this before the write, so a fixture change cannot make it pass by accident.
 - 2026-12-13: The move part of AT-07 already has a test (`test_who_moves`). This packet does not repeat it.
+- 2026-12-13, round 2: a Codex review found weak checks. Each write is now followed by a check of its effect. AT-05 uses a task of team Data, so a team membership cannot explain the result.
+- 2026-12-13, round 2: the round 1 API test for AT-139 repeated `test_sorted_drop_goes_to_bottom` (packet 044). The packet removes it and maps AC6 to the packet 044 test.

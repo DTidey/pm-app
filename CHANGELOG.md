@@ -278,7 +278,8 @@ Release policy:
   - AT-95 bullet 5: an assignee removal keeps both board ranks
   - AT-96 (DEC-44.5): under a filter, a reorder names the visible neighbours, and the card lands between them in the whole column
   - AT-98: the display ID stays after a team change and after a change back
-  - AT-139: Move to while sorted puts the card at the bottom, and a cleared sort shows it there.
+  - AT-139: on the board, Move to while sorted sends no position, and a cleared sort shows the manual order. The packet 044 API test proves the bottom placement
+  - review round 2: each write in a test is followed by a check of its effect. AT-05 uses a task of a team that neither assignee belongs to.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
