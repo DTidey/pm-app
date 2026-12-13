@@ -98,7 +98,10 @@ export function useBoardDrag(
 ): BoardDrag {
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const { onMove, onReorder, onCancel, onDragState } = actions;
-  const enabled = onMove !== undefined && !busy;
+  // Packet 047 round 4: with one column shown, a drag can only reorder. A sort turns the reorder
+  // off (KX-11), so a sorted narrow board starts no drag. Move to stays.
+  const reorderOnly = view.visible.length < 2;
+  const enabled = onMove !== undefined && !busy && !(reorderOnly && onReorder === undefined);
   const report = useRef(onDragState);
   report.current = onDragState;
   // The columns go away (a denial, another project): the drag ends with them.

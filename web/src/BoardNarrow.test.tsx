@@ -641,3 +641,59 @@ test("a denied Refresh during a drag shows the denial and no lost-drag notice", 
   expect(screen.getByRole("status").textContent).toBe("");
   expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
 });
+
+// ---- Review round 4 ----
+
+// B2 (AC7): the user moves focus during the save. The finished create leaves it there.
+test("a finished create keeps focus that the user moved during the save", async () => {
+  stubViewport(true);
+  const save = deferred();
+  stubApi({
+    ...taskFormRoutes(),
+    [BOARD]: boards(board([card(1, "todo")]), board([card(1, "todo"), card(3, "todo")])),
+    [TEAMS]: () => json({ items: [{ ...PLATFORM, retired: false, description: null }] }),
+    "POST /api/v1/tasks": () => save.promise,
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "New" } });
+  await waitFor(() =>
+    expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe(
+      PLATFORM.id,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  const toggle = screen.getByRole("button", { name: "Show filters" });
+  toggle.focus();
+  await act(async () => {
+    save.resolve(json({ display_id: "T-3", status: "todo" }, 201));
+    await save.promise;
+  });
+  expect((await screen.findByRole("status")).textContent).toBe("Task T-3 created.");
+  await screen.findByText("T-3");
+  await settle();
+  expect(document.activeElement).toBe(toggle);
+});
+
+// NB3: a sorted narrow board starts no native drag. Move to stays.
+test("a sorted narrow board has no draggable card and keeps Move to", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  stubViewport(true);
+  stubApi({ [`${BOARD}&sort=title&dir=asc`]: boards(board([card(1, "todo"), card(2, "todo")])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  const item = screen.getByText("T-1").closest("li");
+  expect(item?.getAttribute("draggable")).toBeNull();
+  expect(screen.getByRole("group", { name: "Move T-1 to" })).toBeTruthy();
+});
+
+// NB3 guard: a sorted wide board keeps the drag to another column (packet 044, KX-11).
+test("a sorted wide board keeps draggable cards", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  stubViewport(false);
+  stubApi({ [`${BOARD}&sort=title&dir=asc`]: boards(board([card(1, "todo")])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(screen.getByText("T-1").closest("li")?.getAttribute("draggable")).toBe("true");
+});

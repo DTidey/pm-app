@@ -1,11 +1,11 @@
 // Packet 047 round 2, finding 1 (AT-108, AC-29, DEC-29.5): the stored column choice of one account
 // never reaches another account in the same tab, also after a full page load. A full navigation
 // starts a new App with no previous account, so the account-switch purge does not run.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
-import { PROJECT_ID, board, card, json, stubApi, stubViewport } from "./testSupport";
+import { PROJECT_ID, board, card, json, settle, stubApi, stubViewport } from "./testSupport";
 
 const BOARD = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent`;
 const STORED = `pm.board-column.${PROJECT_ID}`;
@@ -128,5 +128,36 @@ test("a cold start with no session removes every column choice", async () => {
   window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_A.id, "blocked"));
   await listLoad(null);
   await screen.findByRole("link", { name: /sign in/i });
+  expect(window.sessionStorage.getItem(STORED)).toBeNull();
+});
+
+// ---- Review round 4, B1 (AC3) ----
+
+// A failed /me check proves no account change, so the saved choice stays.
+test("a 503 on the page-load /me check keeps the saved column choice", async () => {
+  window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_A.id, "blocked"));
+  window.history.replaceState(null, "", "/projects");
+  stubApi({ "GET /api/v1/me": () => json({ status: 503 }, 503) });
+  render(<App />);
+  await screen.findByRole("link", { name: /sign in/i });
+  await settle();
+  expect(window.sessionStorage.getItem(STORED)).toBe(ownedBy(ACCOUNT_A.id, "blocked"));
+});
+
+test("a confirmed account change in the session removes the saved column choice", async () => {
+  window.sessionStorage.setItem(STORED, ownedBy(ACCOUNT_A.id, "blocked"));
+  window.history.replaceState(null, "", "/projects");
+  let reads = 0;
+  stubApi({
+    "GET /api/v1/me": () => json(++reads === 1 ? ACCOUNT_A : ACCOUNT_B),
+    [LIST]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  await screen.findByText(/Ada Account/);
+  expect(window.sessionStorage.getItem(STORED)).toBe(ownedBy(ACCOUNT_A.id, "blocked"));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText(/Bea Account/);
   expect(window.sessionStorage.getItem(STORED)).toBeNull();
 });

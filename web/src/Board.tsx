@@ -270,7 +270,7 @@ function useCreateFocus(formOpen: boolean) {
     held.current = null;
     if (formOpen) {
       document.getElementById("task-title")?.focus();
-    } else if (wasOpen.current) {
+    } else if (wasOpen.current && focusInFormOrBody()) {
       held.current = createButton.current;
       focusAfterForm([createButton.current, refreshButton.current]);
     }
@@ -290,6 +290,13 @@ function useCreateFocus(formOpen: boolean) {
     }
   });
   return { createButton, refreshButton };
+}
+
+// Round 4: the form has gone, so focus that was in it is now on the body. Focus that the user
+// moved to another control during the save stays there.
+function focusInFormOrBody(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
 }
 
 // The first enabled button, or the board heading. Never the page body.
