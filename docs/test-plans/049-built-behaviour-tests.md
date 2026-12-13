@@ -1,0 +1,52 @@
+# Test Plan: built-behaviour-tests
+
+Path: `docs/test-plans/049-built-behaviour-tests.md`
+
+## What changed
+- New tests for the six DEC-47.6 bullets. No application code changes.
+- API tests (pytest, PostgreSQL 17 in testcontainers): AT-05, AT-07, AT-95 bullet 5, AT-96, AT-98 and AT-139.
+- Vitest tests: AT-96 (the reorder body under a filter) and AT-139 (Move to while sorted, then the sort is cleared).
+- Result: every new test passes. No test is an expected failure.
+
+## Acceptance tests (06)
+- Acceptance tests: AT-05, AT-07, AT-95 (bullet 5), AT-96 (filter bullet), AT-98 (team change) and AT-139 (bullets 2 to 4, Move to part, project board).
+
+| AT | Bullet | Level | Test |
+|---|---|---|---|
+| AT-05 | No special lead-assignee privilege | API | `api/tests/test_task_assignees_api.py::test_assignees_have_equal_authority` |
+| AT-07 | An unassigned Contributor of another team edits | API | `api/tests/test_task_edit_denials.py::test_member_of_another_team_writes` |
+| AT-95 | Bullet 5, an assignee removal keeps the position | API | `api/tests/test_task_assignees_api.py::test_assignee_removal_keeps_position` |
+| AT-96 | A reorder under a filter uses the visible neighbours | API | `api/tests/test_task_reorder_api.py::test_filtered_reorder_uses_visible_neighbours` |
+| AT-96 | The same, the request of the board | Vitest | `web/src/BoardFilters.test.tsx` "%s under a filter sends the visible neighbours" |
+| AT-98 | The ID stays after a team change | API | `api/tests/test_task_edit_api.py::test_display_id_stays_after_team_change` |
+| AT-139 | Move to while sorted, then clear the sort | API | `api/tests/test_board_sort_api.py::test_move_to_while_sorted_then_clear` |
+| AT-139 | The same, on the board screen | Vitest | `web/src/BoardOrder.test.tsx` "Move to while sorted, then a cleared sort shows the card at the bottom" |
+
+## Acceptance criteria coverage
+- AC1: `test_assignees_have_equal_authority[stranger]` (the assignee added first acts) and `[contributor]` (the assignee added second acts).
+- AC2: `test_member_of_another_team_writes[patch]`, `[assign]` and `[unassign]`.
+- AC3: `test_assignee_removal_keeps_position`.
+- AC4: `test_filtered_reorder_uses_visible_neighbours[up]` and `[down]`. Vitest "Move T-5 up under a filter sends the visible neighbours" and "Move T-1 down under a filter sends the visible neighbours".
+- AC5: `test_display_id_stays_after_team_change`.
+- AC6: `test_move_to_while_sorted_then_clear`. Vitest "Move to while sorted, then a cleared sort shows the card at the bottom".
+- AC7: `git diff --stat main` lists test files and documents only. `make lint`, `make test` and `make security` pass.
+
+## Edge cases
+- From spec:
+  - AC1: the add order (Stranger, then Contributor) is not the name order.
+  - AC3: the card order is not the creation order before the removal (C moved to the top).
+  - AC4: hidden cards B and D lie between the visible neighbours.
+  - AC5: the team changes to Data and back to Platform.
+  - AC6: the manual Blocked order (yankee, mike) is not the title order.
+- Additional adversarial cases:
+  - AC1: each assignee removes the other assignee and adds them again. A lead rule that protects the first assignee fails the `[contributor]` case.
+  - AC1: each activity event after the adds names the acting assignee. A write that runs as another user fails.
+  - AC2: the test reads the memberships of the editor before the write. A fixture change that makes the editor a member of Data fails the test, so it cannot pass by accident.
+  - AC4: the move goes in both directions (`up` and `down`), so a rule that works only for one named neighbour fails.
+  - AC5: a later task gets another ID, so a team change that reuses or takes a number fails. The stored display number is also checked.
+  - AC6 (Vitest): the reorder actions stay off while sorted, and the move body holds no `drop` and no neighbour.
+
+## Notes
+- Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request and each shown order with `waitFor`.
+- Determinism considerations: the AT-96 API test checks only "after the visible neighbour above and before the one below". The place of the moved card among the hidden cards is not part of the rule.
+- The Vitest AT-139 test uses a stub API. The API test proves the bottom placement.
