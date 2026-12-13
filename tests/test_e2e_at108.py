@@ -420,8 +420,8 @@ def test_task_opening_group_and_own_opening_of_b() -> None:
     for text in (
         "firstAccount = String(opening.account);",
         'expect(own.account, "the account of B").not.toBe(firstAccount);',
-        'expect(own.openingProjectId, "the project of the task, as B reads it").toBe(website.id);',
-        'await expect.poll(() => returnState(two), "only the task opening of B")',
+        'expect(own.openingProjectId, "the project of the task, as B reads it").toBe(',
+        'await expect.poll(() => returnState(page), "only the task opening of B")',
     ):
         assert text in spec, text
     checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
@@ -439,7 +439,7 @@ def test_task_opening_group_and_own_opening_of_b() -> None:
 def test_switch_write_order_and_hidden_ids() -> None:
     spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
     for text in (
-        'expect(writes[0].state, "the first write of tab two after the switch: the purge")',
+        'expect(writes[0].state, "the first write after the switch: the purge").toBeNull();',
         "const byLoadOfB = loads.some(",
         "(load) => load.status === 200 && load.requested >= 1 && load.answered >= releasedAt",
         "historyWriteProblems(historyWrites, notInAddresses, phases)",
@@ -522,11 +522,22 @@ def test_fresh_signed_out_entry_has_no_filter() -> None:
 def test_round3_hold_query_phases_and_account() -> None:
     spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
     for text in (
-        "await two.route(isKnownTask, holdTaskRead);",
-        'expect(await returnState(two), "the state of tab two while the read of B waits")',
+        "await page.route(isPath, hold);",
+        'expect(await returnState(page), "the state while the reads wait").toBeNull();',
         'expect(at, "the opening of B comes after the release")',
-        "const expected = { ...own, openingProjectId: warehouse.id };",
-        "status: response.status()",
+        "const expected = { ...own, openingProjectId: checks.writtenProject };",
+        'page.on("requestfailed", (request) => finished(request, writes(), 0));',
+        # Round 4: the packet 034 case keeps the real answer and checks the board of B exactly.
+        "holdTaskReads(two, knownTaskPath, () => tabTwoWrites().length, continueRead);",
+        "realProject: website.id,\n      writtenProject: website.id,",
+        'expect(new URL(two.url()).pathname, "the board of B").toBe(`/projects/${website.id}`);',
+        # Round 4 (F3): the reads after the purge first, the old read last, with no change
+        "hold.releaseAfterPurge();",
+        "await expectOldReadChangesNothing(page, hold, writesOf);",
+        'expect(await shownText(page), "the view after the old read").toBe(before.view);',
+        # Round 4 (F2): the changed answer is a separate case
+        'test("after an account switch the task opening comes from the answer to B (AT-108)"',
+        "realProject: website.id,\n      writtenProject: warehouse.id,",
     ):
         assert text in spec, text
     shared = (TESTS / "browser-state.ts").read_text("utf-8")
