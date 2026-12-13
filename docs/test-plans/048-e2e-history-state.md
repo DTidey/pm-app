@@ -19,6 +19,12 @@ Path: `docs/test-plans/048-e2e-history-state.md`
   - `test_round3_address_and_history_checks` pins the key check.
   - `test_task_opening_group_and_own_opening_of_b` pins the key groups, the path check, the context and the unit tests.
   - Round 2: `test_switch_write_order_and_hidden_ids` pins the write order check, the context of the writes after the switch and the hidden IDs of each case.
+- Round 3:
+  - The hidden-ID check reads the board return query, decoded, in any letter case. The forbidden-text check reads the decoded state too.
+  - `historyWriteProblems()` takes session phases. Every AT-108 case splits its write log into A, signed out and B.
+  - `currentAccount()` and `ownTaskOpening()` require 200 answers and full IDs.
+  - The account-switch case holds the task reads of tab two after the switch. It releases them with Data warehouse as the project, and it records the status of each answer.
+  - `tests/test_e2e_at108.py::test_round3_hold_query_phases_and_account` pins these checks.
 - No change in `web/`, `api/` or `.github/`.
 
 ## Acceptance tests (06)
@@ -62,6 +68,21 @@ Path: `docs/test-plans/048-e2e-history-state.md`
 - AC9: `tests/test_e2e_at108.py::test_switch_write_order_and_hidden_ids` checks the callers. `make e2e-dev` runs them.
 - AC10, AC11: `at108-account-switch.spec.ts`, step "tab two gets the focus", and the final history-write check, in `make e2e-dev`.
 - AC12: `make e2e-dev`. The spec section "Observed write order" holds the evidence.
+- AC13, AC14: `at108-account-switch.spec.ts`, step "tab two gets the focus", in `make e2e-dev`:
+  - the state and the writes of tab two stay `null` while the reads wait
+  - the opening of B comes after the release and names Data warehouse
+  - a task answer with status 200 comes after the purge and before the opening.
+- AC15: `leak-check.spec.ts`, "an ID that only A reads in the query of a board return fails the state check of B". Cases:
+  - a query with a team ID that B reads passes
+  - a plain hidden ID, a percent-encoded hidden ID and an upper-case hidden ID fail on the hidden-ID rule
+  - a hidden ID in a second query value fails.
+- AC16: `leak-check.spec.ts`, "a write of A after the purge fails the phase check of the write log". Cases:
+  - `purgeIndex()` finds the purge, and gives -1 when none follows
+  - the log of A, the purge and a signed-out write passes
+  - an opening of A after the purge fails, in the signed-out phase and in the phase of B
+  - phases that do not start at 0, or that are out of order, fail.
+- AC16 also: the six AT-108 cases in `make e2e-dev`, each with `sessionEndPhases()` or two account phases.
+- AC17: every `expectSignedInAs()` call in `make e2e-dev` reads the account through `currentAccount()`. `tests/test_e2e_at108.py` pins the status check.
 
 ## Adversarial cases
 Beyond the edge cases of the spec:
@@ -71,10 +92,13 @@ Beyond the edge cases of the spec:
 - An opening with an email address as the account. It must fail.
 - Round 2: a key that joins the names of a key group, with forbidden text or an ID as its value. It must fail.
 - Round 2: an opening of A on a page of B, with valid IDs. It must fail on the account.
+- Round 3: a hidden ID in a query, percent-encoded or in upper case. It must fail.
+- Round 3: a write log with phases out of order. It must fail.
 
 ## Fail first
 - The round 1 pass test failed on the checker of `main` (`keys account,openingProjectId,openingTaskId` and the other key sets).
 - The three round 2 tests (AC7, AC8) failed on the round 1 checker of commit `1134e82`.
+- The two round 3 tests (AC15, AC16) failed on the round 2 checker of commit `77387ff`.
 - Each run replaced `browser-state.ts` with the older version, ran the tests, and restored the file.
 - The pins in `tests/test_e2e_at108.py` fail on the older checker in the same way.
 - The account-switch step fails on `main` with the state of B (run 49030922138, line 170).
@@ -86,5 +110,7 @@ Beyond the edge cases of the spec:
 - `UV_NO_SYNC=1 make e2e-dev`. It builds the images, starts a throwaway stack and database on a free port, and removes them at the end.
 
 ## Results
-- `make e2e-dev` (run `bccf09cd8146`, 2026-12-12): 37 passed, 0 failed, 0 skipped, in 2.4 minutes. The cleanup removed every container, network, volume, image tag and folder of the run.
+- `make e2e-dev` (run `bccf09cd8146`, 2026-12-12, round 2): 37 passed, 0 failed, 0 skipped, in 2.4 minutes.
+- `make e2e-dev` (run `f6aafd6fc114`, 2026-12-13, round 3): 39 passed, 0 failed, 0 skipped, in 2.5 minutes.
+- Each cleanup removed every container, network, volume, image tag and folder of its run.
 - The PR draft records the other results.

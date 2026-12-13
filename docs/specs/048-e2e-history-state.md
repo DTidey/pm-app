@@ -33,27 +33,31 @@ Evidence:
 5. The account of each write. After the purge, `apply()` calls `setHistoryAccount(me.id)` with the ID of B. Only then does it set the session of B. `withAccount()` stamps each write with this account.
 6. The write of B. The screen key holds the user ID (`key={`${session.me.id}:${accessGeneration}`}`), so the task page of B is a new mount. `taskOpening()` reads the purged `null` state and returns `undefined`. When the task load of B answers, `setOpening(task.project?.id ?? null)` takes the project that B reads. The effect then calls `rememberTaskOpening()`, and `withAccount()` adds the account of B.
 7. No late write of A. The task page of A wrote its opening once, before the switch. Its effect runs again only when `opening` or `taskId` changes, and neither changes. The switch then unmounts the page of A.
-8. The run evidence (round 2). The test records every history write of tab two after the switch, and each read of the task by tab two. The section "Observed write order" gives the sequence from the `make e2e-dev` run.
+8. The run evidence (rounds 2 and 3). The test records every history write of tab two after the switch, and each read of the task by tab two. The section "Observed write order" gives the sequence from the `make e2e-dev` run.
+9. Round 3: the test holds the task reads of tab two after the switch. While they wait, the state of tab two stays `null`. The test then releases them with Data warehouse as the project. The opening of B names Data warehouse, so it comes from the answer to B and not from the memory of A.
 
 ### Observed write order
-The local `make e2e-dev` run of 2026-12-12 (run `bccf09cd8146`) printed this line:
+The local `make e2e-dev` run of 2026-12-13 (run `f6aafd6fc114`, round 3) printed this line:
 
 ```text
-account switch: tab two after the switch: writes replaceState /tasks/<id> null | replaceState /tasks/<id> account+openingProjectId+openingTaskId (account B); task reads [{"requested":0,"answered":1},{"requested":1,"answered":1},{"requested":1,"answered":1}]
+account switch: tab two after the switch: writes replaceState /tasks/<id> null | replaceState /tasks/<id> account+openingProjectId+openingTaskId (account B); released after write 1; held reads [{"requested":0,"outcome":"fulfilled 200"},{"requested":1,"outcome":"fulfilled 200"},{"requested":1,"outcome":"fulfilled 200"}]; task reads [{"requested":0,"answered":1,"status":200},{"requested":1,"answered":1,"status":200},{"requested":1,"answered":1,"status":200}]
 ```
 
 How to read it:
 - `requested` and `answered` count the writes of tab two after the switch at the request and at the answer of each task read.
 - Write 0 is the purge: `replaceState` of `null` on the task path.
-- Write 1 is the task opening of B, with the account of B. No write comes between the two.
-- Two task reads start after the purge (`requested` 1) and answer before the opening (`answered` 1). These are the task loads of the new task page of B.
-- One task read starts before the purge (`requested` 0). It is the focus refresh of the old page of A, with the session cookie of B. The purge comes before its answer.
+- The test held every task read. It released them when tab two had one write, the purge (`released after write 1`). While they waited, the state of tab two was `null`.
+- Write 1 is the task opening of B, with the account of B. It names Data warehouse, the project of the released answer. No write comes between the two.
+- Two task reads start after the purge (`requested` 1) and answer with status 200 before the opening (`answered` 1). These are the task loads of the new task page of B.
+- One task read starts before the purge (`requested` 0). It is the focus refresh of the old page of A, with the session cookie of B. It answers only after the purge.
 - That early read is the known gap of packet 029 (PM-23 A). The frame check of the test found no frame with data of A (`frames ... before the switch check: 0,0`).
+- The round 2 run (`bccf09cd8146`, 2026-12-12) showed the same order without the hold.
 
 What changes the outcome:
 - A state with the account of A, or a key of the board return of A (`projectId`, `query`), still fails the account-switch step.
 - A state with a project that B reads differently still fails, because the test compares `openingProjectId` with the task read of B.
 - Round 2: an opening of A that a regression stamps again with the account of B fails too. The write order then has no purge before the opening, or no task read of B between them.
+- Round 3: such a regression also writes before the release, or it writes Website relaunch and not Data warehouse. Each case fails.
 
 ## Requirements covered
 
@@ -77,6 +81,13 @@ In scope:
   - The history-write recorder keeps the tab of each write.
 - `e2e/tests/at108-account-switch.spec.ts`: the step "tab two gets the focus" accepts only the task opening of B. Round 2: it checks the write order of tab two, and the writes after the switch with the account of B.
 - Round 2: `at108-back-forward`, `at108-restored-tab`, `at108-session-expiry` and `at108-two-tabs` pass the IDs that only A reads to `expectSignedInAs()`.
+- Round 3, `e2e/tests/browser-state.ts`:
+  - The hidden-ID check also reads each key and value of the board return query, decoded, in any letter case.
+  - The forbidden-text check also reads the decoded state.
+  - `historyWriteProblems()` takes session phases. `sessionEndPhases()` and `purgeIndex()` build them.
+  - `currentAccount()` reads the account, and it requires a 200 answer with a full ID. `ownTaskOpening()` requires 200 answers too.
+- Round 3: the account-switch case holds the task reads of tab two after the switch, and releases them with another project. It records the status of each answer.
+- Round 3: every AT-108 case checks its write log in session phases: A, signed out, then B.
 - `e2e/tests/leak-check.spec.ts`: unit tests of the checker.
 - `tests/test_e2e_at108.py`: the repository test pinned the old allow-list line. It now pins the key groups, the path check and the account-switch checks of this packet.
 - Documents: this spec, the test plan, the PR draft, `CHANGELOG.md` and the log.
@@ -101,17 +112,26 @@ Out of scope / non-goals:
   - `projectId` is a full ID, and `query` is a page query of known keys and values (unchanged).
   - `openingTaskId` is a full ID. `openingProjectId` is a full ID or `null`.
   - Round 2: a task opening always comes with an `account` key. The app writes it only on a signed-in page, so `withAccount()` always stamps it.
+  - Round 3: the checker does not accept an opening without `account` when the session is unknown. The brief lists the most that the checker can accept, not the shapes that it must accept.
   - With a known `path`, `openingTaskId` must name the task of the path: `/tasks/<openingTaskId>`.
   - Round 2: with `account: null` (a signed-out page), an `account` key fails, and a task opening fails.
   - Round 2: with a known account, an `account` key with another value fails.
   - Round 2: an ID in `hidden` fails in `openingTaskId`, `openingProjectId` or `projectId`.
-  - The forbidden texts still fail anywhere in the state.
-- `historyWriteProblems(writes, forbidden, context?)` passes the path of each write and the context of the caller.
+  - Round 3: an ID in `hidden` also fails in the `query` text and in each key and value of the query. `URLSearchParams` decodes them, and the check decodes once more. The match ignores the letter case.
+  - The forbidden texts still fail anywhere in the state. Round 3: the check reads the raw and the decoded state text.
+- `historyWriteProblems(writes, forbidden, known?)` passes the path of each write. `known` is one context for every write, or a list of phases.
+- Round 3: a phase is `{from, context}`. It covers the writes from index `from` until the next phase. The phases start at 0 in ascending order.
+- Round 3: `purgeIndex(writes, from)` returns the first `replaceState` of a `null` state at index `from` or later, or -1.
+- Round 3: `sessionEndPhases(writes, first, endFrom, second?)` returns these phases:
+  - from 0: the account of A
+  - from the purge after `endFrom`: `account: null`
+  - from `second.from`, when B signs in later: the account of B and the IDs that only A reads.
 - `expectNoStoredData(page, forbidden, context?)` passes the path of the page and the context.
 - Round 2: `expectSignedOut()` passes `{account: null}`. `expectSignedInAs(page, person, forbidden, hidden?)` reads the account with `GET /api/v1/me` and passes it with `hidden`.
 - Round 2: `onlyFirstIds(first, second)` returns the project and task IDs that A reads and B does not read.
 - Round 2: `recordHistoryWrites()` stores the tab (`page`) of each write.
-- `ownTaskOpening(page)`: in-page reads of `GET /api/v1/me` and `GET /api/v1/tasks/<id>`, without the interaction marker. It returns `{account, openingTaskId, openingProjectId}` of the signed-in user.
+- `ownTaskOpening(page)`: in-page reads of `GET /api/v1/me` and `GET /api/v1/tasks/<id>`, without the interaction marker. It returns `{account, openingTaskId, openingProjectId}` of the signed-in user. Round 3: each read must answer 200, and each value must be a full ID or `null` for the project.
+- Round 3: `currentAccount(page)` reads `GET /api/v1/me`. It requires the status 200 and a full ID. `expectSignedInAs()` uses it.
 
 ### Inputs / outputs
 - Input: a history state and, possibly, its context.
@@ -157,6 +177,14 @@ Out of scope / non-goals:
   - then the write of the task opening of B.
 - AC11: Every write before the opening of B is `null`. Every history write after the switch holds only the account of B and no ID that only A reads.
 - AC12: A local `make e2e-dev` run passes every test. The spec records the observed write order of tab two as the evidence for the finding.
+- AC13: The account-switch test holds each read of the known task by tab two after the switch. These rules apply:
+  - While the reads wait, the state of tab two is `null`, and every write of tab two is `null`.
+  - The test releases the reads with the real answer for B, but with Data warehouse as the project.
+  - The opening of B comes after the release, and it names Data warehouse.
+- AC14: The write-order evidence records the status of each task answer. Only a 200 answer counts as the load of B.
+- AC15: An ID that only A reads fails in the `query` of a board return: plain, percent-encoded or in upper case. Unit tests in the `leak-check` project prove each form.
+- AC16: Every AT-108 case checks its write log in phases. The writes of A have the account of A. The writes after the purge have `account: null`. The writes of B have the account of B and the IDs that only A reads. A unit test proves that a write of A after the purge fails.
+- AC17: `currentAccount()` and `ownTaskOpening()` require a 200 answer and full IDs. An error answer fails the check and never switches it off.
 
 ## Security considerations
 - Auth/authz impact: none. The app does not change.
@@ -192,6 +220,10 @@ Out of scope / non-goals:
 - AC9 -> `tests/test_e2e_at108.py::test_switch_write_order_and_hidden_ids`, and the AT-108 cases in `make e2e-dev`
 - AC10, AC11 -> `at108-account-switch.spec.ts`, step "tab two gets the focus", in `make e2e-dev`
 - AC12 -> `make e2e-dev`, and the section "Observed write order"
+- AC13, AC14 -> `at108-account-switch.spec.ts`, step "tab two gets the focus", in `make e2e-dev`
+- AC15 -> `leak-check.spec.ts`: "an ID that only A reads in the query of a board return fails the state check of B"
+- AC16 -> `leak-check.spec.ts`: "a write of A after the purge fails the phase check of the write log", and the six AT-108 cases in `make e2e-dev`
+- AC17 -> `make e2e-dev` (every `expectSignedInAs()` call) and `tests/test_e2e_at108.py::test_round3_hold_query_phases_and_account"
 - AC6 -> review of the documents, `validate_pr.py`
 - Adversarial cases beyond the edge cases. The test plan describes them.
   - An opening of another task on a task path.
@@ -200,6 +232,8 @@ Out of scope / non-goals:
   - An opening with an email address as the account.
   - Round 2: a key that joins the names of a key group, with a forbidden text or an ID as its value.
   - Round 2: an empty state object.
+  - Round 3: an ID that only A reads in a board return query, percent-encoded or in upper case.
+  - Round 3: a log with phases in the wrong order, or a first phase that does not start at 0.
 
 ## Follow-ups
 - Run `E2E` before merge for a pull request that changes `web/` or `e2e/`. DEC-39 states: "The `E2E` workflow never runs on pull requests." The reason in spec 016 (Security considerations) is: "Code from a fork never runs in it. Only a push to `main` or a person with write access can start it." The repository is public. We recommend one of these options:
@@ -208,7 +242,8 @@ Out of scope / non-goals:
   - We recommend option A. It needs no decision change and keeps the DEC-39 security reason.
 
 ## Open risks
-- One local `make e2e-dev` run passed all 37 tests. The `E2E` workflow on GitHub did not run on this branch. A run on a cold runner can possibly differ (packet 022).
+- Local `make e2e-dev` runs passed: 37 tests in round 2 and 39 tests in round 3. The `E2E` workflow on GitHub did not run on this branch. A run on a cold runner can possibly differ (packet 022).
+- Round 3: the held reads get a constructed answer: the real body for B, with Data warehouse as the project and `Cache-Control: no-store`. The later steps of tab two then follow Data warehouse until the page reads the task again.
 - The write order depends on the order of the DevTools events of one tab: the binding calls of the history writes and the network events. Playwright gives them in the order of the page.
 - The account-switch check reads the expected state from the API as B. When the server gives B a wrong project, the test does not see it. The API tests of packets 019 and 043 cover the task read.
 
@@ -219,3 +254,7 @@ Out of scope / non-goals:
 - 2026-12-12 (round 2): a task opening without an account fails always. The app writes an opening only on a signed-in page, so `withAccount()` always stamps it.
 - 2026-12-12 (round 2): the write order uses the tab of each write and the task reads of tab two. A regression that stamps the opening of A again with the account of B has no task read between the purge and the opening.
 - 2026-12-12 (round 2): the generalising search found no other comparison of a joined key list or joined values in `e2e/tests/`. The other `join()` calls build page text for a text search.
+- 2026-12-13 (round 3): the hold changes the project of the released answer to Data warehouse. B reads it, and the opening of A names Website relaunch. So the written project proves that the opening comes from the answer to B.
+- 2026-12-13 (round 3): the hold gets the real answer with an in-page read that carries a test header. A Node-side read fails, because Node does not trust the throwaway CA of the run.
+- 2026-12-13 (round 3): the phases start at the purge write, not at the sign-out action. A navigation of A before the purge legitimately carries the account of A.
+- 2026-12-13 (round 3): addresses get no hidden-ID check. An address of an entry of A legitimately holds the IDs of A, and DEC-29.5 allows IDs in addresses.
