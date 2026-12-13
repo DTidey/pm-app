@@ -221,6 +221,139 @@
 - A view change left the task read in the queue, and other reads waited for it.
 - The task read now runs through `read()` with the view abort signal. A view change aborts it, and a late `401` still ends the session.
 
+# Packet 046, FIX-02 scale profile generator (DEC-47.9)
+
+## Why the divisor scales only the task volumes
+- Board sizes depend on the ratio of tasks to projects and teams. When accounts, teams and projects keep their full size, the ratio of the largest board to the team boards stays the same at every divisor.
+- Every access path is structural: roles, memberships, grants, the retired team and suspended accounts. They stay complete in the tests, and the 30 workload accounts are the same accounts.
+- The brief named 1/100 as an example. At 1/100 most projects have no task, so the tests use 1/10. Divisor 100 still works, and a test checks it.
+
+## Why each class is a quota and not a random draw
+- A random draw gives shares near the target. A quota with the largest remainder method gives exact shares at divisors 1 and 10, so the tests can assert them exactly.
+- A seeded shuffle places each quota, so the classes are not correlated with each other.
+
+## Why each part has its own random stream
+- `random.Random("fix02:<seed>:<part>")` hashes a string seed with SHA-512. The stream is the same in every process and every Python version that keeps seed version 2.
+- A later packet adds comments, risks/issues or updates as a new part with a new stream. The rows of the existing tables then stay the same, and only the digest of the new table is new.
+
+## Why the IDs are deterministic UUIDv7 values
+- The time part is the time of the row, so ID order follows creation order, as for `uuid.uuid7()` in the API.
+- The random part comes from the stream of the table, so a rerun gives the same IDs and the digest can cover them.
+
+## Why the project board order can differ by a swap
+- The project board is a seeded shuffle, and the team board follows the display numbers. A small group (4 Blocked tasks of one team on the largest board) kept the same order by chance in the first test run.
+- The generator now swaps the first and the last task of such a group. The order on the project board then always differs from the team board, for every seed.
+
+## Why the load bumps the disclosure revision
+- The load writes memberships and grants, which are access state (AC-25 rule 20). It follows the `dev-seed` transaction: `disclosure_revision` `FOR UPDATE` first, one increment, one `access.changed` event and the outbox lock last (DEC-29.4).
+- The empty-database check runs after the first lock, in the same transaction as the writes.
+
+## Why the schema check compares with the code head
+- FIX-03 asks to version the generator and the schema. With a constant revision, the generator fails after every unrelated migration, for example the migrations of packets 044 and 045.
+- The head of the migrations in the package is the schema that the code expects. A later migration that adds a column with a default keeps the generator working. A migration that breaks it fails the scale tests.
+
+## Why `outbox` counts as empty
+- The load itself writes one `outbox` row. After a test truncates the data tables, the old event stays. Outbox rows are internal events and no business data.
+
+## Why the full-size run is in `make test`
+- The run takes about 13 seconds in the tests: about 3 seconds to generate, the rest for `COPY`, the index updates and `ANALYZE`. The brief allows a default run below 60 seconds.
+
+## Why `operator/database.py` gives the database names
+- `test_only_alembic_env_uses_migration_settings` (OI-12) allows only `operator/database.py` to read the migration URL among the operator modules. The first `fixture-scale` code read it for the `pm_app_dev` check.
+- `target_database_names()` in `operator/database.py` now returns the names of the URL. The command never holds the URL.
+
+# Packet 046, review round 2 (Codex, tip d1882df)
+
+## Why the empty check locks the tables
+- A check without a lock lets a sign-in add a row after the check and before the commit. The fixture then mixes with that row.
+- `LOCK TABLE ... IN EXCLUSIVE MODE` before the check blocks every insert and row lock of another transaction until the commit. Reads go on. PostgreSQL 17 says that EXCLUSIVE "allows only concurrent ACCESS SHARE locks".
+- SHARE mode also blocks inserts, but two transactions can hold it together. EXCLUSIVE gives one holder only.
+- The lock comes after `disclosure_revision` (DEC-29.4 step 1). A protected write takes that row first, so it waits there and holds no table lock. A sign-in takes no revision lock, so the load waits for it or it waits for the load. No cycle exists.
+- The check covers every schema that is not a system schema, because a table in another schema is also data.
+
+## Why the sequences restart with ALTER SEQUENCE
+- PostgreSQL 17: changes by `setval` "are not undone if the calling transaction rolls back". A failed load then left the sequences moved.
+- PostgreSQL 17: "a RESTART operation on a sequence is transactional". `RESTART WITH n` makes the next `nextval()` return `n`, so the load uses the last display number plus one.
+
+## Why ANALYZE runs before the commit
+- An ANALYZE in a second transaction can fail after the data committed. The command then reported a failure for a database that held the fixture.
+- ANALYZE can run in a transaction block, and it counts the rows that the transaction inserted.
+
+## Why the placement has a cap
+- Seed 8 at divisor 100 gave a team board of 52 cards and a largest board of 50. The weighted choice has no upper bound.
+- Every other project and every team now takes at most the largest board size minus one tasks. A full project is drawn again by the seed. A full team gives way to another team of the project, then to any active team. The largest board takes its 4 teams first.
+- The cap counts archived and older Done tasks too. So it holds for every board view.
+
+## Why two workload Contributors get the largest board
+- AT-32 asks for "large/restricted boards". Packet 033 needs a write on that board from a workload account. Seed 48 gave no workload Contributor access to it.
+- The generator adds user grants for workload Contributors until two read it. The 30-account list and the 10/20 split do not change, because the split is an open question for David.
+
+## Why the generator version is 2
+- The cap and the grants change the generated rows, so the pinned digest changed. FIX-03 asks for a versioned generator.
+
+# Packet 046, review round 3 (Codex, tip 4e48082)
+
+## Why the table lock uses NOWAIT
+- `LOCK TABLE a, b` takes the tables one by one, in the order of the statement. The order is the name order, so `session` comes before `"user"`.
+- A sign-in that wrote `"user"` and then writes `session` waits for the load, while the load waits for `"user"`. PostgreSQL then ends one of them with a deadlock error.
+- With `NOWAIT`, the load stops at once with SQLSTATE `55P03`. The command reports "the database is busy" and writes nothing. The operator runs it again later.
+
+## Why the checks come before the first lock
+- `lock_disclosure_revision()` fails with a raw driver error when the table does not exist, for example at revision `0002`.
+- The checks of the name, `alembic_version` and the relations read only the catalogue and the version table. They take no application lock, so `disclosure_revision` stays the first lock of the load (DEC-29.4).
+- `to_regclass()` returns null for a missing relation, so the command can name it in the refusal.
+
+## Why the largest board takes its home teams first
+- A random draw for each task can miss a team. A stub draw that always takes the first team showed it: only 2 of the 4 teams had tasks.
+- The first 4 tasks now go to the 4 teams, one each.
+
+## Why the inversion comes from the smallest view
+- The board read hides archived tasks, and the default view also hides Done tasks outside the KX-05 window. An inversion among hidden tasks does not show.
+- The views are nested: default, expanded Done, all tasks. An inverted pair in the smallest view with two tasks is in every larger view too, so one swap covers all views.
+
+## Why the README example sets PM_DATABASE_URL
+- Compose checks every `${...:?}` variable of the file before it runs any service. `docker compose config` stops without `PM_DATABASE_URL`, also for the `operator` service.
+
+# Packet 046, review round 4 (Codex, tip 29e31e7)
+
+## Why the load sets READ COMMITTED
+- The operator engine set no isolation level, so the load used the server default. `default_transaction_isolation` can name another level for the database or the role.
+- At `REPEATABLE READ` or `SERIALIZABLE`, the checks and the locks behave differently. For example, a serialization failure can end the load late.
+- The command sets the level on its connection before `BEGIN`. The test sets the database default to `serializable` and reads `SHOW transaction_isolation` inside the load.
+
+## Why a missing disclosure_revision row is a refusal
+- Without the row, `FOR UPDATE` locks nothing and the increment updates no row. The load committed with exit status 0 and no access change.
+- The check runs in the preflight, before the first lock. The runtime role has no `DELETE` on the table, so the row cannot go away between the check and the lock.
+- `dev-seed` has the same gap. This packet does not change it. The PR draft lists it under Follow-ups.
+
+## Why the preflight checks outbox_pos
+- `publish()` takes `nextval('outbox_pos')` after `COPY`. Without the sequence, the load failed late with a raw `ProgrammingError`.
+- The schema has three sequences, all now in the preflight. It has no identity or serial column, and `COPY` writes every ID. `disclosure_revision` is the only singleton row.
+
+## Why the workload split is 20/10
+- David decided it after round 3. With 10 Contributors, only 10 of the 30 accounts read task boards.
+- The new list is `0006`-`0025` and `0056`-`0065`. All are enabled, and `0056`-`0060` still read organisation projects only.
+
+## Why the digest covers the workload list
+- At seed 46 the new split gives the same rows. The rows change only at the seeds where the largest board needs extra writer grants, for example seeds 1, 15 and 48.
+- Packet 033 records the digest to name its data, and the workload list is part of that data. A row digest gave the same value for two different lists.
+- So the digest covers the rows and then the workload list. The generator version is 4, with a new pinned digest.
+
+# Packet 046, review round 5 (Codex, tip 69c7afc)
+
+## Why the FOR UPDATE lock is the row check
+- Round 4 counted the `disclosure_revision` row before the lock. A transaction that holds the row can delete it while the load waits. The load then got no row, bumped nothing and exited with `0`.
+- Under `READ COMMITTED`, a `FOR UPDATE` wait on a deleted row returns no row. So the lock query checks the result itself: exactly one row, or a refusal and a rollback.
+- The load runs its own `SELECT value FROM disclosure_revision FOR UPDATE`, because `lock_disclosure_revision()` returns nothing. It is the same lock, so DEC-29.4 does not change.
+
+## Why names go through psycopg sql.Identifier
+- SQLAlchemy `text()` reads `\:` as an escaped colon. So the quoted name `"p046\:odd"` became `"p046:odd"`, and the check read another table.
+- psycopg `sql.Identifier` quotes the name in psycopg itself, and the statement goes to the driver with no SQLAlchemy parsing. The `COPY` statements of the load already used it.
+- `ALTER SEQUENCE` and `ANALYZE` name only constants, but they use the same path, so no statement with an identifier goes through `text()`.
+
+## Why the generator version stays 4
+- The generated rows, the workload list and the digest do not change in round 5.
+
 # Packet 047
 
 ## Why a native select and not a tab list

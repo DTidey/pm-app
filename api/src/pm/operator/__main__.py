@@ -6,6 +6,9 @@
                                                       (NT-03), the same run as the API timer
   dev-seed                                            development only: synthetic user roles,
                                                       the access fixture and the demo fixture
+  fixture-scale [--seed N] [--reference-time ISO] [--divisor N]
+                                                      load the FIX-02 scale profile into an
+                                                      empty database (packet 046)
 
 Exit status: 0 done, 1 refused (or, for notifications-purge, a database failure), 2 invalid input
 or settings.
@@ -30,6 +33,7 @@ from pm.modules.notifications.purge import purge_notifications
 from pm.operator.access_change import admin_bootstrap, dev_seed
 from pm.operator.database import operator_engine
 from pm.operator.dev_seed import is_dex_issuer
+from pm.operator.scale.command import add_arguments, run_fixture_scale
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -50,6 +54,10 @@ def _parser() -> argparse.ArgumentParser:
         "dev-seed",
         help="development only: roles of the synthetic Dex users, access and demo fixtures",
     )
+    scale = commands.add_parser(
+        "fixture-scale", help="load the FIX-02 scale profile into an empty database"
+    )
+    add_arguments(scale)
     return parser
 
 
@@ -143,6 +151,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_purge(settings))
     if arguments.command == "notifications-purge":
         return asyncio.run(_purge_notifications(settings))
+    if arguments.command == "fixture-scale":
+        return asyncio.run(run_fixture_scale(settings, arguments))
     return asyncio.run(_dev_seed(settings))
 
 

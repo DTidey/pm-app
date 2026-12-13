@@ -231,14 +231,6 @@ Release policy:
   - the form offers the eligible people of the project through the existing people route. A "Before you save" section shows the project owner, the responsible team and the visibility. Create waits for the notes. No new route and no migration.
   - review round 2: the form keeps only people that the last successful list confirmed, and an access loss clears the choice. The notes state the full AC-15, AC-17, LIF-03, AC-02, AC-03 and AC-04 conditions.
   - review round 3: a `404` or `403` of the project read also clears the people. A queued create builds its body when it starts and sends nothing when the notes changed. The owner note adds the AC-04 and DEC-32.1 conditions.
-- The narrow view of the project board with the KX-09 column selector (packet `047-kx09-phone-columns`, KX-09, DEC-47.8, AT-31):
-  - on a viewport of 60rem or less, a native select labelled "Column" chooses the one column that the board shows. Each option names the column and its count under the active filters. Four columns never share the viewport
-  - the session storage of the tab keeps the choice for each project as a column key. A reload and a return from the task page keep it. The page address and the history state do not change. Sign-out clears it (DEC-29.5)
-  - Create task, the filters, the task link, Move to and the reorder actions stay on the narrow view. Moves stay announced, and the four empty states stay distinct
-  - the create form gives focus to its Title field when it opens, and back to Create task when it closes
-  - the stylesheet follows the class `board-narrow`, so `useNarrowView.ts` holds the one board breakpoint. No API change and no new dependency.
-  - review round 2: the stored choice names its account, so a cold start as another account gets To Do (AT-108). A viewport change, a column choice or a load that removes the dragged card ends the drag, and the deferred load runs once. After the create form closes, focus goes to Create task, Refresh or the board heading, never to the page body.
-  - review round 3: each confirmed `/me` answer removes every column choice of another account, for every project. A failed reload that removes Create task moves the focus to Refresh. A failed read during a drag shows the lost-drag notice.
 - The live subscriptions and the per-recipient check (packet `028-live-subscriptions`, DEC-45, DEC-47.15, AC-27, ADR-0009):
   - the client messages `subscribe {sub, topic}` and `unsubscribe {sub}` for `project-board:{id}`, `task:{id}` and `user:{id}`. The check uses the REST read policy in a snapshot that loads the actor first. The answer is `subscribed {sub}`
   - a denied, missing, hidden or unknown topic gets `error {sub, code: not_found}`. The 51st subscription gets `error {sub, code: limit}`. A malformed message or a duplicate open `sub` closes with `protocol`
@@ -260,6 +252,25 @@ Release policy:
   - review round 3: a background load (window focus, the reload after a create) waits while a drag runs, then runs once. A denied board read applies at once, ends the drag and clears the saved notice and link. A saved move stays pending until a load of the current view decides the saved message. A reorder counts the old key of the moved card for the repair. The move route documents both `422` formats.
   - review round 4: the saved task ID and link of a hidden card show only after a task read answers 200 in the board queue. A 403 or 404 gives the notice without them. A sort or Done scope change drops an old board read, as a filter change does. A reorder notice names no task that the column no longer shows. The move route keeps the generated validation schema in OpenAPI.
   - review round 5: the move notice names the task only after the board shows the card or the task read answers 200. A view change aborts the task read and frees the board queue. A late 401 still ends the session.
+- The FIX-02 scale profile generator (packet `046-fix02-generator`, DEC-47.9, FIX-02, FIX-03, AT-32):
+  - the operator command `fixture-scale [--seed N] [--reference-time ISO] [--divisor N]` loads the profile into an empty database with `COPY`, in one transaction
+  - 350 accounts, 20 teams (one retired), 500 projects with grants and denied paths, and 50,000 tasks (40,000 project tasks and 10,000 operational tasks) with a largest board of 5,000 tasks
+  - assignees (none, one or several), long text at the maximum lengths, different project and team board orders, and the task history (ACT-01)
+  - a fixed seed, an injected reference time and synthetic identities. The command prints the counts, a digest of the rows and the 30 AT-32 workload accounts with their expected counts
+  - it refuses production, the database `pm_app_dev`, a schema that is not the code head and a database that is not empty
+  - a full-size load takes about 10 seconds. The tests use divisor 10, and the full-size run is part of `make test`.
+  - review round 2: the empty check covers every non-system schema and locks the checked tables until the commit. The sequence restart and `ANALYZE` are in the load transaction, so a failure changes nothing. At every seed and divisor the designated board is strictly the largest, and at least two workload Contributors write on it. Generator version 2.
+  - review round 3: the command refuses a busy database (`NOWAIT`). Before the first lock, it refuses a database with no Alembic tables and a schema with a missing relation. The largest board has a task on each of its 4 teams. The two orders differ in every board view. The README example sets `PM_DATABASE_URL`. Generator version 3.
+  - review round 4: the load runs at `READ COMMITTED`, whatever the server default is. The command refuses a schema without the `outbox_pos` sequence or without the `disclosure_revision` row. The 30 workload accounts are 20 Contributors and 10 Portfolio viewers. The digest covers the workload list too. Generator version 4.
+  - review round 5: the `FOR UPDATE` lock of `disclosure_revision` checks for its one row, so a row deleted during the lock wait is a refusal. Every statement with a table or sequence name uses psycopg `sql.Identifier`, so a name with `\:` is checked correctly.
+- The narrow view of the project board with the KX-09 column selector (packet `047-kx09-phone-columns`, KX-09, DEC-47.8, AT-31):
+  - on a viewport of 60rem or less, a native select labelled "Column" chooses the one column that the board shows. Each option names the column and its count under the active filters. Four columns never share the viewport
+  - the session storage of the tab keeps the choice for each project as a column key. A reload and a return from the task page keep it. The page address and the history state do not change. Sign-out clears it (DEC-29.5)
+  - Create task, the filters, the task link, Move to and the reorder actions stay on the narrow view. Moves stay announced, and the four empty states stay distinct
+  - the create form gives focus to its Title field when it opens, and back to Create task when it closes
+  - the stylesheet follows the class `board-narrow`, so `useNarrowView.ts` holds the one board breakpoint. No API change and no new dependency.
+  - review round 2: the stored choice names its account, so a cold start as another account gets To Do (AT-108). A viewport change, a column choice or a load that removes the dragged card ends the drag, and the deferred load runs once. After the create form closes, focus goes to Create task, Refresh or the board heading, never to the page body.
+  - review round 3: each confirmed `/me` answer removes every column choice of another account, for every project. A failed reload that removes Create task moves the focus to Refresh. A failed read during a drag shows the lost-drag notice.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
