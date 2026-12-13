@@ -1,15 +1,15 @@
 ## Summary
 - New catalogue `docs/acceptance/increment-2-catalogue.md`: the atomic child cases of Increment 2 (TEST-01, DEC-47.10). Increment 2 acceptance runs it and records the results. This packet runs nothing and records no result.
-- 44 parents and 282 child cases:
-  - the 22 parents of the 06 index whose planned increment names 2: 160 cases
-  - the 22 access tests of 03 that another document ties to Increment 2: 122 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
+- 44 parents and 328 child cases:
+  - the 22 parents of the 06 index whose planned increment names 2: 190 cases
+  - the 22 access tests of 03 that another document ties to Increment 2: 138 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
 - Each case has an ID (`AT-nn.k`), basis, setup, action, one expected outcome, sources, planned evidence and the state Not run.
 - Planned evidence:
-  - 206 cases cite a test on main at `dfc61a1`. A script finds each cited pytest function and each Vitest or Playwright title.
-  - 63 cases wait for an unmerged packet: 029 (25), 030 (9), 032 (9), 033 (13, with 7 manual record cases) and 049 (7).
-  - 13 cases are gaps with no test and no planned packet. The catalogue invents no test.
-- Section 10 lists 46 parent parts that a later increment covers, each with its source.
-- Section 14 holds five questions for David on real inconsistencies in 06 and 03.
+  - 242 cases cite a test on main at `dfc61a1`. A script reads each cited file at that commit and finds each pytest function and each Vitest or Playwright title.
+  - 72 cases wait for an unmerged packet: 029 (28), 030 (11), 032 (11), 033 (15, with 9 manual record cases) and 049 (7).
+  - 14 cases are gaps with no test and no planned packet. The catalogue invents no test.
+- Section 10 lists 42 parent parts that a later increment covers, each with its deciding source. Section 10.1 lists 6 parts that wait for Q3 and Q4. They stay an Increment 2 acceptance dependency.
+- Section 14 holds six questions for David on real inconsistencies in 06 and 03.
 - Location: `docs/acceptance/`, because the catalogue is a derived acceptance artefact (DOC-01). It is not a requirement document and not a review record. The spec gives the options.
 - No change in `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/`, `api/`, `web/`, `e2e/` or `tests/`.
 
@@ -55,7 +55,7 @@
 - Results:
   - `make lint`: ruff, ruff format (570 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass. Ruff format also checks the Python blocks of the test plan.
   - `make precommit`: ruff and ruff-format pass.
-  - The catalogue check: 44 parents, 282 cases, 187 pytest and 34 title references, 0 problems. Five mutation runs each report the fault.
+  - The catalogue check: 44 parents, 328 cases, 214 pytest and 46 title references at `dfc61a1`, 0 problems. Nine mutation runs each report the fault.
   - The style check: 0 errors and 0 long sentences in each new Markdown file and in the new log and changelog entries. The repository has no STE checker, so this is a rule script.
   - `tests/test_validate_pr.py`, `tests/test_workflow_docs.py` and `tests/test_repo_config.py`: 240 passed.
   - `.github/scripts/validate_pr.py` passes on this draft against `dfc61a1`.
@@ -79,6 +79,7 @@ The catalogue, section 14, gives the facts, the options and a recommendation for
 - Q3: AT-130 asks for samples on team boards and project pages, which come in Increments 3 and 4. The index gives no later part for them.
 - Q4: AT-95 bullets 5 and 6 name comments, a team change and a restore. The index gives only "team board in 3".
 - Q5: AT-111 (P) asks for an audit of a downgrade that DEC-41.2 refuses.
+- Q6: AT-106 expects a rejection after a grant removal. A grant gives no project-link authority (AC-15), so the move commits in both orders.
 
 ## Open Risks
 - The evidence column cites tests on main at `dfc61a1`. A later change can rename a test. The acceptance run reruns the catalogue check first.
@@ -86,9 +87,21 @@ The catalogue, section 14, gives the facts, the options and a recommendation for
 - Packets 029 and 049 run in parallel. When they merge, a follow-up replaces their packet numbers with test names.
 
 ## Follow-ups
-- A DEC docs packet records the answers to Q1–Q5.
-- A test packet or a decision closes the 13 gaps of section 11.
+- A DEC docs packet records the answers to Q1–Q6.
+- A test packet or a decision closes the 14 gaps of section 11.
 
 ## Parallel packets
 - Packets 029 (web) and 049 (test-only) run beside this one. This packet changes none of their files.
 - When `CHANGELOG.md` or `log/changelog-2026-12-13.md` conflict, the packet that merges second merges `main` and keeps both entries, with the entries of `main` first.
+
+## Round 2 (Codex review of `8d9898e`)
+Hermes judged all nine findings valid. Each one is fixed:
+- 1: AT-106.7 to AT-106.9 expect what `test_at106_grant_removal` asserts: the move commits in both orders, and the grantee loses read access. Q6 records the conflict with AT-106 in 03.
+- 2: the AT-130 sample row left the deferred table, because no decision defers it. Section 10.1 lists it as pending Q3, with the AT-95 rows of Q4. Every deferred row cites a DEC, TEST-01 or the 06 index.
+- 3: AT-65.7 and AT-65.8 repeat the task detail case with a long outage and with many changes (packet 030).
+- 4: AT-107.7 drives `view.refetch` (packet 029, DEC-45.15).
+- 5: AT-108.1 now covers tab one only. AT-108.14 and AT-108.16 cover tab two at its focus. AT-108.15 covers tab two before its session check (packet 029).
+- 6: 33 cases split into two, each with the next free ID, so earlier IDs stay the same. The test plan, "Outcome review", lists each split and the outcomes kept as one.
+- 7: AT-136 has one case for each KX-07 state (pending, saved, denied, conflict) and each KX-09 state. AT-136.1 expects a record with evidence for each C item.
+- 8: the catalogue check reads the cited files at `dfc61a1` and compares the parents with the expected sets.
+- 9: the setup code `MAN` is now `MANUAL`.

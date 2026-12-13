@@ -99,6 +99,22 @@
 - TEST-01 asks for one expected outcome for each case. An AT-106 run where the write commits first has two checks: the write stays, and the next request is denied. Each check is its own case.
 
 ## Why the counts come from a script
-- 282 rows are too many to count by hand. The test plan gives the script. It also checks that each cited pytest function and each Vitest or Playwright title exists on main.
+- The rows are too many to count by hand. The test plan gives the script. It also checks that each cited pytest function and each Vitest or Playwright title exists on main.
 - The first script run found two parametrised titles that the catalogue gave with fixed values. They now use `%i` with the case in brackets.
 - Two cases of the first draft had the evidence "Gap", but tests on main cover them. They are AT-96.8 (the reload notice after a rejected reorder) and AT-98.11 (unique project display numbers). The gap count is 13.
+
+# Packet 050, review round 2 (Codex review of 8d9898e)
+
+## Why AT-106.7 expects a commit
+- The owner moves the task. AC-15 gives that authority to owners and administrators, not to grantees. So a grant removal cannot stop the move.
+- `test_at106_grant_removal` asserts the commit in both orders. A case must not claim a rejection that no test proves. Q6 asks David how AT-106 treats a grant removal.
+
+## Why some parts wait for a decision
+- DEC-47.5 moves only the export part of AT-130. No decision moves its team board and project page samples, or AT-95 bullets 5 and 6.
+- A deferred row needs a decision. These parts are in section 10.1 instead, as an Increment 2 acceptance dependency.
+
+## Why a split case takes the next free ID
+- Reviews and the acceptance record cite case IDs. A renumbering breaks them. The checker accepts the IDs 1 to n in any order.
+
+## Why the checker reads the commit
+- A test that exists only on a branch is not evidence on main. `git show dfc61a1:<path>` reads the file as main had it.

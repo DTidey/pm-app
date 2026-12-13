@@ -128,3 +128,6 @@ Options considered:
 - 2026-12-13: The 03 access tests in scope are the 22 tests of the review record, section 6.2. The evidence adds the packets that merged later (028, 043, 044, 045, 047). Reason: 03 has no increment column, and the review record names a source for each test.
 - 2026-12-13: The evidence column cites tests on main at `dfc61a1`. Reason: the review record cites `6d66c84`, and packets 028, 043, 044, 045, 046, 047 and 048 merged after it.
 - 2026-12-13: The FIX-01 small profile is not on main. The Increment 2 cases use the access fixture and the demo fixture. The catalogue records this as a question for David, because 06 sections 5.13 and 5.14 name FIX-01 data.
+- 2026-12-13, round 2 (Codex review of `8d9898e`): a deferred row needs a deciding source: a DEC, TEST-01 or the 06 index. Parts without one wait for a decision in section 10.1 (Q3, Q4).
+- 2026-12-13, round 2: a case that a review splits keeps its ID. The new case takes the next free number, so references to earlier IDs stay valid.
+- 2026-12-13, round 2: the evidence check reads the cited files at `dfc61a1`, not in the working tree.
