@@ -19,17 +19,19 @@ import pytest
 from fastapi import FastAPI
 
 import fake_issuer
-from access_support import World, run, value
+from access_support import World, run
 from asgi_client import Result
 from detail_support import (
     DATA,
     INTRANET,
     RESEARCH,
     assign,
+    assigned_names,
     candidates,
     events,
     new_task,
     patch_task,
+    team_names,
     unassign,
 )
 from identity_support import USER_MARKER, Browser
@@ -141,22 +143,45 @@ async def test_session_and_csrf(app: FastAPI, world: World, method: str, suffix:
 
 
 # Packet 049 AC2 (AC-08, AT-07): a Contributor who is a member of another team, and no assignee,
-# edits a task of team Data. "contributor" is a member of Platform and Legacy, not of Data.
-@pytest.mark.parametrize("operation", ["patch", "assign", "unassign"])
-async def test_member_of_another_team_writes(app: FastAPI, world: World, operation: str) -> None:
-    created = await new_task(await world.browser(app, "owner"), team=DATA, project=INTRANET)
-    teams = await value(
-        world.engine,
-        "SELECT array_agg(t.name ORDER BY t.name) FROM team_membership m"
-        " JOIN team t ON t.id = m.team_id WHERE m.user_id = :id",
-        id=world.users["contributor"],
-    )
-    assert teams == ["Legacy", "Platform"]
-    assert (await task_row(world.engine, created["id"]))["team_id"] == str(DATA)
-    assigned = "SELECT count(*) FROM task_assignment WHERE task_id = :id"
-    assert await value(world.engine, assigned, id=uuid.UUID(created["id"])) == 0
+# writes on a task of team Data. "contributor" is a member of Platform and Legacy, not of Data.
+# The assignee changes name another person, Stranger, so each write has a visible effect. The
+# acting Contributor stays unassigned, and the last event names them as the actor.
+@pytest.mark.parametrize(
+    ("operation", "status", "seeded", "left", "action"),
+    [
+        ("patch", 200, [], [], "task.edited"),
+        ("assign", 201, [], ["Stranger"], "task.assignee_added"),
+        ("unassign", 200, ["Stranger"], [], "task.assignee_removed"),
+    ],
+)
+async def test_member_of_another_team_writes(
+    app: FastAPI,
+    world: World,
+    operation: str,
+    status: int,
+    seeded: list[str],
+    left: list[str],
+    action: str,
+) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner, team=DATA, project=INTRANET)
+    task_id, other = created["id"], world.users["stranger"]
+    assert await team_names(world.engine, world.users["contributor"]) == ["Legacy", "Platform"]
+    assert (await task_row(world.engine, task_id))["team_id"] == str(DATA)
+    if seeded:
+        assert (await assign(owner, task_id, other)).status == 201
+    assert await assigned_names(world.engine, task_id) == seeded
     browser = await world.browser(app, "contributor")
-    result = await OPERATIONS[operation](browser, created["id"], world)
-    assert result.status in (200, 201), result.body
     if operation == "patch":
-        assert (await task_row(world.engine, created["id"]))["title"] == "Edited"
+        result = await patch_task(browser, task_id, {"title": "Edited"}, if_match=1)
+    elif operation == "assign":
+        result = await assign(browser, task_id, other)
+    else:
+        result = await unassign(browser, task_id, other)
+    assert result.status == status, result.body
+    assert await assigned_names(world.engine, task_id) == left
+    assert "Contributor" not in left
+    title = (await task_row(world.engine, task_id))["title"]
+    assert title == ("Edited" if operation == "patch" else "Detail")
+    last = (await events(world.engine, task_id))[-1]
+    assert (last["action"], last["actor_id"]) == (action, str(world.users["contributor"]))

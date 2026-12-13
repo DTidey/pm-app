@@ -247,7 +247,8 @@ async def test_display_id_stays_after_team_change(app: FastAPI, world: World) ->
         assert result.json()["team"]["id"] == str(team)
         assert result.json()["display_id"] == display_id
         assert (await read_task(owner, created["id"])).json()["display_id"] == display_id
-        assert (await task_row(world.engine, created["id"]))["display_number"] == number
+        row = await task_row(world.engine, created["id"])
+        assert (row["team_id"], row["display_number"]) == (str(team), number)
         (card,) = column((await board(owner, INTRANET)).json(), "todo")["items"]
         assert (card["id"], card["display_id"]) == (created["id"], display_id)
         assert await found(owner, display_id) == [display_id]
