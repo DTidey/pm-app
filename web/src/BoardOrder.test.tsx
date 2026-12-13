@@ -822,3 +822,48 @@ test("a Load more that answers after the board closed sends no reload", async ()
   expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(0);
   expect(callsTo(fetchMock, `${COLUMN}&cursor=c1`)).toHaveLength(1);
 });
+
+// ---- Packet 049 (DEC-47.6): tests for built behaviour ----
+
+function blockedIds(): string[] {
+  const blocked = screen.getByRole("region", { name: /^Blocked/ });
+  return within(blocked)
+    .queryAllByText(/^T-\d+$/)
+    .map((element) => element.textContent ?? "");
+}
+
+// Packet 049 AC6 (KX-10, KX-11, AT-139): Move to while sorted sends no position, so the server
+// puts the card at the bottom of the column. The sorted board shows it in title order. A cleared
+// sort shows the manual order, with the moved card at the bottom of Blocked.
+test("Move to while sorted, then a cleared sort shows the card at the bottom", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  const SORTED = `${BOARD}&sort=title&dir=asc`;
+  const MOVE = `POST /api/v1/tasks/${T1.id}/move`;
+  const B8 = card(8, "blocked");
+  const moved: TaskCard = { ...T1, status: "blocked", workflow_revision: 2 };
+  // The manual Blocked order is T-9, T-8. The title order is T-8, T-9.
+  const fetchMock = stubApi({
+    [SORTED]: answers(board([T1, T2, B8, BLOCKED]), board([T2, moved, B8, BLOCKED])),
+    [MOVE]: () => json(moved),
+    [BOARD]: answers(board([T2, BLOCKED, B8, moved])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(blockedIds()).toEqual(["T-8", "T-9"]);
+  expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
+  const group = screen.getByRole("group", { name: "Move T-1 to" });
+  fireEvent.click(within(group).getByRole("button", { name: "Blocked" }));
+  expect((await screen.findByRole("status")).textContent).toBe("T-1 moved to Blocked.");
+  expect(bodyOf(callsTo(fetchMock, MOVE)[0])).toEqual({
+    status: "blocked",
+    expected_workflow_revision: 1,
+    expected_scope_revision: 1,
+  });
+  await waitFor(() => expect(blockedIds()).toEqual(["T-1", "T-8", "T-9"]));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  await waitFor(() => expect(blockedIds()).toEqual(["T-9", "T-8", "T-1"]));
+  expect(window.location.search).toBe("");
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
+});

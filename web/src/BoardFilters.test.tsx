@@ -12,6 +12,7 @@ import {
   PLATFORM,
   PROJECT_ID,
   board,
+  bodyOf,
   callsTo,
   card,
   deferred,
@@ -441,4 +442,33 @@ test.each([
   expect((await screen.findByRole("alert")).textContent).toBe(reason);
   await waitFor(() => expect(todoIds()).toEqual(["T-1"]));
   expect(screen.queryByText("T-3")).toBeNull();
+});
+
+// Packet 049 AC4 (KX-10, DEC-44.5, AT-96): with a filter active, a reorder action names the
+// visible neighbours, not the hidden cards between them. The column reload keeps the filter.
+// The filter hides T-2 and T-4, so the board answer holds T-1, T-3 and T-5 only.
+const T5 = card(5, "todo");
+test.each([
+  ["Move T-5 up", T5, { before_id: T1.id, after_id: T3.id }, ["T-1", "T-5", "T-3"]],
+  ["Move T-1 down", T1, { before_id: T3.id, after_id: T5.id }, ["T-3", "T-1", "T-5"]],
+])("%s under a filter sends the visible neighbours", async (name, moved, placement, shown) => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?assignment=me`);
+  const REORDER = `POST /api/v1/tasks/${moved.id}/reorder`;
+  const RELOAD = `GET ${BOARD_PATH}/columns/todo?done=recent&assignment=me&limit=50`;
+  const byId = new Map([T1, T3, T5].map((c) => [c.display_id, c]));
+  const items = shown.map((id) => byId.get(id) as TaskCard);
+  const fetchMock = stubApi({
+    [MINE]: () => json(board([T1, T3, T5])),
+    [REORDER]: () => json(moved),
+    [RELOAD]: () => json(page(items, 3, null)),
+    ...OPTIONS,
+  });
+  renderBoard();
+  await screen.findByText("T-5");
+  expect(todoIds()).toEqual(["T-1", "T-3", "T-5"]);
+  fireEvent.click(screen.getByRole("button", { name }));
+  await waitFor(() => expect(callsTo(fetchMock, REORDER)).toHaveLength(1));
+  expect(bodyOf(callsTo(fetchMock, REORDER)[0])).toEqual({ board: "project", column: "todo", ...placement });
+  await waitFor(() => expect(callsTo(fetchMock, RELOAD)).toHaveLength(1));
+  await waitFor(() => expect(todoIds()).toEqual(shown));
 });
