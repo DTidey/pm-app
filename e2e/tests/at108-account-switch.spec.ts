@@ -504,7 +504,7 @@ async function expectOwnOpeningOfB(
 }
 
 // Round 4 (F3): release the old read from before the purge. Wait until it ends, and until the page
-// painted twice. The writes, the state and the view stay as they were.
+// painted three times. The writes, the state and the view stay as they were.
 async function expectOldReadChangesNothing(page: Page, hold: TaskReadHold, writesOf: () => HistoryWrite[]) {
   // The page of B first ends its own reads, for example the people of the assignee picker. Then
   // the view stays the same over two reads.
@@ -524,7 +524,8 @@ async function expectOldReadChangesNothing(page: Page, hold: TaskReadHold, write
   const ended = () => hold.loads.filter((load) => load.requested === 0).length;
   await expect.poll(ended, "the end of the old task read").toBeGreaterThanOrEqual(old);
   await page.evaluate(
-    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))),
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))),
   );
   expect(writesOf().length, "writes after the old read").toBe(before.writes);
   expect(await returnState(page), "the state after the old read").toEqual(before.state);
