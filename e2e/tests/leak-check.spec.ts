@@ -9,6 +9,7 @@ import {
   addressProblems,
   focusLeaks,
   historyWriteProblems,
+  purgeIndex,
   restoreFrameProblems,
   returnStateProblems,
 } from "./browser-state";
@@ -351,6 +352,49 @@ test("a stamp of another account or an ID that only A reads fails the state chec
     state: { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID },
   };
   expect(historyWriteProblems([write], [], { account: ACCOUNT_B })).not.toEqual([]);
+});
+
+// Round 3 (packet 048): an ID that only A reads fails also inside the query of a board return,
+// plain, percent-encoded or in upper case.
+test("an ID that only A reads in the query of a board return fails the state check of B", () => {
+  const hiddenId = "019ae4c0-0000-7000-8000-000000000402";
+  const context = { path: `/projects/${OTHER_ID}`, account: ACCOUNT_B, hidden: [hiddenId] };
+  const board = { account: ACCOUNT_B, projectId: OTHER_ID };
+  expect(returnStateProblems({ ...board, query: `team=${ID}` }, [], context)).toEqual([]);
+  for (const query of [
+    `project=${hiddenId}`,
+    `project=${encodeURIComponent(hiddenId).replace(/-/g, "%2D")}`,
+    `project=${hiddenId.toUpperCase()}`,
+    `team=${ID}&assignee=${hiddenId}`,
+  ]) {
+    const problems = returnStateProblems({ ...board, query }, [], context);
+    expect(problems.some((item) => item.includes("cannot read")), `${query}: ${problems}`).toBe(true);
+  }
+});
+
+// Round 3 (packet 048): the phases of a write log. A stamp or an opening of A after the purge
+// fails, and so does a stamp of A in the phase of B.
+test("a write of A after the purge fails the phase check of the write log", () => {
+  const url = `https://pm.localhost${TASK_PATH}`;
+  const ofA = { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID };
+  const writes: HistoryWrite[] = [
+    { method: "replaceState", url, state: ofA },
+    { method: "replaceState", url, state: null },
+    { method: "pushState", url: "https://pm.localhost/", state: null },
+  ];
+  expect(purgeIndex(writes, 0)).toBe(1);
+  expect(purgeIndex(writes, 2)).toBe(-1);
+  const phases = [
+    { from: 0, context: { account: ACCOUNT_A } },
+    { from: 1, context: { account: null } },
+  ];
+  expect(historyWriteProblems(writes, [], phases)).toEqual([]);
+  const late: HistoryWrite[] = [...writes, { method: "replaceState", url, state: ofA }];
+  expect(historyWriteProblems(late, [], phases)).not.toEqual([]);
+  const ofB = [...phases, { from: 3, context: { account: ACCOUNT_B } }];
+  expect(historyWriteProblems(late, [], ofB)).not.toEqual([]);
+  expect(historyWriteProblems(writes, [], [{ from: 1, context: {} }])).not.toEqual([]);
+  expect(historyWriteProblems(writes, [], [phases[1], phases[0]])).not.toEqual([]);
 });
 
 // Round 4 (F6): a restore from the back-forward cache without a first-frame report fails.
