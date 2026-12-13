@@ -82,3 +82,21 @@
 ## Why three animation frames and no timer
 - The repository test `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. The first wait after the old read used a timer of 0 milliseconds.
 - Three animation frames replace it. Tasks that the old answer queues run between the frames.
+
+# Packet 049, tests for built behaviour (DEC-47.6)
+
+## Why two levels for AT-96 and AT-139
+- The server decides the placement, so an API test proves the rule. The board decides which neighbours and which body it sends, so a Vitest test proves that part.
+- A Vitest test alone uses a stub API. It cannot show the bottom placement of AT-139 or the placement between hidden cards of AT-96.
+
+## Why AT-07 uses the "contributor" user
+- The access fixture makes this user a member of Platform and Legacy, not of Data. A task of team Data is then a task of another team.
+- The test reads the memberships before the write. A fixture change that adds Data fails the test, so the test cannot pass by accident.
+- The move part of AT-07 already has a test (`test_who_moves`). The packet does not repeat it.
+
+## Why AT-05 runs once for each assignee
+- A lead rule can protect the first assignee or give the first assignee more rights. Each case lets one assignee remove the other one, so both directions are tested.
+- The add order is not the name order. A lead hidden behind the name order of the list fails too.
+
+## Why no expected failure
+- Every new test passed on the first run against the code on `main` (`dfc61a1`). The built behaviour matches the six bullets, so no test needs `xfail` or `it.fails`.

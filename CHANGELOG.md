@@ -272,6 +272,13 @@ Release policy:
   - review round 2: the stored choice names its account, so a cold start as another account gets To Do (AT-108). A viewport change, a column choice or a load that removes the dragged card ends the drag, and the deferred load runs once. After the create form closes, focus goes to Create task, Refresh or the board heading, never to the page body.
   - review round 3: each confirmed `/me` answer removes every column choice of another account, for every project. A failed reload that removes Create task moves the focus to Refresh. A failed read during a drag shows the lost-drag notice.
   - review round 4: a failed `/me` check keeps the saved column choices. A finished create leaves focus that the user moved during the save. A sorted narrow board has no draggable card, and Move to stays.
+- Tests for built behaviour (packet `049-built-behaviour-tests`, DEC-47.6). They close six "not run" bullets of the Increment 2 acceptance review. No application code changes:
+  - AT-05: each of two assignees edits, moves and changes the assignees. The assignee added first has no extra right
+  - AT-07: a Contributor who is a member of another team, and no assignee, edits, assigns and unassigns
+  - AT-95 bullet 5: an assignee removal keeps both board ranks
+  - AT-96 (DEC-44.5): under a filter, a reorder names the visible neighbours, and the card lands between them in the whole column
+  - AT-98: the display ID stays after a team change and after a change back
+  - AT-139: Move to while sorted puts the card at the bottom, and a cleared sort shows it there.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
