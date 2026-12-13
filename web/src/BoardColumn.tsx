@@ -33,6 +33,9 @@ interface BoardColumnProps {
   onLoadMore: () => void;
   loadingMore: boolean;
   moving: boolean;
+  // Packet 029 round 2 (finding 7): background work (a live reload, a focus load). The controls
+  // stay focusable, so the focus stays, and each handler ignores the action until the work ends.
+  held?: boolean;
   footer?: ReactNode;
   // Packet 019: the title link opens the task page. The history state brings the user back to
   // the board with its sort (KX-07).
@@ -43,6 +46,7 @@ interface BoardColumnProps {
 export function BoardColumn(props: BoardColumnProps) {
   const { column, filtered, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
   const { navigate, returnTo, drag } = props;
+  const held = props.held ?? false;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
   const complete = column.next_cursor === null;
@@ -79,7 +83,9 @@ export function BoardColumn(props: BoardColumnProps) {
                   ? "Unassigned"
                   : `Assignees: ${card.assignees.map(personName).join(", ")}`}
               </p>
-              {onMove !== undefined && <MoveTo card={card} onMove={onMove} moving={moving} />}
+              {onMove !== undefined && (
+                <MoveTo card={card} onMove={onMove} moving={moving} held={held} />
+              )}
               {onReorder !== undefined && (
                 <ReorderControls
                   card={card}
@@ -87,6 +93,7 @@ export function BoardColumn(props: BoardColumnProps) {
                   last={index === column.items.length - 1}
                   complete={complete}
                   busy={moving}
+                  held={held}
                   onAction={(action) => {
                     const placement = actionPlacement(column.items, index, action);
                     if (placement !== null) {
@@ -105,7 +112,12 @@ export function BoardColumn(props: BoardColumnProps) {
           className="load-more"
           aria-label={`Load more in ${label}`}
           disabled={loadingMore}
-          onClick={onLoadMore}
+          aria-disabled={held || undefined}
+          onClick={() => {
+            if (!held) {
+              onLoadMore();
+            }
+          }}
         >
           Load more
         </button>
@@ -118,16 +130,27 @@ interface MoveToProps {
   card: TaskCard;
   onMove: (card: TaskCard, status: WorkflowState) => void;
   moving: boolean;
+  held: boolean;
 }
 
 // The labelled non-drag Move to control: one button for each other state (04 section 6).
-function MoveTo({ card, onMove, moving }: MoveToProps) {
+function MoveTo({ card, onMove, moving, held }: MoveToProps) {
   const groupLabel = `Move ${card.display_id} to`;
   return (
     <div className="move-to" role="group" aria-label={groupLabel}>
       <span aria-hidden="true">Move to:</span>
       {WORKFLOW_STATES.filter((state) => state !== card.status).map((state) => (
-        <button key={state} type="button" disabled={moving} onClick={() => onMove(card, state)}>
+        <button
+          key={state}
+          type="button"
+          disabled={moving}
+          aria-disabled={held || undefined}
+          onClick={() => {
+            if (!held) {
+              onMove(card, state);
+            }
+          }}
+        >
           {WORKFLOW_LABELS[state]}
         </button>
       ))}

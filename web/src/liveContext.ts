@@ -17,7 +17,7 @@ export interface LiveSession {
 
 export interface LiveSignals {
   ended: () => void;
-  check: () => void;
+  check: () => Promise<void> | void;
 }
 
 // Packet 029 (spec 025 section a): one connection for each signed-in tab, for the whole session.

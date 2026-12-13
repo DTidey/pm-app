@@ -16,6 +16,7 @@ export interface LiveBoardActions {
   liveColumns: (columns: WorkflowState[], left: string[]) => void;
   purge: () => void;
   dropQueued: () => void;
+  dropLive: () => void;
   refresh: (interaction: "background") => unknown;
 }
 
@@ -87,10 +88,14 @@ export function useLiveBoard(
         clear();
         latest.current.purge();
       },
+      // Round 2 (finding 4): every close drops the work of the old connection, also its queued and
+      // held reloads. A 4001 also stops the queued board reads.
       reset: (ended) => {
         clear();
         if (ended) {
           latest.current.dropQueued();
+        } else {
+          latest.current.dropLive();
         }
       },
     });

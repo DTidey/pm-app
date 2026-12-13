@@ -172,7 +172,7 @@ test("after a close the client reconnects with backoff, and subscribes again wit
   expect(options.onCheckSession).not.toHaveBeenCalled();
 });
 
-test("the backoff doubles with jitter from 1 to 30 seconds, and the first frame resets it", () => {
+test("the backoff doubles with jitter from 1 to 30 seconds, and the first valid frame resets it", async () => {
   start(() => 1);
   const waits: number[] = [];
   for (let attempt = 0; attempt < 7; attempt++) {
@@ -181,16 +181,17 @@ test("the backoff doubles with jitter from 1 to 30 seconds, and the first frame 
     const before = server.sockets.length;
     let waited = 0;
     while (server.sockets.length === before) {
-      vi.advanceTimersByTime(100);
+      await vi.advanceTimersByTimeAsync(100);
       waited += 100;
     }
     waits.push(waited);
   }
   expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+  expect(options.onCheckSession).toHaveBeenCalledTimes(7);
   server.last.open();
   server.last.frame({ type: "heartbeat" });
   server.last.serverClose(1006);
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(server.sockets).toHaveLength(9);
 });
 
@@ -206,14 +207,16 @@ test("retryDelay stays within half and all of the ceiling, and never under 1 sec
   start();
 });
 
-test("a visibility change to visible and an online event end a reconnect wait at once", () => {
+test("a visibility change to visible and an online event end a reconnect wait at once", async () => {
   start(() => 1);
-  server.last.open();
+  server.accept();
+  server.last.frame({ type: "heartbeat" });
   server.last.serverClose(1006);
   expect(server.sockets).toHaveLength(1);
   window.dispatchEvent(new Event("online"));
   expect(server.sockets).toHaveLength(2);
   server.last.open();
+  server.last.frame({ type: "heartbeat" });
   server.last.serverClose(1006);
   document.dispatchEvent(new Event("visibilitychange"));
   expect(server.sockets).toHaveLength(3);
@@ -246,12 +249,78 @@ test("a 4003 close reconnects only at the next visibility change, not on a timer
   expect(server.sockets).toHaveLength(2);
 });
 
-test("a close before the open asks for a session check, then reconnects with backoff", () => {
+test("a close before the open asks for a session check, then reconnects with backoff", async () => {
   start(() => 0);
   server.last.serverClose(1006);
+  await vi.advanceTimersByTimeAsync(0);
   expect(options.onCheckSession).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(server.sockets).toHaveLength(2);
+});
+
+// Round 2 (finding 2): a close after the open but before the first valid frame. A tab with the
+// cookie of B and the CSRF token of A gets 1008 after the open. Every such close checks /me, and
+// the next retry waits for the answer
+test.each([1006, 1008, 1011, 1012, 4002])(
+  "a %i close before the first valid frame checks /me, and the retry waits for the answer",
+  async (code) => {
+    let answer: () => void = () => undefined;
+    start(() => 0, {
+      onCheckSession: () => {
+        options.onCheckSession();
+        return new Promise<void>((resolve) => (answer = resolve));
+      },
+    });
+    server.last.open();
+    server.last.serverClose(code);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(options.onCheckSession).toHaveBeenCalledTimes(1);
+    expect(server.sockets).toHaveLength(1); // no retry before /me answers
+    answer();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(server.sockets).toHaveLength(2);
+  },
+);
+
+test.each([1006, 1008, 1011, 1012, 4002])(
+  "a %i close after a valid frame retries without a /me check",
+  async (code) => {
+    start(() => 0);
+    server.last.open();
+    server.last.frame({ type: "heartbeat" });
+    server.last.serverClose(code);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(options.onCheckSession).not.toHaveBeenCalled();
+    expect(server.sockets).toHaveLength(2);
+  },
+);
+
+// Round 2 (finding 8): ignored input is not proof that hello passed. It resets no backoff and
+// rearms no watchdog
+test.each([
+  ["malformed JSON", "{not json"],
+  ["a JSON array", "[1, 2]"],
+  ["an unknown sub", JSON.stringify({ type: "column.changed", sub: "s99", column: "todo" })],
+  ["an unknown type", JSON.stringify({ type: "task.changed", sub: "s1", task_id: "x" })],
+  ["no type", JSON.stringify({ sub: "s1" })],
+])("%s counts for nothing: no backoff reset and no watchdog rearm", async (_name, data) => {
+  start(() => 1);
+  client.subscribe(TOPIC, handlers());
+  // Two closes before any valid frame raise the backoff to 2 seconds
+  server.last.serverClose(1006);
+  await vi.advanceTimersByTimeAsync(1000);
+  server.last.open();
+  await vi.advanceTimersByTimeAsync(WATCHDOG_MS - 1000);
+  server.last.frame(data);
+  await vi.advanceTimersByTimeAsync(1000);
+  // The watchdog of the open still fired at 60 seconds: the ignored frame did not rearm it
+  expect(server.last.closedBy).toBe(4000);
+  expect(options.onCheckSession).toHaveBeenCalledTimes(2);
+  // The retry waits 2 seconds, not 1: the backoff was not reset
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(server.sockets).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(server.sockets).toHaveLength(3);
 });
 
 test("a 4001 close drops the queued work first, then reports the session end, and never reconnects", () => {
@@ -295,12 +364,12 @@ test("dispose closes the socket, and a late close event of it changes nothing", 
   expect(options.onSessionEnded).not.toHaveBeenCalled();
 });
 
-test("the client tells its listeners each state change", () => {
+test("the client tells its listeners each state change", async () => {
   start(() => 0);
   const seen: string[] = [];
   client.onChange(() => seen.push(client.state));
   server.last.open();
   server.last.serverClose(1006);
-  vi.advanceTimersByTime(1000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(seen).toEqual(["open", "waiting", "connecting"]);
 });

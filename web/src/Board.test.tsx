@@ -336,7 +336,7 @@ test("the move buttons stay disabled until the newest board answer arrives", asy
   const focusRefresh = deferred();
   const answers = [() => json(board([task])), () => reloadAfterMove.promise, () => focusRefresh.promise];
   let index = 0;
-  stubApi({
+  const fetchMock = stubApi({
     [BOARD]: () => answers[Math.min(index++, answers.length - 1)](),
     [moveKey(task)]: () => json({ ...task, status: "blocked", workflow_revision: 2 }),
   });
@@ -350,11 +350,17 @@ test("the move buttons stay disabled until the newest board answer arrives", asy
   await act(async () => {
     reloadAfterMove.resolve(json(board([{ ...task, status: "blocked", workflow_revision: 2 }])));
   });
-  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
+  // Packet 029 round 2 (finding 7): during the background focus load the button keeps its focus
+  // (not disabled), but it is inactive and a click sends nothing.
+  const done = moveButton("T-1", "Done") as HTMLButtonElement;
+  expect(done.disabled).toBe(false);
+  expect(done.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(done);
   await act(async () => {
     focusRefresh.resolve(json(board([{ ...task, status: "blocked", workflow_revision: 2 }])));
   });
-  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(moveButton("T-1", "Done").getAttribute("aria-disabled")).toBeNull());
+  expect(callsTo(fetchMock, moveKey(task))).toHaveLength(1);
 });
 
 test("Refresh clears an old move message", async () => {

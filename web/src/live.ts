@@ -78,8 +78,9 @@ export interface LiveOptions {
   csrfToken: string;
   // A 4001 close: the session ended.
   onSessionEnded: () => void;
-  // A close before the open: a refused handshake has one form, so the app reads /me.
-  onCheckSession: () => void;
+  // A close before the first valid frame: a refused handshake has one form, and a wrong CSRF
+  // token closes after the open (1008). The app reads /me. The next retry waits for the answer.
+  onCheckSession: () => Promise<void> | void;
   socket?: SocketFactory;
   url?: string;
   random?: () => number;
@@ -93,6 +94,15 @@ interface Entry {
 }
 
 const OPEN = 1;
+// The frame types of a subscription (spec 028, "Event frames" and the control frames).
+const FRAME_TYPES: ReadonlySet<string> = new Set([
+  "subscribed",
+  "error",
+  "subscription.closed",
+  "view.refetch",
+  "column.changed",
+  "task.left_board",
+]);
 
 function browserSocket(url: string, protocol: string): LiveSocket {
   return new WebSocket(url, protocol);
@@ -122,12 +132,13 @@ function parse(data: unknown): LiveFrame | null {
 export class LiveClient {
   private current: LiveState = "stopped";
   private socket: LiveSocket | null = null;
-  private opened = false;
   private heard = false;
   private attempt = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private subCount = 0;
+  // Round 2 (finding 2): the session check that the next retry waits for.
+  private checkRound = 0;
   private readonly entries = new Set<Entry>();
   private readonly bySub = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
@@ -231,7 +242,7 @@ export class LiveClient {
 
   private connect(): void {
     this.clearRetry();
-    this.opened = false;
+    this.checkRound += 1;
     this.heard = false;
     this.setState("connecting");
     let socket: LiveSocket;
@@ -252,7 +263,6 @@ export class LiveClient {
     if (socket !== this.socket) {
       return;
     }
-    this.opened = true;
     this.armWatchdog();
     // Spec 025 section a: the first message is `hello` with the CSRF token of the session.
     this.send({ type: "hello", csrf_token: this.options.csrfToken });
@@ -266,19 +276,25 @@ export class LiveClient {
     if (socket !== this.socket) {
       return;
     }
-    this.armWatchdog();
-    if (!this.heard) {
-      // The first frame proves that the server accepted `hello`: the backoff starts again.
-      this.heard = true;
-      this.attempt = 0;
-    }
+    // Round 2 (finding 8): only a valid frame counts. Malformed text, an unknown type and a frame
+    // of an old or unknown `sub` change nothing: no watchdog, no backoff reset.
     const frame = parse(event.data);
-    if (frame === null || frame.type === "heartbeat") {
+    if (frame === null) {
       return;
     }
     const entry = typeof frame.sub === "string" ? this.bySub.get(frame.sub) : undefined;
+    const valid = frame.type === "heartbeat" || (entry !== undefined && FRAME_TYPES.has(frame.type));
+    if (!valid) {
+      return;
+    }
+    this.armWatchdog();
+    if (!this.heard) {
+      // The first valid frame proves that the server accepted `hello`: the backoff starts again.
+      this.heard = true;
+      this.attempt = 0;
+    }
     if (entry === undefined) {
-      return; // a frame of an old or unknown `sub` changes nothing
+      return; // a heartbeat
     }
     switch (frame.type) {
       case "subscribed":
@@ -310,7 +326,7 @@ export class LiveClient {
     if (socket !== null && socket !== this.socket) {
       return;
     }
-    const wasOpen = this.opened;
+    const heard = this.heard;
     this.detach();
     this.resetEntries(code === SESSION_ENDED);
     if (code === SESSION_ENDED) {
@@ -319,27 +335,36 @@ export class LiveClient {
       this.options.onSessionEnded();
       return;
     }
-    if (!wasOpen) {
-      // A refused handshake has one form (spec 027): the app checks the session with /me.
-      this.options.onCheckSession();
-    }
-    if (this.current === "stopped") {
-      return; // the app stopped the client during the check
-    }
     if (code === CONNECTION_LIMIT) {
       // A 4003 close reconnects only when the user comes back to this tab (`wake`), so tabs of
-      // one session do not push each other out in a loop.
+      // one session do not push each other out in a loop. A sibling tab tells this tab of a
+      // session end through the session signal (sessionSignal.ts).
       this.setState("waiting");
       return;
     }
-    this.schedule();
+    if (heard) {
+      this.schedule();
+      return;
+    }
+    // Round 2 (finding 2): a close before the first valid frame. A refused handshake has one form
+    // (spec 027), and the CSRF token of an older session closes with 1008 after the open. The app
+    // reads /me, and the next retry starts only after the answer.
+    this.setState("waiting");
+    const round = ++this.checkRound;
+    void Promise.resolve()
+      .then(() => this.options.onCheckSession())
+      .catch(() => undefined)
+      .then(() => {
+        if (round === this.checkRound && this.current === "waiting" && this.retry === null) {
+          this.schedule();
+        }
+      });
   }
 
   private detach(): void {
     this.clearWatchdog();
     const socket = this.socket;
     this.socket = null;
-    this.opened = false;
     if (socket !== null) {
       socket.onopen = null;
       socket.onmessage = null;
@@ -372,6 +397,7 @@ export class LiveClient {
 
   private stop(ended: boolean): void {
     this.clearRetry();
+    this.checkRound += 1;
     const socket = this.socket;
     const hadSocket = socket !== null;
     this.detach();

@@ -354,7 +354,7 @@ test("a server restart with refused attempts ends with one load of the saved sta
     await waitFor(() => expect(server.sockets).toHaveLength(attempt + 2), { timeout: 5000 });
     server.last.serverClose(1006); // the restarting server refuses the handshake
   }
-  expect(signals.onCheckSession).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(signals.onCheckSession).toHaveBeenCalledTimes(3));
   await waitFor(() => expect(server.sockets).toHaveLength(5), { timeout: 10000 });
   server.accept();
   await waitFor(() => expect(screen.getByRole("heading", { name: "Done (15)" })).toBeTruthy());

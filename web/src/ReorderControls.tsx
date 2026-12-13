@@ -10,6 +10,8 @@ interface ReorderControlsProps {
   // The last loaded card of a column with more cards can still move to the bottom.
   complete: boolean;
   busy: boolean;
+  // Packet 029 round 2 (finding 7): background work keeps the buttons focusable. The action waits.
+  held?: boolean;
   onAction: (action: ReorderAction) => void;
 }
 
@@ -20,7 +22,8 @@ const ACTIONS: { action: ReorderAction; text: string; name: string }[] = [
   { action: "bottom", text: "Bottom", name: "to bottom" },
 ];
 
-export function ReorderControls({ card, first, last, complete, busy, onAction }: ReorderControlsProps) {
+export function ReorderControls(props: ReorderControlsProps) {
+  const { card, first, last, complete, busy, held = false, onAction } = props;
   const cannot: Record<ReorderAction, boolean> = {
     up: first,
     down: last,
@@ -36,7 +39,12 @@ export function ReorderControls({ card, first, last, complete, busy, onAction }:
           type="button"
           aria-label={`Move ${card.display_id} ${name}`}
           disabled={busy || cannot[action]}
-          onClick={() => onAction(action)}
+          aria-disabled={held || undefined}
+          onClick={() => {
+            if (!held) {
+              onAction(action);
+            }
+          }}
         >
           {text}
         </button>

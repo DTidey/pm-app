@@ -149,10 +149,11 @@ export function canWrite(role: Role): boolean {
   return role === "contributor" || role === "service_administrator";
 }
 
-// The signed-in user, or null without a valid session.
+// The signed-in user, or null without a valid session. Packet 029 round 2 (PM-108 A): a 403 from
+// /me is also a confirmed session end.
 export async function fetchMe(interaction: Interaction): Promise<Me | null> {
   const response = await apiFetch("/api/v1/me", { interaction });
-  if (response.status === 401) {
+  if (response.status === 401 || response.status === 403) {
     return null;
   }
   if (!response.ok) {

@@ -112,11 +112,24 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
     },
   };
   const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
-  const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
-  const { result, busy } = board;
+  // Round 2 (finding 3): after a purge, the options load again only when a board answer is back.
+  const optionsWanted = filtersOpen && board.result !== null;
+  const filterOptions = useFilterOptions(projectId, board.guarded, optionsWanted, onSignedOut);
+  const options = filterOptions.options;
+  const { result, busy, working } = board;
   const shown = result?.kind === "ok" ? result.data : null;
   const client = useLiveClient();
-  const live = useLiveBoard(client, projectId, board, shown !== null);
+  // Packet 029 round 2 (finding 3, AC-29 rule 3): the purge also closes the create form, with the
+  // project notes that it read, and drops the loaded filter options.
+  const liveActions = {
+    ...board,
+    purge: () => {
+      setFormOpen(false);
+      filterOptions.reset();
+      board.purge();
+    },
+  };
+  const live = useLiveBoard(client, projectId, liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
@@ -176,7 +189,11 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
             type="button"
             ref={refreshButton}
             disabled={busy}
+            aria-disabled={working || undefined}
             onClick={() => {
+              if (working) {
+                return; // round 2 (finding 7): background work keeps the focus, the action waits
+              }
               report("", "");
               void board.refresh("user");
             }}
@@ -220,6 +237,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           shown={shown}
           narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
+          working={working}
           onCancel={(reason) => report(reason, "")}
           onDragState={dragState}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
@@ -326,6 +344,9 @@ interface BoardColumnsProps {
   // KX-09: on a narrow viewport, the column selector and the one chosen column.
   narrow: NarrowView | null;
   busy: boolean;
+  // Packet 029 round 2 (finding 7): background work. No drag starts, and the controls stay
+  // focusable but ignore the action.
+  working: boolean;
   onCancel: (reason: string) => void;
   onDragState: (active: boolean) => void;
   onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
@@ -339,14 +360,15 @@ interface BoardColumnsProps {
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
 // KX-09: a narrow viewport shows the selector and only the chosen column, never four squeezed.
 function BoardColumns(props: BoardColumnsProps) {
-  const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
+  const { shown, busy, working, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } =
+    props;
   const columns: Column[] = shown.board.columns;
   const { onCancel, onDragState, narrow } = props;
   const visible =
     narrow === null ? columns : columns.filter((column) => column.status === narrow.chosen);
   // Round 2: a layout change or a load that removes the dragged card ends the drag.
   const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
-  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy, view);
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, working, view);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -361,6 +383,7 @@ function BoardColumns(props: BoardColumnsProps) {
             column={column}
             filtered={filtered}
             moving={busy}
+            held={working && !busy}
             onMove={onMove}
             onReorder={onReorder}
             drag={drag}

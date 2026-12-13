@@ -60,16 +60,20 @@ interface DragGate {
   active: boolean;
   deferred: boolean;
 }
-// Packet 029 (RT-02): the live reloads of the board. `queued`: columns with a reload unit in the
-// queue that has not started. `held`: columns and departed task IDs that wait for the drop of a
-// drag. `left`: the tasks of `task.left_board` frames. `departed`: the cards that left a reloaded
-// column in the current batch.
+// Packet 029 (RT-02): the live reloads of the board. `epoch`: the connection generation. A close
+// of the connection adds 1, and a unit of an older epoch does nothing (round 2, finding 4).
+// `queued`: columns with a reload unit in the queue that has not started. `held`: columns and
+// departed task IDs that wait for the drop of a drag. `left`: the tasks of `task.left_board`
+// frames. `departed`: the cards that left a reloaded column in the current batch, with that
+// column, or null for a `task.left_board` frame. `batch`: the columns reloaded in the batch.
 interface LiveReloads {
+  epoch: number;
   queued: Set<WorkflowState>;
   held: Set<WorkflowState>;
   heldLeft: Set<string>;
   left: Set<string>;
-  departed: Set<string>;
+  departed: Map<string, WorkflowState | null>;
+  batch: Set<WorkflowState>;
 }
 
 // The answers of a board read that deny access. They apply at once, also during a drag.
@@ -124,21 +128,30 @@ interface Context {
   live: LiveReloads;
 }
 
-type Run = <T>(work: () => Promise<T>) => Promise<T>;
+type Run = <T>(work: () => Promise<T>, background?: boolean) => Promise<T>;
 
 // The one rule of the board: every board request runs in this queue, one at a time, in the order
 // it was started. A unit starts at once when the queue is idle, and after the unit before it
-// otherwise. `busy` is true while a unit runs or waits. Review round 6: the queue is private to
-// this module. Every caller goes through the guarded units of `useBoard`.
-function useSerialQueue(): { busy: boolean; run: Run } {
+// otherwise. `busy` is true while a unit of a user action runs or waits. Packet 029 round 2
+// (finding 7): `working` is also true while a background unit (a focus load, a live reload, a
+// reconnect load) runs or waits. Background work never disables a control, so a focused control
+// keeps the focus. Its handler ignores the action instead. Review round 6: the queue is private
+// to this module. Every caller goes through the guarded units of `useBoard`.
+function useSerialQueue(): { busy: boolean; working: boolean; run: Run } {
   const tail = useRef<Promise<unknown>>(Promise.resolve());
   const count = useRef(0);
+  const userCount = useRef(0);
   const [pending, setPending] = useState(0);
+  const [userPending, setUserPending] = useState(0);
 
-  const run = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+  const run = useCallback(<T,>(work: () => Promise<T>, background = false): Promise<T> => {
     const idle = count.current === 0;
     count.current += 1;
     setPending(count.current);
+    if (!background) {
+      userCount.current += 1;
+      setUserPending(userCount.current);
+    }
     // The Promise constructor calls `work` at once and turns a throw into a rejection.
     const result = idle ? new Promise<T>((resolve) => resolve(work())) : tail.current.then(work);
     // A failed unit does not stop the queue.
@@ -150,11 +163,15 @@ function useSerialQueue(): { busy: boolean; run: Run } {
     void settled.then(() => {
       count.current -= 1;
       setPending(count.current);
+      if (!background) {
+        userCount.current -= 1;
+        setUserPending(userCount.current);
+      }
     });
     return result;
   }, []);
 
-  return { busy: pending > 0, run };
+  return { busy: userPending > 0, working: pending > 0, run };
 }
 
 class BoardClosed extends Error {}
@@ -311,24 +328,29 @@ function fetchColumn(
   );
 }
 
-// KX-04: reload the loaded range of one column of the current board answer.
-async function reloadColumn(ctx: Context, status: WorkflowState): Promise<ReloadOutcome> {
+// KX-04: reload the loaded range of one column of the current board answer. Packet 029 round 2
+// (finding 6): a live reload passes the range that it measured before it removed a departed card.
+async function reloadColumn(
+  ctx: Context,
+  status: WorkflowState,
+  range?: number,
+): Promise<ReloadOutcome> {
   const owner = ctx.view();
   if (owner === null) {
     return { kind: "silent" };
   }
-  const loaded = columnOf(owner, status)?.items.length ?? 0;
+  const loaded = range ?? columnOf(owner, status)?.items.length ?? 0;
   const fetch = (request: { cursor?: string; limit?: number }) =>
     fetchColumn(ctx, owner, status, request, "background");
-  const range = await fetchRange(fetch, loaded);
-  if (range.kind === "signed-out") {
+  const answer = await fetchRange(fetch, loaded);
+  if (answer.kind === "signed-out") {
     ctx.signedOut();
     return { kind: "silent" };
   }
-  if (range.kind === "failed") {
-    return range;
+  if (answer.kind === "failed") {
+    return answer;
   }
-  setColumn(ctx, owner, range.page, range.items);
+  setColumn(ctx, owner, answer.page, answer.items);
   return { kind: "ok" };
 }
 
@@ -426,9 +448,8 @@ function removeLeft(ctx: Context, status: WorkflowState) {
     return;
   }
   for (const item of column.items) {
-    if (ctx.live.left.has(item.id)) {
-      ctx.live.left.delete(item.id);
-      ctx.live.departed.add(item.id);
+    if (ctx.live.left.delete(item.id)) {
+      ctx.live.departed.set(item.id, null);
     }
   }
   const removed = column.items.length - items.length;
@@ -436,30 +457,88 @@ function removeLeft(ctx: Context, status: WorkflowState) {
   setColumn(ctx, owner, page, items);
 }
 
+// Packet 029 round 2 (finding 6): the departure notice of a batch. A card of a `task.left_board`
+// frame counts when the board does not show it. A card that left a reloaded column counts only
+// when the board does not show it, and every column reloaded in the batch is complete. A card of
+// an incomplete column can sit after the loaded range, so it still matches the filter.
+function decideDepartures(ctx: Context, view: BoardView) {
+  const complete = (status: WorkflowState) => columnOf(view, status)?.next_cursor === null;
+  const batchComplete = [...ctx.live.batch].every(complete);
+  let count = 0;
+  for (const [id, column] of ctx.live.departed) {
+    if (!shows(view, id) && (column === null || (batchComplete && complete(column)))) {
+      count += 1;
+    }
+  }
+  ctx.live.departed.clear();
+  ctx.live.batch.clear();
+  if (count > 0) {
+    ctx.report(departureNotice(count, isFiltered(view.filters)), "");
+  }
+}
+
+function noteDeparted(ctx: Context, status: WorkflowState, ids: string[]) {
+  for (const id of ids) {
+    if (!ctx.live.departed.has(id)) {
+      ctx.live.departed.set(id, status);
+    }
+  }
+}
+
 // Packet 029 (RT-02, spec 025 section b): one live reload of one column. It reads the view, the
 // filters, the sort and the Done scope when it starts (reloadColumn). It is a background request,
-// without the marker (SES-01 item 3). When the last unit of a batch ends, the cards that left a
-// reloaded column and are on no column give the departure notice.
-async function liveReload(ctx: Context, status: WorkflowState): Promise<void> {
+// without the marker (SES-01 item 3). Round 2 (finding 4): a unit of a closed connection does
+// nothing. Finding 6: it reloads the range that it measured before it removed a departed card.
+async function liveReload(ctx: Context, status: WorkflowState, epoch: number): Promise<void> {
+  if (epoch !== ctx.live.epoch) {
+    return;
+  }
   ctx.live.queued.delete(status);
+  const measured = ctx.view();
+  const range = measured === null ? 0 : (columnOf(measured, status)?.items.length ?? 0);
   removeLeft(ctx, status);
   const before = ctx.view();
   const items = before === null ? [] : (columnOf(before, status)?.items ?? []);
-  const outcome = await reloadColumn(ctx, status);
+  const outcome = await reloadColumn(ctx, status, range);
   const after = ctx.view();
+  if (epoch !== ctx.live.epoch) {
+    return; // the connection closed during the read: its batch is gone
+  }
   if (outcome.kind === "ok" && after !== null) {
+    ctx.live.batch.add(status);
     const now = new Set((columnOf(after, status)?.items ?? []).map((item) => item.id));
-    items.filter((item) => !now.has(item.id)).forEach((item) => ctx.live.departed.add(item.id));
+    noteDeparted(ctx, status, items.filter((item) => !now.has(item.id)).map((item) => item.id));
   } else if (outcome.kind === "failed") {
     ctx.report("", outcome.message);
   }
   if (ctx.live.queued.size > 0 || after === null) {
     return;
   }
-  const gone = [...ctx.live.departed].filter((id) => !shows(after, id));
-  ctx.live.departed.clear();
-  if (gone.length > 0) {
-    ctx.report(departureNotice(gone.length, isFiltered(after.filters)), "");
+  decideDepartures(ctx, after);
+}
+
+// Packet 029 round 2 (finding 5): the deferred full load after a drag, with the live work that the
+// drag held. The cards of the held columns and of the held `task.left_board` frames are the
+// departure candidates. The load decides them as one batch.
+async function heldLoad(
+  ctx: Context,
+  held: WorkflowState[],
+  heldLeft: string[],
+  epoch: number,
+): Promise<void> {
+  const view = ctx.view();
+  const live = epoch === ctx.live.epoch && view !== null;
+  if (live) {
+    heldLeft.filter((id) => shows(view, id)).forEach((id) => ctx.live.departed.set(id, null));
+    for (const status of held) {
+      ctx.live.batch.add(status);
+      noteDeparted(ctx, status, (columnOf(view, status)?.items ?? []).map((item) => item.id));
+    }
+  }
+  const kind = await load(ctx, "background");
+  const after = ctx.view();
+  if (live && kind === "ok" && after !== null && epoch === ctx.live.epoch) {
+    decideDepartures(ctx, after);
   }
 }
 
@@ -471,7 +550,7 @@ export function useBoard(
   report: Report,
   notes: BoardNotes,
 ) {
-  const { busy, run } = useSerialQueue();
+  const { busy, working, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
   // Packet 029 (RT-02, KX-01): the time of the last board or column answer that applied.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -518,6 +597,7 @@ export function useBoard(
         reads.abort();
         reads = new AbortController();
         context.live.departed.clear();
+        context.live.batch.clear();
       },
       request: async (call) => {
         if (!mounted) {
@@ -543,18 +623,22 @@ export function useBoard(
       drag: gate,
       moved: null,
       live: {
+        epoch: 0,
         queued: new Set(),
         held: new Set(),
         heldLeft: new Set(),
         left: new Set(),
-        departed: new Set(),
+        departed: new Map(),
+        batch: new Set(),
       },
     };
     return context;
   });
-  // Every board unit runs in the queue and stops quietly when the board closed.
+  // Every board unit runs in the queue and stops quietly when the board closed. A background unit
+  // (round 2, finding 7) marks the board `working`, not `busy`.
   const unit = useCallback(
-    (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
+    (work: () => Promise<unknown>, background = false) =>
+      run(() => work().then(() => undefined, ignoreClosed), background),
     [run],
   );
   // Round 3 (RT-02): a background load waits while a drag runs, and runs once after it.
@@ -563,7 +647,7 @@ export function useBoard(
       ctx.drag.deferred = true;
       return Promise.resolve(undefined);
     }
-    return unit(() => load(ctx, "background"));
+    return unit(() => load(ctx, "background"), true);
   }, [unit, ctx]);
   // Packet 029 (RT-02, DEC-31.4): queue one live reload unit for each column, unless the column
   // already has a unit that has not started. During a drag they wait for the drop (RT-02).
@@ -583,18 +667,22 @@ export function useBoard(
           statuses.add(column.status);
         }
       }
+      const epoch = ctx.live.epoch;
       for (const status of statuses) {
         if (!ctx.live.queued.has(status)) {
           ctx.live.queued.add(status);
-          void unit(() => liveReload(ctx, status));
+          void unit(() => liveReload(ctx, status, epoch), true);
         }
       }
     },
     [unit, ctx],
   );
+  // Round 2 (finding 4): the live work of the connection goes, and its queued units do nothing.
   const dropLive = useCallback(() => {
     const live = ctx.live;
-    [live.queued, live.held, live.heldLeft, live.left, live.departed].forEach((set) => set.clear());
+    live.epoch += 1;
+    [live.queued, live.held, live.heldLeft, live.left, live.batch].forEach((set) => set.clear());
+    live.departed.clear();
   }, [ctx]);
   const dragState = useCallback(
     (active: boolean) => {
@@ -607,9 +695,11 @@ export function useBoard(
       ctx.live.held.clear();
       ctx.live.heldLeft.clear();
       if (ctx.drag.deferred) {
-        // The full load reads every column, so the held column reloads add nothing.
+        // The full load reads every column, so the held column reloads add nothing. It decides
+        // the departures of the held work (round 2, finding 5).
         ctx.drag.deferred = false;
-        void unit(() => load(ctx, "background"));
+        const epoch = ctx.live.epoch;
+        void unit(() => heldLoad(ctx, held, heldLeft, epoch), true);
       } else if (held.length > 0 || heldLeft.length > 0) {
         liveColumns(held, heldLeft);
       }
@@ -629,7 +719,7 @@ export function useBoard(
     ctx.clear();
     latest.current.notes.denied();
     ctx.report(dragging ? LOST_DRAG : PURGED, "");
-    void unit(() => load(ctx, "background"));
+    void unit(() => load(ctx, "background"), true);
   }, [unit, ctx, dropLive]);
   // Packet 029 (AT-108, AC-29 rule 4): a session end drops every queued reload and stops the
   // queued reads. Nothing is applied and nothing is loaded.
@@ -650,10 +740,12 @@ export function useBoard(
   return {
     result,
     busy,
+    working,
     updatedAt,
     liveColumns,
     purge,
     dropQueued,
+    dropLive,
     guarded,
     refresh: (interaction: Interaction) =>
       interaction === "background" ? background() : unit(() => load(ctx, interaction)),
@@ -671,7 +763,7 @@ export function useBoard(
 // every view change (filter, sort or Done scope) starts a new view generation first, by one rule.
 // So an old read changes nothing and never decides the saved notice of the new view.
 function useBoardLoads(
-  unit: (work: () => Promise<unknown>) => Promise<undefined>,
+  unit: (work: () => Promise<unknown>, background?: boolean) => Promise<undefined>,
   ctx: Context,
   chosen: Chosen,
   background: () => Promise<undefined>,
@@ -699,6 +791,6 @@ function useBoardLoads(
       loadedView.current = view;
       ctx.newView();
     }
-    void unit(() => load(ctx, interaction));
+    void unit(() => load(ctx, interaction), interaction === "background");
   }, [view, unit, ctx, mountInteraction]);
 }

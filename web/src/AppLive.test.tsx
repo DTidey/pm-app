@@ -98,10 +98,12 @@ test("a 4001 close hides the content at once, reads /me without the marker and p
   window.localStorage.setItem("seed", "A");
   window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", window.location.pathname);
   server.last.serverClose(4001);
-  // In the same task as the close event: the signed-in content is hidden
+  // Round 2 (finding 1): in the same task as the close event, every signed-in screen is gone
   const main = screen.getByRole("main");
-  expect(main.querySelector("div[hidden]")).not.toBeNull();
   expect(within(main).getByText("Loading.")).toBeTruthy();
+  expect(within(main).queryByText("Ada Lovelace")).toBeNull();
+  expect(within(main).queryByText("T-1")).toBeNull();
+  expect(main.querySelector(".user-bar")).toBeNull();
   const reads = callsTo(mock, "GET /api/v1/me");
   expect(reads).toHaveLength(2);
   expect(headersOf(reads[1])[MARKER]).toBeUndefined();

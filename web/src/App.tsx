@@ -22,6 +22,7 @@ import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
+import { type SessionSignal, openSessionSignal } from "./sessionSignal";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import { Search } from "./Search";
@@ -117,6 +118,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const lastRole = useRef<Role | null>(null);
   // Packet 029: the session signals of the live client, set by the effect below.
   const liveSignals = useRef<LiveSignals | null>(null);
+  // Packet 029 round 2 (PM-108 A): the session-end signal to the other tabs of this browser.
+  const sessionSignal = useRef<SessionSignal | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -124,6 +127,12 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    // Packet 029 round 2 (PM-108 A): a confirmed session end of a signed-in tab tells the others.
+    if (lastUser.current !== null) {
+      sessionSignal.current?.post();
+    }
+    lastUser.current = null;
+    lastRole.current = null;
     adminOpen.current = false;
     checking.current = false;
     sessionEpoch.current += 1;
@@ -158,6 +167,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          // Packet 029 round 2 (PM-108 A): a confirmed sign-out or account change tells the others.
+          if (confirmed) {
+            sessionSignal.current?.post();
+          }
           adminOpen.current = false;
           setSession({ status: "loading" });
           setSignOutFailed(false);
@@ -214,7 +227,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           setAdminCheck("failed");
         }
       };
-      fetchMe(interaction).then((me) => apply(me), failed);
+      return fetchMe(interaction).then((me) => apply(me), failed);
     };
     recheckAccess.current = () => {
       // Round 5: close the request gate first, in this same call.
@@ -277,18 +290,39 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // in this event task before the next paint, then /me. The /me path purges, or shows the new
     // user of an account switch. The live client dropped its queued refetches first.
     // A refused handshake has one form (spec 027), so the client asks for a /me check.
+    // Round 2 (finding 1): the session end unmounts every screen in this event task, so no old
+    // screen sends a request and no old screen state comes back. The last user stays known, so
+    // /me decides: signed out (purge), another user (purge and switch) or the same user (a fresh
+    // mount). Round 2 (PM-108 A): a 4001 also tells the other tabs, and their signal takes the
+    // same path. A signal has no content to trust: it only starts the purge and the /me read.
+    const sessionEnded = (post: boolean) => {
+      if (post) {
+        sessionSignal.current?.post();
+      }
+      adminOpen.current = false;
+      checking.current = false;
+      boundary();
+      flushSync(() => {
+        setResuming(false);
+        setSession({ status: "loading" });
+      });
+      return read("background");
+    };
     liveSignals.current = {
-      ended: () => {
-        boundary();
-        flushSync(() => setResuming(true));
-        read("background");
-      },
+      ended: () => void sessionEnded(true),
       check: () => read("background"),
     };
+    sessionSignal.current = openSessionSignal(() => {
+      if (lastUser.current !== null) {
+        void sessionEnded(false);
+      }
+    });
     return () => {
       active = false;
       recheckAccess.current = null;
       liveSignals.current = null;
+      sessionSignal.current?.close();
+      sessionSignal.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);
