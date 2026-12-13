@@ -4,6 +4,8 @@ KX-07, D-05 and CON-01 (C): the detail revision in `If-Match`, a stale edit give
 current state. ACT-01 (C): edit events without old text, team change events with both team IDs.
 KX-04 (C): a team change enters the new team board at the bottom of its column. AC-15 (C): the
 general update has no project field. AC-17 (C): re-teaming operational work. AT-28 (C).
+
+Packet 049 (DEC-47.6) adds AT-98: the display ID stays after a team change.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from detail_support import (
     DATA,
     DETAIL_KEYS,
     IF_MATCH_REQUIRED,
+    INTRANET,
     LEGACY,
     PLATFORM,
     events,
@@ -28,7 +31,16 @@ from detail_support import (
     read_task,
 )
 from pm.modules.activity.service import record_task_activity
-from task_support import INVALID_REFERENCE, board_order, insert_task, move, task_row
+from search_support import found
+from task_support import (
+    INVALID_REFERENCE,
+    board,
+    board_order,
+    column,
+    insert_task,
+    move,
+    task_row,
+)
 
 UNCHANGED_COLUMNS = ("workflow_revision", "scope_revision", "project_board_rank", "team_board_rank")
 
@@ -219,3 +231,25 @@ async def test_edit_is_atomic(app: FastAPI, world: World, monkeypatch: pytest.Mo
     row = await task_row(world.engine, created["id"])
     assert (row["title"], row["detail_revision"]) == ("Kept", 1)
     assert len(await events(world.engine, created["id"])) == 1
+
+
+# Packet 049 AC5 (KX-02, FND-01, AT-98): the display ID stays after a team change and after a
+# change back. The detail, the card and an exact ID search show the same ID. A later task gets a
+# new ID, so the team change neither reused nor took a number.
+async def test_display_id_stays_after_team_change(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner, title="Keeps its ID")
+    display_id = created["display_id"]
+    number = (await task_row(world.engine, created["id"]))["display_number"]
+    for revision, team in enumerate((DATA, PLATFORM), start=1):
+        result = await patch_task(owner, created["id"], {"team_id": str(team)}, if_match=revision)
+        assert result.status == 200, result.body
+        assert result.json()["team"]["id"] == str(team)
+        assert result.json()["display_id"] == display_id
+        assert (await read_task(owner, created["id"])).json()["display_id"] == display_id
+        assert (await task_row(world.engine, created["id"]))["display_number"] == number
+        (card,) = column((await board(owner, INTRANET)).json(), "todo")["items"]
+        assert (card["id"], card["display_id"]) == (created["id"], display_id)
+        assert await found(owner, display_id) == [display_id]
+    later = await new_task(owner, title="Later")
+    assert later["display_id"] != display_id

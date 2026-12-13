@@ -2,6 +2,7 @@
 
 KX-11 (C, DEC-24), ARCHITECTURE.md 5.3 (C, DEC-31.4; the ICU root collation is P). AT-97 (C,
 standard-field bullets). The sort is a request parameter only: the server stores nothing.
+Packet 049 (DEC-47.6) adds AT-139: Move to while sorted, then the sort is cleared.
 """
 
 from __future__ import annotations
@@ -16,7 +17,16 @@ from fastapi import FastAPI
 from access_support import World, run, value
 from identity_support import Browser
 from pm.operator.access_fixture import team_id
-from task_support import board, column, column_page, create_project, create_task
+from task_support import (
+    board,
+    board_order,
+    column,
+    column_page,
+    create_project,
+    create_task,
+    move,
+    titles,
+)
 
 PLATFORM = team_id("Platform")
 # Lowercase letters only, so the ICU root order and the Python order agree. "Apple" and "apple"
@@ -141,3 +151,25 @@ async def test_adversarial_sort_values(app: FastAPI, world: World, query: str) -
     ):
         assert result.status == 422, query
         assert b"evil" not in result.body and b"sideways" not in result.body
+
+
+# Packet 049 AC6 (KX-10, KX-11, AT-139 bullets 2 to 4): while the board is sorted by title, Move
+# to (no position, as the board sends it) puts the card at the bottom of Blocked on both boards.
+# The sorted board shows it in title order. With the sort cleared, the manual order shows it last.
+async def test_move_to_while_sorted_then_clear(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    project = (await create_project(owner, "Sorted move"))["id"]
+    for title in ("mike", "yankee", "alpha"):
+        assert (await create_task(owner, PLATFORM, project, title)).status == 201
+    shown = (await board(owner, project, "sort=title&dir=asc")).json()
+    cards = {card["title"]: card for card in column(shown, "todo")["items"]}
+    assert list(cards) == ["alpha", "mike", "yankee"]
+    for title in ("yankee", "mike", "alpha"):  # the manual Blocked order is not the title order
+        assert (await move(owner, cards[title], "blocked")).status == 200
+    assert titles((await board(owner, project, "sort=title&dir=asc")).json(), "blocked") == [
+        "alpha",
+        "mike",
+        "yankee",
+    ]
+    assert titles((await board(owner, project)).json(), "blocked") == ["yankee", "mike", "alpha"]
+    assert (await board_order(world.engine, "team", PLATFORM, "blocked"))[-1] == "alpha"

@@ -4,6 +4,8 @@ AC-08 (C): any Contributor or administrator who can view the task, whatever the 
 assignment (AT-07). AC-17 (C): operational tasks. AC-02 (C): a Portfolio viewer gets the same 404
 as for a missing task (AT-38, AT-41). LIF-01 to LIF-03 (C): Closed, archived project and archived
 task give 403. CSRF on every unsafe method.
+
+Packet 049 (DEC-47.6) adds AT-07 with a Contributor who is a member of another team.
 """
 
 from __future__ import annotations
@@ -17,9 +19,10 @@ import pytest
 from fastapi import FastAPI
 
 import fake_issuer
-from access_support import World, run
+from access_support import World, run, value
 from asgi_client import Result
 from detail_support import (
+    DATA,
     INTRANET,
     RESEARCH,
     assign,
@@ -135,3 +138,25 @@ async def test_session_and_csrf(app: FastAPI, world: World, method: str, suffix:
     no_csrf = await owner.send(method, path, headers=headers, body=encoded)
     assert (no_csrf.status, no_csrf.json()["type"]) == (403, "csrf_rejected")
     assert len(await events(world.engine, created["id"])) == 1
+
+
+# Packet 049 AC2 (AC-08, AT-07): a Contributor who is a member of another team, and no assignee,
+# edits a task of team Data. "contributor" is a member of Platform and Legacy, not of Data.
+@pytest.mark.parametrize("operation", ["patch", "assign", "unassign"])
+async def test_member_of_another_team_writes(app: FastAPI, world: World, operation: str) -> None:
+    created = await new_task(await world.browser(app, "owner"), team=DATA, project=INTRANET)
+    teams = await value(
+        world.engine,
+        "SELECT array_agg(t.name ORDER BY t.name) FROM team_membership m"
+        " JOIN team t ON t.id = m.team_id WHERE m.user_id = :id",
+        id=world.users["contributor"],
+    )
+    assert teams == ["Legacy", "Platform"]
+    assert (await task_row(world.engine, created["id"]))["team_id"] == str(DATA)
+    assigned = "SELECT count(*) FROM task_assignment WHERE task_id = :id"
+    assert await value(world.engine, assigned, id=uuid.UUID(created["id"])) == 0
+    browser = await world.browser(app, "contributor")
+    result = await OPERATIONS[operation](browser, created["id"], world)
+    assert result.status in (200, 201), result.body
+    if operation == "patch":
+        assert (await task_row(world.engine, created["id"]))["title"] == "Edited"
