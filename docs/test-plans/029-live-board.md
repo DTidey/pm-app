@@ -116,4 +116,10 @@ Browser (`make e2e-dev`):
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make e2e-dev`, then `make e2e-clean`
 
 ## Results
-The PR draft records the results of each command and the Playwright summary.
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3522 passed. Vitest 720 passed in 34 files.
+- `make e2e-dev`:
+  - run 1 (`90cdf9b3a6d0`): 40 passed, 1 failed. The two-tab case armed its recorder while the focus refresh of tab one was in flight. That refresh painted the view of the still valid session before the logout. The case now waits for a stable view of tab one before the arm.
+  - run 2 (`5083bc52d1b1`): 41 passed.
+  - run 3 (`c9c01af2e2bd`): 41 passed.
+- `make e2e-clean` leaves no container, network, volume, image tag or temporary folder.

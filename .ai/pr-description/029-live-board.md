@@ -57,7 +57,22 @@
   - the CSRF token travels only in the first message, never in the address.
 
 ## Validation
-RESULTS_PLACEHOLDER
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make e2e-dev`, three runs, then `make e2e-clean`
+- [x] `.github/scripts/validate_pr.py` with a local event file of this branch
+- Results:
+  - `make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3522 passed. Vitest 720 passed in 34 files (46 new: 18 in `live.test.ts`, 21 in `BoardLive.test.tsx`, 7 in `AppLive.test.tsx`). The web build and the no-eval check pass.
+  - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+  - `make precommit`: ruff and ruff format pass.
+  - `make e2e-dev` run 1 (`90cdf9b3a6d0`): 40 passed, 1 failed. The two-tab case found a frame of tab one with data of A. The trace showed the cause: the focus refresh of tab one answered after the recorder was armed and before the logout committed. That frame belongs to the still valid session. Tab two read `/me` 11 ms after the logout, with no focus. The fix waits for a stable view of tab one before the arm (`waitForStableView()`).
+  - `make e2e-dev` run 2 (`5083bc52d1b1`): 41 passed (2.8 minutes).
+  - `make e2e-dev` run 3 (`c9c01af2e2bd`): 41 passed (2.6 minutes).
+  - `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+  - Mutation checks: without the drag hold, and without the drop of queued reads at a 4001, the matching `BoardLive.test.tsx` tests fail.
 
 ## GitHub Checks
 - `test` (workflow `CI`), the three `analyze` checks (workflow `CodeQL`) and `Validate PR title` (workflow `PR Title Check`) must pass.
