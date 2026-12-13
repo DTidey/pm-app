@@ -82,3 +82,23 @@
 ## Why three animation frames and no timer
 - The repository test `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. The first wait after the old read used a timer of 0 milliseconds.
 - Three animation frames replace it. Tasks that the old answer queues run between the frames.
+
+# Packet 050, atomic Increment 2 catalogue (DEC-47.10)
+
+## Why the catalogue is in docs/acceptance/
+- DOC-01 and DEV-03 name atomic acceptance cases as a derived item. They are not a requirement document, so they are not in `docs/requirements/`.
+- A review record in `docs/reviews/` describes one commit and decides nothing. The catalogue is the input of the acceptance run, so it is not a review record.
+- The new folder takes the default line endings. `.gitattributes` and its repository test do not change.
+
+## Why the 03 access tests come from the review record
+- 03 has no planned increment column, and the 06 index shows "—" for 03 tests.
+- The review record, section 6.2, names a source for each access test with an Increment 2 part. The catalogue takes those 22 tests and updates the evidence for packets 028, 043, 044, 045 and 047.
+- Q1 asks David to put the planned increment of each 03 test in the 06 index.
+
+## Why some cases split into two
+- TEST-01 asks for one expected outcome for each case. An AT-106 run where the write commits first has two checks: the write stays, and the next request is denied. Each check is its own case.
+
+## Why the counts come from a script
+- 282 rows are too many to count by hand. The test plan gives the script. It also checks that each cited pytest function and each Vitest or Playwright title exists on main.
+- The first script run found two parametrised titles that the catalogue gave with fixed values. They now use `%i` with the case in brackets.
+- Two cases of the first draft had the evidence "Gap", but tests on main cover them. They are AT-96.8 (the reload notice after a rejected reorder) and AT-98.11 (unique project display numbers). The gap count is 13.

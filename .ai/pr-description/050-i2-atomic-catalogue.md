@@ -1,0 +1,94 @@
+## Summary
+- New catalogue `docs/acceptance/increment-2-catalogue.md`: the atomic child cases of Increment 2 (TEST-01, DEC-47.10). Increment 2 acceptance runs it and records the results. This packet runs nothing and records no result.
+- 44 parents and 282 child cases:
+  - the 22 parents of the 06 index whose planned increment names 2: 160 cases
+  - the 22 access tests of 03 that another document ties to Increment 2: 122 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
+- Each case has an ID (`AT-nn.k`), basis, setup, action, one expected outcome, sources, planned evidence and the state Not run.
+- Planned evidence:
+  - 206 cases cite a test on main at `dfc61a1`. A script finds each cited pytest function and each Vitest or Playwright title.
+  - 63 cases wait for an unmerged packet: 029 (25), 030 (9), 032 (9), 033 (13, with 7 manual record cases) and 049 (7).
+  - 13 cases are gaps with no test and no planned packet. The catalogue invents no test.
+- Section 10 lists 46 parent parts that a later increment covers, each with its source.
+- Section 14 holds five questions for David on real inconsistencies in 06 and 03.
+- Location: `docs/acceptance/`, because the catalogue is a derived acceptance artefact (DOC-01). It is not a requirement document and not a review record. The spec gives the options.
+- No change in `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/`, `api/`, `web/`, `e2e/` or `tests/`.
+
+## Spec
+- Spec: `docs/specs/050-i2-atomic-catalogue.md`
+- Test plan: `docs/test-plans/050-i2-atomic-catalogue.md`
+- PR draft path: `.ai/pr-description/050-i2-atomic-catalogue.md`
+- Requirements covered:
+  - TEST-01 (C), 06 section 4
+  - Feature acceptance (C, TEST-01, DEC-14), 06 section 2.1
+  - the Increment 2 row (C), 06 section 2.3: "Run the atomic I2 catalogue"
+  - DOC-01 and DEV-03 (C): atomic cases derive from 06
+  - DEC-47.10 (C), with DEC-45.15, DEC-47.2, DEC-47.4, DEC-47.5, DEC-47.7 and DEC-47.11 for the deferred parts and the evidence rules.
+
+## Acceptance Criteria
+- [x] AC1: `docs/acceptance/increment-2-catalogue.md` exists. Its parent coverage table lists the 22 parents of the 06 index whose planned increment names 2. Each parent maps to at least one child case.
+- [x] AC2: The catalogue states the rule that selects the 03 access tests. Its parent coverage table lists the 22 access tests of that rule, each with its source. Each one maps to at least one child case.
+- [x] AC3: Each child case has eight fields. They are an `AT-nn.k` ID, basis, setup, action, one expected outcome, sources, planned evidence and the state "Not run".
+- [x] AC4: Each child case has exactly one expected outcome. No case records a result other than "Not run".
+- [x] AC5: A deferred-parts table lists each parent part that the index or a decision places in a later increment. Each row names the later increment and the source.
+- [x] AC6: A gap table lists every child case whose planned evidence is "Gap". The catalogue invents no test.
+- [x] AC7: Each case that waits for an unmerged packet (029, 030, 032, 033 or 049) names the packet. A table counts these cases for each packet.
+- [x] AC8: Each test that the catalogue cites as existing evidence exists on main: each pytest `file::test`, each Vitest title and each Playwright title.
+- [x] AC9: The catalogue lists the open items and the questions for David. The packet changes no file in `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/`, `api/`, `web/`, `e2e/` or `tests/`.
+- [x] AC10: The Markdown files of the packet follow the documentation style of AGENTS.md. `CHANGELOG.md`, the log, the test plan and this draft describe the packet. `.github/scripts/validate_pr.py` passes on this draft.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [x] No meaningful security impact
+- [ ] Auth/authz behavior changed
+- [ ] Secrets or credential handling changed
+- [ ] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - the access cases of section 8 against 03, because a wrong case can hide a missing check
+  - the gap table: each gap is a real missing test, not a missing search.
+
+## Validation
+- [x] `UV_NO_SYNC=1 make lint`
+- [x] `UV_NO_SYNC=1 make precommit`
+- [x] The catalogue check of the test plan
+- [x] The style check of the test plan on each new Markdown file
+- [x] `.github/scripts/validate_pr.py` on this draft
+- Results:
+  - `make lint`: ruff, ruff format (570 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass. Ruff format also checks the Python blocks of the test plan.
+  - `make precommit`: ruff and ruff-format pass.
+  - The catalogue check: 44 parents, 282 cases, 187 pytest and 34 title references, 0 problems. Five mutation runs each report the fault.
+  - The style check: 0 errors and 0 long sentences in each new Markdown file and in the new log and changelog entries. The repository has no STE checker, so this is a rule script.
+  - `tests/test_validate_pr.py`, `tests/test_workflow_docs.py` and `tests/test_repo_config.py`: 240 passed.
+  - `.github/scripts/validate_pr.py` passes on this draft against `dfc61a1`.
+  - `make test` and `make security` did not run. The packet changes no code, no dependency and no test.
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+
+## Changelog
+- [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
+
+## Questions for David
+The catalogue, section 14, gives the facts, the options and a recommendation for each question.
+- Q1: 03 tests have no planned increment, and the 06 index shows "—" for them. A DEC can add the increment to the index (recommended), or accept the derivation of the catalogue.
+- Q2: FIX-01 is not on main, but 06 sections 5.13 and 5.14 name FIX-01 data. A DEC can accept the access and demo fixtures for Increment 2 (recommended), or a packet can build FIX-01 first.
+- Q3: AT-130 asks for samples on team boards and project pages, which come in Increments 3 and 4. The index gives no later part for them.
+- Q4: AT-95 bullets 5 and 6 name comments, a team change and a restore. The index gives only "team board in 3".
+- Q5: AT-111 (P) asks for an audit of a downgrade that DEC-41.2 refuses.
+
+## Open Risks
+- The evidence column cites tests on main at `dfc61a1`. A later change can rename a test. The acceptance run reruns the catalogue check first.
+- The catalogue check proves that a cited test exists. It does not prove that the test covers the case. The test plan lists the cases that the review read in the test code.
+- Packets 029 and 049 run in parallel. When they merge, a follow-up replaces their packet numbers with test names.
+
+## Follow-ups
+- A DEC docs packet records the answers to Q1–Q5.
+- A test packet or a decision closes the 13 gaps of section 11.
+
+## Parallel packets
+- Packets 029 (web) and 049 (test-only) run beside this one. This packet changes none of their files.
+- When `CHANGELOG.md` or `log/changelog-2026-12-13.md` conflict, the packet that merges second merges `main` and keeps both entries, with the entries of `main` first.
