@@ -400,3 +400,53 @@
 ## Why the board heading is the last focus target
 - After a failed read, Create task is not rendered. While a load runs, Refresh is disabled, and a disabled button cannot take focus.
 - The board heading exists in every board state. `tabindex="-1"` lets the script focus it without adding a tab stop.
+
+# Packet 048: the e2e history state check and the task opening
+
+## Why the test changes and not the app
+- The account-switch case expected `null` on the task page of B. It got `account`, `openingTaskId` and `openingProjectId`.
+- The purge on the switch sets the state of the task page entry to `null` before its first `await` (`clearBrowserState()`). Only then does `apply()` set the history account to B.
+- The screen key holds the user ID, so the task page of B mounts fresh. It reads the purged state, loads the task as B and writes its own opening with the account of B.
+- Website relaunch (`...0401`) has organisation visibility, and B is in team Platform of the task (`...0501`). So B reads both IDs.
+- So the state is the own state of B. A purge of the own opening of B breaks the packet 043 return after Back and Forward, and it protects nothing.
+
+## Why the checker accepts every combination of the three key groups
+- Each group comes from its own write path: `withAccount()` adds `account`, the board adds `projectId` and `query`, and the task page adds the opening.
+- A list of only the four key sets seen in the failing runs depends on the order of the writes. A combination rule with a strict value check for each group is simpler and just as strict for data.
+
+## Why the opening is tied to its path
+- The opening keys belong to one task entry. An opening on another path means that a state travelled to an entry where no task page wrote it. The checker reports that, so a later change cannot carry an opening of A to another entry unseen.
+
+## Why the account-switch case reads the account of A
+- The opening of A and of B hold the same two IDs, because both users read the same task in the same project. Only the account tells them apart.
+- The case keeps the account of A from the task opening of A before the switch. After the switch, the state must equal the reads of B and must not hold that account.
+
+## Why `make e2e-dev` did not run
+- The brief of this packet asks for the run in its scope and forbids it in its constraints. The prohibition won. A person with write access must run `E2E` on the branch before merge.
+
+# Packet 048, review round 2 (Codex review of 1134e82)
+
+## Why the key check compares each key on its own
+- Round 1 compared `keys.join(",")` with a set of joined key lists. A single key named `"openingProjectId,openingTaskId"` produced the same string as two real keys.
+- The value checks then looked for the real keys, found none and checked nothing. So any value passed.
+- The check now names each unknown key, and it requires each key group to be complete. A key name with a comma is never a known key.
+- The search of `e2e/tests/` found no other comparison of a joined list. The other `join()` calls build page text for a text search.
+
+## Why an opening needs its account always
+- The app writes the opening only on a signed-in page. `withAccount()` stamps every write while an account is confirmed.
+- So an opening without a stamp is a fault in any case, and the check does not need to know the session for this rule.
+
+## Why the session goes into the state check
+- An opening of A holds valid IDs. Without the session, the check cannot tell it from an opening of B.
+- `expectSignedOut()` passes `account: null`: a signed-out page holds no stamp and no opening.
+- `expectSignedInAs()` reads the account of the page with `GET /api/v1/me` and passes it with the IDs that only A reads. These in-page reads carry no interaction marker, as in `visibleData()`.
+
+## Why the account-switch case records the write order
+- The openings of A and B hold the same two IDs. A regression that stamps the opening of A again with the account of B gives the same final state.
+- The recorder now keeps the tab of each write. The case counts the writes of tab two at the request and at the answer of each task read.
+- The run showed the purge, then two task reads of B that start after it, then the opening of B. A re-stamped opening of A has no task read between the purge and the opening.
+- The case takes the write order before `ownTaskOpening()`, because that helper reads the task too.
+
+## Why `make e2e-clean` did not run
+- The run removed every container, network, volume, image tag and folder of its own. No `pm-app-e2e-*` container was left, so there was nothing to clean.
+- The round 1 brief forbade `make e2e-dev` by mistake. Round 2 ran it, and all 37 tests passed.

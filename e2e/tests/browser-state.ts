@@ -72,52 +72,171 @@ export function addressProblems(address: string, forbidden: string[]): string[] 
 // Round 3: the history state that the app writes is null or the board return state
 // (web/src/route.ts, BoardReturn): exactly `projectId`, a full ID, and `query`, a page query of
 // known keys and values. Round 4 (PM-33 A): a write can also name its `account`, a full ID, with
-// or without the board return.
-export function returnStateProblems(state: unknown, forbidden: string[]): string[] {
+// or without the board return. Packet 048: the task page also writes its opening
+// (rememberTaskOpening(), packet 043 round 3): `openingTaskId`, a full ID, and
+// `openingProjectId`, a full ID or null, always with the `account` that wrote it.
+// Round 2: each key is compared on its own, never as a joined list, so a key name that holds a
+// comma is an unknown key.
+const STATE_GROUPS = [["account"], ["projectId", "query"], ["openingTaskId", "openingProjectId"]];
+const STATE_KEYS = STATE_GROUPS.flat();
+
+// What a check knows about the page of the state. `path`: the path of the entry, so a task
+// opening belongs to its own task page only. `account`: the signed-in account, or null on a
+// signed-out page. `hidden`: IDs that the signed-in account cannot read.
+export interface StateContext {
+  path?: string;
+  account?: string | null;
+  hidden?: string[];
+}
+
+export function returnStateProblems(
+  state: unknown,
+  forbidden: string[],
+  context: StateContext = {},
+): string[] {
   if (state === null || state === undefined) {
     return [];
   }
   const text = JSON.stringify(state);
-  const problems = forbidden.filter((item) => text.includes(item)).map((item) => `holds "${item}"`);
+  // Round 3: the forbidden texts are matched in the raw and in the decoded form.
+  const decoded = safeDecode(text);
+  const problems = forbidden
+    .filter((item) => text.includes(item) || decoded.includes(item))
+    .map((item) => `holds "${item}"`);
   if (typeof state !== "object" || Array.isArray(state)) {
     return [...problems, `not an object: ${text}`];
   }
   const record = state as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  if (!["account,projectId,query", "projectId,query", "account"].includes(keys.join(","))) {
-    problems.push(`keys ${keys.join(",")}`);
+  problems.push(...keyProblems(record), ...accountProblems(record, context));
+  if (Object.hasOwn(record, "openingTaskId") || Object.hasOwn(record, "openingProjectId")) {
+    problems.push(...openingProblems(record, context));
   }
-  if ("account" in record && (typeof record.account !== "string" || !ID.test(record.account))) {
-    problems.push(`account ${String(record.account)}`);
+  if (Object.hasOwn(record, "projectId") || Object.hasOwn(record, "query")) {
+    problems.push(...boardReturnProblems(record, forbidden, context));
   }
-  if (keys.join(",") === "account") {
-    return problems;
+  return problems;
+}
+
+// Every key is a known key, and each key group is complete. An empty object fails.
+function keyProblems(record: Record<string, unknown>): string[] {
+  const keys = Object.keys(record);
+  const problems = keys.filter((key) => !STATE_KEYS.includes(key)).map((key) => `unknown key ${JSON.stringify(key)}`);
+  if (keys.length === 0) {
+    problems.push("an empty state");
   }
+  for (const group of STATE_GROUPS) {
+    const present = group.filter((key) => Object.hasOwn(record, key));
+    if (present.length > 0 && present.length < group.length) {
+      problems.push(`incomplete key group ${group.join(" and ")}`);
+    }
+  }
+  return problems;
+}
+
+// The account stamp is a full ID. A signed-out page holds no stamp. A signed-in page holds only
+// the stamp of its own account.
+function accountProblems(record: Record<string, unknown>, context: StateContext): string[] {
+  if (!Object.hasOwn(record, "account")) {
+    return [];
+  }
+  const { account } = record;
+  if (typeof account !== "string" || !ID.test(account)) {
+    return [`account ${String(account)}`];
+  }
+  if (context.account === null) {
+    return [`account ${account} on a signed-out page`];
+  }
+  if (context.account !== undefined && account !== context.account) {
+    return [`account ${account} is not the signed-in account`];
+  }
+  return [];
+}
+
+// Packet 048: the task opening holds IDs only, with the account that wrote it. On a known path it
+// names the task of the page. A signed-out page holds no opening, and no opening names an ID that
+// the signed-in account cannot read.
+function openingProblems(record: Record<string, unknown>, context: StateContext): string[] {
+  const problems: string[] = [];
+  const { openingTaskId, openingProjectId } = record;
+  if (typeof openingTaskId !== "string" || !ID.test(openingTaskId)) {
+    problems.push(`openingTaskId ${String(openingTaskId)}`);
+  } else if (context.path !== undefined && context.path !== `/tasks/${openingTaskId}`) {
+    problems.push(`openingTaskId ${openingTaskId} on the path ${context.path}`);
+  }
+  if (openingProjectId !== null && (typeof openingProjectId !== "string" || !ID.test(openingProjectId))) {
+    problems.push(`openingProjectId ${String(openingProjectId)}`);
+  }
+  if (!Object.hasOwn(record, "account")) {
+    problems.push("a task opening without an account");
+  }
+  if (context.account === null) {
+    problems.push("a task opening on a signed-out page");
+  }
+  problems.push(...hiddenProblems([openingTaskId, openingProjectId], context));
+  return problems;
+}
+
+// Round 3: a value that holds an ID of `hidden`, in any letter case, in the raw or the decoded form.
+function hiddenProblems(values: unknown[], context: StateContext): string[] {
+  const hidden = (context.hidden ?? []).map((id) => id.toLowerCase());
+  return values
+    .filter((value): value is string => typeof value === "string")
+    .filter((value) => {
+      const forms = [value, safeDecode(value)].map((form) => form.toLowerCase());
+      return hidden.some((id) => forms.some((form) => form.includes(id)));
+    })
+    .map((value) => `${value} names an ID that the signed-in account cannot read`);
+}
+
+// One decoding step that never throws: a malformed escape keeps the raw text.
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+// Round 3: every key and value of a page query, decoded by URLSearchParams.
+function queryValues(query: string): string[] {
+  return [...new URLSearchParams(query)].flat();
+}
+
+function boardReturnProblems(
+  record: Record<string, unknown>,
+  forbidden: string[],
+  context: StateContext,
+): string[] {
+  const problems: string[] = [];
   if (typeof record.projectId !== "string" || !ID.test(record.projectId)) {
     problems.push(`projectId ${String(record.projectId)}`);
   }
+  problems.push(...hiddenProblems([record.projectId], context));
   if (typeof record.query !== "string") {
     problems.push(`query ${String(record.query)}`);
   } else {
     const project = typeof record.projectId === "string" ? record.projectId : "x";
     const address = `https://pm.localhost/projects/${project}?${record.query}`;
     problems.push(...addressProblems(address, forbidden).map((item) => `query: ${item}`));
+    problems.push(...hiddenProblems([record.query, ...queryValues(record.query)], context));
   }
   return problems;
 }
 
 // Round 3: every pushState and replaceState of every document of the context, from its start,
 // also the writes that a later purge replaces.
+// Round 2: `page` is the tab that wrote, for the write order of one tab.
 export interface HistoryWrite {
   method: string;
   url: string;
   state: unknown;
+  page?: Page;
 }
 
 export async function recordHistoryWrites(context: BrowserContext): Promise<HistoryWrite[]> {
   const writes: HistoryWrite[] = [];
-  await context.exposeBinding("pmE2eHistory", (_source, write: HistoryWrite) => {
-    writes.push(write);
+  await context.exposeBinding("pmE2eHistory", (source, write: HistoryWrite) => {
+    writes.push({ ...write, page: source.page });
   });
   await context.addInitScript(() => {
     const target = window as unknown as { pmE2eHistory?: (write: unknown) => Promise<void> };
@@ -132,15 +251,68 @@ export async function recordHistoryWrites(context: BrowserContext): Promise<Hist
   return writes;
 }
 
+// Round 3 (packet 048): one phase of a write log: the writes from index `from` until the next
+// phase, and what the test knows of the session in that phase.
+export interface WritePhase {
+  from: number;
+  context: Omit<StateContext, "path">;
+}
+
 // The problems of the recorded history writes of the application: each address and each state.
-export function historyWriteProblems(writes: HistoryWrite[], forbidden: string[]): string[] {
+// The third argument is what the caller knows of the writes: one context for every write, or
+// phases that start at index 0, in ascending order, for example A, signed out, then B.
+export function historyWriteProblems(
+  writes: HistoryWrite[],
+  forbidden: string[],
+  known: Omit<StateContext, "path"> | WritePhase[] = {},
+): string[] {
+  const phases = Array.isArray(known) ? known : [{ from: 0, context: known }];
   const shown = writes.filter((write) => isApplicationAddress(write.url));
   const problems = shown.length === 0 ? ["no history write recorded"] : [];
-  for (const write of shown) {
-    problems.push(...addressProblems(write.url, forbidden));
-    problems.push(...returnStateProblems(write.state, forbidden).map((item) => `${write.url}: ${item}`));
+  if (phases[0]?.from !== 0 || phases.some((phase, index) => index > 0 && phase.from < phases[index - 1].from)) {
+    problems.push(`phases must start at 0 in ascending order: ${phases.map((phase) => phase.from)}`);
   }
+  phases.forEach((phase, index) => {
+    const to = index + 1 < phases.length ? phases[index + 1].from : writes.length;
+    for (const write of writes.slice(phase.from, to).filter((item) => isApplicationAddress(item.url))) {
+      problems.push(...addressProblems(write.url, forbidden));
+      const path = new URL(write.url).pathname;
+      const state = returnStateProblems(write.state, forbidden, { ...phase.context, path });
+      problems.push(...state.map((item) => `write ${writes.indexOf(write)} ${write.url}: ${item}`));
+    }
+  });
   return problems;
+}
+
+// Round 3 (packet 048): the phases of a write log with a session end. The writes of A run until
+// the purge, the signed-out writes run from the purge, and the writes of B run from `second.from`
+// when B signs in later. The purge is the first purge write at `endFrom` or later.
+export function sessionEndPhases(
+  writes: HistoryWrite[],
+  first: string,
+  endFrom: number,
+  second?: { from: number; account: string; hidden: string[] },
+): WritePhase[] {
+  const purge = purgeIndex(writes, endFrom);
+  expect(purge, "the purge write at the session end").toBeGreaterThanOrEqual(0);
+  const phases: WritePhase[] = [
+    { from: 0, context: { account: first } },
+    { from: purge, context: { account: null } },
+  ];
+  if (second !== undefined) {
+    expect(second.from, "B signs in after the purge").toBeGreaterThan(purge);
+    phases.push({ from: second.from, context: { account: second.account, hidden: second.hidden } });
+  }
+  return phases;
+}
+
+// Round 3 (packet 048): the index of the purge at a session end: the first `replaceState` of a
+// null state at index `from` or later. -1 when there is none.
+export function purgeIndex(writes: HistoryWrite[], from: number): number {
+  return writes.findIndex(
+    (write, index) =>
+      index >= from && write.method === "replaceState" && write.state === null && isApplicationAddress(write.url),
+  );
 }
 
 interface BoardData {
@@ -179,6 +351,13 @@ export function project(data: Visible, name: string): Named {
   const found = data.projects.find((item) => item.name === name);
   expect(found, `project ${name}`).toBeDefined();
   return found as Named;
+}
+
+// Round 2 (packet 048): the project and task IDs that user A can read and user B cannot.
+export function onlyFirstIds(first: Visible, second: Visible): string[] {
+  const shared = new Set([...second.projects, ...second.tasks].map((item) => item.id));
+  const own = [...first.projects, ...first.tasks].map((item) => item.id);
+  return [...new Set(own.filter((id) => !shared.has(id)))];
 }
 
 // The names and titles that user A can read and user B cannot. Only these are A's data in a
@@ -457,6 +636,39 @@ export async function returnState(page: Page): Promise<{ projectId?: string } | 
   return page.evaluate(() => window.history.state as { projectId?: string } | null);
 }
 
+// Packet 048: the only history state that the task page of the signed-in user can hold after an
+// account switch: the task opening of that user (rememberTaskOpening(), packet 043 round 3),
+// with the account of that user and the project that this user reads for the task. In-page
+// reads without the X-PM-Interaction marker, as in visibleData().
+// Round 3: each read must answer 200, and each value must be a full ID (or null for the project).
+export async function ownTaskOpening(page: Page): Promise<Record<string, unknown>> {
+  const account = await currentAccount(page);
+  const task = await page.evaluate(async () => {
+    const taskId = window.location.pathname.split("/")[2];
+    const response = await fetch(`/api/v1/tasks/${taskId}`, { cache: "no-store" });
+    const body = response.ok ? ((await response.json()) as { project?: { id?: unknown } | null }) : null;
+    return { taskId, status: response.status, projectId: body?.project === null ? null : body?.project?.id };
+  });
+  expect(task.status, `GET /api/v1/tasks/${task.taskId}`).toBe(200);
+  expect(ID.test(task.taskId), `the task ID ${task.taskId}`).toBe(true);
+  const project = task.projectId;
+  expect(project === null || (typeof project === "string" && ID.test(project)), `project ${String(project)}`).toBe(true);
+  return { account, openingTaskId: task.taskId, openingProjectId: project };
+}
+
+// Round 3 (packet 048): the signed-in account of the page. GET /api/v1/me must answer 200 with a
+// full ID, so an error answer can never switch the account check off.
+export async function currentAccount(page: Page): Promise<string> {
+  const me = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/me", { cache: "no-store" });
+    const body = response.ok ? ((await response.json()) as { id?: unknown }) : null;
+    return { status: response.status, id: body?.id };
+  });
+  expect(me.status, "GET /api/v1/me").toBe(200);
+  expect(typeof me.id === "string" && ID.test(me.id), `the account ID ${String(me.id)}`).toBe(true);
+  return me.id as string;
+}
+
 export async function storedSeeds(page: Page): Promise<string[]> {
   return page.evaluate(async (seed) => {
     const found = [];
@@ -503,8 +715,13 @@ export async function shownText(page: Page): Promise<string> {
 
 // The page text, the values of the form fields and the history state of the current entry hold
 // no forbidden text. The browser storage and the Cache Storage are empty: the application keeps
-// no data there (DEC-29.5).
-export async function expectNoStoredData(page: Page, forbidden: string[]): Promise<void> {
+// no data there (DEC-29.5). Round 2 (packet 048): `context` says who is signed in, so the state
+// check also fails on the account stamp or the task opening of another account.
+export async function expectNoStoredData(
+  page: Page,
+  forbidden: string[],
+  context: Omit<StateContext, "path"> = {},
+): Promise<void> {
   const state = await page.evaluate(async () => ({
     text: document.body.innerText,
     fields: [
@@ -516,6 +733,7 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
       .map((field) => field.value),
     history: JSON.stringify(window.history.state) ?? "",
     historyState: window.history.state as unknown,
+    path: window.location.pathname,
     storage: [localStorage.length, sessionStorage.length],
     caches: "caches" in window ? (await caches.keys()).length : 0,
   }));
@@ -524,7 +742,8 @@ export async function expectNoStoredData(page: Page, forbidden: string[]): Promi
     expect(state.fields.join("\n"), `a form field holds "${text}"`).not.toContain(text);
     expect(state.history, `history state holds "${text}"`).not.toContain(text);
   }
-  expect(returnStateProblems(state.historyState, forbidden), "history state").toEqual([]);
+  const problems = returnStateProblems(state.historyState, forbidden, { ...context, path: state.path });
+  expect(problems, "history state").toEqual([]);
   expect(state.storage, "localStorage and sessionStorage").toEqual([0, 0]);
   expect(state.caches, "Cache Storage").toBe(0);
 }
@@ -535,17 +754,21 @@ export async function expectSignedOut(page: Page, forbidden: string[]): Promise<
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expect(page.getByText(SIGNED_IN_PREFIX)).toHaveCount(0);
   await expect(page.getByRole("button", { name: SIGN_OUT })).toHaveCount(0);
-  await expectNoStoredData(page, forbidden);
+  // Round 2: a signed-out page holds no account stamp and no task opening.
+  await expectNoStoredData(page, forbidden, { account: null });
   const status = await page.evaluate(async () => (await fetch("/api/v1/me")).status);
   expect(status, "GET /api/v1/me").toBe(401);
 }
 
-// The view of user B: B's user bar, and none of A's texts.
+// The view of user B: B's user bar, and none of A's texts. Round 2 (packet 048): the history
+// state holds only the account stamp of B, and no ID in `hidden` (the IDs that only A reads).
 export async function expectSignedInAs(
   page: Page,
   person: SyntheticUser,
   forbidden: string[],
+  hidden: string[] = [],
 ): Promise<void> {
   await expect(page.getByText(signedInText(person))).toBeVisible();
-  await expectNoStoredData(page, forbidden);
+  const account = await currentAccount(page);
+  await expectNoStoredData(page, forbidden, { account, hidden });
 }

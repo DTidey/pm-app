@@ -17,8 +17,11 @@ import {
   focusTab,
   historyStep,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   loginOnDex,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -68,9 +71,13 @@ test("an expired session shows no signed-in data, and the next action signs in a
   const cacheNotUsed = await recordCacheNotUsed(context, three);
 
   let taskPath = "";
+  // Round 3 (packet 048): the accounts and the write indexes of the session phases.
+  let firstAccount = "";
+  let endFrom = 0;
   const data = await test.step("A signs in in tab one and opens a task page from the board", async () => {
     await focusTab(context, one);
     await signIn(one, person);
+    firstAccount = await currentAccount(one);
     await one.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(one.getByRole("link", { name: "Data warehouse" })).toBeVisible();
     const visible = await visibleData(one);
@@ -128,6 +135,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
 
   await test.step("tab one gets the focus: the sign-in link, no return state, no seeds", async () => {
+    endFrom = historyWrites.length;
     await focusTab(context, one);
     await expectSignedOut(one, forbidden);
     expect(await one.evaluate(() => window.history.state), "the board return state").toBeNull();
@@ -141,14 +149,19 @@ test("an expired session shows no signed-in data, and the next action signs in a
   });
 
   const signInFrom = tabs.reportsOf(one).mark();
+  const secondFrom = historyWrites.length;
+  let secondAccount = "";
   const secondData = await test.step("the next action in tab one signs in again, as B", async () => {
     await focusTab(context, one);
     await one.getByRole("link", { name: "Sign in" }).click();
     await loginOnDex(one, second);
+    secondAccount = await currentAccount(one);
     return visibleData(one);
   });
   // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
   // gets.
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(data, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(person, onlyFirst(data, secondData)),
     MY_TASKS,
@@ -159,7 +172,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
 
   await test.step("B uses Back and Forward in tab one through the entries of A", async () => {
     const seen = await backAndForward(one, "/projects", 8, () =>
-      expectSignedInAs(one, second, forbiddenForSecond),
+      expectSignedInAs(one, second, forbiddenForSecond, hiddenForSecond),
     );
     console.log(`session expiry: pages of B ${JSON.stringify(seen)}`);
     expect(seen, "the task page entry of A").toContain(taskPath);
@@ -171,7 +184,7 @@ test("an expired session shows no signed-in data, and the next action signs in a
     const from = tabs.reportsOf(three).mark();
     expect(await historyStep(three, "back"), "a Back entry").toBe(true);
     expect(new URL(three.url()).pathname).toBe(taskPath);
-    await expectSignedInAs(three, second, forbiddenForSecond);
+    await expectSignedInAs(three, second, forbiddenForSecond, hiddenForSecond);
     expectRestoredFromCache(tabs.reportsOf(three).reports, taskPath, cacheNotUsed, from);
   });
 
@@ -191,7 +204,9 @@ test("an expired session shows no signed-in data, and the next action signs in a
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the expiry").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
-    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+    const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };
+    const phases = sessionEndPhases(historyWrites, firstAccount, endFrom, second);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

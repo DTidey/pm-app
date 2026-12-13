@@ -25,3 +25,60 @@
 ## Why a sorted narrow board has no drag
 - With one column shown, a drag can only reorder inside that column. A sort turns the reorder off (KX-11), so the drag can do nothing.
 - A native drag that can do nothing still blocks the background loads while it runs. Move to stays as the way to change the column.
+
+# Packet 048, review round 3 (Codex review of 77387ff)
+
+## Why the test holds the task read of B
+- The openings of A and B hold the same IDs. Round 2 showed the order of the writes.
+- A regression can keep the opening of A and stamp it again after any read of B. That regression gives the same order.
+- The test now holds the task reads of tab two after the switch. While they wait, the state of tab two must stay `null`.
+- The test releases the reads with the real answer for B, but with Data warehouse as the project. B reads Data warehouse, and the opening of A names Website relaunch.
+- So an opening with Data warehouse can come only from the released answer to B.
+
+## Why the hold reads the real answer in the page
+- `route.fetch()` reads from Node. Node does not trust the throwaway CA of the run, so the read fails.
+- The hold reads the answer with `fetch()` in tab two, with a test header. The route lets that read pass, and the evidence does not count it.
+- The constructed answer carries `Cache-Control: no-store`, so the caching check stays meaningful for the real answers.
+
+## Why only 200 answers count
+- An error answer of the task read does not load the task, so it cannot write an opening. The evidence records the status of each answer, and only a 200 answer counts.
+
+## Why the hidden-ID check reads the decoded query
+- A board return query such as `project=<ID>` names a project. The query passes `URLSearchParams`, which decodes each key and value. The check decodes once more and ignores the letter case.
+- Addresses get no hidden-ID check. An address of an entry of A legitimately holds the IDs of A, and DEC-29.5 allows IDs in addresses.
+
+## Why the write log has phases
+- Without a session, the check accepted an opening of A after the purge, when a later write cleared it again.
+- Each case now splits its log into three phases:
+  - the writes of A
+  - the signed-out writes, from the purge
+  - the writes of B, from the sign-in of B.
+- The signed-out phase starts at the purge write, not at the sign-out action. A navigation of A before the purge legitimately carries the account of A.
+
+## Why the account read checks its status
+- An error answer of `/me` gave `undefined` as the account, and the account rule then checked nothing. `currentAccount()` now requires the status 200 and a full ID.
+
+## Why `make e2e-clean` did not run
+- The run removed every container, network, volume, image tag and folder of its own. No `pm-app-e2e-*` container was left.
+
+# Packet 048, review round 4 (Codex review of a5f0374, final round)
+
+## Why the changed answer moved into its own case
+- Round 3 changed the project of the answer in the packet 034 case. B then returned to Data warehouse, so the case no longer checked the board of packet 034.
+- The packet 034 case now gets the real answer. It checks the board of B exactly: the path of Website relaunch, no query and the state `{account: <B>}`.
+- The new case keeps the proof of round 3: the opening of B names Data warehouse, so it comes from the answer to B.
+
+## Why the reads go in order
+- Round 3 released every held read at once. So the run did not show what the old read from before the purge does when it ends late.
+- Each held read now has its own release. The reads after the purge go first. The old read goes last, and the writes, the state and the view must stay the same.
+
+## Why the test waits for a stable view before the old read
+- The first round 4 run failed: the view gained the assignee picker of B after the snapshot. The picker comes from the own read of B, not from the old read.
+- The test now waits for the picker and for the same view over two reads, 250 milliseconds apart. Then it releases the old read.
+
+## Why F4, F5 and F6 stay open
+- David made round 4 the final round and moved F4, F5 and F6 out of it. The PR draft lists each one under "Open Risks" and "Follow-ups".
+
+## Why three animation frames and no timer
+- The repository test `test_tests_use_roles_and_no_sleep` forbids `setTimeout` in `e2e/tests/`. The first wait after the old read used a timer of 0 milliseconds.
+- Three animation frames replace it. Tasks that the old answer queues run between the frames.

@@ -10,6 +10,8 @@ import {
   expectSignedOut,
   focusTab,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   project,
   recordAddresses,
   recordApiCaching,
@@ -112,9 +114,12 @@ for (const order of ORDERS) {
     const [page, other] = [await context.newPage(), await context.newPage()];
     const addresses = recordAddresses(page);
 
+    // Round 3 (packet 048): the account of A and the write index of the session end.
+    let firstAccount = "";
     const data = await test.step("A signs in and opens a task page from the board", async () => {
       await focusTab(context, page);
       await signIn(page, person);
+      firstAccount = await currentAccount(page);
       await page.goto("/projects");
       const visible = await visibleData(page);
       const warehouse = project(visible, "Data warehouse");
@@ -136,6 +141,7 @@ for (const order of ORDERS) {
     ]);
 
     const shownBefore = await shownText(page);
+    const endFrom = historyWrites.length;
     const answers = await test.step("the session ends on the server, and one answer waits", async () => {
       await endSessionOnServer(page);
       await holdCacheDelete(page);
@@ -172,7 +178,8 @@ for (const order of ORDERS) {
       test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
       expect(leaks, "frames with signed-in content or data of A after the 401").toEqual([]);
       expectIdOnlyAddresses(addresses, forbidden);
-      expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+      const phases = sessionEndPhases(historyWrites, firstAccount, endFrom);
+      expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
       expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
     });
   });

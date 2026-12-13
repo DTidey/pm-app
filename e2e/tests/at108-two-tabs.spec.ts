@@ -13,7 +13,10 @@ import {
   firstUserTexts,
   focusTab,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -54,9 +57,13 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
 
   // Round 4 (F5): tab one also signs out from a task page with a board return state.
   let taskPath = "";
+  // Round 3 (packet 048): the accounts and the write indexes of the session phases.
+  let firstAccount = "";
+  let endFrom = 0;
   const data = await test.step("A signs in in tab one and opens a task page from the board", async () => {
     await focusTab(context, one);
     await signIn(one, person);
+    firstAccount = await currentAccount(one);
     await one.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(one.getByRole("link", { name: "Private budget" })).toBeVisible();
     const visible = await visibleData(one);
@@ -109,6 +116,7 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     await focusTab(context, one);
     tabs.arm();
     const writesBefore = historyWrites.length;
+    endFrom = writesBefore;
     await signOut(one);
     await expect(one.getByText("You are signed out of the service.")).toBeVisible();
     expect(await returnState(one), "the history state of tab one").toBeNull();
@@ -138,6 +146,7 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
   });
 
   const signInFrom = reportsOne.mark();
+  const secondFrom = historyWrites.length;
   await test.step("B signs in in tab one: the shared storage is empty before B's first view", async () => {
     await focusTab(context, one);
     await one.goto("/");
@@ -146,13 +155,16 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     expect(await storedSeeds(one), "seeded entries at B's first view").toEqual([]);
   });
   const secondData = await visibleData(one);
+  const secondAccount = await currentAccount(one);
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(data, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(person, onlyFirst(data, secondData)),
     MY_TASKS,
     CREATE_TASK,
     "Search projects and tasks",
   ];
-  await expectSignedInAs(one, second, forbiddenForSecond);
+  await expectSignedInAs(one, second, forbiddenForSecond, hiddenForSecond);
 
   await test.step("no frame of either tab after the sign-out showed data of A", async () => {
     // Tab one clears before it renders. Tab two learns of the sign-out at its focus (focusLeaks,
@@ -168,7 +180,9 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the sign-out").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
-    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+    const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };
+    const phases = sessionEndPhases(historyWrites, firstAccount, endFrom, second);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

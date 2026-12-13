@@ -3,9 +3,10 @@
 // filter (packet 024) in two tabs. User B signs in in a third tab, and the callback ends the
 // session of A. Each tab of A shows only B at its next focus: no search term, no filter and no
 // data of A.
-import { expect, test } from "@playwright/test";
+import { type Page, type Request, type Route, expect, test } from "@playwright/test";
 
 import {
+  type HistoryWrite,
   backAndForward,
   expectIdOnlyAddresses,
   expectRestoredFromCache,
@@ -16,6 +17,8 @@ import {
   historyWriteProblems,
   loginOnDex,
   onlyFirst,
+  onlyFirstIds,
+  ownTaskOpening,
   project,
   recordAddresses,
   recordApiCaching,
@@ -29,7 +32,7 @@ import {
   storedSeeds,
   visibleData,
 } from "./browser-state";
-import { MY_TASKS, PROJECTS, USERS, card, column, signIn, signedInText } from "./support";
+import { MY_TASKS, type Named, PROJECTS, USERS, card, column, signIn, signedInText } from "./support";
 
 const first = USERS.owner;
 const second = USERS.contributor;
@@ -92,6 +95,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(card(column(two, "To Do"), KNOWN_TASK)).toBeVisible();
   });
 
+  // Packet 048: the account of A, from the task opening of A on the task page of tab two.
+  let firstAccount = "";
+  let secondAccount = "";
   await test.step("tab two: the return from the known task restores the filter for A", async () => {
     await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
     await expect(two).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
@@ -102,6 +108,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await card(column(two, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
     await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
     expect((await returnState(two))?.projectId, "the board return state of A").toBe(website.id);
+    const opening = await ownTaskOpening(two);
+    await expect.poll(() => returnState(two), "the task opening of A").toMatchObject(opening);
+    firstAccount = String(opening.account);
   });
 
   await test.step("seed the session storage of tabs one and two", async () => {
@@ -121,6 +130,16 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await three.goto(OTHER_DOCUMENT);
   });
 
+  // Round 2 (packet 048): the history writes of tab two after the switch, and each read of the
+  // known task by tab two, with the number of those writes at its request and at its answer.
+  const switchMark = historyWrites.length;
+  const tabTwoWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === two);
+  const knownTaskPath = `/api/v1/tasks/${firstData.tasks.find((task) => task.title === KNOWN_TASK)?.id}`;
+  // Round 4 (packet 048): tab two holds each read of the known task after the switch. Each read has
+  // its own release, so the test releases the reads after the purge first, and the old read from
+  // before the purge last. The released reads get the real answer of the server.
+  const hold = await holdTaskReads(two, knownTaskPath, () => tabTwoWrites().length, continueRead);
+
   const shownBefore = [await shownText(one), await shownText(two)];
   const secondData = await test.step("tab three: B signs in through Dex in the same browser", async () => {
     tabs.arm();
@@ -129,17 +148,19 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await loginOnDex(three, second);
     return visibleData(three);
   });
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
   const forbidden = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     SEARCH_TERM,
   ];
   // The text filter is never in an address or a history state (KX-07).
   const notInAddresses = [...forbidden, TEXT_TERM];
-  await expectSignedInAs(three, second, forbidden);
+  await expectSignedInAs(three, second, forbidden, hiddenForSecond);
 
   await test.step("tab one gets the focus: B on My tasks with the default filters", async () => {
     await focusTab(context, one);
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
     await expect(one.getByRole("heading", { name: MY_TASKS })).toBeVisible();
     expect(new URL(one.url()).search, "the filter of A in the address").toBe("");
     await expect(one.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
@@ -152,34 +173,45 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await one.goBack({ waitUntil: "commit" });
     await expect(one).toHaveURL(/\/search$/);
     await expect(one.getByText(/^Enter a project name, a task title/)).toBeVisible();
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
   });
 
   await test.step("B uses Back and Forward in tab one through the entries of A", async () => {
-    await backAndForward(one, "/", 4, () => expectSignedInAs(one, second, forbidden));
+    await backAndForward(one, "/", 4, () => expectSignedInAs(one, second, forbidden, hiddenForSecond));
     await expect(one).toHaveURL(/\/search$/);
     expect(await historyStep(one, "forward"), "the My tasks entry").toBe(true);
     await expect(one).toHaveURL(/\/my-tasks$/);
-    await expectSignedInAs(one, second, forbidden);
+    await expectSignedInAs(one, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab two gets the focus: B on the task page, with no return state of A", async () => {
     await focusTab(context, two);
-    await expectSignedInAs(two, second, forbidden);
-    await expect(two.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
-    expect(await returnState(two), "the board return state of A").toBeNull();
+    const evidence = await expectOwnOpeningOfB(two, hold, tabTwoWrites, firstAccount, {
+      bar: signedInText(second),
+      heading: new RegExp(`^${KNOWN_TASK} `),
+      check: () => expectSignedInAs(two, second, forbidden, hiddenForSecond),
+      realProject: website.id,
+      writtenProject: website.id,
+    });
+    secondAccount = evidence.account;
     expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
   });
 
   await test.step("B returns to the board from the task: the filter stays empty", async () => {
     await two.getByRole("link", { name: "Back to board" }).click();
     await expect(column(two, "To Do")).toBeVisible();
+    // Round 4 (packet 048): the board of packet 034, Website relaunch, with no query and only the
+    // account stamp of B in its new entry.
+    expect(new URL(two.url()).pathname, "the board of B").toBe(`/projects/${website.id}`);
     expect(new URL(two.url()).search, "the filter of A in the address").toBe("");
+    await expect.poll(() => returnState(two), "the state of the board entry of B").toEqual({
+      account: secondAccount,
+    });
     await expect(two.getByText("No filters.")).toBeVisible();
     await two.getByRole("button", { name: "Show filters" }).click();
     await expect(two.getByLabel("Title or ID")).toHaveValue("");
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
   });
 
   await test.step("B goes Back to the filtered board entry of A: the filter stays empty", async () => {
@@ -194,23 +226,23 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expect(two.getByLabel("Title or ID")).toHaveValue("");
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
     expect(await returnState(two), "the state of the entry of A").toBeNull();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
     expect(await historyStep(two, "forward"), "the task page entry").toBe(true);
     expect(await historyStep(two, "forward"), "the board entry of B").toBe(true);
     await expect(column(two, "To Do")).toBeVisible();
     await expect(two.getByText("No filters.")).toBeVisible();
-    await expectSignedInAs(two, second, forbidden);
+    await expectSignedInAs(two, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab three: the project list of B", async () => {
     await focusTab(context, three);
     await three.getByRole("link", { name: PROJECTS, exact: true }).click();
     await expect(three.getByRole("link", { name: "Website relaunch" })).toBeVisible();
-    await expectSignedInAs(three, second, forbidden);
+    await expectSignedInAs(three, second, forbidden, hiddenForSecond);
   });
 
   await test.step("tab three: Back to the board of A from the cache, then Forward, as B", async () => {
-    const check = () => expectSignedInAs(three, second, forbidden);
+    const check = () => expectSignedInAs(three, second, forbidden, hiddenForSecond);
     const from = tabs.reportsOf(three).mark();
     await backAndForward(three, privatePath, 6, check, async () => {
       expectRestoredFromCache(tabs.reportsOf(three).reports, privatePath, cacheNotUsed, from);
@@ -233,7 +265,318 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with data of A after the switch").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), notInAddresses);
-    expect(historyWriteProblems(historyWrites, notInAddresses), "history writes").toEqual([]);
+    // Round 2 (packet 048): after the switch, every write holds only the account of B and no ID
+    // that only A reads. Round 3: before the switch, every stamp is the account of A.
+    const phases = [
+      { from: 0, context: { account: firstAccount } },
+      { from: switchMark, context: { account: secondAccount, hidden: hiddenForSecond } },
+    ];
+    expect(historyWriteProblems(historyWrites, notInAddresses, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
+
+// Round 4 (packet 048): the task opening of B comes from the answer to B, not from the memory of
+// A. A and B read the same task in the same project, so the test changes the project of the
+// answer to B: the held reads get the real answer with Data warehouse as the project. B reads Data
+// warehouse, and the opening of A names Website relaunch.
+test("after an account switch the task opening comes from the answer to B (AT-108)", async ({
+  context,
+}) => {
+  const historyWrites = await recordHistoryWrites(context);
+  const [one, two] = [await context.newPage(), await context.newPage()];
+
+  const firstData = await test.step("A signs in in tab one and opens the known task from the board", async () => {
+    await focusTab(context, one);
+    await signIn(one, first);
+    const data = await visibleData(one);
+    await one.goto(`/projects/${project(data, "Website relaunch").id}`);
+    await card(column(one, "To Do"), KNOWN_TASK).getByRole("link", { name: KNOWN_TASK }).click();
+    await expect(one.getByRole("heading", { level: 2, name: new RegExp(`^${KNOWN_TASK} `) })).toBeVisible();
+    return data;
+  });
+  const website = project(firstData, "Website relaunch");
+  const warehouse = project(firstData, "Data warehouse");
+  const opening = await ownTaskOpening(one);
+  await expect.poll(() => returnState(one), "the task opening of A").toMatchObject(opening);
+  const firstAccount = String(opening.account);
+
+  const switchMark = historyWrites.length;
+  const tabOneWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === one);
+  const knownTaskPath = `/api/v1/tasks/${String(opening.openingTaskId)}`;
+  const hold = await holdTaskReads(one, knownTaskPath, () => tabOneWrites().length, warehouseAnswer(knownTaskPath, warehouse));
+
+  const secondData = await test.step("tab two: B signs in through Dex in the same browser", async () => {
+    await focusTab(context, two);
+    await two.goto("/auth/login");
+    await loginOnDex(two, second);
+    return visibleData(two);
+  });
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
+  const forbidden = firstUserTexts(first, onlyFirst(firstData, secondData));
+  expect(hiddenForSecond, "B reads Data warehouse").not.toContain(warehouse.id);
+
+  let secondAccount = "";
+  await test.step("tab one gets the focus: the opening of B names the project of the answer", async () => {
+    await focusTab(context, one);
+    const evidence = await expectOwnOpeningOfB(one, hold, tabOneWrites, firstAccount, {
+      bar: signedInText(second),
+      heading: new RegExp(`^${KNOWN_TASK} `),
+      check: () => expectSignedInAs(one, second, forbidden, hiddenForSecond),
+      realProject: website.id,
+      writtenProject: warehouse.id,
+    });
+    secondAccount = evidence.account;
+  });
+
+  await test.step("every history write holds only the account of its phase", async () => {
+    const phases = [
+      { from: 0, context: { account: firstAccount } },
+      { from: switchMark, context: { account: secondAccount, hidden: hiddenForSecond } },
+    ];
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
+  });
+});
+
+// Round 2 (packet 048): one history write in the evidence of the write order. It names the keys
+// and the account, never a value.
+function describeWrite(write: HistoryWrite, second: string, first: string): string {
+  const path = new URL(write.url).pathname.replace(/[0-9a-f-]{36}/g, "<id>");
+  if (write.state === null || typeof write.state !== "object") {
+    return `${write.method} ${path} ${String(write.state)}`;
+  }
+  const record = write.state as Record<string, unknown>;
+  const owner = record.account === second ? "B" : record.account === first ? "A" : "other";
+  return `${write.method} ${path} ${Object.keys(record).sort().join("+")} (account ${owner})`;
+}
+
+function sameState(state: unknown, expected: Record<string, unknown>): boolean {
+  if (state === null || typeof state !== "object") {
+    return false;
+  }
+  const record = state as Record<string, unknown>;
+  const keys = Object.keys(expected);
+  return Object.keys(record).length === keys.length && keys.every((key) => record[key] === expected[key]);
+}
+
+// Round 3 (packet 048): the header of the real read that answers a held read. The hold lets it
+// pass, and the evidence does not count it.
+const BYPASS = "x-pm-e2e-bypass";
+
+// Round 4 (packet 048): the held reads of the known task in one tab. `requested` and `answered`
+// count the writes of the tab after the switch at the request and at the end of each read.
+interface HeldRead {
+  requested: number;
+  outcome: string;
+  release: () => void;
+}
+type Answer = (page: Page, route: Route) => Promise<string>;
+interface TaskReadHold {
+  held: HeldRead[];
+  loads: { requested: number; answered: number; status: number }[];
+  releaseAfterPurge: () => void;
+  releaseBeforePurge: () => void;
+  stop: () => Promise<void>;
+}
+
+async function holdTaskReads(page: Page, path: string, writes: () => number, answer: Answer): Promise<TaskReadHold> {
+  const held: HeldRead[] = [];
+  const loads: TaskReadHold["loads"] = [];
+  const requests = new Map<Request, number>();
+  let passAfterPurge = false;
+  const isTaskRead = (request: Request) =>
+    request.method() === "GET" && new URL(request.url()).pathname === path && request.headers()[BYPASS] === undefined;
+  page.on("request", (request) => {
+    if (isTaskRead(request)) {
+      requests.set(request, writes());
+    }
+  });
+  // The status of each read is part of the evidence. A failed read has the status 0.
+  const finished = (request: Request, answered: number, status: number) => {
+    const requested = requests.get(request);
+    if (requested !== undefined) {
+      loads.push({ requested, answered, status });
+    }
+  };
+  page.on("requestfinished", (request) => {
+    const answered = writes();
+    void request.response().then(
+      (response) => finished(request, answered, response?.status() ?? 0),
+      () => finished(request, answered, 0),
+    );
+  });
+  page.on("requestfailed", (request) => finished(request, writes(), 0));
+  const hold = async (route: Route) => {
+    if (!isTaskRead(route.request())) {
+      await route.fallback();
+      return;
+    }
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read: HeldRead = { requested: writes(), outcome: "held", release };
+    held.push(read);
+    if (passAfterPurge && read.requested >= 1) {
+      release();
+    }
+    await gate;
+    read.outcome = await answer(page, route);
+  };
+  const isPath = (url: URL) => url.pathname === path;
+  await page.route(isPath, hold);
+  return {
+    held,
+    loads,
+    releaseAfterPurge: () => {
+      passAfterPurge = true;
+      held.filter((read) => read.requested >= 1).forEach((read) => read.release());
+    },
+    releaseBeforePurge: () => held.filter((read) => read.requested === 0).forEach((read) => read.release()),
+    stop: async () => {
+      held.forEach((read) => read.release());
+      await page.unroute(isPath, hold);
+    },
+  };
+}
+
+// The real answer of the server.
+async function continueRead(_page: Page, route: Route): Promise<string> {
+  try {
+    await route.continue();
+    return "continued";
+  } catch (error) {
+    return `not continued: ${String(error).split("\n")[0]}`;
+  }
+}
+
+interface OpeningChecks {
+  bar: string;
+  heading: RegExp;
+  check: () => Promise<void>;
+  // The project of the task as B reads it, and the project that the opening of B must name.
+  realProject: string;
+  writtenProject: string;
+}
+
+// Round 4 (packet 048): the task page of B after the switch, with the held reads. The state stays
+// null while they wait. The reads after the purge go first, and the opening of B follows them.
+// The old read from before the purge goes last, and it changes neither the state nor the view.
+async function expectOwnOpeningOfB(
+  page: Page,
+  hold: TaskReadHold,
+  writesOf: () => HistoryWrite[],
+  firstAccount: string,
+  checks: OpeningChecks,
+): Promise<{ account: string }> {
+  await expect(page.getByText(checks.bar)).toBeVisible();
+  const afterPurge = () => hold.held.filter((read) => read.requested >= 1).length;
+  await expect.poll(afterPurge, "a held task read after the purge").toBeGreaterThan(0);
+  await checks.check();
+  expect(await returnState(page), "the state while the reads wait").toBeNull();
+  const whileHeld = writesOf().map((write) => write.state);
+  expect(whileHeld, "the writes while the reads wait").toEqual(whileHeld.map(() => null));
+  const releasedAt = writesOf().length;
+  hold.releaseAfterPurge();
+  await expect(page.getByRole("heading", { level: 2, name: checks.heading })).toBeVisible();
+  const opened = (write: HistoryWrite) => JSON.stringify(write.state ?? null).includes("openingTaskId");
+  await expect.poll(() => writesOf().some(opened), "a task opening write").toBe(true);
+  const writes = writesOf();
+  await expectOldReadChangesNothing(page, hold, writesOf);
+  const loads = [...hold.loads];
+  await hold.stop();
+  const own = await ownTaskOpening(page);
+  const account = String(own.account);
+  expect(own.account, "the account of B").not.toBe(firstAccount);
+  expect(own.openingProjectId, "the project of the task, as B reads it").toBe(checks.realProject);
+  const expected = { ...own, openingProjectId: checks.writtenProject };
+  const evidence = [
+    `writes ${writes.map((write) => describeWrite(write, account, firstAccount)).join(" | ")}`,
+    `released after write ${releasedAt}`,
+    `held reads ${JSON.stringify(hold.held.map(({ requested, outcome }) => ({ requested, outcome })))}`,
+    `task reads ${JSON.stringify(loads)}`,
+  ].join("; ");
+  console.log(`account switch: the task page of B after the switch: ${evidence}`);
+  test.info().annotations.push({ type: "write order", description: evidence });
+  expectWriteOrder(writes, loads, expected, releasedAt);
+  await expect.poll(() => returnState(page), "only the task opening of B").toEqual(expected);
+  return { account };
+}
+
+// Round 4 (F3): release the old read from before the purge. Wait until it ends, and until the page
+// painted three times. The writes, the state and the view stay as they were.
+async function expectOldReadChangesNothing(page: Page, hold: TaskReadHold, writesOf: () => HistoryWrite[]) {
+  // The page of B first ends its own reads, for example the people of the assignee picker. Then
+  // the view stays the same over two reads.
+  await expect(page.getByText("Add assignee", { exact: true }).first()).toBeVisible();
+  let last = "";
+  const stable = async () => {
+    const now = await shownText(page);
+    const same = now === last;
+    last = now;
+    return same;
+  };
+  await expect.poll(stable, { message: "a stable view of B", intervals: [250] }).toBe(true);
+  const before = { writes: writesOf().length, state: await returnState(page), view: await shownText(page) };
+  const old = hold.held.filter((read) => read.requested === 0).length;
+  expect(old, "the old task read from before the purge").toBeGreaterThan(0);
+  hold.releaseBeforePurge();
+  const ended = () => hold.loads.filter((load) => load.requested === 0).length;
+  await expect.poll(ended, "the end of the old task read").toBeGreaterThanOrEqual(old);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))),
+  );
+  expect(writesOf().length, "writes after the old read").toBe(before.writes);
+  expect(await returnState(page), "the state after the old read").toEqual(before.state);
+  expect(await shownText(page), "the view after the old read").toBe(before.view);
+}
+
+// The purge first, every write before the opening null, the opening after the release, and a
+// 200 read after the purge that ends between the release and the opening.
+function expectWriteOrder(
+  writes: HistoryWrite[],
+  loads: TaskReadHold["loads"],
+  expected: Record<string, unknown>,
+  releasedAt: number,
+) {
+  expect(writes.length, "writes after the switch").toBeGreaterThan(0);
+  expect(writes[0].state, "the first write after the switch: the purge").toBeNull();
+  const at = writes.findIndex((write) => sameState(write.state, expected));
+  expect(at, "the write of the task opening of B").toBeGreaterThan(0);
+  expect(at, "the opening of B comes after the release").toBeGreaterThanOrEqual(releasedAt);
+  expect(writes.slice(0, at).map((write) => write.state), "the writes before it").toEqual(
+    Array.from({ length: at }, () => null),
+  );
+  const byLoadOfB = loads.some(
+    (load) => load.status === 200 && load.requested >= 1 && load.answered >= releasedAt && load.answered <= at,
+  );
+  expect(byLoadOfB, "a 200 task read after the purge ends before the opening").toBe(true);
+}
+
+// Round 3 (packet 048): the real answer of the server for B, read in the page with the session
+// cookie of B. A 200 body gets Data warehouse as its project. Any other status passes through
+// unchanged. A read that the page cancelled cannot get an answer.
+function warehouseAnswer(path: string, warehouse: Named): Answer {
+  return async (page, route) => {
+    const real = await page.evaluate(
+      async ({ url, header }) => {
+        const response = await fetch(url, { cache: "no-store", headers: { [header]: "1" } });
+        return { status: response.status, body: await response.text() };
+      },
+      { url: path, header: BYPASS },
+    );
+    let body = real.body;
+    if (real.status === 200) {
+      const task = JSON.parse(body) as { project: Record<string, unknown> | null };
+      body = JSON.stringify({ ...task, project: { ...task.project, id: warehouse.id, name: warehouse.name } });
+    }
+    const headers = { "content-type": "application/json", "cache-control": "no-store" };
+    try {
+      await route.fulfill({ status: real.status, headers, body });
+      return `fulfilled ${real.status}`;
+    } catch (error) {
+      return `not fulfilled: ${String(error).split("\n")[0]}`;
+    }
+  };
+}

@@ -12,8 +12,11 @@ import {
   firstUserTexts,
   historyStep,
   historyWriteProblems,
+  sessionEndPhases,
+  currentAccount,
   isApplicationAddress,
   onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -49,8 +52,12 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   const reports = tabs.reportsOf(page);
   let filteredPath = "";
 
+  // Round 3 (packet 048): the accounts and the write indexes of the session phases.
+  let firstAccount = "";
+  let endFrom = 0;
   const firstData = await test.step("A signs in", async () => {
     await signIn(page, first);
+    firstAccount = await currentAccount(page);
     await page.goto("/projects");
     return visibleData(page);
   });
@@ -82,6 +89,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
 
   await test.step("A signs out, then Back loads the filtered board entry fresh: no filter", async () => {
     tabs.arm();
+    endFrom = historyWrites.length;
     await signOut(page);
     // The sign-out replaced the document of the filtered entry, so Back loads it fresh, with no
     // account in memory. The confirmed 401 drops the query and the state of the stamped entry.
@@ -125,12 +133,17 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
   });
 
   const signInFrom = reports.mark();
+  const secondFrom = historyWrites.length;
+  let secondAccount = "";
   const secondData = await test.step("B signs in in the same tab", async () => {
     await signIn(page, second);
+    secondAccount = await currentAccount(page);
     return visibleData(page);
   });
   // A's data that B cannot read, A's user bar, and the controls that a Portfolio viewer never
   // gets ("My tasks", "Create task", the search label of a Contributor).
+  // Round 2 (packet 048): the IDs that only A reads. No history state of B names them.
+  const hiddenForSecond = onlyFirstIds(firstData, secondData);
   const forbiddenForSecond = [
     ...firstUserTexts(first, onlyFirst(firstData, secondData)),
     MY_TASKS,
@@ -146,7 +159,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
       steps += 1;
       if (isApplicationAddress(page.url())) {
         seen.push(new URL(page.url()).pathname);
-        await expectSignedInAs(page, second, forbiddenForSecond);
+        await expectSignedInAs(page, second, forbiddenForSecond, hiddenForSecond);
       }
     }
     expect(new URL(page.url()).pathname, "Back reaches the list entry of A").toBe("/projects");
@@ -158,7 +171,7 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     for (let step = 0; step < backSteps; step += 1) {
       expect(await historyStep(page, "forward"), "a Forward entry").toBe(true);
       if (isApplicationAddress(page.url())) {
-        await expectSignedInAs(page, second, forbiddenForSecond);
+        await expectSignedInAs(page, second, forbiddenForSecond, hiddenForSecond);
       }
     }
     expect(new URL(page.url()).pathname).toBe("/");
@@ -176,7 +189,9 @@ test("Back and Forward after sign-out, and for the next user, show no data of A 
     expect(cacheRestores(reports.reports), "restores from the back-forward cache").toBeGreaterThan(0);
     expect(restoreFrameProblems(reports.reports), "restores without a first frame").toEqual([]);
     expectIdOnlyAddresses(addresses, forbidden);
-    expect(historyWriteProblems(historyWrites, forbidden), "history writes").toEqual([]);
+    const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };
+    const phases = sessionEndPhases(historyWrites, firstAccount, endFrom, second);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });

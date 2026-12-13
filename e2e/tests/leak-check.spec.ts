@@ -9,6 +9,7 @@ import {
   addressProblems,
   focusLeaks,
   historyWriteProblems,
+  purgeIndex,
   restoreFrameProblems,
   returnStateProblems,
 } from "./browser-state";
@@ -157,6 +158,7 @@ test("a search field that shows an old term for one frame fails the leak check",
 
 // Packet 034 round 2: an address may hold only the known query keys, each with its own values.
 const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
+const OTHER_ID = "019ae4c0-0000-7000-8000-000000000401";
 
 test("addresses with known query keys and values pass the address check", () => {
   for (const address of [
@@ -239,6 +241,160 @@ test("an account stamp with a full ID passes, and any other account value fails"
   for (const state of [{ account: "owner@example.invalid" }, { account: ID, title: "x" }]) {
     expect(returnStateProblems(state, []), JSON.stringify(state)).not.toEqual([]);
   }
+});
+
+// Packet 048: the task opening of packet 043 round 3 holds IDs only, always with its account. It
+// passes with the account stamp, with or without a board return.
+const ACCOUNT_B = "01a26c3f-e958-74ca-94d1-540f2a330c00";
+const ACCOUNT_A = "01a26c3f-e958-74ca-94d1-540f2a330caa";
+const TASK_PATH = `/tasks/${ID}`;
+
+test("a task opening with full IDs passes the state check", () => {
+  const opening = { openingTaskId: ID, openingProjectId: OTHER_ID, account: ACCOUNT_B };
+  for (const state of [
+    opening,
+    { ...opening, openingProjectId: null },
+    { ...opening, projectId: OTHER_ID, query: "sort=title&dir=asc" },
+    { ...opening, projectId: OTHER_ID, query: "" },
+  ]) {
+    const context = { path: TASK_PATH, account: ACCOUNT_B, hidden: [ACCOUNT_A] };
+    expect(returnStateProblems(state, ["Private budget"], context), JSON.stringify(state)).toEqual([]);
+    expect(returnStateProblems(state, ["Private budget"], { path: TASK_PATH }), JSON.stringify(state)).toEqual([]);
+  }
+  const write: HistoryWrite = { method: "replaceState", url: `https://pm.localhost${TASK_PATH}`, state: opening };
+  expect(historyWriteProblems([write], ["Private budget"])).toEqual([]);
+  expect(historyWriteProblems([write], ["Private budget"], { account: ACCOUNT_B })).toEqual([]);
+});
+
+test("a task opening with data, a non-ID, a missing half or another task fails", () => {
+  const stamp = { account: ACCOUNT_B };
+  for (const state of [
+    { ...stamp, openingTaskId: ID, openingProjectId: "Private budget" },
+    { ...stamp, openingTaskId: "T-1", openingProjectId: OTHER_ID },
+    { ...stamp, openingTaskId: ID, openingProjectId: "P-12" },
+    { ...stamp, openingTaskId: ID },
+    { ...stamp, openingProjectId: OTHER_ID },
+    { ...stamp, openingTaskId: ID, openingProjectId: OTHER_ID, title: "x" },
+    { ...stamp, openingTaskId: ID, openingProjectId: OTHER_ID, projectId: OTHER_ID },
+    { openingTaskId: ID, openingProjectId: OTHER_ID, account: "owner@example.invalid" },
+    { ...stamp, openingTaskId: OTHER_ID, openingProjectId: OTHER_ID },
+    { openingTaskId: ID, openingProjectId: OTHER_ID },
+  ]) {
+    const problems = returnStateProblems(state, ["Private budget"], { path: TASK_PATH });
+    expect(problems, JSON.stringify(state)).not.toEqual([]);
+  }
+  const write: HistoryWrite = {
+    method: "replaceState",
+    url: `https://pm.localhost/projects/${OTHER_ID}`,
+    state: { ...stamp, openingTaskId: ID, openingProjectId: OTHER_ID },
+  };
+  expect(historyWriteProblems([write], [])).not.toEqual([]);
+});
+
+// Round 2 (packet 048): each key is compared on its own. A key name that joins the names of a
+// key group with commas is an unknown key, whatever its value.
+test("a key that joins the names of a key group with commas fails the state check", () => {
+  for (const state of [
+    { "openingProjectId,openingTaskId": "Private budget" },
+    { "openingProjectId,openingTaskId": "not-an-id" },
+    { "openingProjectId,openingTaskId": ID },
+    { "account,projectId,query": "not-an-id" },
+    { "account,projectId,query": ID },
+    { "projectId,query": "Private budget" },
+    { account: ACCOUNT_B, "openingProjectId,openingTaskId": ID },
+    {},
+  ]) {
+    const problems = returnStateProblems(state, [], { path: TASK_PATH });
+    expect(problems, JSON.stringify(state)).not.toEqual([]);
+  }
+  const write: HistoryWrite = {
+    method: "replaceState",
+    url: `https://pm.localhost${TASK_PATH}`,
+    state: { "openingProjectId,openingTaskId": "Private budget" },
+  };
+  expect(historyWriteProblems([write], [])).not.toEqual([]);
+});
+
+// Round 2 (packet 048): a signed-out page holds no account stamp and no task opening.
+test("an account stamp or a task opening on a signed-out page fails the state check", () => {
+  const signedOut = { path: TASK_PATH, account: null };
+  expect(returnStateProblems(null, [], signedOut)).toEqual([]);
+  expect(returnStateProblems({ projectId: OTHER_ID, query: "" }, [], signedOut)).toEqual([]);
+  for (const state of [
+    { account: ACCOUNT_A },
+    { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID },
+    { account: ACCOUNT_A, projectId: OTHER_ID, query: "" },
+  ]) {
+    expect(returnStateProblems(state, [], signedOut), JSON.stringify(state)).not.toEqual([]);
+  }
+});
+
+// Round 2 (packet 048): on a page of B, the stamp is the account of B, and no ID that only A reads
+// is in the state.
+test("a stamp of another account or an ID that only A reads fails the state check of B", () => {
+  const signedIn = { path: TASK_PATH, account: ACCOUNT_B, hidden: [ID, "019ae4c0-0000-7000-8000-000000000402"] };
+  const ofB = { account: ACCOUNT_B, openingTaskId: ID, openingProjectId: OTHER_ID };
+  for (const state of [
+    { account: ACCOUNT_A },
+    { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID },
+    { account: ACCOUNT_A, projectId: OTHER_ID, query: "" },
+    ofB,
+    { ...ofB, openingTaskId: ID, openingProjectId: "019ae4c0-0000-7000-8000-000000000402" },
+    { account: ACCOUNT_B, projectId: "019ae4c0-0000-7000-8000-000000000402", query: "" },
+  ]) {
+    expect(returnStateProblems(state, [], signedIn), JSON.stringify(state)).not.toEqual([]);
+  }
+  const visible = { path: TASK_PATH, account: ACCOUNT_B, hidden: ["019ae4c0-0000-7000-8000-000000000402"] };
+  expect(returnStateProblems(ofB, [], visible)).toEqual([]);
+  const write: HistoryWrite = {
+    method: "replaceState",
+    url: `https://pm.localhost${TASK_PATH}`,
+    state: { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID },
+  };
+  expect(historyWriteProblems([write], [], { account: ACCOUNT_B })).not.toEqual([]);
+});
+
+// Round 3 (packet 048): an ID that only A reads fails also inside the query of a board return,
+// plain, percent-encoded or in upper case.
+test("an ID that only A reads in the query of a board return fails the state check of B", () => {
+  const hiddenId = "019ae4c0-0000-7000-8000-000000000402";
+  const context = { path: `/projects/${OTHER_ID}`, account: ACCOUNT_B, hidden: [hiddenId] };
+  const board = { account: ACCOUNT_B, projectId: OTHER_ID };
+  expect(returnStateProblems({ ...board, query: `team=${ID}` }, [], context)).toEqual([]);
+  for (const query of [
+    `project=${hiddenId}`,
+    `project=${encodeURIComponent(hiddenId).replace(/-/g, "%2D")}`,
+    `project=${hiddenId.toUpperCase()}`,
+    `team=${ID}&assignee=${hiddenId}`,
+  ]) {
+    const problems = returnStateProblems({ ...board, query }, [], context);
+    expect(problems.some((item) => item.includes("cannot read")), `${query}: ${problems}`).toBe(true);
+  }
+});
+
+// Round 3 (packet 048): the phases of a write log. A stamp or an opening of A after the purge
+// fails, and so does a stamp of A in the phase of B.
+test("a write of A after the purge fails the phase check of the write log", () => {
+  const url = `https://pm.localhost${TASK_PATH}`;
+  const ofA = { account: ACCOUNT_A, openingTaskId: ID, openingProjectId: OTHER_ID };
+  const writes: HistoryWrite[] = [
+    { method: "replaceState", url, state: ofA },
+    { method: "replaceState", url, state: null },
+    { method: "pushState", url: "https://pm.localhost/", state: null },
+  ];
+  expect(purgeIndex(writes, 0)).toBe(1);
+  expect(purgeIndex(writes, 2)).toBe(-1);
+  const phases = [
+    { from: 0, context: { account: ACCOUNT_A } },
+    { from: 1, context: { account: null } },
+  ];
+  expect(historyWriteProblems(writes, [], phases)).toEqual([]);
+  const late: HistoryWrite[] = [...writes, { method: "replaceState", url, state: ofA }];
+  expect(historyWriteProblems(late, [], phases)).not.toEqual([]);
+  const ofB = [...phases, { from: 3, context: { account: ACCOUNT_B } }];
+  expect(historyWriteProblems(late, [], ofB)).not.toEqual([]);
+  expect(historyWriteProblems(writes, [], [{ from: 1, context: {} }])).not.toEqual([]);
+  expect(historyWriteProblems(writes, [], [phases[1], phases[0]])).not.toEqual([]);
 });
 
 // Round 4 (F6): a restore from the back-forward cache without a first-frame report fails.
