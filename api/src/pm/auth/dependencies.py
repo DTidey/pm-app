@@ -192,7 +192,7 @@ def _http_routes(
     visible routes gives the method "*", so the caller reports it."""
     for context in iter_route_contexts(routes):
         route = context.original_route
-        path = prefix + (context.path or getattr(route, "path", ""))
+        path = prefix + str(context.path or getattr(route, "path", None) or "")
         if isinstance(route, APIRoute):
             dependant = getattr(context, "dependant", None) or route.dependant
             yield path, frozenset(route.methods or ()) & SAFE_METHODS, dependant

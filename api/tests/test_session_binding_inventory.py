@@ -16,6 +16,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
+from starlette.types import Receive, Scope, Send
 
 from identity_support import identity_settings
 from pm.auth import dependencies
@@ -84,6 +85,10 @@ async def _plain(_request: Request) -> Response:
     return JSONResponse({})
 
 
+async def _opaque(scope: Scope, receive: Receive, send: Send) -> None:
+    await JSONResponse({})(scope, receive, send)
+
+
 # AC6 adversarial (round 2): a plain Starlette route under /api/v1, added with add_route(), has no
 # dependant, so the walk reports each of its safe methods. A route outside /api/v1 is ignored.
 def test_adversarial_plain_route_found(app: FastAPI) -> None:
@@ -96,7 +101,7 @@ def test_adversarial_plain_route_found(app: FastAPI) -> None:
 # mount that covers /api/v1 is reported, because the walk cannot see its routes
 def test_adversarial_mounts_found(app: FastAPI) -> None:
     app.router.routes.append(Mount("/api/v1/sub", routes=[Route("/x", _plain)]))
-    app.router.routes.append(Mount("/api", app=_plain))
+    app.router.routes.append(Mount("/api", app=_opaque))
     assert session_binding_problems(app) == [
         "GET /api/v1/sub/x",
         "HEAD /api/v1/sub/x",
