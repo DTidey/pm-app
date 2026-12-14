@@ -286,6 +286,7 @@ async def test_assignees_have_equal_authority(app: FastAPI, world: World, actor:
     owner = await world.browser(app, "owner")
     created = await new_task(owner, team=DATA, project=INTRANET, title="Shared")
     task_id = created["id"]
+    assert (await task_row(world.engine, task_id))["team_id"] == str(DATA)
     for person in ("stranger", "contributor"):  # the add order is not the name order
         assert "Data" not in await team_names(world.engine, world.users[person])
         assert (await assign(owner, task_id, world.users[person])).status == 201
@@ -356,6 +357,9 @@ async def test_assignee_removal_keeps_position(app: FastAPI, world: World) -> No
     assert await assigned_names(world.engine, moved) == ["Contributor", "Stranger"]
     ranks = await _ranks(world, moved)
     assert ranks[0] != created_ranks[0] and ranks[1] != created_ranks[1]
+    # Right before the first removal: the assignees, the ranks and both column orders
+    assert await board_order(world.engine, "project", INTRANET, "todo") == project_order
+    assert await board_order(world.engine, "team", PLATFORM, "todo") == team_order
     for person, left in (("contributor", ["Stranger"]), ("stranger", [])):
         removed = await unassign(owner, moved, world.users[person])
         assert removed.status == 200, removed.body
