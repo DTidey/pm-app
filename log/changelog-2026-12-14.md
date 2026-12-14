@@ -12,3 +12,16 @@
 
 ## Why the bound of the departure check stays
 - David accepted the bound of 10 cards and 5 pages for each reload (PM-113 A). A `task.left_board` is a statement of the server, so it needs no check and counts outside the bound.
+
+# Packet 029, review round 5 (final, David, PM-114 A)
+
+## Why the doubt check lives in requestJson
+- An evicted tab keeps the user bar of A. After B signs in elsewhere, the cookie belongs to B, so a board read answers for B (blocker 1).
+- The first version checked the doubt in the board request gate. The generalising test showed that the create form reads use another path. `requestJson` serves every screen request, so the check now lives there.
+- `/me` uses `apiFetch` directly, so the check does not call itself.
+
+## Why a valid live frame ends the doubt
+- The server accepts `hello` only with the CSRF token of the session of the cookie. A valid frame after `hello` therefore proves that the cookie still belongs to the shown session.
+
+## Why only a live column reload turns a denial into the board purge
+- The column read checks the same project access as the board read (blocker 2). The reload after a user reorder keeps the alert of packet 017, which tells the user what happened to the action.

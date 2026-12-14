@@ -283,7 +283,8 @@ Release policy:
   - API test for AT-132: after a restart of the API process with open connections, the board matches the saved state, with no replay
   - review round 2: a 4001 unmounts every screen before `/me`. A close before the first valid frame checks `/me` before the next retry. Tabs share a session-end signal over `BroadcastChannel` that holds no user data. Every close drops the queued and held reloads of the old connection. The board purge also closes the create form and drops the filter options. Background work keeps the board controls focusable.
   - review round 3: every confirmed session end closes a request gate at once, and every queued board unit carries its access and connection generations. A stale unit sends and reports nothing. A fresh document posts a session-changed signal. The client checks each departure through the API.
-  - review round 4: a loading tab reads `/me` again after a session signal. A running live unit checks its token at each request and answer. A denied board read also closes the create form and drops the filter options. Every `task.left_board` gets its notice. No server code change and no new dependency.
+  - review round 4: a loading tab reads `/me` again after a session signal. A running live unit checks its token at each request and answer. A denied board read also closes the create form and drops the filter options. Every `task.left_board` gets its notice.
+  - review round 5: during a session doubt, every screen answer waits until `/me` confirms the shown user. A live column reload that the API denies runs the board purge. No server code change and no new dependency.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

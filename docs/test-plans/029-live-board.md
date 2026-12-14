@@ -204,3 +204,16 @@ Findings 2 and 5 are Follow-ups (PM-113 A). The spec, "Risks and open items", li
 - `make test`: pytest 3536 passed. Vitest 808 passed in 34 files.
 - `make e2e-dev`: runs A (`ebca3dac45ce`) and B (`8bbf3485f018`) passed 43 tests each.
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 5
+Codex reviewed `3df2f47`. This is the final round (David, PM-114 A). Only blockers 1 and 2 are fixed.
+
+| Finding | Fix | Tests | Mutation run |
+|---|---|---|---|
+| Blocker 1 | `requestJson` holds each answer of a request that started during a session doubt until `/me` confirms the shown user | "an evicted tab never shows the board answer of B under the user bar of A", "after a reconnect, the first valid frame settles the doubt" | Without the check in `requestJson`, 1 test fails. Without the doubt at a live close, 1 test fails |
+| Blocker 1, generalising check | Every kind of board-data read passes through the gate | "during a session doubt, the answer of a %s waits for the /me check and is dropped", for a board load, a live column reload, Load more, the filter options and the create form | Without the check in `requestJson`, 5 tests fail |
+| Blocker 2 | A live column reload that the API denies runs the board purge | "a live column reload answered %i runs the board purge", for 403 and 404 | 2 tests fail |
+
+The generalising check found that the create form reads bypass the board queue. So the check moved from the board request gate to `requestJson`, the one function of every screen request.
+
+One older test changed: the matrix "a %s drops the stale board units that are %s". After a socket close, its `/me` stub now answers with the same user. The doubt check reads `/me` there.
