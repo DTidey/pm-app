@@ -233,3 +233,9 @@ Codex reviewed `e4cf9ca`. This is the last round (David, PM-115 A). Only blocker
 | Blocker 2 | A screen 401 goes to the screen before any doubt check | "a screen 401 during a doubt purges at once when the /me check is %s", for a held and a failing check | Without the early 401, 2 tests fail |
 
 Older tests that changed: four App tests counted the `/me` reads after a signal or a 4001. Each screen answer of the doubt now adds a `/me` check, so they check the first read and a lower bound. The fresh-tab test gives each later check its own answer of B.
+
+### Round 6 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3536 passed. Vitest 821 passed in 34 files.
+- `make e2e-dev`: runs C (`a775f848ab45`) and D (`9b564648f5cb`) passed 43 tests each. Run B failed the restored-tab case on a test race. The PR draft records the cause and the fix.
+- `make e2e-clean` leaves nothing of a run.
