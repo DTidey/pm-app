@@ -26,7 +26,8 @@ def _changelog_entry() -> str:
 
 def _log_part() -> str:
     text = (ROOT / "log" / "changelog-2026-12-13.md").read_text("utf-8")
-    return text[text.index("# Packet 029") :]
+    later = (ROOT / "log" / "changelog-2026-12-14.md").read_text("utf-8")
+    return text[text.index("# Packet 029") :] + later[later.index("# Packet 029") :]
 
 
 DOCUMENTS = {

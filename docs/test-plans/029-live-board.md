@@ -185,3 +185,16 @@ Older tests that changed in round 3:
 - `make test`: pytest 3536 passed. Vitest 800 passed in 34 files.
 - `make e2e-dev`: runs C (`86842eef525b`) and D (`2a259526affc`) passed 43 tests each. Runs A and B failed first on test faults. The PR draft records each cause and fix.
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 4
+Codex reviewed `d8838dd`. This is the final round (David, PM-113 A). Each fix has a test, and a mutation run that reverts the fix fails the test.
+
+| Finding | Fix | Tests | Mutation run |
+|---|---|---|---|
+| 1 | A loading tab drops a `/me` answer that predates a session signal and reads `/me` again | "a loading tab drops its first /me answer after the signal of %s", for a sign-out and an account switch. A mutation observer proves that no frame shows A | 2 tests fail |
+| 3 | A running live unit checks its token before each request and after each answer | "a live column reload in flight at a socket close applies nothing of a complete answer", "a live column reload in flight at a socket close applies nothing", "a live full load in flight at a socket close applies nothing" | 2 tests fail. The paginated case tests the check before the request |
+| 4 | A denied board read closes the create form and drops the filter options | "a denied board read closes the create form and drops the filter options, and keeps the message" | 1 test fails |
+| 6, first part | Explicit `task.left_board` cards count outside the bound | "twelve task.left_board frames give the notice for all twelve" | 1 test fails |
+| 7 | A queued column unit records the filter generation | "a queued column reload of an older filter does not run after the filter changes" | 1 test fails |
+
+Findings 2 and 5 are Follow-ups (PM-113 A). The spec, "Risks and open items", lists them.
