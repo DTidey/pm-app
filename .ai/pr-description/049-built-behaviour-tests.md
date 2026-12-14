@@ -68,8 +68,8 @@
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - Results:
-  - `make lint`: ruff, ruff format (569 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3522 passed, 0 skipped (round 2, after the removal of the repeated AT-139 API test). Vitest 677 passed in 31 files. The web build and the no-eval check pass.
+  - `make lint`: ruff, ruff format (570 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3522 passed, 0 skipped (round 3). Round 2 removed the repeated AT-139 API test. Vitest 677 passed in 31 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
   - `.github/scripts/validate_pr.py` passes on this draft.
