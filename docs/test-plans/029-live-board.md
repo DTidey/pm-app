@@ -217,3 +217,9 @@ Codex reviewed `3df2f47`. This is the final round (David, PM-114 A). Only blocke
 The generalising check found that the create form reads bypass the board queue. So the check moved from the board request gate to `requestJson`, the one function of every screen request.
 
 One older test changed: the matrix "a %s drops the stale board units that are %s". After a socket close, its `/me` stub now answers with the same user. The doubt check reads `/me` there.
+
+### Round 5 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3536 passed. Vitest 817 passed in 34 files.
+- `make e2e-dev`: runs A (`aa0a9edaf313`) and B (`1ab0d723f005`) passed 43 tests each.
+- `make e2e-clean` leaves nothing of a run.
