@@ -56,3 +56,31 @@
 ## Why the E2E `openJson()` reads in the page
 - A navigation sends no `X-PM-CSRF-Token`, so the API answers `401 session_changed`. `sign-in.spec.ts` now checks this answer.
 - The account-switch case forwards the token of each held read. The old read of A from before the switch then gets the real answer of the server, which is now `session_changed`.
+
+# Packet 051, review round 2
+
+## Why a session handle, not a reason on each result
+- The round 1 flag was global. A late `session_changed` of an older session set it. A later plain 401 of the current session then read `/me`.
+- A handle for each applied token keeps the mark with the session that sent the request. The App reads only the current handle, in its epoch-bound sign-out path. The screens keep their `signed-out` handling, so about 25 call sites stay as they are.
+- A `/me` answer with the same token keeps the handle. Otherwise each focus refresh cancels every running operation.
+
+## Why `inSession()` instead of a new parameter
+- A paging loop must send every page with the token of its start. The API functions call `requestJson()` before their first `await`, so a binding set for the synchronous part of the call reaches the request.
+- `inSession()` sets and clears the binding in the same call. No answer sets it.
+
+## Why Load more stays in the session of the shown page
+- Load more appends a page to a list that an earlier request read. Both must belong to one session. The hooks store the handle with the shown page, and the board stores it with the board view.
+- A same-user token change also stops Load more. The screen shows its failure message, and a reload reads again. This is the strict rule of the review.
+
+## Why the recovery keeps a "recovering" mark
+- A resume during the recovery read starts a new boundary, so the recovery read no longer applies. The replacement read was background traffic, and a failed background read changed nothing. The screen stayed on "Loading.".
+- Now every `/me` read fails closed until a `/me` answer applies.
+
+## Why the route walk recurses into mounts
+- `iter_route_contexts()` flattens included routers only. A plain Starlette route and a `Mount` come back as they are. A mount with routes is walked. A mount without visible routes that covers `/api/v1` is reported, because the walk cannot prove its routes are bound.
+
+## Why the OpenAPI header is added after generation
+- A FastAPI `Header` parameter on the shared dependency is optional and nullable, and it shows on the writes too. The generated schema now gets one required string header on each checked read. The schema is built once, so the header is added once.
+
+## Why the E2E case records the forwarded answer
+- The page can abort the old read of A before the test releases it. The end of that browser request then proves nothing about the server. The answer function records the server answer of its forwarded copy first, and the case asserts `401 session_changed` for every read with the token of A.

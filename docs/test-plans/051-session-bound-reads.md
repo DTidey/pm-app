@@ -10,6 +10,9 @@ Path: `docs/test-plans/051-session-bound-reads.md`
 - Test helpers: the pytest `Browser` sends the token of its session cookie on a read, with `bind=False` as the opt-out. The Vitest setup gives each test the token of `CONTRIBUTOR`.
 - E2E: the helpers that call the API read in the page with the token of `/me`. `openJson()` no longer navigates.
 - Documents: DEC-48 in the decision register, the ARCHITECTURE.md "CSRF" bullet and "Errors" row, README, CHANGELOG and the log.
+- Round 2, web: session handles. Multi-request operations keep the session of their start. A `session_changed` answer marks only the session of its request. The recovery after `session_changed` fails closed until a `/me` answer applies.
+- Round 2, server: the route walk covers plain Starlette routes and mounts, and the exempt list holds (method, path) pairs. OpenAPI lists the header as required on the checked reads only.
+- Round 2, tests: stricter AC3 cases, and the E2E account-switch case asserts the server answer of the old read of A.
 
 ## Acceptance tests (06)
 - AT-108 lives in 03-access-control, section 5, not in 06. 06-delivery-and-acceptance has no acceptance test for the CSRF token of reads.
@@ -24,16 +27,20 @@ Path: `docs/test-plans/051-session-bound-reads.md`
 ## Acceptance criteria coverage
 - AC1: `test_matching_token_reads`.
 - AC2: `test_refused_tokens` with the cases `missing`, `empty`, `wrong`, `session-token-itself`, `other-session`, `twice`, `twice-one-wrong` and `upper-case-token`. Each case reads seven routes, including the background unread count. `test_refused_read_is_not_activity`. `test_stale_token_refused_on_shared_board`.
-- AC3: `test_no_session_stays_unauthenticated` with `no-cookie`, `expired` and `revoked`, each with and without a token.
+- AC3: `test_no_session_stays_unauthenticated` with `no-cookie`, `expired`, `revoked` (`revoked_at` set) and `unknown` (row deleted), each with and without a token. The "without" cases send no token (`bind=False`). Each case with a cookie checks that the answer clears it.
 - AC4: `test_token_of_other_session_gets_no_board`.
 - AC5: `test_exempt_routes_need_no_token`.
-- AC6: `test_every_safe_route_is_bound`, `test_adversarial_unbound_route_found`, `test_adversarial_unprotected_route_found` and `test_adversarial_stale_exempt_entry`.
+- AC6: `test_every_safe_route_is_bound`, `test_adversarial_unbound_route_found`, `test_adversarial_unprotected_route_found`, `test_adversarial_stale_exempt_entry`, `test_adversarial_plain_route_found`, `test_adversarial_mounts_found` and `test_adversarial_unbound_head_on_me`.
 - AC7: `test_writes_unchanged`. The packet 007 tests in `api/tests/test_csrf.py` pass unchanged.
-- AC8: `test_openapi_documents_binding`.
+- AC8: `test_openapi_documents_binding` checks `required`, the string schema and the description on each checked read, and no header or `session_changed` on any write. `test_openapi_header_added_once`.
 - AC9: `web/src/api.test.ts`: "an API read carries the session token, a user action too, and /me carries none", "an explicit write token wins over the session token" and "without a session token only /me goes out". `web/src/sessionChanged.test.tsx`: "before the first /me answer only /me goes out, then reads carry its token". The updated header checks in 13 Vitest files expect the token on every read.
-- AC10: `web/src/sessionChanged.test.tsx`: the new user, the same user, a `401` from `/me`, a failed `/me`, a plain `401` and "the session_changed signal applies once". `web/src/api.test.ts`: "a 401 session_changed raises the signal once, a plain 401 does not".
+- AC10: `web/src/sessionChanged.test.tsx`: the new user, the same user, a `401` from `/me`, a failed `/me`, a plain `401` and "the session_changed signal applies once". `web/src/api.test.ts`: "a 401 session_changed marks only the session that sent the request".
 - AC11: `make e2e-dev`, with the new step "GET /api/v1/projects by navigation: 401 session_changed" in `e2e/tests/sign-in.spec.ts`.
 - AC12: `tests/test_session_bound_docs.py`.
+- AC13: `web/src/sessionBinding.test.ts` runs `listEligiblePeople`, `getCandidates` and `listUsers` twice. Page 1 is held across an account switch (no page 2), or the same token applies again (every page). `web/src/api.test.ts`: "a request bound to an older session does not go out with the new token". "Load more sends nothing after the session token changed" in `Search.test.tsx`, `MyTasks.test.tsx` and `Inbox.test.tsx`.
+- AC14: `web/src/sessionChanged.test.tsx`: "an old session_changed answer, then a current plain 401, gives the sign-in link".
+- AC15: `web/src/sessionChanged.test.tsx`: "session_changed, a %s before the recovery read answers, and a failed read give the sign-in link" for resume, focus and pageshow.
+- AT-108, E2E (round 2): the account-switch case records the server answer of each forwarded held read. Every read with the token of A gets `401` and the fixed `session_changed` body. The checks wait for the answer of the old read, not only for the end of its request.
 
 ## Edge cases
 - From spec:
@@ -50,6 +57,12 @@ Path: `docs/test-plans/051-session-bound-reads.md`
   - A refused read with the interaction marker on an interactive route does not refresh the idle clock. The control read with the token does.
   - `/api/v1/me/notifications` starts with `/api/v1/me`, but it is not exempt: without a token the client does not send it.
   - After `session_changed`, a later plain `401` does not start a second `/me` read.
+
+- Round 2 mutation checks: each new web test fails when its fix is undone. Without the current-session check, the loop tests and the bound-request test fail. With a global mark, the old-answer tests fail. Without the recovery rule, the resume and focus cases fail. The pageshow case passes then, because a restore read was already fail-closed.
+- Round 2 generalising checks:
+  - Every loop, paging read and chained read in `web/src` that sends more than one request keeps one session.
+  - The other module-level state (`adminSession.gate`, `route.historyAccount`) is set by the App on its epoch-bound paths, never by an answer.
+  - The /me replacement paths during a recovery: resume, focus and restore are tested. An access re-check cannot start then, because the screens are closed and the admin reports are bound to the old epoch.
 
 ## Notes
 - Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request with `waitFor`.

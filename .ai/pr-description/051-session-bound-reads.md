@@ -6,6 +6,15 @@
 - Documents: DEC-48 in the decision register, the ARCHITECTURE.md "CSRF" bullet and "Errors" row, the README token sentence, CHANGELOG and the log.
 - No migration, no new dependency, no `.github/` change, no ADR.
 
+### Round 2 (Codex review of `58c1114`)
+- Web: each applied token gets a session handle. A multi-request operation keeps the handle of its start (paging loops, the inbox refetch, the board column reads and every Load more). After an account change, no later request goes out with the new token, and the operation fails.
+- Web: a `session_changed` answer marks the handle of its own request. The global flag is gone, so an answer of an older session never makes a later plain `401` read `/me`.
+- Web: from `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore during the recovery can no longer leave "Loading." for ever.
+- Server: the route walk also sees plain Starlette routes and mounted sub-applications. The exempt list holds (method, path) pairs, so only `GET /api/v1/me` is exempt.
+- Server: OpenAPI lists the header as a required string on each checked read only. No write mentions `session_changed`.
+- Tests: the AC3 cases send no token where they say so, revoke with `revoked_at` and check that an invalid cookie is cleared. The E2E account-switch case asserts the `401 session_changed` answer of the old read of A.
+- Documents: the risk text names the credentials of one request. SES-01 (implementation) stays C in section 4.3. The new section 4.1 detail has the marker P.
+
 ### Route inventory
 Checked (the session dependency with the binding), 18 routes:
 - `GET /api/v1/projects`, `/projects/{project_id}`, `/projects/{project_id}/board`, `/projects/{project_id}/board/columns/{status}`, `/projects/{project_id}/board/people`
@@ -49,7 +58,8 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
   - AC-29 and AT-108 (C): server control for "no data from A appears", in the other direction too
   - DEC-29.5 (C): `session_changed` runs the existing account-change purge
   - DEC-19 (C): OpenAPI documents the header and the problem type
-  - SES-01 implementation, ARCHITECTURE.md sections 4.1 and 10.2 (P).
+  - SES-01 (implementation), ARCHITECTURE.md section 4.3 (C): item 2 now also checks the token of a read. The C text does not change.
+  - ARCHITECTURE.md section 4.1, the "CSRF" detail, and section 10.2 (P).
 
 ## Acceptance Criteria
 - [x] AC1: A `GET` under `/api/v1` with a valid session gets its normal answer. It carries exactly one `X-PM-CSRF-Token`, equal to the token of that session.
@@ -58,16 +68,21 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
   - The request sends the header twice.
   - The header holds the token of another live session.
   - The answer holds no data of the route. It does not clear the cookie, and it counts as no user activity.
-- [x] AC3: A checked `GET` without a valid session gets `401 unauthenticated` as today, with or without a token. No session cookie, an expired session and a revoked session count as no valid session.
+- [x] AC3: A checked `GET` without a valid session gets `401 unauthenticated` as today, with or without a token. No session cookie, an expired session, a revoked session and an unknown session count as no valid session. The answer clears an invalid cookie.
 - [x] AC4: Two sessions A and B exist. A board read with the token of A and the cookie of B gets `401 session_changed` and no board data. The same read with the token of B gets the board of B.
 - [x] AC5: `GET /api/v1/me` works with no token, and the `/auth/*` and health routes do not check the token.
 - [x] AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` has no binding and is not on the named exempt list. It also fails when an exempt entry is not a route.
+  - The walk covers plain Starlette routes and mounted sub-applications.
+  - It checks each safe method of a path on its own, so an unbound `HEAD /api/v1/me` fails.
 - [x] AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
-- [x] AC8: OpenAPI documents `X-PM-CSRF-Token` and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents `session_changed`.
+- [x] AC8: OpenAPI documents `X-PM-CSRF-Token` as a required string header and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents the header or `session_changed`.
 - [x] AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`.
 - [x] AC10: A `401 session_changed` answer closes the protected screens and reads `/me` again. A `/me` answer of another user runs the existing account-change purge and opens the screens of that user. A plain `401 unauthenticated` still shows the sign-in link without a new `/me` read.
 - [x] AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes.
 - [x] AC12: DEC-48 is in `docs/requirements/07-decision-register.md` with its record fields. `docs/ARCHITECTURE.md` has the revised "CSRF" bullet and the `session_changed` error. Both keep CRLF line endings.
+- [x] AC13: A multi-request operation of the web client keeps the session of its start. After the tab applied another token, no later request of the operation goes out, and the operation gets a failure. A `/me` answer with the same token changes nothing.
+- [x] AC14: A `session_changed` answer to a request of an older session never decides for the current session. A later plain `401` of the current session shows the sign-in link without a new `/me` read.
+- [x] AC15: From `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore that replaces the recovery read, and then fails, gives the sign-in link.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -109,7 +124,9 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 
 ## Open Risks
 - Breaking for API clients: a read without the token gets `401 session_changed`. A tool or an extension that opens an `/api/v1` address in the browser gets this answer. The README names the header.
-- A read sent before a sign-in in another tab and answered after it now gets `session_changed`. The tab reads `/me` and runs the purge, so the user sees the screen reload. This is intended.
+- The server compares the token and the session cookie that one request carries. A read of a tab of A that carries the cookie of B gets `session_changed`. The tab reads `/me` and runs the purge, so the user sees the screen reload. This is intended.
+- A read that carries the cookie and the token of A can pass the check before B signs in, and finish after the switch. It returns data of A only, never data of B. The existing account-change rules of the client drop it.
+- Round 2: a changed session token stops a running operation, also for the same user with a new session. Load more then shows its failure message until the page reads again.
 - Packet 050 (docs, PR #87) runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
 
 ## Follow-ups
