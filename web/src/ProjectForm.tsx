@@ -9,6 +9,7 @@ import {
   VISIBILITY_LABELS,
   type Visibility,
 } from "./labels";
+import { type SessionHandle, currentSession } from "./api";
 import { type Project, type ProjectCreateBody, createProject } from "./projectsApi";
 
 const FIELDS = ["name", "description", "start_date", "target_date", "priority", "visibility"];
@@ -47,7 +48,8 @@ function bodyOf(values: Values): ProjectCreateBody {
 
 interface ProjectFormProps {
   csrfToken: string;
-  onCreated: (project: Project) => void;
+  // Packet 051 round 3: the session of the write. The list reloads only while it is current.
+  onCreated: (project: Project, session: SessionHandle | null) => void;
   onCancel: () => void;
   onSignedOut: () => void;
 }
@@ -69,11 +71,12 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
     pendingRef.current = true;
     setPending(true);
     setErrors({});
+    const session = currentSession();
     const result = await createProject(bodyOf(values), csrfToken);
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {
-      onCreated(result.data);
+      onCreated(result.data, session);
     } else if (result.kind === "signed-out") {
       onSignedOut();
     } else if (result.kind === "invalid") {

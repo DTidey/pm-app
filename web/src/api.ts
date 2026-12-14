@@ -46,11 +46,14 @@ export interface RequestOptions {
 const ME_PATH = "/api/v1/me";
 
 // Round 2: one handle for each applied token. A /me answer with the same token keeps the handle.
-// A request belongs to one handle, and a `401 session_changed` answer marks only that handle, so
-// an answer of an older session never changes what the current session decides.
+// Round 3: a 401 answer records its reason on the handle of its own request. The App ends only the
+// current session, and only when the current handle holds a 401, so an answer of an older session
+// never ends a newer one.
+export type SessionEnd = "session_changed" | "unauthenticated";
+
 export interface SessionHandle {
   readonly token: string;
-  changed: boolean;
+  ended: SessionEnd | null;
 }
 
 let current: SessionHandle | null = null;
@@ -61,7 +64,7 @@ export function setSessionToken(token: string | null): void {
   if (token === null) {
     current = null;
   } else if (current?.token !== token) {
-    current = { token, changed: false };
+    current = { token, ended: null };
   }
 }
 
@@ -70,9 +73,15 @@ export function currentSession(): SessionHandle | null {
   return bound !== undefined ? bound : current;
 }
 
-// True when the current session got a `401 session_changed` answer to one of its own requests.
-export function currentSessionChanged(): boolean {
-  return current?.changed ?? false;
+// The 401 reason that a request of the current session got, or null.
+export function currentSessionEnd(): SessionEnd | null {
+  return current?.ended ?? null;
+}
+
+// Round 3: true while `session` is the current session of the tab. A write keeps the session of
+// its start, and its follow-up reads run only while that session is current.
+export function isCurrentSession(session: SessionHandle | null): boolean {
+  return session !== null && session === current;
 }
 
 // Round 2: every request that `call` starts synchronously belongs to `session`. A multi-request
@@ -107,13 +116,16 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
   if (options.interaction === "user") {
     headers["X-PM-Interaction"] = "user";
   }
-  // An explicit token of a write wins. A protected request without one goes out only for the
-  // current session, with its token.
-  const session = needsToken(path) && options.csrfToken === undefined ? sessionOf(options) : null;
-  if (needsToken(path) && options.csrfToken === undefined && (session === null || session !== current)) {
+  // An explicit token of a write wins. Round 3: only a write. A protected GET always goes out only
+  // for the current session, with its token.
+  const method = options.method ?? "GET";
+  const explicit = method === "GET" ? undefined : options.csrfToken;
+  const protectedRead = needsToken(path) && explicit === undefined;
+  const session = protectedRead ? sessionOf(options) : null;
+  if (protectedRead && (session === null || session !== current)) {
     return Promise.reject(new NoSessionTokenError(path));
   }
-  const token = options.csrfToken ?? session?.token ?? null;
+  const token = explicit ?? session?.token ?? null;
   if (token !== null) {
     headers["X-PM-CSRF-Token"] = token;
   }
@@ -121,7 +133,7 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
     headers["If-Match"] = `"${options.ifMatch}"`;
   }
   const init: RequestInit = {
-    method: options.method ?? "GET",
+    method,
     headers,
     credentials: "same-origin",
     cache: "no-store",
@@ -177,11 +189,13 @@ async function failureOf<T>(response: Response, session: SessionHandle | null): 
       // Packet 051: both 401 types take the signed-out path of the screen. After
       // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
       // Round 2: the answer marks the session that sent the request, never another one.
+      // Round 3: every 401 records its reason. A 401 of a session that is no longer current says
+      // nothing about the current one, so the screen gets a retryable failure.
       const body = (await readBody(response)) as { type?: unknown } | null;
-      if (body?.type === "session_changed" && session !== null) {
-        session.changed = true;
+      if (session !== null && session.ended === null) {
+        session.ended = body?.type === "session_changed" ? "session_changed" : "unauthenticated";
       }
-      return { kind: "signed-out" };
+      return isCurrentSession(session) ? { kind: "signed-out" } : { kind: "failed" };
     }
     case 403:
       return { kind: "forbidden" };

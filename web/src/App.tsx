@@ -10,7 +10,7 @@ import {
   canWrite,
   clearBrowserState,
   fetchMe,
-  currentSessionChanged,
+  currentSessionEnd,
   setSessionToken,
   signOut,
 } from "./api";
@@ -102,8 +102,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const rereadSession = useRef<(() => void) | null>(null);
   // Round 2: true from a `session_changed` recovery until a /me answer applies. Every /me read
   // in that time fails closed (the sign-in link), also a resume, focus, restore or access
-  // re-check that replaces the recovery read.
-  const recovering = useRef(false);
+  // re-check that replaces the recovery read. Round 3: set at once when any session end starts,
+  // before the purge, so a replacement read during the purge fails closed too.
+  const decisionPending = useRef(false);
   // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
   // closes in the same call that reports a loss, so no admin request starts after the loss.
   const adminOpen = useRef(false);
@@ -128,13 +129,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
     mountInteraction.current = "user";
   });
 
-  // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
-  const onSignedOut = useCallback(() => {
+  // Packet 013: the session is gone. The page shows the sign-in link. Packet 051: after
+  // `session_changed` (`changed`), /me decides instead.
+  const endSession = useCallback((changed: boolean) => {
     // Packet 051: the cookie can belong to another session now. No request carries the old token.
-    // Round 2: only a `session_changed` answer to a request of the current session counts. This
-    // callback runs only for the current session epoch (`signedOutFor`).
-    const changed = currentSessionChanged();
     setSessionToken(null);
+    // Round 3: from now until a /me answer applies, every /me read fails closed.
+    decisionPending.current = true;
     adminOpen.current = false;
     checking.current = false;
     sessionEpoch.current += 1;
@@ -152,14 +153,24 @@ export function App({ navigate = replaceLocation }: AppProps) {
         return;
       }
       // Packet 051 (DEC-48): /me decides. Another user runs the account-change purge below.
-      recovering.current = changed && rereadSession.current !== null;
-      if (recovering.current) {
-        rereadSession.current?.();
+      if (changed && rereadSession.current !== null) {
+        rereadSession.current();
       } else {
+        decisionPending.current = false;
         setSession({ status: "signed-out" });
       }
     });
   }, []);
+
+  // Packet 013: an API answer 401 of a screen or an admin request. Round 3 (packet 051): it ends
+  // the session only when a request of the current session got the 401. A 401 of an older
+  // session (for example the old token of the same user) changes nothing.
+  const onSignedOut = useCallback(() => {
+    const ended = currentSessionEnd();
+    if (ended !== null) {
+      endSession(ended === "session_changed");
+    }
+  }, [endSession]);
 
   useEffect(() => {
     let active = true;
@@ -218,7 +229,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         setInboxDenied(false);
         // Packet 051 (DEC-48): the token of this applied answer binds the reads of the screens.
         setSessionToken(me?.csrf_token ?? null);
-        recovering.current = false;
+        decisionPending.current = false;
         setSession(
           me === null
             ? { status: "signed-out" }
@@ -229,7 +240,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       // except that a pending admin re-check becomes "failed" (round 4). The admin screens stay
       // closed then, and the user can check again.
       const failed = () => {
-        if (failClosed || recovering.current) {
+        if (failClosed || decisionPending.current) {
           return apply(null, false);
         }
         if (active && id > appliedRead.current && checking.current) {
@@ -316,6 +327,15 @@ export function App({ navigate = replaceLocation }: AppProps) {
     },
     [onSignedOut],
   );
+  // The own sign-out of the user: its logout answered, so the session ends without a 401.
+  const signOutFor = useCallback(
+    (epoch: number) => {
+      if (epoch === sessionEpoch.current) {
+        endSession(false);
+      }
+    },
+    [endSession],
+  );
   const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
   const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
   // Packet 018, round 4: every admin screen reports a possible loss of admin access here (an
@@ -368,7 +388,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const handleSignOut = async (me: Me, epoch: number) => {
     setSignOutFailed(false);
     const result = await signOut(me.csrf_token, {
-      clearMemory: () => signedOutFor(epoch),
+      clearMemory: () => signOutFor(epoch),
       navigate,
     });
     // The session can still be active, so the user stays signed in on screen. A failure of an

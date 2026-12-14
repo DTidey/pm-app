@@ -562,7 +562,10 @@ function markers(mock: ReturnType<typeof stubApi>, key: string) {
 }
 
 // Round 5, item 1: a 401 while the switch clears the browser state ends the switch.
-test("a 401 while the account switch clears the browser state stops the switch", async () => {
+// Packet 051 round 3 (DEC-48): changed. The 401 answers a request of the old session A, and the
+// tab holds no current session during the switch. It says nothing about the session of B, which
+// /me just confirmed. So the switch goes on: nothing of A shows, and B shows after the purge.
+test("a 401 of the old session while the account switch clears the browser state changes nothing", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
   let releaseKeys: (keys: string[]) => void = () => undefined;
   const keys = new Promise<string[]>((resolve) => {
@@ -572,7 +575,7 @@ test("a 401 while the account switch clears the browser state stops the switch",
   const create = deferred();
   signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
-    [BOARD]: A_BOARD,
+    [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
     ...taskFormRoutes(),
     [TEAMS]: TEAM_PAGE,
     "POST /api/v1/tasks": () => create.promise,
@@ -583,16 +586,18 @@ test("a 401 while the account switch clears the browser state stops the switch",
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
   await answerWithoutBody(() => create.resolve(json({ type: "unauthenticated" }, 401)));
-  // Packet 034 round 4 (F1): the signed-out view waits for the purge, which waits for the keys.
+  // The purge waits for the keys. Nothing shows in between.
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(screen.queryByText("Bea Byte")).toBeNull();
   await act(async () => {
     releaseKeys([]);
   });
-  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
-  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(await screen.findByText("Bea Byte")).toBeTruthy();
+  expect(await screen.findByText("T-2")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByDisplayValue("A draft")).toBeNull();
 });
 
 // Round 5, item 2: a background switch mounts the new screen without the user marker.

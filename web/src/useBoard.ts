@@ -11,7 +11,14 @@
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
+import {
+  type ApiResult,
+  type Interaction,
+  type SessionHandle,
+  currentSession,
+  inSession,
+  isCurrentSession,
+} from "./api";
 import {
   type ColumnPage,
   type DoneScope,
@@ -347,6 +354,7 @@ async function move(
   drop?: Placement,
 ): Promise<void> {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
@@ -356,8 +364,9 @@ async function move(
     ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
     ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
-  // A reload after a write is a refetch, without the marker (SES-01 item 3).
-  const reloaded = await followUp(() => load(ctx, "background"));
+  // A reload after a write is a refetch, without the marker (SES-01 item 3). Packet 051 round 3:
+  // only in the session of the write.
+  const reloaded = isCurrentSession(session) ? await followUp(() => load(ctx, "background")) : null;
   if (outcome.kind !== "ok") {
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
@@ -367,6 +376,7 @@ async function move(
 
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
@@ -377,7 +387,8 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     ctx.report(notice, "");
   }
   // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
-  const reload: ReloadOutcome = (await followUp(() => reloadColumn(ctx, card.status))) ?? {
+  const fresh = isCurrentSession(session);
+  const reload: ReloadOutcome = (fresh ? await followUp(() => reloadColumn(ctx, card.status)) : null) ?? {
     kind: "silent",
   };
   if (outcome.kind !== "ok") {

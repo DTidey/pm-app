@@ -2,7 +2,7 @@
 // answer, and a `401 session_changed` closes the screens and reads /me again. An account change
 // then runs the existing purge (AT-108, DEC-29.5). No new cross-tab logic.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { setSessionToken } from "./api";
 import { App } from "./App";
@@ -245,3 +245,71 @@ test.each(Object.keys(REPLACEMENTS))(
     visibility = "visible";
   },
 );
+
+// Round 3 (finding 1): the fail-closed mark is set before the purge. A resume, focus or restore
+// while the Cache Storage step of the purge waits replaces the decision. When that /me read fails,
+// the sign-in link shows, never "Loading." for ever. The same holds after a plain 401.
+function holdCacheStorage() {
+  const held = deferred();
+  let calls = 0;
+  const keys = () => (++calls === 1 ? held.promise.then(() => []) : Promise.resolve([]));
+  Object.defineProperty(window, "caches", {
+    configurable: true,
+    value: { keys, delete: () => Promise.resolve(true) },
+  });
+  return held;
+}
+
+const ANSWERS: Record<string, () => Response> = { session_changed: SESSION_CHANGED, unauthenticated: UNAUTHENTICATED };
+
+describe.each(Object.keys(ANSWERS))("a %s answer while the purge waits", (answer) => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "caches");
+  });
+  test.each(Object.keys(REPLACEMENTS))("a %s whose /me read fails gives the sign-in link", async (name) => {
+    const failed: Handler = () => Promise.reject(new TypeError("network"));
+    const mock = onBoard(sequence(() => json(ME), failed), sequence(A_BOARD, ANSWERS[answer]));
+    render(<App />);
+    expect(await screen.findByText("A secret")).toBeTruthy();
+    const purge = holdCacheStorage();
+    await refreshBoard();
+    await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+    REPLACEMENTS[name]();
+    await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    // The first purge ends late. It changes nothing.
+    await act(async () => purge.resolve(new Response(null)));
+    await settle();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText("Loading.")).toBeNull();
+    expect(callsTo(mock, ME_PATH)).toHaveLength(2);
+    visibility = "visible";
+  });
+});
+
+// Round 3 (finding 2): the same user with a new session token. A late 401 to a request of the old
+// token does not end the new session: no sign-in link, the board shows a retryable failure, and
+// the new token stays current.
+test.each(Object.keys(ANSWERS))("a late %s answer to the old token keeps the new session", async (answer) => {
+  const held = deferred();
+  const fresh = { ...ME, csrf_token: "csrf-new" };
+  const mock = onBoard(sequence(() => json(ME), () => json(fresh)), sequence(A_BOARD, () => held.promise, A_BOARD));
+  render(<App />);
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  await refreshBoard();
+  await waitFor(() => expect(callsTo(mock, BOARD)).toHaveLength(2));
+  // A resume applies the new token. The screens stay mounted and read nothing.
+  REPLACEMENTS.resume();
+  await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+  await waitFor(() => expect(screen.queryByText("A secret")).not.toBeNull());
+  await act(async () => held.resolve(ANSWERS[answer]()));
+  await settle();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe("The board could not be loaded. Try Refresh.");
+  await refreshBoard();
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  expect(callsTo(mock, BOARD).map(tokenOf)).toEqual(["csrf-abc", "csrf-abc", "csrf-new"]);
+  expect(callsTo(mock, ME_PATH)).toHaveLength(2);
+  visibility = "visible";
+});

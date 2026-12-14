@@ -6,7 +6,7 @@ import {
   canWrite,
   clearBrowserState,
   currentSession,
-  currentSessionChanged,
+  currentSessionEnd,
   fetchMe,
   inSession,
   requestJson,
@@ -227,19 +227,19 @@ test("without a session token only /me goes out", async () => {
   expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/me");
 });
 
-// AC10: both 401 types are "signed-out" for the screen. Round 2: only session_changed marks the
-// session that sent the request. A held answer of an older session marks that older session, never
-// the current one. The same token again keeps its handle.
-test("a 401 session_changed marks only the session that sent the request", async () => {
+// AC10: both 401 types are "signed-out" for the screen. Round 2: a 401 marks only the session that
+// sent the request. Round 3: it records its reason, and a held answer of an older session gives
+// "failed" and marks that older session only. The same token again keeps its handle.
+test("a 401 marks only the session that sent the request, with its reason", async () => {
   setSessionToken("tok-1");
   const changed = { type: "session_changed", title: "The session changed. Read /api/v1/me again.", status: 401 };
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
-  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(currentSessionChanged()).toBe(false);
   // A 401 without a JSON body is a plain 401.
   fetchMock.mockResolvedValueOnce(new Response("not json", { status: 401 }));
   expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(currentSessionChanged()).toBe(false);
+  expect(currentSessionEnd()).toBe("unauthenticated");
+  setSessionToken(null);
+  setSessionToken("tok-1");
+  expect(currentSessionEnd()).toBeNull();
   // An answer of tok-1 that arrives after tok-2 applied marks tok-1 only.
   let answer: (response: Response) => void = () => undefined;
   fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
@@ -247,17 +247,17 @@ test("a 401 session_changed marks only the session that sent the request", async
   const first = currentSession();
   setSessionToken("tok-2");
   answer(new Response(JSON.stringify(changed), { status: 401 }));
-  expect(await old).toEqual({ kind: "signed-out" });
-  expect(first?.changed).toBe(true);
-  expect(currentSessionChanged()).toBe(false);
+  expect(await old).toEqual({ kind: "failed" });
+  expect(first?.ended).toBe("session_changed");
+  expect(currentSessionEnd()).toBeNull();
   // The current session: its own answer marks it. The same token keeps the handle and the mark.
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
-  await requestJson("/api/v1/projects", { interaction: "background" });
-  expect(currentSessionChanged()).toBe(true);
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
+  expect(currentSessionEnd()).toBe("session_changed");
   setSessionToken("tok-2");
-  expect(currentSessionChanged()).toBe(true);
+  expect(currentSessionEnd()).toBe("session_changed");
   setSessionToken(null);
-  expect(currentSessionChanged()).toBe(false);
+  expect(currentSessionEnd()).toBeNull();
 });
 
 // Round 2 (finding 1): a request bound to a session that is no longer current sends nothing.
@@ -273,4 +273,33 @@ test("a request bound to an older session does not go out with the new token", a
   // The binding ends with the call: a later request uses the current session.
   await requestJson("/api/v1/teams", { interaction: "background" });
   expect(headersOf(0)).toEqual({ "X-PM-CSRF-Token": "tok-b" });
+});
+
+// Round 3 (finding 5): an explicit token is for writes only. A protected GET always follows the
+// session rule: without a current session it sends nothing, also with an explicit token.
+test("an explicit token does not send a protected GET without a session", async () => {
+  setSessionToken(null);
+  expect(await requestJson("/api/v1/projects", { interaction: "user", csrfToken: "tok-x" })).toEqual({ kind: "failed" });
+  expect(await requestJson("/api/v1/projects", { interaction: "user", method: "GET", csrfToken: "tok-x" })).toEqual({
+    kind: "failed",
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+  // A write still sends its explicit token.
+  await apiFetch("/api/v1/tasks", { interaction: "user", method: "POST", csrfToken: "tok-x" });
+  expect(headersOf(0)["X-PM-CSRF-Token"]).toBe("tok-x");
+});
+
+// Round 3 (finding 2): a 401 records its reason on the session that sent the request. A 401 of a
+// session that is no longer current gives "failed", so no screen ends the current session.
+test("a 401 of an older session gives failed and leaves the current session unmarked", async () => {
+  setSessionToken("tok-1");
+  let answer: (response: Response) => void = () => undefined;
+  fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+  const old = requestJson("/api/v1/projects", { interaction: "background" });
+  const first = currentSession();
+  setSessionToken("tok-2");
+  answer(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
+  expect(await old).toEqual({ kind: "failed" });
+  expect(first?.ended).toBe("unauthenticated");
+  expect(currentSessionEnd()).toBeNull();
 });

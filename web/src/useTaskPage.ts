@@ -7,7 +7,14 @@
 // before the server answers.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
+import {
+  type ApiResult,
+  type Interaction,
+  type SessionHandle,
+  currentSession,
+  inSession,
+  isCurrentSession,
+} from "./api";
 import {
   type ActivityEntry,
   type Page,
@@ -98,6 +105,8 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       writing.current = true;
       setBusy(true);
       try {
+        // Packet 051 round 3: the follow-up read only in the session of the write.
+        const session = currentSession();
         const result = await request(call);
         if (result === null) {
           return null;
@@ -110,7 +119,7 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
           loads.current += 1;
           setTask({ kind: "ok", data: shown });
         }
-        if (RELOAD_AFTER.has(result.kind)) {
+        if (RELOAD_AFTER.has(result.kind) && isCurrentSession(session)) {
           await reload("background");
         }
         // Review round 2: the page can close during the reload. Then the caller gets null and

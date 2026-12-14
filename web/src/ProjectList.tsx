@@ -1,7 +1,7 @@
 // Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
 import { useState } from "react";
 
-import { type ApiResult, type Me, canWrite } from "./api";
+import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
 import { ProjectForm } from "./ProjectForm";
@@ -21,11 +21,14 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
   const [notice, setNotice] = useState("");
   const writer = canWrite(me.role);
 
-  const onCreated = (project: Project) => {
+  const onCreated = (project: Project, session: SessionHandle | null) => {
     setFormOpen(false);
     setNotice(`Project ${project.display_id} created: ${project.name}`);
-    // A reload after a write is a refetch, not a user action (SES-01 item 3).
-    void reload("background");
+    // A reload after a write is a refetch, not a user action (SES-01 item 3). Packet 051 round 3:
+    // only in the session of the write.
+    if (isCurrentSession(session)) {
+      void reload("background");
+    }
   };
 
   return (

@@ -7,7 +7,7 @@ import { setSessionToken } from "./api";
 import { Inbox } from "./Inbox";
 import type { InboxItem } from "./notificationsApi";
 import { mergeById } from "./useInbox";
-import { CONTRIBUTOR, READ_TOKEN, callsTo, deferred, headersOf, json, page, stubApi } from "./testSupport";
+import { CONTRIBUTOR, READ_TOKEN, callsTo, deferred, headersOf, json, page, settle, stubApi } from "./testSupport";
 
 const ALL = "GET /api/v1/me/notifications?state=all&limit=50";
 const UNREAD = "GET /api/v1/me/notifications?state=unread&limit=50";
@@ -481,4 +481,25 @@ test("mergeById keeps the first copy of each ID in order", () => {
     [note(2).id, false],
     [note(1).id, false],
   ]);
+});
+
+// Packet 051 round 3 (finding 3): a write keeps the session of its start. When the tab applied
+// another token during the write, the write result still shows, but no inbox read and no count
+// refresh go out with the new token.
+test.each(["Mark all read", "Mark read: T-2 Task 2"])("%s during a token change sends no follow-up read", async (button) => {
+  const held = deferred();
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(2)])),
+    [READ_ALL]: () => held.promise,
+    [readPath(2)]: () => held.promise,
+  });
+  const { onCountChanged } = renderInbox();
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  await waitFor(() => expect(fetchMock.mock.calls.length).toBe(2));
+  setSessionToken("csrf-rotated");
+  await act(async () => held.resolve(new Response(null, { status: 204 })));
+  await settle();
+  expect(callsTo(fetchMock, ALL)).toHaveLength(1);
+  expect(onCountChanged).toHaveBeenCalledTimes(1); // only the count refresh of the opening
+  expect(screen.queryByRole("alert")).toBeNull();
 });

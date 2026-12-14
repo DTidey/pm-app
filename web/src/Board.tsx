@@ -17,7 +17,7 @@
 // and Create task gets it back when the form closes.
 import { useEffect, useRef, useState } from "react";
 
-import { type ApiResult, type Me, canWrite } from "./api";
+import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
@@ -134,10 +134,13 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
     navigate(path, state);
   };
 
-  const onCreated = (task: CreatedTask) => {
+  const onCreated = (task: CreatedTask, session: SessionHandle | null) => {
     setFormOpen(false);
     report(`Task ${task.display_id} created.`, "");
-    void board.refresh("background");
+    // Packet 051 round 3: the follow-up read only in the session of the write.
+    if (isCurrentSession(session)) {
+      void board.refresh("background");
+    }
   };
 
   return (
