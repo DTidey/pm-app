@@ -279,7 +279,8 @@ Release policy:
   - AT-96 (DEC-44.5): under a filter, a reorder names the visible neighbours, and the card lands between them in the whole column
   - AT-98: the display ID stays after a team change and after a change back
   - AT-139: on the board, Move to while sorted sends no position, and a cleared sort shows the manual order. The packet 044 API test proves the bottom placement
-  - review round 2: each write in a test is followed by a check of its effect. AT-05 uses a task of a team that neither assignee belongs to.
+  - review round 2: each write in a test is followed by a check of its effect. AT-05 uses a task of a team that neither assignee belongs to
+  - review round 3: AT-05 adds a third person while both assignees are assigned. AT-96 compares the whole column. AT-98 checks the task ID of the search hit and the next display number.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

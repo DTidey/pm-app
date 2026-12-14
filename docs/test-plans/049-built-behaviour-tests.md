@@ -39,7 +39,7 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
   - AC1: the task team is Data. Neither assignee is a member of Data.
   - AC2: the assignee changes name Stranger, not the acting Contributor. The removal case starts with Stranger assigned.
   - AC3: A is reordered on both boards first. Its ranks differ from its creation ranks and from the bottom.
-  - AC4: hidden cards B and D lie between the visible neighbours.
+  - AC4: hidden cards B and D lie between the visible neighbours. The whole column without the moved card must equal the column before, without the moved card.
   - AC5: the team changes to Data and back to Platform.
   - AC6: the manual Blocked order (yankee, mike) is not the title order.
 - Additional adversarial cases:
@@ -49,10 +49,14 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
   - AC3: after each removal, the test checks the stored assignees, both ranks and both column orders. A no-op removal, or a reset of the ranks, fails.
   - AC2: the test reads the memberships of the editor before the write. A fixture change that makes the editor a member of Data fails the test, so it cannot pass by accident.
   - AC4: the move goes in both directions (`up` and `down`), so a rule that works only for one named neighbour fails.
-  - AC5: a later task gets another ID, so a team change that reuses or takes a number fails. The stored display number is also checked.
+  - AC5: the next task gets the stored display number plus one. A team change that takes a number from the sequence fails. No other task is created in the test.
+  - AC5: the exact ID search must return one hit with the task ID of the task. A hit of another task with the same label fails.
+  - AC1: Admin is added while both assignees are assigned. A rule for "only the first current assignee adds people" fails.
+  - AC3: before the removals, the test checks that both assignees are stored, so the first removal has a person to remove.
+  - AC6 (Vitest): the test waits for the final status text "T-1 moved to Blocked.", not for the first status region.
   - AC6 (Vitest): the reorder actions stay off while sorted, and the move body holds no `drop` and no neighbour.
 
 ## Notes
 - Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request and each shown order with `waitFor`.
-- Determinism considerations: the AT-96 API test checks only "after the visible neighbour above and before the one below". The place of the moved card among the hidden cards is not part of the rule.
+- Determinism considerations: the AT-96 API test checks that the moved card is after the visible neighbour above and before the one below. The place of the moved card among the hidden cards is not part of the rule. Every other card must keep its place.
 - The Vitest AT-139 test uses a stub API. The packet 044 API test proves the bottom placement.

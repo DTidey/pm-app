@@ -2,6 +2,7 @@
 - Packet 049 is the test-only packet of DEC-47.6 ("Tests for built behaviour", DEC-47.18). It adds tests for six "not run" bullets of `docs/reviews/increment-2-acceptance.md`, section 6.
 - API tests (pytest, PostgreSQL 17 in testcontainers) prove the authority and data rules. Vitest tests prove the request bodies and the shown order of the board.
 - Round 2 (Codex review of `41900fc`): each write in a new test is now followed by a check of its effect. The round 1 API test for AT-139 repeated a packet 044 test, so round 2 removes it.
+- Round 3 (Codex review of `5ed4eaa`): the tests now assert every precondition on stored rows, compare whole states, and wait for final UI values.
 - Every new test passes on the code of `main`. No test is an expected failure. No application code, migration, dependency or workflow changes.
 
 | AT | Bullet | Level | Test | Result |
@@ -25,7 +26,13 @@
   - TK-03, AC-08, KX-02, FND-01, KX-04, KX-10, KX-11 and DEC-44.5 (C): tested, not changed.
 
 ## Acceptance Criteria
-- [x] AC1: (AT-05) Two assignees are added to a task of team Data. Neither assignee is a member of Data. Each assignee, in its own test case, edits the title, moves the card, removes the other assignee and adds them again. Every write succeeds and has its effect: the title, the column and the stored assignees change. Each activity event names that assignee as the actor. The assignee added first has no extra right. The detail lists the assignees in name order, with only `id` and `name`.
+- [x] AC1: (AT-05) Two assignees are added to a task of team Data. Neither assignee is a member of Data. Each assignee acts in its own test case:
+  - It edits the title, and the stored title changes.
+  - It moves the card, and the stored column changes.
+  - While both assignees are still assigned, it adds a third person, Admin. The stored assignees are then Admin, Contributor and Stranger.
+  - It removes the other assignee and adds them again. The stored assignees change each time.
+  - Each activity event after the two first adds names that assignee as the actor. The add event names Admin.
+  - The detail lists the assignees in name order, with only `id` and `name`.
 - [x] AC2: (AT-07) A Contributor of Platform and Legacy, and not of Data, writes on a task of team Data. The Contributor stays unassigned.
   - The Contributor edits the title, and the stored title changes.
   - The Contributor adds another person, and the stored assignment is added.
@@ -33,12 +40,13 @@
   - The last activity event names the Contributor as the actor.
 - [x] AC3: (AT-95 bullet 5) An assignee removal keeps the card position.
   - First, the card is reordered on the project board and on the team board. Its ranks then differ from its creation ranks and from the bottom.
+  - Before the removals, the stored assignees are Contributor and Stranger.
   - After each of two removals, the answer and the stored assignees lose that person.
   - After each removal, both ranks and both column orders stay the same.
 - [x] AC4: (AT-96, DEC-44.5) While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
-  - API: the card lands between the two named visible neighbours in the whole column. The hidden cards keep their order. The filtered board shows the new order.
+  - API: the card lands between the two named visible neighbours in the whole column. Every other card keeps its place in the whole column. The filtered board shows the new order.
   - Web: Move up and Move down send the visible neighbours as `before_id` and `after_id`. The column reload keeps the filter.
-- [x] AC5: (AT-98) The display ID stays after a team change and after a change back. The detail, the card and an exact ID search show the same ID. The stored display number does not change. A later task gets another ID.
+- [x] AC5: (AT-98) The display ID stays after a team change and after a change back. The detail and the card show the same ID. An exact ID search returns one hit, with the task ID and the display ID of the task. The stored display number does not change. The next task gets the next display number.
 - [x] AC6: (AT-139) While the board is sorted by title, Move to places the card at the bottom of the destination column.
   - API: the existing test `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) proves the placement. This packet adds no API test for AT-139.
   - Web: Move to while sorted sends no position. After the sort is cleared, the board shows the manual order of the answer, with the moved card at the bottom of Blocked.
