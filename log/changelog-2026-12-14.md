@@ -245,3 +245,20 @@
 ## Why the restored-tab case waits for a stable view
 - The first round 6 run of `make e2e-dev` failed the restored-tab case on a frame of A before the sign-out. The fresh document of tab two made tab one mount again.
 - Those reads now wait for the `/me` checks of the doubt, so they render later, after the recorder started. The frame belongs to the valid session of A. The case now starts the recorder when the view of tab one is stable.
+
+# Packet 029, review round 7 (DEC-48, David, PM-117 A)
+
+## Why the client session checks went
+Packet 051 binds every read to its session. The server answers a read of another session with `401 session_changed`. So the request gate, the session doubt and the `/me` check of each board answer protect nothing more. They cost one `/me` read for each screen answer of an evicted tab, and they caused the races of rounds 5 and 6.
+
+## Why the board checks for no current session
+`endSession()` of packet 051 clears the token at once. A check against the token of the mount broke the same-user token rotation of packet 051. A create form sends its own write token, which packet 051 lets win. So the board refuses every request while no session is current.
+
+## Why the session-end signal stays
+A tab without a live connection, for example after a 4003, keeps the cards of A on the screen until its next read. The content-free signal clears it at once. A receiving tab does not post again, so the signal does not chain between tabs.
+
+## Why the fresh-document signal went
+It made every signed-in sibling tab mount again at each new tab, and an open create form lost its text. DEC-48 already stops a read of A from showing data of B. The evicted-tab E2E case now reaches the account-change purge through a reconnect: the server refuses the `hello` of A with 1008.
+
+## Why the second account-switch case uses a silent live mock
+With live delivery, the 4001 clears tab one before its held read of A answers. The case then cannot show the `401 session_changed` evidence of packet 051. The first case keeps the strict frame check with live delivery.

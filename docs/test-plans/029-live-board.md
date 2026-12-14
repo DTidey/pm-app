@@ -239,3 +239,41 @@ Older tests that changed: four App tests counted the `/me` reads after a signal 
 - `make test`: pytest 3536 passed. Vitest 821 passed in 34 files.
 - `make e2e-dev`: runs C (`a775f848ab45`) and D (`9b564648f5cb`) passed 43 tests each. Run B failed the restored-tab case on a test race. The PR draft records the cause and the fix.
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 7 (DEC-48, David, PM-117 A)
+This round merges `main` at `e90e3b4` (packet 051) and simplifies the session handling. The server binding of DEC-48 refuses every read of another session. So the client session checks of rounds 2 to 6 go, with the tests that only tested them.
+
+Removed tests and the reason:
+- "a fresh document posts session-changed once at its first confirmed user": the fresh-document signal is gone.
+- "a fresh-tab sign-in of B clears the evicted, unfocused board of A": the same reason. The E2E case now covers this path through a reconnect.
+- "a loading tab drops its first /me answer after the signal of %s": the loading-tab rule is gone.
+- "an evicted tab never shows the board answer of B under the user bar of A": the session doubt is gone. The server refuses the read of A.
+- "after a reconnect, the first valid frame settles the doubt": the same reason.
+- The round 6 test of the end of the doubt after an eviction: the same reason.
+- "the doubt of an eviction ends only at the first valid frame of a new socket": the same reason.
+- "during a session doubt, the answer of a %s waits for the /me check and is dropped" (`web/src/BoardLive.test.tsx`): the same reason.
+- The rows "me 401" and "me 403" of "a %s posts the session signal": `/me` alone no longer posts the signal.
+
+Adapted tests:
+- "a session signal makes a tab of A read /me and show only B": a receiving tab posts nothing.
+- "a screen 401 after an eviction purges at once when the /me read is %s": the old doubt test, kept for the 401 rule.
+- The 4003 signal test and the `/me` counts of the 4001 and signal tests.
+- `e2e/tests/live-board.spec.ts`: its in-page reads use `openJson`, so they carry the session token.
+- `e2e/tests/at108-account-switch.spec.ts`: the first case keeps the strict frame check with live delivery. The second case uses a silent live mock. So its tab learns of the switch at its focus, and its old read of A gets `401 session_changed`, as in packet 051.
+- `e2e/tests/at108-evicted-tab.spec.ts`: the second case sends `online` to the evicted tab. The reconnect gets 1008 on the `hello` of A, and `/me` of B runs the account-change purge.
+
+New test:
+
+| AC | Test | Mutation run |
+|---|---|---|
+| AC16 | "a %s with 401 session_changed purges the board, and /me of B runs the account-change purge", for a board read and a live column reload | Without the 401 route to the session end, 2 tests fail |
+
+### Round 7 results
+- `make lint`, `make security` and `make precommit` pass. The first `make lint` found one long line in `tests/test_e2e_at108.py`. The fix splits it.
+- `make test`: pytest 3588 passed. Vitest 850 passed in 36 files. The web build and the no-eval check pass.
+- `make e2e-dev`:
+  - run A (`619a0416f0e1`): 40 passed, 3 failed. The live-board case read the teams and the task without the session token, so the server answered 401. The case now uses `openJson`. The merge lost the `shownText` import of the account-switch case. The session-expiry case saw two hot reloads of `Board.tsx`: a mutation run edited `web/src` during the run. The dev server serves the worktree, so no source file changes during a run now.
+  - run B (`4fb19a083d37`): 43 passed (3.2 minutes).
+  - run C (`e1d054c8c346`): 43 passed (2.9 minutes).
+- `make e2e-clean` leaves nothing of a run.
+- Net line change of the simplification in `web/src`: the branch footprint goes from net 3997 to net 3625 lines, that is 372 fewer. Source code has 174 fewer lines, and tests have 198 fewer.
