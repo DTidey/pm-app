@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncEngine
-from starlette.routing import BaseRoute, Host, Mount, Route, compile_path
+from starlette.routing import BaseRoute, Host, Mount, Route
 
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.csrf import SAFE_METHODS, token_matches
@@ -221,10 +221,11 @@ def _http_routes(
                 yield path, frozenset({"*"}), None
         elif isinstance(route, Host):
             # Round 4: a host route serves every path of its host, with the paths of its routes.
+            # Round 5: from the path of the route context, which holds any effective prefix.
             if route.routes:
-                yield from _http_routes(route.routes, prefix)
+                yield from _http_routes(route.routes, path)
             else:
-                yield prefix or "/", frozenset({"*"}), None
+                yield path or "/", frozenset({"*"}), None
         elif isinstance(route, Route):
             # A plain route without `methods` accepts every method.
             methods = SAFE_METHODS if route.methods is None else frozenset(route.methods)
@@ -256,13 +257,20 @@ def session_binding_problems(app: FastAPI) -> list[str]:
 
 
 def session_bound_reads(app: FastAPI) -> set[tuple[str, str]]:
-    """Packet 051 round 2: the safe (method, path) pairs that check the token."""
-    return {
-        (method, path)
-        for path, methods, dependant in _http_routes(app.routes)
-        if path.startswith(API_PREFIX) and dependant is not None and _session_bound(dependant)
-        for method in methods
-    }
+    """Packet 051 round 2: the safe (method, path) pairs of the OpenAPI schema that check the
+    token. Round 5: only the routes of the top-level schema, keyed by the path format of FastAPI
+    (for example `{id}` for `{id:int}`). Mount paths are never joined, so a mount and its child
+    that share a parameter name cannot break the schema."""
+    found = set()
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if not isinstance(route, APIRoute):
+            continue
+        dependant = getattr(context, "dependant", None) or route.dependant
+        path_format = context.path_format or route.path_format
+        if path_format.startswith(API_PREFIX) and _session_bound(dependant):
+            found |= {(method, path_format) for method in (route.methods or set()) & SAFE_METHODS}
+    return found
 
 
 CSRF_HEADER_DOC: dict[str, Any] = {
@@ -283,10 +291,10 @@ def document_session_binding(app: FastAPI) -> None:
 
     def openapi() -> dict[str, Any]:
         if app.openapi_schema is None:
+            # Round 5: everything that can fail runs before the schema is built and cached.
+            checked = sorted(session_bound_reads(app))
             schema = build()
-            for method, path in session_bound_reads(app):
-                # Round 4: OpenAPI uses the normalised path, for example `{id}` for `{id:int}`.
-                path_format = compile_path(path)[1]
+            for method, path_format in checked:
                 operation = schema["paths"].get(path_format, {}).get(method.lower())
                 if operation is not None:
                     operation.setdefault("parameters", []).append(dict(CSRF_HEADER_DOC))

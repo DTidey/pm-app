@@ -281,3 +281,62 @@ def test_openapi_header_on_converter_path(app: FastAPI) -> None:
     header = _header(operation)
     assert header is not None
     assert header["required"] is True
+
+
+async def _status(app: FastAPI, path: str, host: str) -> int:
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", host.encode())],
+        "client": ("127.0.0.1", 50000),
+        "server": (host, 443),
+    }
+    statuses: list[int] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            statuses.append(int(message["status"]))
+
+    await app(scope, receive, send)  # type: ignore[arg-type]
+    return statuses[0]
+
+
+# AC6 adversarial (round 5): a Host inside an included /api/v1 router. The walk takes the path of
+# the route context. FastAPI 0.165 gives the Host no router prefix, so the hosted `/status` serves
+# `/status`, and the hosted `/api/v1/hosted` serves an API path and is reported. The routing check
+# pins that behaviour: if FastAPI starts to apply the prefix, this test fails.
+async def test_adversarial_host_in_included_router(app: FastAPI) -> None:
+    router = APIRouter(prefix="/api/v1")
+    hosted = Router(routes=[Route("/status", _plain), Route("/api/v1/hosted", _plain)])
+    router.routes.append(Host("api.example.test", app=hosted))
+    app.include_router(router)
+    assert await _status(app, "/status", "api.example.test") == 200
+    assert await _status(app, "/api/v1/status", "api.example.test") == 404
+    assert session_binding_problems(app) == ["GET /api/v1/hosted", "HEAD /api/v1/hosted"]
+
+
+# AC8 (round 5): a mount and its child can use the same parameter name. The OpenAPI step uses the
+# path format of FastAPI for the routes of the schema and never joins mount paths, so the schema
+# builds, and the checked reads keep their header.
+def test_openapi_with_repeated_parameter_in_mount(app: FastAPI) -> None:
+    sub = APIRouter()
+
+    @sub.get("/x/{item}")
+    async def nested(item: str, current: BackgroundSession) -> dict[str, str]:
+        return {"item": item}
+
+    app.router.routes.append(Mount("/api/v1/m/{item}", routes=sub.routes))
+    schema = app.openapi()
+    operation = schema["paths"]["/api/v1/projects"]["get"]
+    assert _header(operation) is not None
+    assert app.openapi() is schema
