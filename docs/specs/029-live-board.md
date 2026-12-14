@@ -175,7 +175,9 @@ Close codes (spec 027, "Frames and close reasons"):
 - A signed-out tab ignores the signal.
 - Round 5 (blocker 1): a session doubt. A 4003 eviction, every live close and a session signal open one. `requestJson` holds each answer of a request that started during a doubt. The answer shows only after `/me` confirms the shown user.
   - Another user or no user runs the account-change purge, and the answer becomes a failure.
-  - The doubt ends when `/me` confirms the shown user, or when a live connection gets its first valid frame.
+  - Superseded in round 6: "The doubt ends when `/me` confirms the shown user, or when a live connection gets its first valid frame."
+  - Round 6 (blocker 1): the doubt ends only at the first valid frame of a live connection after `hello`. A `/me` check never ends it. So each held answer gets its own, fresh `/me` check.
+  - Round 6 (blocker 2): a 401 of a screen request goes to the screen at once, before any `/me` check. So the session-end purge always runs.
   - Every screen read and write uses `requestJson`, so the rule holds in one place. `/me` itself does not use it.
 - Round 4 (finding 1): a tab that waits for its first `/me` answer does not ignore the signal. The signal makes the pending answer stale, and the tab reads `/me` again. The tab shows no protected content until an answer that started after the last signal confirms the user.
 - The channel closes at `pagehide` and opens again when the page comes back from the back-forward cache. Chromium evicts a cached page when its channel receives a message.
@@ -269,7 +271,7 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 - AC13: The AT-108 cases two tabs, account switch and session expiry check every frame of every tab with the strict check. The tabs clear without a focus. In the account switch, the tab of A sends no read of the old page after the switch. Both account switch cases record their tabs. A tab evicted with 4003 clears with no focus after a sign-out in another tab. The screen 401 case runs with a silent live connection and keeps the focus check. Packet 034 AC1, AC4, AC5 and AC7 are then complete. `make e2e-dev` passes every test.
 - AC14: The Playwright case `live-board.spec.ts` shows a move and a reorder of user A on the board of user B without a reload. The board of B shows "Live".
 - AC15: No file in `api/src/`, no migration and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet.
-- AC16: A tab that confirms a session end posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. A fresh document posts `session-changed` at its first confirmed user. The confirmations are a 4001, a 401 or 403 from `/me`, a sign-out, a screen 401 and an account change. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, unmounts its screens at once, drops its queued work and reads `/me`. A fresh-tab sign-in of B clears an evicted, unfocused tab of A. A malformed message only starts the purge and the `/me` read. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before. A tab that waits for its first `/me` answer drops that answer after a signal and reads `/me` again. During a session doubt, no screen answer shows until `/me` confirms the shown user. An evicted tab of A never shows a board answer of B under the user bar of A.
+- AC16: A tab that confirms a session end posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. A fresh document posts `session-changed` at its first confirmed user. The confirmations are a 4001, a 401 or 403 from `/me`, a sign-out, a screen 401 and an account change. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, unmounts its screens at once, drops its queued work and reads `/me`. A fresh-tab sign-in of B clears an evicted, unfocused tab of A. A malformed message only starts the purge and the `/me` read. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before. A tab that waits for its first `/me` answer drops that answer after a signal and reads `/me` again. During a session doubt, no screen answer shows until `/me` confirms the shown user. An evicted tab of A never shows a board answer of B under the user bar of A. A `/me` check never ends a doubt. Only the first valid frame of a live connection ends it. A screen 401 during a doubt purges at once.
 - AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale: a socket close, a purge, a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A socket close ends only the live units. A running live unit checks its token before each request and after each answer. A queued column unit also records the filter generation.
 
 ## Security considerations
@@ -341,6 +343,9 @@ Test plan: `docs/test-plans/029-live-board.md`
   - Finding 7: the API restart test accepts any close but 4001. It can assert the 1012 of Uvicorn, and read the saved board with the cookie of the reconnected session.
   - Finding 8: the evicted-tab E2E cases read "Reconnecting", not the 4003 itself. They can assert the 4003 and that the board stays disconnected.
   - Finding 9: the account-switch frame checks leave out the board text filter of A.
+- Round 6, open items (David, PM-115 A):
+  - Codex round 6 also proposes to check the session token of the caller in each `/me` check. The check compares the user only. A same-user sign-in therefore still passes (finding 2 of round 4).
+  - While a tab stays evicted, every screen answer costs one more `/me` read.
 - Round 5, new edge cases of the same kind, not fixed:
   - Every live close opens a doubt, so a board read during a reconnect waits for one more `/me` read.
   - A `/me` read that fails during a doubt fails the held answer closed. The screen then shows its failure state.
@@ -353,6 +358,8 @@ Test plan: `docs/test-plans/029-live-board.md`
   - A `/me` read that fails after a 4001 leaves the tab on "Loading." until the next focus or visibility change.
 
 ## Decision log
+- 2026-12-14, round 6 (David, PM-115 A): only a valid live frame ends a session doubt. Reason: while the tab has no live connection, the cookie can change again after any `/me` check.
+- 2026-12-14, round 6: a screen 401 skips the doubt check. Reason: a 401 already proves the end of the session, and a failed `/me` check must not hide it.
 - 2026-12-14, round 5 (David, PM-114 A): the session doubt check lives in `requestJson`, the one function of every screen request. Reason: a check at each call site misses a read. The generalising test found the create form reads, which bypass the board queue.
 - 2026-12-14, round 5: only a live column reload turns a 403 or 404 into the board purge. Reason: the reload after a user reorder keeps its alert of packet 017. Its user can still act on the alert.
 - 2026-12-14, round 4 (David, PM-113 A): the departure check is bounded. For each reload, the client checks at most 10 cards, with at most 5 pages of 200 cards for each card. Beyond the bound, the client can skip the filter-leave notice of an inferred departure. Reason: RT-02 asks for the notice, and an unbounded check costs a read for each card. Every explicit `task.left_board` still gets its notice.
@@ -385,3 +392,6 @@ Codex reviewed `d8838dd` and requested changes. This is the final round (David, 
 
 ## Review round 5
 Codex reviewed `3df2f47`. This is the final round (David, PM-114 A). Blockers 1 and 2 are fixed. Findings 3 to 9 are Follow-ups under "Risks and open items".
+
+## Review round 6
+Codex reviewed `e4cf9ca`. This is the last round (David, PM-115 A). Blockers 1 and 2 are fixed. The other points are open items under "Risks and open items".

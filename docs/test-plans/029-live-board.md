@@ -223,3 +223,13 @@ One older test changed: the matrix "a %s drops the stale board units that are %s
 - `make test`: pytest 3536 passed. Vitest 817 passed in 34 files.
 - `make e2e-dev`: runs A (`aa0a9edaf313`) and B (`1ab0d723f005`) passed 43 tests each.
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 6
+Codex reviewed `e4cf9ca`. This is the last round (David, PM-115 A). Only blockers 1 and 2 are fixed.
+
+| Finding | Fix | Tests | Mutation run |
+|---|---|---|---|
+| Blocker 1 | Only the first valid frame of a live connection ends a session doubt. Each held answer gets its own `/me` check | "after an eviction, a /me check of A does not end the doubt, and a later answer of B never shows under A", "the doubt of an eviction ends only at the first valid frame of a new socket" | With a `/me` check that ends the doubt, 2 tests fail |
+| Blocker 2 | A screen 401 goes to the screen before any doubt check | "a screen 401 during a doubt purges at once when the /me check is %s", for a held and a failing check | Without the early 401, 2 tests fail |
+
+Older tests that changed: four App tests counted the `/me` reads after a signal or a 4001. Each screen answer of the doubt now adds a `/me` check, so they check the first read and a lower bound. The fresh-tab test gives each later check its own answer of B.

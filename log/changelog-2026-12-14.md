@@ -25,3 +25,12 @@
 
 ## Why only a live column reload turns a denial into the board purge
 - The column read checks the same project access as the board read (blocker 2). The reload after a user reorder keeps the alert of packet 017, which tells the user what happened to the action.
+
+# Packet 029, review round 6 (last, David, PM-115 A)
+
+## Why a /me check no longer ends a doubt
+- An evicted tab has no live connection. After one `/me` check confirms A, B can still sign in elsewhere before any signal arrives (blocker 1).
+- A valid live frame proves the session of the CSRF token at that moment, and the server closes the connection at a session end. So only that frame ends the doubt.
+
+## Why a 401 skips the doubt check
+- A 401 proves that the session ended. With the check first, a failing `/me` turned the 401 into a plain failure, and the create form kept its project notes (blocker 2).
