@@ -221,12 +221,16 @@ def test_every_live_case_records_and_checks_its_frames(name: str) -> None:
         assert ".leaks(0, forbidden" in case, title
 
 
-# Packet 029 AC13: the old page of A sends no read after the switch
+# Packet 029 AC13: the old page of A sends no read after the switch when the live channel purges
+# it. Round 7 (DEC-48): the second case has no live delivery, so its old read of A gets 401
+# session_changed from the server (packet 051)
 def test_switch_has_no_old_read() -> None:
     spec = (TESTS / "at108-account-switch.spec.ts").read_text("utf-8")
     assert "expectNoOldRead(hold);" in spec
     assert 'expect(old, "a read of the old page of A from before the purge").toEqual([]);' in spec
-    assert "releaseBeforePurge" not in spec
+    assert 'oldRead: "none",' in spec and 'oldRead: "released",' in spec
+    second = spec.split('test("after an account switch the task opening comes from the answer', 1)[1]
+    assert "await context.routeWebSocket(LIVE, () => undefined);" in second
 
 
 # AC7: the negative control of the focus check runs in the leak-check project, before the cases

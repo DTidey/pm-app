@@ -17,6 +17,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from typing import Any
 
+import pytest
 import uvicorn
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -29,6 +30,7 @@ from access_support import run, value
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import connection as connection_module
+from pm.live import handoff as handoff_module
 from pm.live.connection import LiveConnection
 from pm.live.handoff import Result, hand_off
 from pm.live.protocol import SUBPROTOCOL
@@ -37,6 +39,16 @@ from pm.live.registry import LiveRegistry
 ORIGIN = fake_issuer.ORIGIN
 WAIT_SECONDS = 10.0
 DEPLOYED_WS_MAX_SIZE = 16384  # deploy/app/entrypoint.sh
+# Packet 052: a hand-off that a test holds stays open longer than every wait of the test.
+HELD_HAND_OFF_SECONDS = 30
+
+
+def keep_held_hand_off_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Raise the send deadline and the idle-in-transaction backstop of the hand-off (1 and 2
+    seconds) to HELD_HAND_OFF_SECONDS, so a test pause does not end the hold and its locks."""
+    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", float(HELD_HAND_OFF_SECONDS))
+    backstop = f"SET LOCAL idle_in_transaction_session_timeout = '{HELD_HAND_OFF_SECONDS}s'"
+    monkeypatch.setattr(handoff_module, "SET_BACKSTOP", backstop)
 
 
 @contextlib.asynccontextmanager

@@ -34,6 +34,8 @@ from live_support import (
     set_absolute_deadline,
     until,
 )
+from lock_wait_support import backend_pid, wait_until_blocked_by
+from pm.auth.sessions import session_time_left
 from pm.auth.tokens import csrf_token
 from pm.live import connection as connection_module
 from pm.live.connection import LiveConnection
@@ -47,10 +49,7 @@ WRITER_ACTIVITY = (
     "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
     " AND datname = current_database() AND (xact_start IS NOT NULL OR wait_event_type = 'Lock')"
 )
-LOCK_WAITERS = (
-    "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
-    " AND datname = current_database() AND wait_event_type = 'Lock'"
-)
+TIMER_REREAD_SECONDS = 0.1  # packet 052: the longest sleep of the deadline timer in one test
 
 
 async def _token(app: FastAPI, world: World) -> str:
@@ -61,18 +60,28 @@ async def _token(app: FastAPI, world: World) -> str:
 
 # Finding 1 (a): an access change holds disclosure_revision FOR UPDATE, so the hand-off waits on
 # the row lock. The deadline passes. The socket closes with session_ended while the lock is still
-# held, no frame leaves, and the writer keeps no transaction and no lock wait.
-async def test_close_cancels_a_lock_wait(app: FastAPI, world: World) -> None:
+# held, no frame leaves, and the writer keeps no transaction and no lock wait. Packet 052: the
+# deadline is set only after the hand-off waits for the lock of the access change, so a slow setup
+# cannot end the session first. The deadline timer re-reads the session every 0.1 seconds, so it
+# sees the new deadline.
+async def test_close_cancels_a_lock_wait(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     token = await _token(app, world)
-    await set_absolute_deadline(world.engine, token, 1.5)
+
+    async def frequent_reads(connection: Any, *args: Any) -> float | None:
+        left = await session_time_left(connection, *args)
+        return None if left is None else min(left, TIMER_REREAD_SECONDS)
+
+    monkeypatch.setattr(connection_module, "session_time_left", frequent_reads)
     async with serve(app) as url, live_client(url, token) as client:
         connection = await only_connection(app)
         async with world.engine.begin() as access_change:
             await access_change.execute(text("SELECT value FROM disclosure_revision FOR UPDATE"))
+            holder_pid = await backend_pid(access_change)
             connection.enqueue(frame("test.frame"))
-            async with asyncio.timeout(10):
-                while await value(world.engine, LOCK_WAITERS, role=RUNTIME_ROLE) == 0:
-                    await asyncio.sleep(0.02)
+            await wait_until_blocked_by(world.engine, holder_pid)
+            await set_absolute_deadline(world.engine, token, 0.2)  # it passes during the wait
             assert await frames_until_close(client) == []
             assert await close_of(client) == (4001, "session_ended")
             await until(lambda: len(app.state.live_registry) == 0)

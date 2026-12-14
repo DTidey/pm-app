@@ -2,7 +2,7 @@
 // than 403 or 404. The server decides every access question. Round 5: every request goes
 // through adminRequest(), which refuses to send while the admin screens are closed and reports
 // each 401 and 403 at once.
-import type { ApiResult, Interaction, Role } from "./api";
+import { type ApiResult, type Interaction, type Role, currentSession } from "./api";
 import { adminRequest } from "./adminSession";
 
 export interface AdminUser {
@@ -40,14 +40,16 @@ interface Page<T> {
 const PAGE_LIMIT = 200;
 
 // Every page of a list, so an administrator sees every user, team and member.
+// Packet 051 round 2: every page belongs to the session of the first page.
 async function listAll<T>(path: string, interaction: Interaction): Promise<ApiResult<T[]>> {
   const items: T[] = [];
+  const session = currentSession();
   let cursor: string | null = null;
   do {
     const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
     const result: ApiResult<Page<T>> = await adminRequest<Page<T>>(
       `${path}?limit=${PAGE_LIMIT}${after}`,
-      { interaction },
+      { interaction, session },
     );
     if (result.kind !== "ok") {
       return result;

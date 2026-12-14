@@ -13,7 +13,11 @@ from pm import health
 from pm.auth import router as auth_router
 from pm.auth.cookies import SESSION_COOKIE, clear_cookie
 from pm.auth.csrf import CsrfMiddleware
-from pm.auth.dependencies import UnauthenticatedError
+from pm.auth.dependencies import (
+    SessionChangedError,
+    UnauthenticatedError,
+    document_session_binding,
+)
 from pm.auth.oidc import OidcClient
 from pm.auth.sessions import SessionLimits
 from pm.common import app_logging
@@ -28,6 +32,7 @@ from pm.common.problems import (
     NOT_FOUND,
     REORDER_CONFLICT,
     REVISION_CONFLICT,
+    SESSION_CHANGED,
     UNAUTHENTICATED,
     WRITE_CONFLICT_RETRY,
     ConflictError,
@@ -83,6 +88,11 @@ async def _unauthenticated(_request: Request, exc: Exception) -> Response:
     if isinstance(exc, UnauthenticatedError) and exc.clear_cookie:
         clear_cookie(response, SESSION_COOKIE)
     return response
+
+
+async def _session_changed(_request: Request, _exc: Exception) -> Response:
+    """Packet 051 (DEC-48): the cookie stays. It belongs to a valid session of another tab."""
+    return problem(SESSION_CHANGED)
 
 
 async def _policy_problem(_request: Request, exc: Exception) -> Response:
@@ -171,6 +181,7 @@ def create_app(
     app.state.oidc = OidcClient(identity)
     app.state.session_limits = session_limits
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
+    app.add_exception_handler(SessionChangedError, _session_changed)
     for error in _POLICY_PROBLEMS:
         app.add_exception_handler(error, _policy_problem)
     app.add_exception_handler(RequestValidationError, _validation_failed)
@@ -193,4 +204,5 @@ def create_app(
     app.include_router(search_router.router)
     app.include_router(notifications_router.router)
     app.include_router(live_router.router)
+    document_session_binding(app)  # packet 051 round 2 (DEC-19)
     return app

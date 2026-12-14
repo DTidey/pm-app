@@ -11,6 +11,7 @@ import {
   type Handler,
   CONTRIBUTOR,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   board,
   bodyOf,
@@ -115,7 +116,7 @@ test.each([
     "Content-Type": "application/json",
   });
   await waitFor(() => expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(1));
-  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual(READ_TOKEN);
   await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
 });
 
@@ -280,7 +281,7 @@ test("Sort by updates the address, reloads, and turns reordering off", async () 
     target: { value: "title" },
   });
   await waitFor(() => expect(callsTo(fetchMock, sorted)).toHaveLength(1));
-  expect(headersOf(callsTo(fetchMock, sorted)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, sorted)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(window.location.pathname + window.location.search).toBe(
     `/projects/${PROJECT_ID}?sort=title&dir=asc`,
   );
@@ -346,6 +347,7 @@ test("Load more appends pages and updates the count", async () => {
   expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4"]);
   expect(headersOf(callsTo(fetchMock, `${COLUMN}&cursor=c1`)[0])).toEqual({
     "X-PM-Interaction": "user",
+    ...READ_TOKEN,
   });
   fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
   await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4", "T-5"]));
@@ -368,7 +370,7 @@ test("Load more answered with 409 reloads the column with a message", async () =
   );
   await waitFor(() => expect(todoTitles()).toEqual(["T-2", "T-1", "T-3"]));
   expect(screen.getByText("3 of 4 shown")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual(READ_TOKEN);
 });
 
 test("Load more answered with 400 reloads the column with a message", async () => {
@@ -829,4 +831,51 @@ test("a Load more that answers after the board closed sends no reload", async ()
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(0);
   expect(callsTo(fetchMock, `${COLUMN}&cursor=c1`)).toHaveLength(1);
+});
+
+// ---- Packet 049 (DEC-47.6): tests for built behaviour ----
+
+function blockedIds(): string[] {
+  const blocked = screen.getByRole("region", { name: /^Blocked/ });
+  return within(blocked)
+    .queryAllByText(/^T-\d+$/)
+    .map((element) => element.textContent ?? "");
+}
+
+// Packet 049 AC6 (KX-10, KX-11, AT-139): Move to while sorted sends no position, so the server
+// puts the card at the bottom of the column. The sorted board shows it in title order. A cleared
+// sort shows the manual order, with the moved card at the bottom of Blocked.
+test("Move to while sorted, then a cleared sort shows the card at the bottom", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=title&dir=asc`);
+  const SORTED = `${BOARD}&sort=title&dir=asc`;
+  const MOVE = `POST /api/v1/tasks/${T1.id}/move`;
+  const B8 = card(8, "blocked");
+  const moved: TaskCard = { ...T1, status: "blocked", workflow_revision: 2 };
+  // The manual Blocked order is T-9, T-8. The title order is T-8, T-9.
+  const fetchMock = stubApi({
+    [SORTED]: answers(board([T1, T2, B8, BLOCKED]), board([T2, moved, B8, BLOCKED])),
+    [MOVE]: () => json(moved),
+    [BOARD]: answers(board([T2, BLOCKED, B8, moved])),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(blockedIds()).toEqual(["T-8", "T-9"]);
+  expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
+  const group = screen.getByRole("group", { name: "Move T-1 to" });
+  fireEvent.click(within(group).getByRole("button", { name: "Blocked" }));
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("T-1 moved to Blocked."),
+  );
+  expect(bodyOf(callsTo(fetchMock, MOVE)[0])).toEqual({
+    status: "blocked",
+    expected_workflow_revision: 1,
+    expected_scope_revision: 1,
+  });
+  await waitFor(() => expect(blockedIds()).toEqual(["T-1", "T-8", "T-9"]));
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+    target: { value: "manual" },
+  });
+  await waitFor(() => expect(blockedIds()).toEqual(["T-9", "T-8", "T-1"]));
+  expect(window.location.search).toBe("");
+  expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
 });

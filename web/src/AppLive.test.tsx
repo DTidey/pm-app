@@ -224,12 +224,6 @@ class FakeChannel {
   }
 }
 
-// Round 3 (PM-109 A): a fresh document also posts "session-changed" at its first confirmed
-// user. `ends` lists the session-end posts only.
-function ends(each: FakeChannel): unknown[] {
-  return each.posted.filter((data) => data !== "session-changed");
-}
-
 function channel(): FakeChannel {
   const open = FakeChannel.channels.filter((each) => !each.closed);
   expect(open).toHaveLength(1);
@@ -353,17 +347,18 @@ test("a tab that waits after a 4003 purges at once on the session signal of a si
   channel().deliver("session-end");
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
-  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  // Round 7 (DEC-48): the session-end path of packet 051 purges, then reads /me
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
   expect(headersOf(callsTo(mock, "GET /api/v1/me")[1])[MARKER]).toBeUndefined();
   me.resolve(new Response("{}", { status: 401 }));
   await screen.findByRole("link", { name: "Sign in" });
-  // The receiving tab confirmed the end, so it tells the others once. The message has no data
-  expect(ends(channel())).toEqual(["session-end"]);
+  // A receiving tab does not post again, so signals never chain between tabs
+  expect(channel().posted).toEqual([]);
 });
 
 // Round 2 (PM-108 A): an account change in one tab tells the other tabs. A tab that gets the
 // signal reads /me and shows only B
-test("an account change posts the session signal, and a signal makes a tab of A show only B", async () => {
+test("a session signal makes a tab of A read /me and show only B", async () => {
   useFakeChannel();
   const mock = stubApi({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
@@ -380,11 +375,9 @@ test("an account change posts the session signal, and a signal makes a tab of A 
   await screen.findByText("Bea Byte");
   await screen.findByText("T-2");
   expect(screen.queryByText("A secret")).toBeNull();
-  // This tab confirmed an account change, so it posted the signal itself, with no user data
-  expect(ends(channel())).toEqual(["session-end"]);
-  expect(JSON.stringify(channel().posted)).not.toContain(ME.id);
-  // Round 6: the screen reads of B during the doubt each add one /me check
-  expect(callsTo(mock, "GET /api/v1/me").length).toBeGreaterThanOrEqual(2);
+  // Round 7: a receiving tab does not post again
+  expect(channel().posted).toEqual([]);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
 });
 
 // Round 2 (PM-108 A): a receiver never trusts the content. A malformed or crafted message only
@@ -412,19 +405,19 @@ test.each([
   expect(screen.queryByText("0190-user-b")).toBeNull();
   expect(document.querySelector("img")).toBeNull();
   // The same user: no session end was confirmed, so nothing is posted
-  expect(ends(channel())).toEqual([]);
+  expect(channel().posted).toEqual([]);
 });
 
 // Round 2 (PM-108 A): generalising check. Every confirmed session end posts exactly one
-// content-free signal: a 4001, a /me 401, a /me 403, a screen 401 and a sign-out
-test.each(["4001", "me 401", "me 403", "screen 401", "sign-out"])(
+// content-free signal: a 4001, a screen 401 and a sign-out
+test.each(["4001", "screen 401", "sign-out"])(
   "a %s posts one content-free session signal",
   async (end) => {
     useFakeChannel();
     const navigate = vi.fn();
     let ended = false;
     stubApi({
-      "GET /api/v1/me": () => (ended && end === "me 403" ? json({}, 403) : ended ? json({}, 401) : json(ME)),
+      "GET /api/v1/me": () => (ended ? json({}, 401) : json(ME)),
       [BOARD]: () => (ended && end === "screen 401" ? json({}, 401) : json(board([card(1, "todo")]))),
       "POST /auth/logout": () => new Response(null, { status: 204 }),
     });
@@ -442,10 +435,10 @@ test.each(["4001", "me 401", "me 403", "screen 401", "sign-out"])(
         window.dispatchEvent(new Event("focus"));
       });
     }
-    await waitFor(() => expect(ends(channel()).length).toBeGreaterThan(0));
+    await waitFor(() => expect(channel().posted.length).toBeGreaterThan(0));
     await settle();
-    expect(ends(channel()).every((data) => data === "session-end")).toBe(true);
-    expect(ends(channel()).length).toBeLessThanOrEqual(2);
+    expect(channel().posted.every((data) => data === "session-end")).toBe(true);
+    expect(channel().posted.length).toBeLessThanOrEqual(2);
   },
 );
 
@@ -635,212 +628,11 @@ test("a late 401 of the old board after a same-user 4001 leaves the new session 
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
 });
 
-// Round 3 (PM-109 A): a fresh document posts "session-changed" once, at its first confirmed user.
-// A later focus check of the same user posts nothing
-test("a fresh document posts session-changed once at its first confirmed user", async () => {
-  useFakeChannel();
-  stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
-  render(<App />);
-  await screen.findByText("T-1");
-  expect(channel().posted).toEqual(["session-changed"]);
-  act(() => {
-    window.dispatchEvent(new Event("focus"));
-  });
-  await settle();
-  expect(channel().posted).toEqual(["session-changed"]);
-});
-
-// Round 3 (finding 4, PM-109 A): B signs in in a fresh tab while the only tab of A waits after a
-// 4003, unfocused. The session-changed signal of B's tab makes A's tab drop its cards at once,
-// read /me and show only B
-test("a fresh-tab sign-in of B clears the evicted, unfocused board of A", async () => {
-  useFakeChannel();
-  const me = deferred();
-  const mock = stubApi({
-    // Round 6: after the held answer, each doubt check gets its own answer of B
-    "GET /api/v1/me": sequence(() => json(ME), () => me.promise, () => json(ME_B)),
-    [BOARD]: sequence(
-      () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
-      () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
-      () => json(board([card(2, "todo")])),
-    ),
-  });
-  render(<App />);
-  await liveBoardOf("Ada Lovelace");
-  server.last.serverClose(4003);
-  await screen.findByText(/^Reconnecting/);
-  channel().deliver("session-changed");
-  expect(screen.queryByText("A secret")).toBeNull();
-  expect(screen.queryByText("Ada Lovelace")).toBeNull();
-  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
-  me.resolve(json(ME_B));
-  await screen.findByText("Bea Byte");
-  await screen.findByText("T-2");
-  expect(screen.queryByText("A secret")).toBeNull();
-});
-
 // ---- Round 4 of packet 029 (Codex review of d8838dd, David, PM-113 A) ----
-
-// Round 4 (finding 1): a tab that is still loading gets the session signal. Its first /me answer
-// predates the signal, so it shows nothing. Only the /me read after the signal decides
-test.each([
-  ["a sign-out", () => new Response("{}", { status: 401 }), "Sign in"],
-  ["an account switch", () => json(ME_B), "Bea Byte"],
-])("a loading tab drops its first /me answer after the signal of %s", async (_name, after, shown) => {
-  useFakeChannel();
-  const first = deferred();
-  let boards = 0;
-  const mock = stubApi({
-    "GET /api/v1/me": sequence(() => first.promise, after),
-    [BOARD]: () => {
-      boards += 1;
-      return json(board([card(1, "todo")]));
-    },
-  });
-  // Every render of the page: no frame ever shows A
-  let sawA = false;
-  const observer = new MutationObserver(() => {
-    sawA ||= document.body.textContent?.includes("Ada Lovelace") ?? false;
-  });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  render(<App />);
-  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1));
-  channel().deliver("session-end");
-  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
-  await act(async () => first.resolve(json(ME)));
-  await settle();
-  if (shown === "Sign in") {
-    await screen.findByRole("link", { name: "Sign in" });
-  } else {
-    await screen.findByText(shown);
-  }
-  observer.disconnect();
-  expect(sawA, "a frame with A").toBe(false);
-  expect(screen.queryByText("Ada Lovelace")).toBeNull();
-  // A signed-out tab loads no board. B loads the board of B only
-  expect(boards).toBe(shown === "Sign in" ? 0 : 1);
-});
 
 // ---- Round 5 of packet 029 (Codex review of 3df2f47, David, PM-114 A) ----
 
-// Round 5 (blocker 1): the evicted tab of A keeps the user bar of A. B signs in from another tab,
-// and the cookie now belongs to B. The signal of B is held, so this tab does not know yet. A
-// Refresh of the board answers with the cards of B. The answer waits for the /me check, /me
-// shows B, and the account-change purge runs. No frame shows the cards of B under the bar of A
-test("an evicted tab never shows the board answer of B under the user bar of A", async () => {
-  useFakeChannel();
-  let cookieOfB = false;
-  stubApi({
-    "GET /api/v1/me": () => json(cookieOfB ? ME_B : ME),
-    [BOARD]: () =>
-      json(board([cookieOfB ? { ...card(2, "todo"), title: "B secret" } : { ...card(1, "todo"), title: "A card" }])),
-  });
-  let mixed = false;
-  const observer = new MutationObserver(() => {
-    const text = document.body.textContent ?? "";
-    mixed ||= text.includes("Ada Lovelace") && text.includes("B secret");
-  });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  render(<App />);
-  await liveBoardOf("Ada Lovelace");
-  server.last.serverClose(4003);
-  await screen.findByText(/^Reconnecting/);
-  cookieOfB = true; // B signs in from another tab. Its signal is held
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await screen.findByText("Bea Byte");
-  await screen.findByText("B secret");
-  observer.disconnect();
-  expect(mixed, "a frame with the bar of A and the cards of B").toBe(false);
-  expect(screen.queryByText("Ada Lovelace")).toBeNull();
-  expect(screen.queryByText("A card")).toBeNull();
-});
-
-// Round 5 (blocker 1): the first valid frame of a new connection settles the doubt of a
-// reconnect, so the board loads after a reconnect need no extra /me read
-test("after a reconnect, the first valid frame settles the doubt", async () => {
-  const mock = stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
-  render(<App />);
-  await liveBoardOf("Ada Lovelace");
-  server.last.serverClose(1012);
-  window.dispatchEvent(new Event("online"));
-  server.accept();
-  await screen.findByText("Live");
-  await settle();
-  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1);
-});
-
 // ---- Round 6 of packet 029 (Codex review of e4cf9ca, David, PM-115 A) ----
-
-// Round 6 (blocker 1): an evicted tab confirms A once through /me. That does not end the doubt.
-// B then signs in elsewhere, and the signal of B is held. The next Refresh gets its own /me
-// check, which shows B, so no card of B ever shows under the bar of A
-test("after an eviction, a /me check of A does not end the doubt, and a later answer of B never shows under A", async () => {
-  useFakeChannel();
-  let cookieOfB = false;
-  stubApi({
-    "GET /api/v1/me": () => json(cookieOfB ? ME_B : ME),
-    [BOARD]: () =>
-      json(board([cookieOfB ? { ...card(2, "todo"), title: "B secret" } : { ...card(1, "todo"), title: "A card" }])),
-  });
-  let mixed = false;
-  const observer = new MutationObserver(() => {
-    const text = document.body.textContent ?? "";
-    mixed ||= text.includes("Ada Lovelace") && text.includes("B secret");
-  });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  render(<App />);
-  await liveBoardOf("Ada Lovelace");
-  server.last.serverClose(4003);
-  await screen.findByText(/^Reconnecting/);
-  // A Refresh as A: the /me check confirms A, and the board of A shows
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-disabled")).toBeNull());
-  await settle();
-  expect(screen.getByText("A card")).toBeTruthy();
-  cookieOfB = true; // B signs in elsewhere. Its signal is held
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await screen.findByText("Bea Byte");
-  await screen.findByText("B secret");
-  observer.disconnect();
-  expect(mixed, "a frame with the bar of A and the cards of B").toBe(false);
-  expect(screen.queryByText("Ada Lovelace")).toBeNull();
-});
-
-// Round 6 (blocker 1): each answer of the doubt gets its own /me check. Only the first valid frame
-// of a new socket ends the doubt
-test("the doubt of an eviction ends only at the first valid frame of a new socket", async () => {
-  const mock = stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
-  render(<App />);
-  await liveBoardOf("Ada Lovelace");
-  server.last.serverClose(4003);
-  await screen.findByText(/^Reconnecting/);
-  const refresh = async () => {
-    const before = callsTo(mock, BOARD).length;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(callsTo(mock, BOARD).length).toBe(before + 1));
-    await settle();
-    await settle();
-  };
-  const meReads = () => callsTo(mock, "GET /api/v1/me").length;
-  let reads = meReads();
-  await refresh();
-  expect(meReads()).toBe(reads + 1);
-  reads = meReads();
-  await refresh();
-  expect(meReads(), "a second answer gets its own check").toBe(reads + 1);
-  // A new socket opens, but sends no frame yet: the doubt stays
-  document.dispatchEvent(new Event("visibilitychange"));
-  await waitFor(() => expect(server.sockets).toHaveLength(2));
-  server.last.open();
-  reads = meReads();
-  await refresh();
-  expect(meReads(), "an open socket without a valid frame").toBe(reads + 1);
-  // Its first valid frame ends the doubt
-  server.last.frame({ type: "heartbeat" });
-  reads = meReads();
-  await refresh();
-  expect(meReads(), "after the first valid frame").toBe(reads);
-});
 
 // Round 6 (blocker 2): a 401 of a screen request is a session end at once, also during a doubt.
 // The purge runs when the /me check is held and when it fails, and the create form with its
@@ -874,3 +666,52 @@ test.each(["held", "failing"])("a screen 401 during a doubt purges at once when 
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(screen.queryByText("Website relaunch")).toBeNull();
 });
+
+// ---- Round 7 of packet 029 (DEC-48, David, PM-117 A) ----
+
+const SESSION_CHANGED = () => json({ type: "session_changed", status: 401 }, 401);
+
+// Round 7 (DEC-48): B signed in from another tab, so the server answers each read of this tab of
+// A with 401 session_changed. A board read and a live column reload both get it. The board purges
+// at once and the tab reads /me. The answer of B runs the account-change purge: no data of A stays
+test.each(["board read", "live column reload"])(
+  "a %s with 401 session_changed purges the board, and /me of B runs the account-change purge",
+  async (kind) => {
+    let changed = false;
+    const mock = stubApi({
+      "GET /api/v1/me": () => json(changed ? ME_B : ME),
+      // As the server of DEC-48: a read with the token of A gets session_changed after the switch
+      [BOARD]: (init) => {
+        const token = (init?.headers as Record<string, string> | undefined)?.["X-PM-CSRF-Token"];
+        if (token === ME_B.csrf_token) {
+          return json(board([{ ...card(2, "todo"), title: "B card" }]));
+        }
+        return changed ? SESSION_CHANGED() : json(board([{ ...card(1, "todo"), title: "A secret" }]));
+      },
+      [`GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`]: SESSION_CHANGED,
+    });
+    let mixed = false;
+    const observer = new MutationObserver(() => {
+      const text = document.body.textContent ?? "";
+      mixed ||= text.includes("Bea Byte") && text.includes("A secret");
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    render(<App />);
+    await liveBoardOf("Ada Lovelace");
+    window.localStorage.setItem("seed", "A");
+    changed = true; // B signs in elsewhere
+    if (kind === "board read") {
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    } else {
+      server.last.frame({ type: "column.changed", sub: server.last.subOf(TOPIC), column: "todo", change: "order" });
+    }
+    await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+    await waitFor(() => expect(callsTo(mock, "GET /api/v1/me").length).toBeGreaterThanOrEqual(2));
+    await screen.findByText("Bea Byte");
+    await screen.findByText("B card");
+    observer.disconnect();
+    expect(mixed, "a frame with B and the data of A").toBe(false);
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
+    expect(window.localStorage.length).toBe(0);
+  },
+);

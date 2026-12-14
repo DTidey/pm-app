@@ -53,7 +53,10 @@ interface Restore {
 // An in-page read adds no history entry.
 async function sessionData(page: Page, projectId: string): Promise<string[]> {
   return page.evaluate(async (id) => {
-    const read = async (path: string) => (await fetch(path, { cache: "no-store" })).json();
+    // Packet 051 (DEC-48): each read carries the token of GET /api/v1/me.
+    const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
+    const headers = { "X-PM-CSRF-Token": me.csrf_token };
+    const read = async (path: string) => (await fetch(path, { cache: "no-store", headers })).json();
     const projects = (await read("/api/v1/projects")) as { items: Named[] };
     const board = (await read(`/api/v1/projects/${id}/board`)) as { columns: BoardColumnData[] };
     return [

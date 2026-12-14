@@ -6,6 +6,7 @@ import { ProjectList } from "./ProjectList";
 import {
   CONTRIBUTOR,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   callsTo,
   headersOf,
@@ -41,7 +42,7 @@ test("shows display ID, name, status and the four task counts. Opening is a user
   expect(cells).toEqual(["P-7", "Website relaunch", "On Hold", "2", "1", "3", "4"]);
   const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
   expect(headers).toEqual(["ID", "Name", "Status", "To Do", "In Progress", "Blocked", "Done"]);
-  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("a Contributor gets Create project and a board link", async () => {
@@ -97,6 +98,6 @@ test("a focus refresh reloads the list without the marker", async () => {
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual(READ_TOKEN);
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
 });

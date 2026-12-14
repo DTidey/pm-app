@@ -6,7 +6,14 @@
 // Rows are keyed by notification ID, so no row shows twice.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import {
+  type ApiResult,
+  type Interaction,
+  type SessionHandle,
+  currentSession,
+  inSession,
+  isCurrentSession,
+} from "./api";
 import {
   type InboxItem,
   type InboxPage,
@@ -21,6 +28,8 @@ interface Shown {
   page: InboxPage;
   state: InboxState;
   load: number;
+  // Packet 051 round 2: the session that read the page. Load more stays in it.
+  session: SessionHandle | null;
 }
 
 export interface InboxData {
@@ -96,23 +105,27 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     return open.current ? answer : null;
   }, []);
 
-  const show = useCallback((next: ApiResult<InboxPage>, from: InboxState, load: number) => {
-    shown.current = next.kind === "ok" ? { page: next.data, state: from, load } : null;
-    setResult(next);
-  }, []);
+  const show = useCallback(
+    (next: ApiResult<InboxPage>, from: InboxState, load: number, session: SessionHandle | null) => {
+      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session } : null;
+      setResult(next);
+    },
+    [],
+  );
 
   // A new first page of the chosen filter. The newest load wins.
   const load = useCallback(
     async (interaction: Interaction) => {
       const current = ++loads.current;
       const from = latest.current.state;
+      const session = currentSession();
       markBusy(true);
-      const answer = await request(() => getInboxPage(from, null, interaction));
+      const answer = await request(() => inSession(session, () => getInboxPage(from, null, interaction)));
       if (answer === null || current !== loads.current) {
         return;
       }
       markBusy(false);
-      show(answer, from, current);
+      show(answer, from, current, session);
     },
     [request, show],
   );
@@ -123,10 +136,12 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
   // it holds at least as many rows as the list shows, then replaces the list. The late row then
   // shows, or it stays reachable through the new next_cursor. A refetch is background traffic
   // (SES-01 item 3). Packet 032 calls it on a poll.
-  const reload = useCallback(async () => {
+  const refetch = useCallback(async () => {
     const current = ++loads.current;
     const from = latest.current.state;
     const wanted = Math.max(shown.current?.page.items.length ?? 0, 1);
+    // Packet 051 round 2: every page of the refetch belongs to the session of its start.
+    const session = currentSession();
     markBusy(true);
     let items: InboxItem[] = [];
     let cursor: string | null = null;
@@ -134,7 +149,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     do {
       const after: string | null = cursor;
       const answer: ApiResult<InboxPage> | null = await request(() =>
-        getInboxPage(from, after, "background"),
+        inSession(session, () => getInboxPage(from, after, "background")),
       );
       if (answer === null || current !== loads.current) {
         return;
@@ -148,7 +163,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       last = { kind: "ok", data: { ...answer.data, items } };
     } while (cursor !== null && items.length < wanted);
     markBusy(false);
-    show(last, from, current);
+    show(last, from, current, session);
   }, [request, show]);
 
   const loadMore = useCallback(async () => {
@@ -158,7 +173,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     }
     const cursor = from.page.next_cursor;
     markBusy(true);
-    const answer = await request(() => getInboxPage(from.state, cursor, "user"));
+    const answer = await request(() => inSession(from.session, () => getInboxPage(from.state, cursor, "user")));
     // Only for the same load: a newer load or a reload makes this answer stale. A Mark read in
     // between changed the shown rows, so the answer appends to the rows shown now.
     if (answer === null || from.load !== loads.current) {
@@ -166,11 +181,11 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     }
     markBusy(false);
     if (answer.kind !== "ok") {
-      show(answer, from.state, from.load);
+      show(answer, from.state, from.load, from.session);
       return;
     }
     const items = mergeById(shown.current?.page.items ?? from.page.items, answer.data.items);
-    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load);
+    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load, from.session);
   }, [request, show]);
 
   // Round 3 (NT-02, AC-29): a 403 on a mark means the role changed. Drop every pending read, clear
@@ -178,7 +193,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
   const denied = useCallback(() => {
     loads.current += 1;
     markBusy(false);
-    show({ kind: "forbidden" }, latest.current.state, loads.current);
+    show({ kind: "forbidden" }, latest.current.state, loads.current, null);
     latest.current.callbacks.onAccessLost?.();
   }, [markBusy, show]);
   useLayoutEffect(() => {
@@ -194,7 +209,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       const items = change(from.page.items);
       const page = { ...from.page, items, total: Math.max(from.page.total + totalDelta, 0) };
-      show({ kind: "ok", data: page }, from.state, from.load);
+      show({ kind: "ok", data: page }, from.state, from.load, from.session);
     },
     [show],
   );
@@ -216,36 +231,41 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       setMarking(id, true);
       setMarkFailed(false);
+      // Packet 051 round 3: the follow-up reads run only while the session of the write is current.
+      const session = currentSession();
       const answer = await request(() => markRead(id, latest.current.csrfToken));
       setMarking(id, false);
       if (answer === null) {
         return;
       }
+      const current = isCurrentSession(session);
+      const reload = () => (current ? void refetch() : undefined);
       if (answer.kind === "ok") {
         edit((items) => items.map((item) => (item.id === id ? { ...item, read: true } : item)));
         // Round 4 (NT-03, PM-50 A): a pending filter load can still hold the row as unread, and
         // the Unread view must lose the row. reload() starts a new load generation and reads the
         // active filter again, as background traffic without the marker (SES-01 item 3).
-        void reload();
+        reload();
       } else if (answer.kind === "not-found") {
         // NT-02: the row is gone or its task is not readable now. It leaves the list.
         edit((items) => items.filter((item) => item.id !== id), -1);
         // Round 2 (NT-03): the next cursor can anchor on the removed row, which now gives 400.
         // Round 3 (AC-29): an older pending load can still hold the row. reload() starts a new
         // load generation, so every pending read is dropped, and reads the active filter again.
-        void reload();
+        reload();
       } else if (answer.kind !== "signed-out") {
         setMarkFailed(true);
       }
-      if (answer.kind !== "signed-out") {
+      if (answer.kind !== "signed-out" && current) {
         latest.current.callbacks.onCountChanged();
       }
     },
-    [request, edit, reload],
+    [request, edit, refetch],
   );
 
   const markAll = useCallback(async () => {
     setMarkFailed(false);
+    const session = currentSession();
     const answer = await request(() => markAllRead(latest.current.csrfToken));
     if (answer === null || answer.kind === "signed-out") {
       return;
@@ -253,9 +273,13 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     if (answer.kind !== "ok") {
       setMarkFailed(true);
     }
+    // Packet 051 round 3: the write result shows. The refresh runs only in the session of the write.
+    if (!isCurrentSession(session)) {
+      return;
+    }
     latest.current.callbacks.onCountChanged();
-    await reload();
-  }, [request, reload]);
+    await refetch();
+  }, [request, refetch]);
 
   useLayoutEffect(() => {
     open.current = true;
@@ -276,5 +300,5 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     void load(interaction);
   }, [state, load, mountInteraction]);
 
-  return { result, busy: busyShown, pending, markFailed, load, reload, loadMore, markOne, markAll };
+  return { result, busy: busyShown, pending, markFailed, load, reload: refetch, loadMore, markOne, markAll };
 }

@@ -72,10 +72,13 @@ async def request(
     headers: dict[str, str] | None = None,
     cookies: dict[str, str] | None = None,
     body: bytes = b"",
+    repeated: list[tuple[str, str]] | None = None,
 ) -> Result:
-    """Send one request with optional headers and cookies. Return the full response."""
+    """Send one request with optional headers and cookies. Return the full response.
+    `repeated` adds header pairs after `headers`, so a name can appear twice (packet 051)."""
     raw_headers = [(b"host", b"testserver")]
     raw_headers += [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    raw_headers += [(k.lower().encode(), v.encode()) for k, v in repeated or []]
     if cookies:
         cookie = "; ".join(f"{name}={value}" for name, value in cookies.items())
         raw_headers.append((b"cookie", cookie.encode()))

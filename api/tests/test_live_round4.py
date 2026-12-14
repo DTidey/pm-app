@@ -29,6 +29,7 @@ from admin_support import DATA, PLATFORM, send
 from detail_support import patch_task
 from inbox_support import add_notification
 from live_support import close_of, live_client, only_connection, until
+from lock_wait_support import backend_pid, wait_until_blocked_by
 from pm.auth.tokens import session_token_hash
 from pm.live import access as access_module
 from pm.live import subscribe as subscribe_module
@@ -189,7 +190,8 @@ async def test_scope_event_when_hub_is_late(
 
 
 # Finding 6 (AT-102): the hand-off waits on the session row lock for more than 5 seconds while a
-# closure is queued. The connection closes with unavailable within the closure deadline
+# closure is queued. The connection closes with unavailable within the closure deadline. Packet
+# 052: the test applies the closure only after a backend waits for the lock of the holder
 async def test_closure_deadline_fails_closed(app: FastAPI, world: World, url: str) -> None:
     owner = await world.browser(app, "owner")
     token = await token_of(world, app, "contributor")
@@ -202,8 +204,9 @@ async def test_closure_deadline_fails_closed(app: FastAPI, world: World, url: st
                 text("SELECT id FROM session WHERE token_hash = :h FOR UPDATE"),
                 {"h": session_token_hash(token)},
             )
+            holder_pid = await backend_pid(holder)
             assert (await create_task(owner, PLATFORM, INTRANET, "Held")).status == 201
-            await asyncio.sleep(0.5)  # the hand-off now waits on the session row
+            await wait_until_blocked_by(world.engine, holder_pid)  # the hand-off waits on the row
             started = time.monotonic()
             app.state.live_access._apply(Examination(0, closures=[(connection, subscription)]))
             assert await close_of(client) == (4002, "unavailable")

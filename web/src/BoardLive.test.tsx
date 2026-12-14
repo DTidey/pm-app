@@ -7,7 +7,6 @@ import type { ProjectBoard, TaskCard } from "./boardApi";
 import { CARD_DRAG_TYPE, LOST_DRAG } from "./boardDrag";
 import { LiveClient } from "./live";
 import { LiveContext } from "./liveContext";
-import { raiseDoubt, registerConfirmer } from "./sessionGate";
 import { FakeServer } from "./liveTestSupport";
 import {
   CONTRIBUTOR,
@@ -1120,42 +1119,5 @@ test.each([
   }
   expect(screen.queryByRole("region", { name: /^To Do/ })).toBeNull();
 });
-
-// Round 5 (blocker 1): generalising check. During a session doubt, every kind of board-data read
-// passes the gate: its answer shows only after the /me check confirms the shown user. Here the
-// check says "another user", so no answer of any kind shows.
-test.each(["board load", "live column reload", "Load more", "filter options", "create form"])(
-  "during a session doubt, the answer of a %s waits for the /me check and is dropped",
-  async (kind) => {
-    const fetchMock = stubApi({
-      [BOARD]: answers(board([card(1, "todo")], { todo: 3 }, { todo: "next" })),
-      [column("todo")]: answers(page([{ ...card(1, "todo"), title: "Doubtful answer" }], "todo")),
-      [`GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&cursor=next`]: answers(
-        page([{ ...card(2, "todo"), title: "Doubtful answer" }], "todo", 3),
-      ),
-      [PROJECT_READ]: () => json({ ...projectSummary(), name: "Doubtful answer" }),
-      [PEOPLE_READ]: () => json({ items: [{ id: "p-9", name: "Doubtful answer" }], total: 1, next_cursor: null }),
-      [TEAMS]: () => json({ items: [{ id: "0190-team-9", name: "Doubtful answer", retired: false }] }),
-    });
-    const { server, sub } = await liveBoard(fetchMock);
-    const check = vi.fn(async () => false);
-    registerConfirmer(check);
-    raiseDoubt();
-    if (kind === "board load") {
-      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    } else if (kind === "live column reload") {
-      changed(server.last, sub, "todo");
-    } else if (kind === "Load more") {
-      fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
-    } else if (kind === "filter options") {
-      fireEvent.click(screen.getByRole("button", { name: "Show filters" }));
-    } else {
-      fireEvent.click(screen.getByRole("button", { name: "Create task" }));
-    }
-    await waitFor(() => expect(check).toHaveBeenCalled());
-    await wait(400);
-    expect(document.body.textContent).not.toContain("Doubtful answer");
-  },
-);
 
 export type { ProjectBoard };

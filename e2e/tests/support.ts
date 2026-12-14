@@ -118,12 +118,24 @@ export async function signOut(page: Page): Promise<void> {
   await expect(page.getByText("You are signed out of the service.")).toBeVisible();
 }
 
-// Open an API address in the browser, as a person would, and read the JSON answer.
+// Read an API address in the page with the token of GET /api/v1/me, as the web client does.
+// Packet 051 (DEC-48): a navigation sends no X-PM-CSRF-Token, so the API answers it with
+// 401 session_changed. The in-page read adds no history entry.
 export async function openJson<T>(page: Page, path: string): Promise<T> {
+  const answer = await page.evaluate(async (target) => {
+    const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
+    const response = await fetch(target, { cache: "no-store", headers: { "X-PM-CSRF-Token": me.csrf_token } });
+    return { status: response.status, body: await response.text() };
+  }, path);
+  expect(answer.status, path).toBe(200);
+  return JSON.parse(answer.body) as T;
+}
+
+// Packet 051 (DEC-48): an API address opened by navigation, without the token. The answer.
+export async function navigateToApi(page: Page, path: string): Promise<{ status: number; body: unknown }> {
   const response = await page.goto(path);
   expect(response, path).not.toBeNull();
-  expect(response?.status(), path).toBe(200);
-  return (await response?.json()) as T;
+  return { status: response?.status() ?? 0, body: await response?.json() };
 }
 
 // A board column: a region named by its heading, for example "To Do (3)".

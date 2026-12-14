@@ -3,7 +3,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { type AdminTeam, createTeam, updateTeam } from "./adminApi";
 import { conflictMessage, failureMessage } from "./adminMessages";
-import type { ApiResult } from "./api";
+import { type ApiResult, type SessionHandle, currentSession } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
 
@@ -13,7 +13,8 @@ interface TeamFormProps {
   csrfToken: string;
   // Edit mode when a team is given, else create mode.
   team?: AdminTeam;
-  onSaved: (team: AdminTeam) => void;
+  // Packet 051 round 3: the session of the write. The screen reloads only while it is current.
+  onSaved: (team: AdminTeam, session: SessionHandle | null) => void;
   onCancel: () => void;
   onSignedOut: () => void;
   // Round 2: the parent disables its panel controls while a save is pending.
@@ -63,12 +64,13 @@ export function TeamForm({
     setPending(true);
     onPendingChange(true);
     setErrors({});
+    const session = currentSession();
     const result = await send();
     pendingRef.current = false;
     setPending(false);
     onPendingChange(false);
     if (result.kind === "ok") {
-      onSaved(result.data);
+      onSaved(result.data, session);
       return;
     }
     // adminRequest() already reported a 401 or 403 to the rule (round 5).

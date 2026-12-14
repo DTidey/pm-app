@@ -11,6 +11,7 @@ import {
   PLATFORM,
   PROJECT_ID,
   PROJECT_READ,
+  READ_TOKEN,
   type Handler,
   board,
   bodyOf,
@@ -95,7 +96,7 @@ test("the picker adds and removes people, and the body names the chosen ones", a
     "Bob Builder",
     "Unnamed user",
   ]);
-  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(screen.getByText("No assignees")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
   addPerson(BOB);
@@ -127,7 +128,7 @@ test("a chosen person missing from the reloaded list is dropped", async () => {
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Ada Lovelace" })).toBeNull());
-  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual(READ_TOKEN);
   fillAndChooseTeam();
   fireEvent.click(createButton());
   await screen.findByText("Task T-9 created.");
@@ -256,7 +257,7 @@ test("Create stays disabled until the notes load, and Try again reloads them", a
   expect(createButton().disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, PROJECT_READ)[1])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, PROJECT_READ)[1])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(createButton().disabled).toBe(true);
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await screen.findByRole("heading", { name: "Before you save" });

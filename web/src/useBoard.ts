@@ -11,7 +11,14 @@
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import {
+  type ApiResult,
+  type Interaction,
+  type SessionHandle,
+  currentSession,
+  inSession,
+  isCurrentSession,
+} from "./api";
 import {
   type ColumnPage,
   type DoneScope,
@@ -28,7 +35,6 @@ import { type BoardFilters, filterKey, isFiltered } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
-import { type SessionMark, sessionMark, sessionOpen } from "./sessionGate";
 import { getTask } from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
@@ -41,6 +47,9 @@ export interface BoardView {
   done: DoneScope;
   filters: BoardFilters;
   generation: number;
+  // Packet 051 round 2: the session that read the board. The column reads that extend this view
+  // (Load more, the range reload) and the task read of a saved move stay in it.
+  session: SessionHandle | null;
 }
 
 export interface Chosen {
@@ -259,15 +268,16 @@ async function read<T>(
 async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const { order, done, filters } = ctx.chosen();
   const generation = ctx.generation();
+  const session = currentSession();
   const answer = await read(ctx, generation, (signal) =>
-    getBoard(ctx.projectId, done, order, interaction, filters, signal),
+    inSession(session, () => getBoard(ctx.projectId, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
   ctx.apply(
     answer.kind === "ok"
-      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
+      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation, session } }
       : answer,
   );
   if (answer.kind === "ok") {
@@ -299,9 +309,10 @@ async function decideSaved(ctx: Context) {
     return;
   }
   let task: ApiResult<unknown>;
+  const session = ctx.view()?.session ?? null;
   try {
     task = await read(ctx, ctx.generation(), (signal) =>
-      getTask(pending.card.id, "background", signal),
+      inSession(session, () => getTask(pending.card.id, "background", signal)),
     );
   } catch (error) {
     if (error instanceof FilterChanged) {
@@ -351,7 +362,7 @@ function fetchColumn(
 ) {
   const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
   return read(ctx, owner.generation, (signal) =>
-    getColumn(ctx.projectId, status, query, interaction, signal),
+    inSession(owner.session, () => getColumn(ctx.projectId, status, query, interaction, signal)),
   );
 }
 
@@ -407,6 +418,7 @@ async function move(
   drop?: Placement,
 ): Promise<void> {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
   if (!ctx.fresh()) {
     return; // round 3 (finding 1): an access change during the write. Nothing more of this card
@@ -419,8 +431,9 @@ async function move(
     ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
     ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
-  // A reload after a write is a refetch, without the marker (SES-01 item 3).
-  const reloaded = await followUp(() => load(ctx, "background"));
+  // A reload after a write is a refetch, without the marker (SES-01 item 3). Packet 051 round 3:
+  // only in the session of the write.
+  const reloaded = isCurrentSession(session) ? await followUp(() => load(ctx, "background")) : null;
   if (outcome.kind !== "ok") {
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
@@ -430,6 +443,7 @@ async function move(
 
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
   if (!ctx.fresh()) {
     return; // round 3 (finding 1): no announcement of a card after an access change
@@ -443,7 +457,8 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     ctx.report(notice, "");
   }
   // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
-  const reload: ReloadOutcome = (await followUp(() => reloadColumn(ctx, card.status))) ?? {
+  const fresh = isCurrentSession(session);
+  const reload: ReloadOutcome = (fresh ? await followUp(() => reloadColumn(ctx, card.status)) : null) ?? {
     kind: "silent",
   };
   if (outcome.kind !== "ok") {
@@ -644,9 +659,6 @@ export function useBoard(
   // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
     const gate: DragGate = { active: false, deferred: false, deferredLive: null };
-    // Round 3 (findings 2 and 3): the session of this board. A session end closes the gate at
-    // once, also before React unmounts the board.
-    const mark: SessionMark = sessionMark();
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     let generation = 0;
@@ -690,13 +702,15 @@ export function useBoard(
         // Round 4 (finding 3): the running unit's token is checked before each request and after
         // each answer, so a live reload of a closed connection applies nothing.
         const runningStale = () => context.running !== null && stale(context, context.running);
-        if (!mounted || !sessionOpen(mark) || runningStale()) {
+        // Round 7 (DEC-48): every request carries the token of its session (packet 051), and the
+        // server answers a read of another session with 401 session_changed. The board needs no
+        // session gate of its own. A session end clears the token at once, so with no current
+        // session a queued unit, also a write with its own token, sends nothing.
+        if (!mounted || currentSession() === null || runningStale()) {
           throw new BoardClosed();
         }
-        // Round 5 (blocker 1): `requestJson` holds an answer of a session doubt until /me confirms
-        // the shown user. A purge there ends the session, and the check below drops the answer.
         const answer = await call();
-        if (!mounted || !sessionOpen(mark)) {
+        if (!mounted || currentSession() === null) {
           // Review round 6: a 401 ends the session for the whole app, not only for this board
           // (packet 013). The app shell checks that the 401 belongs to the current session.
           if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {

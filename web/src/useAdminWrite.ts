@@ -3,7 +3,7 @@
 // server answers, so the screen never disagrees with the server.
 import { useCallback, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, currentSession, isCurrentSession } from "./api";
 import { failureMessage } from "./adminMessages";
 
 export interface AdminWrite {
@@ -42,6 +42,7 @@ export function useAdminWrite(
       setPending(true);
       setNotice("");
       setAlert("");
+      const session = currentSession();
       const result = await write();
       pendingRef.current = false;
       setPending(false);
@@ -64,8 +65,11 @@ export function useAdminWrite(
       } else {
         setAlert(failureMessage(result));
       }
-      // A reload after a write is a refetch, not a user action (SES-01 item 3).
-      void reload("background");
+      // A reload after a write is a refetch, not a user action (SES-01 item 3). Packet 051 round 3:
+      // only in the session of the write.
+      if (isCurrentSession(session)) {
+        void reload("background");
+      }
       return result.kind === "ok";
     },
     [reload, onSignedOut, onAccessLost],

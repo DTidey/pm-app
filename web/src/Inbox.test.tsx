@@ -3,10 +3,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { setSessionToken } from "./api";
 import { Inbox } from "./Inbox";
 import type { InboxItem } from "./notificationsApi";
 import { mergeById } from "./useInbox";
-import { CONTRIBUTOR, callsTo, deferred, headersOf, json, page, stubApi } from "./testSupport";
+import { CONTRIBUTOR, READ_TOKEN, callsTo, deferred, headersOf, json, page, settle, stubApi } from "./testSupport";
 
 const ALL = "GET /api/v1/me/notifications?state=all&limit=50";
 const UNREAD = "GET /api/v1/me/notifications?state=unread&limit=50";
@@ -71,7 +72,7 @@ test("lists the notifications with a direct task link", async () => {
   expect(link.getAttribute("href")).toBe(`/tasks/${note(2).task.id}`);
   fireEvent.click(link);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${note(2).task.id}`);
-  expect(headersOf(callsTo(fetchMock, ALL)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, ALL)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(onCountChanged).toHaveBeenCalledTimes(1);
 });
 
@@ -112,7 +113,23 @@ test("Load more appends the next page", async () => {
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(screen.getByText("3 of 3 shown")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+});
+
+// Packet 051 round 2 (finding 1): Load more stays in the session that read the shown page.
+test("Load more sends nothing after the session token changed", async () => {
+  const more = `${ALL}&cursor=c%2B1`;
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(5), note(4)], "c+1", 3)),
+    [more]: () => json(page([note(3)], null, 3)),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4"]));
+  setSessionToken("csrf-rotated");
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.queryByText("2 of 3 shown")).toBeNull());
+  expect(callsTo(fetchMock, more)).toHaveLength(0);
+  expect(screen.queryByText("T-3")).toBeNull();
 });
 
 // Adversarial: a row that a later page repeats shows once
@@ -176,7 +193,7 @@ test("a 404 on the last shown row reads again from the top and shows the next ro
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
   expect(screen.queryByText("No notifications.")).toBeNull();
   expect(callsTo(fetchMock, `${ALL}&cursor=c%2B2`)).toHaveLength(0);
-  expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual(READ_TOKEN);
 });
 
 // Round 2 (NT-03): the empty state shows only when no next page exists
@@ -349,7 +366,7 @@ test("Mark all read reloads from the top and shows a late commit below the cutof
   expect(states()).toEqual(["Read", "Read", "Read"]);
   const reloads = callsTo(fetchMock, ALL);
   expect(reloads).toHaveLength(2);
-  expect(headersOf(reloads[1])).toEqual({});
+  expect(headersOf(reloads[1])).toEqual(READ_TOKEN);
   expect(headersOf(callsTo(fetchMock, READ_ALL)[0])).toEqual({
     "X-PM-Interaction": "user",
     "X-PM-CSRF-Token": "csrf-abc",
@@ -464,4 +481,25 @@ test("mergeById keeps the first copy of each ID in order", () => {
     [note(2).id, false],
     [note(1).id, false],
   ]);
+});
+
+// Packet 051 round 3 (finding 3): a write keeps the session of its start. When the tab applied
+// another token during the write, the write result still shows, but no inbox read and no count
+// refresh go out with the new token.
+test.each(["Mark all read", "Mark read: T-2 Task 2"])("%s during a token change sends no follow-up read", async (button) => {
+  const held = deferred();
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(2)])),
+    [READ_ALL]: () => held.promise,
+    [readPath(2)]: () => held.promise,
+  });
+  const { onCountChanged } = renderInbox();
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  await waitFor(() => expect(fetchMock.mock.calls.length).toBe(2));
+  setSessionToken("csrf-rotated");
+  await act(async () => held.resolve(new Response(null, { status: 204 })));
+  await settle();
+  expect(callsTo(fetchMock, ALL)).toHaveLength(1);
+  expect(onCountChanged).toHaveBeenCalledTimes(1); // only the count refresh of the opening
+  expect(screen.queryByRole("alert")).toBeNull();
 });

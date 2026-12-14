@@ -44,6 +44,8 @@ const SEARCH_TERM = "Private budget";
 const TEXT_TERM = "page list";
 const KNOWN_TASK = "Agree the page list";
 const SEARCH_LABEL = "Search projects and tasks";
+// Packet 029: the live endpoint (web/src/live.ts).
+const LIVE = /\/api\/v1\/live$/;
 // Any document outside the application. Leaving a page by a normal navigation puts its document
 // in the back-forward cache.
 const OTHER_DOCUMENT = "/dex/.well-known/openid-configuration";
@@ -195,6 +197,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
       check: () => expectSignedInAs(two, second, forbidden, hiddenForSecond),
       realProject: website.id,
       writtenProject: website.id,
+      oldRead: "none",
     });
     secondAccount = evidence.account;
     expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
@@ -275,6 +278,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   });
 });
 
+// Packet 029 round 7 (DEC-48): this case keeps the server evidence of packet 051. Its tab one has
+// no live delivery (a silent live mock), so it learns of the switch at its focus, and its old read
+// of A gets 401 session_changed from the server.
 // Round 4 (packet 048): the task opening of B comes from the answer to B, not from the memory of
 // A. A and B read the same task in the same project, so the test changes the project of the
 // answer to B: the held reads get the real answer with Data warehouse as the project. B reads Data
@@ -282,6 +288,8 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
 test("after an account switch the task opening comes from the answer to B (AT-108)", async ({
   context,
 }) => {
+  // Packet 029 round 7: the live connection opens, but the mock never sends a frame or a close.
+  await context.routeWebSocket(LIVE, () => undefined);
   const historyWrites = await recordHistoryWrites(context);
   // Packet 029 round 2 (finding 9): the strict frame check of both tabs around the switch.
   const tabs = await recordTabs(context);
@@ -305,7 +313,15 @@ test("after an account switch the task opening comes from the answer to B (AT-10
   const switchMark = historyWrites.length;
   const tabOneWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === one);
   const knownTaskPath = `/api/v1/tasks/${String(opening.openingTaskId)}`;
-  const hold = await holdTaskReads(one, knownTaskPath, () => tabOneWrites().length, warehouseAnswer(knownTaskPath, warehouse));
+  // Packet 051 round 3: the token of A, from the /me answer of tab one before the switch. The test
+  // compares it and never prints it.
+  const tokenOfA = await one.evaluate(async () => {
+    const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
+    return me.csrf_token;
+  });
+  const forwarded: Forwarded[] = [];
+  const answer = warehouseAnswer(knownTaskPath, warehouse, forwarded, tokenOfA);
+  const hold = await holdTaskReads(one, knownTaskPath, () => tabOneWrites().length, answer);
 
   const secondData = await test.step("tab two: B signs in through Dex in the same browser", async () => {
     await focusTab(context, two);
@@ -319,13 +335,15 @@ test("after an account switch the task opening comes from the answer to B (AT-10
   expect(hiddenForSecond, "B reads Data warehouse").not.toContain(warehouse.id);
 
   let secondAccount = "";
-  await test.step("tab one shows B with no focus: the opening of B names the project of the answer", async () => {
+  await test.step("tab one gets the focus: the opening of B names the project of the answer", async () => {
+    await focusTab(context, one);
     const evidence = await expectOwnOpeningOfB(one, hold, tabOneWrites, firstAccount, {
       bar: signedInText(second),
       heading: new RegExp(`^${KNOWN_TASK} `),
       check: () => expectSignedInAs(one, second, forbidden, hiddenForSecond),
       realProject: website.id,
       writtenProject: warehouse.id,
+      oldRead: "released",
     });
     secondAccount = evidence.account;
   });
@@ -333,6 +351,24 @@ test("after an account switch the task opening comes from the answer to B (AT-10
   await test.step("no frame of either tab after the switch showed data of A", async () => {
     const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...tabs.reportsOf(two).leaks(0, forbidden)];
     expect(leaks, "frames with data of A after the switch").toEqual([]);
+  });
+
+  // Packet 051 round 2 (DEC-48): the old read of A carries the token of A. The server answers its
+  // forwarded copy with 401 session_changed, recorded before the held request is fulfilled or
+  // found cancelled. The reads of B carry the token of B and get 200. Round 3: each held read
+  // carries exactly the token of A or exactly the token of B. An empty or other header fails.
+  await test.step("the old read of A gets 401 session_changed from the server", async () => {
+    const summary = JSON.stringify(forwarded.map(({ ofA, ofB, status }) => ({ ofA, ofB, status })));
+    expect(forwarded.every((each) => each.ofA !== each.ofB), `each read carries the token of A or B: ${summary}`).toBe(true);
+    const ofA = forwarded.filter((each) => each.ofA);
+    expect(ofA.length, `reads with the token of A: ${summary}`).toBeGreaterThan(0);
+    for (const each of ofA) {
+      expect(each.status, "the status of the old read").toBe(401);
+      expect(JSON.parse(each.body), "the body of the old read").toEqual(SESSION_CHANGED_BODY);
+    }
+    for (const each of forwarded.filter((read) => read.ofB)) {
+      expect(each.status, "the status of a read of B").toBe(200);
+    }
   });
 
   await test.step("every history write holds only the account of its phase", async () => {
@@ -381,6 +417,7 @@ interface TaskReadHold {
   held: HeldRead[];
   loads: { requested: number; answered: number; status: number }[];
   releaseAfterPurge: () => void;
+  releaseBeforePurge: () => void;
   stop: () => Promise<void>;
 }
 
@@ -433,6 +470,7 @@ async function holdTaskReads(page: Page, path: string, writes: () => number, ans
   return {
     held,
     loads,
+    releaseBeforePurge: () => held.filter((read) => read.requested === 0).forEach((read) => read.release()),
     releaseAfterPurge: () => {
       passAfterPurge = true;
       held.filter((read) => read.requested >= 1).forEach((read) => read.release());
@@ -461,6 +499,9 @@ interface OpeningChecks {
   // The project of the task as B reads it, and the project that the opening of B must name.
   realProject: string;
   writtenProject: string;
+  // Packet 029 round 7: "none" when the live channel purges the tab before any read of the old
+  // page. "released" when the tab has no live delivery, so its focus sends the old read of A.
+  oldRead: "none" | "released";
 }
 
 // Round 4 (packet 048): the task page of B after the switch, with the held reads. The state stays
@@ -486,7 +527,11 @@ async function expectOwnOpeningOfB(
   const opened = (write: HistoryWrite) => JSON.stringify(write.state ?? null).includes("openingTaskId");
   await expect.poll(() => writesOf().some(opened), "a task opening write").toBe(true);
   const writes = writesOf();
-  expectNoOldRead(hold);
+  if (checks.oldRead === "released") {
+    await expectOldReadChangesNothing(page, hold, writesOf);
+  } else {
+    expectNoOldRead(hold);
+  }
   const loads = [...hold.loads];
   await hold.stop();
   const own = await ownTaskOpening(page);
@@ -517,6 +562,39 @@ function expectNoOldRead(hold: TaskReadHold) {
   expect(ended, "an ended read from before the purge").toEqual([]);
 }
 
+// Round 4 (F3): release the old read from before the purge. Wait until it ends, and until the page
+// painted three times. The writes, the state and the view stay as they were.
+async function expectOldReadChangesNothing(page: Page, hold: TaskReadHold, writesOf: () => HistoryWrite[]) {
+  // The page of B first ends its own reads, for example the people of the assignee picker. Then
+  // the view stays the same over two reads.
+  await expect(page.getByText("Add assignee", { exact: true }).first()).toBeVisible();
+  let last = "";
+  const stable = async () => {
+    const now = await shownText(page);
+    const same = now === last;
+    last = now;
+    return same;
+  };
+  await expect.poll(stable, { message: "a stable view of B", intervals: [250] }).toBe(true);
+  const before = { writes: writesOf().length, state: await returnState(page), view: await shownText(page) };
+  const old = hold.held.filter((read) => read.requested === 0).length;
+  expect(old, "the old task read from before the purge").toBeGreaterThan(0);
+  hold.releaseBeforePurge();
+  const ended = () => hold.loads.filter((load) => load.requested === 0).length;
+  await expect.poll(ended, "the end of the old task read").toBeGreaterThanOrEqual(old);
+  // Packet 051 round 2: a request that the page aborted ends early. The answer function of each
+  // old read must also finish, so its server answer is known before the checks below.
+  const answered = () => hold.held.filter((read) => read.requested === 0 && read.outcome !== "held").length;
+  await expect.poll(answered, "the answer of the old task read").toBeGreaterThanOrEqual(old);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))),
+  );
+  expect(writesOf().length, "writes after the old read").toBe(before.writes);
+  expect(await returnState(page), "the state after the old read").toEqual(before.state);
+  expect(await shownText(page), "the view after the old read").toBe(before.view);
+}
+
 // The purge first, every write before the opening null, the opening after the release, and a
 // 200 read after the purge that ends between the release and the opening.
 function expectWriteOrder(
@@ -539,18 +617,45 @@ function expectWriteOrder(
   expect(byLoadOfB, "a 200 task read after the purge ends before the opening").toBe(true);
 }
 
+// Packet 051 round 2: the fixed body of a read whose token is not the token of the session.
+const SESSION_CHANGED_BODY = {
+  type: "session_changed",
+  title: "The session changed. Read /api/v1/me again.",
+  status: 401,
+};
+
+// Packet 051 round 2: the server answer to the forwarded copy of one held read. Round 3: `ofA` and
+// `ofB` tell whether the held read carried exactly the token of A, or exactly the token of the
+// current /me of the page (B). The token values stay out of the record.
+interface Forwarded {
+  ofA: boolean;
+  ofB: boolean;
+  status: number;
+  body: string;
+}
+
 // Round 3 (packet 048): the real answer of the server for B, read in the page with the session
 // cookie of B. A 200 body gets Data warehouse as its project. Any other status passes through
 // unchanged. A read that the page cancelled cannot get an answer.
-function warehouseAnswer(path: string, warehouse: Named): Answer {
+// Packet 051 (DEC-48): the real read carries the token of the held read. A read of A from before
+// the switch therefore gets the real 401 session_changed. Round 2: each server answer is recorded
+// before the fulfil, so a cancelled held request still leaves its evidence.
+function warehouseAnswer(path: string, warehouse: Named, forwarded: Forwarded[], tokenOfA: string): Answer {
   return async (page, route) => {
+    const sent = route.request().headers()["x-pm-csrf-token"];
+    const token = sent ?? "";
     const real = await page.evaluate(
-      async ({ url, header }) => {
-        const response = await fetch(url, { cache: "no-store", headers: { [header]: "1" } });
-        return { status: response.status, body: await response.text() };
+      async ({ url, header, token }) => {
+        const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
+        const headers = { [header]: "1", "X-PM-CSRF-Token": token };
+        const response = await fetch(url, { cache: "no-store", headers });
+        return { status: response.status, body: await response.text(), current: me.csrf_token };
       },
-      { url: path, header: BYPASS },
+      { url: path, header: BYPASS, token },
     );
+    const ofA = sent !== undefined && sent !== "" && sent === tokenOfA;
+    const ofB = sent !== undefined && sent !== "" && sent === real.current;
+    forwarded.push({ ofA, ofB, status: real.status, body: real.body });
     let body = real.body;
     if (real.status === 200) {
       const task = JSON.parse(body) as { project: Record<string, unknown> | null };

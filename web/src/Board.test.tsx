@@ -8,6 +8,7 @@ import type { ProjectBoard, TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   board,
   bodyOf,
@@ -58,7 +59,7 @@ test("four labelled columns in the fixed order, cards with ID, title and team", 
   expect(within(todo).getByText("Task 1")).toBeTruthy();
   expect(within(todo).getByText("Team: Platform")).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "In Progress (0)" })).getByText("No tasks.")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("a column with more cards than shown says so", async () => {
@@ -83,7 +84,7 @@ test("the Done column shows the UTC cutoff and both counts. Show older Done read
   fireEvent.click(screen.getByRole("button", { name: "Show older Done" }));
   expect(await screen.findByText("All 2 Done tasks.")).toBeTruthy();
   expect(screen.getByText("T-6")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, BOARD_ALL)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, BOARD_ALL)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   fireEvent.click(screen.getByRole("button", { name: "Show recent Done" }));
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
 });
@@ -93,7 +94,7 @@ test("Refresh reads the board again as a user action", async () => {
   renderBoard();
   fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("Move to sends the card's revisions with the CSRF token, then reloads without the marker", async () => {
@@ -124,7 +125,7 @@ test("Move to sends the card's revisions with the CSRF token, then reloads witho
     "Content-Type": "application/json",
   });
   await waitFor(() => expect(screen.getByRole("heading", { name: "Blocked (1)" })).toBeTruthy());
-  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
 });
 
 // Adversarial: after a 409, the second change uses the revision of the reloaded card.
@@ -173,7 +174,7 @@ test.each([
   fireEvent.click(moveButton("T-1", "Done"));
   expect((await screen.findByRole("alert")).textContent).toBe(message);
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
 });
 
 // Packet 023 AC7 (DEC-43): a task of a retired team does not leave Done. The plain message
@@ -281,7 +282,7 @@ test("a focus refresh reloads the board without the marker", async () => {
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
 });
 
 // Adversarial (CSP-01): user text with HTML renders as text and adds no element.

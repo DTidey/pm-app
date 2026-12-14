@@ -329,10 +329,12 @@ export interface Visible {
 
 // An in-page read with the session cookie. It adds no history entry and no activity: the reads
 // carry no X-PM-Interaction marker, so they are background traffic (SES-01 item 3).
+// Packet 051 (DEC-48): each read carries the token of GET /api/v1/me.
 export async function visibleData(page: Page): Promise<Visible> {
   return page.evaluate(async () => {
+    const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
     const read = async (path: string) => {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(path, { cache: "no-store", headers: { "X-PM-CSRF-Token": me.csrf_token } });
       return response.ok ? response.json() : null;
     };
     const projects = ((await read("/api/v1/projects")) as { items: Named[] }).items;
@@ -645,7 +647,10 @@ export async function ownTaskOpening(page: Page): Promise<Record<string, unknown
   const account = await currentAccount(page);
   const task = await page.evaluate(async () => {
     const taskId = window.location.pathname.split("/")[2];
-    const response = await fetch(`/api/v1/tasks/${taskId}`, { cache: "no-store" });
+    // Packet 051 (DEC-48): the read carries the token of GET /api/v1/me.
+    const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
+    const headers = { "X-PM-CSRF-Token": me.csrf_token };
+    const response = await fetch(`/api/v1/tasks/${taskId}`, { cache: "no-store", headers });
     const body = response.ok ? ((await response.json()) as { project?: { id?: unknown } | null }) : null;
     return { taskId, status: response.status, projectId: body?.project === null ? null : body?.project?.id };
   });

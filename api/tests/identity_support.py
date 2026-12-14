@@ -12,6 +12,8 @@ from sqlalchemy import Engine, text
 import fake_issuer
 from asgi_client import Result, request
 from pm.auth.cookies import LOGIN_COOKIE, SESSION_COOKIE
+from pm.auth.csrf import CSRF_HEADER, SAFE_METHODS
+from pm.auth.tokens import csrf_token
 from pm.config import IdentitySettings
 
 USER_MARKER = {"x-pm-interaction": "user"}
@@ -40,8 +42,16 @@ class Browser:
     app: FastAPI
     cookies: dict[str, str] = field(default_factory=dict)
 
-    async def send(self, method: str, path: str, **kwargs: Any) -> Result:
-        result = await request(self.app, method, path, cookies=dict(self.cookies), **kwargs)
+    async def send(self, method: str, path: str, *, bind: bool = True, **kwargs: Any) -> Result:
+        """Packet 051 (DEC-48): a read carries the token of the session cookie, as the web client
+        does. `bind=False`, or an explicit `x-pm-csrf-token`, sends the headers as given."""
+        headers = dict(kwargs.pop("headers", None) or {})
+        token = self.cookies.get(SESSION_COOKIE)
+        if bind and method in SAFE_METHODS and token and CSRF_HEADER not in headers:
+            headers[CSRF_HEADER] = csrf_token(token)
+        result = await request(
+            self.app, method, path, cookies=dict(self.cookies), headers=headers, **kwargs
+        )
         for name, header in result.set_cookies().items():
             value = cookie_value(header)
             if "max-age=0" in header.lower() or not value or value == '""':

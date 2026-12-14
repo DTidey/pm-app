@@ -7,7 +7,7 @@
 // one term.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import { type SearchPage, searchRecords } from "./searchApi";
 import { MountInteraction } from "./useApiData";
 
@@ -27,6 +27,8 @@ export function useSearch(term: string, onSignedOut: () => void): SearchData {
   const shown = useRef<SearchPage | null>(null);
   // The shown page whose Load more is in flight, or null.
   const moreFor = useRef<SearchPage | null>(null);
+  // Packet 051 round 2: the session that read the shown page. Load more stays in it.
+  const shownSession = useRef<SessionHandle | null>(null);
   const latest = useRef(onSignedOut);
   useLayoutEffect(() => {
     latest.current = onSignedOut;
@@ -43,8 +45,9 @@ export function useSearch(term: string, onSignedOut: () => void): SearchData {
     return open.current ? answer : null;
   }, []);
 
-  const show = (next: ApiResult<SearchPage>) => {
+  const show = (next: ApiResult<SearchPage>, session: SessionHandle | null) => {
     shown.current = next.kind === "ok" ? next.data : null;
+    shownSession.current = session;
     moreFor.current = null;
     setLoadingMore(false);
     setResult(next);
@@ -54,9 +57,10 @@ export function useSearch(term: string, onSignedOut: () => void): SearchData {
     async (interaction: Interaction) => {
       const load = ++loads.current;
       setResult(null);
-      const answer = await request(() => searchRecords(term, null, interaction));
+      const session = currentSession();
+      const answer = await request(() => inSession(session, () => searchRecords(term, null, interaction)));
       if (answer !== null && load === loads.current) {
-        show(answer);
+        show(answer, session);
       }
     },
     [request, term],
@@ -68,13 +72,17 @@ export function useSearch(term: string, onSignedOut: () => void): SearchData {
       return;
     }
     const load = loads.current;
+    const session = shownSession.current;
     moreFor.current = from;
     setLoadingMore(true);
-    const answer = await request(() => searchRecords(term, from.next_cursor, "user"));
+    const answer = await request(() => inSession(session, () => searchRecords(term, from.next_cursor, "user")));
     if (answer === null || load !== loads.current || shown.current !== from) {
       return;
     }
-    show(answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items: [...from.items, ...answer.data.items] } } : answer);
+    show(
+      answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items: [...from.items, ...answer.data.items] } } : answer,
+      session,
+    );
   }, [request, term]);
 
   // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).

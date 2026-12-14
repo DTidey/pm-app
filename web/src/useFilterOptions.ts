@@ -4,7 +4,7 @@
 // option is in the actor's scope.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ApiResult } from "./api";
+import { type ApiResult, currentSession, inSession } from "./api";
 import { type Person, type PersonPage, getBoardPeople } from "./boardApi";
 import type { FilterOptions } from "./BoardFilterBar";
 import { listVisibleTeams } from "./teamsApi";
@@ -13,14 +13,16 @@ type Guarded = <T>(call: () => Promise<T>) => Promise<T | null>;
 
 const NOT_LOADED: FilterOptions = { people: null, teams: null, failed: false };
 
-// Every page of the eligible people. Null when the board closed.
+// Every page of the eligible people. Null when the board closed. Packet 051 round 2: every page
+// belongs to the session of the first page.
 async function allPeople(projectId: string, guarded: Guarded): Promise<ApiResult<Person[]> | null> {
   const people: Person[] = [];
+  const session = currentSession();
   let cursor: string | null = null;
   for (;;) {
     const current: string | null = cursor;
     const answer: ApiResult<PersonPage> | null = await guarded(() =>
-      getBoardPeople(projectId, current, "background"),
+      inSession(session, () => getBoardPeople(projectId, current, "background")),
     );
     if (answer === null || answer.kind !== "ok") {
       return answer;
