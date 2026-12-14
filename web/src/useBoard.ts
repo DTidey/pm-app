@@ -28,6 +28,7 @@ import { type BoardFilters, filterKey, isFiltered } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
+import { type SessionMark, sessionMark, sessionOpen } from "./sessionGate";
 import { getTask } from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
@@ -59,6 +60,17 @@ export interface BoardNotes {
 interface DragGate {
   active: boolean;
   deferred: boolean;
+  // Packet 029 round 3 (finding 5): a live full load that waits for the drop, with its token.
+  deferredLive: Token | null;
+}
+
+// Packet 029 round 3 (findings 1 and 5): the generations of a queued or deferred unit. `access`:
+// the access generation of the board. A purge and a session end add 1.
+// `epoch`: the connection generation of a live unit. A unit whose generations changed does not
+// start, and its continuations change nothing.
+interface Token {
+  access: number;
+  epoch?: number;
 }
 // Packet 029 (RT-02): the live reloads of the board. `epoch`: the connection generation. A close
 // of the connection adds 1, and a unit of an older epoch does nothing (round 2, finding 4).
@@ -126,6 +138,15 @@ interface Context {
   // Round 3 (KX-08): a saved move waits here until a load of the current view decides.
   moved: { card: TaskCard; status: WorkflowState } | null;
   live: LiveReloads;
+  // Round 3: the access generation, the token of the running unit and the session mark of the
+  // board. `fresh()` is false while a stale unit runs: its reports and links change nothing.
+  access: number;
+  running: Token | null;
+  fresh: () => boolean;
+}
+
+function stale(ctx: Context, token: Token): boolean {
+  return token.access !== ctx.access || (token.epoch !== undefined && token.epoch !== ctx.live.epoch);
 }
 
 type Run = <T>(work: () => Promise<T>, background?: boolean) => Promise<T>;
@@ -381,6 +402,9 @@ async function move(
 ): Promise<void> {
   ctx.report("", "");
   const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
+  if (!ctx.fresh()) {
+    return; // round 3 (finding 1): an access change during the write. Nothing more of this card
+  }
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -401,6 +425,9 @@ async function move(
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
   const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
+  if (!ctx.fresh()) {
+    return; // round 3 (finding 1): no announcement of a card after an access change
+  }
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -457,22 +484,62 @@ function removeLeft(ctx: Context, status: WorkflowState) {
   setColumn(ctx, owner, page, items);
 }
 
-// Packet 029 round 2 (finding 6): the departure notice of a batch. A card of a `task.left_board`
-// frame counts when the board does not show it. A card that left a reloaded column counts only
-// when the board does not show it, and every column reloaded in the batch is complete. A card of
-// an incomplete column can sit after the loaded range, so it still matches the filter.
-function decideDepartures(ctx: Context, view: BoardView) {
-  const complete = (status: WorkflowState) => columnOf(view, status)?.next_cursor === null;
-  const batchComplete = [...ctx.live.batch].every(complete);
+// Packet 029 round 3 (finding 7): a candidate that the board does not show is checked through
+// the paginated API. The task read gives its column now. Then the pages of that column, with the
+// filters of the board, show whether it still matches. A denied read means that the card left.
+// No answer within the page limit gives no notice: a false "left the board" is the worse error.
+const MAX_CHECKED = 10;
+const MAX_PAGES = 5;
+const CHECK_PAGE = 200;
+
+async function stillMatches(ctx: Context, view: BoardView, id: string): Promise<boolean | null> {
+  const task = await read(ctx, view.generation, (signal) => getTask(id, "background", signal));
+  if (task.kind === "signed-out") {
+    ctx.signedOut();
+    return null;
+  }
+  if (task.kind === "not-found" || task.kind === "forbidden") {
+    return false;
+  }
+  if (task.kind !== "ok") {
+    return null;
+  }
+  let request: { cursor?: string; limit: number } = { limit: CHECK_PAGE };
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
+    const page = await fetchColumn(ctx, view, task.data.status, request, "background");
+    if (page.kind === "signed-out") {
+      ctx.signedOut();
+      return null;
+    }
+    if (page.kind !== "ok") {
+      return null;
+    }
+    if (page.data.items.some((item) => item.id === id)) {
+      return true;
+    }
+    if (page.data.next_cursor === null) {
+      return false;
+    }
+    request = { cursor: page.data.next_cursor, limit: CHECK_PAGE };
+  }
+  return null;
+}
+
+// The departure notice of a batch. A card of a `task.left_board` frame counts when the board
+// does not show it. Any other card counts when the board does not show it and the API confirms
+// that it no longer matches (round 3). This covers a filter departure from a paginated column,
+// a card pushed after the loaded range and a move whose frames fall in two windows.
+async function decideDepartures(ctx: Context, view: BoardView) {
+  const candidates = [...ctx.live.departed].filter(([id]) => !shows(view, id));
+  ctx.live.departed.clear();
+  ctx.live.batch.clear();
   let count = 0;
-  for (const [id, column] of ctx.live.departed) {
-    if (!shows(view, id) && (column === null || (batchComplete && complete(column)))) {
+  for (const [id, column] of candidates.slice(0, MAX_CHECKED)) {
+    if (column === null || (await stillMatches(ctx, view, id)) === false) {
       count += 1;
     }
   }
-  ctx.live.departed.clear();
-  ctx.live.batch.clear();
-  if (count > 0) {
+  if (count > 0 && ctx.fresh()) {
     ctx.report(departureNotice(count, isFiltered(view.filters)), "");
   }
 }
@@ -514,7 +581,7 @@ async function liveReload(ctx: Context, status: WorkflowState, epoch: number): P
   if (ctx.live.queued.size > 0 || after === null) {
     return;
   }
-  decideDepartures(ctx, after);
+  await decideDepartures(ctx, after);
 }
 
 // Packet 029 round 2 (finding 5): the deferred full load after a drag, with the live work that the
@@ -538,7 +605,7 @@ async function heldLoad(
   const kind = await load(ctx, "background");
   const after = ctx.view();
   if (live && kind === "ok" && after !== null && epoch === ctx.live.epoch) {
-    decideDepartures(ctx, after);
+    await decideDepartures(ctx, after);
   }
 }
 
@@ -561,7 +628,10 @@ export function useBoard(
   // Every member reads the current state when a unit runs, so one context serves every render.
   // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
-    const gate: DragGate = { active: false, deferred: false };
+    const gate: DragGate = { active: false, deferred: false, deferredLive: null };
+    // Round 3 (findings 2 and 3): the session of this board. A session end closes the gate at
+    // once, also before React unmounts the board.
+    const mark: SessionMark = sessionMark();
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     let generation = 0;
@@ -581,6 +651,7 @@ export function useBoard(
           // deferred load and a pending saved message, and clears the saved notice and link.
           gate.active = false;
           gate.deferred = false;
+          gate.deferredLive = null;
           context.moved = null;
           latest.current.notes.denied();
         }
@@ -600,11 +671,11 @@ export function useBoard(
         context.live.batch.clear();
       },
       request: async (call) => {
-        if (!mounted) {
+        if (!mounted || !sessionOpen(mark)) {
           throw new BoardClosed();
         }
         const answer = await call();
-        if (!mounted) {
+        if (!mounted || !sessionOpen(mark)) {
           // Review round 6: a 401 ends the session for the whole app, not only for this board
           // (packet 013). The app shell checks that the 401 belongs to the current session.
           if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
@@ -618,8 +689,13 @@ export function useBoard(
         mounted = on;
       },
       signedOut: () => latest.current.onSignedOut(),
-      report: (notice, alert) => latest.current.report(notice, alert),
-      notes: () => latest.current.notes,
+      report: (notice, alert) => {
+        if (context.fresh()) {
+          latest.current.report(notice, alert);
+        }
+      },
+      notes: () =>
+        context.fresh() ? latest.current.notes : { saved: () => undefined, denied: () => undefined },
       drag: gate,
       moved: null,
       live: {
@@ -631,15 +707,33 @@ export function useBoard(
         departed: new Map(),
         batch: new Set(),
       },
+      access: 0,
+      running: null,
+      fresh: () => context.running === null || !stale(context, context.running),
     };
     return context;
   });
   // Every board unit runs in the queue and stops quietly when the board closed. A background unit
   // (round 2, finding 7) marks the board `working`, not `busy`.
+  // Round 3 (findings 1 and 5): each unit carries the generations of its enqueue. A stale unit
+  // does not start.
   const unit = useCallback(
-    (work: () => Promise<unknown>, background = false) =>
-      run(() => work().then(() => undefined, ignoreClosed), background),
-    [run],
+    (work: () => Promise<unknown>, background = false, token: Token = { access: ctx.access }) =>
+      run(async () => {
+        if (stale(ctx, token)) {
+          return undefined;
+        }
+        ctx.running = token;
+        try {
+          await work();
+        } catch (error) {
+          ignoreClosed(error);
+        } finally {
+          ctx.running = null;
+        }
+        return undefined;
+      }, background),
+    [run, ctx],
   );
   // Round 3 (RT-02): a background load waits while a drag runs, and runs once after it.
   const background = useCallback(() => {
@@ -648,6 +742,16 @@ export function useBoard(
       return Promise.resolve(undefined);
     }
     return unit(() => load(ctx, "background"), true);
+  }, [unit, ctx]);
+  // Round 3 (finding 5): the full load after `subscribed`. It belongs to the connection and the
+  // access generation of its frame. A drag defers it with that token.
+  const liveLoad = useCallback(() => {
+    const token: Token = { access: ctx.access, epoch: ctx.live.epoch };
+    if (ctx.drag.active) {
+      ctx.drag.deferredLive = token;
+      return Promise.resolve(undefined);
+    }
+    return unit(() => load(ctx, "background"), true, token);
   }, [unit, ctx]);
   // Packet 029 (RT-02, DEC-31.4): queue one live reload unit for each column, unless the column
   // already has a unit that has not started. During a drag they wait for the drop (RT-02).
@@ -671,7 +775,7 @@ export function useBoard(
       for (const status of statuses) {
         if (!ctx.live.queued.has(status)) {
           ctx.live.queued.add(status);
-          void unit(() => liveReload(ctx, status, epoch), true);
+          void unit(() => liveReload(ctx, status, epoch), true, { access: ctx.access, epoch });
         }
       }
     },
@@ -694,12 +798,17 @@ export function useBoard(
       const heldLeft = [...ctx.live.heldLeft];
       ctx.live.held.clear();
       ctx.live.heldLeft.clear();
-      if (ctx.drag.deferred) {
+      const live = ctx.drag.deferredLive;
+      ctx.drag.deferredLive = null;
+      const liveFresh = live !== null && !stale(ctx, live);
+      if (ctx.drag.deferred || liveFresh) {
         // The full load reads every column, so the held column reloads add nothing. It decides
-        // the departures of the held work (round 2, finding 5).
+        // the departures of the held work (round 2, finding 5). Round 3 (finding 5): a deferred
+        // live load of a closed connection or an older access generation does not run.
+        const token: Token = ctx.drag.deferred ? { access: ctx.access } : (live as Token);
         ctx.drag.deferred = false;
         const epoch = ctx.live.epoch;
-        void unit(() => heldLoad(ctx, held, heldLeft, epoch), true);
+        void unit(() => heldLoad(ctx, held, heldLeft, epoch), true, token);
       } else if (held.length > 0 || heldLeft.length > 0) {
         liveColumns(held, heldLeft);
       }
@@ -714,11 +823,13 @@ export function useBoard(
     dropLive();
     const dragging = ctx.drag.active;
     ctx.drag.deferred = false;
+    ctx.drag.deferredLive = null;
     ctx.moved = null;
+    ctx.access += 1; // round 3 (finding 1): queued actions and their continuations go
     ctx.newView();
     ctx.clear();
     latest.current.notes.denied();
-    ctx.report(dragging ? LOST_DRAG : PURGED, "");
+    latest.current.report(dragging ? LOST_DRAG : PURGED, ""); // not a unit: always shown
     void unit(() => load(ctx, "background"), true);
   }, [unit, ctx, dropLive]);
   // Packet 029 (AT-108, AC-29 rule 4): a session end drops every queued reload and stops the
@@ -726,15 +837,32 @@ export function useBoard(
   const dropQueued = useCallback(() => {
     dropLive();
     ctx.drag.deferred = false;
+    ctx.drag.deferredLive = null;
+    ctx.access += 1;
     ctx.newView();
   }, [ctx, dropLive]);
+
   useBoardLoads(unit, ctx, chosen, background);
   // Review round 6: a write that a child component sends (Create task) also runs in the queue and
   // through `request`. It resolves to null when the board closed, so the caller does nothing more.
   // The raw queue stays inside this hook, so no call site can bypass the guard.
+  // Round 3 (finding 1): a queued create of an older access generation does not start, and its
+  // answer after an access change is dropped.
   const guarded = useCallback(
-    <T,>(call: () => Promise<T>): Promise<T | null> =>
-      run(() => ctx.request(call).catch((error: unknown) => ignoreClosed(error) ?? null)),
+    <T,>(call: () => Promise<T>): Promise<T | null> => {
+      const token: Token = { access: ctx.access };
+      return run(async () => {
+        if (stale(ctx, token)) {
+          return null;
+        }
+        try {
+          const answer = await ctx.request(call);
+          return stale(ctx, token) ? null : answer;
+        } catch (error) {
+          return ignoreClosed(error) ?? null;
+        }
+      });
+    },
     [run, ctx],
   );
   return {
@@ -746,6 +874,7 @@ export function useBoard(
     purge,
     dropQueued,
     dropLive,
+    liveLoad,
     guarded,
     refresh: (interaction: Interaction) =>
       interaction === "background" ? background() : unit(() => load(ctx, interaction)),

@@ -66,6 +66,13 @@ function reorderButton(name: string): HTMLButtonElement {
   return screen.getByRole("button", { name }) as HTMLButtonElement;
 }
 
+// Packet 029 round 3 (finding 8): a position that the card cannot take keeps the button focusable
+// and inactive (aria-disabled). A running request still disables it.
+function positional(name: string): boolean {
+  const button = reorderButton(name);
+  return button.getAttribute("aria-disabled") === "true" && !button.disabled;
+}
+
 function todoTitles(): string[] {
   const todo = screen.getByRole("region", { name: /^To Do/ });
   return within(todo)
@@ -179,19 +186,20 @@ test("the first and last cards disable the actions that cannot act", async () =>
     "Top",
     "Bottom",
   ]);
-  expect(reorderButton("Move T-1 up").disabled).toBe(true);
-  expect(reorderButton("Move T-1 to top").disabled).toBe(true);
-  expect(reorderButton("Move T-3 down").disabled).toBe(true);
-  expect(reorderButton("Move T-3 to bottom").disabled).toBe(true);
+  expect(positional("Move T-1 up")).toBe(true);
+  expect(positional("Move T-1 to top")).toBe(true);
+  expect(positional("Move T-3 down")).toBe(true);
+  expect(positional("Move T-3 to bottom")).toBe(true);
   expect(reorderButton("Move T-2 up").disabled).toBe(false);
+  expect(reorderButton("Move T-2 up").getAttribute("aria-disabled")).toBeNull();
 });
 
 test("the last loaded card of an incomplete column can move to the bottom", async () => {
   stubApi({ [BOARD]: answers(board([T1, T2], { todo: 5 }, { todo: "c1" })) });
   renderBoard();
   await screen.findByText("T-2");
-  expect(reorderButton("Move T-2 down").disabled).toBe(true);
-  expect(reorderButton("Move T-2 to bottom").disabled).toBe(false);
+  expect(positional("Move T-2 down")).toBe(true);
+  expect(positional("Move T-2 to bottom")).toBe(false);
 });
 
 // AC14 (KX-10, AT-96): a 409 shows the reload notice and reloads the column from the server

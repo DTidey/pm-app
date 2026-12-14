@@ -4,12 +4,16 @@
 // change. The signal carries no user data. A receiver never trusts the message content: any
 // message only starts the purge and the /me read. Without BroadcastChannel, nothing is sent and
 // nothing is received, and a tab learns of the end at its next focus or visibility change.
+// Round 3 (David, PM-109 A): a fresh document whose first /me confirms a user posts
+// `session-changed`, so a sibling tab of another user (also one without a socket) checks /me.
 
 export const SESSION_CHANNEL = "pm-session";
 export const SESSION_END = "session-end";
+export const SESSION_CHANGED = "session-changed";
+export type SessionSignalKind = typeof SESSION_END | typeof SESSION_CHANGED;
 
 export interface SessionSignal {
-  post: () => void;
+  post: (kind?: SessionSignalKind) => void;
   close: () => void;
 }
 
@@ -24,7 +28,7 @@ export function openSessionSignal(onSignal: () => void): SessionSignal {
   channel.onmessage = () => onSignal();
   channel.onmessageerror = () => onSignal();
   return {
-    post: () => channel.postMessage(SESSION_END),
+    post: (kind = SESSION_END) => channel.postMessage(kind),
     close: () => channel.close(),
   };
 }

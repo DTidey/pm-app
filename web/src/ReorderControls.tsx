@@ -38,10 +38,12 @@ export function ReorderControls(props: ReorderControlsProps) {
           key={action}
           type="button"
           aria-label={`Move ${card.display_id} ${name}`}
-          disabled={busy || cannot[action]}
-          aria-disabled={held || undefined}
+          disabled={busy}
+          aria-disabled={held || cannot[action] || undefined}
           onClick={() => {
-            if (!held) {
+            // Round 3 (finding 8): a position that the card cannot take is inactive but keeps the
+            // focus, so a live reorder that makes the card first does not drop the focus.
+            if (!held && !cannot[action]) {
               onAction(action);
             }
           }}

@@ -22,7 +22,8 @@ import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
-import { type SessionSignal, openSessionSignal } from "./sessionSignal";
+import { endSession } from "./sessionGate";
+import { SESSION_CHANGED, type SessionSignal, openSessionSignal } from "./sessionSignal";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import { Search } from "./Search";
@@ -120,6 +121,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const liveSignals = useRef<LiveSignals | null>(null);
   // Packet 029 round 2 (PM-108 A): the session-end signal to the other tabs of this browser.
   const sessionSignal = useRef<SessionSignal | null>(null);
+  // Round 3 (PM-109 A): true after the first confirmed signed-in answer of this document.
+  const confirmedOnce = useRef(false);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -127,6 +130,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    // Packet 029 round 3 (finding 2): close the request gate of every screen in this call.
+    endSession();
     // Packet 029 round 2 (PM-108 A): a confirmed session end of a signed-in tab tells the others.
     if (lastUser.current !== null) {
       sessionSignal.current?.post();
@@ -167,6 +172,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          // Packet 029 round 3 (finding 2): the request gate of every screen closes in this call,
+          // before React commits the unmount.
+          endSession();
           // Packet 029 round 2 (PM-108 A): a confirmed sign-out or account change tells the others.
           if (confirmed) {
             sessionSignal.current?.post();
@@ -190,6 +198,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // drops the search term and its results (DEC-29.5, AC-02, AC-29).
         if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
           setSearchMemory(null);
+        }
+        // Round 3 (PM-109 A): a fresh document that confirms a user, for example after a sign-in
+        // in a new tab, tells the other tabs. They check /me: another user means a switch.
+        if (previous === null && me !== null && !confirmedOnce.current) {
+          sessionSignal.current?.post(SESSION_CHANGED);
+        }
+        if (me !== null) {
+          confirmedOnce.current = true;
         }
         lastUser.current = me?.id ?? null;
         lastRole.current = me?.role ?? null;
@@ -296,10 +312,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // /me decides: signed out (purge), another user (purge and switch) or the same user (a fresh
     // mount). Round 2 (PM-108 A): a 4001 also tells the other tabs, and their signal takes the
     // same path. A signal has no content to trust: it only starts the purge and the /me read.
-    const sessionEnded = (post: boolean) => {
-      if (post) {
-        sessionSignal.current?.post();
-      }
+    // Round 3: the request gate of every screen closes in the same call (findings 1, 2 and 5).
+    const unmountScreens = () => {
+      endSession();
       adminOpen.current = false;
       checking.current = false;
       boundary();
@@ -307,17 +322,29 @@ export function App({ navigate = replaceLocation }: AppProps) {
         setResuming(false);
         setSession({ status: "loading" });
       });
-      return read("background");
+    };
+    // A 4001 is a confirmed end of this session (round 3, finding 3): the session epoch advances,
+    // so a late 401 of an old screen changes nothing, and the search memory and the browser state
+    // of the session go before /me answers. The same user then gets a clean new session.
+    const sessionEnded = () => {
+      sessionSignal.current?.post();
+      sessionEpoch.current += 1;
+      setSearchMemory(null);
+      unmountScreens();
+      return clearBrowserState(window.location.pathname).then(() => read("background"));
     };
     liveSignals.current = {
-      ended: () => void sessionEnded(true),
+      ended: () => void sessionEnded(),
       check: () => read("background"),
     };
     const openSignal = () => {
       sessionSignal.current?.close();
+      // A signal is not a confirmation, and its content is never read: it only starts the
+      // unmount, which cancels the queued work, and the /me read. /me then decides.
       sessionSignal.current = openSessionSignal(() => {
         if (lastUser.current !== null) {
-          void sessionEnded(false);
+          unmountScreens();
+          void read("background");
         }
       });
     };

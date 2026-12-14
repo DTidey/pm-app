@@ -17,7 +17,7 @@ export interface LiveBoardActions {
   purge: () => void;
   dropQueued: () => void;
   dropLive: () => void;
-  refresh: (interaction: "background") => unknown;
+  liveLoad: () => unknown;
 }
 
 function isColumn(value: unknown): value is WorkflowState {
@@ -76,8 +76,9 @@ export function useLiveBoard(
     };
     const board = client.subscribe(`project-board:${projectId}`, {
       frame: onFrame,
+      // Round 3 (finding 5): the load carries the connection and access generations.
       subscribed: () => {
-        void latest.current.refresh("background");
+        void latest.current.liveLoad();
       },
       closed: (kind) => {
         clear();

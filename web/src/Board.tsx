@@ -88,7 +88,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
   const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const { createButton, refreshButton } = useCreateFocus(formOpen);
+  // Round 3 (finding 8): a live purge closes the form without the focus restoration of Cancel.
+  const purging = useRef(false);
+  const { createButton, refreshButton } = useCreateFocus(formOpen, purging);
   // KX-09: the column of the narrow view. It survives a reload and every board load.
   // Round 2 (AT-108): only the account of the confirmed session reads and writes it.
   const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId, me.id));
@@ -126,6 +128,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   const liveActions = {
     ...board,
     purge: () => {
+      purging.current = formOpen;
       setFormOpen(false);
       filterOptions.reset();
       board.purge();
@@ -291,7 +294,7 @@ function useLostDragNotice(
 // Create task when the form closes (KX-09). Round 2: after a failed load, Create task is gone, so
 // focus goes to Refresh. While a load runs, Refresh is disabled, so focus goes to the board
 // heading. Focus never falls to the page body.
-function useCreateFocus(formOpen: boolean) {
+function useCreateFocus(formOpen: boolean, purging: { current: boolean }) {
   const createButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -299,6 +302,12 @@ function useCreateFocus(formOpen: boolean) {
   const held = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     held.current = null;
+    if (purging.current && !formOpen) {
+      // Round 3 (finding 8): no focus move for a live purge (AC10).
+      purging.current = false;
+      wasOpen.current = false;
+      return;
+    }
     if (formOpen) {
       document.getElementById("task-title")?.focus();
     } else if (wasOpen.current && focusInFormOrBody()) {
@@ -306,7 +315,7 @@ function useCreateFocus(formOpen: boolean) {
       focusAfterForm([createButton.current, refreshButton.current]);
     }
     wasOpen.current = formOpen;
-  }, [formOpen]);
+  }, [formOpen, purging]);
   // Round 3: when that button goes away with the focus, focus goes on to Refresh or the heading.
   // Focus that the user moved elsewhere stays.
   useEffect(() => {

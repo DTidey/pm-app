@@ -97,6 +97,12 @@ function titles(name: RegExp): string[] {
 const dataTransfer = () => ({ setData: vi.fn(), effectAllowed: "", types: [CARD_DRAG_TYPE] });
 const item = (displayId: string) => screen.getByText(displayId).closest("li") as HTMLElement;
 
+// Round 3 (finding 7): the reads that check a departure candidate: the task, then its column
+// with the filters of the board, 200 cards for each page.
+const taskRead = (task: TaskCard) => `GET /api/v1/tasks/${task.id}`;
+const checkPage = (status: string, extra = "", cursor = "") =>
+  `GET /api/v1/projects/${PROJECT_ID}/board/columns/${status}?done=recent${extra}${cursor}&limit=200`;
+
 const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
 
 // AC11 (AT-96, live reorder part), AC5, AC12
@@ -206,6 +212,8 @@ test("a card that leaves a filtered board gives the filter notice, which names n
   const fetchMock = stubApi({
     [filteredBoard]: answers(board([one, two])),
     [reload]: answers(page([two], "todo")),
+    [taskRead(one)]: () => json(one),
+    [checkPage("todo", "&assignment=me")]: answers(page([two], "todo")),
   });
   const { server } = renderLive();
   await screen.findByText("T-1");
@@ -286,6 +294,8 @@ test("subscription.closed during a drag ends the drag with the lost-drag notice"
 test("view.refetch drops the queued reloads, purges the board and keeps only what the reload returns", async () => {
   const [one, two] = [card(1, "todo"), card(2, "todo")];
   const fetchMock = stubApi({
+    [taskRead(one)]: () => json(one),
+    [checkPage("todo")]: answers(page([two], "todo")),
     [BOARD]: answers(board([one, two]), board([one, two]), board([two])),
     [column("todo")]: answers(page([one, two], "todo")),
   });
@@ -584,6 +594,8 @@ test.each([
 ])("%s gives the departure notice once after the drop", async (_name, deferredLoad, kind) => {
   const [one, two] = [card(1, "todo"), card(2, "todo")];
   const fetchMock = stubApi({
+    [taskRead(one)]: () => json(one),
+    [checkPage("todo")]: answers(page([two], "todo")),
     [BOARD]: answers(board([one, two]), board([one, two]), board([two])),
     [column("todo")]: answers(page([two], "todo")),
   });
@@ -615,6 +627,9 @@ test("a card pushed after the loaded range by a reorder gives no departure notic
   const fetchMock = stubApi({
     [BOARD]: answers(board(cards, { todo: 51 }, { todo: "next" })),
     [column("todo")]: answers({ ...fifty, next_cursor: "next" }),
+    // Round 3 (finding 7): the check finds T-50 on the next page, so it still matches
+    [taskRead(cards[49])]: () => json(cards[49]),
+    [checkPage("todo")]: answers(page([card(51, "todo"), ...cards], "todo", 51)),
   });
   const { server, sub } = await liveBoard(fetchMock);
   changed(server.last, sub, "todo");

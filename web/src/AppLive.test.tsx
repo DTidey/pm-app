@@ -104,9 +104,9 @@ test("a 4001 close hides the content at once, reads /me without the marker and p
   expect(within(main).queryByText("Ada Lovelace")).toBeNull();
   expect(within(main).queryByText("T-1")).toBeNull();
   expect(main.querySelector(".user-bar")).toBeNull();
-  const reads = callsTo(mock, "GET /api/v1/me");
-  expect(reads).toHaveLength(2);
-  expect(headersOf(reads[1])[MARKER]).toBeUndefined();
+  // Round 3 (finding 3): /me follows the purge of the browser state
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
+  expect(headersOf(callsTo(mock, "GET /api/v1/me")[1])[MARKER]).toBeUndefined();
   me.resolve(new Response("{}", { status: 401 }));
   await screen.findByRole("link", { name: "Sign in" });
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
@@ -218,6 +218,12 @@ class FakeChannel {
       this.onmessage?.(new MessageEvent("message", { data }));
     });
   }
+}
+
+// Round 3 (PM-109 A): a fresh document also posts "session-changed" at its first confirmed
+// user. `ends` lists the session-end posts only.
+function ends(each: FakeChannel): unknown[] {
+  return each.posted.filter((data) => data !== "session-changed");
 }
 
 function channel(): FakeChannel {
@@ -348,7 +354,7 @@ test("a tab that waits after a 4003 purges at once on the session signal of a si
   me.resolve(new Response("{}", { status: 401 }));
   await screen.findByRole("link", { name: "Sign in" });
   // The receiving tab confirmed the end, so it tells the others once. The message has no data
-  expect(channel().posted).toEqual(["session-end"]);
+  expect(ends(channel())).toEqual(["session-end"]);
 });
 
 // Round 2 (PM-108 A): an account change in one tab tells the other tabs. A tab that gets the
@@ -371,7 +377,7 @@ test("an account change posts the session signal, and a signal makes a tab of A 
   await screen.findByText("T-2");
   expect(screen.queryByText("A secret")).toBeNull();
   // This tab confirmed an account change, so it posted the signal itself, with no user data
-  expect(channel().posted).toEqual(["session-end"]);
+  expect(ends(channel())).toEqual(["session-end"]);
   expect(JSON.stringify(channel().posted)).not.toContain(ME.id);
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
 });
@@ -399,7 +405,7 @@ test.each([
   expect(screen.queryByText("0190-user-b")).toBeNull();
   expect(document.querySelector("img")).toBeNull();
   // The same user: no session end was confirmed, so nothing is posted
-  expect(channel().posted).toEqual([]);
+  expect(ends(channel())).toEqual([]);
 });
 
 // Round 2 (PM-108 A): generalising check. Every confirmed session end posts exactly one
@@ -429,10 +435,10 @@ test.each(["4001", "me 401", "me 403", "screen 401", "sign-out"])(
         window.dispatchEvent(new Event("focus"));
       });
     }
-    await waitFor(() => expect(channel().posted.length).toBeGreaterThan(0));
+    await waitFor(() => expect(ends(channel()).length).toBeGreaterThan(0));
     await settle();
-    expect(channel().posted.every((data) => data === "session-end")).toBe(true);
-    expect(channel().posted.length).toBeLessThanOrEqual(2);
+    expect(ends(channel()).every((data) => data === "session-end")).toBe(true);
+    expect(ends(channel()).length).toBeLessThanOrEqual(2);
   },
 );
 

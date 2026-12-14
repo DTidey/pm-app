@@ -139,6 +139,9 @@ export class LiveClient {
   private subCount = 0;
   // Round 2 (finding 2): the session check that the next retry waits for.
   private checkRound = 0;
+  // Round 3 (finding 6): true while the /me check runs. A wake event does not end this wait, so
+  // no socket opens with the CSRF token of a session that can be over.
+  private verifying = false;
   private readonly entries = new Set<Entry>();
   private readonly bySub = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
@@ -351,11 +354,16 @@ export class LiveClient {
     // reads /me, and the next retry starts only after the answer.
     this.setState("waiting");
     const round = ++this.checkRound;
+    this.verifying = true;
     void Promise.resolve()
       .then(() => this.options.onCheckSession())
       .catch(() => undefined)
       .then(() => {
-        if (round === this.checkRound && this.current === "waiting" && this.retry === null) {
+        if (round !== this.checkRound) {
+          return;
+        }
+        this.verifying = false;
+        if (this.current === "waiting" && this.retry === null) {
           this.schedule();
         }
       });
@@ -398,6 +406,7 @@ export class LiveClient {
   private stop(ended: boolean): void {
     this.clearRetry();
     this.checkRound += 1;
+    this.verifying = false;
     const socket = this.socket;
     const hadSocket = socket !== null;
     this.detach();
@@ -411,7 +420,7 @@ export class LiveClient {
   }
 
   private readonly wake = (): void => {
-    if (this.current === "waiting") {
+    if (this.current === "waiting" && !this.verifying) {
       this.connect();
     }
   };
