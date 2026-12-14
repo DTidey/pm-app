@@ -34,3 +34,7 @@
 
 ## Why a 401 skips the doubt check
 - A 401 proves that the session ended. With the check first, a failing `/me` turned the 401 into a plain failure, and the create form kept its project notes (blocker 2).
+
+## Why the restored-tab case waits for a stable view
+- The first round 6 run of `make e2e-dev` failed the restored-tab case on a frame of A before the sign-out. The fresh document of tab two made tab one mount again.
+- Those reads now wait for the `/me` checks of the doubt, so they render later, after the recorder started. The frame belongs to the valid session of A. The case now starts the recorder when the view of tab one is stable.
