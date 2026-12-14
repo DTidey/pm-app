@@ -510,12 +510,10 @@ test("a column that changes during a long reload is reloaded again", async () =>
 });
 
 // Finding 3: a failed reload after a reorder shows an alert. No message claims a reload that did
-// not happen.
-test.each([
-  [503, "The column did not reload. Reload the page."],
-  [403, "You no longer have access to this board. Reload the page."],
-  [404, "This project was not found. Reload the page."],
-])("a reload answered with %i after a reorder shows an alert", async (status, message) => {
+// not happen. Packet 029 round 9: a 403 or 404 is a board denial (below).
+test.each([[503, "The column did not reload. Reload the page."]])(
+  "a reload answered with %i after a reorder shows an alert",
+  async (status, message) => {
   stubApi({
     [BOARD]: answers(board([T1, T2])),
     [reorderKey(T2)]: () => json(T2),
@@ -528,6 +526,36 @@ test.each([
   expect(screen.getByRole("status").textContent).toBe("T-2 moved up.");
   expect(screen.queryByText(/is reloaded/)).toBeNull();
   await waitFor(() => expect(reorderButton("Move T-2 up").disabled).toBe(false));
+  },
+);
+
+// Packet 029 round 9 (wider check, AC8, AC-29): the column read checks the project access, as the
+// board read does. A 403 or 404 of the reload after a reorder, or of a Load more page, applies the
+// board denial: the cards go and the denial message shows.
+test.each([
+  ["reorder", 403, "You do not have access to this board."],
+  ["reorder", 404, "This project was not found."],
+  ["Load more", 403, "You do not have access to this board."],
+  ["Load more", 404, "This project was not found."],
+])("a column read answered with %s %i applies the board denial", async (action, status, message) => {
+  stubApi({
+    [BOARD]: answers(board([T1, T2], { todo: 3 }, { todo: "c1" })),
+    [reorderKey(T2)]: () => json(T2),
+    [RELOAD_TODO]: () => json({ status }, status),
+    [`${COLUMN}&cursor=c1`]: () => json({ status }, status),
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  if (action === "reorder") {
+    fireEvent.click(reorderButton("Move T-2 up"));
+  } else {
+    fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
+  }
+  await screen.findByText(message);
+  expect(screen.queryByText("T-1")).toBeNull();
+  expect(screen.queryByText("T-2")).toBeNull();
+  // The denial message, and no column reload message
+  expect(screen.getByRole("alert").textContent).toBe(message);
 });
 
 test("a 409 reorder with a failed reload says that the column did not reload", async () => {

@@ -393,6 +393,11 @@ async function reloadColumn(
     return { kind: "silent" };
   }
   if (answer.kind === "failed") {
+    if (answer.denied !== undefined) {
+      // Round 9 (wider check): every column reload of the current board, also after Load more
+      // and a reorder, treats a 403 or 404 as a board denial, as a live reload does (round 5).
+      ctx.apply({ kind: answer.denied });
+    }
     return answer;
   }
   setColumn(ctx, owner, answer.page, answer.items);
@@ -411,6 +416,8 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
     ctx.signedOut();
   } else if (outcome.kind === "ok") {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
+  } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
+    ctx.apply({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
   } else {
     const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
     ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
@@ -520,7 +527,17 @@ const MAX_CHECKED = 10;
 const MAX_PAGES = 5;
 const CHECK_PAGE = 200;
 
-async function stillMatches(ctx: Context, view: BoardView, id: string): Promise<boolean | null> {
+// Round 9 (Codex items 2 and 3): "stop" ends the batch. A column page that the API denies applies
+// the board denial, and a closed connection or a stale unit sends no further lookup.
+async function stillMatches(
+  ctx: Context,
+  view: BoardView,
+  id: string,
+  alive: () => boolean,
+): Promise<boolean | null | "stop"> {
+  if (!alive()) {
+    return "stop";
+  }
   const task = await read(ctx, view.generation, (signal) => getTask(id, "background", signal));
   if (task.kind === "signed-out") {
     ctx.signedOut();
@@ -534,10 +551,19 @@ async function stillMatches(ctx: Context, view: BoardView, id: string): Promise<
   }
   let request: { cursor?: string; limit: number } = { limit: CHECK_PAGE };
   for (let pages = 0; pages < MAX_PAGES; pages++) {
+    if (!alive()) {
+      return "stop";
+    }
     const page = await fetchColumn(ctx, view, task.data.status, request, "background");
     if (page.kind === "signed-out") {
       ctx.signedOut();
       return null;
+    }
+    if (page.kind === "forbidden" || page.kind === "not-found") {
+      // The column read checks the project access, as a live reload does (round 5). The task read
+      // above keeps its meaning: a denied task left the board (PM-113 A).
+      ctx.apply({ kind: page.kind });
+      return "stop";
     }
     if (page.kind !== "ok") {
       return null;
@@ -557,7 +583,8 @@ async function stillMatches(ctx: Context, view: BoardView, id: string): Promise<
 // does not show it. Any other card counts when the board does not show it and the API confirms
 // that it no longer matches (round 3). This covers a filter departure from a paginated column,
 // a card pushed after the loaded range and a move whose frames fall in two windows.
-async function decideDepartures(ctx: Context, view: BoardView) {
+async function decideDepartures(ctx: Context, view: BoardView, epoch: number) {
+  const alive = () => epoch === ctx.live.epoch && ctx.fresh();
   const candidates = [...ctx.live.departed].filter(([id]) => !shows(view, id));
   ctx.live.departed.clear();
   ctx.live.batch.clear();
@@ -566,11 +593,15 @@ async function decideDepartures(ctx: Context, view: BoardView) {
   let count = candidates.filter(([, column]) => column === null).length;
   const inferred = candidates.filter(([, column]) => column !== null);
   for (const [id] of inferred.slice(0, MAX_CHECKED)) {
-    if ((await stillMatches(ctx, view, id)) === false) {
+    const matches = await stillMatches(ctx, view, id, alive);
+    if (matches === "stop") {
+      return;
+    }
+    if (matches === false) {
       count += 1;
     }
   }
-  if (count > 0 && ctx.fresh()) {
+  if (count > 0 && alive()) {
     ctx.report(departureNotice(count, isFiltered(view.filters)), "");
   }
 }
@@ -608,9 +639,8 @@ async function liveReload(ctx: Context, status: WorkflowState, epoch: number): P
     noteDeparted(ctx, status, items.filter((item) => !now.has(item.id)).map((item) => item.id));
   } else if (outcome.kind === "failed" && outcome.denied !== undefined) {
     // Round 5 (blocker 2, AC-29): a live column reload that the API denies is a board denial.
-    // The board purge runs: the cards, the project name, the create form and the filter options
-    // go, and the denial message shows.
-    ctx.apply({ kind: outcome.denied });
+    // `reloadColumn` applied it: the cards, the project name, the create form and the filter
+    // options go, and the denial message shows.
     return;
   } else if (outcome.kind === "failed") {
     ctx.report("", outcome.message);
@@ -618,7 +648,7 @@ async function liveReload(ctx: Context, status: WorkflowState, epoch: number): P
   if (ctx.live.queued.size > 0 || after === null) {
     return;
   }
-  await decideDepartures(ctx, after);
+  await decideDepartures(ctx, after, epoch);
 }
 
 // Packet 029 round 2 (finding 5): the deferred full load after a drag, with the live work that the
@@ -642,7 +672,9 @@ async function heldLoad(
   const kind = await load(ctx, "background");
   const after = ctx.view();
   if (live && kind === "ok" && after !== null && epoch === ctx.live.epoch) {
-    await decideDepartures(ctx, after);
+    // Round 9 (Codex item 3): the unit token of a deferred focus refresh has no epoch, so the
+    // departure lookups check the captured epoch themselves.
+    await decideDepartures(ctx, after, epoch);
   }
 }
 
@@ -690,6 +722,11 @@ export function useBoard(
           // Round 8 (finding 3, AC17): the denial ends the queued units, as a purge does. A queued
           // Create does not start, and a write that answers later reports nothing.
           context.access += 1;
+          // Round 9 (Codex item 1): the ended units owned the pending live work. It goes too, so
+          // a later frame on the same connection queues its column again. The epoch stays.
+          const live = context.live;
+          [live.queued, live.held, live.heldLeft, live.left, live.batch].forEach((set) => set.clear());
+          live.departed.clear();
           latest.current.notes.denied();
         }
       },

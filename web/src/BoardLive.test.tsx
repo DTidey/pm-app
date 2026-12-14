@@ -1161,4 +1161,148 @@ test.each([
   expect(screen.getByText(message)).toBeTruthy();
 });
 
+// ---- Round 9 of packet 029 (Codex review of 8105d42) ----
+
+// Round 9 (Codex item 1, AC5, AC17): a denial ends the queued live units and clears their columns.
+// When access comes back on the same socket, a frame for one of those columns reloads it again
+test.each([
+  [403, "You do not have access to this board."],
+  [404, "This project was not found."],
+])("after a column reload answered %i, a frame on the same socket reloads a column again", async (status, message) => {
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo"), card(2, "blocked"), card(3, "in_progress")])),
+    [column("todo")]: () => held.promise,
+    [column("blocked")]: answers(page([card(2, "blocked")], "blocked")),
+    [column("in_progress")]: answers(page([card(3, "in_progress")], "in_progress")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1)); // held
+  changed(server.last, sub, "blocked");
+  changed(server.last, sub, "in_progress");
+  await wait(400); // both columns now wait behind the held read
+  await act(async () => held.resolve(json({ detail: "denied" }, status)));
+  await screen.findByText(message);
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // access is back: the board loads again
+  });
+  await screen.findByText("T-2");
+  expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
+  changed(server.last, sub, "blocked");
+  await waitFor(() => expect(callsTo(fetchMock, column("blocked"))).toHaveLength(1));
+});
+
+// Round 9 (Codex item 2, AC8, AC-29): access goes between the live reload and the departure check.
+// The column page of the check answers 403 or 404: the board denial applies, and the batch stops
+test.each([
+  [403, "You do not have access to this board."],
+  [404, "This project was not found."],
+])("a departure check whose column page answers %i applies the board denial", async (status, message) => {
+  const [one, two, three] = [card(1, "todo"), card(2, "todo"), { ...card(3, "todo"), title: "Secret card" }];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two, three])),
+    [column("todo")]: answers(page([three], "todo")),
+    [taskRead(one)]: () => json(one),
+    [taskRead(two)]: () => json(two),
+    [checkPage("todo")]: () => json({ detail: "denied" }, status),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "detail");
+  await screen.findByText(message);
+  const sent = fetchMock.mock.calls.length;
+  await wait(200);
+  expect(fetchMock.mock.calls.length, "no request after the denial").toBe(sent);
+  expect(callsTo(fetchMock, taskRead(two))).toHaveLength(0);
+  expect(callsTo(fetchMock, checkPage("todo"))).toHaveLength(1);
+  expect(screen.queryByText("Secret card")).toBeNull();
+  expect(screen.getByRole("status").textContent).not.toMatch(/left/);
+});
+
+// Round 9 (Codex item 3, AC9, AC17): a drop with a deferred focus refresh and held live work. The
+// unit token has no epoch. The socket closes while the first departure lookup waits: no second
+// lookup goes out, and no departure notice of the closed connection shows
+test("a socket close during a held departure lookup after a drop stops the lookups", async () => {
+  const [one, two, three] = [card(1, "todo"), card(2, "blocked"), card(3, "blocked")];
+  const moved = { ...one, status: "in_progress" as const, workflow_revision: 2 };
+  const lookup = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    // The load after the move still shows both blocked cards. The held load after the drag shows
+    // neither, so both are departure candidates
+    [BOARD]: () => {
+      boards += 1;
+      if (boards <= 2) {
+        return json(board([one, two, three]));
+      }
+      return json(board(boards === 3 ? [moved, two, three] : [moved]));
+    },
+    [`POST /api/v1/tasks/${one.id}/move`]: () => json(moved),
+    [taskRead(two)]: () => lookup.promise,
+    [taskRead(three)]: () => json(three),
+    [checkPage("blocked")]: answers(page([], "blocked")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  changed(server.last, sub, "blocked");
+  await wait(400); // held by the drag
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // deferred by the drag
+  });
+  const progress = screen.getByRole("region", { name: /^In Progress/ });
+  fireEvent.dragOver(progress, { dataTransfer: dataTransfer() });
+  fireEvent.drop(progress, { dataTransfer: dataTransfer() });
+  fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(callsTo(fetchMock, taskRead(two))).toHaveLength(1)); // held
+  server.last.serverClose(1012);
+  await act(async () => lookup.resolve(json(two)));
+  await wait(200);
+  expect(callsTo(fetchMock, checkPage("blocked"))).toHaveLength(0);
+  expect(callsTo(fetchMock, taskRead(three))).toHaveLength(0);
+  expect(screen.getByRole("status").textContent).not.toMatch(/left/);
+});
+
+// Round 9 (Codex item 4, PM-113 A): the bound of the departure check. Of eleven inferred
+// candidates, only ten are read. The eleventh gives no read and no count
+test("the departure check reads ten inferred candidates, not the eleventh", async () => {
+  const cards = Array.from({ length: 11 }, (_, n) => card(n + 1, "todo"));
+  const handlers: Record<string, Handler> = {
+    [BOARD]: answers(board(cards)),
+    [column("todo")]: answers(page([], "todo")),
+    [checkPage("todo")]: answers(page([], "todo")),
+  };
+  cards.forEach((each) => {
+    handlers[taskRead(each)] = () => json(each);
+  });
+  const fetchMock = stubApi(handlers);
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "detail");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("10 tasks left this board."));
+  expect(cards.map((each) => callsTo(fetchMock, taskRead(each)).length)).toEqual([...Array(10).fill(1), 0]);
+});
+
+// Round 9 (Codex item 4, PM-113 A): each candidate reads at most five pages. The sixth page is not
+// read, and the candidate gives no notice
+test("the departure check reads five pages of a candidate, not the sixth", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const next = (cursor: string) => answers({ ...page([two], "todo", 1200), next_cursor: cursor });
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two], "todo")),
+    [taskRead(one)]: () => json(one),
+    [checkPage("todo")]: next("p1"),
+    [checkPage("todo", "", "&cursor=p1")]: next("p2"),
+    [checkPage("todo", "", "&cursor=p2")]: next("p3"),
+    [checkPage("todo", "", "&cursor=p3")]: next("p4"),
+    [checkPage("todo", "", "&cursor=p4")]: next("p5"),
+    [checkPage("todo", "", "&cursor=p5")]: next("p6"),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "detail");
+  await waitFor(() => expect(callsTo(fetchMock, checkPage("todo", "", "&cursor=p4"))).toHaveLength(1));
+  await wait(200);
+  expect(callsTo(fetchMock, checkPage("todo", "", "&cursor=p5"))).toHaveLength(0);
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
 export type { ProjectBoard };
