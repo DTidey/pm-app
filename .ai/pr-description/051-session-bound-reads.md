@@ -35,6 +35,12 @@
 - Documents: the spec lists the patterns that the route walk covers. Beyond them, the walk is best-effort.
 - Not fixed, by decision: findings 2, 4 and 5 of the review. "Open Risks" gives the reason for each.
 
+### Round 5 (final, Codex review of `8ebc298`, David's answer 2026-12-14, PM-120 B)
+- Merged local `main` (`acf4390`, packet 052). The conflicts in `CHANGELOG.md` and the log keep the entries of `main` first.
+- Server: the route walk gives the children of a Starlette `Host` the path of the route context.
+- Server: the OpenAPI step uses the `path_format` of FastAPI for the routes of the schema. It never joins mount paths, and it computes before it changes the cached schema.
+- Documents: the accepted-risk note now gives both outcomes of the 401 reason.
+
 ### Route inventory
 Checked (the session dependency with the binding), 18 routes:
 - `GET /api/v1/projects`, `/projects/{project_id}`, `/projects/{project_id}/board`, `/projects/{project_id}/board/columns/{status}`, `/projects/{project_id}/board/people`
@@ -162,7 +168,10 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - Round 4, accepted (finding 2): a replacement `/me` read can reopen the screens before the purge waits out Cache Storage. The answer is the same user with a new token, so no data of another user shows.
 - Round 4, accepted (finding 4): the board filter captures the session again before the people read. A token change between the reads is the same user, and the server checks each token.
 - Round 4, accepted (finding 5): a write of the old session can update the task page and start more reads after the check. These reads belong to the same user, and the server checks each token.
-- Round 4, accepted: a discarded 401 can replace the reason of a 401 that another screen reports a moment later. Both come from the same session, and `/me` decides after either reason.
+- Round 4, accepted: a discarded 401 can replace the reason of a 401 that another screen reports a moment later. Both come from the same session. Round 5 correction:
+  - If `unauthenticated` wins, the app shows the sign-in link, also when the cookie still belongs to a valid session.
+  - If `session_changed` wins, the app reads `/me`, and the answer decides.
+- Round 5, accepted: FastAPI 0.165 serves the routes of a `Host` in an included router without the router prefix. A test pins this behaviour, so a FastAPI change fails the test.
 - Round 4: the route walk is best-effort beyond the patterns in the spec, "Route walk coverage". A new kind of route needs a new inventory test.
 
 ## Follow-ups

@@ -93,6 +93,10 @@ Path: `docs/test-plans/051-session-bound-reads.md`
 - Round 4 mutation checks: each fix undone once makes its new test fail. The tests are the two AC10 cases, the suffix test, the host test and the converter path test.
 - Round 4: findings 2, 4 and 5 of the review are accepted risks, with no test. The spec gives the reasons.
 
+- Round 5 tests (final round):
+  - AC6: `test_adversarial_host_in_included_router`. It also checks that the hosted `/status` serves `/status` and not `/api/v1/status`. The test passes with the round 4 code too. FastAPI 0.165 gives the `Host` no router prefix, so the context path and the outer prefix are the same.
+  - AC8: `test_openapi_with_repeated_parameter_in_mount`. It failed with the round 4 code, because Starlette refused the joined path with a repeated parameter name.
+
 ## Notes
 - Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request with `waitFor`.
 - `web/scripts/eslint-config.test.mjs` can time out under heavy machine load (known before this packet). It passes alone.

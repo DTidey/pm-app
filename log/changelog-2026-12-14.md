@@ -196,3 +196,11 @@
 
 ## Why three findings are accepted risks
 - David's answer 2026-12-14, option B. Findings 2, 4 and 5 involve the same user with a new token, so no other user's data shows. The server token check is the real control.
+
+# Packet 051, review round 5 (final)
+
+## Why the Host walk takes the context path
+- The route context holds the effective path of a route. FastAPI 0.165 gives a `Host` in an included router no prefix, so a hosted `/status` serves `/status`. The walk follows the context, and a test pins the routing, so a FastAPI change fails the test.
+
+## Why the OpenAPI step uses path_format
+- The schema lists only top-level routes, by FastAPI's `path_format`. Joined mount paths can repeat a parameter name, and Starlette refuses to compile them. The step now lists the checked reads before it builds the schema, so a failure leaves no partly changed schema in the cache.
