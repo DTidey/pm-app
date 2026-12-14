@@ -16,7 +16,6 @@ from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from typing import Any
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 import pm.auth.identity as identity
@@ -25,6 +24,7 @@ import pm.modules.tasks.assignees as assignees
 import pm.modules.tasks.service as task_service
 from access_support import TEST_ISSUER, World, value
 from detail_support import INTRANET, PLATFORM
+from lock_wait_support import wait_until_blocked_by
 from pm.auth.bootstrap import BootstrapOutcome
 from pm.modules.memberships.service import remove_member
 from pm.modules.tasks.assignees import add_assignee
@@ -146,19 +146,6 @@ def _hold_after_with_pid(monkeypatch: pytest.MonkeyPatch, module: Any, name: str
     return hold
 
 
-BLOCKED_BY = "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
-
-
-async def _wait_until_blocked_by(engine: AsyncEngine, pid: int) -> None:
-    """Wait until some backend waits for a lock that the backend `pid` holds, at most 10 s."""
-    for _ in range(200):
-        async with engine.connect() as connection:
-            if await connection.scalar(text(BLOCKED_BY), {"pid": pid}):
-                return
-        await asyncio.sleep(0.05)  # a poll interval, not an ordering sleep
-    raise AssertionError(f"no backend waited for a lock of backend {pid}")
-
-
 async def _ordered(world: World, hold: _PidHold, first: Write, second: Write) -> list[Any]:
     """`first` runs to its hold. `second` starts and must wait for a lock of `first`. Then
     `first` commits. Round 3 (Codex nit 1): the task group cancels and joins both writes on every
@@ -169,7 +156,7 @@ async def _ordered(world: World, hold: _PidHold, first: Write, second: Write) ->
             await hold.arrived.wait()
         assert hold.pid is not None
         waiting = group.create_task(second())
-        await _wait_until_blocked_by(world.engine, hold.pid)
+        await wait_until_blocked_by(world.engine, hold.pid)
         assert not waiting.done()
         hold.release.set()
     return [holding.result(), waiting.result()]

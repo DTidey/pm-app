@@ -8,7 +8,6 @@ assignments, C: DEC-41.1, DEC-32.1, DEC-33), KX-08 (C), CON-01 (C), AC-28 and DE
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Any
 
@@ -21,7 +20,8 @@ from identity_support import Browser
 from pm.modules.tasks import service
 from pm.operator.access_fixture import project_id
 from task_support import FORBIDDEN, NOT_FOUND, create_task, move, reorder, task_row
-from test_admin_concurrency import _wait_for_any_lock_wait, _while_change_holds
+from test_admin_concurrency import _while_change_holds
+from test_lock_order_assignees import _hold_after_with_pid, _ordered
 from test_team_writes_api import OUTSTANDING, TEAM_RETIRED
 
 INTRANET, PRIVATE = project_id("Intranet refresh"), project_id("Private budget")
@@ -162,27 +162,22 @@ async def test_move_after_concurrent_retirement(app: FastAPI, world: World) -> N
 
 
 # AC6 adversarial: a retirement that waits for a move out of Done sees the outstanding task:
-# 409 team_has_outstanding_work, and the team stays active
+# 409 team_has_outstanding_work, and the team stays active. Packet 052: the retirement starts only
+# after the move holds its locks, and the test waits until a backend waits for a lock of the move.
+# Round 2: both browsers exist before the move starts, and `_ordered()` cancels and joins both
+# requests when a wait fails.
 async def test_retirement_after_concurrent_move(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card = await _done_card(await world.browser(app, "owner"))
-    release = asyncio.Event()
-    original = service._apply_move
-
-    async def apply_then_hold(*args: Any) -> None:
-        await original(*args)
-        async with asyncio.timeout(10):
-            await release.wait()
-
-    monkeypatch.setattr(service, "_apply_move", apply_then_hold)
-    moving = asyncio.ensure_future(move(await world.browser(app, "owner"), card, "todo"))
-    admin = await world.browser(app, "admin")
-    retiring = asyncio.ensure_future(send(admin, "POST", f"/api/v1/teams/{DATA}/retire"))
-    await _wait_for_any_lock_wait(world.engine)
-    assert not retiring.done()
-    release.set()
-    moved, retired = await asyncio.gather(moving, retiring)
+    mover, admin = await world.browser(app, "owner"), await world.browser(app, "admin")
+    hold = _hold_after_with_pid(monkeypatch, service, "_apply_move")
+    moved, retired = await _ordered(
+        world,
+        hold,
+        lambda: move(mover, card, "todo"),
+        lambda: send(admin, "POST", f"/api/v1/teams/{DATA}/retire"),
+    )
     assert (moved.status, moved.json()["status"]) == (200, "todo")
     assert (retired.status, retired.json()) == (409, OUTSTANDING)
     assert await value(world.engine, "SELECT retired FROM team WHERE id = :t", t=DATA) is False

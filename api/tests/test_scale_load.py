@@ -699,14 +699,15 @@ def _wait_for(engine: Engine, query: str) -> None:
 
 # AC9 (round 5, finding 1): the row goes away while the load waits for its FOR UPDATE lock.
 # Under READ COMMITTED the lock then returns no row. The load refuses and rolls back, so no
-# load commits without a revision bump.
+# load commits without a revision bump. Packet 052: the holder closes before the pool joins the
+# load, so a failed wait rolls the lock back and the test fails instead of hanging.
 def test_revision_row_deleted_while_load_waits(
     scale_env: Engine, capsys: pytest.CaptureFixture[str]
 ) -> None:
     revision = _revision(scale_env)
     events = scalar(scale_env, "SELECT count(*) FROM outbox")
     try:
-        with scale_env.connect() as holder, ThreadPoolExecutor(1) as pool:
+        with ThreadPoolExecutor(1) as pool, scale_env.connect() as holder:
             transaction = holder.begin()
             holder.execute(text("SELECT value FROM disclosure_revision FOR UPDATE"))
             loading = pool.submit(_run)
