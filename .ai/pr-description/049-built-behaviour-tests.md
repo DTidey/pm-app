@@ -3,6 +3,7 @@
 - API tests (pytest, PostgreSQL 17 in testcontainers) prove the authority and data rules. Vitest tests prove the request bodies and the shown order of the board.
 - Round 2 (Codex review of `41900fc`): each write in a new test is now followed by a check of its effect. The round 1 API test for AT-139 repeated a packet 044 test, so round 2 removes it.
 - Round 3 (Codex review of `5ed4eaa`): the tests now assert every precondition on stored rows, compare whole states, and wait for final UI values.
+- Round 4 (final, Codex review of `5aca8c5`): the AT-98 test no longer requires the next display number, because the sequence can have gaps. AT-05 checks the stored team. AT-95 checks both orders right before the first removal.
 - Every new test passes on the code of `main`. No test is an expected failure. No application code, migration, dependency or workflow changes.
 
 | AT | Bullet | Level | Test | Result |
@@ -46,7 +47,7 @@
 - [x] AC4: (AT-96, DEC-44.5) While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
   - API: the card lands between the two named visible neighbours in the whole column. Every other card keeps its place in the whole column. The filtered board shows the new order.
   - Web: Move up and Move down send the visible neighbours as `before_id` and `after_id`. The column reload keeps the filter.
-- [x] AC5: (AT-98) The display ID stays after a team change and after a change back. The detail and the card show the same ID. An exact ID search returns one hit, with the task ID and the display ID of the task. The stored display number does not change. The next task gets the next display number.
+- [x] AC5: (AT-98) The display ID stays after a team change and after a change back. The detail and the card show the same ID. An exact ID search returns one hit, with the task ID and the display ID of the task. The stored display number does not change. The sequence can have gaps (ARCHITECTURE.md), so the test checks no number of another task.
 - [x] AC6: (AT-139) While the board is sorted by title, Move to places the card at the bottom of the destination column.
   - API: the existing test `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) proves the placement. This packet adds no API test for AT-139.
   - Web: Move to while sorted sends no position. After the sort is cleared, the board shows the manual order of the answer, with the moved card at the bottom of Blocked.
@@ -88,3 +89,6 @@
 ## Open Risks
 - The other "not run" bullets of the review, section 6, stay open. DEC-47.6 does not name them.
 - Packets 029 and 050 run beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
+
+## Follow-ups
+- None from round 4. Round 4 found no new edge case of the same kind.

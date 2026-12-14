@@ -116,7 +116,7 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 - AC4: (AT-96, DEC-44.5) While "Assigned to me" is active, a reorder places the card relative to its visible neighbours.
   - API: the card lands between the two named visible neighbours in the whole column. Every other card keeps its place in the whole column. The filtered board shows the new order.
   - Web: Move up and Move down send the visible neighbours as `before_id` and `after_id`. The column reload keeps the filter.
-- AC5: (AT-98) The display ID stays after a team change and after a change back. The detail and the card show the same ID. An exact ID search returns one hit, with the task ID and the display ID of the task. The stored display number does not change. The next task gets the next display number.
+- AC5: (AT-98) The display ID stays after a team change and after a change back. The detail and the card show the same ID. An exact ID search returns one hit, with the task ID and the display ID of the task. The stored display number does not change. The sequence can have gaps (ARCHITECTURE.md), so the test checks no number of another task.
 - AC6: (AT-139) While the board is sorted by title, Move to places the card at the bottom of the destination column.
   - API: the existing test `api/tests/test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) proves the placement. This packet adds no API test for AT-139.
   - Web: Move to while sorted sends no position. After the sort is cleared, the board shows the manual order of the answer, with the moved card at the bottom of Blocked.
@@ -166,5 +166,7 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 - 2026-12-13: The move part of AT-07 already has a test (`test_who_moves`). This packet does not repeat it.
 - 2026-12-13, round 2: a Codex review found weak checks. Each write is now followed by a check of its effect. AT-05 uses a task of team Data, so a team membership cannot explain the result.
 - 2026-12-13, round 2: the round 1 API test for AT-139 repeated `test_sorted_drop_goes_to_bottom` (packet 044). The packet removes it and maps AC6 to the packet 044 test.
-- 2026-12-14, round 3: a Codex review found more weak checks. AT-05 adds a third person while both assignees are assigned. AT-96 compares the whole column before and after. AT-98 checks the task ID of the search hit and the next display number.
+- 2026-12-14, round 3: a Codex review found more weak checks. AT-05 adds a third person while both assignees are assigned. AT-96 compares the whole column before and after. AT-98 checks the task ID of the search hit.
 - 2026-12-14, round 3: packets 043 and 044 test three parts that round 2 called "no packet". The spec now cites these tests.
+- 2026-12-14, round 4 (final, PM-111 A): ARCHITECTURE.md allows gaps in the display number sequence. So the AT-98 test no longer requires the next task to get the next number.
+- 2026-12-14, round 4: AT-05 checks the stored team before the assignees act. AT-95 checks both column orders right before the first removal.

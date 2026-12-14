@@ -41,7 +41,7 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
   - AC3: A is reordered on both boards first. Its ranks differ from its creation ranks and from the bottom.
   - AC4: hidden cards B and D lie between the visible neighbours. The whole column without the moved card must equal the column before, without the moved card.
   - AC5: the team changes to Data and back to Platform.
-  - AC6: the manual Blocked order (yankee, mike) is not the title order.
+  - AC6: the manual Blocked order (T-9, T-8) is not the title order (T-8, T-9).
 - Additional adversarial cases:
   - AC1: each assignee removes the other assignee and adds them again. A lead rule that protects the first assignee fails the `[contributor]` case.
   - AC1: each activity event after the adds names the acting assignee. A write that runs as another user fails.
@@ -49,7 +49,7 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
   - AC3: after each removal, the test checks the stored assignees, both ranks and both column orders. A no-op removal, or a reset of the ranks, fails.
   - AC2: the test reads the memberships of the editor before the write. A fixture change that makes the editor a member of Data fails the test, so it cannot pass by accident.
   - AC4: the move goes in both directions (`up` and `down`), so a rule that works only for one named neighbour fails.
-  - AC5: the next task gets the stored display number plus one. A team change that takes a number from the sequence fails. No other task is created in the test.
+  - AC5: the stored display number stays the same after each team change. The sequence can have gaps (ARCHITECTURE.md), so the test checks no number of another task.
   - AC5: the exact ID search must return one hit with the task ID of the task. A hit of another task with the same label fails.
   - AC1: Admin is added while both assignees are assigned. A rule for "only the first current assignee adds people" fails.
   - AC3: before the removals, the test checks that both assignees are stored, so the first removal has a person to remove.
