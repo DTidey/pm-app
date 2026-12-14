@@ -313,3 +313,33 @@ test.each(Object.keys(ANSWERS))("a late %s answer to the old token keeps the new
   expect(callsTo(mock, ME_PATH)).toHaveLength(2);
   visibility = "visible";
 });
+
+// Round 4 (finding 1): the 401 reason belongs to the response that carried it. A superseded
+// Projects load answers first, and the screen discards it. The later load answers with the other
+// reason, and only that reason decides. Both orders.
+const LIST = "GET /api/v1/projects?limit=200";
+test.each([
+  ["session_changed", "unauthenticated"],
+  ["unauthenticated", "session_changed"],
+])("a discarded %s answer, then a current %s answer, follows the current reason", async (first, second) => {
+  window.history.replaceState(null, "", "/projects");
+  const [older, newer] = [deferred(), deferred()];
+  const mock = stubApi({
+    [ME_PATH]: sequence(() => json(ME), () => json(ME)),
+    [LIST]: sequence(() => older.promise, () => newer.promise, () => json({ items: [], total: 0, next_cursor: null })),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
+  await act(async () => older.resolve(ANSWERS[first]()));
+  await settle();
+  await act(async () => newer.resolve(ANSWERS[second]()));
+  if (second === "unauthenticated") {
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    await settle();
+    expect(callsTo(mock, ME_PATH)).toHaveLength(1);
+  } else {
+    await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+  }
+});

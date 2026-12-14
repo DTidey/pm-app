@@ -192,7 +192,9 @@ async function failureOf<T>(response: Response, session: SessionHandle | null): 
       // Round 3: every 401 records its reason. A 401 of a session that is no longer current says
       // nothing about the current one, so the screen gets a retryable failure.
       const body = (await readBody(response)) as { type?: unknown } | null;
-      if (session !== null && session.ended === null) {
+      // Round 4: the reason belongs to the response that carried it. Each 401 replaces the reason
+      // of an earlier one, which a screen can have discarded.
+      if (session !== null) {
         session.ended = body?.type === "session_changed" ? "session_changed" : "unauthenticated";
       }
       return isCurrentSession(session) ? { kind: "signed-out" } : { kind: "failed" };
