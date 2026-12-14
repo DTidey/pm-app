@@ -133,6 +133,8 @@ UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest \
 - AC11: The spec lists the grep commands of the round 3 sweep and the result for each hit.
 
 ## Audit
+The audit is best-effort (David's decision 2026-12-14, round 4, option A). It covers the tests that this section lists. A lock-wait test that a reviewer finds later is a follow-up. It does not block this packet.
+
 ### How the audit finds the tests
 The audit holds every test that a search of the repository finds with this command:
 
@@ -178,7 +180,8 @@ A hold is "event-ordered" when the test awaits an event that the first party set
 | `test_live_handoff.py` | `test_guard_between_frames` | Already safe | No concurrent party. It checks that no hand-off waits for a lock after the guard | Not applicable |
 | `test_live_cancel.py` | `test_close_cancels_a_lock_wait` | Fixed (round 3) | Synchronous. Now the wait checks the backend that the access change blocks | None for the hold. Was: the 1.5-second session deadline started before the setup. Now the test sets the deadline after the lock wait |
 | `test_live_round4.py` | `test_closure_deadline_fails_closed` | Fixed (round 3) | Synchronous (the session row FOR UPDATE). Was a fixed 0.5-second sleep. Now the wait checks the backend that the holder blocks | None: synchronous. The backstop does not end an active lock wait |
-| `test_live_backpressure.py`, `test_live_handoff_bound.py` | the lock checks (`WRITER_LOCKS`, `LOCKS_OF_WRITER`) | Already safe | No concurrent party. They check that the writer holds no lock | Not applicable |
+| `test_live_handoff_bound.py` | the lock check (`LOCKS_OF_WRITER`) | Already safe | No concurrent party. It checks that the writer holds no lock | Not applicable |
+| `test_live_backpressure.py` | `test_stalled_client` | Follow-up (round 4) | A concurrent sign-out and access change wait for the locks of the stalled hand-off. `WRITER_LOCKS` checks that no lock remains at the end | The stalled hand-off keeps its locks until the 1-second send deadline, and the test requires both waits to end within 2 seconds. So a slow runner can exceed the margin. Not changed |
 | `spikes/adr-0008/tests/test_v11_check_before_send.py` | `test_case_b_held_row_delays_revocation` | Already safe | Event-ordered by `pause.reached` at `after_confirm`. A unique `application_name` finds the revocation, and the test checks that `pg_blocking_pids()` holds the writer PID | None: the writer pool sets `lock_timeout` and `statement_timeout`, which do not end an idle hold. The revocation has a 60-second statement timeout |
 | `spikes/adr-0008/tests/test_v11_check_before_send.py` | `test_adversarial_batch_boundary` | Already safe | Event-ordered by `pause.reached` at `before_handoff`. A unique `application_name` finds the revocation. Only the writer holds the row | Same as case b |
 | `test_notification_purge.py` | `test_purge_waits_for_an_access_change` | Fixed (round 3) | Synchronous. Was a fixed 0.5-second sleep, which a purge that starts late also passes. Now the wait checks the backend that the access change blocks | None: synchronous. The purge sets no timeout before its lock |
@@ -251,8 +254,11 @@ Results:
   - `test_live_hello_wait.py::test_deadline_during_hello_wait` (0.8 seconds)
   - `test_live_send_deadline.py` and `test_live_handoff.py::test_guard_between_frames`: deadlines of 0.5 seconds or less around a direct hand-off.
 - They are outside the lock-wait scope of this packet. We recommend a separate packet that applies the same method: set the deadline after the setup.
+- Round 4: `test_live_backpressure.py::test_stalled_client`. Its 2-second limit for the sign-out and the access change leaves 1 second over the 1-second send deadline of the stalled hand-off.
+- Round 4: a failed lock-wait poll can leave requests and open transactions active during the fixture teardown. Only `_ordered()` cancels and joins both parties. A later packet can apply the same cleanup to the other tests.
 
 ## Decision log
+- 2026-12-14, round 4 (final, David's option A): the audit is best-effort. A lock-wait test found later is a follow-up.
 - 2026-12-14: reuse the PID hold and the blocked-by wait of packet 044. They already solve both weaknesses, so a new helper or a copy is not necessary.
 - 2026-12-14: the tests marked "already safe" stay unchanged. The packet keeps the change to the tests with a real race.
 - 2026-12-14, round 2: a test raises the send deadline and the backstop with `keep_held_hand_off_open()`. The application values stay. `test_live_send_deadline.py` and `test_live_handoff.py` already raise `SEND_DEADLINE_SECONDS` in the same way.

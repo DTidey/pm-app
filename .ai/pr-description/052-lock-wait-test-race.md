@@ -11,6 +11,9 @@
   - `test_closure_deadline_fails_closed` and `test_purge_waits_for_an_access_change` no longer sleep 0.5 seconds. They wait for a backend that the holder blocks.
   - `test_close_cancels_a_lock_wait` sets the session deadline only after the hand-off waits for the lock. A slow setup no longer ends the session first.
   - `test_revision_row_deleted_while_load_waits` enters the thread pool before the holder. A failed wait now fails the test and does not hang it.
+- Round 4 (final, Codex review of `8bbb5fc`, David's option A): the audit is best-effort. It covers the tests that the spec lists. A lock-wait test found later is a follow-up, not a blocker.
+  - `test_live_backpressure.py::test_stalled_client` joins the audit as a follow-up. The test does not change.
+  - The spec and test-plan commit now comes before the first test change. The final tree does not change.
 - The audit in the spec asks three questions: order, backend and application deadline. It names the grep commands that find the tests. Round 2 adds the two ADR-0008 spike tests. Round 3 adds a sweep for four timing patterns.
 - No application code, migration, dependency or workflow changes.
 
@@ -77,6 +80,12 @@
 - `_hold_after()` and `wait_until_blocked_by()` both give up after 10 seconds. When the lock wait never comes, the failure message can come from either one.
 - Packet 051 runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
 
+## Review findings judged not valid (round 4)
+- Codex round 3, finding 1: not valid. The 30-second hand-off holds outlast the 10-second poll of `wait_until_blocked_by()`.
+- Codex round 3, finding 2: not valid. Publisher B waits up to 4 attempts of 2 seconds each, and the poll samples every 20 milliseconds.
+
 ## Follow-ups
+- Codex round 3, finding 4: a failed lock-wait poll can leave requests and open transactions active during the fixture teardown. Only `_ordered()` cancels and joins both parties.
+- `test_live_backpressure.py::test_stalled_client`: its 2-second limit leaves 1 second over the 1-second send deadline of the stalled hand-off.
 - The round 3 sweep finds deadline tests with no lock wait that start a short session deadline before their setup. The spec lists them under "Follow-ups". We recommend a separate packet.
 - A later packet can move the "already safe" tests to the PID-based wait, if the open risk becomes real.
