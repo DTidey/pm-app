@@ -276,3 +276,20 @@ The live client waits for the promise of `check` before its next retry. The prom
 
 ## Why the Create test refuses only the write
 The purge load after `view.refetch` also finds the session end when the server refuses it. So the stub answers the reads of A with the board of A, and only the Create answer tells the tab of the switch.
+
+# Packet 029, review round 9 (Codex review of 8105d42)
+
+## Why a denial clears the pending live work
+A denial ends the queued units with a new access generation. Their columns stayed in the set of queued columns. A later frame for such a column was then skipped. The connection generation stays, because the connection itself is still open.
+
+## Why a denied column page ends the departure check
+The column read checks the project access, as the board read does. A 403 or 404 there means that the project is gone for the user. The board then applies the denial at once. A denied task read keeps its meaning: the card left the board (PM-113 A).
+
+## Why the departure lookups carry the connection generation
+A focus refresh that a drag deferred runs with a token that has no connection generation. So `request()` cannot see a socket close. The departure check now compares the generation that it captured before each lookup.
+
+## Why Load more and the reorder reload apply the denial
+Packet 017 showed a column message for a 403 or 404 of these reads. The cards of the project then stayed on the screen. AC-29 asks that a lost access removes them, so every column read of the current board now applies the board denial.
+
+## Why the App tests confirm a late board subscribe
+The fake server confirms only the subscribe messages that exist when the socket opens. Under load, the board effect subscribes after the open. Its subscription then stays unconfirmed, and the board never shows Live. The helper waits for that subscribe and confirms it. The application code does not change.

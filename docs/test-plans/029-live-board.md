@@ -304,3 +304,38 @@ Follow-up (David): Codex round 8, finding 1. A plain `401` shows the sign-in lin
 - `make test`: pytest 3587 passed and 1 failed. The failure was one sentence of 26 words in the new log entry. After the fix, `tests/test_packet_029_docs.py` passes, so pytest has 3588 passing tests. Vitest 857 passed in 36 files. The web build and the no-eval check pass.
 - `make e2e-dev`: run A (`476b3a5d5dd1`) passed 43 tests (3.2 minutes). Run B (`66801e07e30b`) passed 43 tests (2.9 minutes).
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 9
+Codex reviewed `8105d42`. This is the last automatic round. David's decisions PM-117 A and PM-113 A stay binding.
+
+| Codex item | Fix | Tests | Mutation run |
+|---|---|---|---|
+| 1 | A denial in `apply()` also clears the pending live work of the ended units. The connection generation stays | "after a column reload answered %i, a frame on the same socket reloads a column again", for 403 and 404 | Without the clearing, 2 tests fail |
+| 2 | A column page of the departure check that answers 403 or 404 applies the board denial and stops the batch | "a departure check whose column page answers %i applies the board denial", for 403 and 404 | Without the denial, 2 tests fail |
+| 3 | The departure lookups check the captured connection generation before each request and before the notice | "a socket close during a held departure lookup after a drop stops the lookups" | Without the generation check, 1 test fails |
+| 4 | No code change. Two tests show the bounds of PM-113 A | "the departure check reads ten inferred candidates, not the eleventh", "the departure check reads five pages of a candidate, not the sixth" | With a bound of 11 candidates, 1 test fails. With a bound of 6 pages, 1 test fails |
+| Wider check | `reloadColumn()` and Load more apply the board denial on a 403 or 404 | "a column read answered with %s %i applies the board denial", for a reorder and Load more, each with 403 and 404 | Without the denial in `reloadColumn()`, 4 tests fail. Without the denial of a Load more page, 2 tests fail |
+
+Wider check, each column or board read in `useBoard.ts`:
+- `load()`, the board read: it already applies the denial.
+- `liveReload()`: `reloadColumn()` now applies the denial. Before, `liveReload()` applied it itself.
+- `loadMore()`: a denied page now applies the denial. Its follow-up reload goes through `reloadColumn()`.
+- `reorder()`: its follow-up reload goes through `reloadColumn()`.
+- `move()`: its follow-up read is `load()`.
+- `stillMatches()`: a denied column page now applies the denial. A denied task read still means that the card left (PM-113 A).
+- `decideSaved()`: a task read, not a column read. A denied task read gives the saved notice without a task ID, as before.
+
+Wider check, each loop of a live unit that sends more than one request:
+- The page loop of `fetchRange()` in a live reload: `request()` checks the unit token, with its connection generation, before each page.
+- The candidate loop and the page loop of the departure check: they now check the connection generation before each request.
+- `heldLoad()`: a full load, then the departure check. The departure check now carries the captured connection generation.
+
+One older test changed. Packet 017 showed a column message for a 403 or 404 of the reload after a reorder. These two rows now expect the board denial.
+
+### Round 9 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3588 passed. Vitest 865 passed and 1 failed. The failed test is a round 1 case: "a 4001 close after a sign-in of B shows only B ...". It waited for "Live" for more than one second.
+- The cause is a race in the test. Under load, the board subscribes after the fake socket opens. `accept()` then confirms nothing. The new helper `acceptBoard()` waits for the board subscribe and confirms it.
+- After the fix, the AppLive suite passes three times, and four parallel runs pass. Vitest then passes 866 tests in 36 files. The web build and the no-eval check pass.
+- `make e2e-dev`: run A (`ece9f7313702`) passed 43 tests (3.1 minutes). Run B (`ecdb7449cdbc`) passed 43 tests (2.9 minutes).
+- `make e2e-clean` leaves nothing of a run.
