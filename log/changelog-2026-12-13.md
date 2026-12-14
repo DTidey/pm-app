@@ -118,3 +118,38 @@
 ## Why the AT-139 API test is gone
 - `test_task_drop_api.py::test_sorted_drop_goes_to_bottom` (packet 044) already sends a move with no position from a sorted board. It checks both boards and both views.
 - The API gets the same request from a sorted drag and from Move to. The round 1 test repeated it, so round 2 removes it.
+# Packet 050, atomic Increment 2 catalogue (DEC-47.10)
+
+## Why the catalogue is in docs/acceptance/
+- DOC-01 and DEV-03 name atomic acceptance cases as a derived item. They are not a requirement document, so they are not in `docs/requirements/`.
+- A review record in `docs/reviews/` describes one commit and decides nothing. The catalogue is the input of the acceptance run, so it is not a review record.
+- The new folder takes the default line endings. `.gitattributes` and its repository test do not change.
+
+## Why the 03 access tests come from the review record
+- 03 has no planned increment column, and the 06 index shows "—" for 03 tests.
+- The review record, section 6.2, names a source for each access test with an Increment 2 part. The catalogue takes those 22 tests and updates the evidence for packets 028, 043, 044, 045 and 047.
+- Q1 asks David to put the planned increment of each 03 test in the 06 index.
+
+## Why some cases split into two
+- TEST-01 asks for one expected outcome for each case. An AT-106 run where the write commits first has two checks: the write stays, and the next request is denied. Each check is its own case.
+
+## Why the counts come from a script
+- The rows are too many to count by hand. The test plan gives the script. It also checks that each cited pytest function and each Vitest or Playwright title exists on main.
+- The first script run found two parametrised titles that the catalogue gave with fixed values. They now use `%i` with the case in brackets.
+- Two cases of the first draft had the evidence "Gap", but tests on main cover them. They are AT-96.8 (the reload notice after a rejected reorder) and AT-98.11 (unique project display numbers). The gap count is 13.
+
+# Packet 050, review round 2 (Codex review of 8d9898e)
+
+## Why AT-106.7 expects a commit
+- The owner moves the task. AC-15 gives that authority to owners and administrators, not to grantees. So a grant removal cannot stop the move.
+- `test_at106_grant_removal` asserts the commit in both orders. A case must not claim a rejection that no test proves. Q6 asks David how AT-106 treats a grant removal.
+
+## Why some parts wait for a decision
+- DEC-47.5 moves only the export part of AT-130. No decision moves its team board and project page samples, or AT-95 bullets 5 and 6.
+- A deferred row needs a decision. These parts are in section 10.1 instead, as an Increment 2 acceptance dependency.
+
+## Why a split case takes the next free ID
+- Reviews and the acceptance record cite case IDs. A renumbering breaks them. The checker accepts the IDs 1 to n in any order.
+
+## Why the checker reads the commit
+- A test that exists only on a branch is not evidence on main. `git show dfc61a1:<path>` reads the file as main had it.
