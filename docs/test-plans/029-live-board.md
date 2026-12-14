@@ -198,3 +198,9 @@ Codex reviewed `d8838dd`. This is the final round (David, PM-113 A). Each fix ha
 | 7 | A queued column unit records the filter generation | "a queued column reload of an older filter does not run after the filter changes" | 1 test fails |
 
 Findings 2 and 5 are Follow-ups (PM-113 A). The spec, "Risks and open items", lists them.
+
+### Round 4 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3536 passed. Vitest 808 passed in 34 files.
+- `make e2e-dev`: runs A (`ebca3dac45ce`) and B (`8bbf3485f018`) passed 43 tests each.
+- `make e2e-clean` leaves nothing of a run.

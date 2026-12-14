@@ -109,6 +109,15 @@
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 - Mutation runs: each fix reverted alone makes its named tests fail. The first mutation of the purge focus fix passed, because the reload replaced the focused heading. The test now holds the reload and checks the focus while it waits.
 
+### Round 4 validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3536 passed. Vitest 808 passed in 34 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev`: run A (`ebca3dac45ce`) and run B (`8bbf3485f018`) passed 43 tests each (3.1 minutes each).
+- [x] `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+
 ## GitHub Checks
 - `test` (workflow `CI`), the three `analyze` checks (workflow `CodeQL`) and `Validate PR title` (workflow `PR Title Check`) must pass.
 - `E2E` does not run on pull requests (DEC-39). We recommend a manual `E2E` run on this branch before the merge (packet 048, "Follow-ups", option A).
