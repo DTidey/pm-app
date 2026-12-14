@@ -282,6 +282,11 @@ Release policy:
   - review round 2: each write in a test is followed by a check of its effect. AT-05 uses a task of a team that neither assignee belongs to
   - review round 3: AT-05 adds a third person while both assignees are assigned. AT-96 compares the whole column. AT-98 checks the task ID of the search hit
   - review round 4: the AT-98 test accepts gaps in the display number sequence. AT-05 checks the stored team. AT-95 checks both orders right before the first removal.
+- The atomic Increment 2 catalogue `docs/acceptance/increment-2-catalogue.md` (packet `050-i2-atomic-catalogue`, TEST-01, DEC-47.10):
+  - 442 child cases for 45 parents. 22 parents come from the 06 index. 23 access tests of 03 come from other documents that tie them to Increment 2
+  - each case has an ID, basis, setup, action, one expected outcome, sources, planned evidence and the state Not run
+  - coverage tables: 268 cases cite a test on main. 102 wait for packets 029, 030, 032, 033 or 049. 72 are gaps with no full evidence
+  - the deferred parts, the parts that wait for a decision, open items, and six questions for David on 06 and 03. Documentation only. No requirement, test or code changes.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
