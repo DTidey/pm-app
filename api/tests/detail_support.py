@@ -129,6 +129,28 @@ async def events(engine: AsyncEngine, task_id: uuid.UUID | str) -> list[dict[str
     return found
 
 
+async def assigned_names(engine: AsyncEngine, task_id: uuid.UUID | str) -> list[str]:
+    """Packet 049: the stored assignees of a task by name, read on the owner role."""
+    names: list[str] = await value(
+        engine,
+        "SELECT coalesce(json_agg(u.name ORDER BY u.name), '[]') FROM task_assignment a"
+        ' JOIN "user" u ON u.id = a.user_id WHERE a.task_id = :id',
+        id=uuid.UUID(str(task_id)),
+    )
+    return names
+
+
+async def team_names(engine: AsyncEngine, user_id: uuid.UUID) -> list[str]:
+    """Packet 049: the teams of a user by name, read on the owner role."""
+    names: list[str] = await value(
+        engine,
+        "SELECT coalesce(json_agg(t.name ORDER BY t.name), '[]') FROM team_membership m"
+        " JOIN team t ON t.id = m.team_id WHERE m.user_id = :id",
+        id=user_id,
+    )
+    return names
+
+
 async def add_member(engine: AsyncEngine, team: uuid.UUID, user_id: uuid.UUID) -> None:
     await run(
         engine,

@@ -2,7 +2,8 @@
 
 KX-04 and KX-10 (C, DEC-23), ARCHITECTURE.md 5.3 (C, DEC-31.4, the 64-character repair length P),
 CON-01, ACT-01, AC-08 and its notes 9 to 13, AC-17, AC-18, LIF-01 to LIF-03 (C), DEC-29.4 (C).
-AT-95 (project-board parts), AT-96 (without the live and filter bullets).
+AT-95 (project-board parts), AT-96 (without the live bullet). Packet 049 (DEC-47.6) adds the
+AT-96 filter bullet (DEC-44.5).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from fastapi import FastAPI
 from fractional_indexing import generate_key_between
 
 from access_support import World, run, value
+from detail_support import assign
 from identity_support import Browser
 from pm.operator.access_fixture import project_id, team_id
 from task_support import (
@@ -598,3 +600,32 @@ async def test_adversarial_self_and_same_neighbours(app: FastAPI, world: World) 
     assert same.status == 422
     itself = await reorder(owner, cards["B"]["id"], before_id=cards["B"]["id"])
     assert (itself.status, itself.json()) == (422, INVALID_REFERENCE)
+
+
+# Packet 049 AC4 (KX-10, DEC-44.5, AT-96 filter bullet): with "Assigned to me" active, the board
+# shows A, C and E. A reorder names the visible neighbours, as the board does. The card lands
+# between them in the whole column, and every other card keeps its place.
+@pytest.mark.parametrize(
+    ("moved", "before", "after", "filtered"),
+    [("E", "A", "C", ["A", "E", "C"]), ("A", "C", "E", ["C", "A", "E"])],
+    ids=["up", "down"],
+)
+async def test_filtered_reorder_uses_visible_neighbours(
+    app: FastAPI, world: World, moved: str, before: str, after: str, filtered: list[str]
+) -> None:
+    project, cards = await _fresh(app, world, "A", "B", "C", "D", "E")
+    owner = await world.browser(app, "owner")
+    for name in ("A", "C", "E"):
+        assert (await assign(owner, cards[name]["id"], world.users["owner"])).status == 201
+    mine = "assignment=me&limit=200"
+    assert titles((await board(owner, project, mine)).json(), "todo") == ["A", "C", "E"]
+    whole_before = await _todo(owner, project)
+    assert whole_before == ["A", "B", "C", "D", "E"]
+    result = await reorder(owner, cards[moved]["id"], before_id=cards[before]["id"],
+                           after_id=cards[after]["id"])  # fmt: skip
+    assert result.status == 200, result.body
+    assert titles((await board(owner, project, mine)).json(), "todo") == filtered
+    whole = await _todo(owner, project)
+    assert whole.index(before) < whole.index(moved) < whole.index(after)
+    # Every other card, hidden or visible, keeps its place in the whole column
+    assert [n for n in whole if n != moved] == [n for n in whole_before if n != moved]
