@@ -262,3 +262,17 @@ It made every signed-in sibling tab mount again at each new tab, and an open cre
 
 ## Why the second account-switch case uses a silent live mock
 With live delivery, the 4001 clears tab one before its held read of A answers. The case then cannot show the `401 session_changed` evidence of packet 051. The first case keeps the strict frame check with live delivery.
+
+# Packet 029, review round 8 (Codex review of d20eeb2)
+
+## Why a stale answer still reports its 401
+A unit becomes stale when its connection or its access generation changes. Its answer then changes nothing on the board. A `401` is not board data: it says that the session ended. The app shell decides whether the `401` belongs to the current session, so the board reports it before it drops the answer.
+
+## Why a denial advances the access generation
+A purge already ends the queued units with a new access generation. A denial is the same kind of change. Without it, a queued Create sent after the access loss, and its follow-up load replaced the denial message.
+
+## Why read() returns the promise of the applied answer
+The live client waits for the promise of `check` before its next retry. The promise ends after the answer applies. So a refused handshake of an older session opens no socket with the old token before `/me` decides.
+
+## Why the Create test refuses only the write
+The purge load after `view.refetch` also finds the session end when the server refuses it. So the stub answers the reads of A with the board of A, and only the Create answer tells the tab of the switch.

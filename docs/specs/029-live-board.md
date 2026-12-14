@@ -268,7 +268,7 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 - AC14: The Playwright case `live-board.spec.ts` shows a move and a reorder of user A on the board of user B without a reload. The board of B shows "Live".
 - AC15: No file in `api/src/`, no migration and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet.
 - AC16: A tab can learn of a session end itself, through a 401, a 4001 or a sign-out. That tab posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, takes the session-end path and reads `/me`. A receiving tab does not post again. A malformed message only starts the same path. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before. Round 7 (DEC-48): a board read or a column reload can get `401 session_changed`. It takes the same path. The `/me` answer of B then runs the account-change purge with no data of A left.
-- AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale: a socket close, a purge, a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A socket close ends only the live units. With no current session, the board sends nothing. A running live unit checks its token before each request and after each answer. A queued column unit also records the filter generation.
+- AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale. The changes are a socket close, a purge, a board denial (403 or 404), a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A `401` answer of a stale unit still goes to the app shell (round 8). A socket close ends only the live units. With no current session, the board sends nothing. A running live unit checks its token before each request and after each answer. A queued column unit also records the filter generation.
 
 ## Security considerations
 - Auth/authz impact:
@@ -298,12 +298,12 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 - A sign-in of the same user in another tab: the 4001 leads to `/me`, which gives the same user with a new CSRF token. The content shows again, and a new client connects.
 
 ## Test guidance
-- AC1, AC2 -> `web/src/live.test.ts`
+- AC1, AC2 -> `web/src/live.test.ts`, `web/src/AppLive.test.tsx` ("after a close before the first valid frame, no socket opens until /me answers")
 - AC3 -> `web/src/BoardLive.test.tsx` ("a reconnect ...", "a long outage ...", "a server restart ...", "a reconnect to a lost board ..."), `api/tests/test_live_restart.py`
 - AC4, AC5, AC6, AC7, AC8, AC10, AC12 -> `web/src/BoardLive.test.tsx`
 - AC9 -> `web/src/live.test.ts`, `web/src/AppLive.test.tsx`
 - AC16 -> `web/src/AppLive.test.tsx` (the fake channel cases, "a %s with 401 session_changed purges the board ..."), `e2e/tests/at108-evicted-tab.spec.ts`, `e2e/tests/at108-account-switch.spec.ts`
-- AC17 -> `web/src/AppLive.test.tsx` ("a %s drops the stale board units that are %s"), `web/src/BoardLive.test.tsx`
+- AC17 -> `web/src/AppLive.test.tsx` (the stale board units matrix, the round 8 cases), `web/src/BoardLive.test.tsx` (the round 8 denial cases)
 - AC11 -> `api/tests/test_live_at96.py`, `web/src/BoardLive.test.tsx` ("a reorder frame reloads the column ...")
 - AC13 -> `e2e/tests/at108-*.spec.ts` in `make e2e-dev`, `tests/test_e2e_at108.py`
 - AC14 -> `e2e/tests/live-board.spec.ts` in `make e2e-dev`
@@ -322,14 +322,15 @@ Test plan: `docs/test-plans/029-live-board.md`
 - Round 2, new edge cases of the same kinds, not fixed:
   - Round 3 fixed the fresh-tab sign-in, the positional reorder buttons and the move split over two windows.
 - Round 3, new edge cases of the same kinds, not fixed:
-  - Each fresh document posts `session-changed`, also a reload of a tab. Its signed-in siblings then mount their screens again, and an open create form loses its text.
+  - The sibling mounts after each fresh document: closed by DEC-48 (round 7).
   - A departure check that reaches the limit of 10 candidates or 5 pages gives no notice.
-  - The task page and My tasks have no request gate of their own. They unmount at a session end, and packet 030 can add the gate to the task page.
+  - The missing request gate of the task page and My tasks: closed by DEC-48 (round 7).
   - A `/me` read that fails after a 4001 leaves the tab on "Loading." until the next focus or visibility change.
+- Codex round 8, finding 1 (David): a plain `401` shows the sign-in link without a `/me` read. This is the behaviour of packet 051. No change in this packet.
 
 ## Risks and open items
 - Round 4, Follow-ups that David moved out of the packet (PM-113 A):
-  - Finding 2 of round 4: after a 4003 eviction, the client does not detect a sign-in of the same user. The user ID is the same, so the old session epoch survives. A later fix can tell the sessions apart, for example by the CSRF token.
+  - Finding 2 of round 4: closed by DEC-48 (round 7). The server refuses each read of the old session with `401 session_changed`, also for the same user.
   - Finding 5 of round 4: the board reload after a drop between columns can hide a departure notice that the drag held.
 - Round 5, non-blocking findings that David moved to Follow-ups (PM-114 A):
   - Finding 3: a filter options read has no abort signal, and its automatic load counts as user work, which disables the board controls.
@@ -340,18 +341,20 @@ Test plan: `docs/test-plans/029-live-board.md`
   - Finding 8: the evicted-tab E2E cases read "Reconnecting", not the 4003 itself. They can assert the 4003 and that the board stays disconnected.
   - Finding 9: the account-switch frame checks leave out the board text filter of A.
 - Round 6, open items (David, PM-115 A):
-  - Codex round 6 also proposes to check the session token of the caller in each `/me` check. The check compares the user only. A same-user sign-in therefore still passes (finding 2 of round 4).
-  - While a tab stays evicted, every screen answer costs one more `/me` read.
-- Round 5, new edge cases of the same kind, not fixed:
-  - Every live close opens a doubt, so a board read during a reconnect waits for one more `/me` read.
-  - A `/me` read that fails during a doubt fails the held answer closed. The screen then shows its failure state.
-  - A same-user sign-in during a doubt passes the check (finding 2 of round 4).
+  - The session token check in each `/me` check of the doubt: closed by DEC-48 (round 7). The server compares the token of every read.
+  - The extra `/me` read of each screen answer of an evicted tab: closed by DEC-48 (round 7). Round 7 removes the doubt.
+- Round 5, new edge cases of the same kind:
+  - The extra `/me` read of a board read during a reconnect: closed by DEC-48 (round 7).
+  - A failed `/me` read during a doubt that fails the held answer closed: closed by DEC-48 (round 7).
+  - A same-user sign-in during a doubt: closed by DEC-48 (round 7).
 - Earlier findings that stay partly open:
   - Round 2, finding 10: no Playwright case restarts the hub with a real browser session.
   - Round 3, finding 6, second part: the departure check does not continue in later batches beyond the bound. PM-113 A accepts this.
-  - Each fresh document posts `session-changed`. Its signed-in siblings mount their screens again, and an open create form loses its text.
-  - The task page and My tasks have no request gate of their own. They unmount at a session end.
+  - The sibling mounts after each fresh document: closed by DEC-48 (round 7). Round 7 removes the fresh-document signal.
+  - The missing request gate of the task page and My tasks: closed by DEC-48 (round 7). Their reads carry the session token of packet 051.
   - A `/me` read that fails after a 4001 leaves the tab on "Loading." until the next focus or visibility change.
+- Round 8, Follow-up (David):
+  - Codex round 8, finding 1: a plain `401`, not `session_changed`, shows the sign-in link without a `/me` read. This is the behaviour of packet 051. It misses only a sign-in in another tab at the same moment, and no data of another user shows.
 
 ## Decision log
 - 2026-12-14, round 7 (David, PM-117 A): the session design relies on DEC-48. A 401, a 4001 and a session signal take the session-end path of packet 051, and `/me` decides. Reason: the server refuses every read of another session, so the client checks of rounds 2 to 6 add only cost and races.
@@ -396,3 +399,11 @@ Codex reviewed `e4cf9ca`. This is the last round (David, PM-115 A). Blockers 1 a
 
 ## Review round 7 (DEC-48, David, PM-117 A)
 Packet 051 merged as `e90e3b4`. This round merges `main` and simplifies the session handling. It adds no feature. The section "Removed in round 7" lists the removed parts. The PR draft marks the cross-tab findings that DEC-48 closes.
+
+## Review round 8 (Codex review of `d20eeb2`)
+Codex reviewed the round 7 tip. David's decisions PM-117 A, PM-113 A and the Follow-ups of PM-113, PM-114 and PM-115 stay binding. No session-doubt part comes back.
+- Finding 1: a stale running unit dropped its answer before the 401 check. Now `request()` reports a `401` to the app shell before it drops a stale answer. The generalising check found the same gap in `guarded()`, the queue of a Create. It now reports the `401` of a stale write too.
+- Finding 2: the live `check` signal returned before its `/me` read finished, so the next retry did not wait. Now `read()` in `web/src/App.tsx` returns a promise, and `check` returns it. The promise ends after the answer applies or fails.
+- Finding 3: a board denial did not end the queued units. Now a denial in `apply()` advances the access generation, as a purge does. A queued Create does not start, and the denial message stays.
+- Finding 4: "Risks and open items" marks the entries that DEC-48 closes.
+- The generalising check found no other site. `read()` in `useBoard.ts` and the filter options loader report a `401` before their own staleness checks. `useLiveBoard.ts` handles no answers. `check` is the one path of the live client that waits for a `/me` read.

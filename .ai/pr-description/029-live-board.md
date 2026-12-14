@@ -8,6 +8,7 @@
 - Every queued board unit carries a token with the access and connection generations. A stale unit sends and reports nothing.
 - Session signal (round 2, PM-108 A): a tab that learns of a session end posts `session-end` on the `BroadcastChannel` `pm-session`. The signal holds no user data. Every other signed-in tab, also one evicted with 4003, takes the session-end path. A receiver does not post again.
 - Round 7 (PM-117 A): the session gate, the session doubt, the fresh-document signal and the loading-tab rule are removed. The server binding of DEC-48 makes them unnecessary.
+- Round 8: a stale board unit still reports its `401`. A board denial ends the queued units. The next live retry waits for the `/me` answer.
 - Board (`web/src/useLiveBoard.ts`, `web/src/useBoard.ts`): `column.changed` opens a 300 ms window (DEC-31.4). Then each named column gets one reload unit in the `useBoard()` queue, unless one already waits. Each unit uses the current filters of packet 024. During a drag, the units wait for the drop. A card that leaves the board gives a notice that names no task.
 - Indicator (RT-02, KX-01): "Live", or "Reconnecting." with "Last update at HH:MM:SS.".
 - AC-29 purge on `subscription.closed` and `view.refetch`:
@@ -48,7 +49,7 @@
 - [x] AC14: The Playwright case `live-board.spec.ts` shows a move and a reorder of user A on the board of user B without a reload. The board of B shows "Live".
 - [x] AC15: No file in `api/src/`, no migration and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet.
 - [x] AC16: A tab can learn of a session end itself, through a 401, a 4001 or a sign-out. That tab posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, takes the session-end path and reads `/me`. A receiving tab does not post again. A malformed message only starts the same path. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before. Round 7 (DEC-48): a board read or a column reload can get `401 session_changed`. It takes the same path. The `/me` answer of B then runs the account-change purge with no data of A left.
-- [x] AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale: a socket close, a purge, a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A socket close ends only the live units. With no current session, the board sends nothing. A running live unit checks its token before each request and after each answer. A queued column unit also records the filter generation.
+- [x] AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale. The changes are a socket close, a purge, a board denial (403 or 404), a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A `401` answer of a stale unit still goes to the app shell (round 8). A socket close ends only the live units. With no current session, the board sends nothing. A running live unit checks its token before each request and after each answer. A queued column unit also records the filter generation.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -154,6 +155,15 @@
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 - Net line change of the simplification in `web/src`: net 3997 to net 3625 lines. That is 372 fewer, 174 in source code and 198 in tests.
 
+### Round 8 validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3587 passed and 1 failed, a sentence of 26 words in the new log entry. After the fix, the docs test passes (3588 in total). Vitest 857 passed in 36 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev`: run A (`476b3a5d5dd1`) passed 43 tests (3.2 minutes). Run B (`66801e07e30b`) passed 43 tests (2.9 minutes).
+- [x] `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+
 ## GitHub Checks
 - `test` (workflow `CI`), the three `analyze` checks (workflow `CodeQL`) and `Validate PR title` (workflow `PR Title Check`) must pass.
 - `E2E` does not run on pull requests (DEC-39). We recommend a manual `E2E` run on this branch before the merge (packet 048, "Follow-ups", option A).
@@ -196,6 +206,8 @@
 - Round 6 (David, PM-115 A), open items:
   - Closed by DEC-48 (round 7): the session token check of each `/me` check. The server now compares the token of every read.
   - Closed by DEC-48 (round 7): the extra `/me` read of each screen answer of an evicted tab.
+- Round 8 (David), Follow-up:
+  - Codex round 8, finding 1: a plain `401`, not `session_changed`, shows the sign-in link without a `/me` read. This is the behaviour of packet 051. It misses only a sign-in in another tab at the same moment, and no data of another user shows.
 
 ## Parallel packets
 - Other packets can run beside this one. The packet that merges second merges `main` and keeps both changelog entries.
@@ -299,3 +311,17 @@ E2E changes:
 - `at108-account-switch.spec.ts`: the first case keeps the strict frame check with live delivery. The second case uses a silent live mock, so its old read of A still gets `401 session_changed` from the server, as in packet 051.
 - `at108-evicted-tab.spec.ts`: the second case sends `online` to the evicted tab. The reconnect gets 1008 on the `hello` of A, and `/me` of B runs the account-change purge.
 - `live-board.spec.ts`: its in-page reads use `openJson` of packet 051, so they carry the session token.
+
+## Round 8 (Codex review of `d20eeb2`)
+David's decisions PM-117 A and PM-113 A stay binding. No session-doubt part comes back. Findings 1 to 4 are fixed.
+- Finding 1: `request()` in `web/src/useBoard.ts` reports a `401` to the app shell before it drops the answer of a stale unit. Test: a held live column reload answers `401 session_changed` after a socket close. The board purges, and the tab reads `/me`.
+- Finding 1, generalising check: `guarded()` reports the `401` of a stale write too. Test: a Create answers `401 session_changed` after a purge.
+- Finding 2: `read()` in `web/src/App.tsx` returns a promise that ends after the answer applies or fails. The live `check` returns it, so the next retry waits for `/me` (AC2).
+- Finding 3: a denial in `apply()` advances the access generation. A queued Create does not start, and the denial message stays. Tests: a board read and a live column reload, each with 403 and 404.
+- Finding 4: the spec marks the entries that DEC-48 closes in "Risks and open items".
+- Generalising check, sites without a change:
+  - `read()` in `useBoard.ts` reports a `401` before its filter generation check.
+  - The filter options loader reports a `401` before its purge check.
+  - `useLiveBoard.ts` handles no request answers.
+  - `check` is the one path of the live client that waits for a `/me` read.
+- Each fix reverted alone makes its named tests fail.

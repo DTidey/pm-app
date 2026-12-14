@@ -277,3 +277,30 @@ New test:
   - run C (`e1d054c8c346`): 43 passed (2.9 minutes).
 - `make e2e-clean` leaves nothing of a run.
 - Net line change of the simplification in `web/src`: the branch footprint goes from net 3997 to net 3625 lines, that is 372 fewer. Source code has 174 fewer lines, and tests have 198 fewer.
+
+## Round 8
+Codex reviewed `d20eeb2`. David's decisions PM-117 A and PM-113 A stay binding. No session-doubt part comes back.
+
+| Finding | Fix | Tests | Mutation run |
+|---|---|---|---|
+| 1 | `request()` in `web/src/useBoard.ts` reports a `401` to the app shell before it drops the answer of a stale unit | "a held live column reload that answers 401 session_changed after a socket close purges the board" | Without the report, 1 test fails |
+| 1, generalising check | `guarded()` reports the `401` of a stale write before it drops the answer | "a create that answers 401 session_changed after a purge ends the session" | Without the report, 1 test fails |
+| 2 | `read()` in `web/src/App.tsx` returns a promise that ends after the answer applies or fails. The live `check` returns it | "after a close before the first valid frame, no socket opens until /me answers" | With a `check` that returns nothing, 1 test fails |
+| 3 | A denial in `apply()` advances the access generation | "a %s answered %i ends a queued Create, and the denial message stays", for a board read and a live column reload, each with 403 and 404 | Without the new generation, 4 tests fail |
+| 4 | The spec marks the entries that DEC-48 closes in "Risks and open items" | `tests/test_packet_029_docs.py` | Not applicable |
+
+The generalising check found no other site:
+- `read()` in `useBoard.ts` reports a `401` before its filter generation check.
+- The filter options loader reports a `401` before its own purge check. A stale `guarded()` answer now reports its `401` too.
+- `useLiveBoard.ts` handles no request answers.
+- `check` is the one path of the live client that waits for a `/me` read.
+
+The first run of the Create case did not end. Its board stub answered `session_changed` also to the reads of B, so the session of B ended again and again. The stub now checks the token, as the server of DEC-48 does. It refuses only the Create of A, so only the fix can end the session.
+
+Follow-up (David): Codex round 8, finding 1. A plain `401` shows the sign-in link without a `/me` read. This is the behaviour of packet 051.
+
+### Round 8 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3587 passed and 1 failed. The failure was one sentence of 26 words in the new log entry. After the fix, `tests/test_packet_029_docs.py` passes, so pytest has 3588 passing tests. Vitest 857 passed in 36 files. The web build and the no-eval check pass.
+- `make e2e-dev`: run A (`476b3a5d5dd1`) passed 43 tests (3.2 minutes). Run B (`66801e07e30b`) passed 43 tests (2.9 minutes).
+- `make e2e-clean` leaves nothing of a run.
