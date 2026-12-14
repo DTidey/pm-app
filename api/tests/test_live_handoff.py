@@ -16,8 +16,9 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from access_support import World, value
 from conftest import RUNTIME_ROLE
@@ -25,6 +26,7 @@ from live_support import (
     HandOff,
     close_of,
     frames_until_close,
+    keep_held_hand_off_open,
     live_client,
     only_connection,
     serve,
@@ -32,13 +34,14 @@ from live_support import (
     set_absolute_deadline,
     until,
 )
-from pm.auth.sessions import delete_session
+from pm.auth.sessions import delete_session, lock_session
 from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import connection as connection_module
 from pm.live import handoff as handoff_module
 from pm.live.handoff import Outcome, Result, hand_off
 from pm.live.hub import LiveHub
 from pm.live.protocol import frame
+from test_lock_order_assignees import _wait_until_blocked_by
 
 WAITING_ON_LOCK = (
     "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
@@ -144,12 +147,21 @@ async def test_sign_out_commits_first(app: FastAPI, world: World, url: str) -> N
 
 
 # AC6 (AT-89): the hand-off holds the session lock first. The sign-out waits until the hand-off
-# commits, the frame arrives, and session_ended then closes the connection.
+# commits, the frame arrives, and session_ended then closes the connection. Packet 052: the send
+# deadline and the backstop do not end the hold, and the test waits for a backend that the
+# hand-off blocks.
 async def test_hand_off_holds_lock_first(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
+    keep_held_hand_off_open(monkeypatch)
     entered, release = asyncio.Event(), asyncio.Event()
+    pids: list[int] = []
+
+    async def recording(connection: AsyncConnection, *args: Any) -> float | None:
+        pids.append(int(await connection.scalar(text("SELECT pg_backend_pid()"))))
+        return await lock_session(connection, *args)
+
+    monkeypatch.setattr(handoff_module, "lock_session", recording)
 
     async def hold() -> None:
         entered.set()
@@ -165,11 +177,9 @@ async def test_hand_off_holds_lock_first(
         connection = await only_connection(app)
         connection.enqueue(frame("test.frame"))
         await asyncio.wait_for(entered.wait(), 10)
+        held_pid = pids[-1]  # the connection runs one hand-off at a time: this one waits
         sign_out = asyncio.create_task(browser.logout(csrf_token(token)))
-        async with asyncio.timeout(10):
-            while await _waiting_on_lock(world) == 0:
-                await asyncio.sleep(0.02)
-        await asyncio.sleep(0.3)
+        await _wait_until_blocked_by(world.engine, held_pid)
         assert not sign_out.done()  # the DELETE waits for the hand-off
         release.set()
         assert json.loads(await client.recv()) == {"type": "test.frame"}

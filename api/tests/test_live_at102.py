@@ -17,11 +17,17 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 
-from access_support import World, value
+from access_support import World
 from admin_support import PLATFORM, send
-from conftest import RUNTIME_ROLE
-from live_support import close_of, live_client, only_connection, until
+from live_support import (
+    close_of,
+    keep_held_hand_off_open,
+    live_client,
+    only_connection,
+    until,
+)
 from pm.auth import sessions as sessions_module
 from pm.auth.tokens import csrf_token
 from pm.live import handoff as handoff_module
@@ -45,6 +51,7 @@ from subscription_support import (
 )
 from task_support import create_task
 from test_live_send_deadline import record_writes
+from test_lock_order_assignees import _wait_until_blocked_by
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18)
 EVENT = {"type": "column.changed", "sub": "r", "column": "todo", "change": "created"}
@@ -57,6 +64,7 @@ class Gate:
         self.armed = False
         self.entered = asyncio.Event()
         self.opened = asyncio.Event()
+        self.pid: int | None = None  # the backend of the held hand-off (gate_after_check)
 
     async def wait(self) -> None:
         if self.armed:
@@ -65,7 +73,9 @@ class Gate:
 
 
 def gate_before_locks(monkeypatch: pytest.MonkeyPatch) -> Gate:
-    """Hold each hand-off before its `disclosure_revision` lock: the writer waits, frames queue."""
+    """Hold each hand-off before its `disclosure_revision` lock: the writer waits, frames queue.
+    Packet 052: the 2-second backstop does not end the held transaction."""
+    keep_held_hand_off_open(monkeypatch)
     gate = Gate()
     real = lock_disclosure_revision
 
@@ -78,13 +88,17 @@ def gate_before_locks(monkeypatch: pytest.MonkeyPatch) -> Gate:
 
 
 def gate_after_check(monkeypatch: pytest.MonkeyPatch) -> Gate:
-    """Hold an event hand-off after its access check, with both locks held."""
+    """Hold an event hand-off after its access check, with both locks held. Packet 052: the send
+    deadline and the backstop do not end the hold, and the gate records the backend PID."""
+    keep_held_hand_off_open(monkeypatch)
     gate = Gate()
     real: Callable[..., Awaitable[list[bool]]] = permitted_for
 
     async def gated(connection: Any, user_id: Any, checks: Any) -> list[bool]:
         result = await real(connection, user_id, checks)
         if any(check is not None for check in checks):
+            if gate.armed:
+                gate.pid = await connection.scalar(text("SELECT pg_backend_pid()"))
             await gate.wait()
         return result
 
@@ -117,8 +131,9 @@ async def test_point1_hand_off_first(
         gate.armed = True
         assert (await create_task(owner, PLATFORM, RESEARCH, "Checked")).status == 201
         await asyncio.wait_for(gate.entered.wait(), 10)
+        assert gate.pid is not None
         removal = asyncio.create_task(_remove(app, world))
-        await asyncio.sleep(0.5)
+        await _wait_until_blocked_by(world.engine, gate.pid)
         assert not removal.done()  # FOR UPDATE waits for the FOR SHARE of the hand-off
         gate.armed = False
         gate.opened.set()
@@ -204,12 +219,6 @@ async def test_point3_fan_out_stopped(
         stop.opened.set()
 
 
-WAITING_ON_LOCK = (
-    "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
-    " AND datname = current_database() AND wait_event_type = 'Lock'"
-)
-
-
 @pytest.fixture
 def slow_reconcile(monkeypatch: pytest.MonkeyPatch) -> None:
     """Before the lifespan starts: only the hand-off can stop the frame of an ended session."""
@@ -277,10 +286,10 @@ async def test_hand_off_first_sign_out_waits(
         gate.armed = True
         assert (await create_task(owner, PLATFORM, INTRANET, "Held")).status == 201
         await asyncio.wait_for(gate.entered.wait(), 10)
+        assert gate.pid is not None
         sign_out = asyncio.create_task(contributor.logout(csrf_token(token)))
-        while await value(world.engine, WAITING_ON_LOCK, role=RUNTIME_ROLE) == 0:
-            assert not sign_out.done()
-            await asyncio.sleep(0.02)
+        await _wait_until_blocked_by(world.engine, gate.pid)
+        assert not sign_out.done()
         gate.armed = False
         gate.opened.set()
         assert (await sign_out).status == 204
