@@ -141,6 +141,11 @@ export async function requestJson<T>(path: string, options: RequestOptions): Pro
   } catch {
     return { kind: "failed" };
   }
+  // Round 6 (blocker 2): a 401 is a session end. It goes to the screen at once, so the session-end
+  // purge runs, also when a /me check of the doubt fails.
+  if (response.status === 401) {
+    return { kind: "signed-out" };
+  }
   if (doubtAt !== 0 && !(await confirmSession(doubtAt))) {
     return { kind: "failed" };
   }

@@ -22,13 +22,7 @@ import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
-import {
-  currentDoubt,
-  endSession,
-  raiseDoubt,
-  registerConfirmer,
-  settleDoubt,
-} from "./sessionGate";
+import { endSession, raiseDoubt, registerConfirmer } from "./sessionGate";
 import { SESSION_CHANGED, type SessionSignal, openSessionSignal } from "./sessionSignal";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
@@ -169,8 +163,6 @@ export function App({ navigate = replaceLocation }: AppProps) {
     let active = true;
     const read = (interaction: Interaction): Promise<boolean> => {
       const id = ++sentReads.current;
-      // Round 5 (blocker 1): an applied answer settles the session doubts of before this read.
-      const doubtAtStart = currentDoubt();
       // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
       const apply = async (me: Me | null, confirmed = true): Promise<boolean> => {
         if (!active || id <= appliedRead.current) {
@@ -236,7 +228,6 @@ export function App({ navigate = replaceLocation }: AppProps) {
         setAdminCheck("ok");
         setInboxDenied(false);
         answeredOnce.current = true;
-        settleDoubt(doubtAtStart);
         setSession(
           me === null
             ? { status: "signed-out" }

@@ -26,12 +26,13 @@ export function endSession(): void {
 // account, and the tab still shows the user bar of the last user. A board answer of a request
 // that started during an open doubt is shown only after /me confirms that user. If the user
 // differs, the app runs the account-change purge and the answer is dropped.
-// A doubt ends when /me confirms the shown user, or when a live connection gets its first valid
-// frame: the server accepted `hello` with the CSRF token of the shown session.
+// Round 6 (blocker 1): a doubt ends only when a live connection gets its first valid frame: the
+// server accepted `hello` with the CSRF token of the shown session. A /me check never ends it,
+// because the cookie can change again while the tab has no live connection. So every answer of a
+// request that started during the doubt gets its own, fresh /me check.
 let doubt = 0;
 let settled = 0;
 let confirmer: (() => Promise<boolean>) | null = null;
-let pending: { mark: number; answer: Promise<boolean> } | null = null;
 
 export type DoubtMark = number;
 
@@ -56,39 +57,19 @@ export function settleDoubt(mark: DoubtMark = doubt): void {
 // the account-change purge otherwise.
 export function registerConfirmer(check: (() => Promise<boolean>) | null): void {
   confirmer = check;
-  pending = null;
 }
 
-// True when the answer of a request that started at `mark` can be shown.
+// True when the answer of a request that started at `mark` can be shown. Each call starts a
+// fresh /me check after the answer arrived. A successful check does not end the doubt.
 export function confirmSession(mark: DoubtMark): Promise<boolean> {
   if (mark === 0 || settled >= mark || confirmer === null) {
     return Promise.resolve(true);
   }
-  if (pending === null || pending.mark < mark) {
-    const current = doubt;
-    const check = confirmer;
-    const answer = check().then(
-      (same) => {
-        if (same) {
-          settleDoubt(current);
-        }
-        return same;
-      },
-      () => false,
-    );
-    pending = { mark: current, answer };
-    void answer.then(() => {
-      if (pending?.answer === answer) {
-        pending = null;
-      }
-    });
-  }
-  return pending.answer;
+  return confirmer().catch(() => false);
 }
 
 // Tests only: no open doubt and no check.
 export function resetDoubt(): void {
   settled = doubt;
   confirmer = null;
-  pending = null;
 }
