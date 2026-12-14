@@ -118,14 +118,16 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - [x] `make e2e-dev`, then `make e2e-clean`
-- Results (round 2, tip after this round):
+- Results (round 3):
   - `make lint`: ruff, ruff format (576 files), mypy (328 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3557 passed, 0 skipped. Vitest 702 passed in 33 files. The web build and the no-eval check pass.
+  - `make test`: pytest 3559 passed, 0 skipped. Vitest 714 passed in 33 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - `make e2e-dev`: Playwright 40 passed (2.7 minutes). The account-switch case recorded the old read of A as `fulfilled 401` and the reads of B as `fulfilled 200`. `make e2e-clean` left no container, network, volume, image tag or temporary folder.
-  - Round 2 mutation checks: each new web test fails when its fix is undone (refer to the test plan).
+  - `make e2e-dev`: Playwright 40 passed (2.6 minutes). The old read of A carried exactly the token of A and got `fulfilled 401`. `make e2e-clean` left nothing.
+  - Round 3 mutation checks: refer to the test plan. Every fix except the second check of finding 2 makes a new test fail when undone.
+  - Known flake: `web/src/ProjectForm.test.tsx` failed once under machine load in a separate Vitest run. It passed three times alone and in the `make test` run.
   - `.github/scripts/validate_pr.py` passes on this draft.
+- Round 2 results: pytest 3557 passed, Vitest 702 passed in 33 files, Playwright 40 passed.
 - Round 1 results: pytest 3551 passed, Vitest 688 passed in 32 files, Playwright 40 passed.
 
 ## GitHub Checks
