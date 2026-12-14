@@ -304,7 +304,9 @@ test("after an account switch the task opening comes from the answer to B (AT-10
   const switchMark = historyWrites.length;
   const tabOneWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === one);
   const knownTaskPath = `/api/v1/tasks/${String(opening.openingTaskId)}`;
-  const hold = await holdTaskReads(one, knownTaskPath, () => tabOneWrites().length, warehouseAnswer(knownTaskPath, warehouse));
+  const forwarded: Forwarded[] = [];
+  const answer = warehouseAnswer(knownTaskPath, warehouse, forwarded);
+  const hold = await holdTaskReads(one, knownTaskPath, () => tabOneWrites().length, answer);
 
   const secondData = await test.step("tab two: B signs in through Dex in the same browser", async () => {
     await focusTab(context, two);
@@ -327,6 +329,21 @@ test("after an account switch the task opening comes from the answer to B (AT-10
       writtenProject: warehouse.id,
     });
     secondAccount = evidence.account;
+  });
+
+  // Packet 051 round 2 (DEC-48): the old read of A carries the token of A. The server answers its
+  // forwarded copy with 401 session_changed, recorded before the held request is fulfilled or
+  // found cancelled. The reads of B carry the token of B and get 200.
+  await test.step("the old read of A gets 401 session_changed from the server", async () => {
+    const stale = forwarded.filter((answer) => answer.stale);
+    expect(stale.length, `forwarded answers ${JSON.stringify(forwarded.map(({ stale, status }) => ({ stale, status })))}`).toBeGreaterThan(0);
+    for (const answer of stale) {
+      expect(answer.status, "the status of the old read").toBe(401);
+      expect(JSON.parse(answer.body), "the body of the old read").toEqual(SESSION_CHANGED_BODY);
+    }
+    for (const answer of forwarded.filter((each) => !each.stale)) {
+      expect(answer.status, "the status of a read of B").toBe(200);
+    }
   });
 
   await test.step("every history write holds only the account of its phase", async () => {
@@ -523,6 +540,10 @@ async function expectOldReadChangesNothing(page: Page, hold: TaskReadHold, write
   hold.releaseBeforePurge();
   const ended = () => hold.loads.filter((load) => load.requested === 0).length;
   await expect.poll(ended, "the end of the old task read").toBeGreaterThanOrEqual(old);
+  // Packet 051 round 2: a request that the page aborted ends early. The answer function of each
+  // old read must also finish, so its server answer is known before the checks below.
+  const answered = () => hold.held.filter((read) => read.requested === 0 && read.outcome !== "held").length;
+  await expect.poll(answered, "the answer of the old task read").toBeGreaterThanOrEqual(old);
   await page.evaluate(
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))),
@@ -554,22 +575,40 @@ function expectWriteOrder(
   expect(byLoadOfB, "a 200 task read after the purge ends before the opening").toBe(true);
 }
 
+// Packet 051 round 2: the fixed body of a read whose token is not the token of the session.
+const SESSION_CHANGED_BODY = {
+  type: "session_changed",
+  title: "The session changed. Read /api/v1/me again.",
+  status: 401,
+};
+
+// Packet 051 round 2: the server answer to the forwarded copy of one held read. `stale`: the held
+// read carried another token than the current /me of the page.
+interface Forwarded {
+  stale: boolean;
+  status: number;
+  body: string;
+}
+
 // Round 3 (packet 048): the real answer of the server for B, read in the page with the session
 // cookie of B. A 200 body gets Data warehouse as its project. Any other status passes through
 // unchanged. A read that the page cancelled cannot get an answer.
 // Packet 051 (DEC-48): the real read carries the token of the held read. A read of A from before
-// the switch therefore gets the real 401 session_changed.
-function warehouseAnswer(path: string, warehouse: Named): Answer {
+// the switch therefore gets the real 401 session_changed. Round 2: each server answer is recorded
+// before the fulfil, so a cancelled held request still leaves its evidence.
+function warehouseAnswer(path: string, warehouse: Named, forwarded: Forwarded[]): Answer {
   return async (page, route) => {
     const token = route.request().headers()["x-pm-csrf-token"] ?? "";
     const real = await page.evaluate(
       async ({ url, header, token }) => {
+        const me = (await (await fetch("/api/v1/me", { cache: "no-store" })).json()) as { csrf_token: string };
         const headers = { [header]: "1", "X-PM-CSRF-Token": token };
         const response = await fetch(url, { cache: "no-store", headers });
-        return { status: response.status, body: await response.text() };
+        return { status: response.status, body: await response.text(), current: me.csrf_token };
       },
       { url: path, header: BYPASS, token },
     );
+    forwarded.push({ stale: token !== real.current, status: real.status, body: real.body });
     let body = real.body;
     if (real.status === 200) {
       const task = JSON.parse(body) as { project: Record<string, unknown> | null };
