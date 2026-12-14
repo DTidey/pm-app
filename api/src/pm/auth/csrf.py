@@ -4,6 +4,7 @@ Every request with a state-changing method, on every path, needs both:
 - exactly one `Origin` header, equal to the one origin of the service in canonical form
 - exactly one `X-PM-CSRF-Token` header, equal to the token of the session cookie.
 A middleware, not a route dependency, so a new route cannot forget the check.
+Packet 051 (DEC-48): the session dependency checks the token of a read (`dependencies.py`).
 """
 
 from __future__ import annotations
@@ -43,14 +44,20 @@ def origin_allowed(headers: Headers, allowed_origin: str) -> bool:
     return _origin_matches(_single(headers, "origin"), allowed_origin)
 
 
+def token_matches(headers: Headers, session_token: str) -> bool:
+    """Exactly one `X-PM-CSRF-Token` header, equal to the token of the session. The writes and,
+    since packet 051 (DEC-48), the reads use the same check."""
+    sent_token = _single(headers, CSRF_HEADER)
+    return sent_token is not None and same(sent_token, csrf_token(session_token))
+
+
 def request_allowed(headers: Headers, allowed_origin: str) -> bool:
     if not origin_allowed(headers, allowed_origin):
         return False
     session_token = cookie_parser(headers.get("cookie", "")).get(SESSION_COOKIE)
-    sent_token = _single(headers, CSRF_HEADER)
-    if not session_token or sent_token is None:
+    if not session_token:
         return False
-    return same(sent_token, csrf_token(session_token))
+    return token_matches(headers, session_token)
 
 
 class CsrfMiddleware:

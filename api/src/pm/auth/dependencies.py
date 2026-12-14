@@ -5,6 +5,10 @@ Each protected route declares its activity class through the dependency that it 
 - `InteractiveSession`: a successful request with `X-PM-Interaction: user` counts.
 "Successful" means that the route function returned without an exception. The dependency has
 `scope="function"`, so the activity write finishes before the response is sent.
+
+Packet 051 (DEC-48): the dependency also binds each read to the session. A safe-method request
+needs exactly one `X-PM-CSRF-Token` equal to the token of the session cookie, or it gets
+`401 session_changed`. Only the routes in `SESSION_BINDING_EXEMPT` use the unbound dependency.
 """
 
 from __future__ import annotations
@@ -14,16 +18,20 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pm.auth.cookies import SESSION_COOKIE
+from pm.auth.csrf import SAFE_METHODS, token_matches
 from pm.auth.sessions import ActiveSession, SessionLimits, check_session, refresh_activity
 from pm.auth.tokens import csrf_token, session_token_hash
 
 API_PREFIX = "/api/v1"
+# Packet 051 (DEC-48): the safe routes under the API prefix without the session binding. `/me`
+# hands out the token, so it must answer without one.
+SESSION_BINDING_EXEMPT = frozenset({"/api/v1/me"})
 MARKER_HEADER = "x-pm-interaction"
 MARKER_VALUE = "user"
 
@@ -41,6 +49,14 @@ class UnauthenticatedError(Exception):
         self.clear_cookie = clear_cookie
 
 
+class SessionChangedError(Exception):
+    """Packet 051: the token of a read is not the token of the session cookie. 401 with the
+    fixed `session_changed` body. The cookie stays, because its session is valid."""
+
+    def __init__(self) -> None:
+        super().__init__("session_changed")
+
+
 @dataclass(frozen=True)
 class CurrentSession:
     session: ActiveSession
@@ -51,34 +67,77 @@ def _is_user_action(request: Request) -> bool:
     return request.headers.getlist(MARKER_HEADER) == [MARKER_VALUE]
 
 
-def _session_dependency(
-    activity: ActivityClass,
-) -> Callable[[Request], AsyncIterator[CurrentSession]]:
-    async def dependency(request: Request) -> AsyncIterator[CurrentSession]:
-        token = request.cookies.get(SESSION_COOKIE)
-        if not token:
-            raise UnauthenticatedError(clear_cookie=False)
+# Packet 051: only for the OpenAPI description. The check reads the raw headers, because two
+# headers must fail.
+CsrfHeader = Annotated[
+    str | None,
+    Header(
+        alias="X-PM-CSRF-Token",
+        description="The `csrf_token` of `GET /api/v1/me`. A read without it, or with the token of"
+        " another session, gets `401 session_changed` (DEC-48).",
+    ),
+]
+
+
+async def _checked_session(request: Request) -> tuple[str, ActiveSession]:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise UnauthenticatedError(clear_cookie=False)
+    engine: AsyncEngine = request.app.state.engine
+    limits: SessionLimits = request.app.state.session_limits
+    async with engine.begin() as connection:
+        active = await check_session(connection, session_token_hash(token), limits)
+    if active is None:
+        raise UnauthenticatedError(clear_cookie=True)
+    return token, active
+
+
+async def _record_activity(
+    request: Request, activity: ActivityClass, active: ActiveSession
+) -> None:
+    if activity is ActivityClass.INTERACTIVE and _is_user_action(request):
         engine: AsyncEngine = request.app.state.engine
         limits: SessionLimits = request.app.state.session_limits
         async with engine.begin() as connection:
-            active = await check_session(connection, session_token_hash(token), limits)
-        if active is None:
-            raise UnauthenticatedError(clear_cookie=True)
+            await refresh_activity(connection, active.session_id, limits)
+
+
+def _session_dependency(
+    activity: ActivityClass, *, bound: bool = True
+) -> Callable[..., AsyncIterator[CurrentSession]]:
+    async def bound_dependency(
+        request: Request, x_pm_csrf_token: CsrfHeader = None
+    ) -> AsyncIterator[CurrentSession]:
+        token, active = await _checked_session(request)
+        # After the session check, so no cookie and an expired session stay `unauthenticated`.
+        if request.method in SAFE_METHODS and not token_matches(request.headers, token):
+            raise SessionChangedError
         # An exception in the route goes up through this yield, so the write below is skipped.
         yield CurrentSession(active, csrf_token(token))
-        if activity is ActivityClass.INTERACTIVE and _is_user_action(request):
-            async with engine.begin() as connection:
-                await refresh_activity(connection, active.session_id, limits)
+        await _record_activity(request, activity, active)
 
+    async def unbound_dependency(request: Request) -> AsyncIterator[CurrentSession]:
+        token, active = await _checked_session(request)
+        yield CurrentSession(active, csrf_token(token))
+        await _record_activity(request, activity, active)
+
+    dependency = bound_dependency if bound else unbound_dependency
     dependency.pm_activity_class = activity  # type: ignore[attr-defined]
+    dependency.pm_session_bound = bound  # type: ignore[attr-defined]
     return dependency
 
 
 background_session = _session_dependency(ActivityClass.BACKGROUND)
 interactive_session = _session_dependency(ActivityClass.INTERACTIVE)
 
+# Packet 051: only for the routes in SESSION_BINDING_EXEMPT.
+unbound_interactive_session = _session_dependency(ActivityClass.INTERACTIVE, bound=False)
+
 BackgroundSession = Annotated[CurrentSession, Depends(background_session, scope="function")]
 InteractiveSession = Annotated[CurrentSession, Depends(interactive_session, scope="function")]
+UnboundInteractiveSession = Annotated[
+    CurrentSession, Depends(unbound_interactive_session, scope="function")
+]
 
 
 def _activity_classes(dependant: Dependant) -> set[Any]:
@@ -123,6 +182,32 @@ def unprotected_api_routes(app: FastAPI) -> list[str]:
     for path, activity in _websocket_routes(app):
         if path.startswith(API_PREFIX) and activity is not ActivityClass.BACKGROUND:
             problems.append(f"['WEBSOCKET'] {path}")
+    return problems
+
+
+def _session_bound(dependant: Dependant) -> bool:
+    return any(
+        getattr(child.call, "pm_session_bound", False) or _session_bound(child)
+        for child in dependant.dependencies
+    )
+
+
+def session_binding_problems(app: FastAPI) -> list[str]:
+    """Packet 051 (DEC-48): safe API routes without the session binding that are not in
+    SESSION_BINDING_EXEMPT, and exempt entries that are not an unbound safe route."""
+    problems = []
+    unbound = set()
+    for path, route, dependant in _api_routes(app):
+        methods = set(route.methods or ()) & SAFE_METHODS
+        if not path.startswith(API_PREFIX) or not methods or _session_bound(dependant):
+            continue
+        unbound.add(path)
+        if path not in SESSION_BINDING_EXEMPT:
+            problems.append(f"{sorted(methods)} {path}")
+    problems += [
+        f"exempt but not an unbound safe route: {path}"
+        for path in sorted(SESSION_BINDING_EXEMPT - unbound)
+    ]
     return problems
 
 
