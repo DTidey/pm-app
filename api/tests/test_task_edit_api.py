@@ -31,7 +31,7 @@ from detail_support import (
     read_task,
 )
 from pm.modules.activity.service import record_task_activity
-from search_support import found
+from search_support import hits
 from task_support import (
     INVALID_REFERENCE,
     board,
@@ -234,8 +234,8 @@ async def test_edit_is_atomic(app: FastAPI, world: World, monkeypatch: pytest.Mo
 
 
 # Packet 049 AC5 (KX-02, FND-01, AT-98): the display ID stays after a team change and after a
-# change back. The detail, the card and an exact ID search show the same ID. A later task gets a
-# new ID, so the team change neither reused nor took a number.
+# change back. The detail, the card and an exact ID search show the same task with the same ID.
+# The next task gets the next number, so the team changes took no number from the sequence.
 async def test_display_id_stays_after_team_change(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     created = await new_task(owner, title="Keeps its ID")
@@ -251,6 +251,6 @@ async def test_display_id_stays_after_team_change(app: FastAPI, world: World) ->
         assert (row["team_id"], row["display_number"]) == (str(team), number)
         (card,) = column((await board(owner, INTRANET)).json(), "todo")["items"]
         assert (card["id"], card["display_id"]) == (created["id"], display_id)
-        assert await found(owner, display_id) == [display_id]
-    later = await new_task(owner, title="Later")
-    assert later["display_id"] != display_id
+        assert await hits(owner, display_id) == [(created["id"], display_id)]
+    later = await new_task(owner, title="Later")  # no other task is created in this test
+    assert (await task_row(world.engine, later["id"]))["display_number"] == number + 1

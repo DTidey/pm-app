@@ -853,7 +853,9 @@ test("Move to while sorted, then a cleared sort shows the card at the bottom", a
   expect(screen.queryByRole("group", { name: /^Reorder/ })).toBeNull();
   const group = screen.getByRole("group", { name: "Move T-1 to" });
   fireEvent.click(within(group).getByRole("button", { name: "Blocked" }));
-  expect((await screen.findByRole("status")).textContent).toBe("T-1 moved to Blocked.");
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("T-1 moved to Blocked."),
+  );
   expect(bodyOf(callsTo(fetchMock, MOVE)[0])).toEqual({
     status: "blocked",
     expected_workflow_revision: 1,

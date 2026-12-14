@@ -604,7 +604,7 @@ async def test_adversarial_self_and_same_neighbours(app: FastAPI, world: World) 
 
 # Packet 049 AC4 (KX-10, DEC-44.5, AT-96 filter bullet): with "Assigned to me" active, the board
 # shows A, C and E. A reorder names the visible neighbours, as the board does. The card lands
-# between them in the whole column, and the hidden cards B and D keep their order.
+# between them in the whole column, and every other card keeps its place.
 @pytest.mark.parametrize(
     ("moved", "before", "after", "filtered"),
     [("E", "A", "C", ["A", "E", "C"]), ("A", "C", "E", ["C", "A", "E"])],
@@ -619,10 +619,13 @@ async def test_filtered_reorder_uses_visible_neighbours(
         assert (await assign(owner, cards[name]["id"], world.users["owner"])).status == 201
     mine = "assignment=me&limit=200"
     assert titles((await board(owner, project, mine)).json(), "todo") == ["A", "C", "E"]
+    whole_before = await _todo(owner, project)
+    assert whole_before == ["A", "B", "C", "D", "E"]
     result = await reorder(owner, cards[moved]["id"], before_id=cards[before]["id"],
                            after_id=cards[after]["id"])  # fmt: skip
     assert result.status == 200, result.body
     assert titles((await board(owner, project, mine)).json(), "todo") == filtered
     whole = await _todo(owner, project)
     assert whole.index(before) < whole.index(moved) < whole.index(after)
-    assert [name for name in whole if name in ("B", "D")] == ["B", "D"]
+    # Every other card, hidden or visible, keeps its place in the whole column
+    assert [n for n in whole if n != moved] == [n for n in whole_before if n != moved]
