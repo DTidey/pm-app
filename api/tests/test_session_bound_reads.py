@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 
 from access_support import World, run, value
 from identity_support import USER_MARKER, Browser
+from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token
 from pm.common.problems import CSRF_REJECTED, SESSION_CHANGED, UNAUTHENTICATED
 from pm.operator.access_fixture import project_id, team_id
@@ -112,9 +114,10 @@ async def test_refused_read_is_not_activity(app: FastAPI, world: World) -> None:
     assert await value(world.engine, "SELECT last_user_activity_at FROM session") > before
 
 
-# AC3: no cookie, an expired session or a revoked session stay unauthenticated, with or without
-# a token. The session check comes first.
-@pytest.mark.parametrize("state", ["no-cookie", "expired", "revoked"])
+# AC3: no cookie, an expired session, a revoked session or an unknown session stay
+# unauthenticated, with or without a token. The session check comes first. Round 2: the "without"
+# cases send no token at all, a revoked session has `revoked_at`, and an invalid cookie is cleared.
+@pytest.mark.parametrize("state", ["no-cookie", "expired", "revoked", "unknown"])
 @pytest.mark.parametrize("with_token", [True, False])
 async def test_no_session_stays_unauthenticated(
     app: FastAPI, world: World, state: str, with_token: bool
@@ -125,11 +128,21 @@ async def test_no_session_stays_unauthenticated(
         owner = Browser(app)
     elif state == "expired":
         await run(world.engine, "UPDATE session SET absolute_expires_at = now() - interval '1 s'")
+    elif state == "revoked":
+        await run(world.engine, "UPDATE session SET revoked_at = now()")
     else:
         await run(world.engine, "DELETE FROM session")
-    headers = {"x-pm-csrf-token": token} if with_token else {}
-    status, body, _ = await _read(owner, f"/api/v1/projects/{PRIVATE}/board", headers=headers)
-    assert (status, body) == (401, UNAUTHENTICATED)
+    kwargs: dict[str, Any] = (
+        {"headers": {"x-pm-csrf-token": token}} if with_token else {"bind": False}
+    )
+    result = await owner.send("GET", f"/api/v1/projects/{PRIVATE}/board", **kwargs)
+    assert (result.status, result.json()) == (401, UNAUTHENTICATED)
+    sent = result.set_cookies().get(SESSION_COOKIE)
+    if state == "no-cookie":
+        assert sent is None
+    else:
+        assert sent is not None and "max-age=0" in sent.lower(), sent
+        assert owner.session_token is None
 
 
 # AC4: session A's token with session B's cookie gets session_changed and no board data. The

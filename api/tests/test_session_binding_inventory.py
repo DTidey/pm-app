@@ -13,6 +13,9 @@ from typing import Any
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Mount, Route
 
 from identity_support import identity_settings
 from pm.auth import dependencies
@@ -69,11 +72,49 @@ def _get_paths(app: FastAPI) -> set[str]:
 
 
 # AC6: every safe route under /api/v1 has the binding or is exempt, and the exempt list holds
-# exactly /api/v1/me
+# exactly GET /api/v1/me (round 2: method and path pairs)
 def test_every_safe_route_is_bound(app: FastAPI) -> None:
     assert session_binding_problems(app) == []
-    assert frozenset({"/api/v1/me"}) == SESSION_BINDING_EXEMPT
-    assert _get_paths(app) == CHECKED_READS | SESSION_BINDING_EXEMPT | OUTSIDE_API
+    assert frozenset({("GET", "/api/v1/me")}) == SESSION_BINDING_EXEMPT
+    exempt_paths = {path for _method, path in SESSION_BINDING_EXEMPT}
+    assert _get_paths(app) == CHECKED_READS | exempt_paths | OUTSIDE_API
+
+
+async def _plain(_request: Request) -> Response:
+    return JSONResponse({})
+
+
+# AC6 adversarial (round 2): a plain Starlette route under /api/v1, added with add_route(), has no
+# dependant, so the walk reports each of its safe methods. A route outside /api/v1 is ignored.
+def test_adversarial_plain_route_found(app: FastAPI) -> None:
+    app.add_route("/api/v1/plain", _plain, methods=["GET"])
+    app.add_route("/outside", _plain, methods=["GET"])
+    assert session_binding_problems(app) == ["GET /api/v1/plain", "HEAD /api/v1/plain"]
+
+
+# AC6 adversarial (round 2): a mounted sub-application under /api/v1 is walked, and an opaque
+# mount that covers /api/v1 is reported, because the walk cannot see its routes
+def test_adversarial_mounts_found(app: FastAPI) -> None:
+    app.router.routes.append(Mount("/api/v1/sub", routes=[Route("/x", _plain)]))
+    app.router.routes.append(Mount("/api", app=_plain))
+    assert session_binding_problems(app) == [
+        "GET /api/v1/sub/x",
+        "HEAD /api/v1/sub/x",
+        "mount without visible routes: /api",
+    ]
+
+
+# AC6 adversarial (round 2): DEC-48 exempts only GET /api/v1/me. An unbound HEAD on the same path
+# is reported.
+def test_adversarial_unbound_head_on_me(app: FastAPI) -> None:
+    router = APIRouter(prefix="/api/v1")
+
+    @router.api_route("/me", methods=["HEAD"])
+    async def me_head(current: UnboundInteractiveSession) -> None:
+        return None
+
+    app.include_router(router)
+    assert session_binding_problems(app) == ["HEAD /api/v1/me"]
 
 
 # AC6 adversarial: a new GET route with the unbound dependency is found
@@ -85,7 +126,7 @@ def test_adversarial_unbound_route_found(app: FastAPI) -> None:
         return {"user": str(current.session.user_id)}
 
     app.include_router(router)
-    assert session_binding_problems(app) == ["['GET'] /api/v1/sneaky"]
+    assert session_binding_problems(app) == ["GET /api/v1/sneaky"]
 
 
 # AC6 adversarial: a GET route under /api/v1 with no session dependency at all is found too
@@ -97,16 +138,17 @@ def test_adversarial_unprotected_route_found(app: FastAPI) -> None:
         return {}
 
     app.include_router(router)
-    assert session_binding_problems(app) == ["['GET'] /api/v1/open"]
+    assert session_binding_problems(app) == ["GET /api/v1/open"]
 
 
 # AC6 adversarial: an exempt entry that is no longer an unbound route is reported, so the exempt
 # list cannot grow stale
 def test_adversarial_stale_exempt_entry(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
-    stale = SESSION_BINDING_EXEMPT | {"/api/v1/projects"}
+    stale = SESSION_BINDING_EXEMPT | {("GET", "/api/v1/projects"), ("HEAD", "/api/v1/me")}
     monkeypatch.setattr(dependencies, "SESSION_BINDING_EXEMPT", stale)
     assert session_binding_problems(app) == [
-        "exempt but not an unbound safe route: /api/v1/projects"
+        "exempt but not an unbound safe route: GET /api/v1/projects",
+        "exempt but not an unbound safe route: HEAD /api/v1/me",
     ]
 
 
@@ -115,9 +157,15 @@ def _operations(app: FastAPI) -> list[tuple[str, str, dict[str, Any]]]:
     return [(path, method, op) for path, ops in paths.items() for method, op in ops.items()]
 
 
-def _has_header(operation: dict[str, Any]) -> bool:
+def _header(operation: dict[str, Any]) -> dict[str, Any] | None:
     parameters = operation.get("parameters", [])
-    return any(p["in"] == "header" and p["name"] == HEADER for p in parameters)
+    found = [p for p in parameters if p["in"] == "header" and p["name"] == HEADER]
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def _has_header(operation: dict[str, Any]) -> bool:
+    return _header(operation) is not None
 
 
 def _examples_401(operation: dict[str, Any]) -> set[str]:
@@ -128,8 +176,8 @@ def _examples_401(operation: dict[str, Any]) -> set[str]:
     return {media["example"]["type"]} if "example" in media else set()
 
 
-# AC8: OpenAPI documents the header and session_changed on every checked read. /api/v1/me has
-# neither. No write documents session_changed.
+# AC8: OpenAPI documents the header as required, a string, and session_changed on every checked
+# read. /api/v1/me has neither. No write documents the header or session_changed (round 2).
 def test_openapi_documents_binding(app: FastAPI) -> None:
     seen = set()
     for path, method, operation in _operations(app):
@@ -137,12 +185,28 @@ def test_openapi_documents_binding(app: FastAPI) -> None:
             continue
         if method == "get" and path in CHECKED_READS:
             seen.add(path)
-            assert _has_header(operation), path
+            header = _header(operation)
+            assert header is not None, path
+            assert header["required"] is True, path
+            assert header["schema"] == {"type": "string"}, path
+            assert "session_changed" in header["description"], path
             assert _examples_401(operation) == {"unauthenticated", "session_changed"}, path
         elif method == "get":
-            assert path in SESSION_BINDING_EXEMPT, path
+            assert (method.upper(), path) in SESSION_BINDING_EXEMPT, path
             assert not _has_header(operation), path
             assert _examples_401(operation) == {"unauthenticated"}, path
         else:
+            assert not _has_header(operation), (method, path)
             assert "session_changed" not in _examples_401(operation), (method, path)
+            assert "session_changed" not in str(operation), (method, path)
     assert seen == CHECKED_READS
+
+
+# AC8 (round 2): a second call returns the same schema, with the header added once
+def test_openapi_header_added_once(app: FastAPI) -> None:
+    first = app.openapi()
+    second = app.openapi()
+    assert first is second
+    operation = second["paths"]["/api/v1/projects"]["get"]
+    names = [p["name"] for p in operation["parameters"] if p["in"] == "header"]
+    assert names.count(HEADER) == 1
