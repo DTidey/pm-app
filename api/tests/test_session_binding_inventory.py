@@ -15,13 +15,14 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Mount, Route
+from starlette.routing import Host, Mount, Route, Router
 from starlette.types import Receive, Scope, Send
 
 from identity_support import identity_settings
 from pm.auth import dependencies
 from pm.auth.dependencies import (
     SESSION_BINDING_EXEMPT,
+    BackgroundSession,
     UnboundInteractiveSession,
     session_binding_problems,
 )
@@ -243,3 +244,40 @@ def test_adversarial_parameter_routes(app: FastAPI) -> None:
         "GET /{anything:path}",
         "HEAD /{anything:path}",
     ]
+
+
+# AC6 adversarial (round 4): a path converter with a literal suffix still matches slashes, so
+# `/{rest:path}.json` can serve /api/v1/... A suffix route under another literal cannot.
+def test_adversarial_path_converter_with_suffix(app: FastAPI) -> None:
+    app.add_route("/{rest:path}.json", _plain, methods=["GET"])
+    app.add_route("/files/{rest:path}.json", _plain, methods=["GET"])
+    assert session_binding_problems(app) == ["GET /{rest:path}.json", "HEAD /{rest:path}.json"]
+
+
+# AC6 adversarial (round 4): routes under a Starlette Host are walked, and an opaque Host app is
+# reported, because a host route serves every path of that host
+def test_adversarial_host_routes(app: FastAPI) -> None:
+    hosted = Router(routes=[Route("/api/v1/hosted", _plain), Route("/outside", _plain)])
+    app.router.routes.append(Host("api.example.test", app=hosted))
+    app.router.routes.append(Host("other.example.test", app=_opaque))
+    assert session_binding_problems(app) == [
+        "GET /api/v1/hosted",
+        "HEAD /api/v1/hosted",
+        "mount without visible routes: /",
+    ]
+
+
+# AC8 (round 4): FastAPI keys OpenAPI paths by their normalised form, so `{item_id:int}` becomes
+# `{item_id}`. A checked read with a converter still gets the required header.
+def test_openapi_header_on_converter_path(app: FastAPI) -> None:
+    router = APIRouter(prefix="/api/v1")
+
+    @router.get("/typed/{item_id:int}")
+    async def typed(item_id: int, current: BackgroundSession) -> dict[str, int]:
+        return {"item": item_id}
+
+    app.include_router(router)
+    operation = app.openapi()["paths"]["/api/v1/typed/{item_id}"]["get"]
+    header = _header(operation)
+    assert header is not None
+    assert header["required"] is True

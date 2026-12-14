@@ -13,6 +13,7 @@ needs exactly one `X-PM-CSRF-Token` equal to the token of the session cookie, or
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -22,7 +23,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncEngine
-from starlette.routing import BaseRoute, Mount, Route
+from starlette.routing import BaseRoute, Host, Mount, Route, compile_path
 
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.csrf import SAFE_METHODS, token_matches
@@ -180,6 +181,9 @@ def _session_bound(dependant: Dependant) -> bool:
     )
 
 
+PATH_CONVERTER = re.compile(r"\{[^}]*:path\}")
+
+
 def _may_serve_api(path: str, *, mount: bool) -> bool:
     """Packet 051 round 3: True when the path pattern can match a path under the API prefix. A
     segment with a parameter matches any segment, and a `:path` parameter matches the rest. A
@@ -190,7 +194,8 @@ def _may_serve_api(path: str, *, mount: bool) -> bool:
         if index >= len(pattern):
             return mount
         segment = pattern[index]
-        if "{" in segment and segment.rstrip("}").endswith(":path"):
+        # Round 4: a `:path` converter matches slashes, also with a literal prefix or suffix.
+        if PATH_CONVERTER.search(segment):
             return True
         if "{" not in segment and segment != wanted:
             return False
@@ -214,6 +219,12 @@ def _http_routes(
                 yield from _http_routes(route.routes, path)
             else:
                 yield path, frozenset({"*"}), None
+        elif isinstance(route, Host):
+            # Round 4: a host route serves every path of its host, with the paths of its routes.
+            if route.routes:
+                yield from _http_routes(route.routes, prefix)
+            else:
+                yield prefix or "/", frozenset({"*"}), None
         elif isinstance(route, Route):
             # A plain route without `methods` accepts every method.
             methods = SAFE_METHODS if route.methods is None else frozenset(route.methods)
@@ -274,7 +285,9 @@ def document_session_binding(app: FastAPI) -> None:
         if app.openapi_schema is None:
             schema = build()
             for method, path in session_bound_reads(app):
-                operation = schema["paths"].get(path, {}).get(method.lower())
+                # Round 4: OpenAPI uses the normalised path, for example `{id}` for `{id:int}`.
+                path_format = compile_path(path)[1]
+                operation = schema["paths"].get(path_format, {}).get(method.lower())
                 if operation is not None:
                     operation.setdefault("parameters", []).append(dict(CSRF_HEADER_DOC))
         return app.openapi_schema or build()
