@@ -21,7 +21,9 @@ from identity_support import Browser
 from pm.modules.tasks import service
 from pm.operator.access_fixture import project_id
 from task_support import FORBIDDEN, NOT_FOUND, create_task, move, reorder, task_row
-from test_admin_concurrency import _wait_for_any_lock_wait, _while_change_holds
+from test_admin_concurrency import _while_change_holds
+from test_lock_order_assignees import _hold_after_with_pid, _wait_until_blocked_by
+from test_task_team_access import HOLD_SECONDS
 from test_team_writes_api import OUTSTANDING, TEAM_RETIRED
 
 INTRANET, PRIVATE = project_id("Intranet refresh"), project_id("Private budget")
@@ -162,26 +164,22 @@ async def test_move_after_concurrent_retirement(app: FastAPI, world: World) -> N
 
 
 # AC6 adversarial: a retirement that waits for a move out of Done sees the outstanding task:
-# 409 team_has_outstanding_work, and the team stays active
+# 409 team_has_outstanding_work, and the team stays active. Packet 052: the retirement starts only
+# after the move holds its locks, and the test waits until a backend waits for a lock of the move.
 async def test_retirement_after_concurrent_move(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card = await _done_card(await world.browser(app, "owner"))
-    release = asyncio.Event()
-    original = service._apply_move
-
-    async def apply_then_hold(*args: Any) -> None:
-        await original(*args)
-        async with asyncio.timeout(10):
-            await release.wait()
-
-    monkeypatch.setattr(service, "_apply_move", apply_then_hold)
+    hold = _hold_after_with_pid(monkeypatch, service, "_apply_move")
     moving = asyncio.ensure_future(move(await world.browser(app, "owner"), card, "todo"))
+    async with asyncio.timeout(HOLD_SECONDS):
+        await hold.arrived.wait()
+    assert hold.pid is not None
     admin = await world.browser(app, "admin")
     retiring = asyncio.ensure_future(send(admin, "POST", f"/api/v1/teams/{DATA}/retire"))
-    await _wait_for_any_lock_wait(world.engine)
+    await _wait_until_blocked_by(world.engine, hold.pid)
     assert not retiring.done()
-    release.set()
+    hold.release.set()
     moved, retired = await asyncio.gather(moving, retiring)
     assert (moved.status, moved.json()["status"]) == (200, "todo")
     assert (retired.status, retired.json()) == (409, OUTSTANDING)
