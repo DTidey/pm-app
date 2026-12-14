@@ -20,6 +20,8 @@ export const CONTRIBUTOR: Me = {
   csrf_token: "csrf-abc",
 };
 export const VIEWER: Me = { ...CONTRIBUTOR, name: "Vera Viewer", role: "portfolio_viewer" };
+// Packet 051 (DEC-48): the header of every API read after an applied /me answer of CONTRIBUTOR.
+export const READ_TOKEN = { "X-PM-CSRF-Token": CONTRIBUTOR.csrf_token };
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

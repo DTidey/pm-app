@@ -11,6 +11,7 @@ import {
   PLATFORM,
   PROJECT_ID,
   PROJECT_READ,
+  READ_TOKEN,
   board,
   bodyOf,
   callsTo,
@@ -59,7 +60,7 @@ test("the team select lists the usable teams and leaves out retired ones", async
   expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe("");
   expect(screen.getByLabelText("Title")).toBeTruthy();
   expect(screen.getByLabelText("Description (optional)")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, TEAMS)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, TEAMS)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("exactly one team is preselected (KX-06)", async () => {
@@ -97,7 +98,7 @@ test("create sends title, team and the open project with the CSRF token, then re
   await waitFor(() => expect(screen.getByRole("heading", { name: "To Do (2)" })).toBeTruthy());
   const todo = screen.getByRole("region", { name: "To Do (2)" });
   expect(within(todo).getAllByRole("listitem").map((li) => li.querySelector(".card-id")?.textContent)).toEqual(["T-1", "T-2"]);
-  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
   expect(screen.queryByLabelText("Title")).toBeNull();
 });
 
@@ -179,10 +180,10 @@ test("invalid_reference reloads the team list without the old team", async () =>
   );
   await waitFor(() => expect(optionsOf("Responsible team")).toEqual(["Platform"]));
   expect((screen.getByLabelText("Responsible team") as HTMLSelectElement).value).toBe(PLATFORM.id);
-  expect(headersOf(callsTo(fetchMock, TEAMS)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, TEAMS)[1])).toEqual(READ_TOKEN);
   // Packet 045: the people and the project reload too, as background requests.
   await waitFor(() => expect(callsTo(fetchMock, PEOPLE_READ)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual(READ_TOKEN);
   await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
 });

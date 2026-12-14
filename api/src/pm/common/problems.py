@@ -16,6 +16,13 @@ UNAUTHENTICATED: dict[str, Any] = {
     "title": "Sign-in required.",
     "status": 401,
 }
+# Packet 051 (DEC-48): a read whose X-PM-CSRF-Token is not the token of the session cookie. The
+# client reads /api/v1/me again, as after a lost session.
+SESSION_CHANGED: dict[str, Any] = {
+    "type": "session_changed",
+    "title": "The session changed. Read /api/v1/me again.",
+    "status": 401,
+}
 CSRF_REJECTED: dict[str, Any] = {
     "type": "csrf_rejected",
     "title": "The request was refused.",
@@ -102,8 +109,25 @@ def _response(description: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 # The OpenAPI descriptions of the error responses of protected routes.
-UNAUTHENTICATED_RESPONSE: dict[int | str, dict[str, Any]] = {
+# Packet 051: `GET /api/v1/me` and the writes do not check the token of a read, so their 401 is
+# `unauthenticated` only. The writes refuse a wrong token with `csrf_rejected` (403).
+SESSION_REQUIRED_RESPONSE: dict[int | str, dict[str, Any]] = {
     401: _response("No valid session.", UNAUTHENTICATED)
+}
+# Packet 051 (DEC-48): the 401 of a read that checks the token of the session.
+UNAUTHENTICATED_RESPONSE: dict[int | str, dict[str, Any]] = {
+    401: {
+        "description": "No valid session (`unauthenticated`), or `X-PM-CSRF-Token` is not the"
+        " token of the session cookie (`session_changed`).",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "unauthenticated": {"value": UNAUTHENTICATED},
+                    "session_changed": {"value": SESSION_CHANGED},
+                }
+            }
+        },
+    }
 }
 NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
     404: _response("The record does not exist, or the actor cannot see it.", NOT_FOUND)
@@ -118,7 +142,7 @@ INVALID_CURSOR_RESPONSE: dict[int | str, dict[str, Any]] = {
 
 # Packet 012: the extra error responses of the write routes.
 WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
-    **UNAUTHENTICATED_RESPONSE,
+    **SESSION_REQUIRED_RESPONSE,
     403: _response("The CSRF check failed, or the actor cannot do this action.", FORBIDDEN),
     503: _response("Deadlocks or lock timeouts on every attempt. Retry.", WRITE_CONFLICT_RETRY),
 }

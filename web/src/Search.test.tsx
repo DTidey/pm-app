@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { setSessionToken } from "./api";
 import { App } from "./App";
 import { Search } from "./Search";
 import type { SearchProject, SearchTask } from "./searchApi";
@@ -11,6 +12,7 @@ import {
   type Handler,
   PLATFORM,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   callsTo,
   deferred,
@@ -85,7 +87,7 @@ test("lists projects and tasks with their links", async () => {
   expect(screen.getByText("Operational")).toBeTruthy();
   expect(screen.getByText("Task. Status: Blocked")).toBeTruthy();
   expect(screen.getByText("Project: Room booking (P-104)")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, searchKey("104"))[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, searchKey("104"))[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 // AC9: the heading takes focus after a search, so keyboard users start at the results
@@ -138,6 +140,22 @@ test("Load more appends the next page", async () => {
   expect(screen.getByText("3 of 3 shown")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(callsTo(fetchMock, searchKey("zephyr", "next-1"))).toHaveLength(1);
+});
+
+// Packet 051 round 2 (finding 1): Load more stays in the session that read the shown page. After
+// the tab applied another token, it sends nothing with the new token.
+test("Load more sends nothing after the session token changed", async () => {
+  const fetchMock = stubApi({
+    [searchKey("zephyr")]: () => json(pageOf([PROJECT, task(1)], 3, "next-1")),
+    [searchKey("zephyr", "next-1")]: () => json(pageOf([task(2)], 3, null)),
+  });
+  renderPage("zephyr");
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-1"]));
+  setSessionToken("csrf-rotated");
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Load more" })).toBeNull());
+  expect(callsTo(fetchMock, searchKey("zephyr", "next-1"))).toHaveLength(0);
+  expect(screen.queryByText("T-2")).toBeNull();
 });
 
 // AC9 (KX-09): a failure shows an alert and Try again, which searches again

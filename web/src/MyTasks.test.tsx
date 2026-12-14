@@ -2,10 +2,11 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { setSessionToken } from "./api";
 import { DEFAULT_MY_FILTERS, type MyTask } from "./myTasksApi";
 import { MyTasks } from "./MyTasks";
 import { useMyTasks } from "./useMyTasks";
-import { DATA, PLATFORM, PROJECT_ID, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
+import { DATA, PLATFORM, PROJECT_ID, READ_TOKEN, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
 
 const LIST = "GET /api/v1/my-tasks?limit=50";
 const OPTIONS = "GET /api/v1/my-tasks/filter-options";
@@ -64,8 +65,8 @@ test("lists the assigned tasks with direct links", async () => {
   expect(link.getAttribute("href")).toBe(`/tasks/${task(9).id}`);
   fireEvent.click(link);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${task(9).id}`);
-  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
-  expect(headersOf(callsTo(fetchMock, OPTIONS)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+  expect(headersOf(callsTo(fetchMock, OPTIONS)[0])).toEqual(READ_TOKEN);
 });
 
 // AC14 (MY-01): Done is left out by default. Checking it asks for every state, and the address
@@ -146,6 +147,24 @@ test("Load more appends the next page", async () => {
   await waitFor(() => expect(rows()).toEqual(["T-3", "T-1"]));
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(callsTo(fetchMock, more)).toHaveLength(1);
+});
+
+// Packet 051 round 2 (finding 1): Load more stays in the session that read the shown page.
+test("Load more sends nothing after the session token changed", async () => {
+  const more = `GET /api/v1/my-tasks?state=done&limit=50&cursor=c%2B1`;
+  window.history.replaceState(null, "", "/my-tasks?state=done");
+  const fetchMock = stubApi({
+    ["GET /api/v1/my-tasks?state=done&limit=50"]: () => json(pageOf([task(3)], 2, "c+1")),
+    [more]: () => json(pageOf([task(1)], 2, null)),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  renderPage();
+  expect(await screen.findByText("1 of 2 shown")).toBeTruthy();
+  setSessionToken("csrf-rotated");
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.queryByText("1 of 2 shown")).toBeNull());
+  expect(callsTo(fetchMock, more)).toHaveLength(0);
+  expect(screen.queryByText("T-1")).toBeNull();
 });
 
 // AC15: a filter change drops the answer of the old filter, also a late Load more

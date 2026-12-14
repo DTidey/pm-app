@@ -288,7 +288,7 @@ These users exist in Dex only. The passwords and the client secret are developme
 
 ### Demo slice
 
-Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, section 2.4) without live updates. Packet 013 adds the screens. Every `POST` needs the CSRF token of `GET /api/v1/me` in `X-PM-CSRF-Token`.
+Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, section 2.4) without live updates. Packet 013 adds the screens. Every request under `/api/v1`, reads included, needs the CSRF token of `GET /api/v1/me` in `X-PM-CSRF-Token` (packet 051, DEC-48). Only `GET /api/v1/me` needs no token. A read without the token gets `401 session_changed`. So an API address that you open in the browser address bar gives this answer.
 
 | Route | What it does | Who can use it |
 |---|---|---|

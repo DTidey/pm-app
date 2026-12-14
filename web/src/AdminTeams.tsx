@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { type AdminTeam, listTeams, retireTeam } from "./adminApi";
 import { AdminNav } from "./AdminNav";
-import type { Me } from "./api";
+import { type Me, type SessionHandle, isCurrentSession } from "./api";
 import { Link } from "./Link";
 import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
@@ -46,10 +46,13 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
   const closePanel = useCallback((id: number) => {
     setPanel((current) => (current.id === id ? { id: ++panels.current, kind: "none" } : current));
   }, []);
-  const onSaved = (id: number, team: AdminTeam) => {
+  const onSaved = (id: number, team: AdminTeam, session: SessionHandle | null) => {
     closePanel(id);
     setSaved(`Team ${team.name} saved.`);
-    void reload("background");
+    // Packet 051 round 3: the follow-up read only in the session of the write.
+    if (isCurrentSession(session)) {
+      void reload("background");
+    }
   };
 
   return (
@@ -70,7 +73,7 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
           key={panel.id}
           csrfToken={me.csrf_token}
           team={panel.kind === "edit" ? panel.team : undefined}
-          onSaved={(team) => onSaved(panel.id, team)}
+          onSaved={(team, session) => onSaved(panel.id, team, session)}
           onCancel={() => closePanel(panel.id)}
           onSignedOut={onSignedOut}
           onPendingChange={setFormPending}

@@ -13,7 +13,7 @@
 // of an old filter that answers late neither blocks nor clears the Load more of the new page.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import {
   type MyTaskFilters,
   type MyTaskOptions,
@@ -29,6 +29,8 @@ interface Shown {
   page: MyTaskPage;
   filters: MyTaskFilters;
   load: number;
+  // Packet 051 round 2: the session that read the page. Load more stays in it.
+  session: SessionHandle | null;
 }
 
 export interface MyTasksData {
@@ -70,8 +72,13 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
     return open.current ? answer : null;
   }, []);
 
-  const show = (next: ApiResult<MyTaskPage>, filters: MyTaskFilters, load: number) => {
-    shown.current = next.kind === "ok" ? { page: next.data, filters, load } : null;
+  const show = (
+    next: ApiResult<MyTaskPage>,
+    filters: MyTaskFilters,
+    load: number,
+    session: SessionHandle | null,
+  ) => {
+    shown.current = next.kind === "ok" ? { page: next.data, filters, load, session } : null;
     setResult(next);
   };
 
@@ -88,14 +95,15 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
       inFlight.current = load;
       setReloading(true);
       const current = latest.current.filters;
-      const answer = await request(() => getMyTasks(current, null, interaction));
+      const session = currentSession();
+      const answer = await request(() => inSession(session, () => getMyTasks(current, null, interaction)));
       if (answer === null || load !== loads.current) {
         return;
       }
       inFlight.current = null;
       setReloading(false);
       releaseMore();
-      show(answer, current, load);
+      show(answer, current, load, session);
     },
     [request],
   );
@@ -117,7 +125,7 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
     const cursor = from.page.next_cursor;
     moreFor.current = from;
     setLoadingMore(true);
-    const answer = await request(() => getMyTasks(from.filters, cursor, "user"));
+    const answer = await request(() => inSession(from.session, () => getMyTasks(from.filters, cursor, "user")));
     // Only the owner of the pending state clears it, and only while its page is shown.
     if (answer === null || moreFor.current !== from || shown.current !== from) {
       return;
@@ -127,7 +135,8 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
       return;
     }
     const items = [...from.page.items, ...(answer.kind === "ok" ? answer.data.items : [])];
-    show(answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items } } : answer, from.filters, from.load);
+    const next: ApiResult<MyTaskPage> = answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items } } : answer;
+    show(next, from.filters, from.load, from.session);
   }, [request]);
 
   // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).

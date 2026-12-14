@@ -35,6 +35,80 @@ export interface RequestOptions {
   ifMatch?: number;
   // Packet 024: a filter change aborts the board reads of the old filter. Writes never get one.
   signal?: AbortSignal;
+  // Packet 051 round 2: the session that the request belongs to. Without it, the session of the
+  // enclosing `inSession()` call, or else the current session of the tab.
+  session?: SessionHandle | null;
+}
+
+// Packet 051 (DEC-48): the server binds every API request to the session. The token is the one
+// of the last /me answer that this tab applied. App.tsx sets it, and clears it when an account
+// change starts or the session ends. `GET /api/v1/me` hands out the token and needs none.
+const ME_PATH = "/api/v1/me";
+
+// Round 2: one handle for each applied token. A /me answer with the same token keeps the handle.
+// Round 3: a 401 answer records its reason on the handle of its own request. The App ends only the
+// current session, and only when the current handle holds a 401, so an answer of an older session
+// never ends a newer one.
+export type SessionEnd = "session_changed" | "unauthenticated";
+
+export interface SessionHandle {
+  readonly token: string;
+  ended: SessionEnd | null;
+}
+
+let current: SessionHandle | null = null;
+// Set only for the synchronous part of an `inSession()` call. No answer sets it.
+let bound: SessionHandle | null | undefined;
+
+export function setSessionToken(token: string | null): void {
+  if (token === null) {
+    current = null;
+  } else if (current?.token !== token) {
+    current = { token, ended: null };
+  }
+}
+
+// The session that a new request or operation belongs to.
+export function currentSession(): SessionHandle | null {
+  return bound !== undefined ? bound : current;
+}
+
+// The 401 reason that a request of the current session got, or null.
+export function currentSessionEnd(): SessionEnd | null {
+  return current?.ended ?? null;
+}
+
+// Round 3: true while `session` is the current session of the tab. A write keeps the session of
+// its start, and its follow-up reads run only while that session is current.
+export function isCurrentSession(session: SessionHandle | null): boolean {
+  return session !== null && session === current;
+}
+
+// Round 2: every request that `call` starts synchronously belongs to `session`. A multi-request
+// operation keeps the session of its start: when the tab applied another token since then, no
+// further request goes out with the new token, and the operation gets a failure.
+export function inSession<T>(session: SessionHandle | null, call: () => T): T {
+  const outer = bound;
+  bound = session;
+  try {
+    return call();
+  } finally {
+    bound = outer;
+  }
+}
+
+function needsToken(path: string): boolean {
+  return path.startsWith("/api/v1/") && path.split("?")[0] !== ME_PATH;
+}
+
+export class NoSessionTokenError extends Error {
+  constructor(path: string) {
+    super(`no current session token for ${path}`);
+  }
+}
+
+function sessionOf(options: RequestOptions): SessionHandle | null {
+  return options.session !== undefined ? options.session : currentSession();
 }
 
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
@@ -42,14 +116,24 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
   if (options.interaction === "user") {
     headers["X-PM-Interaction"] = "user";
   }
-  if (options.csrfToken !== undefined) {
-    headers["X-PM-CSRF-Token"] = options.csrfToken;
+  // An explicit token of a write wins. Round 3: only a write. A protected GET always goes out only
+  // for the current session, with its token.
+  const method = options.method ?? "GET";
+  const explicit = method === "GET" ? undefined : options.csrfToken;
+  const protectedRead = needsToken(path) && explicit === undefined;
+  const session = protectedRead ? sessionOf(options) : null;
+  if (protectedRead && (session === null || session !== current)) {
+    return Promise.reject(new NoSessionTokenError(path));
+  }
+  const token = explicit ?? session?.token ?? null;
+  if (token !== null) {
+    headers["X-PM-CSRF-Token"] = token;
   }
   if (options.ifMatch !== undefined) {
     headers["If-Match"] = `"${options.ifMatch}"`;
   }
   const init: RequestInit = {
-    method: options.method ?? "GET",
+    method,
     headers,
     credentials: "same-origin",
     cache: "no-store",
@@ -99,10 +183,22 @@ function validationItems(body: unknown): ValidationItem[] | null {
   return Array.isArray(detail) ? (detail as ValidationItem[]) : null;
 }
 
-async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
+async function failureOf<T>(response: Response, session: SessionHandle | null): Promise<ApiResult<T>> {
   switch (response.status) {
-    case 401:
-      return { kind: "signed-out" };
+    case 401: {
+      // Packet 051: both 401 types take the signed-out path of the screen. After
+      // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
+      // Round 2: the answer marks the session that sent the request, never another one.
+      // Round 3: every 401 records its reason. A 401 of a session that is no longer current says
+      // nothing about the current one, so the screen gets a retryable failure.
+      const body = (await readBody(response)) as { type?: unknown } | null;
+      // Round 4: the reason belongs to the response that carried it. Each 401 replaces the reason
+      // of an earlier one, which a screen can have discarded.
+      if (session !== null) {
+        session.ended = body?.type === "session_changed" ? "session_changed" : "unauthenticated";
+      }
+      return isCurrentSession(session) ? { kind: "signed-out" } : { kind: "failed" };
+    }
     case 403:
       return { kind: "forbidden" };
     case 404:
@@ -126,16 +222,19 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
   }
 }
 
-// One request, read as JSON on success. A network error is a failure, never an exception.
+// One request, read as JSON on success. A network error is a failure, never an exception. So is a
+// request that was not sent because its session is not the current session (packet 051).
 export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
+  // Round 2: the session is fixed when the call starts, before the first await.
+  const session = sessionOf(options);
   let response: Response;
   try {
-    response = await apiFetch(path, options);
+    response = await apiFetch(path, { ...options, session });
   } catch {
     return { kind: "failed" };
   }
   if (!response.ok) {
-    return failureOf<T>(response);
+    return failureOf<T>(response, session);
   }
   // Packet 018: a 204 answer (a membership removal) has no body.
   if (response.status === 204) {
@@ -151,7 +250,7 @@ export function canWrite(role: Role): boolean {
 
 // The signed-in user, or null without a valid session.
 export async function fetchMe(interaction: Interaction): Promise<Me | null> {
-  const response = await apiFetch("/api/v1/me", { interaction });
+  const response = await apiFetch(ME_PATH, { interaction });
   if (response.status === 401) {
     return null;
   }

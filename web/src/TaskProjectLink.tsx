@@ -6,7 +6,7 @@
 // user confirms, the form shows the destination audience and what becomes visible to it.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import type { ApiResult } from "./api";
+import { type ApiResult, currentSession, isCurrentSession } from "./api";
 import {
   type LinkDestination,
   type ProjectLinkOptions,
@@ -145,6 +145,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     setPending(true);
     report("", "");
     const target = chosen === OPERATIONAL ? null : chosen;
+    // Packet 051 round 3: the options reload after a failure runs only in the session of the write.
+    const session = currentSession();
     const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()));
     setPending(false);
     if (result === null || result.kind === "signed-out") {
@@ -162,7 +164,9 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     // and nothing shows until a new options load for the current task succeeds.
     loads.current += 1;
     setAnswer(null);
-    setRefresh((value) => value + 1);
+    if (isCurrentSession(session)) {
+      setRefresh((value) => value + 1);
+    }
   };
 
   if (!open) {

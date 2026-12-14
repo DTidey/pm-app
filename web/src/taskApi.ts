@@ -1,6 +1,6 @@
 // Packet 019: the task detail, the general update, the assignees and the activity (KX-07).
 // Packet 043: the project-link change and its options (AC-15).
-import { type ApiResult, type Interaction, requestJson } from "./api";
+import { type ApiResult, type Interaction, currentSession, requestJson } from "./api";
 import type { Person } from "./boardApi";
 import type { Visibility, WorkflowState } from "./labels";
 
@@ -210,13 +210,15 @@ export async function getCandidates(
   guard: Guard,
 ): Promise<ApiResult<Person[]> | null> {
   const people: Person[] = [];
+  // Packet 051 round 2: every page belongs to the session of the first page.
+  const session = currentSession();
   let cursor: string | undefined;
   for (;;) {
     const path = taskPath(taskId, `/assignee-candidates${withCursor(200, cursor)}`);
     if (path === null) {
       return { kind: "failed" };
     }
-    const page = await guard(() => requestJson<Page<Person>>(path, { interaction }));
+    const page = await guard(() => requestJson<Page<Person>>(path, { interaction, session }));
     if (page === null || page.kind !== "ok") {
       return page;
     }

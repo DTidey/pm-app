@@ -1,6 +1,6 @@
 // Packet 013: the board and task routes of packet 012. Packet 017: Sort by, Load more and the
 // reorder.
-import { type ApiResult, type Interaction, requestJson } from "./api";
+import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
 import { type BoardFilters, NO_FILTERS, apiFilterQuery } from "./boardFilters";
 import { type BoardOrder, orderQuery } from "./boardSort";
 import type { WorkflowState } from "./labels";
@@ -131,14 +131,21 @@ export function getBoardPeople(
 
 // Packet 045 (KX-06): every page of the eligible people of the project. They are the assignee
 // candidates of a new project task, whatever the team (TK-03.P).
+// Packet 051 round 2: every page belongs to the session of the first page. After an account
+// change, no later page goes out with the new token, and the result is a failure.
 export async function listEligiblePeople(
   projectId: string,
   interaction: Interaction,
 ): Promise<ApiResult<Person[]>> {
   const people: Person[] = [];
+  const session = currentSession();
   let cursor: string | null = null;
   for (;;) {
-    const page: ApiResult<PersonPage> = await getBoardPeople(projectId, cursor, interaction);
+    const after: string | null = cursor;
+    const page: ApiResult<PersonPage> = await inSession(
+      session,
+      (): Promise<ApiResult<PersonPage>> => getBoardPeople(projectId, after, interaction),
+    );
     if (page.kind !== "ok") {
       return page;
     }

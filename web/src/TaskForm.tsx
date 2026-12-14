@@ -3,7 +3,7 @@
 // before save.
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, isCurrentSession } from "./api";
 import { type Person, createTask, listEligiblePeople } from "./boardApi";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
@@ -25,7 +25,8 @@ interface TaskFormProps {
   // Packet 017: the guarded board queue. The create waits for other board requests and they wait
   // for it. Review round 6: it resolves to null when the board closed before or during the create.
   run?: <T>(work: () => Promise<T>) => Promise<T | null>;
-  onCreated: (task: CreatedTask) => void;
+  // Packet 051 round 3: the session of the write. The board reloads only while it is current.
+  onCreated: (task: CreatedTask, session: SessionHandle | null) => void;
   onCancel: () => void;
   onSignedOut: () => void;
 }
@@ -167,7 +168,10 @@ export function TaskForm(props: TaskFormProps) {
     setPending(true);
     setErrors({});
     const shown = notesKey(project, team); // the notes that the user saw when pressing Create
+    // Packet 051 round 3: the session of the write, set when the write starts.
+    let session: SessionHandle | null = null;
     const work = (): Promise<ApiResult<unknown> | typeof NOTES_CHANGED> => {
+      session = currentSession();
       const now = current.current;
       // The notes changed, or the project read lost access, while the create waited: send nothing.
       if (now.notes === null || now.notes !== shown) {
@@ -191,14 +195,14 @@ export function TaskForm(props: TaskFormProps) {
     if (result.kind === "notes-changed") {
       setErrors({ [FORM_LEVEL]: [NOTES_CHANGED_MESSAGE] });
     } else if (result.kind === "ok") {
-      onCreated(result.data as CreatedTask);
+      onCreated(result.data as CreatedTask, session);
     } else if (result.kind === "signed-out") {
       onSignedOut();
     } else if (result.kind === "invalid") {
       setErrors(fieldErrors(result.items, FIELDS));
     } else {
       setErrors({ [FORM_LEVEL]: [messageOf(result)] });
-      if (result.kind === "invalid-reference") {
+      if (result.kind === "invalid-reference" && isCurrentSession(session)) {
         void teamsData.reload("background");
         void peopleData.reload("background");
         void projectData.reload("background");

@@ -6,6 +6,7 @@ import { ProjectList } from "./ProjectList";
 import {
   CONTRIBUTOR,
   PROJECT_ID,
+  READ_TOKEN,
   bodyOf,
   callsTo,
   deferred,
@@ -73,7 +74,7 @@ test("a name only sends name, priority and visibility, with the CSRF token and t
   });
   // The list reloads from the server without the marker. The form closes.
   await screen.findByRole("link", { name: "Launch" });
-  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual(READ_TOKEN);
   expect(screen.queryByLabelText("Name")).toBeNull();
 });
 

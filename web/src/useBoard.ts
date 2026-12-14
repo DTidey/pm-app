@@ -11,7 +11,14 @@
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import {
+  type ApiResult,
+  type Interaction,
+  type SessionHandle,
+  currentSession,
+  inSession,
+  isCurrentSession,
+} from "./api";
 import {
   type ColumnPage,
   type DoneScope,
@@ -39,6 +46,9 @@ export interface BoardView {
   done: DoneScope;
   filters: BoardFilters;
   generation: number;
+  // Packet 051 round 2: the session that read the board. The column reads that extend this view
+  // (Load more, the range reload) and the task read of a saved move stay in it.
+  session: SessionHandle | null;
 }
 
 export interface Chosen {
@@ -199,15 +209,16 @@ async function read<T>(
 async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const { order, done, filters } = ctx.chosen();
   const generation = ctx.generation();
+  const session = currentSession();
   const answer = await read(ctx, generation, (signal) =>
-    getBoard(ctx.projectId, done, order, interaction, filters, signal),
+    inSession(session, () => getBoard(ctx.projectId, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
   ctx.apply(
     answer.kind === "ok"
-      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
+      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation, session } }
       : answer,
   );
   if (answer.kind === "ok") {
@@ -239,9 +250,10 @@ async function decideSaved(ctx: Context) {
     return;
   }
   let task: ApiResult<unknown>;
+  const session = ctx.view()?.session ?? null;
   try {
     task = await read(ctx, ctx.generation(), (signal) =>
-      getTask(pending.card.id, "background", signal),
+      inSession(session, () => getTask(pending.card.id, "background", signal)),
     );
   } catch (error) {
     if (error instanceof FilterChanged) {
@@ -291,7 +303,7 @@ function fetchColumn(
 ) {
   const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
   return read(ctx, owner.generation, (signal) =>
-    getColumn(ctx.projectId, status, query, interaction, signal),
+    inSession(owner.session, () => getColumn(ctx.projectId, status, query, interaction, signal)),
   );
 }
 
@@ -342,6 +354,7 @@ async function move(
   drop?: Placement,
 ): Promise<void> {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
@@ -351,8 +364,9 @@ async function move(
     ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
     ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
-  // A reload after a write is a refetch, without the marker (SES-01 item 3).
-  const reloaded = await followUp(() => load(ctx, "background"));
+  // A reload after a write is a refetch, without the marker (SES-01 item 3). Packet 051 round 3:
+  // only in the session of the write.
+  const reloaded = isCurrentSession(session) ? await followUp(() => load(ctx, "background")) : null;
   if (outcome.kind !== "ok") {
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
@@ -362,6 +376,7 @@ async function move(
 
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
+  const session = currentSession();
   const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
@@ -372,7 +387,8 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     ctx.report(notice, "");
   }
   // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
-  const reload: ReloadOutcome = (await followUp(() => reloadColumn(ctx, card.status))) ?? {
+  const fresh = isCurrentSession(session);
+  const reload: ReloadOutcome = (fresh ? await followUp(() => reloadColumn(ctx, card.status)) : null) ?? {
     kind: "silent",
   };
   if (outcome.kind !== "ok") {

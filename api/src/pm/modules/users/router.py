@@ -12,13 +12,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 
-from pm.auth.dependencies import InteractiveSession
+from pm.auth.dependencies import UnboundInteractiveSession
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
     FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     LAST_ADMINISTRATOR,
     NOT_FOUND_RESPONSE,
+    SESSION_REQUIRED_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
     conflict_response,
@@ -30,8 +31,9 @@ from pm.policy.dependencies import InteractiveActor
 router = APIRouter(prefix="/api/v1", tags=["users"])
 
 
-@router.get("/me", responses=UNAUTHENTICATED_RESPONSE)
-async def me(current: InteractiveSession) -> Me:
+# Packet 051 (DEC-48): exempt from the session binding of reads. It hands out the token.
+@router.get("/me", responses=SESSION_REQUIRED_RESPONSE)
+async def me(current: UnboundInteractiveSession) -> Me:
     session = current.session
     return Me(
         id=session.user_id,

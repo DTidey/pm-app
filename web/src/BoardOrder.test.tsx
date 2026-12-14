@@ -11,6 +11,7 @@ import {
   type Handler,
   CONTRIBUTOR,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   board,
   bodyOf,
@@ -108,7 +109,7 @@ test.each([
     "Content-Type": "application/json",
   });
   await waitFor(() => expect(callsTo(fetchMock, RELOAD_TODO)).toHaveLength(1));
-  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual(READ_TOKEN);
   await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
 });
 
@@ -272,7 +273,7 @@ test("Sort by updates the address, reloads, and turns reordering off", async () 
     target: { value: "title" },
   });
   await waitFor(() => expect(callsTo(fetchMock, sorted)).toHaveLength(1));
-  expect(headersOf(callsTo(fetchMock, sorted)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, sorted)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(window.location.pathname + window.location.search).toBe(
     `/projects/${PROJECT_ID}?sort=title&dir=asc`,
   );
@@ -338,6 +339,7 @@ test("Load more appends pages and updates the count", async () => {
   expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4"]);
   expect(headersOf(callsTo(fetchMock, `${COLUMN}&cursor=c1`)[0])).toEqual({
     "X-PM-Interaction": "user",
+    ...READ_TOKEN,
   });
   fireEvent.click(screen.getByRole("button", { name: "Load more in To Do" }));
   await waitFor(() => expect(todoTitles()).toEqual(["T-1", "T-2", "T-3", "T-4", "T-5"]));
@@ -360,7 +362,7 @@ test("Load more answered with 409 reloads the column with a message", async () =
   );
   await waitFor(() => expect(todoTitles()).toEqual(["T-2", "T-1", "T-3"]));
   expect(screen.getByText("3 of 4 shown")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, RELOAD_TODO)[0])).toEqual(READ_TOKEN);
 });
 
 test("Load more answered with 400 reloads the column with a message", async () => {

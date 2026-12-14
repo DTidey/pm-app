@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AdminUsers } from "./AdminUsers";
 import {
   ADMIN,
+  READ_TOKEN,
   adminUser,
   bodyOf,
   callsTo,
@@ -55,7 +56,7 @@ test("lists every user with name, email, role and status. Opening is a user acti
   expect(within(row("Linus")).getByRole("cell", { name: "Suspended" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Reactivate Linus" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Suspend Grace Hopper" })).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("loads every page of the user list", async () => {
@@ -93,7 +94,7 @@ test("Save role sends the role with the CSRF token, then reloads without the mar
     "Content-Type": "application/json",
   });
   await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual(READ_TOKEN);
 });
 
 test("Suspend and Reactivate send their routes with the CSRF token", async () => {
