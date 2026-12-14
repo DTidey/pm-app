@@ -62,11 +62,22 @@ function sequence(...answers: (() => Response | Promise<Response>)[]) {
   return () => answers[Math.min(index++, answers.length - 1)]();
 }
 
+// Open the connection and confirm the board subscription. Under load, the board can subscribe
+// after the open. `accept()` then confirms nothing, so this waits for that subscribe and confirms it
+async function acceptBoard() {
+  await waitFor(() => expect(server.sockets).toHaveLength(1));
+  const socket = server.accept();
+  const sent = () => socket.sent.some((message) => message.type === "subscribe" && message.topic === TOPIC);
+  if (!sent()) {
+    await waitFor(() => expect(sent()).toBe(true));
+    socket.frame({ type: "subscribed", sub: socket.subOf(TOPIC) });
+  }
+}
+
 async function liveBoardOf(name: string) {
   await screen.findByText(name);
   await screen.findByText("T-1");
-  await waitFor(() => expect(server.sockets).toHaveLength(1));
-  server.accept();
+  await acceptBoard();
   await screen.findByText("Live");
 }
 
@@ -136,7 +147,7 @@ test("a 4001 close after a sign-in of B shows only B and opens a new connection 
   render(<App />);
   await screen.findByText("Ada Lovelace");
   await screen.findByText("A secret");
-  server.accept();
+  await acceptBoard();
   await screen.findByText("Live");
   server.last.serverClose(4001);
   expect(await screen.findByText("Bea Byte")).toBeTruthy();
@@ -255,7 +266,7 @@ test("a 4001 stops a queued board read, and a same-user /me shows only a fresh b
   });
   render(<App />);
   await screen.findByText("Old board");
-  server.accept();
+  await acceptBoard();
   await screen.findByText("Live");
   await waitFor(() => expect(boards).toBe(2));
   act(() => {
