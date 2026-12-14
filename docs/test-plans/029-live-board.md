@@ -179,3 +179,9 @@ Older tests that changed in round 3:
 - `BoardOrder.test.tsx`: the end buttons are now inactive and focusable (`positional()`), not disabled.
 - `BoardLive.test.tsx`: the departure tests stub the check reads, the task read and the column page of 200 cards.
 - `AppLive.test.tsx`: the session-end posts are counted without the `session-changed` post of a fresh document.
+
+### Round 3 results
+- `make lint`, `make security` and `make precommit` pass.
+- `make test`: pytest 3536 passed. Vitest 800 passed in 34 files.
+- `make e2e-dev`: runs C (`86842eef525b`) and D (`2a259526affc`) passed 43 tests each. Runs A and B failed first on test faults. The PR draft records each cause and fix.
+- `make e2e-clean` leaves nothing of a run.
