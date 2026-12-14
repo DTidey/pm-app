@@ -671,3 +671,45 @@ test("a fresh-tab sign-in of B clears the evicted, unfocused board of A", async 
   await screen.findByText("T-2");
   expect(screen.queryByText("A secret")).toBeNull();
 });
+
+// ---- Round 4 of packet 029 (Codex review of d8838dd, David, PM-113 A) ----
+
+// Round 4 (finding 1): a tab that is still loading gets the session signal. Its first /me answer
+// predates the signal, so it shows nothing. Only the /me read after the signal decides
+test.each([
+  ["a sign-out", () => new Response("{}", { status: 401 }), "Sign in"],
+  ["an account switch", () => json(ME_B), "Bea Byte"],
+])("a loading tab drops its first /me answer after the signal of %s", async (_name, after, shown) => {
+  useFakeChannel();
+  const first = deferred();
+  let boards = 0;
+  const mock = stubApi({
+    "GET /api/v1/me": sequence(() => first.promise, after),
+    [BOARD]: () => {
+      boards += 1;
+      return json(board([card(1, "todo")]));
+    },
+  });
+  // Every render of the page: no frame ever shows A
+  let sawA = false;
+  const observer = new MutationObserver(() => {
+    sawA ||= document.body.textContent?.includes("Ada Lovelace") ?? false;
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  render(<App />);
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1));
+  channel().deliver("session-end");
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  await act(async () => first.resolve(json(ME)));
+  await settle();
+  if (shown === "Sign in") {
+    await screen.findByRole("link", { name: "Sign in" });
+  } else {
+    await screen.findByText(shown);
+  }
+  observer.disconnect();
+  expect(sawA, "a frame with A").toBe(false);
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  // A signed-out tab loads no board. B loads the board of B only
+  expect(boards).toBe(shown === "Sign in" ? 0 : 1);
+});

@@ -950,4 +950,145 @@ test("a drop sends its write first, and the held live reload goes after the writ
   expect(order.indexOf(`POST /api/v1/tasks/${one.id}/move`)).toBeLessThan(order.indexOf(column("blocked")));
 });
 
+// ---- Round 4 of packet 029 (Codex review of d8838dd, David, PM-113 A) ----
+
+// Round 4 (finding 3): a live column reload in flight at a normal socket close applies nothing.
+// A complete answer is dropped after it arrives
+test("a live column reload in flight at a socket close applies nothing of a complete answer", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: () => held.promise,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1));
+  server.last.serverClose(1012);
+  held.resolve(json(page([{ ...one, title: "Stale answer" }, two], "todo")));
+  await wait(200);
+  expect(screen.queryByText("Stale answer")).toBeNull();
+});
+
+// Round 4 (finding 3): a paginated answer asks for no further page after the close
+test("a live column reload in flight at a socket close applies nothing", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: () => held.promise,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1));
+  server.last.serverClose(1012);
+  held.resolve(json({ ...page([{ ...one, title: "Stale answer" }], "todo", 60), next_cursor: "more" }));
+  await wait(200);
+  expect(screen.queryByText("Stale answer")).toBeNull();
+  expect(titles(/^To Do/)).toEqual(["T-1", "T-2"]);
+  expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("cursor="))).toHaveLength(0);
+});
+
+// Round 4 (finding 3): a live full load in flight at a normal socket close applies nothing
+test("a live full load in flight at a socket close applies nothing", async () => {
+  const held = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++boards === 3 ? held.promise : json(board([card(1, "todo")]))),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  server.last.frame({ type: "subscribed", sub }); // a live full load
+  await waitFor(() => expect(boards).toBe(3));
+  server.last.serverClose(1012);
+  held.resolve(json(board([{ ...card(1, "todo"), title: "Stale board" }])));
+  await wait(200);
+  expect(screen.queryByText("Stale board")).toBeNull();
+});
+
+// Round 4 (finding 4, AT-90, AC-29): a REST denial with no socket control yet. The board read of
+// a focus answers 404 while the create form and the filters are open. Both close, and the
+// denial message stays
+test("a denied board read closes the create form and drops the filter options, and keeps the message", async () => {
+  let denied = false;
+  const fetchMock = stubApi({
+    [BOARD]: () => (denied ? json({ detail: "not found" }, 404) : json(board([card(1, "todo")]))),
+    [PROJECT_READ]: () => json(projectSummary("restricted")),
+    [PEOPLE_READ]: () => json({ items: [PERSON], total: 1, next_cursor: null }),
+    [TEAMS]: () => json({ items: [{ id: "0190-team-9", name: "Hidden team", retired: false }] }),
+  });
+  await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Show filters" }));
+  await screen.findByText("Hidden team");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByText(/Project owner: Olive Owner/);
+  denied = true;
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText("This project was not found.");
+  await wait(100);
+  for (const text of ["Hidden team", "Olive Owner", "Website relaunch", "Before you save"]) {
+    expect(document.body.textContent, text).not.toContain(text);
+  }
+});
+
+// Round 4 (finding 6, PM-113 A): every explicit task.left_board gets its notice, also beyond
+// the bound of 10 checked cards
+test("twelve task.left_board frames give the notice for all twelve", async () => {
+  const cards = Array.from({ length: 14 }, (_, n) => card(n + 1, "todo"));
+  const fetchMock = stubApi({
+    [BOARD]: answers(board(cards)),
+    [column("todo")]: answers(page(cards.slice(12), "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  for (const each of cards.slice(0, 12)) {
+    server.last.frame({ type: "task.left_board", sub, task_id: each.id });
+  }
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("12 tasks left this board."));
+  expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith("/api/v1/tasks/"))).toBe(false);
+});
+
+// Round 4 (finding 7): a queued column unit records the filter generation. A held read blocks
+// the queue. Behind it wait a focus load, then a column unit of the old filter. The filter then
+// changes. The focus load starts first and installs the new filtered view. The old column unit
+// must not reload its column with the new filter
+test("a queued column reload of an older filter does not run after the filter changes", async () => {
+  const one = card(1, "todo");
+  const blocker = deferred();
+  const filtered = `${BOARD}&q=one`;
+  let todo = 0;
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [filtered]: answers(board([one])),
+    [column("blocked")]: () => blocker.promise,
+    [column("todo")]: () => {
+      todo += 1;
+      return json(page([one], "todo"));
+    },
+    [column("todo", "&q=one")]: () => {
+      todo += 1;
+      return json(page([one], "todo"));
+    },
+    [`GET /api/v1/projects/${PROJECT_ID}/board/people?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    [TEAMS]: () => json({ items: [] }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Show filters" }));
+  await wait(50);
+  changed(server.last, sub, "blocked");
+  await waitFor(() => expect(callsTo(fetchMock, column("blocked"))).toHaveLength(1)); // blocks
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // a full load waits behind the blocker
+  });
+  changed(server.last, sub, "todo");
+  await wait(400); // the column unit of the old filter waits behind the focus load
+  fireEvent.change(screen.getByLabelText("Title or ID"), { target: { value: "one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  blocker.resolve(json(page([], "blocked")));
+  await waitFor(() => expect(callsTo(fetchMock, filtered).length).toBeGreaterThan(0));
+  await wait(200);
+  expect(todo).toBe(0);
+});
+
 export type { ProjectBoard };

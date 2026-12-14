@@ -71,6 +71,8 @@ interface DragGate {
 interface Token {
   access: number;
   epoch?: number;
+  // Round 4 (finding 7): the view (filter) generation of a queued column unit.
+  view?: number;
 }
 // Packet 029 (RT-02): the live reloads of the board. `epoch`: the connection generation. A close
 // of the connection adds 1, and a unit of an older epoch does nothing (round 2, finding 4).
@@ -146,7 +148,11 @@ interface Context {
 }
 
 function stale(ctx: Context, token: Token): boolean {
-  return token.access !== ctx.access || (token.epoch !== undefined && token.epoch !== ctx.live.epoch);
+  return (
+    token.access !== ctx.access ||
+    (token.epoch !== undefined && token.epoch !== ctx.live.epoch) ||
+    (token.view !== undefined && token.view !== ctx.generation())
+  );
 }
 
 type Run = <T>(work: () => Promise<T>, background?: boolean) => Promise<T>;
@@ -533,9 +539,12 @@ async function decideDepartures(ctx: Context, view: BoardView) {
   const candidates = [...ctx.live.departed].filter(([id]) => !shows(view, id));
   ctx.live.departed.clear();
   ctx.live.batch.clear();
-  let count = 0;
-  for (const [id, column] of candidates.slice(0, MAX_CHECKED)) {
-    if (column === null || (await stillMatches(ctx, view, id)) === false) {
+  // Round 4 (finding 6): every explicit `task.left_board` counts, outside the bound. The bound
+  // of 10 cards applies only to the inferred departures (David, PM-113 A).
+  let count = candidates.filter(([, column]) => column === null).length;
+  const inferred = candidates.filter(([, column]) => column !== null);
+  for (const [id] of inferred.slice(0, MAX_CHECKED)) {
+    if ((await stillMatches(ctx, view, id)) === false) {
       count += 1;
     }
   }
@@ -669,9 +678,13 @@ export function useBoard(
         reads = new AbortController();
         context.live.departed.clear();
         context.live.batch.clear();
+        context.live.queued.clear(); // round 4 (finding 7): the queued units of the old view go
       },
       request: async (call) => {
-        if (!mounted || !sessionOpen(mark)) {
+        // Round 4 (finding 3): the running unit's token is checked before each request and after
+        // each answer, so a live reload of a closed connection applies nothing.
+        const runningStale = () => context.running !== null && stale(context, context.running);
+        if (!mounted || !sessionOpen(mark) || runningStale()) {
           throw new BoardClosed();
         }
         const answer = await call();
@@ -681,6 +694,9 @@ export function useBoard(
           if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
             latest.current.onSignedOut();
           }
+          throw new BoardClosed();
+        }
+        if (runningStale()) {
           throw new BoardClosed();
         }
         return answer;
@@ -775,7 +791,8 @@ export function useBoard(
       for (const status of statuses) {
         if (!ctx.live.queued.has(status)) {
           ctx.live.queued.add(status);
-          void unit(() => liveReload(ctx, status, epoch), true, { access: ctx.access, epoch });
+          const token: Token = { access: ctx.access, epoch, view: ctx.generation() };
+          void unit(() => liveReload(ctx, status, epoch), true, token);
         }
       }
     },

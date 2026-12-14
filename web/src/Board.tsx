@@ -108,9 +108,15 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Round 3 (AC-29): a denied board read clears the saved notice, its task ID and the link.
   const notes: BoardNotes = {
     saved: setHidden,
+    // Round 4 (finding 4, AC-29): a denied board read (403 or 404) also closes the create form,
+    // with no focus move, and drops the filter options, as a live purge does. The denial message
+    // stays. `filterOptions` exists when a read answers.
     denied: () => {
       setNotice("");
       setHidden(null);
+      purging.current = formOpen;
+      setFormOpen(false);
+      filterOptions.reset();
     },
   };
   const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);

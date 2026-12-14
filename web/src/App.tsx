@@ -123,6 +123,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const sessionSignal = useRef<SessionSignal | null>(null);
   // Round 3 (PM-109 A): true after the first confirmed signed-in answer of this document.
   const confirmedOnce = useRef(false);
+  // Round 4 (finding 1): true after the first /me answer of this document applied.
+  const answeredOnce = useRef(false);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -225,6 +227,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         checking.current = false;
         setAdminCheck("ok");
         setInboxDenied(false);
+        answeredOnce.current = true;
         setSession(
           me === null
             ? { status: "signed-out" }
@@ -344,6 +347,11 @@ export function App({ navigate = replaceLocation }: AppProps) {
       sessionSignal.current = openSessionSignal(() => {
         if (lastUser.current !== null) {
           unmountScreens();
+          void read("background");
+        } else if (!answeredOnce.current) {
+          // Round 4 (finding 1): a loading tab. Its pending /me answer can predate the signal, so
+          // the boundary makes it stale, and only a /me read after the signal can show a user.
+          boundary();
           void read("background");
         }
       });
