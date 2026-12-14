@@ -18,22 +18,38 @@ from fastapi import FastAPI
 import pm.modules.tasks.assignment as assignment_module
 from access_support import World, get, run
 from detail_support import (
+    DATA,
     DETAIL_KEYS,
     INTRANET,
+    PLATFORM,
     RESEARCH,
     USER_REF_KEYS,
     assign,
+    assigned_names,
     candidates,
     count,
     events,
     new_task,
     notifications,
+    patch_task,
+    team_names,
     unassign,
 )
 from pm.common.pagination import encode_cursor
 from pm.modules.notifications.service import record_assignment_notification
 from pm.modules.tasks.assignees import candidates_context
-from task_support import CARD_KEYS, INVALID_CURSOR, INVALID_REFERENCE, board, column, task_row
+from task_support import (
+    CARD_KEYS,
+    INVALID_CURSOR,
+    INVALID_REFERENCE,
+    board,
+    board_order,
+    column,
+    move,
+    reorder,
+    task_row,
+    titles,
+)
 
 
 def _names(body: dict[str, Any]) -> list[str]:
@@ -255,3 +271,106 @@ async def test_candidate_cursor_of_ineligible_user(app: FastAPI, world: World, p
     assert (result.status, result.json()) == (400, INVALID_CURSOR)
     eligible = encode_cursor(candidates_context(task_id), [str(world.users["admin"])])
     assert (await candidates(owner, created["id"], f"cursor={eligible}")).status == 200
+
+
+# ---- Packet 049 (DEC-47.6): tests for built behaviour ----
+
+
+# Packet 049 AC1 (TK-03, AC-08, AT-05): each of two assignees has the same write authority. The
+# assignee added first is no lead. The task belongs to team Data, and neither assignee is a member
+# of Data. Both add orders run, so each actor acts once as the first assignee and once as the
+# second. Each one edits the task and moves the card. While both
+# are still assigned, each one adds a third person, Admin. Then each one removes the other
+# assignee and adds them again. Each write is checked by its stored effect and its actor.
+@pytest.mark.parametrize("first", ["stranger", "contributor"])
+@pytest.mark.parametrize("actor", ["stranger", "contributor"])
+async def test_assignees_have_equal_authority(
+    app: FastAPI, world: World, actor: str, first: str
+) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_task(owner, team=DATA, project=INTRANET, title="Shared")
+    task_id = created["id"]
+    assert (await task_row(world.engine, task_id))["team_id"] == str(DATA)
+    second = "contributor" if first == "stranger" else "stranger"
+    for person in (first, second):  # both add orders run
+        assert "Data" not in await team_names(world.engine, world.users[person])
+        assert (await assign(owner, task_id, world.users[person])).status == 201
+    assert await assigned_names(world.engine, task_id) == ["Contributor", "Stranger"]
+    other = "contributor" if actor == "stranger" else "stranger"
+    browser = await world.browser(app, actor)
+    edited = await patch_task(browser, task_id, {"title": f"By {actor}"}, if_match=1)
+    assert edited.status == 200, edited.body
+    assert _names(edited.json()) == ["Contributor", "Stranger"]
+    assert all(set(person) == USER_REF_KEYS for person in edited.json()["assignees"])
+    assert (await task_row(world.engine, task_id))["title"] == f"By {actor}"
+    row = await task_row(world.engine, task_id)
+    current = {**created, "workflow_revision": row["workflow_revision"],
+               "scope_revision": row["scope_revision"]}  # fmt: skip
+    moved = await move(browser, current, "in_progress")
+    assert moved.status == 200, moved.body
+    assert (await task_row(world.engine, task_id))["workflow_state"] == "in_progress"
+    added = await assign(browser, task_id, world.users["admin"])  # both originals still assigned
+    assert added.status == 201, added.body
+    everyone = ["Admin", "Contributor", "Stranger"]
+    assert await assigned_names(world.engine, task_id) == everyone
+    removed = await unassign(browser, task_id, world.users[other])
+    assert removed.status == 200, removed.body
+    assert _names(removed.json()) == ["Admin", actor.capitalize()]
+    assert await assigned_names(world.engine, task_id) == ["Admin", actor.capitalize()]
+    assert (await assign(browser, task_id, world.users[other])).status == 201
+    assert await assigned_names(world.engine, task_id) == everyone
+    written = (await events(world.engine, task_id))[3:]  # after the create and two adds
+    assert [(event["action"], event["actor_id"]) for event in written] == [
+        (action, str(world.users[actor]))
+        for action in (
+            "task.edited",
+            "task.workflow_changed",
+            "task.assignee_added",
+            "task.assignee_removed",
+            "task.assignee_added",
+        )
+    ]
+    admin_added = written[2]
+    assert admin_added["details"] == {"user_id": str(world.users["admin"])}
+
+
+async def _ranks(world: World, task_id: str) -> tuple[str, str]:
+    row = await task_row(world.engine, task_id)
+    return row["project_board_rank"], row["team_board_rank"]
+
+
+# Packet 049 AC3 (KX-04, AT-95 bullet 5): an assignee removal keeps the card position on the
+# project board and on the team board. A is first reordered on both boards, so its ranks are
+# neither its creation ranks nor the bottom. After each removal: the stored assignees, both ranks
+# and both column orders. The addition is in `test_cards_show_assignees`.
+async def test_assignee_removal_keeps_position(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    names = ("A", "B", "C", "D")
+    cards = {name: await new_task(owner, project=INTRANET, title=name) for name in names}
+    moved = cards["A"]["id"]
+    created_ranks = await _ranks(world, moved)
+    placed = await reorder(owner, moved, before_id=cards["C"]["id"], after_id=cards["D"]["id"])
+    assert placed.status == 200, placed.body
+    placed = await reorder(owner, moved, board="team", before_id=cards["B"]["id"],
+                           after_id=cards["C"]["id"])  # fmt: skip
+    assert placed.status == 200, placed.body
+    project_order, team_order = ["B", "C", "A", "D"], ["B", "A", "C", "D"]
+    assert await board_order(world.engine, "project", INTRANET, "todo") == project_order
+    assert await board_order(world.engine, "team", PLATFORM, "todo") == team_order
+    for person in ("contributor", "stranger"):
+        assert (await assign(owner, moved, world.users[person])).status == 201
+    assert await assigned_names(world.engine, moved) == ["Contributor", "Stranger"]
+    ranks = await _ranks(world, moved)
+    assert ranks[0] != created_ranks[0] and ranks[1] != created_ranks[1]
+    # Right before the first removal: the assignees, the ranks and both column orders
+    assert await board_order(world.engine, "project", INTRANET, "todo") == project_order
+    assert await board_order(world.engine, "team", PLATFORM, "todo") == team_order
+    for person, left in (("contributor", ["Stranger"]), ("stranger", [])):
+        removed = await unassign(owner, moved, world.users[person])
+        assert removed.status == 200, removed.body
+        assert _names(removed.json()) == left
+        assert await assigned_names(world.engine, moved) == left
+        assert await _ranks(world, moved) == ranks
+        assert titles((await board(owner, INTRANET)).json(), "todo") == project_order
+        assert await board_order(world.engine, "project", INTRANET, "todo") == project_order
+        assert await board_order(world.engine, "team", PLATFORM, "todo") == team_order

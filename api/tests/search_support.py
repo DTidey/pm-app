@@ -116,3 +116,12 @@ async def found(browser: Browser, term: str) -> list[str]:
     body: dict[str, Any] = result.json()
     assert body["total"] == len(body["items"])
     return ids(body)
+
+
+async def hits(browser: Browser, term: str) -> list[tuple[str, str]]:
+    """Packet 049: like `found()`, but each hit keeps its task ID: (id, display_id)."""
+    result = await search(browser, term, "limit=200")
+    assert result.status == 200, result.body
+    body: dict[str, Any] = result.json()
+    assert body["total"] == len(body["items"])
+    return [(item["id"], item["display_id"]) for item in body["items"]]
