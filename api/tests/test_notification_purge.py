@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from access_support import LIMITS, World, value
 from detail_support import PRIVATE, RESEARCH
 from inbox_support import leave_platform, notify
+from lock_wait_support import backend_pid, wait_until_blocked_by
 from outbox_support import HubProbe, highest_pos, outbox_after, running_hub
 from pm.live import purge as live_purge
 from pm.live.hub import HubEvent
@@ -199,7 +200,8 @@ async def test_adversarial_suspended_recipient(world: World, runtime: AsyncEngin
 
 
 # AC8: the purge takes `disclosure_revision` FOR SHARE first (DEC-29.4). An access change that
-# holds it FOR UPDATE makes the purge wait.
+# holds it FOR UPDATE makes the purge wait. Packet 052: the test waits for a backend that the
+# access change blocks, not for a fixed time.
 async def test_purge_waits_for_an_access_change(
     world: World, runtime: AsyncEngine, clean_identity: Engine
 ) -> None:
@@ -207,8 +209,9 @@ async def test_purge_waits_for_an_access_change(
     async with world.engine.connect() as connection:
         transaction = await connection.begin()
         await connection.exec_driver_sql("SELECT value FROM disclosure_revision FOR UPDATE")
+        holder_pid = await backend_pid(connection)
         purge = asyncio.create_task(_purge(runtime))
-        await asyncio.sleep(0.5)
+        await wait_until_blocked_by(world.engine, holder_pid)
         assert not purge.done()
         await transaction.commit()
     assert await asyncio.wait_for(purge, 10) == (1, 1)

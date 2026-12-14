@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -34,6 +34,7 @@ from live_support import (
     set_absolute_deadline,
     until,
 )
+from lock_wait_support import backend_pid, wait_until_blocked_by
 from pm.auth.sessions import delete_session, lock_session
 from pm.auth.tokens import csrf_token, session_token_hash
 from pm.live import connection as connection_module
@@ -41,7 +42,6 @@ from pm.live import handoff as handoff_module
 from pm.live.handoff import Outcome, Result, hand_off
 from pm.live.hub import LiveHub
 from pm.live.protocol import frame
-from test_lock_order_assignees import _wait_until_blocked_by
 
 WAITING_ON_LOCK = (
     "SELECT count(*) FROM pg_stat_activity WHERE usename = :role"
@@ -158,7 +158,7 @@ async def test_hand_off_holds_lock_first(
     pids: list[int] = []
 
     async def recording(connection: AsyncConnection, *args: Any) -> float | None:
-        pids.append(int(await connection.scalar(text("SELECT pg_backend_pid()"))))
+        pids.append(await backend_pid(connection))
         return await lock_session(connection, *args)
 
     monkeypatch.setattr(handoff_module, "lock_session", recording)
@@ -179,7 +179,7 @@ async def test_hand_off_holds_lock_first(
         await asyncio.wait_for(entered.wait(), 10)
         held_pid = pids[-1]  # the connection runs one hand-off at a time: this one waits
         sign_out = asyncio.create_task(browser.logout(csrf_token(token)))
-        await _wait_until_blocked_by(world.engine, held_pid)
+        await wait_until_blocked_by(world.engine, held_pid)
         assert not sign_out.done()  # the DELETE waits for the hand-off
         release.set()
         assert json.loads(await client.recv()) == {"type": "test.frame"}

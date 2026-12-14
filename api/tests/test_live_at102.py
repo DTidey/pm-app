@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
 
 from access_support import World
 from admin_support import PLATFORM, send
@@ -28,6 +27,7 @@ from live_support import (
     only_connection,
     until,
 )
+from lock_wait_support import backend_pid, wait_until_blocked_by
 from pm.auth import sessions as sessions_module
 from pm.auth.tokens import csrf_token
 from pm.live import handoff as handoff_module
@@ -51,7 +51,6 @@ from subscription_support import (
 )
 from task_support import create_task
 from test_live_send_deadline import record_writes
-from test_lock_order_assignees import _wait_until_blocked_by
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18)
 EVENT = {"type": "column.changed", "sub": "r", "column": "todo", "change": "created"}
@@ -98,7 +97,7 @@ def gate_after_check(monkeypatch: pytest.MonkeyPatch) -> Gate:
         result = await real(connection, user_id, checks)
         if any(check is not None for check in checks):
             if gate.armed:
-                gate.pid = await connection.scalar(text("SELECT pg_backend_pid()"))
+                gate.pid = await backend_pid(connection)
             await gate.wait()
         return result
 
@@ -133,7 +132,7 @@ async def test_point1_hand_off_first(
         await asyncio.wait_for(gate.entered.wait(), 10)
         assert gate.pid is not None
         removal = asyncio.create_task(_remove(app, world))
-        await _wait_until_blocked_by(world.engine, gate.pid)
+        await wait_until_blocked_by(world.engine, gate.pid)
         assert not removal.done()  # FOR UPDATE waits for the FOR SHARE of the hand-off
         gate.armed = False
         gate.opened.set()
@@ -288,7 +287,7 @@ async def test_hand_off_first_sign_out_waits(
         await asyncio.wait_for(gate.entered.wait(), 10)
         assert gate.pid is not None
         sign_out = asyncio.create_task(contributor.logout(csrf_token(token)))
-        await _wait_until_blocked_by(world.engine, gate.pid)
+        await wait_until_blocked_by(world.engine, gate.pid)
         assert not sign_out.done()
         gate.armed = False
         gate.opened.set()
