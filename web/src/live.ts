@@ -7,6 +7,8 @@
 // 1 to 30 seconds (P, ARCHITECTURE.md 6.8). A 4001 close means that the session ended: the client
 // stops and tells the app, which hides the content and reads /me (AT-108, AC-29 rule 7).
 
+import { currentDoubt, raiseDoubt, settleDoubt } from "./sessionGate";
+
 export const LIVE_PATH = "/api/v1/live";
 export const LIVE_SUBPROTOCOL = "pm.live.v1";
 
@@ -142,6 +144,8 @@ export class LiveClient {
   // Round 3 (finding 6): true while the /me check runs. A wake event does not end this wait, so
   // no socket opens with the CSRF token of a session that can be over.
   private verifying = false;
+  // Round 5 (blocker 1): the session doubt when `hello` went out. The first valid frame settles it.
+  private doubtAtHello = 0;
   private readonly entries = new Set<Entry>();
   private readonly bySub = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
@@ -268,6 +272,7 @@ export class LiveClient {
     }
     this.armWatchdog();
     // Spec 025 section a: the first message is `hello` with the CSRF token of the session.
+    this.doubtAtHello = currentDoubt();
     this.send({ type: "hello", csrf_token: this.options.csrfToken });
     this.setState("open");
     for (const entry of this.entries) {
@@ -293,8 +298,11 @@ export class LiveClient {
     this.armWatchdog();
     if (!this.heard) {
       // The first valid frame proves that the server accepted `hello`: the backoff starts again.
+      // Round 5 (blocker 1): it also proves the session of the shown user, so it settles the
+      // session doubt of before the `hello`.
       this.heard = true;
       this.attempt = 0;
+      settleDoubt(this.doubtAtHello);
     }
     if (entry === undefined) {
       return; // a heartbeat
@@ -331,6 +339,8 @@ export class LiveClient {
     }
     const heard = this.heard;
     this.detach();
+    // Round 5 (blocker 1): every close (a 4003 eviction, a reconnect, a session end) is a doubt.
+    raiseDoubt();
     this.resetEntries(code === SESSION_ENDED);
     if (code === SESSION_ENDED) {
       // Spec 027: the session ended. No reconnect. The app hides the content and reads /me.

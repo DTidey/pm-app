@@ -506,8 +506,10 @@ test.each(CHANGES.flatMap((change) => [[change, "queued"], [change, "held by a d
     const navigate = vi.fn();
     const blocker = deferred();
     const counts = { board: 0, blocked: 0, create: 0 };
+    // Round 5: after a socket close, the doubt check reads /me, and the session is still A
+    const afterwards = () => (change === "socket close" ? json(ME) : new Response("{}", { status: 401 }));
     stubApi({
-      "GET /api/v1/me": sequence(() => json(ME), () => new Response("{}", { status: 401 })),
+      "GET /api/v1/me": sequence(() => json(ME), afterwards),
       [BOARD]: () => {
         counts.board += 1;
         return json(board([card(1, "todo"), card(2, "todo")]));
@@ -712,4 +714,52 @@ test.each([
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   // A signed-out tab loads no board. B loads the board of B only
   expect(boards).toBe(shown === "Sign in" ? 0 : 1);
+});
+
+// ---- Round 5 of packet 029 (Codex review of 3df2f47, David, PM-114 A) ----
+
+// Round 5 (blocker 1): the evicted tab of A keeps the user bar of A. B signs in from another tab,
+// and the cookie now belongs to B. The signal of B is held, so this tab does not know yet. A
+// Refresh of the board answers with the cards of B. The answer waits for the /me check, /me
+// shows B, and the account-change purge runs. No frame shows the cards of B under the bar of A
+test("an evicted tab never shows the board answer of B under the user bar of A", async () => {
+  useFakeChannel();
+  let cookieOfB = false;
+  stubApi({
+    "GET /api/v1/me": () => json(cookieOfB ? ME_B : ME),
+    [BOARD]: () =>
+      json(board([cookieOfB ? { ...card(2, "todo"), title: "B secret" } : { ...card(1, "todo"), title: "A card" }])),
+  });
+  let mixed = false;
+  const observer = new MutationObserver(() => {
+    const text = document.body.textContent ?? "";
+    mixed ||= text.includes("Ada Lovelace") && text.includes("B secret");
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.serverClose(4003);
+  await screen.findByText(/^Reconnecting/);
+  cookieOfB = true; // B signs in from another tab. Its signal is held
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("Bea Byte");
+  await screen.findByText("B secret");
+  observer.disconnect();
+  expect(mixed, "a frame with the bar of A and the cards of B").toBe(false);
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(screen.queryByText("A card")).toBeNull();
+});
+
+// Round 5 (blocker 1): the first valid frame of a new connection settles the doubt of a
+// reconnect, so the board loads after a reconnect need no extra /me read
+test("after a reconnect, the first valid frame settles the doubt", async () => {
+  const mock = stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.serverClose(1012);
+  window.dispatchEvent(new Event("online"));
+  server.accept();
+  await screen.findByText("Live");
+  await settle();
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1);
 });

@@ -22,7 +22,13 @@ import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
-import { endSession } from "./sessionGate";
+import {
+  currentDoubt,
+  endSession,
+  raiseDoubt,
+  registerConfirmer,
+  settleDoubt,
+} from "./sessionGate";
 import { SESSION_CHANGED, type SessionSignal, openSessionSignal } from "./sessionSignal";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
@@ -161,12 +167,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   useEffect(() => {
     let active = true;
-    const read = (interaction: Interaction) => {
+    const read = (interaction: Interaction): Promise<boolean> => {
       const id = ++sentReads.current;
+      // Round 5 (blocker 1): an applied answer settles the session doubts of before this read.
+      const doubtAtStart = currentDoubt();
       // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
-      const apply = async (me: Me | null, confirmed = true) => {
+      const apply = async (me: Me | null, confirmed = true): Promise<boolean> => {
         if (!active || id <= appliedRead.current) {
-          return;
+          return false;
         }
         appliedRead.current = id;
         const change = ++generation.current;
@@ -191,7 +199,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // This covers every /me path: page load, focus refresh, resume, back-forward restore,
         // account switch and the access re-check.
         if (!active || generation.current !== change) {
-          return;
+          return false;
         }
         if (lastUser.current !== (me?.id ?? null)) {
           sessionEpoch.current += 1;
@@ -228,16 +236,18 @@ export function App({ navigate = replaceLocation }: AppProps) {
         setAdminCheck("ok");
         setInboxDenied(false);
         answeredOnce.current = true;
+        settleDoubt(doubtAtStart);
         setSession(
           me === null
             ? { status: "signed-out" }
             : { status: "signed-in", me, epoch: sessionEpoch.current },
         );
+        return true;
       };
       // A failed page-load read shows the sign-in link. A failed focus refresh changes nothing,
       // except that a pending admin re-check becomes "failed" (round 4). The admin screens stay
       // closed then, and the user can check again.
-      const failed = () => {
+      const failed = (): Promise<boolean> | boolean => {
         if (interaction === "user") {
           return apply(null, false);
         }
@@ -245,6 +255,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           checking.current = false;
           setAdminCheck("failed");
         }
+        return false;
       };
       return fetchMe(interaction).then((me) => apply(me), failed);
     };
@@ -338,13 +349,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
     };
     liveSignals.current = {
       ended: () => void sessionEnded(),
-      check: () => read("background"),
+      check: () => read("background").then(() => undefined),
     };
     const openSignal = () => {
       sessionSignal.current?.close();
       // A signal is not a confirmation, and its content is never read: it only starts the
       // unmount, which cancels the queued work, and the /me read. /me then decides.
       sessionSignal.current = openSessionSignal(() => {
+        raiseDoubt(); // round 5 (blocker 1)
         if (lastUser.current !== null) {
           unmountScreens();
           void read("background");
@@ -364,6 +376,17 @@ export function App({ navigate = replaceLocation }: AppProps) {
       sessionSignal.current = null;
     };
     window.addEventListener("pagehide", pageHidden);
+    // Round 5 (blocker 1): the /me check of the session doubt. One /me read through the normal
+    // path: the same user confirms the board answer, and another user or none runs the
+    // account-change purge there, so the answer is dropped.
+    registerConfirmer(async () => {
+      const shown = lastUser.current;
+      if (shown === null) {
+        return false;
+      }
+      const applied = await read("background");
+      return applied && lastUser.current === shown;
+    });
     return () => {
       active = false;
       recheckAccess.current = null;
@@ -371,6 +394,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       sessionSignal.current?.close();
       sessionSignal.current = null;
       window.removeEventListener("pagehide", pageHidden);
+      registerConfirmer(null);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);

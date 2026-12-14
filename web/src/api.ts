@@ -3,6 +3,8 @@
 // SES-01 item 3: only a request that comes directly from a user action carries
 // `X-PM-Interaction: user`. Refetches, polling and prefetches never carry it.
 
+import { confirmSession, doubtMark } from "./sessionGate";
+
 export type Interaction = "user" | "background";
 
 export type Role = "portfolio_viewer" | "contributor" | "service_administrator";
@@ -127,11 +129,19 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
 }
 
 // One request, read as JSON on success. A network error is a failure, never an exception.
+// Packet 029 round 5 (blocker 1): the one place of the session doubt. A request that starts
+// during a doubt (a 4003 eviction, a live close, a session signal) gives its answer only after
+// /me confirms the shown user. Another user runs the account-change purge, and the answer is a
+// failure. Every screen read and write uses this function. /me itself does not.
 export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
+  const doubtAt = doubtMark();
   let response: Response;
   try {
     response = await apiFetch(path, options);
   } catch {
+    return { kind: "failed" };
+  }
+  if (doubtAt !== 0 && !(await confirmSession(doubtAt))) {
     return { kind: "failed" };
   }
   if (!response.ok) {

@@ -584,6 +584,12 @@ async function liveReload(ctx: Context, status: WorkflowState, epoch: number): P
     ctx.live.batch.add(status);
     const now = new Set((columnOf(after, status)?.items ?? []).map((item) => item.id));
     noteDeparted(ctx, status, items.filter((item) => !now.has(item.id)).map((item) => item.id));
+  } else if (outcome.kind === "failed" && outcome.denied !== undefined) {
+    // Round 5 (blocker 2, AC-29): a live column reload that the API denies is a board denial.
+    // The board purge runs: the cards, the project name, the create form and the filter options
+    // go, and the denial message shows.
+    ctx.apply({ kind: outcome.denied });
+    return;
   } else if (outcome.kind === "failed") {
     ctx.report("", outcome.message);
   }
@@ -687,6 +693,8 @@ export function useBoard(
         if (!mounted || !sessionOpen(mark) || runningStale()) {
           throw new BoardClosed();
         }
+        // Round 5 (blocker 1): `requestJson` holds an answer of a session doubt until /me confirms
+        // the shown user. A purge there ends the session, and the check below drops the answer.
         const answer = await call();
         if (!mounted || !sessionOpen(mark)) {
           // Review round 6: a 401 ends the session for the whole app, not only for this board

@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { registerAdminGate } from "./adminSession";
+import { resetDoubt } from "./sessionGate";
 import { InertSocket } from "./liveTestSupport";
 import { takeUnexpectedRequests, testGate } from "./testSupport";
 
@@ -14,6 +15,7 @@ globalThis.WebSocket = InertSocket as unknown as typeof WebSocket;
 let restoreGate: () => void = () => undefined;
 
 beforeEach(() => {
+  resetDoubt();
   testGate.lost.mockReset();
   testGate.signedOut.mockReset();
   testGate.open = true;
