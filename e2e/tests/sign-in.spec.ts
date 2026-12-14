@@ -10,6 +10,7 @@ import {
   signIn,
   signOut,
   signedInText,
+  navigateToApi,
   openJson,
   sortedNames,
 } from "./support";
@@ -27,6 +28,17 @@ for (const person of Object.values(USERS)) {
     await test.step("GET /api/v1/projects in the same browser", async () => {
       const projects = await openJson<{ items: Named[] }>(page, "/api/v1/projects");
       expect(sortedNames(projects.items)).toEqual([...expected.projects].sort());
+    });
+
+    // Packet 051 (DEC-48): a navigation sends no X-PM-CSRF-Token, so it reads nothing.
+    await test.step("GET /api/v1/projects by navigation: 401 session_changed", async () => {
+      const answer = await navigateToApi(page, "/api/v1/projects");
+      expect(answer.status).toBe(401);
+      expect(answer.body).toEqual({
+        type: "session_changed",
+        title: "The session changed. Read /api/v1/me again.",
+        status: 401,
+      });
     });
 
     await test.step("GET /api/v1/teams in the same browser", async () => {

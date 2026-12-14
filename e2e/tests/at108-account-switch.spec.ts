@@ -557,14 +557,18 @@ function expectWriteOrder(
 // Round 3 (packet 048): the real answer of the server for B, read in the page with the session
 // cookie of B. A 200 body gets Data warehouse as its project. Any other status passes through
 // unchanged. A read that the page cancelled cannot get an answer.
+// Packet 051 (DEC-48): the real read carries the token of the held read. A read of A from before
+// the switch therefore gets the real 401 session_changed.
 function warehouseAnswer(path: string, warehouse: Named): Answer {
   return async (page, route) => {
+    const token = route.request().headers()["x-pm-csrf-token"] ?? "";
     const real = await page.evaluate(
-      async ({ url, header }) => {
-        const response = await fetch(url, { cache: "no-store", headers: { [header]: "1" } });
+      async ({ url, header, token }) => {
+        const headers = { [header]: "1", "X-PM-CSRF-Token": token };
+        const response = await fetch(url, { cache: "no-store", headers });
         return { status: response.status, body: await response.text() };
       },
-      { url: path, header: BYPASS },
+      { url: path, header: BYPASS, token },
     );
     let body = real.body;
     if (real.status === 200) {
