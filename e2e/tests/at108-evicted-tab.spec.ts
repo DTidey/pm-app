@@ -5,13 +5,21 @@
 // of the last tab in Chromium, so plain sockets fill the limit.) A signs out in the second tab.
 // The session-end signal over BroadcastChannel reaches the evicted tab, which clears with no
 // focus. Every frame of that tab passes the strict check.
-import { expect, test } from "@playwright/test";
+// Round 3 (PM-109 A, finding 4): the second case has no sign-out. B signs in through Dex in a
+// fresh tab, and the callback ends the session of A. The evicted tab of A has no socket for the
+// 4001. The fresh tab of B posts "session-changed", and the evicted tab shows only B.
+import { type Page, expect, test } from "@playwright/test";
 
 import {
   currentAccount,
   expectIdOnlyAddresses,
+  expectSignedInAs,
   expectSignedOut,
+  firstUserTexts,
   historyWriteProblems,
+  loginOnDex,
+  onlyFirst,
+  onlyFirstIds,
   project,
   recordAddresses,
   recordApiCaching,
@@ -28,6 +36,16 @@ const person = USERS.owner;
 // The P limit of ARCHITECTURE.md 6.8: 10 connections for each session. With the board tab and
 // the app socket of the second tab, ten more sockets pass the limit.
 const EXTRA_SOCKETS = 10;
+
+// Ten plain sockets of the session of the page: the registry closes the oldest connection of the
+// session with 4003.
+async function fillSessionLimit(page: Page): Promise<void> {
+  await page.evaluate((count) => {
+    const url = `wss://${location.host}/api/v1/live`;
+    const held = Array.from({ length: count }, () => new WebSocket(url, "pm.live.v1"));
+    (window as unknown as { pmE2eSockets?: WebSocket[] }).pmE2eSockets = held;
+  }, EXTRA_SOCKETS);
+}
 
 test("a tab evicted with 4003 clears with no focus when another tab signs out (AT-108)", async ({
   context,
@@ -55,11 +73,7 @@ test("a tab evicted with 4003 clears with no focus when another tab signs out (A
     await expect(other.getByRole("link", { name: "Data warehouse" })).toBeVisible();
     // The session now has two live connections. Ten more sockets of the same session make the
     // registry close the oldest one, the board tab, with 4003 (P limit of ARCHITECTURE.md 6.8).
-    await other.evaluate((count) => {
-      const url = `wss://${location.host}/api/v1/live`;
-      const held = Array.from({ length: count }, () => new WebSocket(url, "pm.live.v1"));
-      (window as unknown as { pmE2eSockets?: WebSocket[] }).pmE2eSockets = held;
-    }, EXTRA_SOCKETS);
+    await fillSessionLimit(other);
     // The evicted tab shows Reconnecting and does not reconnect on a timer (web/src/live.ts).
     await expect(first.getByText(/^Reconnecting/)).toBeVisible();
   });
@@ -80,6 +94,63 @@ test("a tab evicted with 4003 clears with no focus when another tab signs out (A
     expect(tabs.reportsOf(evicted).leaks(0, forbidden), "frames of the evicted tab").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
     const phases = sessionEndPhases(historyWrites, firstAccount, endFrom);
+    expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
+    expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
+  });
+});
+
+test("a fresh-tab sign-in of B clears the evicted tab of A with no focus (AT-108)", async ({
+  context,
+}) => {
+  const caching = recordApiCaching(context);
+  const historyWrites = await recordHistoryWrites(context);
+  const tabs = await recordTabs(context);
+  const first = await context.newPage();
+  const addresses = [recordAddresses(first)];
+  const data = await test.step("A signs in and opens the board", async () => {
+    await signIn(first, person);
+    return visibleData(first);
+  });
+  const firstAccount = await currentAccount(first);
+  const boardPath = `/projects/${project(data, "Data warehouse").id}`;
+
+  await test.step("a second tab of A fills the session limit, then closes: the board tab waits", async () => {
+    await first.goto(boardPath);
+    await expect(first.getByText("Live", { exact: true })).toBeVisible();
+    const other = await context.newPage();
+    addresses.push(recordAddresses(other));
+    await other.goto("/projects");
+    await expect(other.getByRole("link", { name: "Data warehouse" })).toBeVisible();
+    await fillSessionLimit(other);
+    await expect(first.getByText(/^Reconnecting/)).toBeVisible();
+    await other.close();
+  });
+  await waitForStableView(first);
+
+  const switchFrom = historyWrites.length;
+  const fresh = await context.newPage();
+  addresses.push(recordAddresses(fresh));
+  const secondData = await test.step("B signs in through Dex in a fresh tab", async () => {
+    tabs.arm();
+    await fresh.goto("/auth/login");
+    await loginOnDex(fresh, USERS.contributor);
+    return visibleData(fresh);
+  });
+  const secondAccount = await currentAccount(fresh);
+  const hiddenForSecond = onlyFirstIds(data, secondData);
+  const forbidden = firstUserTexts(person, onlyFirst(data, secondData));
+
+  await test.step("the evicted tab of A shows only B, with no focus", async () => {
+    await expectSignedInAs(first, USERS.contributor, forbidden, hiddenForSecond);
+  });
+
+  await test.step("no frame of the evicted tab after the switch showed data of A", async () => {
+    expect(tabs.reportsOf(first).leaks(0, forbidden), "frames of the evicted tab").toEqual([]);
+    expectIdOnlyAddresses(addresses.flat(), forbidden);
+    const phases = [
+      { from: 0, context: { account: firstAccount } },
+      { from: switchFrom, context: { account: secondAccount, hidden: hiddenForSecond } },
+    ];
     expect(historyWriteProblems(historyWrites, forbidden, phases), "history writes").toEqual([]);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });

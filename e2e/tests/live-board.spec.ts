@@ -3,7 +3,7 @@
 // change with no reload and no Refresh, and its connection indicator shows Live. The whole live
 // path runs: the outbox, the hub, Nginx, the WebSocket and the column reload of the web client.
 // Packet 033 measures the time (AT-130).
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, type WebSocketRoute, expect, test } from "@playwright/test";
 
 import { USERS, card, column, signIn } from "./support";
 
@@ -44,6 +44,21 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
   const contextA = await browser.newContext();
   const contextB = await browser.newContext();
   const a = await contextA.newPage();
+  // Packet 029 round 3 (finding 8): the live socket of B passes through the test, so the test can
+  // add one control frame. Every frame of the page and the server passes through unchanged.
+  let pageSocket: WebSocketRoute | null = null;
+  let boardSub = "";
+  await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
+    const server = route.connectToServer();
+    route.onMessage((message) => {
+      const sent = JSON.parse(String(message)) as { type?: string; sub?: string; topic?: string };
+      if (sent.type === "subscribe" && String(sent.topic).startsWith("project-board:")) {
+        boardSub = String(sent.sub);
+      }
+      server.send(message);
+    });
+    pageSocket = route;
+  });
   const b = await contextB.newPage();
 
   const { projectId, tasks } = await test.step("A creates a project with three tasks", async () => {
@@ -136,6 +151,31 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
     await expect(button).toBeFocused();
     await expect(button).not.toHaveAttribute("aria-disabled");
     await b.unroute(isReload);
+  });
+
+  await test.step("A moves the focused card of B to the top: its Up button keeps the focus", async () => {
+    // Packet 029 round 3 (finding 8): the card becomes first, so Up is a position that it cannot
+    // take. The button stays focusable and inactive, and the focus stays on it.
+    const up = card(column(b, "To Do"), TITLES[1]).getByRole("button", { name: /^Move T-\d+ up$/ });
+    await up.focus();
+    await write(a, `/api/v1/tasks/${tasks[1].id}/reorder`, { board: "project", column: "todo", to: "top" });
+    await expect.poll(() => titlesOf(b, "To Do")).toEqual([TITLES[1], TITLES[2]]);
+    await expect(up).toBeFocused();
+    await expect(up).toHaveAttribute("aria-disabled", "true");
+    await expect(up).toBeEnabled();
+  });
+
+  await test.step("a live purge closes the focused create form of B with no focus move", async () => {
+    // Packet 029 round 3 (finding 8): the test adds a view.refetch frame. The purge closes the
+    // form, and no control takes the focus: not Create task, not Refresh, not the heading.
+    await b.getByRole("button", { name: "Create task" }).click();
+    await expect(b.getByLabel("Title")).toBeFocused();
+    expect(boardSub, "the board subscription of B").not.toBe("");
+    (pageSocket as WebSocketRoute | null)?.send(JSON.stringify({ type: "view.refetch", sub: boardSub }));
+    await expect(b.getByLabel("Title")).toHaveCount(0);
+    await expect(b.getByRole("button", { name: "Create task" })).toBeVisible();
+    const focused = await b.evaluate(() => document.activeElement === document.body);
+    expect(focused, "the focus after the purge").toBe(true);
   });
 
   await test.step("B's page never reloaded, and the board still shows Live", async () => {
