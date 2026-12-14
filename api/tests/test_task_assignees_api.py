@@ -278,16 +278,21 @@ async def test_candidate_cursor_of_ineligible_user(app: FastAPI, world: World, p
 
 # Packet 049 AC1 (TK-03, AC-08, AT-05): each of two assignees has the same write authority. The
 # assignee added first is no lead. The task belongs to team Data, and neither assignee is a member
-# of Data, so only the add order differs. Each one edits the task and moves the card. While both
+# of Data. Both add orders run, so each actor acts once as the first assignee and once as the
+# second. Each one edits the task and moves the card. While both
 # are still assigned, each one adds a third person, Admin. Then each one removes the other
 # assignee and adds them again. Each write is checked by its stored effect and its actor.
+@pytest.mark.parametrize("first", ["stranger", "contributor"])
 @pytest.mark.parametrize("actor", ["stranger", "contributor"])
-async def test_assignees_have_equal_authority(app: FastAPI, world: World, actor: str) -> None:
+async def test_assignees_have_equal_authority(
+    app: FastAPI, world: World, actor: str, first: str
+) -> None:
     owner = await world.browser(app, "owner")
     created = await new_task(owner, team=DATA, project=INTRANET, title="Shared")
     task_id = created["id"]
     assert (await task_row(world.engine, task_id))["team_id"] == str(DATA)
-    for person in ("stranger", "contributor"):  # the add order is not the name order
+    second = "contributor" if first == "stranger" else "stranger"
+    for person in (first, second):  # both add orders run
         assert "Data" not in await team_names(world.engine, world.users[person])
         assert (await assign(owner, task_id, world.users[person])).status == 201
     assert await assigned_names(world.engine, task_id) == ["Contributor", "Stranger"]

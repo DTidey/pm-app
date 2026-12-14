@@ -133,7 +133,7 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 - Security notes for reviewers/testers: AC1 and AC2 are authority tests. A future change that adds a team or assignee restriction to task writes fails them.
 
 ## Edge cases
-- AC1: the add order is not the name order, so a "first assignee" cannot hide behind the name order.
+- AC1: both add orders run. Each actor acts once as the first assignee and once as the second assignee.
 - AC1: each assignee acts in its own test case, so both the first and the second assignee are tested.
 - AC1: the third person is added while both assignees are assigned. A rule for "only the first current assignee adds people" fails the `[contributor]` case.
 - AC1: the task team is Data, and neither assignee is a member of Data. A rule for "the first assignee or a team member" fails the `[contributor]` case.
@@ -144,7 +144,7 @@ npm --prefix web test -- BoardOrder -t "cleared sort"
 - AC6: the manual order of Blocked is not the title order, so the two orders differ on screen.
 
 ## Test guidance
-- AC1 -> `api/tests/test_task_assignees_api.py::test_assignees_have_equal_authority[stranger]` and `[contributor]`
+- AC1 -> `api/tests/test_task_assignees_api.py::test_assignees_have_equal_authority` (four cases: two actors, two add orders)
 - AC2 -> `api/tests/test_task_edit_denials.py::test_member_of_another_team_writes[patch]`, `[assign]` and `[unassign]`
 - AC3 -> `api/tests/test_task_assignees_api.py::test_assignee_removal_keeps_position`
 - AC4 -> `api/tests/test_task_reorder_api.py::test_filtered_reorder_uses_visible_neighbours[up]` and `[down]`

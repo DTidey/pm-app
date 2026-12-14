@@ -91,4 +91,5 @@
 - Packets 029 and 050 run beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
 
 ## Follow-ups
-- None from round 4. Round 4 found no new edge case of the same kind.
+- AT-96 (`api/tests/test_task_reorder_api.py`, the filtered reorder test): the test reads the full board. A later test can read the column through `column_page()` too.
+- Round 4 review: the AT-05 test always added Stranger first. Hermes added the second add order, so each actor acts as the first and the second assignee.

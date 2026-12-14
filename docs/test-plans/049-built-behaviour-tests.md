@@ -25,7 +25,7 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
 | AT-139 | The same, on the board screen | Vitest | `web/src/BoardOrder.test.tsx` "Move to while sorted, then a cleared sort shows the card at the bottom" |
 
 ## Acceptance criteria coverage
-- AC1: `test_assignees_have_equal_authority[stranger]` (the assignee added first acts) and `[contributor]` (the assignee added second acts).
+- AC1: `test_assignees_have_equal_authority` runs four cases. Stranger and Contributor each act once as the assignee added first and once as the assignee added second.
 - AC2: `test_member_of_another_team_writes[patch]`, `[assign]` and `[unassign]`.
 - AC3: `test_assignee_removal_keeps_position`.
 - AC4: `test_filtered_reorder_uses_visible_neighbours[up]` and `[down]`. Vitest "Move T-5 up under a filter sends the visible neighbours" and "Move T-1 down under a filter sends the visible neighbours".
@@ -35,7 +35,7 @@ Path: `docs/test-plans/049-built-behaviour-tests.md`
 
 ## Edge cases
 - From spec:
-  - AC1: the add order (Stranger, then Contributor) is not the name order.
+  - AC1: both add orders run, so a rule for the first assignee fails one case.
   - AC1: the task team is Data. Neither assignee is a member of Data.
   - AC2: the assignee changes name Stranger, not the acting Contributor. The removal case starts with Stranger assigned.
   - AC3: A is reordered on both boards first. Its ranks differ from its creation ranks and from the bottom.
