@@ -28,6 +28,13 @@
 - Documents: the versioning row of ARCHITECTURE.md records DEC-48 as an exception.
 - Changed rule: a `401` of the old session during an account switch no longer stops the switch. The packet 034 test now expects the switch to finish.
 
+### Round 4 (final, Codex review of `43f8661`, David's answer 2026-12-14, option B)
+- Web: each 401 replaces the reason on its session handle. A discarded response no longer decides how a later 401 ends the session.
+- Server: the route walk covers a `:path` converter with a literal suffix, and the routes under a Starlette `Host`.
+- Server: the OpenAPI header uses the normalised FastAPI path, so `{id:int}` keeps its required header.
+- Documents: the spec lists the patterns that the route walk covers. Beyond them, the walk is best-effort.
+- Not fixed, by decision: findings 2, 4 and 5 of the review. "Open Risks" gives the reason for each.
+
 ### Route inventory
 Checked (the session dependency with the binding), 18 routes:
 - `GET /api/v1/projects`, `/projects/{project_id}`, `/projects/{project_id}/board`, `/projects/{project_id}/board/columns/{status}`, `/projects/{project_id}/board/people`
@@ -88,6 +95,8 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
   - The walk covers plain Starlette routes and mounted sub-applications.
   - It checks each safe method of a path on its own, so an unbound `HEAD /api/v1/me` fails.
   - A route or mount whose path parameters can match a path under `/api/v1` counts as a possible API route.
+  - The walk covers a `:path` converter with a literal prefix or suffix, and the routes under a Starlette `Host`.
+  - Beyond the patterns in "Route walk coverage", the walk is best-effort.
 - [x] AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
 - [x] AC8: OpenAPI documents `X-PM-CSRF-Token` as a required string header and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents the header or `session_changed`.
 - [x] AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`. An explicit token applies to writes only.
@@ -149,6 +158,12 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - Round 3: a write that ends after a token change skips its follow-up reads. The screen then shows the write result on the old data until the next read.
 - Round 3: the second check of the App covers a short race between an answer and its report. The check requires a `401` on the current handle. No test can schedule that race, so no test fails when only this check is removed.
 - Packet 050 (docs, PR #87) runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
+
+- Round 4, accepted (finding 2): a replacement `/me` read can reopen the screens before the purge waits out Cache Storage. The answer is the same user with a new token, so no data of another user shows.
+- Round 4, accepted (finding 4): the board filter captures the session again before the people read. A token change between the reads is the same user, and the server checks each token.
+- Round 4, accepted (finding 5): a write of the old session can update the task page and start more reads after the check. These reads belong to the same user, and the server checks each token.
+- Round 4, accepted: a discarded 401 can replace the reason of a 401 that another screen reports a moment later. Both come from the same session, and `/me` decides after either reason.
+- Round 4: the route walk is best-effort beyond the patterns in the spec, "Route walk coverage". A new kind of route needs a new inventory test.
 
 ## Follow-ups
 - Packet 029 (live board), after this packet merges:

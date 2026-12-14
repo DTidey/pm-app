@@ -123,6 +123,20 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - Round 2: from `session_changed` until a `/me` answer applies, every `/me` read fails closed. Round 3: the mark is set when any session end starts, before the purge. A resume, a focus refresh or a restore that replaces the recovery read, and then fails, gives the sign-in link, never the loading state. An access re-check cannot start in that time, because the screens are closed and the admin reports are bound to the old epoch.
 - The key of the screen tree in `App.tsx` also holds the session epoch. A session end changes the epoch, so the same user gets fresh screens after `session_changed`. Before this packet a session end always unmounted the screens, so no other flow changes.
 
+### Route walk coverage
+Round 4: the route walk is best-effort beyond these named patterns. It covers:
+- FastAPI routes, also from included routers, with their dependants
+- plain Starlette routes, for example from `add_route()`
+- the routes of a `Mount`, and a `Mount` without visible routes that can cover `/api/v1`
+- the routes of a Starlette `Host`, and a `Host` without visible routes
+- a parameter segment, which matches any segment of `/api/v1`
+- a `:path` converter, also with a literal prefix or suffix, which matches the rest of the path
+- each safe method of a path on its own.
+
+A route type or a path pattern outside this list can escape the walk. A new kind of route must add a test to `api/tests/test_session_binding_inventory.py`.
+
+The OpenAPI header uses the normalised path of FastAPI, for example `{id}` for `{id:int}`.
+
 ### Inputs / outputs
 - Inputs: the session cookie and the `X-PM-CSRF-Token` header.
 - Outputs: the normal answer, or `401 unauthenticated`, or `401 session_changed`.
@@ -150,6 +164,8 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
   - The walk covers plain Starlette routes and mounted sub-applications.
   - It checks each safe method of a path on its own, so an unbound `HEAD /api/v1/me` fails.
   - A route or mount whose path parameters can match a path under `/api/v1` counts as a possible API route.
+  - The walk covers a `:path` converter with a literal prefix or suffix, and the routes under a Starlette `Host`.
+  - Beyond the patterns in "Route walk coverage", the walk is best-effort.
 - AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
 - AC8: OpenAPI documents `X-PM-CSRF-Token` as a required string header and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents the header or `session_changed`.
 - AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`. An explicit token applies to writes only.
@@ -202,6 +218,9 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - AC14 -> `web/src/sessionChanged.test.tsx` "an old session_changed answer, then a current plain 401, gives the sign-in link", "a late %s answer to the old token keeps the new session" (two cases), and `web/src/api.test.ts` "a 401 of an older session gives failed and leaves the current session unmarked"
 - AC15 -> `web/src/sessionChanged.test.tsx` "session_changed, a %s before the recovery read answers, and a failed read give the sign-in link" and "a %s answer while the purge waits" (resume, focus and pageshow, for `session_changed` and a plain `401`)
 - AC6, round 3 -> `api/tests/test_session_binding_inventory.py::test_adversarial_parameter_mount_found`, `::test_adversarial_parameter_routes`
+- AC6, round 4 -> `::test_adversarial_path_converter_with_suffix`, `::test_adversarial_host_routes`
+- AC8, round 4 -> `::test_openapi_header_on_converter_path`
+- AC10, round 4 -> `web/src/sessionChanged.test.tsx` "a discarded %s answer, then a current %s answer, follows the current reason" (both orders)
 - AC9, round 3 -> `web/src/api.test.ts` "an explicit token does not send a protected GET without a session"
 
 ## Follow-ups
@@ -217,6 +236,12 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - A browser extension or a tool that opens an `/api/v1` route by navigation gets `401 session_changed`. The README names the header.
 - `docs/reviews/gate-i2-evidence.md`, section 6.1, step 8, opens `/api/v1/projects` and `/api/v1/teams` in the address bar. That manual step now gets `401 session_changed`. This packet does not change the review record. "Questions for David" in the PR draft asks how to update it.
 
+- Round 4, accepted (finding 2 of the review): a replacement `/me` read can reopen the screens before a purge waits out Cache Storage. We accept it, because the answer is the same user with a new token, so no data of another user shows.
+- Round 4, accepted (finding 4): the board filter loads the teams and the people with handles captured one after the other. We accept it, because a token change between them is the same user, and the server checks each token.
+- Round 4, accepted (finding 5): a write of the old session can update the task page. It can also start option, assignee or board reads after the check. We accept it, because these reads belong to the same user, and the server checks each token.
+- Round 4, accepted: a 401 that a screen discards can still replace the reason of a 401 that another screen reports a moment later. We accept it, because both answers come from the same session, and `/me` decides after either reason.
+- Round 4: further edge cases of the same kind (the same user with a new token) go into this list, not into a fix. The server token check is the real control.
+
 ## Decision log
 - 2026-12-14: The check is in the session dependency, not in the CSRF middleware. The dependency runs after the session check, so no cookie and an expired session keep the `unauthenticated` answer. It also covers every protected route through the existing packet 007 guard.
 - 2026-12-14: `session_changed` is a `401`, not a `403`. The client must read `/me` again, as after a lost session. A `403` means a policy denial, and the screens show it as such.
@@ -229,3 +254,5 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - 2026-12-14, round 3: a `401` of a handle that is no longer current gives `failed`. The App also checks the current handle when a screen reports the `401`. The second check covers the short time between the answer and the report.
 - 2026-12-14, round 3: this changes a packet 034 rule. A `401` of the old session during an account switch no longer stops the switch, because the `/me` answer of the new user already applied.
 - 2026-12-14, round 3: the fail-closed mark covers every session end, not only `session_changed`. A failed replacement read during the purge of a plain `401` then also shows the sign-in link.
+- 2026-12-14, round 4 (final, David's answer 2026-12-14, option B): the round fixes the 401 reason, the route walk patterns and the OpenAPI path. Findings 2, 4 and 5 of the review go into "Open risks".
+- 2026-12-14, round 4: each 401 replaces the reason on its handle. The latest response decides, so a discarded earlier response does not.

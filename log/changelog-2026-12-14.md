@@ -104,3 +104,15 @@
 
 ## Why the route walk compares segments
 - A literal prefix compare missed a mount at `/{namespace}`, which serves `/api/v1/...`. Segment by segment, a parameter matches any segment and a `:path` parameter matches the rest, so the walk errs on the safe side.
+
+# Packet 051, review round 4 (final)
+
+## Why the latest 401 reason wins
+- The first 401 reason stayed on the handle. A superseded load that the screen discarded then decided how a later 401 ended the session.
+- Each 401 now replaces the reason. The response that the App acts on is the latest one, so its own reason decides.
+
+## Why the route walk is declared best-effort
+- Each round found one more route shape. The walk now covers the shapes in the spec, "Route walk coverage", and a new shape needs a new test.
+
+## Why three findings are accepted risks
+- David's answer 2026-12-14, option B. Findings 2, 4 and 5 involve the same user with a new token, so no other user's data shows. The server token check is the real control.

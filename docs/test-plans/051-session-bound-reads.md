@@ -86,6 +86,13 @@ Path: `docs/test-plans/051-session-bound-reads.md`
   - `useAdminWrite` and `useTaskPage.write`
   - the project, team and task forms, and the project-link options reload.
 
+- Round 4 tests (final round):
+  - AC10: "a discarded %s answer, then a current %s answer, follows the current reason", in both orders. A superseded Projects load answers first.
+  - AC6: `test_adversarial_path_converter_with_suffix` and `test_adversarial_host_routes`.
+  - AC8: `test_openapi_header_on_converter_path`.
+- Round 4 mutation checks: each fix undone once makes its new test fail. The tests are the two AC10 cases, the suffix test, the host test and the converter path test.
+- Round 4: findings 2, 4 and 5 of the review are accepted risks, with no test. The spec gives the reasons.
+
 ## Notes
 - Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request with `waitFor`.
 - `web/scripts/eslint-config.test.mjs` can time out under heavy machine load (known before this packet). It passes alone.
