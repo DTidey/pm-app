@@ -31,6 +31,7 @@ import {
   seedBrowserStorage,
   storedSeeds,
   visibleData,
+  waitForStableView,
 } from "./browser-state";
 import { forbiddenTexts } from "./leaks";
 import {
@@ -116,6 +117,10 @@ test("an expired session shows no signed-in data, and the next action signs in a
     }
   });
 
+  // Packet 029 round 3 (PM-109 A): each fresh document makes its siblings mount again. The
+  // recorder starts when the views are stable.
+  await waitForStableView(one);
+  await waitForStableView(two);
   await test.step("wait without user action until the server ends the session", async () => {
     // Packet 029: the purge of each tab can come before the poll sees the 401.
     endFrom = historyWrites.length;

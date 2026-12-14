@@ -1,6 +1,7 @@
 """STE checks of the packet 029 documents -- packet 029 round 2 (finding 11).
 
-AGENTS.md, "Documentation style": sentences of 25 words or fewer, and no semicolons. The check
+AGENTS.md, "Documentation style": sentences of 25 words or fewer, no semicolons, and no
+"should", "may", "might", "would" or "could" (round 3, finding 10). The check
 reads the spec, the test plan, the PR draft, the packet 029 entry of CHANGELOG.md and the packet
 029 part of the log. Code spans, fenced code, tables and quoted source text are not prose.
 """
@@ -14,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_WORDS = 25
+MODALS = re.compile(r"\b(should|may|might|would|could)\b", re.IGNORECASE)
 
 
 def _changelog_entry() -> str:
@@ -55,6 +57,8 @@ def problems(text: str) -> list[str]:
     for line in prose_lines(text):
         if ";" in line:
             found.append(f"semicolon: {line.strip()[:80]}")
+        if MODALS.search(line):
+            found.append(f"modal: {line.strip()[:80]}")
         for sentence in re.split(r"(?<=[.!?])\s+", line):
             if len(sentence.split()) > MAX_WORDS:
                 found.append(f"{len(sentence.split())} words: {sentence.strip()[:80]}")
@@ -71,5 +75,7 @@ def test_the_check_finds_long_sentences_and_semicolons() -> None:
     long = " ".join(["word"] * 26) + "."
     assert problems(long) != []
     assert problems("One clause; another clause.") != []
+    assert problems("A tab could ping-pong.") != []
+    assert problems("It would start again.") != []
     assert problems("`a; b` is code.\n| a; b | c |\n```\nx; y\n```") == []
     assert problems(" ".join(["word"] * 25) + ".") == []

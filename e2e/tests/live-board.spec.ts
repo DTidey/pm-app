@@ -162,7 +162,8 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
     await expect.poll(() => titlesOf(b, "To Do")).toEqual([TITLES[1], TITLES[2]]);
     await expect(up).toBeFocused();
     await expect(up).toHaveAttribute("aria-disabled", "true");
-    await expect(up).toBeEnabled();
+    // toBeEnabled() reads aria-disabled too, so the test reads the native property
+    expect(await up.evaluate((element) => (element as HTMLButtonElement).disabled), "native disabled").toBe(false);
   });
 
   await test.step("a live purge closes the focused create form of B with no focus move", async () => {

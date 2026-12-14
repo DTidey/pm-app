@@ -30,6 +30,7 @@ import {
   seedBrowserStorage,
   storedSeeds,
   visibleData,
+  waitForStableView,
 } from "./browser-state";
 import { MY_TASKS, type Named, PROJECTS, USERS, card, column, signIn, signedInText } from "./support";
 
@@ -129,6 +130,11 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await three.goto(OTHER_DOCUMENT);
   });
 
+  // Packet 029 round 3 (PM-109 A): the fresh document of tab three posted "session-changed", so
+  // tabs one and two of A mounted their screens again. Their answers belong to the valid session
+  // of A. The hold of the task reads and the recorder start when both views are stable.
+  await waitForStableView(one);
+  await waitForStableView(two);
   // Round 2 (packet 048): the history writes of tab two after the switch, and each read of the
   // known task by tab two, with the number of those writes at its request and at its answer.
   const switchMark = historyWrites.length;

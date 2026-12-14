@@ -152,3 +152,30 @@ Finding 10 is a Follow-up in the PR draft (David).
 - `make test`: pytest 3536 passed. Vitest 773 passed in 34 files.
 - `make e2e-dev`: runs D (`b355a2187fb9`) and E (`828308d8206e`) passed 42 tests each. Runs A and C failed first. The PR draft records the cause and the fix of each.
 - `make e2e-clean` leaves nothing of a run.
+
+## Round 3
+Codex reviewed `36eeaf3`. Findings 1, 2, 3 and 5 share one root cause: work of an old connection, access state or session survives the change. One fix covers them: the request gate of the session and a token on every queued unit.
+
+| Finding | Fix | Tests | Generalising check | Mutation run |
+|---|---|---|---|---|
+| 1 | A purge advances the access generation. A queued write does not start, and a late write answer reports nothing | "a create queued behind a held read does not go out after a view.refetch", "a reorder that answers after a purge announces nothing of the old card" | The matrix below | 2 tests fail |
+| 2 | Every confirmed end closes the request gate in the same call | The matrix rows "401" and "sign-out" | The matrix below | 2 tests fail |
+| 3 | A 4001 advances the epoch and purges the search memory and the browser state before `/me` | "after a 4001 and the same user, the search memory and the browser state are gone", "a late 401 of the old board after a same-user 4001 leaves the new session signed in" | The matrix row "4001" | 2 tests fail |
+| 4 (PM-109 A) | A fresh document posts `session-changed` | "a fresh document posts session-changed once at its first confirmed user", "a fresh-tab sign-in of B clears the evicted, unfocused board of A". E2E: the second case of `at108-evicted-tab.spec.ts` | The matrix row "4001" for the receiver path | 1 test fails |
+| 5 | The full load after `subscribed` carries both generations, also when a drag defers it | "a %s live full load does not run after a %s" | Queued and deferred, for a socket close and a purge | 2 tests fail |
+| 6 | The `/me` check is not a wakeable wait | "online and visibilitychange during the /me check open no socket" | The same test checks both events | 1 test fails |
+| 7 | Each departure candidate is checked through the paginated API | "a filter departure from a paginated column gives the notice after the check", "a move split over two windows gives no false departure notice" | "a card pushed after the loaded range by a reorder gives no departure notice" also runs the check | 2 tests fail |
+| 8 | Positional reorder buttons use `aria-disabled`. A live purge skips the focus restoration | "a focused Up button keeps the focus when a live reorder makes its card first", "a purge that closes a focused create form moves the focus nowhere". E2E in Chromium: two steps of `live-board.spec.ts` | `BoardOrder.test.tsx` checks the positional state of the four end buttons | 1 test fails each |
+| 9 | Fake timers at 299 ms and 300 ms. A real drop with a held write | "the debounce window ends exactly 300 ms after its first frame", "a drop sends its write first, and the held live reload goes after the write" | Not applicable | Not applicable |
+| 10 | STE wording without "could" and "would" | Review of the documents | `tests/test_packet_029_docs.py` also finds "should", "may", "might", "would" and "could" | Review of the repository check |
+
+The matrix of the common root cause, in `web/src/AppLive.test.tsx`:
+- Test: "a %s drops the stale board units that are %s".
+- The changes: a socket close, a purge, a 4001, a 401 and a sign-out.
+- The units: a column reload, a live full load and a create. Each waits behind a held column read, queued or held by a drag.
+- After each change, the column reload and the live full load never go out. The create goes out only after a socket close, because a socket close ends no session and no access.
+
+Older tests that changed in round 3:
+- `BoardOrder.test.tsx`: the end buttons are now inactive and focusable (`positional()`), not disabled.
+- `BoardLive.test.tsx`: the departure tests stub the check reads, the task read and the column page of 200 cards.
+- `AppLive.test.tsx`: the session-end posts are counted without the `session-changed` post of a fresh document.

@@ -131,6 +131,7 @@ Backoff (P, ARCHITECTURE.md 6.8 and spec 025 section a: "Exponential backoff wit
 - Retry k (k = 0, 1, 2, ...) waits a random time between half and all of `min(30 s, 1 s × 2^k)`, at least 1 second.
 - So the waits are 1 s, 1-2 s, 2-4 s, 4-8 s, 8-16 s, then 15-30 s.
 - k goes back to 0 when a connection receives its first valid frame. That frame proves that the server accepted `hello`.
+- Round 3 (finding 6): the `/me` check after a close before the first valid frame is not a wakeable wait. An `online` event or a `visibilitychange` during the check opens no socket.
 - Round 2 (finding 8): a valid frame is a `heartbeat`, or a known frame type of an open `sub`. Malformed text, an unknown type and a frame of an old `sub` reset no backoff and rearm no watchdog.
 - New (spec 025 section a): a `visibilitychange` to visible and an `online` event end a running wait at once.
 
@@ -153,6 +154,8 @@ Close codes (spec 027, "Frames and close reasons"):
   1. It starts a new "nothing confirmed" boundary, so no older `/me` answer applies.
   2. Round 2 (finding 1): it unmounts every signed-in screen with `flushSync`, before the next paint. So the request gate of every old screen closes at once, and no screen state of the old session stays.
   3. It reads `GET /api/v1/me` without the marker.
+- Round 3 (finding 3): a 4001 is a confirmed end. Before `/me`, the app advances the session epoch and drops the search memory. It also purges the browser state: storage, history state and Cache Storage. So a late 401 of an old screen changes nothing, and the same user gets a clean session.
+- Round 3 (finding 2): the request gate of the session (`web/src/sessionGate.ts`). Every board request checks it before and after the read. The app closes it synchronously, in the call that learns of a confirmed end, before React commits the unmount. The confirmed ends are a 4001, a 401 or 403 from `/me`, a screen 401, a sign-out and an account change. A late 401 still reaches the app shell, which checks its epoch.
 - The existing `/me` path then decides. A 401 or a 403 purges and shows the sign-in link. Another user purges and shows that user (the account switch). The same user (a new session) gets freshly mounted screens, which load again.
 - Before the unmount, the live client drops every queued refetch, every held reload and every debounce timer. So no queued refetch goes out after the session end (AT-108, RT-07, AC-29 rule 4).
 - Every tab has its own connection. The server closes each one with 4001 at a sign-out, at a sign-in that replaces the session and at a deadline. So every tab clears at once, with no focus.
@@ -164,8 +167,10 @@ Close codes (spec 027, "Frames and close reasons"):
   - a 401 or 403 from `/me` after a signed-in state
   - a sign-out, or a screen 401
   - an account change.
-- The signal is the fixed text `session-end`. It carries no user data.
-- Every other signed-in tab takes the 4001 path at once: it unmounts its screens, drops its queued work and reads `/me`. This also covers a tab that waits after a 4003 eviction and has no socket.
+- The signal is the fixed text `session-end`, or `session-changed` for a fresh document. It carries no user data.
+- Every other signed-in tab closes its request gate and unmounts its screens at once, which drops its queued work. Then it reads `/me`. This also covers a tab that waits after a 4003 eviction and has no socket.
+- A signal is not a confirmation, so the receiver does not purge before `/me`. `/me` then decides: a purge, an account switch or fresh screens of the same user.
+- Round 3 (David, PM-109 A, finding 4): a fresh document (no previous user) whose first `/me` confirms a user posts the fixed text `session-changed`. So a sign-in of B in a fresh tab reaches a tab of A that has no socket, also an unfocused tab after a 4003.
 - A receiver never reads the message content. Any message, also a malformed one, only starts the purge and the `/me` read. A tab that sees the same user again loads its screens normally.
 - A signed-out tab ignores the signal.
 - The channel closes at `pagehide` and opens again when the page comes back from the back-forward cache. Chromium evicts a cached page when its channel receives a message.
@@ -177,11 +182,16 @@ Close codes (spec 027, "Frames and close reasons"):
 - When the timer fires, the board adds one `reloadColumn()` unit to the `useBoard()` queue for each waiting column. A column that already has a queued unit that has not started gets no second unit.
 - Each unit reads the board view, the filters, the sort and the Done scope when it starts, through `reloadColumn()` (packet 024). It reloads the loaded range of the column. A filter change before the unit starts drops it (the view generation of packet 024).
 - Round 2 (finding 4): each unit belongs to one connection. Every close of the connection drops its queued and held units. A unit of a closed connection does nothing when it starts.
+- Round 3 (findings 1 and 5): every queued or deferred unit of the board carries a token. The token holds the access generation, and the connection generation of a live unit. This covers reads, live column reloads, live full loads, writes and their continuations. A purge and a session end advance the access generation. A unit with an old token does not start. A write that answers after the change reports nothing and loads nothing. The full load after `subscribed` carries both generations, also when a drag defers it.
 - `task.left_board {task_id}`: the board removes the card when its batch runs, then reloads its column. Round 2 (finding 6): the reload asks for the range that the column had before the removal.
 - Drag hold (C, RT-02, ARCHITECTURE.md 6.6): while a drag runs, the timer still fires, but the units wait. After the drop, the units go to the queue after the drop write. Simple rule: every live reload waits during any drag, not only the reload of the dragged card.
 - Round 2 (finding 5): a drag can also defer a full load. After the drop, that load runs once, and it decides the departures of the held work as one batch.
 - Filter-leave notice (C, RT-02): the last unit of a batch counts the cards that left a reloaded column. It counts only the cards that are on no column now.
-- Round 2 (finding 6): a card that left a reloaded column counts only when every column of the batch is complete (no next page). A card of an incomplete column can sit after the loaded range and still match. A card of a `task.left_board` frame always counts.
+- Superseded in round 3: "a card that left a reloaded column counts only when every column of the batch is complete."
+- Round 3 (finding 7): each other candidate is checked through the paginated API. A task read gives the column of the card now. Then pages of that column with the board filters show whether the card still matches. A denied task read means that the card left.
+  - At most 10 candidates and 5 pages of 200 cards for each candidate are checked. Without an answer within these limits, the card gives no notice.
+  - A card of a `task.left_board` frame always counts.
+  - So a filter departure from a paginated column gives the notice. A card after the loaded range and a move whose frames fall in two windows give no notice.
 - The status line then says:
   - with a filter, for one card: "A task no longer matches the filters and left the board."
   - with a filter, for n cards: "<n> tasks no longer match the filters and left the board."
@@ -202,6 +212,8 @@ Close codes (spec 027, "Frames and close reasons"):
 - Background units are the focus load, the live reloads, the reconnect load and the purge load.
 - During `busy`, the board controls are disabled, as before.
 - During background work only, the controls stay focusable. They get `aria-disabled="true"`, and each handler ignores the action until the work ends. So a live reload never takes the focus away from a control that stays on the page.
+- Round 3 (finding 8): some reorder buttons name a position that the card cannot take. These are Up and Top of the first card, and Down and Bottom of the last. They also use `aria-disabled`. So a live reorder that makes the focused card first keeps the focus.
+- Round 3 (finding 8): a live purge closes the create form with no focus restoration.
 
 ### The AC-29 purge on the board
 - `subscription.closed {reason: access}` and `view.refetch`: the board purges at once:
@@ -238,21 +250,22 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 
 ## Acceptance criteria
 - AC1: The live client opens `/api/v1/live` with the subprotocol `pm.live.v1` and no token in the address. It sends `hello` with the CSRF token of the session first, then one `subscribe` for each open subscription, each with a new `sub` ID. A frame of an unknown `sub`, an unknown frame type and malformed JSON change nothing. They also reset no backoff and rearm no watchdog.
-- AC2: After a close other than 4001 and 4003, the client reconnects with exponential backoff and jitter, from 1 to 30 seconds. The first valid frame of a connection resets the backoff. A `visibilitychange` to visible or an `online` event ends a wait at once. 60 seconds without a valid frame closes the socket and starts a reconnect. A 4003 reconnects only at the next `visibilitychange` to visible or `online`. A close before the first valid frame asks the app to check the session with `GET /api/v1/me` without the marker. The next retry starts only after the answer. `pagehide` closes the socket and stops the client.
+- AC2: After a close other than 4001 and 4003, the client reconnects with exponential backoff and jitter, from 1 to 30 seconds. The first valid frame of a connection resets the backoff. A `visibilitychange` to visible or an `online` event ends a wait at once. 60 seconds without a valid frame closes the socket and starts a reconnect. A 4003 reconnects only at the next `visibilitychange` to visible or `online`. A close before the first valid frame asks the app to check the session with `GET /api/v1/me` without the marker. The next retry starts only after the answer. A wake event during the check opens no socket. `pagehide` closes the socket and stops the client.
 - AC3: After every `subscribed` of the board subscription, also after a reconnect, the board queues one background full load. After a long outage with many changes, the board then matches the saved state, and no change is applied from a replay. When the server restarts with open connections, the client reconnects and its board matches the saved state (AT-132). After a reconnect, a board that the user can no longer read shows the denial and no card of that project (AT-90).
 - AC4: The board shows "Live" while the client is open and the board subscription is confirmed. Otherwise it shows "Reconnecting." with "Last update at HH:MM:SS." after a first update. The indicator is not a live region.
 - AC5: Each `column.changed` adds its column to a 300 ms window. When the window ends, the board adds one reload unit for each column to the `useBoard()` queue. A column with a queued unit that has not started gets no second unit. A reload asks for the range that the column had before a `task.left_board` removal. The unit uses the filters, the sort and the Done scope that are current when it starts. A filter change drops a queued unit. A queued Load more after a live reload uses the fresh cursor. On the narrow view, the column selector counts follow the reload (KX-09).
 - AC6: While a drag runs, no live reload starts and no card moves. After the drop, the held reloads run after the drop write. `task.left_board` waits in the same way. When the drag also deferred a full load, that load decides the held departures.
-- AC7: A batch can end with a card that left a reloaded column and is on no column. The status line then shows the departure notice. The notice says "no longer match the filters" on a filtered board and "left this board" otherwise. It names no task. A card that moved to another reloaded column gives no notice. A card that a reload pushed after the loaded range of an incomplete column gives no notice. `task.left_board` removes the card and reloads its column.
-- AC8: `subscription.closed` and `view.refetch` purge the board at once. Queued, held and debounced reloads are dropped, and reads in flight are aborted. The columns, the cards and the saved-move link go. The create form with its project notes closes, and the loaded filter options go. A drag in progress ends with the lost-drag notice. Then a background full load runs. After a membership removal, the board shows the denial and no card of the project (AT-107, Increment 2 part). After `subscription.closed`, the board subscribes again after its next ok load. After `error`, it does not subscribe again on the same connection.
-- AC9: On a 4001 close, the client drops every queued refetch and stops. The app unmounts every signed-in screen before the next paint and reads `GET /api/v1/me` without the marker. A 401 or 403 purges the tab and shows the sign-in link. Another user purges and shows that user. The same user gets fresh screens, with no state of the old screens. No request of an old screen goes out after the 4001. Every other close drops the queued and held reloads of the old connection and waits for the reconnect refetch.
-- AC10: The live notices use the polite status line. A live reload, a purge and a reconnect do not move the focus. A focused control that stays on the page keeps the focus, also while the reload is in flight. During background work, no board control becomes disabled. The controls get `aria-disabled` and ignore the action.
+- AC7: A batch can end with a card that left a reloaded column and is on no column. The status line then shows the departure notice. The notice says "no longer match the filters" on a filtered board and "left this board" otherwise. It names no task. A card that moved to another column gives no notice, also when its two frames fall in two windows. A card that a reload pushed after the loaded range gives no notice. A card that left a paginated filtered column gives the notice. The client checks each card through the paginated API first. `task.left_board` removes the card and reloads its column.
+- AC8: `subscription.closed` and `view.refetch` purge the board at once. Queued, held and debounced reloads are dropped, and reads in flight are aborted. The columns, the cards and the saved-move link go. The create form with its project notes closes, and the loaded filter options go. A queued write does not start, and a write that answers after the purge reports nothing. A drag in progress ends with the lost-drag notice. Then a background full load runs. After a membership removal, the board shows the denial and no card of the project (AT-107, Increment 2 part). After `subscription.closed`, the board subscribes again after its next ok load. After `error`, it does not subscribe again on the same connection.
+- AC9: On a 4001 close, the client drops every queued refetch and stops. The app closes the request gate and unmounts every signed-in screen before the next paint. It advances the session epoch and purges the search memory and the browser state. Then it reads `GET /api/v1/me` without the marker. A 401 or 403 purges the tab and shows the sign-in link. Another user purges and shows that user. The same user gets fresh screens, with no state of the old screens. No request of an old screen goes out after the 4001. Every other close drops the queued and held reloads of the old connection and waits for the reconnect refetch.
+- AC10: The live notices use the polite status line. A live reload, a purge and a reconnect do not move the focus. A focused control that stays on the page keeps the focus, also while the reload is in flight. During background work, no board control becomes disabled. The controls get `aria-disabled` and ignore the action. A reorder button for a position that the card cannot take also uses `aria-disabled`. A live purge moves no focus.
 - AC11: An API test shows that a reorder sends `column.changed {change: order}` for the column to a second project-board subscriber, with no other key. A web test shows that this frame reloads that column, in the new order, without the marker (AT-96, live reorder part).
 - AC12: Every request that a live frame or a reconnect causes carries no `X-PM-Interaction` header (AT-66, client part).
 - AC13: The AT-108 cases two tabs, account switch and session expiry check every frame of every tab with the strict check. The tabs clear without a focus. In the account switch, the tab of A sends no read of the old page after the switch. Both account switch cases record their tabs. A tab evicted with 4003 clears with no focus after a sign-out in another tab. The screen 401 case runs with a silent live connection and keeps the focus check. Packet 034 AC1, AC4, AC5 and AC7 are then complete. `make e2e-dev` passes every test.
 - AC14: The Playwright case `live-board.spec.ts` shows a move and a reorder of user A on the board of user B without a reload. The board of B shows "Live".
 - AC15: No file in `api/src/`, no migration and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-13.md`, the test plan and the PR draft describe the packet.
-- AC16: A tab that confirms a session end posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. The confirmations are a 4001, a 401 or 403 from `/me`, a sign-out, a screen 401 and an account change. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, unmounts its screens at once, drops its queued work and reads `/me`. A malformed message only starts the purge and the `/me` read. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before.
+- AC16: A tab that confirms a session end posts the fixed signal `session-end` on the `BroadcastChannel` `pm-session`. A fresh document posts `session-changed` at its first confirmed user. The confirmations are a 4001, a 401 or 403 from `/me`, a sign-out, a screen 401 and an account change. The signal holds no user data. Every other signed-in tab, also one that waits after a 4003, unmounts its screens at once, drops its queued work and reads `/me`. A fresh-tab sign-in of B clears an evicted, unfocused tab of A. A malformed message only starts the purge and the `/me` read. A signed-out tab ignores the signal. Without `BroadcastChannel`, the app works as before.
+- AC17: Every queued or deferred board unit carries its access generation and, for live work, its connection generation. Each change ends the units that it makes stale: a socket close, a purge, a 4001, a 401 and a sign-out. A stale unit sends nothing, and its continuation reports nothing. A socket close ends only the live units.
 
 ## Security considerations
 - Auth/authz impact:
@@ -287,6 +300,7 @@ server close 4001 session_ended                        -> hide, GET /api/v1/me, 
 - AC4, AC5, AC6, AC7, AC8, AC10, AC12 -> `web/src/BoardLive.test.tsx`
 - AC9 -> `web/src/live.test.ts`, `web/src/AppLive.test.tsx`
 - AC16 -> `web/src/AppLive.test.tsx` (the fake channel cases), `e2e/tests/at108-evicted-tab.spec.ts`
+- AC17 -> `web/src/AppLive.test.tsx` ("a %s drops the stale board units that are %s"), `web/src/BoardLive.test.tsx`
 - AC11 -> `api/tests/test_live_at96.py`, `web/src/BoardLive.test.tsx` ("a reorder frame reloads the column ...")
 - AC13 -> `e2e/tests/at108-*.spec.ts` in `make e2e-dev`, `tests/test_e2e_at108.py`
 - AC14 -> `e2e/tests/live-board.spec.ts` in `make e2e-dev`
@@ -303,9 +317,11 @@ Test plan: `docs/test-plans/029-live-board.md`
 - The packet 034 test plan and AC text: record that packet 029 completes AC1, AC4, AC5 and AC7.
 - Round 2, finding 10 (not required by David): a Playwright case that restarts the hub of a real browser session. The API test and the web test of AC3 cover the parts today.
 - Round 2, new edge cases of the same kinds, not fixed:
-  - A sign-in in a fresh tab posts no session signal. A fresh document does not know the previous user. A tab of A with a broken socket learns of the switch at its next focus.
-  - The reorder buttons Up and Top of the first card, and Down and Bottom of the last card, are disabled by their position. A live reorder can make a focused button such a button, and the focus then goes to the page body.
-  - The two `column.changed` frames of one move can fall in two 300 ms windows. The first batch then sees the card on no column and can give a departure notice before the second reload.
+  - Round 3 fixed the fresh-tab sign-in, the positional reorder buttons and the move split over two windows.
+- Round 3, new edge cases of the same kinds, not fixed:
+  - Each fresh document posts `session-changed`, also a reload of a tab. Its signed-in siblings then mount their screens again, and an open create form loses its text.
+  - A departure check that reaches the limit of 10 candidates or 5 pages gives no notice.
+  - The task page and My tasks have no request gate of their own. They unmount at a session end, and packet 030 can add the gate to the task page.
   - A `/me` read that fails after a 4001 leaves the tab on "Loading." until the next focus or visibility change.
 
 ## Decision log
@@ -313,9 +329,12 @@ Test plan: `docs/test-plans/029-live-board.md`
 - 2026-12-13: a 4001 reuses the `/me` path of packet 034. Reason: the `/me` path already holds the purge and the account switch rules. A second purge path can drift from it.
 - Superseded in round 2: "a 4001 hides the content". Now a 4001 unmounts the screens (finding 1). Reason: a hidden screen keeps its request queue and its state.
 - 2026-12-13, round 2 (David, PM-108 A): a content-free session-end signal over `BroadcastChannel`. Reason: a tab without a working socket, also after a 4003, must learn of a session end.
-- 2026-12-13, round 2: a 403 from `/me` is a confirmed session end. Reason: PM-108 A names it, and a tab that only re-posted on a 403 could ping-pong with its siblings.
+- 2026-12-13, round 2: a 403 from `/me` is a confirmed session end. Reason: PM-108 A names it. A tab that keeps its session on a 403 and posts the signal starts its siblings again at each read. The siblings then post again.
 - 2026-12-13, round 2 (finding 7): background work sets `aria-disabled`, not `disabled`. Reason: a disabled control loses the focus. User actions keep `disabled`, as before.
-- 2026-12-13, round 2 (finding 6): no departure notice for a card of an incomplete column. Reason: the client cannot tell a card after the loaded range from a card that left. A false "left the board" is worse than no notice.
+- Superseded in round 3: "no departure notice for a card of an incomplete column." Now the API checks each card (finding 7). Reason: a real filter departure from a paginated column needs a notice.
+- 2026-12-14, round 3: one request gate for every confirmed session end, and one token for every queued unit. Reason: findings 1, 2, 3 and 5 have one root cause, stale work that survives a change.
+- 2026-12-14, round 3 (David, PM-109 A): a fresh document posts `session-changed`. Reason: a sign-in of B in a fresh tab ends the session of A. A tab of A without a socket then learns of it at once.
+- 2026-12-14, round 3: a signal receiver unmounts its screens, and it does not purge before `/me`. Reason: a signal is not a confirmation. The unmount alone stops every request of the old screens.
 - 2026-12-13, round 2 (finding 3): the filter options load only for a readable board. Reason: a denied board must not read options again after a purge.
 - 2026-12-13: the board loads again after every `subscribed`, also the first. Reason: the server sends events only after its subscribe snapshot. A load that started before `subscribed` can miss a change.
 - 2026-12-13: all live reloads wait during any drag. Reason: simpler than a check of which reload affects the dragged card, and KX-09 forbids card moves under an ongoing drag.
@@ -326,3 +345,6 @@ Test plan: `docs/test-plans/029-live-board.md`
 
 ## Review round 2
 Codex reviewed `6c49699` and requested changes. David decided PM-108 A for the second part of finding 2. Findings 1 to 9 and 11 are fixed. Finding 10 is a Follow-up. The test plan, "Round 2", lists the tests, the generalising checks and the mutation runs.
+
+## Review round 3
+Codex reviewed `36eeaf3` and requested changes. David decided PM-109 A for finding 4. Findings 1 to 10 are fixed. The test plan, "Round 3", lists the tests, the generalising checks and the mutation runs.

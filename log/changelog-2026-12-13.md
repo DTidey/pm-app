@@ -142,7 +142,7 @@
 - A tab posts only when it leaves a signed-in state. A receiver that is already signed out ignores the signal. So the posts end after one round.
 
 ## Why a 403 from /me counts as a session end
-- PM-108 A names it. A tab that kept its session on a 403 and still posted would start the siblings again on each read.
+- PM-108 A names it. When a tab keeps its session on a 403 and posts the signal, each read of a sibling starts the siblings again.
 
 ## Why background work uses aria-disabled
 - A disabled button loses the focus, and the browser moves it to the page body (finding 7). `aria-disabled` keeps the focus and tells a screen reader that the control is inactive.
@@ -162,3 +162,25 @@
 ## Why the evicted-tab case opens plain sockets
 - The first version opened eleven board tabs. In one run, Chromium never started the navigation of the eleventh tab, and the page stayed blank.
 - The case now opens ten plain sockets from a second tab of the same session. The server counts them toward the session limit, so the board tab is still the oldest and closes with 4003.
+
+# Packet 029, review round 3
+
+## Why one gate and one token
+- Findings 1, 2, 3 and 5 are one fault: work of an old connection, access state or session runs after the change.
+- The session gate closes in the same call that learns of the end. React commits the unmount later, so an unmount alone leaves a gap.
+- Each queued unit carries the access generation, and a live unit also the connection generation. A unit checks its token when it starts, and a write checks it again when it answers.
+
+## Why a 4001 purges before /me
+- A 4001 is a confirmed end of the session. The same user then signs in to a new session, so the search term and the stored state of the old session go (finding 3).
+- The epoch advances at the 4001, so a late 401 of an old screen no longer matches the current session.
+
+## Why a fresh document posts session-changed (PM-109 A)
+- A sign-in of B in a fresh tab ends the session of A on the server. A tab of A after a 4003 has no socket for the 4001, and a fresh document does not know A.
+- So every fresh document posts at its first confirmed user. A sibling with the same user mounts its screens again. The cost: an open create form of the sibling loses its text.
+
+## Why the departure check reads the API
+- A missing card can sit after the loaded range, or in a column that the client did not reload yet (finding 7). Only the server knows whether the card still matches.
+- The check reads the task, then the pages of its column with the board filters. It stops at 10 cards and 5 pages, and then it gives no notice.
+
+## Why positional buttons use aria-disabled
+- A live reorder can make the focused card first. A disabled Up button then loses the focus (finding 8). `aria-disabled` keeps the focus and tells a screen reader that the button is inactive.
