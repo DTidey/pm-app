@@ -222,8 +222,12 @@ def _http_routes(
         elif isinstance(route, Host):
             # Round 4: a host route serves every path of its host, with the paths of its routes.
             # Round 5: from the path of the route context, which holds any effective prefix.
-            if route.routes:
-                yield from _http_routes(route.routes, path)
+            # Round 5 hand fix: the routes of the route context. With
+            # `include_router(prefix=...)`, FastAPI wraps the hosted routes in a mount at that
+            # prefix, and only the context holds that mount.
+            hosted = getattr(context, "routes", None) or route.routes
+            if hosted:
+                yield from _http_routes(hosted, path)
             else:
                 yield path or "/", frozenset({"*"}), None
         elif isinstance(route, Route):

@@ -325,6 +325,19 @@ async def test_adversarial_host_in_included_router(app: FastAPI) -> None:
     assert session_binding_problems(app) == ["GET /api/v1/hosted", "HEAD /api/v1/hosted"]
 
 
+# AC6 adversarial (round 5 hand fix): a Host inside a router included with
+# `include_router(prefix="/api/v1")`. FastAPI applies that prefix to the hosted routes, so the
+# hosted `/status` serves `/api/v1/status`. The walk must report it.
+async def test_adversarial_host_under_include_prefix(app: FastAPI) -> None:
+    router = APIRouter()
+    hosted = Router(routes=[Route("/status", _plain)])
+    router.routes.append(Host("api.example.test", app=hosted))
+    app.include_router(router, prefix="/api/v1")
+    assert await _status(app, "/api/v1/status", "api.example.test") == 200
+    assert await _status(app, "/status", "api.example.test") == 404
+    assert session_binding_problems(app) == ["GET /api/v1/status", "HEAD /api/v1/status"]
+
+
 # AC8 (round 5): a mount and its child can use the same parameter name. The OpenAPI step uses the
 # path format of FastAPI for the routes of the schema and never joins mount paths, so the schema
 # builds, and the checked reads keep their header.

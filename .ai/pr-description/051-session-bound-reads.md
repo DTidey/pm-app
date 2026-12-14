@@ -38,6 +38,7 @@
 ### Round 5 (final, Codex review of `8ebc298`, David's answer 2026-12-14, PM-120 B)
 - Merged local `main` (`acf4390`, packet 052). The conflicts in `CHANGELOG.md` and the log keep the entries of `main` first.
 - Server: the route walk gives the children of a Starlette `Host` the path of the route context.
+- Server (hand fix after the round 5 review): the route walk also takes the routes of a `Host` from its route context. Then a `Host` in a router included with `include_router(prefix="/api/v1")` is reported. New test: `test_adversarial_host_under_include_prefix`.
 - Server: the OpenAPI step uses the `path_format` of FastAPI for the routes of the schema. It never joins mount paths, and it computes before it changes the cached schema.
 - Documents: the accepted-risk note now gives both outcomes of the 401 reason.
 
@@ -171,7 +172,8 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - Round 4, accepted: a discarded 401 can replace the reason of a 401 that another screen reports a moment later. Both come from the same session. Round 5 correction:
   - If `unauthenticated` wins, the app shows the sign-in link, also when the cookie still belongs to a valid session.
   - If `session_changed` wins, the app reads `/me`, and the answer decides.
-- Round 5, accepted: FastAPI 0.165 serves the routes of a `Host` in an included router without the router prefix. A test pins this behaviour, so a FastAPI change fails the test.
+- Round 5, accepted: FastAPI 0.165 serves the routes of a `Host` without the prefix of `APIRouter(prefix=...)`, but with the prefix of `include_router(prefix=...)`. Two tests pin both behaviours.
+- A further route pattern that the walk does not cover is a Follow-up, not a blocker. The server token check on each route is the real control.
 - Round 4: the route walk is best-effort beyond the patterns in the spec, "Route walk coverage". A new kind of route needs a new inventory test.
 
 ## Follow-ups

@@ -128,7 +128,7 @@ Round 4: the route walk is best-effort beyond these named patterns. It covers:
 - FastAPI routes, also from included routers, with their dependants
 - plain Starlette routes, for example from `add_route()`
 - the routes of a `Mount`, and a `Mount` without visible routes that can cover `/api/v1`
-- the routes of a Starlette `Host`, from the path of its route context, and a `Host` without visible routes
+- the routes of a Starlette `Host`, from its route context (path and routes, so an `include_router` prefix is kept), and a `Host` without visible routes
 - a parameter segment, which matches any segment of `/api/v1`
 - a `:path` converter, also with a literal prefix or suffix, which matches the rest of the path
 - each safe method of a path on its own.
@@ -220,7 +220,7 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - AC6, round 3 -> `api/tests/test_session_binding_inventory.py::test_adversarial_parameter_mount_found`, `::test_adversarial_parameter_routes`
 - AC6, round 4 -> `::test_adversarial_path_converter_with_suffix`, `::test_adversarial_host_routes`
 - AC8, round 4 -> `::test_openapi_header_on_converter_path`
-- AC6, round 5 -> `::test_adversarial_host_in_included_router`
+- AC6, round 5 -> `::test_adversarial_host_in_included_router`, `::test_adversarial_host_under_include_prefix`
 - AC8, round 5 -> `::test_openapi_with_repeated_parameter_in_mount`
 - AC10, round 4 -> `web/src/sessionChanged.test.tsx` "a discarded %s answer, then a current %s answer, follows the current reason" (both orders)
 - AC9, round 3 -> `web/src/api.test.ts` "an explicit token does not send a protected GET without a session"
@@ -244,7 +244,8 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - Round 4, accepted: a 401 that a screen discards can still replace the reason of a 401 that another screen reports a moment later. We accept it, because both answers come from the same session. Round 5 correction: the outcome depends on the reason that wins:
   - `unauthenticated` wins: the app shows the sign-in link, also when the cookie still belongs to a valid session.
   - `session_changed` wins: the app reads `/me`, and the answer decides.
-- Round 5, accepted: FastAPI 0.165 serves the routes of a `Host` in an included router without the router prefix. The route walk follows the route context, and a test pins this behaviour, so a FastAPI change fails the test.
+- Round 5, accepted: FastAPI 0.165 serves the routes of a `Host` in a router with its own prefix (`APIRouter(prefix=...)`) without that prefix. With `include_router(prefix=...)`, FastAPI applies the prefix. The route walk takes the path and the routes from the route context, and two tests pin both behaviours.
+- Round 5 review: a further route pattern that the walk does not cover is a Follow-up, not a blocker. The server token check on each route is the real control.
 - Round 4: further edge cases of the same kind (the same user with a new token) go into this list, not into a fix. The server token check is the real control.
 
 ## Decision log

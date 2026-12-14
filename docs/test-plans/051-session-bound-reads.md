@@ -95,6 +95,7 @@ Path: `docs/test-plans/051-session-bound-reads.md`
 
 - Round 5 tests (final round):
   - AC6: `test_adversarial_host_in_included_router`. It also checks that the hosted `/status` serves `/status` and not `/api/v1/status`. The test passes with the round 4 code too. FastAPI 0.165 gives the `Host` no router prefix, so the context path and the outer prefix are the same.
+  - AC6 (hand fix after the round 5 review): `test_adversarial_host_under_include_prefix`. It checks that the hosted `/status` serves `/api/v1/status` and that the walk reports it. It failed with the round 5 code, which walked the routes of the `Host` itself.
   - AC8: `test_openapi_with_repeated_parameter_in_mount`. It failed with the round 4 code, because Starlette refused the joined path with a repeated parameter name.
 
 ## Notes
