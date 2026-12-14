@@ -13,3 +13,15 @@
 
 ## Why the checker compares the derived tables
 - A deleted coverage row or a wrong packet count passed the round 2 check. The check now compares the coverage, packet and evidence tables with the case rows.
+
+# Packet 050, review round 4 (final, Codex review of a954475)
+
+## Why the purge before render has its own cases
+- AC-29 asks the client to clear cached pages and stored query data before it renders. A frame check cannot see data that stays stored but unshown.
+- The sign-out test shows that tab two keeps its session storage until its focus. So the sign-out purge cases are gaps with contradicting evidence.
+
+## Why AT-111.8 stays a case
+- 03 AT-111 (P) asks for an audit of the downgrade. DEC-41.2 refuses the downgrade. Only a decision can remove the part, so the case waits for Q5.
+
+## Why new findings become open items
+- David made round 4 the final round (PM-110 B). The Codex review of the catalogue completeness is best-effort. The Increment 2 acceptance run is the real control. Findings of the same kind after round 4 become catalogue open items.

@@ -4,7 +4,7 @@ Path: `docs/test-plans/050-i2-atomic-catalogue.md`
 
 ## What changed
 - New file `docs/acceptance/increment-2-catalogue.md`: the atomic child cases of Increment 2 (TEST-01, DEC-47.10).
-- 45 parents and 431 child cases. Every case has the state Not run.
+- 45 parents and 442 child cases. Every case has the state Not run.
 - New spec, this test plan, the PR draft, a `CHANGELOG.md` entry and a `log/changelog-2026-12-13.md` entry.
 - No change in `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/`, `api/`, `web/`, `e2e/` or `tests/`.
 
@@ -18,14 +18,14 @@ This packet runs no acceptance test and records no result. The catalogue maps ev
 ## Acceptance criteria coverage
 | AC | Check | Result |
 |---|---|---|
-| AC1 | The catalogue check compares the parents with the expected 22 parents of the 06 index. Each has at least one case. The parent table 9.1 has 22 rows | 22 parents, 239 cases |
-| AC2 | The catalogue check compares the parents with the expected 23 access parents. Section 2.1 states the rule, and table 9.2 gives the source of each parent | 23 parents, 192 cases |
-| AC3 | The catalogue check: each case row has eight cells and a basis that starts with C or P. The `AT-nn.k` IDs of each parent are 1 to n, in any order | 431 rows, 0 problems |
+| AC1 | The catalogue check compares the parents with the expected 22 parents of the 06 index. Each has at least one case. The parent table 9.1 has 22 rows | 22 parents, 242 cases |
+| AC2 | The catalogue check compares the parents with the expected 23 access parents. Section 2.1 states the rule, and table 9.2 gives the source of each parent | 23 parents, 200 cases |
+| AC3 | The catalogue check: each case row has eight cells and a basis that starts with C or P. The `AT-nn.k` IDs of each parent are 1 to n, in any order | 442 rows, 0 problems |
 | AC4 | The catalogue check: the state cell of each row is "Not run". The outcome review (Round 2, finding 6) found one outcome in each cell | 0 problems |
 | AC5 | The catalogue check: each row of section 10 cites a DEC, TEST-01 or the 06 index. Section 10.1 lists the parts that wait for Q3 and Q4 | 42 rows, 6 pending rows |
-| AC6 | The catalogue check: the IDs of the gap table (section 11) equal the cases whose evidence is "Gap" | 65 gaps, equal |
-| AC7 | The catalogue check compares the packet table (section 12) and the evidence table (9.3) with the case rows: the IDs, the counts and the total | 029: 47, 030: 15, 032: 11, 033: 20, 049: 8. Section 12 and table 9.3 match the case rows |
-| AC8 | The catalogue check reads each cited file at `dfc61a1` with `git show`. It finds each cited pytest function (`def` or `async def`) and each Vitest or Playwright title there | 258 pytest and 72 title references, 0 missing |
+| AC6 | The catalogue check: the IDs of the gap table (section 11) equal the cases whose evidence is "Gap" | 72 gaps, equal |
+| AC7 | The catalogue check compares the packet table (section 12) and the evidence table (9.3) with the case rows: the IDs, the counts and the total | 029: 47, 030: 15, 032: 12, 033: 20, 049: 8. Section 12 and table 9.3 match the case rows |
+| AC8 | The catalogue check reads each cited file at `dfc61a1` with `git show`. It finds each cited pytest function (`def` or `async def`) and each Vitest or Playwright title there | 260 pytest and 79 title references, 0 missing |
 | AC9 | `git diff --stat main` lists only the packet files. Section 14 holds six questions. AT-22 joins the access parents (round 3) | Only packet files |
 | AC10 | The style check, `make lint`, `make precommit` and `validate_pr.py` | Refer to "Commands" |
 
@@ -121,17 +121,25 @@ if EXPECTED - set(per_parent):
 if set(per_parent) - EXPECTED:
     problems.append(f"unexpected parents {sorted(set(per_parent) - EXPECTED)}")
 coverage_text = text.split("## 9. Coverage tables")[1].split("### 9.3")[0]
-for match in re.finditer(r"\| (AT-\d+)\.1–AT-\d+\.(\d+) \| (\d+) \|", coverage_text):
-    count = len(per_parent.get(match.group(1), []))
-    if int(match.group(2)) != count or int(match.group(3)) != count:
-        problems.append(f"coverage row {match.group(0)} != {count} cases")
+coverage_rows = re.findall(
+    r"^\| (AT-\d+) \| .*\| (AT-\d+)\.(\d+)–(AT-\d+)\.(\d+) \| (\d+) \|$", coverage_text, re.M
+)
+for parent, first, low, last, high, count_cell in coverage_rows:
+    count = len(per_parent.get(parent, []))
+    row = f"{parent}: {first}.{low}–{last}.{high} | {count_cell}"
+    if first != parent or last != parent or low != "1":
+        problems.append(f"coverage row {row} names another parent or start")
+    if int(high) != count or int(count_cell) != count:
+        problems.append(f"coverage row {row} != {count} cases")
+row_parents = collections.Counter(row[0] for row in coverage_rows)
+if set(row_parents) != EXPECTED or any(n != 1 for n in row_parents.values()):
+    missing = sorted(EXPECTED - set(row_parents))
+    twice = sorted(p for p, n in row_parents.items() if n != 1)
+    problems.append(f"coverage tables: missing {missing}, more than once {twice}")
 deferred = text.split("## 10.")[1].split("### 10.1")[0]
 for row in re.findall(r"^\| AT-\d+ \|.*\|$", deferred, re.M):
     if not re.search(r"DEC-|TEST-01|06 index", row.rsplit("|", 2)[1]):
         problems.append(f"deferred row without a deciding source: {row[:60]}")
-covered = set(re.findall(r"^\| (AT-\d+) \| .*\| AT-\d+\.1–", coverage_text, re.M))
-if covered != EXPECTED:
-    problems.append(f"coverage tables miss {sorted(EXPECTED - covered)}")
 
 
 def expand(cell: str) -> set[str]:
@@ -142,15 +150,20 @@ def expand(cell: str) -> set[str]:
             found.add(first)
             continue
         parent, low = first.split(".")
+        if last.split(".")[0] != parent:
+            found.add(f"range across parents: {first}–{last}")
+            continue
         found.update(f"{parent}.{k}" for k in range(int(low), int(last.split(".")[1]) + 1))
     return found
 
 
 manual = {cid for cid, ev in evidence_of.items() if ev.startswith("Manual")}
 packet_section = text.split("## 12.")[1].split("## 13.")[0]
-for packet, cell, count in re.findall(
-    r"^\| (0\d\d) [^|]*\| ([^|]*) \| (\d+) \|", packet_section, re.M
-):
+packet_rows = re.findall(r"^\| (0\d\d) [^|]*\| ([^|]*) \| (\d+) \|", packet_section, re.M)
+PACKETS = ["029", "030", "032", "033", "049"]
+if sorted(row[0] for row in packet_rows) != PACKETS:
+    problems.append(f"packet table rows {sorted(row[0] for row in packet_rows)} != {PACKETS}")
+for packet, cell, count in packet_rows:
     expected_ids = set(by_packet.get(packet, [])) | (manual if packet == "033" else set())
     listed = expand(cell)
     if listed != expected_ids or int(count) != len(expected_ids):
@@ -254,6 +267,10 @@ Each case changed a copy of the catalogue in `/tmp` and ran the catalogue check 
 - Round 3: the packet 030 count of table 9.3 changed to 14: the check reports the evidence table.
 - Round 3: the evidence total changed to 430: the check reports the total.
 - Round 3: the check with `COMMIT = "6d66c84"` now reports 112 references that are not at that commit.
+- Round 4: the packet 049 row removed: the check reports the packet table rows.
+- Round 4: the AT-13 coverage range ends at `AT-28.4`: the check reports a coverage row that names another parent.
+- Round 4: the AT-13 coverage row twice: the check reports a parent in more than one coverage row.
+- Round 4: a packet 032 range from `AT-64.1` to `AT-66.10`: the check reports the packet table of 032.
 
 ## Evidence review by hand
 The catalogue check proves that a cited test exists. It does not prove that the test covers the case. These cases were read in the test code:
@@ -264,7 +281,7 @@ The catalogue check proves that a cited test exists. It does not prove that the 
 - `test_same_404` reads a restricted-project task, so the viewer read of a readable-project task stays a gap (AT-38.7, AT-41.4).
 
 ## Commands
-- `python3 -I <catalogue check>`: 45 parents, 431 cases, 0 problems.
+- `python3 -I <catalogue check>`: 45 parents, 442 cases, 0 problems.
 - `python3 -I <style check> <each new Markdown file>`: 0 errors and 0 long sentences in each file.
 - `UV_NO_SYNC=1 make lint`
 - `UV_NO_SYNC=1 make precommit`
@@ -357,3 +374,15 @@ Hermes judged all 14 findings valid. Rule of this round: 06, 03 and 07 decide ea
   - AT-05, AT-07, AT-15, AT-16, AT-18, AT-24, AT-28, AT-31, AT-37 and AT-38
   - AT-39, AT-41, AT-62, AT-63, AT-65, AT-66, AT-88, AT-89, AT-90 and AT-96
   - AT-97, AT-98, AT-102, AT-107, AT-108, AT-130, AT-133, AT-136, AT-137 and AT-139.
+
+## Round 4 (final, Codex review of `a954475`, PM-110 B)
+The Codex review of the catalogue completeness is best-effort. The Increment 2 acceptance run is the real control. Findings of the same kind after round 4 become catalogue open items.
+- Findings 1 and 2: AT-07.2 and AT-05.4 match the setups of packet 049, AC2 and AC1. AT-05.4 expects success for each assignee.
+- Finding 3: AT-108.35 to AT-108.40 check the purge of cached pages and stored query data before render. All six are gaps.
+- Finding 4: AT-108.31 is split. AT-108.34 checks the empty storage.
+- Finding 5: AT-64.11 to AT-64.13 cover the late commit of DEC-45 condition 1.
+- Finding 6: AT-62.6 cites `test_create_and_move_frames`.
+- Finding 7: AT-111.8 is the P audit of the downgrade, pending Q5.
+- Finding 8: four new mutation runs, listed under "Adversarial cases".
+- Findings 9 and 10: section 2.2 and the mixed-evidence list are fixed.
+- New issues that round 4 found are open items 14 to 16 of the catalogue, not fixes.

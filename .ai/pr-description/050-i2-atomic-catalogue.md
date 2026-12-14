@@ -1,12 +1,12 @@
 ## Summary
 - New catalogue `docs/acceptance/increment-2-catalogue.md`: the atomic child cases of Increment 2 (TEST-01, DEC-47.10). Increment 2 acceptance runs it and records the results. This packet runs nothing and records no result.
-- 45 parents and 431 child cases:
-  - the 22 parents of the 06 index whose planned increment names 2: 239 cases
-  - 23 access tests of 03 that another document ties to Increment 2: 192 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
+- 45 parents and 442 child cases:
+  - the 22 parents of the 06 index whose planned increment names 2: 242 cases
+  - 23 access tests of 03 that another document ties to Increment 2: 200 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
 - Each case has an ID (`AT-nn.k`), basis, setup, action, one expected outcome, sources, planned evidence and the state Not run.
 - Planned evidence:
-  - 265 cases cite a test on main at `dfc61a1`. A script reads each cited file at that commit and finds each pytest function and each Vitest or Playwright title.
-  - 101 cases wait for an unmerged packet: 029 (47), 030 (15), 032 (11), 033 (20, with 9 manual record cases) and 049 (8).
+  - 268 cases cite a test on main at `dfc61a1`. A script reads each cited file at that commit and finds each pytest function and each Vitest or Playwright title.
+  - 102 cases wait for an unmerged packet: 029 (47), 030 (15), 032 (12), 033 (20, with 9 manual record cases) and 049 (8).
   - 14 cases are gaps with no test and no planned packet. The catalogue invents no test.
 - Section 10 lists 42 parent parts that a later increment covers, each with its deciding source. Section 10.1 lists 6 parts that wait for Q3 and Q4. Each has a case. They stay an Increment 2 acceptance dependency.
 - Section 14 holds six questions for David on real inconsistencies in 06 and 03.
@@ -55,7 +55,7 @@
 - Results:
   - `make lint`: ruff, ruff format (570 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass. Ruff format also checks the Python blocks of the test plan.
   - `make precommit`: ruff and ruff-format pass.
-  - The catalogue check: 45 parents, 431 cases, 258 pytest and 72 title references at `dfc61a1`, 0 problems. Fourteen mutation runs each report the fault.
+  - The catalogue check: 45 parents, 442 cases, 260 pytest and 79 title references at `dfc61a1`, 0 problems. Eighteen mutation runs each report the fault.
   - The style check: 0 errors and 0 long sentences in each new Markdown file and in the new log and changelog entries. The repository has no STE checker, so this is a rule script.
   - `tests/test_validate_pr.py`, `tests/test_workflow_docs.py` and `tests/test_repo_config.py`: 240 passed.
   - `.github/scripts/validate_pr.py` passes on this draft against `dfc61a1`.
@@ -88,7 +88,7 @@ The catalogue, section 14, gives the facts, the options and a recommendation for
 
 ## Follow-ups
 - A DEC docs packet records the answers to Q1–Q6.
-- A test packet or a decision closes the 65 gaps of section 11.
+- A test packet or a decision closes the 72 gaps of section 11.
 
 ## Parallel packets
 - Packets 029 (web) and 049 (test-only) run beside this one. This packet changes none of their files.
@@ -124,3 +124,16 @@ Hermes judged all 14 findings valid. 06, 03 and 07 decide each expected outcome.
 - 14: the check compares the coverage, packet and evidence tables with the case rows.
 - Sweep A: four read-only reviews read every cited test. 38 cases changed, and 22 of them became gaps.
 - Sweep B: every parent was walked sentence by sentence. Round 3 adds 103 cases. The test plan lists the parents.
+
+## Round 4 (final, Codex review of `a954475`, PM-110 B)
+The Codex review of the catalogue completeness is best-effort. The Increment 2 acceptance run is the real control. Findings of the same kind after round 4 become catalogue open items.
+- 1: AT-07.2 has a visible Data task and an unassigned Contributor of Platform, as in packet 049 AC2.
+- 2: AT-05.4 expects that the change of each assignee succeeds, each at the current revision (packet 049 AC1).
+- 3: AT-108.35 to AT-108.40 check that cached pages and stored query data are cleared before render, for sign-out, account switch and expiry. All six are gaps.
+- 4: AT-108.31 is split. AT-108.34 checks the empty storage.
+- 5: AT-64.11 and AT-64.12 cite the late-commit tests. AT-64.13 is the live refresh of the open inbox (packet 032).
+- 6: AT-62.6 cites `test_create_and_move_frames`, which reads the frames that the client receives.
+- 7: AT-111.8 keeps the P audit of the downgrade, as "Gap. Pending decision, Q5".
+- 8: the check compares the packet rows and both ends of each coverage range. Four new mutation runs each report the fault.
+- 9: section 2.2 says that a pending part gets a case.
+- 10: the ten mixed-evidence case IDs are a list.

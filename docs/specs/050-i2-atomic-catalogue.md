@@ -135,3 +135,4 @@ Options considered:
 - 2026-12-14, round 3: AT-22 joins the access parents. Spec 018 delivers its local grant of Contributor in Increment 2. Q1 records that the review record, section 6.2, does not name it.
 - 2026-12-14, round 3: the parts that wait for Q3 and Q4 get cases, with the evidence "Gap. Pending decision". No decision moves them, so they stay in Increment 2.
 - 2026-12-14, round 3: four parallel read-only reviews checked the evidence of every cited test and walked every parent for missing parts.
+- 2026-12-14, round 4 (final, PM-110 B): the fixes keep the 06 and 03 outcomes. New atomicity or evidence issues after round 4 go into the catalogue open items. The Codex review is best-effort, and the acceptance run is the real control.

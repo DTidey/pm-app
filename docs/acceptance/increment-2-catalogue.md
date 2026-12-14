@@ -32,7 +32,7 @@ This catalogue holds the atomic child cases of Increment 2. TEST-01 (C) asks for
 - Each bullet or sentence of the Increment 2 part gives one or more child cases.
 - Each child case has one expected outcome. A case names more than one actor only when each actor gets the same outcome.
 - A part that the index or a decision places in a later increment gives no case. Section 10 lists each such part.
-- A part of a later feature that no decision places in a later increment gives no case either. Section 10.1 lists it as pending a decision.
+- A part of a later feature that no decision places in a later increment stays in Increment 2. It gets a case with the evidence "Gap. Pending decision". Section 10.1 lists it.
 - A bullet with no Increment 2 input gives no case. Section 13 lists it as an open item.
 
 ### 2.3 Fields of a child case
@@ -104,7 +104,7 @@ Parent: C. Index: 2. Increment 2 part: all.
 | AT-05.5 | C (TK-03, KX-06) | WEB, the Create task form | Adds three people with the assignee picker and removes one | The create request names the two people that stay chosen | TK-03, KX-06, DEC-47.16 | `web/src/TaskFormAssignees.test.tsx` "the picker adds and removes people, and the body names the chosen ones" | Not run |
 | AT-05.6 | C (KX-06, DEC-47.16) | WEB, the Create task form for an organisation project | Chooses a responsible team before save | The notes before save name the project owner, the chosen team and the organisation visibility | KX-06, AC-04, DEC-47.16 | `web/src/TaskFormAssignees.test.tsx` "the notes of an organisation project follow the chosen team" | Not run |
 | AT-05.7 | C (KX-06, AC-04, AC-18) | WEB, the Create task form for a restricted project | Chooses a responsible team before save | The notes before save say that only users with access to the project read the task | KX-06, AC-04, AC-18, DEC-47.16 | `web/src/TaskFormAssignees.test.tsx` "the notes of a restricted project say who reads the task" | Not run |
-| AT-05.4 | C (TK-03) | ACC, a task with three assignees | Each assignee sends the same edit | Each assignee gets the same result | TK-03, AC-08, DEC-47.6 | Packet 049 (DEC-47.6) | Not run |
+| AT-05.4 | C (TK-03) | ACC, a task of team Data with two Contributor assignees who are not members of Data | Each assignee in turn sends an assignee change at the current revision | The change of each assignee succeeds | TK-03, AC-08, DEC-47.6 | Packet 049 (DEC-47.6), AC1: test_assignees_have_equal_authority in api/tests/test_task_assignees_api.py, not on main | Not run |
 
 ### AT-06 Four workflow columns
 
@@ -123,7 +123,7 @@ Parent: C. Index: 2. Increment 2 part: all.
 | ID | Basis | Setup | Action | Expected outcome | Source | Planned evidence | State |
 |---|---|---|---|---|---|---|---|
 | AT-07.1 | C (AC-08) | ACC, a visible task of team Data with no assignee | A Contributor of team Platform moves its card | The move succeeds | AC-08 | `api/tests/test_task_move_api.py::test_who_moves` | Not run |
-| AT-07.2 | C (AC-08) | ACC, the same task | A Contributor of team Data edits the title | The edit succeeds | AC-08, DEC-47.6 | Packet 049 (DEC-47.6) | Not run |
+| AT-07.2 | C (AC-08) | ACC, a visible task of team Data with no assignee | A Contributor of Platform and not of Data, who stays unassigned, edits the title | The edit succeeds | AC-08, DEC-47.6 | Packet 049 (DEC-47.6), AC2: test_member_of_another_team_writes in api/tests/test_task_edit_denials.py, not on main | Not run |
 | AT-07.3 | C (AC-08) | ACC, the same task | A Contributor of no team edits the title | The edit succeeds | AC-08 | `api/tests/test_task_edit_denials.py::test_who_can_write` | Not run |
 | AT-07.8 | C (AC-08) | ACC, a visible task with another person assigned | A Contributor who is not an assignee edits the title | The edit succeeds | AC-08 | Gap | Not run |
 | AT-07.4 | C (AC-02) | ACC, a Portfolio viewer | Sends an edit, an assign and an unassign request directly | Each request gets 404 | AC-02, AC-08 | `api/tests/test_task_edit_denials.py::test_not_readable` | Not run |
@@ -213,7 +213,7 @@ Parent: C. Index: 2 (team board in 3, project page and archive in 4). Increment 
 | AT-62.5 | C (RT-01) | LIVE and WEB, B has the task detail open | A changes the task | The task detail of B shows the new value without a manual refresh | RT-01, DEC-45.14 | Packet 030 | Not run |
 | AT-62.19 | C (RT-01) | LIVE and WEB, B has the task detail open | A moves the task to another column | The task detail of B shows the new status without a manual refresh | RT-01, DEC-45.14 | Packet 030 | Not run |
 | AT-62.20 | C (RT-01) | LIVE and WEB, B has the task detail open | A changes the assignees of the task | The task detail of B shows the new assignees without a manual refresh | RT-01, DEC-45.14 | Packet 030 | Not run |
-| AT-62.6 | C (DEC-29, AC-27) | LIVE, B on the board | A moves a card | The frame that B receives holds only identifiers and a change type | AC-27 rule 6, DEC-29 | `api/tests/test_outbox_events.py::test_payloads_hold_identifiers_only` | Not run |
+| AT-62.6 | C (DEC-29, AC-27) | LIVE, B on the board | A moves a card | The frame that B receives holds only identifiers and a change type | AC-27 rule 6, DEC-29 | `api/tests/test_live_frames.py::test_create_and_move_frames` | Not run |
 | AT-62.7 | C (DEC-29) | LIVE and WEB, B on the board | A moves a card | The client of B refetches the card through the normal API | DEC-29, RT-02 | Packet 029 | Not run |
 | AT-62.8 | C (RT-02) | LIVE and WEB, B on the board | A moves a card | The column counts of B change in place | RT-02 | Packet 029 | Not run |
 | AT-62.9 | C (RT-02) | LIVE and WEB, B drags a card | A moves that card | The dragged card of B does not move until B drops it | RT-02 | Packet 029 | Not run |
@@ -254,6 +254,9 @@ Parent: C. Index: 2 (comment notifications in 3). Increment 2 part: the assignme
 | AT-64.6 | C (RT-04, DEC-29) | The same | The live connection returns | The client refetches the notification list | RT-04, DEC-29 | Packet 032 | Not run |
 | AT-64.9 | C (RT-04, DEC-29) | The same | The live connection returns | The client refetches the unread count | RT-04, DEC-29 | Packet 032 | Not run |
 | AT-64.7 | C (RT-04) | After AT-64.6 | Reads the notification list | No notification shows twice | RT-04 | Packet 032 | Not run |
+| AT-64.11 | C (DEC-45 condition 1) | ACC, B loaded the inbox. A notification of B commits late, below the bottom of the loaded range | B refreshes the inbox from the top | The refresh holds the late notification | NT-01, DEC-45 condition 1 | `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_bottom_cutoff` | Not run |
+| AT-64.12 | C (DEC-45 condition 1) | ACC, B loaded the inbox. A notification of B commits late, below the newest loaded row | B refreshes the inbox from the top | The refresh holds the late notification | NT-01, DEC-45 condition 1 | `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_top_cutoff` | Not run |
+| AT-64.13 | C (DEC-45 condition 1, RT-04) | LIVE and WEB, B has the inbox open. A notification of B commits late, below the loaded cutoff | The live event or the poll makes the client refresh | The open inbox shows the late notification | RT-04, NT-01, DEC-45 condition 1 | Packet 032 | Not run |
 | AT-64.8 | C (DEC-45 condition 2, DEC-47.15) | LIVE, B has a connected inbox | The 90-day purge deletes a notification of B | B receives the invalidation of the purged row | NT-03, DEC-45 condition 2, DEC-47.15 | `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (server). Packet 032 (client) | Not run |
 | AT-64.10 | C (DEC-45 condition 2, DEC-47.15) | LIVE, B has a connected inbox | The 90-day purge deletes a notification of B | A purged row of a task that B cannot read sends no frame to B | NT-03, DEC-45 condition 2, DEC-47.15 | `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (server). Packet 032 (client) | Not run |
 
@@ -789,11 +792,18 @@ Parent: C (AC-29). Increment 2 part: all browser cases (N-017, DEC-37.13).
 | AT-108.24 | C (AC-29, DEC-37.3) | LIVE and E2E, A with two tabs and a short idle limit (session expiry) | The session expires | The history state of each background tab holds no data of A before its first frame | AC-29, DEC-29.5, PM-23 A | Packet 029 | Not run |
 | AT-108.25 | C (AC-29, DEC-37.3) | LIVE and E2E, A with two tabs and a short idle limit (session expiry) | The session expires | No cached page or Cache Storage entry of A reaches a frame of a background tab | AC-29, PM-23 A | Packet 029 | Not run |
 | AT-108.26 | C (AC-29, DEC-37.3) | LIVE and E2E, A with two tabs and a short idle limit (session expiry) | The session expires | No frame of a background tab shows stored query data of A | AC-29, PM-23 A | Packet 029 | Not run |
+| AT-108.35 | C (AC-29) | LIVE and E2E, A with two tabs, tab two in the background | A signs out in tab one | Each background tab clears its cached pages before it renders anything | AC-29, DEC-29.5 | Gap. Contradicting: `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" observes that tab two keeps its session storage until its focus | Not run |
+| AT-108.36 | C (AC-29) | LIVE and E2E, A with two tabs, tab two in the background | A signs out in tab one | Each background tab clears its stored query data before it renders anything | AC-29, DEC-29.5 | Gap. Contradicting: `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" observes that tab two keeps its session storage until its focus | Not run |
+| AT-108.37 | C (AC-29) | LIVE and E2E, A with two tabs in the background (account switch) | B signs in in a third tab | Each background tab clears its cached pages before it renders anything | AC-29, DEC-29.5 | Gap. Partial: `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)" accepts the focus frame of tabs one and two | Not run |
+| AT-108.38 | C (AC-29) | LIVE and E2E, A with two tabs in the background (account switch) | B signs in in a third tab | Each background tab clears its stored query data before it renders anything | AC-29, DEC-29.5 | Gap. Partial: `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)" accepts the focus frame of tabs one and two | Not run |
+| AT-108.39 | C (AC-29, DEC-37.3) | LIVE and E2E, A with two tabs and a short idle limit (session expiry) | The session expires | Each background tab clears its cached pages before it renders anything | AC-29, DEC-29.5 | Gap. Partial: `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)" accepts the focus frame of tabs one and two | Not run |
+| AT-108.40 | C (AC-29, DEC-37.3) | LIVE and E2E, A with two tabs and a short idle limit (session expiry) | The session expires | Each background tab clears its stored query data before it renders anything | AC-29, DEC-29.5 | Gap. Partial: `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)" accepts the focus frame of tabs one and two | Not run |
 | AT-108.15 | C (AC-29) | LIVE and E2E, after AT-108.1, before tab two gets the focus | Tab two renders before its session check | No frame of tab two shows data of A | AC-29, PM-23 A | Packet 029 | Not run |
 | AT-108.2 | C (AC-29) | E2E, B signs in after A signed out | B uses Back and Forward | No data of A shows | AC-29 | `e2e/tests/at108-back-forward.spec.ts` "Back and Forward after sign-out, and for the next user, show no data of A (AT-108)" | Not run |
 | AT-108.3 | C (AC-29) | E2E, the same | B opens a tab restored from the back-forward cache | No data of A shows | AC-29 | `e2e/tests/at108-restored-tab.spec.ts` "a tab restored from the back-forward cache shows no data of A (AT-108)" | Not run |
 | AT-108.4 | C (AC-29) | WEB, a suspended tab resumes and finds user B | Renders | Only the fresh screen of B shows | AC-29 | `web/src/App.test.tsx` "a resumed tab that finds another user shows only the fresh screen of that user" | Not run |
-| AT-108.31 | C (AC-29) | WEB, a suspended tab resumes and finds no session | Renders | The sign-in link shows, and the browser storage is empty | AC-29 | `web/src/App.test.tsx` "a resumed tab that finds no session shows the sign-in link and empty storage" | Not run |
+| AT-108.31 | C (AC-29) | WEB, a suspended tab resumes and finds no session | Renders | The sign-in link shows | AC-29 | `web/src/App.test.tsx` "a resumed tab that finds no session shows the sign-in link and empty storage" | Not run |
+| AT-108.34 | C (AC-29) | WEB, a suspended tab resumes and finds no session | Renders | The browser storage is empty | AC-29 | `web/src/App.test.tsx` "a resumed tab that finds no session shows the sign-in link and empty storage" | Not run |
 | AT-108.32 | C (AC-29) | E2E, B signs in after A signed out | Reads the storage at the first view of B | No seeded entry of A remains | AC-29 | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" | Not run |
 | AT-108.33 | C (AC-29) | E2E, A signed in, then B signs in in a new tab | Reads the shared storage | No entry of A remains | AC-29 | Gap. Accepted for now by PM-34 A (test plan 034, Known gaps) | Not run |
 | AT-108.5 | C (AC-29, DEC-29.5) | E2E, each case | Reads every URL and history entry | No URL or history entry holds a name, title or field value | DEC-29.5 | `e2e/tests/at108-back-forward.spec.ts` "Back and Forward after sign-out, and for the next user, show no data of A (AT-108)" | Not run |
@@ -836,6 +846,7 @@ Parent: C / P. Increment 2 part: suspension, the refused downgrade and the recov
 | AT-111.5 | C (section 2.7) | IDENTITY, no enabled administrator | The operator runs the command for another named person | That person is an administrator | Section 2.7 | `api/tests/test_operator.py::test_bootstrap_recovers_after_last_admin_suspended` | Not run |
 | AT-111.6 | C (section 2.7) | IDENTITY, after AT-111.5 | Reads the administrator audit | The audit records the command run | Section 2.7 | Gap. Partial: `api/tests/test_operator.py::test_bootstrap_creates_administrator` checks the audit of a first bootstrap, not of the recovery run | Not run |
 | AT-111.7 | P (AT-111 P part) | ACC, after AT-111.1 | Reads the administrator audit | The audit records the suspension of B | Section 2.7, AC-16 | Gap | Not run |
+| AT-111.8 | P (AT-111 P part) | ACC, after AT-111.2 | Reads the administrator audit | The audit records the downgrade of A | Section 2.7, AC-16 | Gap. Pending decision, Q5 | Not run |
 
 ## 9. Coverage tables
 
@@ -853,7 +864,7 @@ Parent: C / P. Increment 2 part: suspension, the refused downgrade and the recov
 | AT-37 | C / P | 2 | AT-37.1–AT-37.11 | 11 |
 | AT-62 | C | 2 (team board in 3, project page and archive in 4) | AT-62.1–AT-62.20 | 20 |
 | AT-63 | C | 2 | AT-63.1–AT-63.7 | 7 |
-| AT-64 | C | 2 (comment notifications in 3) | AT-64.1–AT-64.10 | 10 |
+| AT-64 | C | 2 (comment notifications in 3) | AT-64.1–AT-64.13 | 13 |
 | AT-65 | C | 2 | AT-65.1–AT-65.9 | 9 |
 | AT-66 | C | 2 (dashboards in 5) | AT-66.1–AT-66.7 | 7 |
 | AT-95 | C | 2 (team board in 3) | AT-95.1–AT-95.14 | 14 |
@@ -865,7 +876,7 @@ Parent: C / P. Increment 2 part: suspension, the refused downgrade and the recov
 | AT-136 | C / P | 2 (final in 7) | AT-136.1–AT-136.29 | 29 |
 | AT-137 | C / P | 2 (CSV in 6) | AT-137.1–AT-137.13 | 13 |
 | AT-139 | C | 2 (team board in 3) | AT-139.1–AT-139.7 | 7 |
-| **Total** | | **22 parents** | | **239** |
+| **Total** | | **22 parents** | | **242** |
 
 ### 9.2 Access parents of 03 (rule of section 2.1)
 
@@ -891,27 +902,40 @@ Parent: C / P. Increment 2 part: suspension, the refused downgrade and the recov
 | AT-105 | C | R-008, DEC-37.8, DEC-47.1 | AT-105.1–AT-105.4 | 4 |
 | AT-106 | C | R-009, DEC-37.9 as revised by DEC-47.2 | AT-106.1–AT-106.12 | 12 |
 | AT-107 | C | R-014, DEC-37.11, DEC-45.15 | AT-107.1–AT-107.9 | 9 |
-| AT-108 | C | N-017, DEC-37.13 | AT-108.1–AT-108.33 | 33 |
+| AT-108 | C | N-017, DEC-37.13 | AT-108.1–AT-108.40 | 40 |
 | AT-110 | C / P | Spec 038 | AT-110.1–AT-110.6 | 6 |
-| AT-111 | C / P | Spec 018, DEC-41.2 | AT-111.1–AT-111.7 | 7 |
-| **Total** | | **23 parents** | | **192** |
+| AT-111 | C / P | Spec 018, DEC-41.2 | AT-111.1–AT-111.8 | 8 |
+| **Total** | | **23 parents** | | **200** |
 
-Total: 45 parents and 431 child cases. Every case has the state Not run.
+Total: 45 parents and 442 child cases. Every case has the state Not run.
 
 ### 9.3 Planned evidence by kind
 
 | Kind | Count |
 |---|---|
-| A test on main | 265 |
+| A test on main | 268 |
 | Packet 029 (not on main) | 47 |
 | Packet 030 (not on main) | 15 |
-| Packet 032 (not on main) | 11 |
+| Packet 032 (not on main) | 12 |
 | Packet 033 (not on main): 11 measurement cases and 9 manual record cases | 20 |
 | Packet 049 (not on main, DEC-47.6) | 8 |
-| Gap | 65 |
-| **Total** | **431** |
+| Gap | 72 |
+| **Total** | **442** |
 
-These 10 cases name a test on main and a packet together: AT-62.10, AT-63.6, AT-64.8, AT-64.10, AT-139.7, AT-107.1, AT-107.6, AT-108.7, AT-108.27 and AT-108.8. The table counts each of them once, under its packet. A tester can check the counts with the commands in `docs/test-plans/050-i2-atomic-catalogue.md`.
+These 10 cases name a test on main and a packet together. The table counts each of them once, under its packet:
+
+- AT-62.10
+- AT-63.6
+- AT-64.8
+- AT-64.10
+- AT-139.7
+- AT-107.1
+- AT-107.6
+- AT-108.7
+- AT-108.27
+- AT-108.8
+
+A tester can check the counts with the commands in `docs/test-plans/050-i2-atomic-catalogue.md`.
 
 ## 10. Parts that a later increment or decision covers
 
@@ -1032,9 +1056,16 @@ The catalogue invents no test for these cases. A later packet or a decision clos
 | AT-106.12 | Nothing of the move commits | Pending Q6. Contradicting: `api/tests/test_project_link_access.py::test_at106_grant_removal` asserts that the move commits in this order. It is supplementary evidence for the commit order and the read denial (AT-106.9) only |
 | AT-107.8 | Each connection receives the purge control | Partial: `api/tests/test_live_access_change.py::test_membership_removal_closes` uses one connection |
 | AT-108.33 | No entry of A remains | Accepted for now by PM-34 A (test plan 034, Known gaps) |
+| AT-108.35 | Each background tab clears its cached pages before it renders anything | Contradicting: `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" observes that tab two keeps its session storage until its focus |
+| AT-108.36 | Each background tab clears its stored query data before it renders anything | Contradicting: `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" observes that tab two keeps its session storage until its focus |
+| AT-108.37 | Each background tab clears its cached pages before it renders anything | Partial: `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)" accepts the focus frame of tabs one and two |
+| AT-108.38 | Each background tab clears its stored query data before it renders anything | Partial: `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)" accepts the focus frame of tabs one and two |
+| AT-108.39 | Each background tab clears its cached pages before it renders anything | Partial: `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)" accepts the focus frame of tabs one and two |
+| AT-108.40 | Each background tab clears its stored query data before it renders anything | Partial: `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)" accepts the focus frame of tabs one and two |
 | AT-110.5 | A rerun with a second profile | Review record, section 6.2 |
 | AT-111.6 | The audit records the command run | Partial: `api/tests/test_operator.py::test_bootstrap_creates_administrator` checks the audit of a first bootstrap, not of the recovery run |
 | AT-111.7 | The audit of an administrator suspension | Review record, section 6.2 |
+| AT-111.8 | The audit records the downgrade of A | Pending decision, Q5 |
 | AT-130.11 | The sample holds team board changes | Pending decision, Q3 |
 | AT-130.12 | The sample holds project page changes | Pending decision, Q3 |
 | AT-130.13 | The sample holds changes that affect two boards | Pending decision, Q3 |
@@ -1050,7 +1081,7 @@ The catalogue invents no test for these cases. A later packet or a decision clos
 | AT-137.9 | The content of a next-page cursor | DEC-47, "Not changed by DEC-47" |
 | AT-137.12 | No risk/issue is in the results | Partial: `api/tests/test_search_api.py::test_text_and_ri_terms` shows the text matches, but main has no risk/issue record to leave out |
 
-Gap count: 65 child cases.
+Gap count: 72 child cases.
 
 ## 12. Child cases that wait for an unmerged packet
 
@@ -1058,7 +1089,7 @@ Gap count: 65 child cases.
 |---|---|---|
 | 029 Live project board (web) | AT-31.5, AT-31.9, AT-62.1–AT-62.4, AT-62.7–AT-62.18, AT-65.1, AT-65.3, AT-65.4, AT-66.3, AT-66.7, AT-88.6, AT-90.3, AT-90.4, AT-96.9, AT-107.1–AT-107.4, AT-107.6, AT-107.7, AT-107.9, AT-108.7, AT-108.8, AT-108.12, AT-108.15, AT-108.19–AT-108.27 | 47 |
 | 030 Live task page and the open-editor notice | AT-31.6, AT-62.5, AT-62.19, AT-62.20, AT-63.1–AT-63.7, AT-65.2, AT-65.7–AT-65.9 | 15 |
-| 032 Live notifications and the polling fallback | AT-64.1–AT-64.10, AT-66.4 | 11 |
+| 032 Live notifications and the polling fallback | AT-64.1–AT-64.10, AT-64.13, AT-66.4 | 12 |
 | 033 Live acceptance measurement (test and manual record) | AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-130.1–AT-130.10, AT-130.14, AT-136.1, AT-136.8–AT-136.10, AT-136.29 | 20 |
 | 049 Tests for built behaviour (DEC-47.6) | AT-05.4, AT-07.2, AT-95.8, AT-96.10, AT-98.3, AT-139.3, AT-139.6, AT-139.7 | 8 |
 
@@ -1080,6 +1111,10 @@ These items are not inconsistencies between documents. The acceptance run handle
 10. AT-108.15: tab two holds its session storage until it gets the focus. The Playwright test logs the frames of tab two before its session check, as a known gap until packet 029 (PM-23 A).
 11. The strict before-render cases of AT-108 cite packet 029. Spec 025 gives packet 029 "the AC-29 purge on ... `connection.closed`", and test plan 034 says "Packet 029 closes the gap". The "AT:" line of packet 029 names only the queued refetch. If packet 029 does not take these cases, they become gaps.
 12. The setup code IDENTITY marks the cases whose tests use the identity fixture, not the access fixture (round 3).
+13. The Codex review of the catalogue completeness is best-effort. The Increment 2 acceptance run is the real control. Findings of the same kind after round 4 become catalogue open items.
+14. AT-22.5 names `web/src/AdminUsers.test.tsx` without a test title. The catalogue check therefore does not verify that partial evidence (round 4).
+15. AT-05.4 and AT-07.2 name the planned tests of packet 049 without backticks, because the tests are not on main. When packet 049 merges, the acceptance run checks them (round 4).
+16. AT-108.17 to AT-108.26 check what reaches a frame (packet 029). AT-108.35 to AT-108.40 check the purge before render. The acceptance run needs both groups (round 4).
 
 ## 14. Questions for David
 

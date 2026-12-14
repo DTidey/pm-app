@@ -273,9 +273,9 @@ Release policy:
   - review round 3: each confirmed `/me` answer removes every column choice of another account, for every project. A failed reload that removes Create task moves the focus to Refresh. A failed read during a drag shows the lost-drag notice.
   - review round 4: a failed `/me` check keeps the saved column choices. A finished create leaves focus that the user moved during the save. A sorted narrow board has no draggable card, and Move to stays.
 - The atomic Increment 2 catalogue `docs/acceptance/increment-2-catalogue.md` (packet `050-i2-atomic-catalogue`, TEST-01, DEC-47.10):
-  - 431 child cases for 45 parents. 22 parents come from the 06 index. 23 access tests of 03 come from other documents that tie them to Increment 2
+  - 442 child cases for 45 parents. 22 parents come from the 06 index. 23 access tests of 03 come from other documents that tie them to Increment 2
   - each case has an ID, basis, setup, action, one expected outcome, sources, planned evidence and the state Not run
-  - coverage tables: 265 cases cite a test on main. 101 wait for packets 029, 030, 032, 033 or 049. 65 are gaps with no full evidence
+  - coverage tables: 268 cases cite a test on main. 102 wait for packets 029, 030, 032, 033 or 049. 72 are gaps with no full evidence
   - the deferred parts, the parts that wait for a decision, open items, and six questions for David on 06 and 03. Documentation only. No requirement, test or code changes.
 
 ### Changed
