@@ -56,3 +56,18 @@
 
 ## Why new findings become open items
 - David made round 4 the final round (PM-110 B). The Codex review of the catalogue completeness is best-effort. The Increment 2 acceptance run is the real control. Findings of the same kind after round 4 become catalogue open items.
+
+# Packet 052, lock wait test race
+
+## Why the retirement test failed once in CI
+- The move takes the `disclosure_revision` row FOR SHARE only in `protected_write()`. The test started the retirement before the move got there.
+- On a slow runner the retirement committed first. The task was still in Done, so no outstanding work stopped it. No lock wait happened.
+- A local run with the move delayed by 1 second gave the CI message and a `team.retired` audit line. So the cause is the test order, not the application.
+
+## Why the packet reuses the packet 044 helpers
+- `_hold_after_with_pid()` gives the order and the PID of the holder. `_wait_until_blocked_by()` checks the blocked backend with `pg_blocking_pids()`.
+- Both weaknesses are solved by code that already exists, so a new helper or a copy is not necessary.
+
+## Why the other lock-wait tests stay unchanged
+- Each one holds its lock synchronously or waits for an event before the second party starts. The holder is idle, so only the second party can wait.
+- `_wait_for_any_lock_wait()` stays. Its weakness is an open risk in the spec, not a failure.
