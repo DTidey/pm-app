@@ -373,3 +373,28 @@ test("the client tells its listeners each state change", async () => {
   await vi.advanceTimersByTimeAsync(1000);
   expect(seen).toEqual(["open", "waiting", "connecting"]);
 });
+
+// Round 3 (finding 6): the /me check after a close before the first valid frame is not a
+// wakeable wait. An online event and a visibility change during the check open no socket
+test("online and visibilitychange during the /me check open no socket", async () => {
+  let answer: () => void = () => undefined;
+  start(() => 0, {
+    onCheckSession: () => {
+      options.onCheckSession();
+      return new Promise<void>((resolve) => (answer = resolve));
+    },
+  });
+  server.last.open();
+  server.last.serverClose(1008); // a rejected hello
+  await vi.advanceTimersByTimeAsync(0);
+  expect(options.onCheckSession).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event("online"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(server.sockets).toHaveLength(1);
+  answer();
+  await vi.advanceTimersByTimeAsync(0);
+  // After the answer, the wait is a normal backoff wait again, and a wake event ends it
+  window.dispatchEvent(new Event("online"));
+  expect(server.sockets).toHaveLength(2);
+});

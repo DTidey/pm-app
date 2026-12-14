@@ -7,7 +7,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { FakeServer, FakeSocket } from "./liveTestSupport";
 import {
+  PEOPLE_READ,
   PROJECT_ID,
+  PROJECT_READ,
   board,
   callsTo,
   card,
@@ -15,6 +17,7 @@ import {
   headersOf,
   json,
   settle,
+  projectSummary,
   stubApi,
 } from "./testSupport";
 
@@ -481,4 +484,190 @@ test("pagehide closes the session channel, and a restore opens a new one", async
   });
   await screen.findByText("T-1");
   expect(channel()).not.toBe(first);
+});
+
+// ---- Round 3 of packet 029 (Codex review of 36eeaf3) ----
+
+const COLUMN_TODO = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent&limit=50`;
+const COLUMN_BLOCKED = `GET /api/v1/projects/${PROJECT_ID}/board/columns/blocked?done=recent&limit=50`;
+const TEAMS = "GET /api/v1/teams?limit=200";
+const TEAM_PAGE = () =>
+  json({ items: [{ id: "0190b000-0000-7000-8000-000000000001", name: "Platform", retired: false, description: null }], total: 1, next_cursor: null });
+
+// Round 3 (findings 1, 2, 3 and 5): generalising check of the common root cause. Each kind of
+// change meets each kind of queued or held unit of the board. A held column read blocks the
+// queue. Then a column reload, a live full load and a create wait behind it, queued or held by a
+// drag. After the change, the column reload and the live load never go out. The create goes out
+// only after a socket close, because a socket close ends no session and no access.
+const CHANGES = ["socket close", "purge", "4001", "401", "sign-out"] as const;
+test.each(CHANGES.flatMap((change) => [[change, "queued"], [change, "held by a drag"]]))(
+  "a %s drops the stale board units that are %s",
+  async (change, mode) => {
+    const navigate = vi.fn();
+    const blocker = deferred();
+    const counts = { board: 0, blocked: 0, create: 0 };
+    stubApi({
+      "GET /api/v1/me": sequence(() => json(ME), () => new Response("{}", { status: 401 })),
+      [BOARD]: () => {
+        counts.board += 1;
+        return json(board([card(1, "todo"), card(2, "todo")]));
+      },
+      [COLUMN_TODO]: () => blocker.promise,
+      [COLUMN_BLOCKED]: () => {
+        counts.blocked += 1;
+        return json({ status: "blocked", items: [], total: 0, next_cursor: null, done_window: null });
+      },
+      [PROJECT_READ]: () => json(projectSummary()),
+      [PEOPLE_READ]: () => json({ items: [], total: 0, next_cursor: null }),
+      [TEAMS]: TEAM_PAGE,
+      "POST /api/v1/tasks": () => {
+        counts.create += 1;
+        return json({ display_id: "T-9" }, 201);
+      },
+      "POST /auth/logout": () => new Response(null, { status: 204 }),
+    });
+    render(<App navigate={navigate} />);
+    await liveBoardOf("Ada Lovelace");
+    const sub = server.last.subOf(TOPIC);
+    fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+    await screen.findByRole("option", { name: "Platform" });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Queued create" } });
+    // The blocker: a held column read
+    server.last.frame({ type: "column.changed", sub, column: "todo", change: "order" });
+    await waitFor(() => expect(callsTo(vi.mocked(fetch), COLUMN_TODO)).toHaveLength(1));
+    const card1 = () => screen.queryByText("T-1")?.closest("li") ?? null;
+    if (mode === "held by a drag") {
+      fireEvent.dragStart(card1() as HTMLElement, {
+        dataTransfer: { setData: vi.fn(), effectAllowed: "", types: ["application/x-pm-card"] },
+      });
+    }
+    server.last.frame({ type: "column.changed", sub, column: "blocked", change: "order" });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    server.last.frame({ type: "subscribed", sub }); // a live full load
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    const boardsBefore = counts.board;
+    if (change === "socket close") {
+      server.last.serverClose(1012);
+    } else if (change === "purge") {
+      server.last.frame({ type: "subscription.closed", sub, reason: "access" });
+    } else if (change === "4001") {
+      server.last.serverClose(4001);
+    } else if (change === "sign-out") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(navigate).toHaveBeenCalled());
+    }
+    if (change === "401") {
+      await act(async () => blocker.resolve(json({}, 401)));
+    } else {
+      await act(async () =>
+        blocker.resolve(json({ status: "todo", items: [], total: 0, next_cursor: null, done_window: null })),
+      );
+    }
+    if (card1() !== null && mode === "held by a drag") {
+      fireEvent.dragEnd(card1() as HTMLElement);
+    }
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(counts.blocked, "the column reload").toBe(0);
+    // The purge loads the board once. The create after a socket close loads it once
+    const own = change === "purge" || change === "socket close" ? 1 : 0;
+    expect(counts.board - boardsBefore, "the live full load").toBe(own);
+    expect(counts.create, "the create").toBe(change === "socket close" ? 1 : 0);
+  },
+);
+
+// Round 3 (finding 3): a 4001 confirmed for the same user. The search memory, the history state
+// and the storage of the old session go, and the new screen gets no old search term
+test("after a 4001 and the same user, the search memory and the browser state are gone", async () => {
+  window.history.replaceState(null, "", "/search");
+  const search = "GET /api/v1/search?q=budget&limit=50";
+  stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
+    [search]: () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  await screen.findByText("Ada Lovelace");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "budget" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search", exact: true } as never));
+  await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", "budget"));
+  window.localStorage.setItem("seed", "A");
+  window.sessionStorage.setItem("seed", "A");
+  window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", window.location.pathname);
+  await waitFor(() => expect(server.sockets).toHaveLength(1));
+  server.accept();
+  server.last.serverClose(4001);
+  await screen.findByText("Ada Lovelace");
+  await waitFor(() => expect(server.sockets).toHaveLength(2));
+  expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+  expect(window.localStorage.length).toBe(0);
+  expect(window.sessionStorage.length).toBe(0);
+  expect(window.history.state).toBeNull();
+});
+
+// Round 3 (finding 3): a late 401 of the unmounted board after a same-user 4001 does not end the
+// new session. The epoch advanced, and the gate of the old board closed
+test("a late 401 of the old board after a same-user 4001 leaves the new session signed in", async () => {
+  const late = deferred();
+  let boards = 0;
+  stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
+    [BOARD]: () => {
+      boards += 1;
+      return boards === 3 ? late.promise : json(board([card(boards, "todo")]));
+    },
+  });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // the third board read waits
+  });
+  await waitFor(() => expect(boards).toBe(3));
+  server.last.serverClose(4001);
+  await waitFor(() => expect(boards).toBe(4)); // the new board of the same user
+  await act(async () => late.resolve(json({}, 401)));
+  await settle();
+  expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+});
+
+// Round 3 (PM-109 A): a fresh document posts "session-changed" once, at its first confirmed user.
+// A later focus check of the same user posts nothing
+test("a fresh document posts session-changed once at its first confirmed user", async () => {
+  useFakeChannel();
+  stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
+  render(<App />);
+  await screen.findByText("T-1");
+  expect(channel().posted).toEqual(["session-changed"]);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  expect(channel().posted).toEqual(["session-changed"]);
+});
+
+// Round 3 (finding 4, PM-109 A): B signs in in a fresh tab while the only tab of A waits after a
+// 4003, unfocused. The session-changed signal of B's tab makes A's tab drop its cards at once,
+// read /me and show only B
+test("a fresh-tab sign-in of B clears the evicted, unfocused board of A", async () => {
+  useFakeChannel();
+  const me = deferred();
+  const mock = stubApi({
+    "GET /api/v1/me": sequence(() => json(ME), () => me.promise),
+    [BOARD]: sequence(
+      () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
+      () => json(board([{ ...card(1, "todo"), title: "A secret" }])),
+      () => json(board([card(2, "todo")])),
+    ),
+  });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.serverClose(4003);
+  await screen.findByText(/^Reconnecting/);
+  channel().deliver("session-changed");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  me.resolve(json(ME_B));
+  await screen.findByText("Bea Byte");
+  await screen.findByText("T-2");
+  expect(screen.queryByText("A secret")).toBeNull();
 });

@@ -101,7 +101,7 @@ const item = (displayId: string) => screen.getByText(displayId).closest("li") as
 // with the filters of the board, 200 cards for each page.
 const taskRead = (task: TaskCard) => `GET /api/v1/tasks/${task.id}`;
 const checkPage = (status: string, extra = "", cursor = "") =>
-  `GET /api/v1/projects/${PROJECT_ID}/board/columns/${status}?done=recent${extra}${cursor}&limit=200`;
+  `GET /api/v1/projects/${PROJECT_ID}/board/columns/${status}?done=recent${extra}&limit=200${cursor}`;
 
 const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
 
@@ -718,5 +718,236 @@ test.each(["live reload", "focus load", "reconnect load"])(
     held.resolve(json(board(cards)));
   },
 );
+
+// ---- Round 3 of packet 029 (Codex review of 36eeaf3) ----
+
+const TEAM_PAGE = () =>
+  json({ items: [{ id: "0190b000-0000-7000-8000-000000000001", name: "Platform", retired: false, description: null }], total: 1, next_cursor: null });
+
+// Round 3 (finding 1): a Create queued behind a read does not go out after view.refetch closes the
+// form. The purge starts a new access generation, and the queued write does not start
+test("a create queued behind a held read does not go out after a view.refetch", async () => {
+  const held = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo")])),
+    [column("todo")]: () => held.promise,
+    [PROJECT_READ]: () => json(projectSummary()),
+    [PEOPLE_READ]: () => json({ items: [], total: 0, next_cursor: null }),
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => json({ display_id: "T-9" }, 201),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByRole("option", { name: "Platform" });
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Queued create" } });
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1)); // held
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  server.last.frame({ type: "view.refetch", sub });
+  held.resolve(json(page([card(1, "todo")], "todo")));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  await wait(100);
+  expect(callsTo(fetchMock, "POST /api/v1/tasks")).toHaveLength(0);
+});
+
+// Round 3 (finding 1): a reorder that answers after a purge does not announce the card again
+test("a reorder that answers after a purge announces nothing of the old card", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const write = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [`POST /api/v1/tasks/${two.id}/reorder`]: () => write.promise,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Move T-2 up" }));
+  await waitFor(() => expect(callsTo(fetchMock, `POST /api/v1/tasks/${two.id}/reorder`)).toHaveLength(1));
+  server.last.frame({ type: "subscription.closed", sub, reason: "access" });
+  write.resolve(json({ ...two }));
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  await wait(100);
+  expect(screen.getByRole("status").textContent).toBe("The board is loading again.");
+  expect(document.body.textContent).not.toContain("T-2 moved");
+});
+
+// Round 3 (finding 5): the full load after `subscribed` belongs to its connection and its access
+// generation. Generalising check: a socket close and a purge, for a queued and a deferred load
+test.each([
+  ["queued", "socket close"],
+  ["queued", "purge"],
+  ["deferred by a drag", "socket close"],
+  ["deferred by a drag", "purge"],
+])("a %s live full load does not run after a %s", async (where, change) => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const held = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => {
+      boards += 1;
+      return json(board([one, two]));
+    },
+    [column("todo")]: () => held.promise,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  const before = boards;
+  if (where === "queued") {
+    changed(server.last, sub, "todo");
+    await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1)); // blocks
+  } else {
+    fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  }
+  server.last.frame({ type: "subscribed", sub }); // a live full load
+  if (change === "socket close") {
+    server.last.serverClose(1012);
+  } else {
+    server.last.frame({ type: "subscription.closed", sub, reason: "access" });
+  }
+  // A purge removes the columns, so the drag ends with them. Otherwise the drag ends here
+  if (where !== "queued" && screen.queryByText("T-1") !== null) {
+    fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+  }
+  held.resolve(json(page([one, two], "todo")));
+  await wait(200);
+  // A purge runs its own load. Nothing else loads the board
+  expect(boards - before).toBe(change === "purge" ? 1 : 0);
+});
+
+// Round 3 (finding 7): a real filter departure from a paginated column. The reload keeps the
+// column incomplete, and the check reads every page: the card no longer matches
+test("a filter departure from a paginated column gives the notice after the check", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?assignment=me`);
+  const filteredBoard = `GET /api/v1/projects/${PROJECT_ID}/board?done=recent&assignment=me`;
+  const cards = Array.from({ length: 50 }, (_, n) => card(n + 1, "todo"));
+  const reload = column("todo", "&assignment=me");
+  const fetchMock = stubApi({
+    [filteredBoard]: answers(board(cards, { todo: 80 }, { todo: "more" })),
+    [reload]: answers({ ...page([...cards.slice(1), card(60, "todo")], "todo", 79), next_cursor: "more" }),
+    [taskRead(cards[0])]: () => json(cards[0]),
+    [checkPage("todo", "&assignment=me")]: answers({ ...page(cards.slice(1), "todo", 79), next_cursor: "p2" }),
+    [checkPage("todo", "&assignment=me", "&cursor=p2")]: answers(page([card(60, "todo")], "todo", 79)),
+  });
+  const { server } = renderLive();
+  await screen.findByText("T-1");
+  server.accept();
+  await waitFor(() => expect(callsTo(fetchMock, filteredBoard)).toHaveLength(2));
+  changed(server.last, server.last.subOf(TOPIC), "todo", "detail");
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("A task no longer matches the filters and left the board."),
+  );
+  expect(callsTo(fetchMock, checkPage("todo", "&assignment=me", "&cursor=p2"))).toHaveLength(1);
+});
+
+// Round 3 (finding 7): a move whose two frames fall in two windows. The first reload misses the
+// card, and the check finds it in its new column: no notice
+test("a move split over two windows gives no false departure notice", async () => {
+  const one = card(1, "todo");
+  const moved = { ...one, status: "in_progress" as const, workflow_revision: 2 };
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one])),
+    [column("todo")]: answers(page([], "todo")),
+    [column("in_progress")]: answers(page([moved], "in_progress")),
+    [taskRead(one)]: () => json(moved),
+    [checkPage("in_progress")]: answers(page([moved], "in_progress")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  changed(server.last, sub, "todo", "workflow");
+  await waitFor(() => expect(callsTo(fetchMock, checkPage("in_progress"))).toHaveLength(1));
+  changed(server.last, sub, "in_progress", "workflow");
+  await screen.findByRole("heading", { name: "In Progress (1)" });
+  await wait(100);
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+// Round 3 (finding 8): a live reorder makes the focused card first. Its Up button stays focusable
+// and inactive, so the focus stays
+test("a focused Up button keeps the focus when a live reorder makes its card first", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "todo")];
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two])),
+    [column("todo")]: answers(page([two, one], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  const up = () => screen.getByRole("button", { name: "Move T-2 up" });
+  up().focus();
+  changed(server.last, sub, "todo");
+  await waitFor(() => expect(titles(/^To Do/)).toEqual(["T-2", "T-1"]));
+  expect(document.activeElement).toBe(up());
+  expect((up() as HTMLButtonElement).disabled).toBe(false);
+  expect(up().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(up());
+  await wait(50);
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+});
+
+// Round 3 (finding 8): a live purge closes a focused create form with no focus restoration
+test("a purge that closes a focused create form moves the focus nowhere", async () => {
+  const reload = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++boards === 3 ? reload.promise : json(board([card(1, "todo")]))),
+    [PROJECT_READ]: () => json(projectSummary()),
+    [PEOPLE_READ]: () => json({ items: [], total: 0, next_cursor: null }),
+    [TEAMS]: TEAM_PAGE,
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByRole("option", { name: "Platform" });
+  expect(document.activeElement).toBe(screen.getByLabelText("Title"));
+  server.last.frame({ type: "view.refetch", sub });
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
+  // While the reload waits, no control or heading took the focus
+  await wait(50);
+  expect(document.activeElement).toBe(document.body);
+  reload.resolve(json(board([card(1, "todo")])));
+  await screen.findByRole("button", { name: "Create task" });
+  expect(document.activeElement).toBe(document.body);
+});
+
+// Round 3 (finding 9): the 300 ms window, with fake timers. A second frame inside the window
+// does not move it. Nothing at 299 ms, one reload at 300 ms
+test("the debounce window ends exactly 300 ms after its first frame", async () => {
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([card(1, "todo")])),
+    [column("todo")]: answers(page([card(1, "todo")], "todo")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    changed(server.last, sub, "todo");
+    await vi.advanceTimersByTimeAsync(150);
+    changed(server.last, sub, "todo");
+    await vi.advanceTimersByTimeAsync(149);
+    expect(callsTo(fetchMock, column("todo"))).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Round 3 (finding 9): a real drop with a held write. The write goes out first, and the held
+// reload waits until the write answered
+test("a drop sends its write first, and the held live reload goes after the write", async () => {
+  const one = card(1, "todo");
+  const write = deferred();
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, card(2, "blocked")])),
+    [`POST /api/v1/tasks/${one.id}/move`]: () => write.promise,
+    [column("blocked")]: answers(page([card(2, "blocked")], "blocked")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  changed(server.last, sub, "blocked");
+  await wait(400);
+  fireEvent.dragOver(screen.getByRole("region", { name: /^In Progress/ }), { dataTransfer: dataTransfer() });
+  fireEvent.drop(screen.getByRole("region", { name: /^In Progress/ }), { dataTransfer: dataTransfer() });
+  fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(callsTo(fetchMock, `POST /api/v1/tasks/${one.id}/move`)).toHaveLength(1));
+  await wait(200);
+  expect(callsTo(fetchMock, column("blocked"))).toHaveLength(0);
+  write.resolve(json({ ...one, status: "in_progress", workflow_revision: 2 }));
+  await waitFor(() => expect(callsTo(fetchMock, column("blocked"))).toHaveLength(1));
+  const order = fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`);
+  expect(order.indexOf(`POST /api/v1/tasks/${one.id}/move`)).toBeLessThan(order.indexOf(column("blocked")));
+});
 
 export type { ProjectBoard };
