@@ -133,14 +133,14 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - [x] `make e2e-dev`, then `make e2e-clean`
-- Results (round 4, final):
-  - `make lint`: ruff, ruff format (576 files), mypy (328 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3562 passed, 0 skipped. Vitest 716 passed in 33 files. The web build and the no-eval check pass.
+- Results (round 5, final, after the merge of `main` at `acf4390`):
+  - `make lint`: ruff, ruff format (584 files), mypy (329 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3564 passed, 0 skipped. Vitest 716 passed in 33 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - `make e2e-dev`: Playwright 40 passed (2.7 minutes). `make e2e-clean` left nothing.
-  - Round 4 mutation checks: each fix undone once makes its new test fail.
+  - `make e2e-dev`: Playwright 40 passed (2.6 minutes). `make e2e-clean` left nothing.
   - `.github/scripts/validate_pr.py` passes on this draft.
+- Round 4 results: pytest 3562 passed, Vitest 716 passed in 33 files, Playwright 40 passed.
 - Round 3 results: pytest 3559 passed, Vitest 714 passed in 33 files, Playwright 40 passed.
 - Round 2 results: pytest 3557 passed, Vitest 702 passed in 33 files, Playwright 40 passed.
 - Round 1 results: pytest 3551 passed, Vitest 688 passed in 32 files, Playwright 40 passed.
