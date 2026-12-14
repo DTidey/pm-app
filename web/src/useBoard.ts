@@ -11,7 +11,7 @@
 // the reads in flight. Writes are never aborted.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import {
   type ColumnPage,
   type DoneScope,
@@ -39,6 +39,9 @@ export interface BoardView {
   done: DoneScope;
   filters: BoardFilters;
   generation: number;
+  // Packet 051 round 2: the session that read the board. The column reads that extend this view
+  // (Load more, the range reload) and the task read of a saved move stay in it.
+  session: SessionHandle | null;
 }
 
 export interface Chosen {
@@ -199,15 +202,16 @@ async function read<T>(
 async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const { order, done, filters } = ctx.chosen();
   const generation = ctx.generation();
+  const session = currentSession();
   const answer = await read(ctx, generation, (signal) =>
-    getBoard(ctx.projectId, done, order, interaction, filters, signal),
+    inSession(session, () => getBoard(ctx.projectId, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
   ctx.apply(
     answer.kind === "ok"
-      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation } }
+      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation, session } }
       : answer,
   );
   if (answer.kind === "ok") {
@@ -239,9 +243,10 @@ async function decideSaved(ctx: Context) {
     return;
   }
   let task: ApiResult<unknown>;
+  const session = ctx.view()?.session ?? null;
   try {
     task = await read(ctx, ctx.generation(), (signal) =>
-      getTask(pending.card.id, "background", signal),
+      inSession(session, () => getTask(pending.card.id, "background", signal)),
     );
   } catch (error) {
     if (error instanceof FilterChanged) {
@@ -291,7 +296,7 @@ function fetchColumn(
 ) {
   const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
   return read(ctx, owner.generation, (signal) =>
-    getColumn(ctx.projectId, status, query, interaction, signal),
+    inSession(owner.session, () => getColumn(ctx.projectId, status, query, interaction, signal)),
   );
 }
 

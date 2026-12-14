@@ -7,7 +7,7 @@
 // before the server answers.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import {
   type ActivityEntry,
   type Page,
@@ -47,6 +47,8 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   const open = useRef(false);
   const writing = useRef(false);
   const loads = useRef(0);
+  // Packet 051 round 2: the session that read the shown activity. Load more stays in it.
+  const activitySession = useRef<SessionHandle | null>(null);
   const onSignedOutRef = useRef(onSignedOut);
   useEffect(() => {
     onSignedOutRef.current = onSignedOut;
@@ -67,9 +69,10 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   const reload = useCallback(
     async (interaction: Interaction) => {
       const load = ++loads.current;
+      const session = currentSession();
       const [nextTask, nextActivity] = await Promise.all([
-        request(() => getTask(taskId, interaction)),
-        request(() => getActivity(taskId, undefined, interaction)),
+        request(() => inSession(session, () => getTask(taskId, interaction))),
+        request(() => inSession(session, () => getActivity(taskId, undefined, interaction))),
       ]);
       if (load !== loads.current || nextTask === null || nextActivity === null) {
         return;
@@ -79,6 +82,9 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       const keep = (kind: string) => kind !== "ok" && kind !== "not-found" && kind !== "signed-out";
       setTask((shown) => (shown?.kind === "ok" && keep(nextTask.kind) ? shown : nextTask));
       setActivity((shown) => (shown?.kind === "ok" && keep(nextActivity.kind) ? shown : nextActivity));
+      if (!keep(nextActivity.kind)) {
+        activitySession.current = session;
+      }
       setReloadFailed(keep(nextTask.kind) || keep(nextActivity.kind));
     },
     [request, taskId],
@@ -126,7 +132,10 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       return;
     }
     const load = loads.current;
-    const next = await request(() => getActivity(taskId, shown.next_cursor ?? undefined, "user"));
+    const session = activitySession.current;
+    const next = await request(() =>
+      inSession(session, () => getActivity(taskId, shown.next_cursor ?? undefined, "user")),
+    );
     if (next === null || load !== loads.current) {
       return;
     }

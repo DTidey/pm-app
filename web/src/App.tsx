@@ -10,9 +10,9 @@ import {
   canWrite,
   clearBrowserState,
   fetchMe,
+  currentSessionChanged,
   setSessionToken,
   signOut,
-  takeSessionChanged,
 } from "./api";
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
@@ -100,6 +100,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Packet 051 (DEC-48): after a `401 session_changed`, the sign-out path reads /me again. A
   // failed read shows the sign-in link.
   const rereadSession = useRef<(() => void) | null>(null);
+  // Round 2: true from a `session_changed` recovery until a /me answer applies. Every /me read
+  // in that time fails closed (the sign-in link), also a resume, focus, restore or access
+  // re-check that replaces the recovery read.
+  const recovering = useRef(false);
   // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
   // closes in the same call that reports a loss, so no admin request starts after the loss.
   const adminOpen = useRef(false);
@@ -127,7 +131,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
     // Packet 051: the cookie can belong to another session now. No request carries the old token.
-    const changed = takeSessionChanged();
+    // Round 2: only a `session_changed` answer to a request of the current session counts. This
+    // callback runs only for the current session epoch (`signedOutFor`).
+    const changed = currentSessionChanged();
     setSessionToken(null);
     adminOpen.current = false;
     checking.current = false;
@@ -146,8 +152,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
         return;
       }
       // Packet 051 (DEC-48): /me decides. Another user runs the account-change purge below.
-      if (changed && rereadSession.current !== null) {
-        rereadSession.current();
+      recovering.current = changed && rereadSession.current !== null;
+      if (recovering.current) {
+        rereadSession.current?.();
       } else {
         setSession({ status: "signed-out" });
       }
@@ -211,6 +218,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
         setInboxDenied(false);
         // Packet 051 (DEC-48): the token of this applied answer binds the reads of the screens.
         setSessionToken(me?.csrf_token ?? null);
+        recovering.current = false;
         setSession(
           me === null
             ? { status: "signed-out" }
@@ -221,7 +229,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       // except that a pending admin re-check becomes "failed" (round 4). The admin screens stay
       // closed then, and the user can check again.
       const failed = () => {
-        if (failClosed) {
+        if (failClosed || recovering.current) {
           return apply(null, false);
         }
         if (active && id > appliedRead.current && checking.current) {

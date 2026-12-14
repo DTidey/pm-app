@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { setSessionToken } from "./api";
 import { Inbox } from "./Inbox";
 import type { InboxItem } from "./notificationsApi";
 import { mergeById } from "./useInbox";
@@ -113,6 +114,22 @@ test("Load more appends the next page", async () => {
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(screen.getByText("3 of 3 shown")).toBeTruthy();
   expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+});
+
+// Packet 051 round 2 (finding 1): Load more stays in the session that read the shown page.
+test("Load more sends nothing after the session token changed", async () => {
+  const more = `${ALL}&cursor=c%2B1`;
+  const fetchMock = stubApi({
+    [ALL]: () => json(page([note(5), note(4)], "c+1", 3)),
+    [more]: () => json(page([note(3)], null, 3)),
+  });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4"]));
+  setSessionToken("csrf-rotated");
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.queryByText("2 of 3 shown")).toBeNull());
+  expect(callsTo(fetchMock, more)).toHaveLength(0);
+  expect(screen.queryByText("T-3")).toBeNull();
 });
 
 // Adversarial: a row that a later page repeats shows once

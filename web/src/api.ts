@@ -35,25 +35,57 @@ export interface RequestOptions {
   ifMatch?: number;
   // Packet 024: a filter change aborts the board reads of the old filter. Writes never get one.
   signal?: AbortSignal;
+  // Packet 051 round 2: the session that the request belongs to. Without it, the session of the
+  // enclosing `inSession()` call, or else the current session of the tab.
+  session?: SessionHandle | null;
 }
 
 // Packet 051 (DEC-48): the server binds every API request to the session. The token is the one
 // of the last /me answer that this tab applied. App.tsx sets it, and clears it when an account
 // change starts or the session ends. `GET /api/v1/me` hands out the token and needs none.
 const ME_PATH = "/api/v1/me";
-let sessionToken: string | null = null;
-// True after a `401 session_changed` answer, until the App takes it or a new token applies.
-let sessionChanged = false;
 
-export function setSessionToken(token: string | null): void {
-  sessionToken = token;
-  sessionChanged = false;
+// Round 2: one handle for each applied token. A /me answer with the same token keeps the handle.
+// A request belongs to one handle, and a `401 session_changed` answer marks only that handle, so
+// an answer of an older session never changes what the current session decides.
+export interface SessionHandle {
+  readonly token: string;
+  changed: boolean;
 }
 
-export function takeSessionChanged(): boolean {
-  const seen = sessionChanged;
-  sessionChanged = false;
-  return seen;
+let current: SessionHandle | null = null;
+// Set only for the synchronous part of an `inSession()` call. No answer sets it.
+let bound: SessionHandle | null | undefined;
+
+export function setSessionToken(token: string | null): void {
+  if (token === null) {
+    current = null;
+  } else if (current?.token !== token) {
+    current = { token, changed: false };
+  }
+}
+
+// The session that a new request or operation belongs to.
+export function currentSession(): SessionHandle | null {
+  return bound !== undefined ? bound : current;
+}
+
+// True when the current session got a `401 session_changed` answer to one of its own requests.
+export function currentSessionChanged(): boolean {
+  return current?.changed ?? false;
+}
+
+// Round 2: every request that `call` starts synchronously belongs to `session`. A multi-request
+// operation keeps the session of its start: when the tab applied another token since then, no
+// further request goes out with the new token, and the operation gets a failure.
+export function inSession<T>(session: SessionHandle | null, call: () => T): T {
+  const outer = bound;
+  bound = session;
+  try {
+    return call();
+  } finally {
+    bound = outer;
+  }
 }
 
 function needsToken(path: string): boolean {
@@ -62,8 +94,12 @@ function needsToken(path: string): boolean {
 
 export class NoSessionTokenError extends Error {
   constructor(path: string) {
-    super(`no session token for ${path}`);
+    super(`no current session token for ${path}`);
   }
+}
+
+function sessionOf(options: RequestOptions): SessionHandle | null {
+  return options.session !== undefined ? options.session : currentSession();
 }
 
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
@@ -71,11 +107,13 @@ export function apiFetch(path: string, options: RequestOptions): Promise<Respons
   if (options.interaction === "user") {
     headers["X-PM-Interaction"] = "user";
   }
-  // An explicit token of a write wins. Without any token, no protected request goes out.
-  const token = options.csrfToken ?? (needsToken(path) ? sessionToken : null);
-  if (token === null && needsToken(path)) {
+  // An explicit token of a write wins. A protected request without one goes out only for the
+  // current session, with its token.
+  const session = needsToken(path) && options.csrfToken === undefined ? sessionOf(options) : null;
+  if (needsToken(path) && options.csrfToken === undefined && (session === null || session !== current)) {
     return Promise.reject(new NoSessionTokenError(path));
   }
+  const token = options.csrfToken ?? session?.token ?? null;
   if (token !== null) {
     headers["X-PM-CSRF-Token"] = token;
   }
@@ -133,14 +171,15 @@ function validationItems(body: unknown): ValidationItem[] | null {
   return Array.isArray(detail) ? (detail as ValidationItem[]) : null;
 }
 
-async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
+async function failureOf<T>(response: Response, session: SessionHandle | null): Promise<ApiResult<T>> {
   switch (response.status) {
     case 401: {
       // Packet 051: both 401 types take the signed-out path of the screen. After
       // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
+      // Round 2: the answer marks the session that sent the request, never another one.
       const body = (await readBody(response)) as { type?: unknown } | null;
-      if (body?.type === "session_changed") {
-        sessionChanged = true;
+      if (body?.type === "session_changed" && session !== null) {
+        session.changed = true;
       }
       return { kind: "signed-out" };
     }
@@ -168,16 +207,18 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
 }
 
 // One request, read as JSON on success. A network error is a failure, never an exception. So is a
-// request that was not sent because the tab holds no session token (packet 051).
+// request that was not sent because its session is not the current session (packet 051).
 export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
+  // Round 2: the session is fixed when the call starts, before the first await.
+  const session = sessionOf(options);
   let response: Response;
   try {
-    response = await apiFetch(path, options);
+    response = await apiFetch(path, { ...options, session });
   } catch {
     return { kind: "failed" };
   }
   if (!response.ok) {
-    return failureOf<T>(response);
+    return failureOf<T>(response, session);
   }
   // Packet 018: a 204 answer (a membership removal) has no body.
   if (response.status === 204) {

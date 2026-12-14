@@ -162,3 +162,86 @@ test("the session_changed signal applies once", async () => {
   await settle();
   expect(callsTo(mock, ME_PATH)).toHaveLength(2);
 });
+
+// Round 2 (finding 2): an answer of an older session never decides for the current one. A held
+// board read of A answers session_changed after the switch to B. A later plain 401 of B then shows
+// the sign-in link, with no extra /me read.
+test("an old session_changed answer, then a current plain 401, gives the sign-in link", async () => {
+  const held = deferred();
+  const mock = onBoard(
+    sequence(() => json(ME), () => json(ME_B)),
+    sequence(A_BOARD, () => held.promise, B_BOARD, UNAUTHENTICATED),
+  );
+  render(<App />);
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  await refreshBoard();
+  await waitFor(() => expect(callsTo(mock, BOARD)).toHaveLength(2));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(await screen.findByText("B card")).toBeTruthy();
+  await act(async () => held.resolve(SESSION_CHANGED()));
+  await settle();
+  expect(screen.getByText("B card")).toBeTruthy();
+  await refreshBoard();
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  await settle();
+  expect(callsTo(mock, ME_PATH)).toHaveLength(2);
+  expect(callsTo(mock, BOARD).map(tokenOf)).toEqual(["csrf-abc", "csrf-abc", "csrf-b", "csrf-b"]);
+});
+
+// Round 2 (finding 3): from session_changed until a /me answer applies, every /me read fails
+// closed. A resume, a focus or a restore that replaces the recovery read, and then fails, shows the
+// sign-in link, never "Loading." for ever. A late answer of the replaced recovery read changes
+// nothing.
+let visibility: DocumentVisibilityState = "visible";
+Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+
+function setVisibility(state: DocumentVisibilityState) {
+  visibility = state;
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+const REPLACEMENTS: Record<string, () => void> = {
+  resume: () => {
+    setVisibility("hidden");
+    setVisibility("visible");
+  },
+  focus: () => {
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  },
+  pageshow: () => {
+    const event = new Event("pageshow");
+    Object.defineProperty(event, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+  },
+};
+
+test.each(Object.keys(REPLACEMENTS))(
+  "session_changed, a %s before the recovery read answers, and a failed read give the sign-in link",
+  async (name) => {
+    const recovery = deferred();
+    const failed: Handler = () => Promise.reject(new TypeError("network"));
+    const mock = onBoard(sequence(() => json(ME), () => recovery.promise, failed), sequence(A_BOARD, SESSION_CHANGED));
+    render(<App />);
+    expect(await screen.findByText("A secret")).toBeTruthy();
+    await refreshBoard();
+    await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+    REPLACEMENTS[name]();
+    await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(3));
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText("Loading.")).toBeNull();
+    // The replaced recovery read answers late with the old user. It changes nothing.
+    await act(async () => recovery.resolve(json(ME)));
+    await settle();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText("A secret")).toBeNull();
+    visibility = "visible";
+  },
+);

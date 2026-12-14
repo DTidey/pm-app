@@ -6,7 +6,7 @@
 // Rows are keyed by notification ID, so no row shows twice.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ApiResult, Interaction } from "./api";
+import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import {
   type InboxItem,
   type InboxPage,
@@ -21,6 +21,8 @@ interface Shown {
   page: InboxPage;
   state: InboxState;
   load: number;
+  // Packet 051 round 2: the session that read the page. Load more stays in it.
+  session: SessionHandle | null;
 }
 
 export interface InboxData {
@@ -96,23 +98,27 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     return open.current ? answer : null;
   }, []);
 
-  const show = useCallback((next: ApiResult<InboxPage>, from: InboxState, load: number) => {
-    shown.current = next.kind === "ok" ? { page: next.data, state: from, load } : null;
-    setResult(next);
-  }, []);
+  const show = useCallback(
+    (next: ApiResult<InboxPage>, from: InboxState, load: number, session: SessionHandle | null) => {
+      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session } : null;
+      setResult(next);
+    },
+    [],
+  );
 
   // A new first page of the chosen filter. The newest load wins.
   const load = useCallback(
     async (interaction: Interaction) => {
       const current = ++loads.current;
       const from = latest.current.state;
+      const session = currentSession();
       markBusy(true);
-      const answer = await request(() => getInboxPage(from, null, interaction));
+      const answer = await request(() => inSession(session, () => getInboxPage(from, null, interaction)));
       if (answer === null || current !== loads.current) {
         return;
       }
       markBusy(false);
-      show(answer, from, current);
+      show(answer, from, current, session);
     },
     [request, show],
   );
@@ -127,6 +133,8 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     const current = ++loads.current;
     const from = latest.current.state;
     const wanted = Math.max(shown.current?.page.items.length ?? 0, 1);
+    // Packet 051 round 2: every page of the refetch belongs to the session of its start.
+    const session = currentSession();
     markBusy(true);
     let items: InboxItem[] = [];
     let cursor: string | null = null;
@@ -134,7 +142,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     do {
       const after: string | null = cursor;
       const answer: ApiResult<InboxPage> | null = await request(() =>
-        getInboxPage(from, after, "background"),
+        inSession(session, () => getInboxPage(from, after, "background")),
       );
       if (answer === null || current !== loads.current) {
         return;
@@ -148,7 +156,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       last = { kind: "ok", data: { ...answer.data, items } };
     } while (cursor !== null && items.length < wanted);
     markBusy(false);
-    show(last, from, current);
+    show(last, from, current, session);
   }, [request, show]);
 
   const loadMore = useCallback(async () => {
@@ -158,7 +166,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     }
     const cursor = from.page.next_cursor;
     markBusy(true);
-    const answer = await request(() => getInboxPage(from.state, cursor, "user"));
+    const answer = await request(() => inSession(from.session, () => getInboxPage(from.state, cursor, "user")));
     // Only for the same load: a newer load or a reload makes this answer stale. A Mark read in
     // between changed the shown rows, so the answer appends to the rows shown now.
     if (answer === null || from.load !== loads.current) {
@@ -166,11 +174,11 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     }
     markBusy(false);
     if (answer.kind !== "ok") {
-      show(answer, from.state, from.load);
+      show(answer, from.state, from.load, from.session);
       return;
     }
     const items = mergeById(shown.current?.page.items ?? from.page.items, answer.data.items);
-    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load);
+    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load, from.session);
   }, [request, show]);
 
   // Round 3 (NT-02, AC-29): a 403 on a mark means the role changed. Drop every pending read, clear
@@ -178,7 +186,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
   const denied = useCallback(() => {
     loads.current += 1;
     markBusy(false);
-    show({ kind: "forbidden" }, latest.current.state, loads.current);
+    show({ kind: "forbidden" }, latest.current.state, loads.current, null);
     latest.current.callbacks.onAccessLost?.();
   }, [markBusy, show]);
   useLayoutEffect(() => {
@@ -194,7 +202,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       const items = change(from.page.items);
       const page = { ...from.page, items, total: Math.max(from.page.total + totalDelta, 0) };
-      show({ kind: "ok", data: page }, from.state, from.load);
+      show({ kind: "ok", data: page }, from.state, from.load, from.session);
     },
     [show],
   );

@@ -5,11 +5,13 @@ import {
   apiFetch,
   canWrite,
   clearBrowserState,
+  currentSession,
+  currentSessionChanged,
   fetchMe,
+  inSession,
   requestJson,
   setSessionToken,
   signOut,
-  takeSessionChanged,
 } from "./api";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -218,31 +220,57 @@ test("without a session token only /me goes out", async () => {
   expect(await requestJson("/api/v1/me/notifications", { interaction: "background" })).toEqual({
     kind: "failed",
   });
-  await expect(apiFetch("/api/v1/teams", { interaction: "background" })).rejects.toThrow("no session token");
+  await expect(apiFetch("/api/v1/teams", { interaction: "background" })).rejects.toThrow("no current session token");
   expect(fetchMock).not.toHaveBeenCalled();
   fetchMock.mockResolvedValueOnce(new Response("{}", { status: 401 }));
   expect(await fetchMe("user")).toBeNull();
   expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/me");
 });
 
-// AC10: both 401 types are "signed-out" for the screen. Only session_changed raises the signal,
-// and the App takes it once. A new token clears it.
-test("a 401 session_changed raises the signal once, a plain 401 does not", async () => {
+// AC10: both 401 types are "signed-out" for the screen. Round 2: only session_changed marks the
+// session that sent the request. A held answer of an older session marks that older session, never
+// the current one. The same token again keeps its handle.
+test("a 401 session_changed marks only the session that sent the request", async () => {
   setSessionToken("tok-1");
   const changed = { type: "session_changed", title: "The session changed. Read /api/v1/me again.", status: 401 };
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
   expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(takeSessionChanged()).toBe(false);
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
-  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(takeSessionChanged()).toBe(true);
-  expect(takeSessionChanged()).toBe(false);
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
-  await requestJson("/api/v1/projects", { interaction: "background" });
-  setSessionToken("tok-2");
-  expect(takeSessionChanged()).toBe(false);
+  expect(currentSessionChanged()).toBe(false);
   // A 401 without a JSON body is a plain 401.
   fetchMock.mockResolvedValueOnce(new Response("not json", { status: 401 }));
   expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(takeSessionChanged()).toBe(false);
+  expect(currentSessionChanged()).toBe(false);
+  // An answer of tok-1 that arrives after tok-2 applied marks tok-1 only.
+  let answer: (response: Response) => void = () => undefined;
+  fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+  const old = requestJson("/api/v1/projects", { interaction: "background" });
+  const first = currentSession();
+  setSessionToken("tok-2");
+  answer(new Response(JSON.stringify(changed), { status: 401 }));
+  expect(await old).toEqual({ kind: "signed-out" });
+  expect(first?.changed).toBe(true);
+  expect(currentSessionChanged()).toBe(false);
+  // The current session: its own answer marks it. The same token keeps the handle and the mark.
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
+  await requestJson("/api/v1/projects", { interaction: "background" });
+  expect(currentSessionChanged()).toBe(true);
+  setSessionToken("tok-2");
+  expect(currentSessionChanged()).toBe(true);
+  setSessionToken(null);
+  expect(currentSessionChanged()).toBe(false);
+});
+
+// Round 2 (finding 1): a request bound to a session that is no longer current sends nothing.
+test("a request bound to an older session does not go out with the new token", async () => {
+  setSessionToken("tok-a");
+  const session = currentSession();
+  setSessionToken("tok-b");
+  expect(await requestJson("/api/v1/projects", { interaction: "background", session })).toEqual({ kind: "failed" });
+  expect(await inSession(session, () => requestJson("/api/v1/teams", { interaction: "background" }))).toEqual({
+    kind: "failed",
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+  // The binding ends with the call: a later request uses the current session.
+  await requestJson("/api/v1/teams", { interaction: "background" });
+  expect(headersOf(0)).toEqual({ "X-PM-CSRF-Token": "tok-b" });
 });
