@@ -229,6 +229,13 @@ async function followUp<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 
+// Round 8 (finding 1): an answer that is dropped as stale still reports its 401 to the app shell.
+function forwardSignedOut(answer: unknown, signedOut: () => void): void {
+  if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
+    signedOut();
+  }
+}
+
 function ignoreClosed(error: unknown): undefined {
   if (error instanceof BoardClosed) {
     return undefined;
@@ -680,6 +687,9 @@ export function useBoard(
           gate.deferred = false;
           gate.deferredLive = null;
           context.moved = null;
+          // Round 8 (finding 3, AC17): the denial ends the queued units, as a purge does. A queued
+          // Create does not start, and a write that answers later reports nothing.
+          context.access += 1;
           latest.current.notes.denied();
         }
       },
@@ -710,15 +720,12 @@ export function useBoard(
           throw new BoardClosed();
         }
         const answer = await call();
-        if (!mounted || currentSession() === null) {
+        if (!mounted || currentSession() === null || runningStale()) {
           // Review round 6: a 401 ends the session for the whole app, not only for this board
           // (packet 013). The app shell checks that the 401 belongs to the current session.
-          if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
-            latest.current.onSignedOut();
-          }
-          throw new BoardClosed();
-        }
-        if (runningStale()) {
+          // Round 8 (finding 1): also for a stale unit, for example a live reload of a closed
+          // connection, before its answer is dropped.
+          forwardSignedOut(answer, latest.current.onSignedOut);
           throw new BoardClosed();
         }
         return answer;
@@ -896,7 +903,13 @@ export function useBoard(
         }
         try {
           const answer = await ctx.request(call);
-          return stale(ctx, token) ? null : answer;
+          if (stale(ctx, token)) {
+            // Round 8 (finding 1, generalising check): a write of an older access generation
+            // drops its answer, but its 401 still ends the session.
+            forwardSignedOut(answer, ctx.signedOut);
+            return null;
+          }
+          return answer;
         } catch (error) {
           return ignoreClosed(error) ?? null;
         }

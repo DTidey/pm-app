@@ -1120,4 +1120,45 @@ test.each([
   expect(screen.queryByRole("region", { name: /^To Do/ })).toBeNull();
 });
 
+// ---- Round 8 of packet 029 (Codex review of d20eeb2) ----
+
+// Round 8 (finding 3, AC8, AC17): a denied board read or live column reload ends the queued units.
+// A Create queued behind the denied read sends nothing, and the denial message stays
+test.each([
+  ["board read", 403, "You do not have access to this board."],
+  ["board read", 404, "This project was not found."],
+  ["live column reload", 403, "You do not have access to this board."],
+  ["live column reload", 404, "This project was not found."],
+])("a %s answered %i ends a queued Create, and the denial message stays", async (kind, status, message) => {
+  const held = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    [BOARD]: () => (++boards === 3 && kind === "board read" ? held.promise : json(board([card(1, "todo")]))),
+    [column("todo")]: () => held.promise,
+    [PROJECT_READ]: () => json(projectSummary()),
+    [PEOPLE_READ]: () => json({ items: [], total: 0, next_cursor: null }),
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => json({ display_id: "T-9" }, 201),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByRole("option", { name: "Platform" });
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Queued create" } });
+  if (kind === "board read") {
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(boards).toBe(3)); // held
+  } else {
+    changed(server.last, sub, "todo");
+    await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1)); // held
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await act(async () => held.resolve(json({ detail: "denied" }, status)));
+  await screen.findByText(message);
+  await wait(200);
+  expect(callsTo(fetchMock, "POST /api/v1/tasks")).toHaveLength(0);
+  expect(screen.getByText(message)).toBeTruthy();
+});
+
 export type { ProjectBoard };

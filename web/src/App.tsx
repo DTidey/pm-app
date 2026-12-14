@@ -186,7 +186,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   useEffect(() => {
     let active = true;
-    const read = (interaction: Interaction, failClosed = interaction === "user") => {
+    // Round 8 (finding 2, AC2): the promise ends after the answer applied or failed, so the live
+    // client starts its next retry only then.
+    const read = (interaction: Interaction, failClosed = interaction === "user"): Promise<void> => {
       const id = ++sentReads.current;
       // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
       const apply = async (me: Me | null, confirmed = true) => {
@@ -260,7 +262,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
           setAdminCheck("failed");
         }
       };
-      fetchMe(interaction).then((me) => apply(me), failed);
+      return fetchMe(interaction).then(
+        (me) => apply(me),
+        () => failed(),
+      );
     };
     recheckAccess.current = () => {
       // Round 5: close the request gate first, in this same call.

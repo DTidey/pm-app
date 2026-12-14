@@ -714,3 +714,92 @@ test.each(["board read", "live column reload"])(
     expect(window.localStorage.length).toBe(0);
   },
 );
+
+// ---- Round 8 of packet 029 (Codex review of d20eeb2) ----
+
+// Round 8 (finding 1, AC16, AC17): a live column reload is in flight when the socket closes, so
+// its unit is stale. Its answer 401 session_changed still ends the session: the board purges and
+// the tab reads /me
+test("a held live column reload that answers 401 session_changed after a socket close purges the board", async () => {
+  const held = deferred();
+  let changed = false;
+  const mock = stubApi({
+    "GET /api/v1/me": () => json(changed ? ME_B : ME),
+    [BOARD]: () => json(board([{ ...card(1, "todo"), title: changed ? "B card" : "A secret" }])),
+    [COLUMN_TODO]: () => held.promise,
+  });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  server.last.frame({ type: "column.changed", sub: server.last.subOf(TOPIC), column: "todo", change: "order" });
+  await waitFor(() => expect(callsTo(mock, COLUMN_TODO)).toHaveLength(1)); // held
+  server.last.serverClose(1012);
+  await screen.findByText(/^Reconnecting/);
+  changed = true; // B signs in elsewhere
+  await act(async () => held.resolve(SESSION_CHANGED()));
+  await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me").length).toBeGreaterThanOrEqual(2));
+  await screen.findByText("Bea Byte");
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+});
+
+// Round 8 (generalising check of finding 1): a Create in flight when a purge starts a new access
+// generation. Its answer 401 session_changed still ends the session
+test("a create that answers 401 session_changed after a purge ends the session", async () => {
+  const held = deferred();
+  let changed = false;
+  const mock = stubApi({
+    "GET /api/v1/me": () => json(changed ? ME_B : ME),
+    [BOARD]: (init) => {
+      const token = (init?.headers as Record<string, string> | undefined)?.["X-PM-CSRF-Token"];
+      if (token === ME_B.csrf_token) {
+        return json(board([{ ...card(2, "todo"), title: "B card" }]));
+      }
+      // Only the create answer tells this tab of the switch
+      return json(board([{ ...card(1, "todo"), title: "A secret" }]));
+    },
+    [PROJECT_READ]: () => json(projectSummary()),
+    [PEOPLE_READ]: () => json({ items: [], total: 0, next_cursor: null }),
+    [TEAMS]: TEAM_PAGE,
+    "POST /api/v1/tasks": () => held.promise,
+  });
+  render(<App />);
+  await liveBoardOf("Ada Lovelace");
+  fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+  await screen.findByRole("option", { name: "Platform" });
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Held create" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(1)); // held
+  changed = true; // B signs in elsewhere
+  server.last.frame({ type: "view.refetch", sub: server.last.subOf(TOPIC) });
+  await act(async () => held.resolve(SESSION_CHANGED()));
+  await waitFor(() => expect(callsTo(mock, "GET /api/v1/me").length).toBeGreaterThanOrEqual(2));
+  await screen.findByText("Bea Byte");
+  await screen.findByText("B card");
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+});
+
+// Round 8 (finding 2, AC2): after a close before the first valid frame, the next retry waits for
+// the /me answer. A wake event and the retry delay open no socket while /me is held
+test("after a close before the first valid frame, no socket opens until /me answers", async () => {
+  const held = deferred();
+  let reads = 0;
+  stubApi({
+    "GET /api/v1/me": () => (++reads === 2 ? held.promise : json(ME)),
+    [BOARD]: () => json(board([card(1, "todo")])),
+  });
+  render(<App />);
+  await screen.findByText("T-1");
+  await waitFor(() => expect(server.sockets).toHaveLength(1));
+  server.last.serverClose(1006);
+  await waitFor(() => expect(reads).toBe(2)); // held
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 1_300)));
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(server.sockets).toHaveLength(1);
+  await act(async () => held.resolve(json(ME)));
+  await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3_000 });
+});
+
