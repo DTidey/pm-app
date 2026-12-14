@@ -170,10 +170,10 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
     // Packet 029 round 3 (finding 8): the test adds a view.refetch frame. The purge closes the
     // form, and no control takes the focus: not Create task, not Refresh, not the heading.
     await b.getByRole("button", { name: "Create task" }).click();
-    await expect(b.getByLabel("Title")).toBeFocused();
+    await expect(b.getByRole("textbox", { name: "Title" })).toBeFocused();
     expect(boardSub, "the board subscription of B").not.toBe("");
     (pageSocket as WebSocketRoute | null)?.send(JSON.stringify({ type: "view.refetch", sub: boardSub }));
-    await expect(b.getByLabel("Title")).toHaveCount(0);
+    await expect(b.getByRole("textbox", { name: "Title" })).toHaveCount(0);
     await expect(b.getByRole("button", { name: "Create task" })).toBeVisible();
     const focused = await b.evaluate(() => document.activeElement === document.body);
     expect(focused, "the focus after the purge").toBe(true);
