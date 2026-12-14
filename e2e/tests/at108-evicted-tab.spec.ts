@@ -7,7 +7,10 @@
 // focus. Every frame of that tab passes the strict check.
 // Round 3 (PM-109 A, finding 4): the second case has no sign-out. B signs in through Dex in a
 // fresh tab, and the callback ends the session of A. The evicted tab of A has no socket for the
-// 4001. The fresh tab of B posts "session-changed", and the evicted tab shows only B.
+// 4001. Round 7 (DEC-48): the fresh-document signal is gone. The network comes back (`online`),
+// the live client of the evicted tab reconnects, and the server refuses the `hello` of A with
+// 1008, before any valid frame. The client reads /me, and the answer of B runs the
+// account-change purge. The tab gets no focus and no user action.
 import { type Page, expect, test } from "@playwright/test";
 
 import {
@@ -140,7 +143,8 @@ test("a fresh-tab sign-in of B clears the evicted tab of A with no focus (AT-108
   const hiddenForSecond = onlyFirstIds(data, secondData);
   const forbidden = firstUserTexts(person, onlyFirst(data, secondData));
 
-  await test.step("the evicted tab of A shows only B, with no focus", async () => {
+  await test.step("the evicted tab of A reconnects and shows only B, with no focus", async () => {
+    await first.evaluate(() => window.dispatchEvent(new Event("online")));
     await expectSignedInAs(first, USERS.contributor, forbidden, hiddenForSecond);
   });
 
