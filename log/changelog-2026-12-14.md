@@ -88,3 +88,22 @@
 
 ## Why test_live_cancel stays unchanged
 - The end of its lock wait at the 1.5-second session deadline is the behaviour under test. A later deadline only moves the limit. The spec records it as an open risk.
+
+# Packet 052, review round 3 (Codex review of 24c8215)
+
+## Why the blocked-by wait has a time bound
+- Each poll iteration opens a connection and runs a query. On a slow runner 200 iterations take much longer than 10 seconds, and a 30-second hold can end first.
+- One `asyncio.timeout(10)` covers the whole poll. The wait moves to `lock_wait_support.py`, because six test modules use it.
+
+## Why the live cancel test changed after all
+- Round 2 kept it because the deadline is the behaviour under test. But the test can set the deadline after the lock wait and still prove the same behaviour.
+- The deadline timer sleeps until the deadline that it read first. So the test makes it re-read every 0.1 seconds. `test_live_close_first.py` patches the same function.
+
+## Why the scale load test hung
+- `with A, B` exits B first. The pool was B, so it joined the load while the holder still held the lock that the load waited for.
+
+## Why the other count-bounded polls stay
+- No application deadline ends their holds. Each iteration sleeps 50 milliseconds, so the bound can only make a failure later, never earlier.
+
+## Why the deadline tests with no lock wait stay
+- The sweep finds short session deadlines that start before the setup. These tests have no lock wait, so they are outside this packet. The spec lists them as follow-ups.
