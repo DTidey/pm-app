@@ -146,7 +146,7 @@ test("a 4001 close after a sign-in of B shows only B and opens a new connection 
   await waitFor(() => expect(server.sockets).toHaveLength(2));
   server.last.open();
   expect(server.last.sent[0]).toEqual({ type: "hello", csrf_token: "csrf-b" });
-  // Round 6: the screen reads of B during the doubt each add one /me check
+  // The 4001 adds a /me read to the first one
   expect(callsTo(mock, "GET /api/v1/me").length).toBeGreaterThanOrEqual(2);
 });
 
@@ -398,8 +398,7 @@ test.each([
   channel().deliver(data);
   await screen.findByText("T-1");
   const sent = mock.mock.calls.slice(before).map(([input]) => String(input));
-  // The signal starts with one /me read. Round 6: each screen answer of the doubt adds its own
-  // /me check, and no other request goes out
+  // The signal starts with one /me read. Only the reads of the fresh screens follow it
   expect(sent[0]).toBe("/api/v1/me");
   expect(sent.every((url) => url === "/api/v1/me" || url.startsWith(`/api/v1/projects/${PROJECT_ID}/board`) || url.includes("unread-count"))).toBe(true);
   expect(screen.queryByText("0190-user-b")).toBeNull();
@@ -503,7 +502,7 @@ test.each(CHANGES.flatMap((change) => [[change, "queued"], [change, "held by a d
     const navigate = vi.fn();
     const blocker = deferred();
     const counts = { board: 0, blocked: 0, create: 0 };
-    // Round 5: after a socket close, the doubt check reads /me, and the session is still A
+    // After a socket close the session is still A. Every other change ends it
     const afterwards = () => (change === "socket close" ? json(ME) : new Response("{}", { status: 401 }));
     stubApi({
       "GET /api/v1/me": sequence(() => json(ME), afterwards),
@@ -634,10 +633,10 @@ test("a late 401 of the old board after a same-user 4001 leaves the new session 
 
 // ---- Round 6 of packet 029 (Codex review of e4cf9ca, David, PM-115 A) ----
 
-// Round 6 (blocker 2): a 401 of a screen request is a session end at once, also during a doubt.
-// The purge runs when the /me check is held and when it fails, and the create form with its
-// project notes goes
-test.each(["held", "failing"])("a screen 401 during a doubt purges at once when the /me check is %s", async (mode) => {
+// Round 6 (blocker 2), kept in round 7: a 401 of a screen request is a session end at once, also
+// after an eviction. The purge runs when the /me read is held and when it fails, and the create
+// form with its project notes goes
+test.each(["held", "failing"])("a screen 401 after an eviction purges at once when the /me read is %s", async (mode) => {
   const navigate = vi.fn();
   const held = deferred();
   let expired = false;
@@ -657,7 +656,7 @@ test.each(["held", "failing"])("a screen 401 during a doubt purges at once when 
   await liveBoardOf("Ada Lovelace");
   fireEvent.click(screen.getByRole("button", { name: "Create task" }));
   await screen.findByText(/Project owner/);
-  server.last.serverClose(4003); // a doubt
+  server.last.serverClose(4003);
   await screen.findByText(/^Reconnecting/);
   expired = true;
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));

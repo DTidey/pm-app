@@ -28,6 +28,7 @@ import {
   recordTabs,
   returnState,
   seedBrowserStorage,
+  shownText,
   storedSeeds,
   visibleData,
   waitForStableView,

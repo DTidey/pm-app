@@ -229,7 +229,8 @@ def test_switch_has_no_old_read() -> None:
     assert "expectNoOldRead(hold);" in spec
     assert 'expect(old, "a read of the old page of A from before the purge").toEqual([]);' in spec
     assert 'oldRead: "none",' in spec and 'oldRead: "released",' in spec
-    second = spec.split('test("after an account switch the task opening comes from the answer', 1)[1]
+    title = 'test("after an account switch the task opening comes from the answer'
+    second = spec.split(title, 1)[1]
     assert "await context.routeWebSocket(LIVE, () => undefined);" in second
 
 

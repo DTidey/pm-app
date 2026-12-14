@@ -68,9 +68,8 @@ test("a tab restored from the back-forward cache shows no data of A (AT-108)", a
     expect(new URL(two.url()).pathname).toBe(OTHER_DOCUMENT);
   });
 
-  // Packet 029 rounds 3 and 6: the fresh document of tab two made tab one mount again, and its
-  // reads wait for the /me checks of the doubt. Those frames belong to the valid session of A.
-  // The recorder starts when the view of tab one is stable.
+  // Packet 029: the live board of tab one can still settle after tab two leaves. Those frames
+  // belong to the valid session of A. The recorder starts when the view of tab one is stable.
   await waitForStableView(one);
   const secondData = await test.step("tab one: A signs out, then B signs in", async () => {
     // Round 2: the recorder counts from before the account transition of tab one.

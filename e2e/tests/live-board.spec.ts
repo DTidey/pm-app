@@ -5,7 +5,7 @@
 // Packet 033 measures the time (AT-130).
 import { type Page, type WebSocketRoute, expect, test } from "@playwright/test";
 
-import { USERS, card, column, signIn } from "./support";
+import { USERS, card, column, openJson, signIn } from "./support";
 
 // A new project of this run, so the case changes no data that another case reads.
 const PROJECT = `Live board ${Date.now().toString(36)}`;
@@ -68,9 +68,8 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
       priority: "medium",
       visibility: "organisation",
     })) as unknown as Created;
-    const teams = await a.evaluate(async () => (await (await fetch("/api/v1/teams?limit=200")).json()) as {
-      items: { id: string; name: string }[];
-    });
+    // Packet 051 (DEC-48): every read carries the token of the session.
+    const teams = await openJson<{ items: { id: string; name: string }[] }>(a, "/api/v1/teams?limit=200");
     const platform = teams.items.find((team) => team.name === "Platform");
     expect(platform, "the team Platform").toBeDefined();
     const created: Created[] = [];
@@ -100,10 +99,7 @@ test("a move and a reorder of user A reach the board of user B with no reload (A
 
   await test.step("A moves a card: B sees it in In Progress with no reload", async () => {
     const [first] = tasks;
-    const task = await a.evaluate(
-      async (id) => (await (await fetch(`/api/v1/tasks/${id}`)).json()) as Record<string, number>,
-      first.id,
-    );
+    const task = await openJson<Record<string, number>>(a, `/api/v1/tasks/${first.id}`);
     await write(a, `/api/v1/tasks/${first.id}/move`, {
       status: "in_progress",
       expected_workflow_revision: task.workflow_revision,
