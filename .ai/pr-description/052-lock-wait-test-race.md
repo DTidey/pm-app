@@ -1,9 +1,12 @@
 ## Summary
 - Packet 052 makes `api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move` deterministic. It failed once in the required check `test` on PR #87 (commit `6c45526`, 1 failed, 3512 passed).
 - Cause: the test started the retirement before the move held its `disclosure_revision` lock. On a slow runner the retirement committed first, so no lock wait happened. A local run with the move delayed by 1 second reproduced the CI message.
-- Fix: the test waits until the move has run `_apply_move()` and holds its locks. Then it starts the retirement and waits until a backend waits for a lock of the move backend (`pg_blocking_pids()`).
-- The test reuses `_hold_after_with_pid()` and `_wait_until_blocked_by()` of packet 044. No new helper and no copy.
-- The spec audits 20 rows of lock-wait tests. Only this test had the race. The others are already safe.
+- Fix: the test waits until the move runs `_apply_move()` and holds its locks. Then it starts the retirement and waits until a backend waits for a lock of the move backend (`pg_blocking_pids()`).
+- Round 2 (Codex review of `0226e3a`): a test pause in a live hand-off ended after 1 or 2 seconds. The 1-second send deadline and the 2-second `idle_in_transaction_session_timeout` backstop rolled the hand-off back.
+  - The new test helper `keep_held_hand_off_open()` raises both values to 30 seconds in the tests that hold a hand-off. The application values do not change.
+  - `test_hand_off_first_sign_out_waits`, `test_point1_hand_off_first` and `test_hand_off_holds_lock_first` now wait for a backend that the held hand-off blocks.
+  - The retirement test now uses `_ordered()` of packet 044. Both browsers exist before the move starts.
+- The audit in the spec asks three questions: order, backend and application deadline. It names the grep that finds the tests. Round 2 adds the two ADR-0008 spike tests.
 - No application code, migration, dependency or workflow changes.
 
 ## Spec
@@ -11,15 +14,18 @@
 - Test plan: `docs/test-plans/052-lock-wait-test-race.md`
 - PR draft path: `.ai/pr-description/052-lock-wait-test-race.md`
 - Requirements covered:
-  - DEC-43, AC-28 and DEC-29.4 (C): tested, not changed
-  - AT-106 (C): part, the mechanism.
+  - DEC-41.1, DEC-43, AC-28 and DEC-29.4 (C): tested, not changed
+  - AC-27 (C / P): tested, not changed. The 5-second value stays P
+  - AT-13, AT-106 and AT-89 (C), AT-102 (C / P): parts.
 
 ## Acceptance Criteria
-- [x] AC1: `test_retirement_after_concurrent_move` starts the retirement only after the move has run `_apply_move()` and holds its locks. The test waits for this with a timeout of `HOLD_SECONDS`.
+- [x] AC1: `test_retirement_after_concurrent_move` starts the retirement only after the move runs `_apply_move()` and holds its locks. The test waits for this with a timeout of `HOLD_SECONDS`.
 - [x] AC2: The test then waits until a backend waits for a lock that the backend of the move holds (`pg_blocking_pids()`). A lock wait of another backend does not satisfy the wait.
 - [x] AC3: The test keeps its expected results: the move gives 200 with status `todo`, the retirement gives `409 team_has_outstanding_work`, and the team stays active.
-- [x] AC4: The spec lists every audited test with "fixed" or "already safe" and the reason.
-- [x] AC5: The packet changes no application code and adds no dependency. 20 separate runs of the changed test pass. 20 runs with the move delayed by 1 second also pass.
+- [x] AC4: The spec lists every audited test with "fixed" or "already safe" and the reason. The audit asks three questions, and it names the grep that finds the tests.
+- [x] AC5: The packet changes no application code and adds no dependency. Each test that the packet changes passes 20 separate runs. A variant of each test that starts the second party late also passes 20 runs.
+- [x] AC6: Each test that holds a hand-off raises the send deadline and the backstop to 30 seconds with `keep_held_hand_off_open()`. The tests are the users of `gate_before_locks()` and `gate_after_check()`, and `test_hand_off_holds_lock_first`.
+- [x] AC7: `test_hand_off_first_sign_out_waits`, `test_point1_hand_off_first` and `test_hand_off_holds_lock_first` wait until a backend waits for a lock of the held hand-off backend. The wait ends after at most 10 seconds, before the 30-second hold ends.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -28,19 +34,21 @@
 - [ ] Secrets or credential handling changed
 - [ ] Input validation, data exposure, file access, network access, or dependencies changed
 - Reviewer focus:
-  - The diff holds one test file and documents only.
+  - The diff holds test files and documents only.
+  - The 30-second values apply only in the tests that call `keep_held_hand_off_open()`.
 
 ## Validation
 - [x] `UV_NO_SYNC=1 make lint`
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
-- Results:
+- Results (round 2):
   - `make lint`: ruff, ruff format (577 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass.
   - `make test`: pytest 3524 passed, 0 skipped. Vitest 677 passed in 31 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - Stress: 20 of 20 separate runs passed. Each run held the changed test and the 1-second delayed reproduction.
+  - Stress, round 1: 20 of 20 separate runs passed. Each run held the retirement test and its 1-second delayed variant.
+  - Stress, round 2: 20 of 20 separate runs passed. Each run held the 7 changed tests and their 7 delayed variants, with 280 test passes and 0 failures.
   - `.github/scripts/validate_pr.py` passes on this draft.
 
 ## GitHub Checks
@@ -56,6 +64,7 @@
 
 ## Open Risks
 - Other tests keep `_wait_for_any_lock_wait()`. The audit shows that only the second party can wait in each of them. A later test that runs a background database task during the wait can make this helper pass for the wrong reason.
+- `test_live_cancel.py::test_close_cancels_a_lock_wait` sets a 1.5-second session deadline before its setup. A setup that takes longer than 1.5 seconds hides the lock wait from the poll.
 - Packet 051 runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
 
 ## Follow-ups

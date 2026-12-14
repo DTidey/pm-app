@@ -66,8 +66,25 @@
 
 ## Why the packet reuses the packet 044 helpers
 - `_hold_after_with_pid()` gives the order and the PID of the holder. `_wait_until_blocked_by()` checks the blocked backend with `pg_blocking_pids()`.
-- Both weaknesses are solved by code that already exists, so a new helper or a copy is not necessary.
+- Code that already exists solves both weaknesses, so a new helper or a copy is not necessary.
 
 ## Why the other lock-wait tests stay unchanged
 - Each one holds its lock synchronously or waits for an event before the second party starts. The holder is idle, so only the second party can wait.
 - `_wait_for_any_lock_wait()` stays. Its weakness is an open risk in the spec, not a failure.
+
+# Packet 052, review round 2 (Codex review of 0226e3a)
+
+## Why the hand-off holds ended early
+- `hand_off()` sets a 2-second `idle_in_transaction_session_timeout`, and its access step runs under the 1-second send deadline. A test pause hits one of them.
+- So a held hand-off released its locks after 1 or 2 seconds. A late sign-out or removal then did not wait, and the test failed or passed for the wrong reason.
+
+## Why the tests raise the deadlines and not the application
+- The deadlines are the designed behaviour of spec 025, section d2. The packet must not change `api/src/`.
+- `keep_held_hand_off_open()` patches both values for one test only. 30 seconds is longer than every wait of the tests, so a slow poll fails with a clear message first.
+
+## Why the audit has a third question
+- An order and a backend check are not enough when application code ends the hold. The deadline question covers the send deadline, the statement, lock and idle timeouts, and the session deadline.
+- The spec names the grep that finds the tests, so a reviewer can check that the audit is complete.
+
+## Why test_live_cancel stays unchanged
+- The end of its lock wait at the 1.5-second session deadline is the behaviour under test. A later deadline only moves the limit. The spec records it as an open risk.

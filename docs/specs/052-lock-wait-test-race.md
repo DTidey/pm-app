@@ -11,8 +11,10 @@
 - The failed test: `api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move`, with "AssertionError: the write never waited for a lock".
 - Goal: make this test deterministic. Find and fix the same race in other tests.
 - Expected outcome: the test result depends only on the application behaviour, not on the speed of the CI runner. The application code does not change.
+- Round 2 (Codex review of `0226e3a`): the audit missed hand-off holds that an application deadline ends early, and two ADR-0008 spike tests. Round 2 fixes the hand-off tests and completes the audit.
 
 ## Cause
+### The retirement test (round 1)
 The test checks that a team retirement waits for a concurrent move out of Done (AC6 adversarial of packet 023).
 
 The test before this packet did these steps:
@@ -33,110 +35,165 @@ Evidence:
 
 A second weakness: the old wait counted any backend of the database that waits for a lock. It did not check that the move blocks the waiting backend.
 
+### The held hand-offs (round 2)
+`hand_off()` in `api/src/pm/live/handoff.py` bounds its own transaction:
+- `SET_BACKSTOP` sets `idle_in_transaction_session_timeout` to 2 seconds. A test pause leaves the backend idle in its transaction, so the server ends the session after 2 seconds.
+- `SEND_DEADLINE_SECONDS` is 1 second. `_access_step()` runs under `asyncio.timeout_at()` with this deadline. A pause inside the access check ends after about 1 second, and the hand-off rolls back.
+
+So a test pause in a hand-off holds the locks for 1 or 2 seconds only. The tests below then depend on the speed of the runner:
+- `gate_after_check()` pauses inside the access check. `test_hand_off_first_sign_out_waits` and `test_point1_hand_off_first` use it.
+- `gate_before_locks()` pauses after `SET_BACKSTOP`. `test_point1_revocation_first`, `test_point2_queued_events` and `test_sign_out_first_stops_frame` use it.
+- `test_hand_off_holds_lock_first` pauses before the send. It raised the send deadline to 10 seconds, but not the backstop.
+
+Evidence: a temporary test (not committed) started the second party late. The delay was 1.5 seconds for a send deadline hold and 2.5 seconds for a backstop hold.
+- Before the fix, 5 of the 6 delayed variants failed. Examples are a close with `4002 unavailable` and a timeout.
+- `test_point1_hand_off_first` passed with the delay, for the wrong reason. It opened the gate after a fixed 0.5 seconds, so the late removal never waited for the hand-off.
+- After the fix, all 6 delayed variants pass.
+
 ## Requirements covered
 
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
-| DEC-43 | C | 07-decision-register.md | Tested, not changed: a retirement that waits for a move out of Done sees the outstanding task |
+| DEC-41.1 | C | 07-decision-register.md | Tested, not changed: the retirement of a team with outstanding work gives `409 team_has_outstanding_work` |
+| DEC-43 | C | 07-decision-register.md | Tested, not changed: the move out of Done of a team that is not retired succeeds |
+| AT-13 | C | 06-delivery-and-acceptance.md | Part: an authorised user reopens Done. The concurrent move to To Do gives 200 |
 | AC-28 | C | 03-access-control.md | Tested, not changed: the authority check runs in the write transaction, after the locks |
-| DEC-29.4 | C | 07-decision-register.md | Tested, not changed: one lock order. The retirement waits for the `disclosure_revision` lock of the move |
+| DEC-29.4 | C | 07-decision-register.md | Tested, not changed: one lock order. The second party waits for the lock of the first |
 | AT-106 | C | 03-access-control.md | Part, the mechanism: a write runs against a concurrent change with a controlled pause |
+| AC-27 | C / P | 03-access-control.md | Tested, not changed: the check before hand-off (rules 5 and 24). The 5-second value stays P |
+| AT-102 | C / P | 03-access-control.md | Part: point 1, hand-off first, and the concurrent sign-out with the hand-off first |
+| AT-89 | C | 03-access-control.md | Part: the hand-off holds the session lock first, and the sign-out waits |
 
 ## Scope
 In scope:
 - `api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move`.
-- An audit of every test that starts a concurrent write and then waits for a lock wait. The audit table is below.
+- The hand-off holds of `api/tests/test_live_at102.py` and `api/tests/test_live_handoff.py::test_hand_off_holds_lock_first`.
+- The helper `keep_held_hand_off_open()` in `api/tests/live_support.py`.
+- An audit of every test that starts a concurrent party and then waits for a lock wait. The audit table is below.
 - This spec, the test plan, the PR draft, a `CHANGELOG.md` entry and a log entry.
 
 Out of scope / non-goals:
-- A change under `api/src/` or `web/src/`.
+- A change under `api/src/` or `web/src/`. The 1-second send deadline and the 2-second backstop stay as they are in the application.
 - Migrations, dependencies, E2E, `docs/requirements/`, `docs/ARCHITECTURE.md`, ADRs and `.github/`.
 - A change to tests that the audit marks "already safe".
 
 ## Assumptions
-- The flake is a test race, not an application bug. The reproduction confirms this: both orders give the serial result of their order. The application behaviour does not change.
+- The failures are test races, not application bugs. The deadlines end a held hand-off by design (spec 025, section d2). Each test result in both orders is the serial result of its order.
 
 ## Proposed behavior / API
 ### Public interface
-- No change. The packet changes one test.
-- The test reuses two existing helpers of `api/tests/test_lock_order_assignees.py` (packet 044):
+- No change to the application.
+- The retirement test reuses two existing helpers of `api/tests/test_lock_order_assignees.py` (packet 044):
   - `_hold_after_with_pid()`: it runs the patched function, records the backend PID of its transaction, sets `arrived`, then waits for `release`.
-  - `_wait_until_blocked_by()`: it waits until a backend waits for a lock that the named PID holds (`pg_blocking_pids()`), at most 10 seconds.
-- No new helper and no copy of a helper.
+  - `_ordered()`: it starts the first write, waits for `arrived`, starts the second write, waits for a backend that the first one blocks, then releases. Its task group cancels and joins both writes when a wait fails.
+- The hand-off tests reuse `_wait_until_blocked_by()` of the same file. It waits until a backend waits for a lock that the named PID holds (`pg_blocking_pids()`), at most 10 seconds.
+- New test helper `keep_held_hand_off_open(monkeypatch)` in `api/tests/live_support.py`. It raises `SEND_DEADLINE_SECONDS` and `SET_BACKSTOP` of the hand-off module to `HELD_HAND_OFF_SECONDS` (30 seconds) for one test.
+- `gate_after_check()` records the backend PID of the held hand-off in `Gate.pid`. `test_hand_off_holds_lock_first` records it when the hand-off calls `lock_session()`.
 
 ### Inputs / outputs
-- Inputs: the existing move and retirement routes.
+- Inputs: the existing routes, the live endpoint and the hand-off.
 - Outputs: test results.
 - Error handling: no change.
 
 ### Examples
 ```bash
 UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest \
-  api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move -q
+  api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move \
+  api/tests/test_live_at102.py api/tests/test_live_handoff.py -q
 ```
 
 ## Acceptance criteria
-- AC1: `test_retirement_after_concurrent_move` starts the retirement only after the move has run `_apply_move()` and holds its locks. The test waits for this with a timeout of `HOLD_SECONDS`.
+- AC1: `test_retirement_after_concurrent_move` starts the retirement only after the move runs `_apply_move()` and holds its locks. The test waits for this with a timeout of `HOLD_SECONDS`.
 - AC2: The test then waits until a backend waits for a lock that the backend of the move holds (`pg_blocking_pids()`). A lock wait of another backend does not satisfy the wait.
 - AC3: The test keeps its expected results: the move gives 200 with status `todo`, the retirement gives `409 team_has_outstanding_work`, and the team stays active.
-- AC4: The spec lists every audited test with "fixed" or "already safe" and the reason.
-- AC5: The packet changes no application code and adds no dependency. 20 separate runs of the changed test pass. 20 runs with the move delayed by 1 second also pass.
+- AC4: The spec lists every audited test with "fixed" or "already safe" and the reason. The audit asks three questions, and it names the grep that finds the tests.
+- AC5: The packet changes no application code and adds no dependency. Each test that the packet changes passes 20 separate runs. A variant of each test that starts the second party late also passes 20 runs.
+- AC6: Each test that holds a hand-off raises the send deadline and the backstop to 30 seconds with `keep_held_hand_off_open()`. The tests are the users of `gate_before_locks()` and `gate_after_check()`, and `test_hand_off_holds_lock_first`.
+- AC7: `test_hand_off_first_sign_out_waits`, `test_point1_hand_off_first` and `test_hand_off_holds_lock_first` wait until a backend waits for a lock of the held hand-off backend. The wait ends after at most 10 seconds, before the 30-second hold ends.
 
 ## Audit
-Two questions for each test:
+### How the audit finds the tests
+The audit holds every test that a search of the repository finds with this command:
+
+```bash
+git grep -n -E "pg_locks|pg_blocking_pids|wait_event_type|WAITING_ON_LOCK|_wait_for_any_lock_wait|_lock_wait|LOCK_WAITERS|ADVISORY_WAIT|LOAD_WAITS|BLOCKED_BY|_waiting_on_lock|_wait_until_blocked_by|_column_waiter" -- ':!docs' ':!*.md' ':!history'
+```
+
+The search also finds these lines, which are not lock-wait polls:
+- `api/src/pm/live/stats.py`: application code, the outbox lock wait counter.
+- `api/tests/test_live_logs.py`: it checks the counter text of the summary line.
+- `spikes/adr-0008/tests/spike_support.py`, `test_v04_latency.py` and `test_v07_open_transaction.py`: a diagnostic dump and measured percentiles.
+
+### The three questions
 - Order: does the first party hold its lock before the second party starts?
 - Backend: does the wait check the right backend?
+- Deadline: can an application deadline end the hold before the test sees the lock wait? The deadlines are the send deadline, `lock_timeout`, `statement_timeout`, `idle_in_transaction_session_timeout` and the session deadline.
 
-A hold is "event-ordered" when the test awaits an event that the first party sets after it took its locks. A hold is "synchronous" when the test takes the lock on its own connection before it starts the second party.
+A hold is "event-ordered" when the test awaits an event that the first party sets after it took its locks. A hold is "synchronous" when the test takes the lock on its own connection before it starts the second party. A synchronous holder runs no application code, so no application deadline applies to it. A protected write sets no timeout before `publish()`. Only `publish()` sets `lock_timeout = '2s'`, and the outbox row of the table covers it.
 
-| File | Test or helper | Result | Reason |
-|---|---|---|---|
-| `test_task_move_retired.py` | `test_retirement_after_concurrent_move` | Fixed | The retirement started before the move held its lock. Now event-ordered, and the wait checks the backend that the move blocks |
-| `test_task_move_retired.py` | `test_move_after_concurrent_retirement` | Already safe | `_while_change_holds()` holds synchronously. Only the move can wait |
-| `test_admin_concurrency.py` | `_while_change_holds()` and its three tests | Already safe | The change connection takes its locks synchronously before the write starts. The holder is idle in its transaction. Only the write can wait for a lock |
-| `test_task_team_access.py` | `_ordered()` and its tests | Already safe | Event-ordered by `_hold_after()`. The holder is idle. Only the second write can wait |
-| `test_outbox_access.py` | the test that uses `_ordered()` | Already safe | Same helper as `test_task_team_access.py` |
-| `test_project_link_access.py` | `_revoke_first()` and `_ordered()` | Already safe | Event-ordered by `Hold` and `_hold_after()`. Only the second party can wait |
-| `test_lock_order_concurrency.py` | `test_move_against_team_change` | Already safe | Event-ordered by `_hold_after()` on `_lock_task()`. Only the second write can wait |
-| `test_lock_order_concurrency.py` | `test_drop_against_reorder_in_destination` | Already safe | Event-ordered by `_PidHold`. `_column_waiter()` matches the advisory lock key, and the test checks `pg_blocking_pids()` |
-| `test_lock_order_assignees.py` | `_ordered()` and its tests | Already safe | Event-ordered with the PID of the holder. `_wait_until_blocked_by()` checks the blocked backend |
-| `test_protected_write.py` | `test_waits_for_access_change`, `test_access_change_waits_for_write`, `test_opposite_order_does_not_deadlock`, `test_access_changes_are_ordered` | Already safe | Synchronous holds. `_wait_for_lock_wait()` checks the PID of the waiting connection |
-| `test_operator_access.py` | `test_operator_waits_for_write` | Already safe | Synchronous hold (`protected_write()` on the holder). Only the operator command can wait |
-| `test_operator_access.py` | `test_write_waits_for_operator`, `test_operators_never_overlap` | Already safe | Event-ordered by `_hold_first_bump()` (a thread event). Only the second party can wait |
-| `test_outbox_publish.py` | `test_concurrent_publishers` | Already safe | Event-ordered by `_hold_publisher_a()`. The wait checks an advisory lock wait. Only publisher B takes that lock |
-| `test_scale_load.py` | `test_revision_row_deleted_while_load_waits` | Already safe | Synchronous hold. `LOAD_WAITS` matches the statement of the load |
-| `test_live_at102.py` | `test_hand_off_first_sign_out_waits` | Already safe | Event-ordered by `gate.entered`. The wait counts lock waits of the runtime role, and only the sign-out can wait |
-| `test_live_cancel.py` | `test_close_cancels_a_lock_wait` | Already safe | Synchronous hold. Only the hand-off on the runtime role can wait |
-| `test_live_handoff.py` | `test_sign_out_commits_first` | Already safe | Synchronous hold (the session delete). Only the hand-off can wait |
-| `test_live_handoff.py` | `test_hand_off_holds_lock_first` | Already safe | Event-ordered by `entered`. Only the sign-out can wait |
-| `test_notification_purge.py` | the purge under a held `disclosure_revision` | Already safe | Synchronous hold. The test checks only that the purge is not done. It does not wait for a lock wait, so it cannot fail at random |
-| `test_task_edit_concurrency.py`, `test_task_activity.py` | the overlap tests | Already safe | They use the arrival barrier of `_overlap()` or `force_move_overlap()`, not a lock-wait poll |
+### Table
+
+| File | Test or helper | Result | Order and backend | Deadline |
+|---|---|---|---|---|
+| `test_task_move_retired.py` | `test_retirement_after_concurrent_move` | Fixed (round 1) | Was not ordered. Now event-ordered by `_ordered()`, and the wait checks the backend that the move blocks | None: the hold is before `publish()` |
+| `test_task_move_retired.py` | `test_move_after_concurrent_retirement` | Already safe | `_while_change_holds()` holds synchronously. Only the move can wait | None: synchronous |
+| `test_admin_concurrency.py` | `_while_change_holds()` and its three tests | Already safe | Synchronous. The holder is idle in its transaction. Only the write can wait | None: synchronous |
+| `test_task_team_access.py` | `_ordered()` and its tests | Already safe | Event-ordered by `_hold_after()`. Only the second write can wait | None: the holds are before `publish()` |
+| `test_outbox_access.py` | the test that uses `_ordered()` | Already safe | Same helper as `test_task_team_access.py` | None: the hold is in `bump_disclosure_revision()` |
+| `test_project_link_access.py` | `_revoke_first()` and `_ordered()` | Already safe | Event-ordered by `Hold` and `_hold_after()`. Only the second party can wait | None: `_revoke()` is test SQL, and the other holds are before `publish()` |
+| `test_lock_order_concurrency.py` | `test_move_against_team_change` | Already safe | Event-ordered by `_hold_after()` on `_lock_task()`. Only the second write can wait | None: the hold is before `publish()` |
+| `test_lock_order_concurrency.py` | `test_drop_against_reorder_in_destination` | Already safe | Event-ordered by `_PidHold`. `_column_waiter()` matches the lock key and checks `pg_blocking_pids()` | None: the hold is before `publish()` |
+| `test_lock_order_assignees.py` | `_ordered()` and its tests | Already safe | Event-ordered with the PID of the holder. `_wait_until_blocked_by()` checks the blocked backend | None: the holds are before `publish()`, or in the operator command |
+| `test_protected_write.py` | `test_waits_for_access_change`, `test_access_change_waits_for_write`, `test_opposite_order_does_not_deadlock`, `test_access_changes_are_ordered` | Already safe | Synchronous. `_wait_for_lock_wait()` checks the PID of the waiting connection | None: synchronous |
+| `test_operator_access.py` | `test_operator_waits_for_write` | Already safe | Synchronous (`protected_write()` on the holder). Only the operator command can wait | None: synchronous |
+| `test_operator_access.py` | `test_write_waits_for_operator`, `test_operators_never_overlap` | Already safe | Event-ordered by `_hold_first_bump()`. Only the second party can wait | None: the operator transaction sets no timeout |
+| `test_outbox_publish.py` | `test_concurrent_publishers` | Already safe | Event-ordered by `_hold_publisher_a()`. The wait checks an advisory lock wait, and only publisher B takes that lock | `lock_timeout = '2s'` ends the wait of B, not the hold of A. B then retries and waits again, up to 4 attempts. A holds until the test releases it |
+| `test_scale_load.py` | `test_revision_row_deleted_while_load_waits` | Already safe | Synchronous. `LOAD_WAITS` matches the statement of the load | None: synchronous |
+| `test_live_at102.py` | `test_hand_off_first_sign_out_waits` | Fixed (round 2) | Event-ordered by `gate.entered`. Now the wait checks the backend that the hand-off blocks | Was: the 1-second send deadline ended the hold. Now 30 seconds |
+| `test_live_at102.py` | `test_point1_hand_off_first` | Fixed (round 2) | Was a fixed 0.5-second sleep. Now the wait checks the backend that the hand-off blocks | Was: the 1-second send deadline ended the hold. Now 30 seconds |
+| `test_live_at102.py` | `test_point1_revocation_first`, `test_point2_queued_events`, `test_sign_out_first_stops_frame` | Fixed (round 2) | No lock wait. The hold of `gate_before_locks()` holds no row lock | Was: the 2-second backstop ended the held transaction. Now 30 seconds |
+| `test_live_handoff.py` | `test_hand_off_holds_lock_first` | Fixed (round 2) | Event-ordered by `entered`. Now the wait checks the backend that the hand-off blocks | Was: the 2-second backstop ended the hold. Now 30 seconds |
+| `test_live_handoff.py` | `test_sign_out_commits_first` | Already safe | Synchronous (the session delete). Only the hand-off can wait | None: synchronous. The backstop does not end an active lock wait |
+| `test_live_handoff.py` | `test_guard_between_frames` | Already safe | No concurrent party. It checks that no hand-off waits for a lock after the guard | Not applicable |
+| `test_live_cancel.py` | `test_close_cancels_a_lock_wait` | Already safe | Synchronous. Only the hand-off on the runtime role can wait | None for the hold. The 1.5-second session deadline ends the wait by design. Refer to "Open risks" |
+| `test_live_backpressure.py`, `test_live_handoff_bound.py` | the lock checks (`WRITER_LOCKS`, `LOCKS_OF_WRITER`) | Already safe | No concurrent party. They check that the writer holds no lock | Not applicable |
+| `spikes/adr-0008/tests/test_v11_check_before_send.py` | `test_case_b_held_row_delays_revocation` | Already safe | Event-ordered by `pause.reached` at `after_confirm`. A unique `application_name` finds the revocation, and the test checks that `pg_blocking_pids()` holds the writer PID | None: the writer pool sets `lock_timeout` and `statement_timeout`, which do not end an idle hold. The revocation has a 60-second statement timeout |
+| `spikes/adr-0008/tests/test_v11_check_before_send.py` | `test_adversarial_batch_boundary` | Already safe | Event-ordered by `pause.reached` at `before_handoff`. A unique `application_name` finds the revocation. Only the writer holds the row | Same as case b |
+| `test_notification_purge.py` | the purge under a held `disclosure_revision` | Already safe | Synchronous. The test checks only that the purge is not done. It does not poll a lock wait | None: synchronous |
+| `test_task_edit_concurrency.py`, `test_task_activity.py` | the overlap tests | Already safe | They use the arrival barrier of `_overlap()` or `force_move_overlap()`, not a lock-wait poll | Not applicable |
 
 ## Security considerations
-- Auth/authz impact: none. The test checks the AC-28 ordering. It does not change it.
+- Auth/authz impact: none. The tests check the AC-27 and AC-28 ordering. They do not change it.
 - Input handling or injection risk: none.
-- Secrets or credential handling: none. The test uses the existing synthetic sessions.
+- Secrets or credential handling: none. The tests use the existing synthetic sessions.
 - Data exposure or privacy impact: none.
 - File system access impact: none.
-- Network or external service impact: none. The test uses a PostgreSQL 17 test container.
+- Network or external service impact: none. The tests use a PostgreSQL 17 test container.
 - Dependency or supply-chain impact: none. No new dependency.
-- Security notes for reviewers/testers: no meaningful security impact. The diff holds one test file and documents only.
+- Security notes for reviewers/testers: no meaningful security impact. The 30-second values apply only in the tests that call `keep_held_hand_off_open()`. The application keeps the 1-second send deadline and the 2-second backstop.
 
 ## Edge cases
 - The move retries after a deadlock or a lock timeout. `_hold_after_with_pid()` then records the PID of the retry. A retry does not occur in this test, because the retirement waits for the move.
-- The move never reaches `_apply_move()`, for example after a refusal. The test then fails at the `arrived` timeout, with a clear cause.
-- The retirement waits for a lock of another backend. `_wait_until_blocked_by()` ignores it.
+- The first party never reaches its hold, for example after a refusal. The test then fails at the `arrived` or `entered` timeout, with a clear cause.
+- The second party waits for a lock of another backend. `_wait_until_blocked_by()` ignores it.
+- The hand-off connection runs one hand-off at a time. So the last PID that `test_hand_off_holds_lock_first` records before `entered` is the PID of the held hand-off.
 
 ## Test guidance
-- AC1 -> `api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move`, the `arrived` wait
-- AC2 -> the same test, `_wait_until_blocked_by(world.engine, hold.pid)`
+- AC1 -> `api/tests/test_task_move_retired.py::test_retirement_after_concurrent_move`, the `arrived` wait in `_ordered()`
+- AC2 -> the same test, `_wait_until_blocked_by()` in `_ordered()`
 - AC3 -> the same test, the result checks
 - AC4 -> the audit table of this spec
 - AC5 -> `git diff --stat main`. The stress runs in the test plan.
+- AC6 -> `api/tests/live_support.py::keep_held_hand_off_open`, called by `gate_before_locks()`, `gate_after_check()` and `test_hand_off_holds_lock_first`
+- AC7 -> `api/tests/test_live_at102.py::test_hand_off_first_sign_out_waits`, `::test_point1_hand_off_first` and `api/tests/test_live_handoff.py::test_hand_off_holds_lock_first`
 
 ## Open risks
 - Other tests keep `_wait_for_any_lock_wait()`. The audit shows that only the second party can wait in each of them. A later test that runs a background database task during the wait can make this helper pass for the wrong reason.
+- `test_live_cancel.py::test_close_cancels_a_lock_wait` sets a 1.5-second session deadline before it starts the server and the client. The end of the lock wait at that deadline is the behaviour under test. If the setup takes longer than 1.5 seconds, the poll does not see the lock wait. The packet does not change this test, because a later deadline does not remove the dependence.
 
 ## Decision log
 - 2026-12-14: reuse the PID hold and the blocked-by wait of packet 044. They already solve both weaknesses, so a new helper or a copy is not necessary.
-- 2026-12-14: the tests marked "already safe" stay unchanged. The packet keeps the change to the test with the real race.
+- 2026-12-14: the tests marked "already safe" stay unchanged. The packet keeps the change to the tests with a real race.
+- 2026-12-14, round 2: a test raises the send deadline and the backstop with `keep_held_hand_off_open()`. The application values stay. `test_live_send_deadline.py` and `test_live_handoff.py` already raise `SEND_DEADLINE_SECONDS` in the same way.
+- 2026-12-14, round 2: 30 seconds is longer than every wait of the tests (10 seconds). So a slow poll fails with a clear message before the hold ends.
+- 2026-12-14, round 2: the retirement test uses `_ordered()` of packet 044. Both browsers exist before the move starts, and the task group cancels and joins both requests when a wait fails.
