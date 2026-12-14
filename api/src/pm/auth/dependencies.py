@@ -180,8 +180,21 @@ def _session_bound(dependant: Dependant) -> bool:
     )
 
 
-def _covers_api(path: str) -> bool:
-    return path.startswith(API_PREFIX) or API_PREFIX.startswith(path)
+def _may_serve_api(path: str, *, mount: bool) -> bool:
+    """Packet 051 round 3: True when the path pattern can match a path under the API prefix. A
+    segment with a parameter matches any segment, and a `:path` parameter matches the rest. A
+    mount shorter than the prefix covers it. A route shorter than the prefix does not."""
+    pattern = [segment for segment in path.split("/") if segment]
+    prefix = [segment for segment in API_PREFIX.split("/") if segment]
+    for index, wanted in enumerate(prefix):
+        if index >= len(pattern):
+            return mount
+        segment = pattern[index]
+        if "{" in segment and segment.rstrip("}").endswith(":path"):
+            return True
+        if "{" not in segment and segment != wanted:
+            return False
+    return True
 
 
 def _http_routes(
@@ -215,10 +228,10 @@ def session_binding_problems(app: FastAPI) -> list[str]:
     unbound = set()
     for path, methods, dependant in _http_routes(app.routes):
         if "*" in methods:
-            if _covers_api(path):
+            if _may_serve_api(path, mount=True):
                 problems.append(f"mount without visible routes: {path}")
             continue
-        if not path.startswith(API_PREFIX) or (dependant and _session_bound(dependant)):
+        if not _may_serve_api(path, mount=False) or (dependant and _session_bound(dependant)):
             continue
         for method in sorted(methods):
             unbound.add((method, path))

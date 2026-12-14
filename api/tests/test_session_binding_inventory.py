@@ -215,3 +215,31 @@ def test_openapi_header_added_once(app: FastAPI) -> None:
     operation = second["paths"]["/api/v1/projects"]["get"]
     names = [p["name"] for p in operation["parameters"] if p["in"] == "header"]
     assert names.count(HEADER) == 1
+
+
+# AC6 adversarial (round 3): a mount with a path parameter can serve /api/v1. Its unbound child
+# `/v1/status` serves `/api/v1/status`, so the walk reports it, and an opaque parameter mount too.
+def test_adversarial_parameter_mount_found(app: FastAPI) -> None:
+    app.router.routes.append(Mount("/{namespace}", routes=[Route("/v1/status", _plain)]))
+    app.router.routes.append(Mount("/{other}", app=_opaque))
+    assert session_binding_problems(app) == [
+        "GET /{namespace}/v1/status",
+        "HEAD /{namespace}/v1/status",
+        "mount without visible routes: /{other}",
+    ]
+
+
+# AC6 adversarial (round 3): parameter routes and a path converter that can match a path under
+# /api/v1 are reported. A parameter route that cannot match /api/v1/... is not.
+def test_adversarial_parameter_routes(app: FastAPI) -> None:
+    app.add_route("/{first}/{second}/status", _plain, methods=["GET"])
+    app.add_route("/files/{rest:path}", _plain, methods=["GET"])
+    app.add_route("/{anything:path}", _plain, methods=["GET"])
+    app.add_route("/assets/{name}", _plain, methods=["GET"])
+    app.add_route("/{page}", _plain, methods=["GET"])
+    assert session_binding_problems(app) == [
+        "GET /{first}/{second}/status",
+        "HEAD /{first}/{second}/status",
+        "GET /{anything:path}",
+        "HEAD /{anything:path}",
+    ]
