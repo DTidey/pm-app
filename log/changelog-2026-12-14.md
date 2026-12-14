@@ -84,3 +84,23 @@
 
 ## Why the E2E case records the forwarded answer
 - The page can abort the old read of A before the test releases it. The end of that browser request then proves nothing about the server. The answer function records the server answer of its forwarded copy first, and the case asserts `401 session_changed` for every read with the token of A.
+
+# Packet 051, review round 3
+
+## Why a stale 401 gives "failed"
+- In round 2 the handle reached the App only for `session_changed`. A plain 401 still reached the sign-out path. So did a late answer to the old token of the same user. The App then ended the new session.
+- Now every 401 records its reason on the handle of its request. When that handle is no longer current, the screen gets a retryable failure and the App never hears of it.
+- The App also checks that the current handle holds a 401. This covers the few microtasks between the answer and the report of the screen. No test can schedule that race.
+
+## Why the packet 034 switch rule changed
+- A 401 of the old session during an account switch used to stop the switch. Under DEC-48 that 401 says nothing about the new session, which `/me` just confirmed. The switch now finishes, and nothing of the old user shows.
+
+## Why the fail-closed mark starts with every session end
+- The mark was set after the purge. A resume during the purge replaced the decision, and its failed background read changed nothing, so "Loading." stayed.
+- The mark now starts before the purge, also for a plain 401, and ends when a `/me` answer applies or the signed-out view shows.
+
+## Why writes keep their session
+- A write that waits while the tab applies a new token must not read with the new token afterwards. Each write captures its handle before the request. The follow-up reads run only while that handle is current.
+
+## Why the route walk compares segments
+- A literal prefix compare missed a mount at `/{namespace}`, which serves `/api/v1/...`. Segment by segment, a parameter matches any segment and a `:path` parameter matches the rest, so the walk errs on the safe side.

@@ -76,6 +76,7 @@ A protected route checks in this order. The first failure gives the answer:
   - Plain Starlette routes, for example from `add_route()`. A plain route has no dependant, so each of its safe methods is a problem unless it is exempt.
   - The routes of mounted sub-applications. A mount without visible routes that covers `/api/v1` is a problem.
 - Round 2: the walk checks each safe method of a path on its own. `SESSION_BINDING_EXEMPT` holds (method, path) pairs.
+- Round 3: the walk compares each path pattern with `/api/v1` segment by segment. A parameter segment matches any segment. A `:path` parameter matches the rest. So a mount at `/{namespace}`, or a route `/{x:path}`, counts as a possible API route.
 - Round 2 (DEC-19): the generated OpenAPI schema gets `X-PM-CSRF-Token` as a required string header on each checked read, and on no other operation. The check itself reads the raw headers, because two headers must fail.
 
 ### Route inventory
@@ -109,15 +110,17 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
   - the inbox refetch
   - the board column range reload, Load more of a board column and the task read of a saved move. They stay in the session that read the board
   - Load more of My tasks, search, the inbox and the task activity. They stay in the session that read the shown page.
-- `apiFetch()` sends `X-PM-CSRF-Token` on every request under `/api/v1`, except `GET /api/v1/me`. That route hands out the token, so it gets none. An explicit token of a write wins.
+- `apiFetch()` sends `X-PM-CSRF-Token` on every request under `/api/v1`, except `GET /api/v1/me`. That route hands out the token, so it gets none. An explicit token of a write wins. Round 3: only a write. A protected GET always follows the session rule.
 - Without a token, `apiFetch()` sends no request under `/api/v1`, except `GET /api/v1/me`. `requestJson()` gives `failed` then.
 - Round 2: a `session_changed` answer marks the handle of its own request. The App reads the mark of the current handle only, and only in the sign-out path of the current session epoch (`signedOutFor`). So an answer of an older session never starts a `/me` read for the current one.
+- Round 3: every `401` records its reason on the handle of its request. When that handle is no longer current, `requestJson()` gives `failed`, and the screen shows a retryable failure. The App ends the session only when the current handle holds a `401`. The own sign-out of the user has its own path.
+- Round 3: a write keeps the session of its start. Its follow-up reads (a reload, a refetch, a count refresh or an options reload) run only while that session is current. The write result still shows.
 - `requestJson()` reads the body of a `401`. Both `unauthenticated` and `session_changed` give `signed-out`, so each screen follows its existing 401 path.
 - After a `session_changed` answer, the existing sign-out path of `App.tsx` closes the protected screens and runs the purge. Then it reads `/me` again as background traffic, instead of showing the sign-in link at once. The `/me` answer decides:
   - another user: the existing account-change purge (AT-108, `route.ts`, `adminSession.ts`), then the screens of the new user
   - the same user: the screens open again with the new token
   - no session or a failed read: the sign-in link, as today.
-- Round 2: from `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, a focus refresh or a restore that replaces the recovery read, and then fails, gives the sign-in link, never the loading state. An access re-check cannot start in that time, because the screens are closed and the admin reports are bound to the old epoch.
+- Round 2: from `session_changed` until a `/me` answer applies, every `/me` read fails closed. Round 3: the mark is set when any session end starts, before the purge. A resume, a focus refresh or a restore that replaces the recovery read, and then fails, gives the sign-in link, never the loading state. An access re-check cannot start in that time, because the screens are closed and the admin reports are bound to the old epoch.
 - The key of the screen tree in `App.tsx` also holds the session epoch. A session end changes the epoch, so the same user gets fresh screens after `session_changed`. Before this packet a session end always unmounted the screens, so no other flow changes.
 
 ### Inputs / outputs
@@ -146,15 +149,18 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` has no binding and is not on the named exempt list. It also fails when an exempt entry is not a route.
   - The walk covers plain Starlette routes and mounted sub-applications.
   - It checks each safe method of a path on its own, so an unbound `HEAD /api/v1/me` fails.
+  - A route or mount whose path parameters can match a path under `/api/v1` counts as a possible API route.
 - AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
 - AC8: OpenAPI documents `X-PM-CSRF-Token` as a required string header and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents the header or `session_changed`.
-- AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`.
+- AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`. An explicit token applies to writes only.
 - AC10: A `401 session_changed` answer closes the protected screens and reads `/me` again. A `/me` answer of another user runs the existing account-change purge and opens the screens of that user. A plain `401 unauthenticated` still shows the sign-in link without a new `/me` read.
-- AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes.
+- AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes. The old read of A in the account-switch case carries exactly the token of A, and the server answers it with `401 session_changed`.
 - AC12: DEC-48 is in `docs/requirements/07-decision-register.md` with its record fields. `docs/ARCHITECTURE.md` has the revised "CSRF" bullet and the `session_changed` error. Both keep CRLF line endings.
-- AC13: A multi-request operation of the web client keeps the session of its start. After the tab applied another token, no later request of the operation goes out, and the operation gets a failure. A `/me` answer with the same token changes nothing.
-- AC14: A `session_changed` answer to a request of an older session never decides for the current session. A later plain `401` of the current session shows the sign-in link without a new `/me` read.
-- AC15: From `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore that replaces the recovery read, and then fails, gives the sign-in link.
+- AC13: A multi-request operation of the web client keeps the session of its start. After the tab applied another token, no later request of the operation goes out, and the operation gets a failure. A `/me` answer with the same token changes nothing. The follow-up reads of a write run only while the session of the write is current.
+- AC14: A `401` answer to a request of an older session never decides for the current session:
+  - A later plain `401` of the current session shows the sign-in link without a new `/me` read.
+  - With the same user and a new token, a late `401` to the old token keeps the new session signed in.
+- AC15: From the start of a session end until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore that replaces the decision, also during the purge, and then fails, gives the sign-in link.
 
 ## Security considerations
 - Auth/authz impact: positive. Each read now proves that the tab knows the token of the session of the cookie. A tab of an older session cannot read with the cookie of a newer session. The access policy of each route does not change.
@@ -192,8 +198,11 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - AC11 -> the E2E helpers in `e2e/tests/support.ts`, `browser-state.ts`, `back-after-sign-out.spec.ts` and `at108-account-switch.spec.ts`. `sign-in.spec.ts` checks the `401 session_changed` of a navigation. `make e2e-dev`.
 - AC12 -> `tests/test_session_bound_docs.py`
 - AC13 -> `web/src/sessionBinding.test.ts` (six cases), `web/src/api.test.ts` "a request bound to an older session does not go out with the new token", and "Load more sends nothing after the session token changed" in `Search.test.tsx`, `MyTasks.test.tsx` and `Inbox.test.tsx`
-- AC14 -> `web/src/sessionChanged.test.tsx` "an old session_changed answer, then a current plain 401, gives the sign-in link"
-- AC15 -> `web/src/sessionChanged.test.tsx` "session_changed, a %s before the recovery read answers, and a failed read give the sign-in link" (resume, focus, pageshow)
+- AC13, round 3 -> `web/src/Inbox.test.tsx` "%s during a token change sends no follow-up read" (Mark all read, Mark read)
+- AC14 -> `web/src/sessionChanged.test.tsx` "an old session_changed answer, then a current plain 401, gives the sign-in link", "a late %s answer to the old token keeps the new session" (two cases), and `web/src/api.test.ts` "a 401 of an older session gives failed and leaves the current session unmarked"
+- AC15 -> `web/src/sessionChanged.test.tsx` "session_changed, a %s before the recovery read answers, and a failed read give the sign-in link" and "a %s answer while the purge waits" (resume, focus and pageshow, for `session_changed` and a plain `401`)
+- AC6, round 3 -> `api/tests/test_session_binding_inventory.py::test_adversarial_parameter_mount_found`, `::test_adversarial_parameter_routes`
+- AC9, round 3 -> `web/src/api.test.ts` "an explicit token does not send a protected GET without a session"
 
 ## Follow-ups
 - Packet 029 (live board), after this packet merges:
@@ -217,3 +226,6 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 - 2026-12-14, round 2: `inSession()` binds the requests that a call starts synchronously. Every API function calls `requestJson()` before its first `await`, so the API functions need no new parameter.
 - 2026-12-14, round 2: a changed session stops an operation with `failed`, also for the same user with a new token. The screen then shows its failure message, and a reload reads again in the new session.
 - 2026-12-14, round 2: the OpenAPI header is added to the generated schema, not declared as a FastAPI parameter. A declared parameter is optional, nullable and shared with the writes.
+- 2026-12-14, round 3: a `401` of a handle that is no longer current gives `failed`. The App also checks the current handle when a screen reports the `401`. The second check covers the short time between the answer and the report.
+- 2026-12-14, round 3: this changes a packet 034 rule. A `401` of the old session during an account switch no longer stops the switch, because the `/me` answer of the new user already applied.
+- 2026-12-14, round 3: the fail-closed mark covers every session end, not only `session_changed`. A failed replacement read during the purge of a plain `401` then also shows the sign-in link.

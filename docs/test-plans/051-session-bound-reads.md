@@ -13,6 +13,9 @@ Path: `docs/test-plans/051-session-bound-reads.md`
 - Round 2, web: session handles. Multi-request operations keep the session of their start. A `session_changed` answer marks only the session of its request. The recovery after `session_changed` fails closed until a `/me` answer applies.
 - Round 2, server: the route walk covers plain Starlette routes and mounts, and the exempt list holds (method, path) pairs. OpenAPI lists the header as required on the checked reads only.
 - Round 2, tests: stricter AC3 cases, and the E2E account-switch case asserts the server answer of the old read of A.
+- Round 3, web: a `401` records its reason on its handle. A stale `401` gives `failed`. The App ends only the current session. The fail-closed mark starts with every session end. Writes keep their session for the follow-up reads. An explicit token is for writes only.
+- Round 3, server: the route walk treats parameter paths that can match `/api/v1` as possible API routes.
+- Round 3, E2E: the old read of A must carry exactly the token of A.
 
 ## Acceptance tests (06)
 - AT-108 lives in 03-access-control, section 5, not in 06. 06-delivery-and-acceptance has no acceptance test for the CSRF token of reads.
@@ -63,6 +66,25 @@ Path: `docs/test-plans/051-session-bound-reads.md`
   - Every loop, paging read and chained read in `web/src` that sends more than one request keeps one session.
   - The other module-level state (`adminSession.gate`, `route.historyAccount`) is set by the App on its epoch-bound paths, never by an answer.
   - The /me replacement paths during a recovery: resume, focus and restore are tested. An access re-check cannot start then, because the screens are closed and the admin reports are bound to the old epoch.
+
+- Round 3 tests:
+  - AC15: "a %s answer while the purge waits" holds the Cache Storage step, then a resume, focus or restore fails its `/me` read. Six cases: `session_changed` and plain `401`, each with three triggers.
+  - AC14: "a late %s answer to the old token keeps the new session" for `session_changed` and plain `401`. A resume applies the new token of the same user first.
+  - AC13: "%s during a token change sends no follow-up read" for Mark all read and Mark read.
+  - AC9: "an explicit token does not send a protected GET without a session".
+  - AC6: `test_adversarial_parameter_mount_found` and `test_adversarial_parameter_routes`.
+  - App.test.tsx: "a 401 of the old session while the account switch clears the browser state changes nothing" replaces the packet 034 case, because the rule changed.
+- Round 3 mutation checks (each fix undone once):
+  - Finding 1 (mark before the purge): 6 tests fail, the resume and focus cases of both round 2 and round 3. The pageshow cases pass, because a restore read was already fail-closed.
+  - Finding 2, first layer (stale `401` gives `failed`): 4 tests fail, the two App cases and two api.test.ts cases.
+  - Finding 2, second layer (the App check of the current handle): no test fails. The first layer stops every stale `401` before the App, and no test can schedule the short race that the second layer covers.
+  - Finding 3 (write follow-ups): the two Inbox cases fail.
+  - Finding 4 (parameter paths): the two new inventory tests fail.
+  - Finding 5 (explicit token for writes only): the api.test.ts case fails.
+- Round 3 generalising check: every awaited write in `web/src` with a follow-up read keeps the session of its start. The writes:
+  - the board move and reorder, and the inbox marks
+  - `useAdminWrite` and `useTaskPage.write`
+  - the project, team and task forms, and the project-link options reload.
 
 ## Notes
 - Flaky risks: low. The API tests use the per-test world of `conftest.py`. The Vitest tests wait for each request with `waitFor`.

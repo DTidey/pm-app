@@ -44,3 +44,9 @@ def test_architecture_describes_session_bound_reads() -> None:
     assert "Exempt (DEC-48): `GET /api/v1/me`" in text
     assert f"`{json.dumps(SESSION_CHANGED)}`" in text
     assert "| Packet 051, DEC-48 (2026-12-14) |" in text
+    # Round 3: the versioning row records DEC-48 as an exception.
+    versioning = next(
+        line for line in text.splitlines() if line.startswith("| Base path and versioning |")
+    )
+    assert "Exception (DEC-48)" in versioning
+    assert "(revised 2026-12-14, DEC-48)" in versioning

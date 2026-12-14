@@ -7,13 +7,26 @@
 - No migration, no new dependency, no `.github/` change, no ADR.
 
 ### Round 2 (Codex review of `58c1114`)
-- Web: each applied token gets a session handle. A multi-request operation keeps the handle of its start (paging loops, the inbox refetch, the board column reads and every Load more). After an account change, no later request goes out with the new token, and the operation fails.
+- Web: each applied token gets a session handle. A multi-request operation keeps the handle of its start.
+- The operations are the paging loops, the inbox refetch, the board column reads and every Load more.
+- After an account change, no later request goes out with the new token, and the operation fails.
 - Web: a `session_changed` answer marks the handle of its own request. The global flag is gone, so an answer of an older session never makes a later plain `401` read `/me`.
 - Web: from `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore during the recovery can no longer leave "Loading." for ever.
 - Server: the route walk also sees plain Starlette routes and mounted sub-applications. The exempt list holds (method, path) pairs, so only `GET /api/v1/me` is exempt.
 - Server: OpenAPI lists the header as a required string on each checked read only. No write mentions `session_changed`.
 - Tests: the AC3 cases send no token where they say so, revoke with `revoked_at` and check that an invalid cookie is cleared. The E2E account-switch case asserts the `401 session_changed` answer of the old read of A.
 - Documents: the risk text names the credentials of one request. SES-01 (implementation) stays C in section 4.3. The new section 4.1 detail has the marker P.
+
+### Round 3 (Codex review of `23ca706`)
+- Web: every `401` records its reason on the handle of its request. A `401` of a handle that is no longer current gives a retryable failure.
+- Web: the App ends the session only when the current handle holds a `401`. A late answer to the old token of the same user no longer signs out the new session.
+- Web: the fail-closed mark is set when a session end starts, before the purge. A failed replacement `/me` read during the purge now gives the sign-in link.
+- Web: every write keeps the session of its start. Its follow-up reads run only while that session is current. The write result still shows.
+- Web: an explicit CSRF token applies to writes only. A protected GET always follows the session rule.
+- Server: the route walk compares path patterns segment by segment. A parameter mount or route that can serve `/api/v1` now fails the walk.
+- E2E: the old read of A must carry exactly the token of A, read from its `/me` answer. The test compares the token values and never prints them.
+- Documents: the versioning row of ARCHITECTURE.md records DEC-48 as an exception.
+- Changed rule: a `401` of the old session during an account switch no longer stops the switch. The packet 034 test now expects the switch to finish.
 
 ### Route inventory
 Checked (the session dependency with the binding), 18 routes:
@@ -74,15 +87,18 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - [x] AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` has no binding and is not on the named exempt list. It also fails when an exempt entry is not a route.
   - The walk covers plain Starlette routes and mounted sub-applications.
   - It checks each safe method of a path on its own, so an unbound `HEAD /api/v1/me` fails.
+  - A route or mount whose path parameters can match a path under `/api/v1` counts as a possible API route.
 - [x] AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
 - [x] AC8: OpenAPI documents `X-PM-CSRF-Token` as a required string header and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents the header or `session_changed`.
-- [x] AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`.
+- [x] AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`. An explicit token applies to writes only.
 - [x] AC10: A `401 session_changed` answer closes the protected screens and reads `/me` again. A `/me` answer of another user runs the existing account-change purge and opens the screens of that user. A plain `401 unauthenticated` still shows the sign-in link without a new `/me` read.
-- [x] AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes.
+- [x] AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes. The old read of A in the account-switch case carries exactly the token of A, and the server answers it with `401 session_changed`.
 - [x] AC12: DEC-48 is in `docs/requirements/07-decision-register.md` with its record fields. `docs/ARCHITECTURE.md` has the revised "CSRF" bullet and the `session_changed` error. Both keep CRLF line endings.
-- [x] AC13: A multi-request operation of the web client keeps the session of its start. After the tab applied another token, no later request of the operation goes out, and the operation gets a failure. A `/me` answer with the same token changes nothing.
-- [x] AC14: A `session_changed` answer to a request of an older session never decides for the current session. A later plain `401` of the current session shows the sign-in link without a new `/me` read.
-- [x] AC15: From `session_changed` until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore that replaces the recovery read, and then fails, gives the sign-in link.
+- [x] AC13: A multi-request operation of the web client keeps the session of its start. After the tab applied another token, no later request of the operation goes out, and the operation gets a failure. A `/me` answer with the same token changes nothing. The follow-up reads of a write run only while the session of the write is current.
+- [x] AC14: A `401` answer to a request of an older session never decides for the current session:
+  - A later plain `401` of the current session shows the sign-in link without a new `/me` read.
+  - With the same user and a new token, a late `401` to the old token keeps the new session signed in.
+- [x] AC15: From the start of a session end until a `/me` answer applies, every `/me` read fails closed. A resume, focus or restore that replaces the decision, also during the purge, and then fails, gives the sign-in link.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -128,6 +144,8 @@ Browser navigations: the web app opens no `/api/v1` route by navigation, link, `
 - The server compares the token and the session cookie that one request carries. A read of a tab of A that carries the cookie of B gets `session_changed`. The tab reads `/me` and runs the purge, so the user sees the screen reload. This is intended.
 - A read that carries the cookie and the token of A can pass the check before B signs in, and finish after the switch. It returns data of A only, never data of B. The existing account-change rules of the client drop it.
 - Round 2: a changed session token stops a running operation, also for the same user with a new session. Load more then shows its failure message until the page reads again.
+- Round 3: a write that ends after a token change skips its follow-up reads. The screen then shows the write result on the old data until the next read.
+- Round 3: the second check of the App covers a short race between an answer and its report. The check requires a `401` on the current handle. No test can schedule that race, so no test fails when only this check is removed.
 - Packet 050 (docs, PR #87) runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
 
 ## Follow-ups
