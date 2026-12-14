@@ -9,6 +9,7 @@ import {
   ADMIN,
   type FetchMock,
   type Handler,
+  READ_TOKEN,
   UNREAD_COUNT,
   PLATFORM,
   PROJECT_ID,
@@ -133,7 +134,7 @@ test("a refresh on window focus is background traffic without the marker", async
   await waitFor(() => expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2));
   await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
   expect(headersOf(callsTo(mock, "GET /api/v1/me")[1])).toEqual({});
-  expect(headersOf(callsTo(mock, LIST)[1])).toEqual({});
+  expect(headersOf(callsTo(mock, LIST)[1])).toEqual(READ_TOKEN);
 });
 
 test("sign-out posts the CSRF token, removes the user and goes to the signed-out page", async () => {
@@ -189,7 +190,7 @@ test("a page load on /projects/<id> opens the board as a user action", async () 
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Website relaunch (P-7)" })).toBeTruthy();
   expect(callsTo(mock, LIST)).toHaveLength(0);
-  expect(headersOf(callsTo(mock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(mock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 test("a link opens the board with pushState, and Back returns to the list", async () => {
@@ -1474,7 +1475,7 @@ test.each(["contributor", "service_administrator"])(
     render(<App />);
     const link = await screen.findByRole("link", { name: "Inbox (3 unread)" });
     expect(link.getAttribute("href")).toBe("/inbox");
-    expect(headersOf(callsTo(mock, UNREAD_COUNT)[0])).toEqual({});
+    expect(headersOf(callsTo(mock, UNREAD_COUNT)[0])).toEqual(READ_TOKEN);
   },
 );
 

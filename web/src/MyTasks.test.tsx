@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_MY_FILTERS, type MyTask } from "./myTasksApi";
 import { MyTasks } from "./MyTasks";
 import { useMyTasks } from "./useMyTasks";
-import { DATA, PLATFORM, PROJECT_ID, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
+import { DATA, PLATFORM, PROJECT_ID, READ_TOKEN, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
 
 const LIST = "GET /api/v1/my-tasks?limit=50";
 const OPTIONS = "GET /api/v1/my-tasks/filter-options";
@@ -64,8 +64,8 @@ test("lists the assigned tasks with direct links", async () => {
   expect(link.getAttribute("href")).toBe(`/tasks/${task(9).id}`);
   fireEvent.click(link);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${task(9).id}`);
-  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user" });
-  expect(headersOf(callsTo(fetchMock, OPTIONS)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, LIST)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+  expect(headersOf(callsTo(fetchMock, OPTIONS)[0])).toEqual(READ_TOKEN);
 });
 
 // AC14 (MY-01): Done is left out by default. Checking it asks for every state, and the address

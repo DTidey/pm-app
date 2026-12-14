@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, test, vi } from "vitest";
 
 import { AdminTeamMembers } from "./AdminTeamMembers";
-import { ADMIN, PLATFORM, adminUser, bodyOf, callsTo, headersOf, json, page, stubApi, testGate } from "./testSupport";
+import { ADMIN, PLATFORM, READ_TOKEN, adminUser, bodyOf, callsTo, headersOf, json, page, stubApi, testGate } from "./testSupport";
 
 const TEAM = `GET /api/v1/teams/${PLATFORM.id}`;
 const MEMBERS = `GET /api/v1/teams/${PLATFORM.id}/memberships?limit=200`;
@@ -60,7 +60,7 @@ test("shows the team and its members. The picker offers enabled users who are no
   expect(within(screen.getByRole("cell", { name: "Carol" }).closest("tr") as HTMLElement).getByText("Suspended")).toBeTruthy();
   expect(optionNames()).toEqual(["Choose a person", "Bob (bob@example.invalid)", "Dan (dan@example.invalid)"]);
   for (const key of [TEAM, MEMBERS, USERS]) {
-    expect(headersOf(callsTo(fetchMock, key)[0])).toEqual({ "X-PM-Interaction": "user" });
+    expect(headersOf(callsTo(fetchMock, key)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   }
 });
 
@@ -82,7 +82,7 @@ test("Add member sends the user ID with the CSRF token, then reloads the members
   expect(bodyOf(call)).toEqual({ user_id: BOB.id });
   expect(headersOf(call)["X-PM-CSRF-Token"]).toBe("csrf-abc");
   expect(await screen.findByRole("cell", { name: "Bob" })).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, MEMBERS)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, MEMBERS)[1])).toEqual(READ_TOKEN);
   expect(optionNames()).toEqual(["Choose a person", "Dan (dan@example.invalid)"]);
 });
 

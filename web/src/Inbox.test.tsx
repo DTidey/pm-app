@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Inbox } from "./Inbox";
 import type { InboxItem } from "./notificationsApi";
 import { mergeById } from "./useInbox";
-import { CONTRIBUTOR, callsTo, deferred, headersOf, json, page, stubApi } from "./testSupport";
+import { CONTRIBUTOR, READ_TOKEN, callsTo, deferred, headersOf, json, page, stubApi } from "./testSupport";
 
 const ALL = "GET /api/v1/me/notifications?state=all&limit=50";
 const UNREAD = "GET /api/v1/me/notifications?state=unread&limit=50";
@@ -71,7 +71,7 @@ test("lists the notifications with a direct task link", async () => {
   expect(link.getAttribute("href")).toBe(`/tasks/${note(2).task.id}`);
   fireEvent.click(link);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${note(2).task.id}`);
-  expect(headersOf(callsTo(fetchMock, ALL)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, ALL)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(onCountChanged).toHaveBeenCalledTimes(1);
 });
 
@@ -112,7 +112,7 @@ test("Load more appends the next page", async () => {
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(screen.getByText("3 of 3 shown")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 // Adversarial: a row that a later page repeats shows once
@@ -176,7 +176,7 @@ test("a 404 on the last shown row reads again from the top and shows the next ro
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
   expect(screen.queryByText("No notifications.")).toBeNull();
   expect(callsTo(fetchMock, `${ALL}&cursor=c%2B2`)).toHaveLength(0);
-  expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual(READ_TOKEN);
 });
 
 // Round 2 (NT-03): the empty state shows only when no next page exists
@@ -349,7 +349,7 @@ test("Mark all read reloads from the top and shows a late commit below the cutof
   expect(states()).toEqual(["Read", "Read", "Read"]);
   const reloads = callsTo(fetchMock, ALL);
   expect(reloads).toHaveLength(2);
-  expect(headersOf(reloads[1])).toEqual({});
+  expect(headersOf(reloads[1])).toEqual(READ_TOKEN);
   expect(headersOf(callsTo(fetchMock, READ_ALL)[0])).toEqual({
     "X-PM-Interaction": "user",
     "X-PM-CSRF-Token": "csrf-abc",

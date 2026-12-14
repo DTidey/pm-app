@@ -37,13 +37,47 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+// Packet 051 (DEC-48): the server binds every API request to the session. The token is the one
+// of the last /me answer that this tab applied. App.tsx sets it, and clears it when an account
+// change starts or the session ends. `GET /api/v1/me` hands out the token and needs none.
+const ME_PATH = "/api/v1/me";
+let sessionToken: string | null = null;
+// True after a `401 session_changed` answer, until the App takes it or a new token applies.
+let sessionChanged = false;
+
+export function setSessionToken(token: string | null): void {
+  sessionToken = token;
+  sessionChanged = false;
+}
+
+export function takeSessionChanged(): boolean {
+  const seen = sessionChanged;
+  sessionChanged = false;
+  return seen;
+}
+
+function needsToken(path: string): boolean {
+  return path.startsWith("/api/v1/") && path.split("?")[0] !== ME_PATH;
+}
+
+export class NoSessionTokenError extends Error {
+  constructor(path: string) {
+    super(`no session token for ${path}`);
+  }
+}
+
 export function apiFetch(path: string, options: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = {};
   if (options.interaction === "user") {
     headers["X-PM-Interaction"] = "user";
   }
-  if (options.csrfToken !== undefined) {
-    headers["X-PM-CSRF-Token"] = options.csrfToken;
+  // An explicit token of a write wins. Without any token, no protected request goes out.
+  const token = options.csrfToken ?? (needsToken(path) ? sessionToken : null);
+  if (token === null && needsToken(path)) {
+    return Promise.reject(new NoSessionTokenError(path));
+  }
+  if (token !== null) {
+    headers["X-PM-CSRF-Token"] = token;
   }
   if (options.ifMatch !== undefined) {
     headers["If-Match"] = `"${options.ifMatch}"`;
@@ -101,8 +135,15 @@ function validationItems(body: unknown): ValidationItem[] | null {
 
 async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
   switch (response.status) {
-    case 401:
+    case 401: {
+      // Packet 051: both 401 types take the signed-out path of the screen. After
+      // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
+      const body = (await readBody(response)) as { type?: unknown } | null;
+      if (body?.type === "session_changed") {
+        sessionChanged = true;
+      }
       return { kind: "signed-out" };
+    }
     case 403:
       return { kind: "forbidden" };
     case 404:
@@ -126,7 +167,8 @@ async function failureOf<T>(response: Response): Promise<ApiResult<T>> {
   }
 }
 
-// One request, read as JSON on success. A network error is a failure, never an exception.
+// One request, read as JSON on success. A network error is a failure, never an exception. So is a
+// request that was not sent because the tab holds no session token (packet 051).
 export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
   let response: Response;
   try {
@@ -151,7 +193,7 @@ export function canWrite(role: Role): boolean {
 
 // The signed-in user, or null without a valid session.
 export async function fetchMe(interaction: Interaction): Promise<Me | null> {
-  const response = await apiFetch("/api/v1/me", { interaction });
+  const response = await apiFetch(ME_PATH, { interaction });
   if (response.status === 401) {
     return null;
   }

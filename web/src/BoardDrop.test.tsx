@@ -21,6 +21,7 @@ import {
   CONTRIBUTOR,
   PLATFORM,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   board,
   bodyOf,
@@ -158,7 +159,7 @@ test.each([
       "Content-Type": "application/json",
     });
     await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
-    expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual({});
+    expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
     await waitFor(() =>
       expect(titlesIn(/^In Progress/)).toEqual(["T-11", "T-1", "T-12", "T-13"]),
     );
@@ -732,7 +733,7 @@ test("the saved link follows a task read that answers 200", async () => {
     `GET /api/v1/projects/${PROJECT_ID}/board`,
     TASK_READ,
   ]);
-  expect(headersOf(callsTo(fetchMock, TASK_READ)[0])).toEqual({});
+  expect(headersOf(callsTo(fetchMock, TASK_READ)[0])).toEqual(READ_TOKEN);
 });
 
 // Finding 1: a task that the user cannot read any more (403 or 404, for example after a move to a

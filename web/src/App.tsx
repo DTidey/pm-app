@@ -10,7 +10,9 @@ import {
   canWrite,
   clearBrowserState,
   fetchMe,
+  setSessionToken,
   signOut,
+  takeSessionChanged,
 } from "./api";
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
@@ -95,6 +97,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // The re-check of the effect below: it drops every older /me read, then reads /me again.
   // One /me client only.
   const recheckAccess = useRef<(() => void) | null>(null);
+  // Packet 051 (DEC-48): after a `401 session_changed`, the sign-out path reads /me again. A
+  // failed read shows the sign-in link.
+  const rereadSession = useRef<(() => void) | null>(null);
   // Round 5: the same rule as `adminAvailable()`, but synchronous, for the request gate. It
   // closes in the same call that reports a loss, so no admin request starts after the loss.
   const adminOpen = useRef(false);
@@ -121,6 +126,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: any API answer 401 means the session is gone. The page shows the sign-in link.
   const onSignedOut = useCallback(() => {
+    // Packet 051: the cookie can belong to another session now. No request carries the old token.
+    const changed = takeSessionChanged();
+    setSessionToken(null);
     adminOpen.current = false;
     checking.current = false;
     sessionEpoch.current += 1;
@@ -134,7 +142,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
     // signed-out view shows only after the whole purge, and only when no newer change came.
     setSession({ status: "loading" });
     void clearBrowserState(window.location.pathname).then(() => {
-      if (generation.current === change) {
+      if (generation.current !== change) {
+        return;
+      }
+      // Packet 051 (DEC-48): /me decides. Another user runs the account-change purge below.
+      if (changed && rereadSession.current !== null) {
+        rereadSession.current();
+      } else {
         setSession({ status: "signed-out" });
       }
     });
@@ -142,7 +156,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   useEffect(() => {
     let active = true;
-    const read = (interaction: Interaction) => {
+    const read = (interaction: Interaction, failClosed = interaction === "user") => {
       const id = ++sentReads.current;
       // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
       const apply = async (me: Me | null, confirmed = true) => {
@@ -155,6 +169,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          // Packet 051: no request of the old screens carries a token during the purge.
+          setSessionToken(null);
           adminOpen.current = false;
           setSession({ status: "loading" });
           setSignOutFailed(false);
@@ -193,6 +209,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
         checking.current = false;
         setAdminCheck("ok");
         setInboxDenied(false);
+        // Packet 051 (DEC-48): the token of this applied answer binds the reads of the screens.
+        setSessionToken(me?.csrf_token ?? null);
         setSession(
           me === null
             ? { status: "signed-out" }
@@ -203,7 +221,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
       // except that a pending admin re-check becomes "failed" (round 4). The admin screens stay
       // closed then, and the user can check again.
       const failed = () => {
-        if (interaction === "user") {
+        if (failClosed) {
           return apply(null, false);
         }
         if (active && id > appliedRead.current && checking.current) {
@@ -227,6 +245,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
       setAdminCheck("checking");
       read("background");
     };
+    // Packet 051: background traffic (SES-01 item 3), but a failure shows the sign-in link.
+    rereadSession.current = () => read("background", true);
     // Opening the page is a navigation, so it is a user action (SES-01 item 3).
     read("user");
     // A resume: the document becomes visible after a hidden period, or a focus follows one. The
@@ -272,6 +292,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
     return () => {
       active = false;
       recheckAccess.current = null;
+      rereadSession.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", visibilityChanged);
@@ -419,10 +440,11 @@ export function App({ navigate = replaceLocation }: AppProps) {
               </button>
             </div>
           )}
-          {/* The key drops every draft, list and board of the previous user (DEC-29.5). */}
+          {/* The key drops every draft, list and board of the previous user (DEC-29.5). Packet
+              051: the epoch too, so the same user after `session_changed` gets fresh screens. */}
           <MountInteraction.Provider value={readMountInteraction}>
             <Screen
-              key={`${session.me.id}:${accessGeneration}`}
+              key={`${session.me.id}:${accessGeneration}:${session.epoch}`}
               route={route}
               visit={visit}
               me={session.me}

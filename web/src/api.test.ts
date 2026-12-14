@@ -1,7 +1,16 @@
 // Packet 007-identity-sessions, AC19: the interaction marker rule and sign-out.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { apiFetch, canWrite, clearBrowserState, fetchMe, requestJson, signOut } from "./api";
+import {
+  apiFetch,
+  canWrite,
+  clearBrowserState,
+  fetchMe,
+  requestJson,
+  setSessionToken,
+  signOut,
+  takeSessionChanged,
+} from "./api";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -178,4 +187,62 @@ test("only Contributors and administrators can write", () => {
   expect(canWrite("contributor")).toBe(true);
   expect(canWrite("service_administrator")).toBe(true);
   expect(canWrite("portfolio_viewer")).toBe(false);
+});
+
+// Packet 051 (DEC-48) AC9: every API request carries the token of the last applied /me answer,
+// except /me itself, which hands it out.
+test("an API read carries the session token, a user action too, and /me carries none", async () => {
+  setSessionToken("tok-1");
+  await apiFetch("/api/v1/projects?limit=200", { interaction: "background" });
+  await apiFetch("/api/v1/projects/1/board", { interaction: "user" });
+  await apiFetch("/api/v1/me", { interaction: "background" });
+  expect(headersOf(0)).toEqual({ "X-PM-CSRF-Token": "tok-1" });
+  expect(headersOf(1)).toEqual({ "X-PM-Interaction": "user", "X-PM-CSRF-Token": "tok-1" });
+  expect(headersOf(2)).toEqual({});
+  setSessionToken("tok-2");
+  await apiFetch("/api/v1/me/notifications/unread-count", { interaction: "background" });
+  expect(headersOf(3)).toEqual({ "X-PM-CSRF-Token": "tok-2" });
+});
+
+test("an explicit write token wins over the session token", async () => {
+  setSessionToken("tok-1");
+  await apiFetch("/api/v1/tasks", { interaction: "user", method: "POST", csrfToken: "write-tok" });
+  expect(headersOf(0)["X-PM-CSRF-Token"]).toBe("write-tok");
+});
+
+// AC9: without a token no protected request goes out. /me still does, so the tab can get one.
+// "/api/v1/me/..." is not /me.
+test("without a session token only /me goes out", async () => {
+  setSessionToken(null);
+  expect(await requestJson("/api/v1/projects", { interaction: "user" })).toEqual({ kind: "failed" });
+  expect(await requestJson("/api/v1/me/notifications", { interaction: "background" })).toEqual({
+    kind: "failed",
+  });
+  await expect(apiFetch("/api/v1/teams", { interaction: "background" })).rejects.toThrow("no session token");
+  expect(fetchMock).not.toHaveBeenCalled();
+  fetchMock.mockResolvedValueOnce(new Response("{}", { status: 401 }));
+  expect(await fetchMe("user")).toBeNull();
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/me");
+});
+
+// AC10: both 401 types are "signed-out" for the screen. Only session_changed raises the signal,
+// and the App takes it once. A new token clears it.
+test("a 401 session_changed raises the signal once, a plain 401 does not", async () => {
+  setSessionToken("tok-1");
+  const changed = { type: "session_changed", title: "The session changed. Read /api/v1/me again.", status: 401 };
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
+  expect(takeSessionChanged()).toBe(false);
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
+  expect(takeSessionChanged()).toBe(true);
+  expect(takeSessionChanged()).toBe(false);
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
+  await requestJson("/api/v1/projects", { interaction: "background" });
+  setSessionToken("tok-2");
+  expect(takeSessionChanged()).toBe(false);
+  // A 401 without a JSON body is a plain 401.
+  fetchMock.mockResolvedValueOnce(new Response("not json", { status: 401 }));
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
+  expect(takeSessionChanged()).toBe(false);
 });

@@ -11,6 +11,7 @@ import {
   type Handler,
   PLATFORM,
   PROJECT_ID,
+  READ_TOKEN,
   VIEWER,
   callsTo,
   deferred,
@@ -85,7 +86,7 @@ test("lists projects and tasks with their links", async () => {
   expect(screen.getByText("Operational")).toBeTruthy();
   expect(screen.getByText("Task. Status: Blocked")).toBeTruthy();
   expect(screen.getByText("Project: Room booking (P-104)")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, searchKey("104"))[0])).toEqual({ "X-PM-Interaction": "user" });
+  expect(headersOf(callsTo(fetchMock, searchKey("104"))[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 // AC9: the heading takes focus after a search, so keyboard users start at the results
