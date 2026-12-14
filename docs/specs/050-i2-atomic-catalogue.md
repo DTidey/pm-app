@@ -85,7 +85,7 @@ Options considered:
 
 ## Acceptance criteria
 - AC1: `docs/acceptance/increment-2-catalogue.md` exists. Its parent coverage table lists the 22 parents of the 06 index whose planned increment names 2. Each parent maps to at least one child case.
-- AC2: The catalogue states the rule that selects the 03 access tests. Its parent coverage table lists the 22 access tests of that rule, each with its source. Each one maps to at least one child case.
+- AC2: The catalogue states the rule that selects the 03 access tests. Its parent coverage table lists the 23 access tests of that rule (the 22 of the review record and AT-22), each with its source. Each one maps to at least one child case.
 - AC3: Each child case has eight fields:
   - an ID of the form `AT-nn.k`
   - basis (C or P, with its source), setup and action
@@ -131,3 +131,7 @@ Options considered:
 - 2026-12-13, round 2 (Codex review of `8d9898e`): a deferred row needs a deciding source: a DEC, TEST-01 or the 06 index. Parts without one wait for a decision in section 10.1 (Q3, Q4).
 - 2026-12-13, round 2: a case that a review splits keeps its ID. The new case takes the next free number, so references to earlier IDs stay valid.
 - 2026-12-13, round 2: the evidence check reads the cited files at `dfc61a1`, not in the working tree.
+- 2026-12-14, round 3 (Codex review of `de511dd`): 06, 03 and 07 decide each expected outcome. A test that asserts something else gives "Gap. Partial:" or "Gap. Contradicting:", never a changed outcome.
+- 2026-12-14, round 3: AT-22 joins the access parents. Spec 018 delivers its local grant of Contributor in Increment 2. Q1 records that the review record, section 6.2, does not name it.
+- 2026-12-14, round 3: the parts that wait for Q3 and Q4 get cases, with the evidence "Gap. Pending decision". No decision moves them, so they stay in Increment 2.
+- 2026-12-14, round 3: four parallel read-only reviews checked the evidence of every cited test and walked every parent for missing parts.

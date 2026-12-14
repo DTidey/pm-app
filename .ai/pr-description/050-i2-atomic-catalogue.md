@@ -1,14 +1,14 @@
 ## Summary
 - New catalogue `docs/acceptance/increment-2-catalogue.md`: the atomic child cases of Increment 2 (TEST-01, DEC-47.10). Increment 2 acceptance runs it and records the results. This packet runs nothing and records no result.
-- 44 parents and 328 child cases:
-  - the 22 parents of the 06 index whose planned increment names 2: 190 cases
-  - the 22 access tests of 03 that another document ties to Increment 2: 138 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
+- 45 parents and 431 child cases:
+  - the 22 parents of the 06 index whose planned increment names 2: 239 cases
+  - 23 access tests of 03 that another document ties to Increment 2: 192 cases. Section 2.1 of the catalogue states the rule, and table 9.2 gives the source of each test.
 - Each case has an ID (`AT-nn.k`), basis, setup, action, one expected outcome, sources, planned evidence and the state Not run.
 - Planned evidence:
-  - 242 cases cite a test on main at `dfc61a1`. A script reads each cited file at that commit and finds each pytest function and each Vitest or Playwright title.
-  - 72 cases wait for an unmerged packet: 029 (28), 030 (11), 032 (11), 033 (15, with 9 manual record cases) and 049 (7).
+  - 265 cases cite a test on main at `dfc61a1`. A script reads each cited file at that commit and finds each pytest function and each Vitest or Playwright title.
+  - 101 cases wait for an unmerged packet: 029 (47), 030 (15), 032 (11), 033 (20, with 9 manual record cases) and 049 (8).
   - 14 cases are gaps with no test and no planned packet. The catalogue invents no test.
-- Section 10 lists 42 parent parts that a later increment covers, each with its deciding source. Section 10.1 lists 6 parts that wait for Q3 and Q4. They stay an Increment 2 acceptance dependency.
+- Section 10 lists 42 parent parts that a later increment covers, each with its deciding source. Section 10.1 lists 6 parts that wait for Q3 and Q4. Each has a case. They stay an Increment 2 acceptance dependency.
 - Section 14 holds six questions for David on real inconsistencies in 06 and 03.
 - Location: `docs/acceptance/`, because the catalogue is a derived acceptance artefact (DOC-01). It is not a requirement document and not a review record. The spec gives the options.
 - No change in `docs/requirements/`, `docs/ARCHITECTURE.md`, `docs/adr/`, `.github/`, `api/`, `web/`, `e2e/` or `tests/`.
@@ -26,7 +26,7 @@
 
 ## Acceptance Criteria
 - [x] AC1: `docs/acceptance/increment-2-catalogue.md` exists. Its parent coverage table lists the 22 parents of the 06 index whose planned increment names 2. Each parent maps to at least one child case.
-- [x] AC2: The catalogue states the rule that selects the 03 access tests. Its parent coverage table lists the 22 access tests of that rule, each with its source. Each one maps to at least one child case.
+- [x] AC2: The catalogue states the rule that selects the 03 access tests. Its parent coverage table lists the 23 access tests of that rule (the 22 of the review record and AT-22), each with its source. Each one maps to at least one child case.
 - [x] AC3: Each child case has eight fields. They are an `AT-nn.k` ID, basis, setup, action, one expected outcome, sources, planned evidence and the state "Not run".
 - [x] AC4: Each child case has exactly one expected outcome. No case records a result other than "Not run".
 - [x] AC5: A deferred-parts table lists each parent part that the index or a decision places in a later increment. Each row names the later increment and the source.
@@ -55,7 +55,7 @@
 - Results:
   - `make lint`: ruff, ruff format (570 files), mypy (326 files), import-linter (4 contracts kept), tsc and ESLint pass. Ruff format also checks the Python blocks of the test plan.
   - `make precommit`: ruff and ruff-format pass.
-  - The catalogue check: 44 parents, 328 cases, 214 pytest and 46 title references at `dfc61a1`, 0 problems. Nine mutation runs each report the fault.
+  - The catalogue check: 45 parents, 431 cases, 258 pytest and 72 title references at `dfc61a1`, 0 problems. Fourteen mutation runs each report the fault.
   - The style check: 0 errors and 0 long sentences in each new Markdown file and in the new log and changelog entries. The repository has no STE checker, so this is a rule script.
   - `tests/test_validate_pr.py`, `tests/test_workflow_docs.py` and `tests/test_repo_config.py`: 240 passed.
   - `.github/scripts/validate_pr.py` passes on this draft against `dfc61a1`.
@@ -88,7 +88,7 @@ The catalogue, section 14, gives the facts, the options and a recommendation for
 
 ## Follow-ups
 - A DEC docs packet records the answers to Q1–Q6.
-- A test packet or a decision closes the 14 gaps of section 11.
+- A test packet or a decision closes the 65 gaps of section 11.
 
 ## Parallel packets
 - Packets 029 (web) and 049 (test-only) run beside this one. This packet changes none of their files.
@@ -105,3 +105,22 @@ Hermes judged all nine findings valid. Each one is fixed:
 - 7: AT-136 has one case for each KX-07 state (pending, saved, denied, conflict) and each KX-09 state. AT-136.1 expects a record with evidence for each C item.
 - 8: the catalogue check reads the cited files at `dfc61a1` and compares the parents with the expected sets.
 - 9: the setup code `MAN` is now `MANUAL`.
+
+## Round 3 (Codex review of `de511dd`)
+Hermes judged all 14 findings valid. 06, 03 and 07 decide each expected outcome. A test that asserts something else is a gap with "Partial:" or "Contradicting:".
+- 1: a parent passes only when every child case passes, also in later increments.
+- 2: the six parts that wait for Q3 and Q4 have cases, as gaps pending a decision.
+- 3: AT-106.7 and AT-106.12 keep the rejection of 03. They are gaps pending Q6.
+- 4: AT-108 has strict before-render cases for sign-out, account switch and session expiry (packet 029).
+- 5: AT-102 has a closure case for each revocation point. Wrong or partial evidence became gaps.
+- 6: AT-22 is a new access parent with five cases (Q1).
+- 7: the assignee picker and the notes before save have browser cases.
+- 8: AT-130 applies one 95th percentile to the whole mixed sample.
+- 9: AT-136 has pending, saved, denied and conflict cases for drag, Move to, reorder and Save, and a verdict for each item.
+- 10: AT-62 has the other-card drag, the drop result of each revision setup, and a split AT-62.11.
+- 11: AT-41.8 and AT-92.13 cite the direct denials.
+- 12: AT-28.3 and AT-31.4 have partial evidence and their real planned evidence.
+- 13: AT-15.4 cites `test_at106_grant_removal`.
+- 14: the check compares the coverage, packet and evidence tables with the case rows.
+- Sweep A: four read-only reviews read every cited test. 38 cases changed, and 22 of them became gaps.
+- Sweep B: every parent was walked sentence by sentence. Round 3 adds 103 cases. The test plan lists the parents.
