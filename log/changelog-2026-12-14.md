@@ -29,3 +29,30 @@
 
 ## Why AT-95 checks the orders right before the first removal
 - An order change during the adds then looks like an effect of the first removal. The test now reads both orders after the adds.
+
+# Packet 051, session-bound reads (DEC-48)
+
+## Why the check is in the session dependency, not in the CSRF middleware
+- The middleware runs before the session check. A read with no cookie or an expired session must still get `401 unauthenticated`, so the token check has to come after the session check.
+- Every protected route already uses the session dependency (packet 007, `unprotected_api_routes()`), so a new route gets the check without extra code.
+- `session_binding_problems()` walks `app.routes` and fails on a safe route under `/api/v1` without the binding. The exempt list holds only `/api/v1/me`.
+
+## Why `session_changed` is a 401 and does not clear the cookie
+- The client must read `/me` again, as after a lost session. A 403 means a policy denial, and the screens show it as such.
+- The cookie belongs to a valid session of another tab. A cleared cookie also signs out that tab.
+
+## Why the client takes the token from the last applied `/me` answer
+- A `/me` answer of another user is applied only after the account-change purge. If a received answer set the token at once, an old screen can read with the new token during the purge. That is the race of packet 029 again.
+- The token is cleared when an account change starts and when the session ends. Without a token, `apiFetch()` sends no request under `/api/v1` other than `/me`.
+
+## Why only `session_changed` starts the new `/me` read
+- A plain 401 keeps its packet 013 behaviour: the sign-in link at once. The existing sign-out and expiry tests stay valid.
+- After `session_changed`, the sign-out path runs the purge and then reads `/me` as background traffic. A failed read shows the sign-in link, so the screen never stays in the loading state.
+
+## Why the screen key holds the session epoch
+- After `session_changed` with the same user, the loading state and the new signed-in state can land in one render. The board then stayed mounted with its signed-out result.
+- The epoch changes on every session end, so the key now remounts the screens. Before this packet a session end always unmounted them, so no other flow changes.
+
+## Why the E2E `openJson()` reads in the page
+- A navigation sends no `X-PM-CSRF-Token`, so the API answers `401 session_changed`. `sign-in.spec.ts` now checks this answer.
+- The account-switch case forwards the token of each held read. The old read of A from before the switch then gets the real answer of the server, which is now `session_changed`.

@@ -1,0 +1,117 @@
+## Summary
+- Packet 051 builds DEC-48 (session-bound reads), David's answer 2026-12-14.
+- Problem: packet 029 (live board, parked) found a new cross-tab session race on reads in each of six review rounds. A tab of user A sends a read after user B signed in from another tab. The server checks only the cookie, so the tab shows the data of B under the user bar of A.
+- Server: every safe-method request under `/api/v1` needs exactly one `X-PM-CSRF-Token` equal to the token of the session cookie. A missing or wrong token gets `401 session_changed`. No cookie and an expired session stay `401 unauthenticated`. Writes, the live WebSocket and `/auth/*` do not change.
+- Web: `api.ts` sends the token of the last applied `/me` answer on every request under `/api/v1`, except `/me`. Without a token, no protected request goes out. After `session_changed`, the app closes the screens, runs the purge and reads `/me` again. An account change runs the existing purge (AT-108).
+- Documents: DEC-48 in the decision register, the ARCHITECTURE.md "CSRF" bullet and "Errors" row, the README token sentence, CHANGELOG and the log.
+- No migration, no new dependency, no `.github/` change, no ADR.
+
+### Route inventory
+Checked (the session dependency with the binding), 18 routes:
+- `GET /api/v1/projects`, `/projects/{project_id}`, `/projects/{project_id}/board`, `/projects/{project_id}/board/columns/{status}`, `/projects/{project_id}/board/people`
+- `GET /api/v1/teams`, `/teams/{team_id}`, `/teams/{team_id}/memberships`, `/users`
+- `GET /api/v1/tasks/{task_id}`, `/tasks/{task_id}/activity`, `/tasks/{task_id}/assignee-candidates`, `/tasks/{task_id}/project-link-options`
+- `GET /api/v1/my-tasks`, `/my-tasks/filter-options`, `/search`, `/me/notifications`, `/me/notifications/unread-count`
+
+Exempt under `/api/v1` (`SESSION_BINDING_EXEMPT`):
+- `GET /api/v1/me`. It hands out the token, so it must answer without one. It returns only the profile of the session user and the token of that session. A stale tab that reads it sees the account change and runs the purge.
+
+Outside `/api/v1` (the check does not apply):
+- `GET /auth/login`, `/auth/callback`, `/auth/signed-out`: browser navigations before a session exists or after it ends. No application data.
+- `GET /healthz`, `/readyz`: container health checks. No session, no application data.
+- WebSocket `/api/v1/live`: not a read route. Its `hello` message carries the token (packet 027, DEC-45.5).
+
+Browser navigations: the web app opens no `/api/v1` route by navigation, link, `<img>` or `<a download>`. There is no CSV export yet. The E2E helper `openJson()` navigated, and now reads in the page with the token.
+
+### Problem body
+```json
+{"type": "session_changed", "title": "The session changed. Read /api/v1/me again.", "status": 401}
+```
+- Fixed, `application/problem+json`, never depends on the request. The answer does not clear the cookie, because the cookie belongs to a valid session.
+
+### DEC-48 (summary of the register text)
+- Question: the cross-tab read race of packet 029. Answer (2026-12-14): A, "the server binds every read to the session".
+- Every authenticated API request carries the CSRF token, reads included. A read with a missing or wrong token gets `401 session_changed`. Exempt: `GET /api/v1/me`. Writes and the live `hello` keep their checks.
+- Consequence for packet 029: on a `401` or a session signal, close the screens and read `/me`. No `BroadcastChannel` logic is necessary to protect reads.
+
+### E2E changes
+- `support.ts`: `openJson()` reads in the page with the token of `/me`. The new `navigateToApi()` opens an API address by navigation.
+- `sign-in.spec.ts`: a new step checks that a navigation to `/api/v1/projects` gets `401 session_changed`.
+- `browser-state.ts` (`visibleData()`, `ownTaskOpening()`) and `back-after-sign-out.spec.ts` (`sessionData()`): the in-page reads send the token of `/me`.
+- `at108-account-switch.spec.ts` (`warehouseAnswer()`): the real read forwards the token of the held read.
+
+## Spec
+- Spec: `docs/specs/051-session-bound-reads.md`
+- Test plan: `docs/test-plans/051-session-bound-reads.md`
+- PR draft path: `.ai/pr-description/051-session-bound-reads.md`
+- Requirements covered:
+  - DEC-48 (C): recorded and built
+  - AC-29 and AT-108 (C): server control for "no data from A appears", in the other direction too
+  - DEC-29.5 (C): `session_changed` runs the existing account-change purge
+  - DEC-19 (C): OpenAPI documents the header and the problem type
+  - SES-01 implementation, ARCHITECTURE.md sections 4.1 and 10.2 (P).
+
+## Acceptance Criteria
+- [x] AC1: A `GET` under `/api/v1` with a valid session gets its normal answer. It carries exactly one `X-PM-CSRF-Token`, equal to the token of that session.
+- [x] AC2: A checked `GET` with a valid session gets `401` with the fixed `session_changed` body in each of these cases:
+  - The header is missing, empty or wrong.
+  - The request sends the header twice.
+  - The header holds the token of another live session.
+  - The answer holds no data of the route. It does not clear the cookie, and it counts as no user activity.
+- [x] AC3: A checked `GET` without a valid session gets `401 unauthenticated` as today, with or without a token. No session cookie, an expired session and a revoked session count as no valid session.
+- [x] AC4: Two sessions A and B exist. A board read with the token of A and the cookie of B gets `401 session_changed` and no board data. The same read with the token of B gets the board of B.
+- [x] AC5: `GET /api/v1/me` works with no token, and the `/auth/*` and health routes do not check the token.
+- [x] AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` has no binding and is not on the named exempt list. It also fails when an exempt entry is not a route.
+- [x] AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
+- [x] AC8: OpenAPI documents `X-PM-CSRF-Token` and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents `session_changed`.
+- [x] AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`.
+- [x] AC10: A `401 session_changed` answer closes the protected screens and reads `/me` again. A `/me` answer of another user runs the existing account-change purge and opens the screens of that user. A plain `401 unauthenticated` still shows the sign-in link without a new `/me` read.
+- [x] AC11: The E2E helpers that call the API directly send the token, and `make e2e-dev` passes.
+- [x] AC12: DEC-48 is in `docs/requirements/07-decision-register.md` with its record fields. `docs/ARCHITECTURE.md` has the revised "CSRF" bullet and the `session_changed` error. Both keep CRLF line endings.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [ ] No meaningful security impact
+- [x] Auth/authz behavior changed
+- [ ] Secrets or credential handling changed
+- [ ] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - The check runs in the session dependency after the session check (`api/src/pm/auth/dependencies.py`). The compare is constant-time (`same()`), and two headers fail.
+  - `GET /api/v1/me` is the only exempt route. `session_binding_problems()` and its test fail on any new unbound safe route.
+  - The client takes the token from the last applied `/me` answer, and clears it when an account change starts. No read of an old screen carries the token of the new user.
+  - The CSRF token is not a secret from the tab. It is a hash of the session token with its own prefix, and the log never records it.
+
+## Validation
+- [x] `UV_NO_SYNC=1 make lint`
+- [x] `UV_NO_SYNC=1 make test`
+- [x] `UV_NO_SYNC=1 make security`
+- [x] `UV_NO_SYNC=1 make precommit`
+- [x] `make e2e-dev`, then `make e2e-clean`
+- Results:
+  - RESULTS-PENDING
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+
+## Changelog
+- [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
+
+## Open Risks
+- Breaking for API clients: a read without the token gets `401 session_changed`. A tool or an extension that opens an `/api/v1` address in the browser gets this answer. The README names the header.
+- A read sent before a sign-in in another tab and answered after it now gets `session_changed`. The tab reads `/me` and runs the purge, so the user sees the screen reload. This is intended.
+- Packet 050 (docs, PR #87) runs beside this packet. The packet that merges second merges `main` and keeps both changelog entries, with `main` first.
+
+## Follow-ups
+- Packet 029 (live board), after this packet merges:
+  - Remove its client session-doubt logic and its `BroadcastChannel` session signals for reads.
+  - On a `401` or a session signal, close the screens and read `/me`. The `session_changed` path of `App.tsx` already does this, so packet 029 can call the existing sign-out path.
+  - The live `hello` keeps its token check. Each board read after a live event carries the token like every other read.
+- 00-overview still names DEC-47 as the last decision. A docs packet updates the range, because this packet changes no other requirement document.
+
+## Questions for David
+- `docs/reviews/gate-i2-evidence.md`, section 6.1, step 8, records a manual check. The check opens `https://pm.localhost:8443/api/v1/projects` and `/api/v1/teams` in the address bar. The record describes the 2026-12-04 run, so this packet leaves it unchanged. A re-run of that step now gets `401 session_changed`. Proposed default: a later docs packet adds a note for a re-run. The re-run reads the lists on the screens, or with an in-page `fetch` that sends the token of `/me`. The E2E `openJson()` does the same.

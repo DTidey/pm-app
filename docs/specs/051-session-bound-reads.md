@@ -120,13 +120,17 @@ curl -s -b cookies.txt -H "X-PM-CSRF-Token: $TOKEN" \
 ```
 
 ## Acceptance criteria
-- AC1: A `GET` under `/api/v1` with a valid session and exactly one `X-PM-CSRF-Token` equal to the token of that session gets its normal answer.
-- AC2: A checked `GET` with a valid session gets `401` with the fixed `session_changed` body when the header is missing, empty, wrong, sent twice, or holds the token of another live session. The answer holds no data of the route, does not clear the cookie and counts as no user activity.
-- AC3: A checked `GET` with no session cookie, or with an expired or revoked session, gets `401 unauthenticated` as today, with or without a token.
-- AC4: Two sessions A and B: a board read with the token of A and the cookie of B gets `401 session_changed` and no board data. The same read with the token of B gets the board of B.
+- AC1: A `GET` under `/api/v1` with a valid session gets its normal answer. It carries exactly one `X-PM-CSRF-Token`, equal to the token of that session.
+- AC2: A checked `GET` with a valid session gets `401` with the fixed `session_changed` body in each of these cases:
+  - The header is missing, empty or wrong.
+  - The request sends the header twice.
+  - The header holds the token of another live session.
+  - The answer holds no data of the route. It does not clear the cookie, and it counts as no user activity.
+- AC3: A checked `GET` without a valid session gets `401 unauthenticated` as today, with or without a token. No session cookie, an expired session and a revoked session count as no valid session.
+- AC4: Two sessions A and B exist. A board read with the token of A and the cookie of B gets `401 session_changed` and no board data. The same read with the token of B gets the board of B.
 - AC5: `GET /api/v1/me` works with no token, and the `/auth/*` and health routes do not check the token.
-- AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` neither has the binding nor is on the named exempt list, and when an exempt entry is not a route.
-- AC7: Writes keep the current checks unchanged: a write with a wrong token gets `403 csrf_rejected`, and a write with a valid token and `Origin` succeeds.
+- AC6: A test walks `app.routes`. It fails when a safe-method route under `/api/v1` has no binding and is not on the named exempt list. It also fails when an exempt entry is not a route.
+- AC7: Writes keep the current checks unchanged. A write with a wrong token gets `403 csrf_rejected`. A write with a valid token and `Origin` succeeds.
 - AC8: OpenAPI documents `X-PM-CSRF-Token` and the `session_changed` example of `401` on every checked route. `GET /api/v1/me` documents neither. No write route documents `session_changed`.
 - AC9: The web client sends `X-PM-CSRF-Token` with the token of the last applied `/me` answer on every request under `/api/v1`, except `GET /api/v1/me`. Before the first `/me` answer, it sends no request under `/api/v1` other than `/me`.
 - AC10: A `401 session_changed` answer closes the protected screens and reads `/me` again. A `/me` answer of another user runs the existing account-change purge and opens the screens of that user. A plain `401 unauthenticated` still shows the sign-in link without a new `/me` read.
