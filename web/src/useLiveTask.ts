@@ -54,15 +54,16 @@ export function useLiveTask(
     const page = client.subscribe(`task:${taskId}`, {
       frame: onFrame,
       subscribed: () => latest.current.reload(),
-      closed: (kind) => {
+      closed: (kind, code) => {
         clear();
-        if (kind === "access") {
-          // AC-27 rule 19, AC-29: purge at once, then the reload gets the normal answer.
+        // AC-27 rules 4 and 19, AC-29: `subscription.closed {access}` and the denial of a
+        // subscribe (`error {code: not_found}`, the same answer as for a missing task) purge at
+        // once. The reload then gets the normal answer. Round 2: a failed reload keeps nothing.
+        if (kind === "access" || code === "not_found") {
           renewAfterLoad.current = true;
           latest.current.purge();
         }
-        // An `error` (for example `not_found` or `limit`) is not proof of an access loss. The
-        // reload decides: a not-found answer closes the editor (RT-03 exception).
+        // Another code (for example `limit`) is not an access loss. The draft stays.
         latest.current.reload();
       },
       // AC-29 rule 2: refetch, and drop what the refetch does not return. The reload drops the

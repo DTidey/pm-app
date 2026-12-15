@@ -147,7 +147,9 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     const target = chosen === OPERATIONAL ? null : chosen;
     // Packet 051 round 3: the options reload after a failure runs only in the session of the write.
     const session = currentSession();
-    const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()));
+    // Packet 030 round 2: a 404 here is also the denial of the move (DEC-37.8), so it does not
+    // purge. The reload after the answer decides whether the task is still readable.
+    const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()), false);
     setPending(false);
     if (result === null || result.kind === "signed-out") {
       return;

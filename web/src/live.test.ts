@@ -142,7 +142,18 @@ test("error closes the subscription with the kind error", () => {
   client.subscribe(TOPIC, board);
   server.last.open();
   server.last.frame({ type: "error", sub: "s1", code: "not_found" });
-  expect(board.closed).toHaveBeenCalledWith("error");
+  // Packet 030 round 2: the code goes to the handler as a second argument
+  expect(board.closed).toHaveBeenCalledWith("error", "not_found");
+});
+
+// Packet 030 round 2: an error frame without a string code passes no code
+test("an error without a string code passes no code", () => {
+  start();
+  const page = handlers();
+  client.subscribe(TOPIC, page);
+  server.last.open();
+  server.last.frame({ type: "error", sub: "s1", code: 7 });
+  expect(page.closed).toHaveBeenCalledWith("error", undefined);
 });
 
 test("close() of a subscription sends unsubscribe", () => {

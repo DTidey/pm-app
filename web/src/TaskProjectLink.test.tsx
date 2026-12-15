@@ -123,9 +123,10 @@ test("no control without choices", async () => {
   expect(screen.queryByRole("button", { name: "Change project" })).toBeNull();
 });
 
-// AC15 (KX-07): a failed or denied options answer shows no control
+// AC15 (KX-07): a failed options answer shows no control. Packet 030 round 2: the route answers
+// 404 only for a task that the user cannot read, and that 404 purges the page (TaskLost.test.tsx)
 test("no control when the options fail", async () => {
-  stub({ [OPTIONS]: () => json({ type: "not_found" }, 404) });
+  stub({ [OPTIONS]: () => json({ type: "error" }, 500) });
   renderTask();
   await screen.findByRole("heading", { name: "Budget review (T-43)" });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Edit" })).toBeTruthy());
