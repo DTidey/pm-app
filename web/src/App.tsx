@@ -44,7 +44,7 @@ import {
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
-import { useNotificationFeed } from "./useNotificationFeed";
+import { NotificationFeed } from "./useNotificationFeed";
 
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
 // history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
@@ -412,13 +412,15 @@ export function App({ navigate = replaceLocation }: AppProps) {
     setInboxDenied(true);
     accessLost();
   }, [accessLost]);
-  // Packet 032 (RT-04, NT-03): one notification feed for the session, while the user bar shows the
-  // inbox indicator. Each change of `feedRefresh` reloads the count and an open inbox.
-  const feedRefresh = useNotificationFeed(
-    live,
-    session.status === "signed-in" && canWrite(session.me.role) && !inboxDenied ? session.me.id : null,
-    inboxAccessLost,
-  );
+  // Packet 032 (RT-04, NT-03): each reload of the notification feed adds 1, and the count and an
+  // open inbox read their data again.
+  const [feedRefresh, setFeedRefresh] = useState(0);
+  const reloadFeed = useCallback(() => setFeedRefresh((current) => current + 1), []);
+  // Packet 032 round 2: one rule for the inbox indicator and the feed. The indicator renders under
+  // `inboxIndicator`, and it shows only while a resume does not hide the content. The feed
+  // subscribes while it renders and polls only while it shows (spec 025 section f).
+  const inboxIndicator = session.status === "signed-in" && canWrite(session.me.role) && !inboxDenied;
+  const inboxIndicatorShown = inboxIndicator && !resuming;
 
   // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
   // available, and it binds each 401 and 403 to the session that sent the request.
@@ -503,7 +505,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 Inbox
               </Link>
             )}
-            {canWrite(session.me.role) && !inboxDenied && (
+            {inboxIndicator && (
               <InboxLink
                 key={`${session.me.id}:${session.me.role}:${session.epoch}`}
                 refresh={inboxRefresh}
@@ -560,6 +562,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
               inboxLive={feedRefresh}
               inboxDenied={inboxDenied}
               onInboxDenied={inboxAccessLost}
+            />
+            {/* Packet 032: after the screen, so the screen subscribes first, as before. */}
+            <NotificationFeed
+              userId={inboxIndicator ? session.me.id : null}
+              indicatorShown={inboxIndicatorShown}
+              onReload={reloadFeed}
+              onAccessLost={inboxAccessLost}
             />
             </LiveContext.Provider>
           </MountInteraction.Provider>
