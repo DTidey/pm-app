@@ -119,7 +119,7 @@ Out of scope / non-goals:
   - Round 2: `probes.py` also keeps failed lock attempts, and the frames, bytes, time and outcome of each hand-off.
   - `__main__.py`: the CLI.
 - `e2e/run_measure.py` (new): starts a throwaway e2e stack with the functions of `e2e/run_e2e.py`, loads FIX-02, gives sessions, runs the workload and Playwright, then cleans up.
-- `e2e/tests/measure/at130.spec.ts` (new) and a Playwright project `at130` that exists only when `PM_E2E_MEASURE=at130`. The project keeps no trace, video or screenshot (round 2, finding 8).
+- `e2e/tests/measure/at130.spec.ts` (new) and a Playwright project `at130` that exists only when `PM_E2E_MEASURE=at130`. The project keeps no trace and no screenshot. No project of the configuration records a video (round 2, finding 8).
 - `e2e/tests/measure/predicates.mjs` (new, round 2): the paint checks as pure functions.
 - `docs/reviews/live-acceptance-measurement/at130-sample.json` (round 2): one row for each change of the recorded run. `live-result.json`: the API result.
 

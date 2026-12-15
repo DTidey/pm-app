@@ -81,7 +81,7 @@ The two runs:
   - the saved changes and the sample entries do not match one to one
   - a delayed-response change did not paint before its acknowledgement
   - a reconnect change saved outside its reconnect window.
-- The `at130` project keeps no trace, video or screenshot, because a trace holds the session cookie (round 2).
+- The `at130` project keeps no trace and no screenshot, because a trace holds the session cookie. No project records a video (round 2).
 
 ### 3.2 Results
 

@@ -92,7 +92,7 @@ Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 1
   - Test-only code. No route, policy, session rule or production file changes.
   - The tools write session rows for synthetic FIX-02 accounts in throwaway databases only, with the token rules of `pm.auth.tokens`. The tokens are new for each run. They stay in process memory and in the run folder (mode 700, removed at cleanup). The SQL holds only token hashes. The result files hold no token, cookie or password.
   - The e2e SQL checks each account subject against a fixed pattern before it builds a statement. The server never logs the failed statement (`log_min_error_statement = panic`), as for the runtime role.
-  - Round 2: the `at130` project keeps no trace, video or screenshot, because a trace holds the session cookie. The committed rows hold no credential (tested).
+  - Round 2: the `at130` project keeps no trace and no screenshot, because a trace holds the session cookie. No project records a video. The committed rows hold no credential (tested).
   - The tools refuse `pm_app_dev` by name before any connection. The e2e run keeps every isolation rule of `make e2e-dev`. The certificate check stays on: Chromium trusts the throwaway CA through its NSS database, and Node through `NODE_EXTRA_CA_CERTS`.
   - `make security` runs Bandit on `.github/scripts` and `api/src` only, so it does not scan these files. Their `nosec` markers state a reason: B311 for the seeded workload mix, B404 and B603 for the fixed `docker run` list, B101 for two asserts. No new dependency.
 
@@ -145,7 +145,7 @@ Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 1
 5. Only `subscribed` counts. The API clients reload like the web client (`useLiveBoard.ts`, `useLiveTask.ts`). `make measure-live` ran again under this load.
 6. The slow-client phase is a record with no verdict. A controlled stall shows that each hand-off bound applied.
 7. The review trigger reads the raw p95. An empty phase is "not measured" and fails the run. Failed lock attempts are kept.
-8. The `at130` project keeps no trace, video or screenshot. Two trial folders with traces (`6598a60848ac`, `8a4123f7cffa`) were deleted from `e2e/test-results/`.
+8. The `at130` project keeps no trace and no screenshot. No project of the configuration records a video. Two trial folders with traces (`6598a60848ac`, `8a4123f7cffa`) were deleted from `e2e/test-results/`.
 9. M5 has one row for each action and state. M1 to M4 have one row for each step, control or session part.
 10. A working `MEASURE_ARGS` example, tested once on the refusal path. Decision PM-129 A is in the record and the spec.
 11. STE: "Nobody ran them."

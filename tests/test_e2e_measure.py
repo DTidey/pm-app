@@ -289,8 +289,10 @@ def test_at130_project_keeps_no_trace() -> None:
     config = CONFIG.read_text("utf-8")
     project = config.split('name: "at130"', 1)[1].split("}", 2)
     block = "}".join(project[:2])
-    for setting in ('trace: "off"', 'video: "off"', 'screenshot: "off"'):
+    for setting in ('trace: "off"', 'screenshot: "off"'):
         assert setting in block, setting
+    # No project records a video: Playwright then records none (tests/test_e2e_workflow.py).
+    assert "video" not in config
 
 
 # Finding 1: the paint checks, run in Node on fixed views

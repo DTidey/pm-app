@@ -88,7 +88,7 @@ The Codex review of tip `25aaa21` asked for 11 fixes. Each fix and its tests:
 5. Subscriptions and reloads (AC12, AC13): only `subscribed` counts, and an `error` fails the open. The clients reload like the web client. Tests: `test_one_reload_per_changed_column`, `test_whole_view_reload`, `test_subscribe_error_fails_the_run`.
 6. Hand-off bounds (AC13, AC18): the slow-client phase records what happened, with no verdict. A controlled stall checks each bound. Tests: the stall report tests of AC18.
 7. Review trigger (AC12): the raw p95 against 50 ms, "not measured" for an empty phase, and failed lock attempts. Tests: `test_review_trigger_uses_the_raw_p95` (50.04 ms), `test_empty_phase_is_not_measured`, `test_timed_out_attempt_is_kept`, `test_unmeasured_phase_fails_the_run`.
-8. No trace (AC14): the `at130` project sets trace, video and screenshot to off. Two earlier trial folders with traces were deleted. Test: `test_at130_project_keeps_no_trace`.
+8. No trace (AC14): the `at130` project sets trace and screenshot to off. No project records a video. Two earlier trial folders with traces were deleted. Test: `test_at130_project_keeps_no_trace`.
 9. Manual fields (AC16): M5 has one row for each action and state, 27 rows. M1 to M4 have one row for each step, control or session part. Test: `test_m5_one_row_for_each_state`.
 10. The `MEASURE_ARGS` example: a test run passed the URL as one argument, and the tool refused `pm_app_dev` before any connection. The record and the spec state decision PM-129 A. Test: `test_central_instance_not_run`.
 11. STE: "Nobody ran them." Test: `test_manual_section_simple_tense`.

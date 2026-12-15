@@ -58,14 +58,15 @@ export default defineConfig({
     },
     // Packet 033: the AT-130 measurement. Only `make measure-at130` sets PM_E2E_MEASURE, so
     // `make e2e-dev` never has this project. The run takes minutes, so it has a long limit.
-    // Round 2 (finding 8): no trace, video or screenshot, because a trace holds the session cookie.
+    // Round 2 (finding 8): no trace and no screenshot, because a trace holds the session cookie.
+    // Playwright records no moving picture unless a project asks for it, and none does.
     ...(process.env.PM_E2E_MEASURE === "at130"
       ? [
           {
             name: "at130",
             testMatch: /measure\/at130\.spec\.ts$/,
             timeout: 3_600_000,
-            use: { trace: "off" as const, video: "off" as const, screenshot: "off" as const },
+            use: { trace: "off" as const, screenshot: "off" as const },
           },
         ]
       : []),
