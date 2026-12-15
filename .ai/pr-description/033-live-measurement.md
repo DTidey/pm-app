@@ -83,13 +83,13 @@
 
 ## Validation
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: pass.
-- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: TEST_RESULT.
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pass. pytest 3,651 passed. Vitest 953 passed in 41 files. The web build and the no-eval check passed.
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: pass. Bandit no issue, pip-audit no known vulnerability, npm audit 0 in `web/` and `e2e/`.
-- `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: PRECOMMIT_RESULT.
-- `make e2e-dev`: E2E_RESULT. Then `make e2e-clean`: E2E_CLEAN_RESULT.
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: pass (ruff, ruff-format).
+- `make e2e-dev`: PASSED, 46 Playwright tests passed in 3.4 minutes, cleanup clean. Then `make e2e-clean`: nothing remained.
 - `make measure-at130`: run `fff716a24157`, PASSED, cleanup clean.
 - `make measure-live`: run of 2026-12-15 21:13 UTC, exit status 0.
-- `.github/scripts/validate_pr.py` on this draft: VALIDATOR_RESULT.
+- `.github/scripts/validate_pr.py` on this draft, with a local event for `main...HEAD`: "PR validation passed."
 - `git diff --stat main -- api/src web/src deploy`: empty.
 
 ## GitHub Checks
