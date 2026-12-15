@@ -2,14 +2,13 @@
 // the polling fallback, in the App with a fake socket. The timing parts use fake timers, as in
 // BoardLive.test.tsx: the setup runs with real timers, and a test fakes the timers before the
 // interval or the window that it measures starts.
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import { FakeServer, FakeSocket } from "./liveTestSupport";
 import { INBOX_PAGE_SIZE, type InboxItem } from "./notificationsApi";
 import { UNREAD_COUNT, callsTo, deferred, headersOf, json, page, settle, stubApi } from "./testSupport";
-import { POLL_INTERVAL_MS } from "./useNotificationFeed";
 
 const ME = {
   id: "0190-user",
@@ -19,6 +18,8 @@ const ME = {
   csrf_token: "csrf-abc",
 };
 const TOPIC = `user:${ME.id}`;
+// Round 3: the 60 seconds of RT-04 and DEC-45.7, independent of the production constant.
+const MINUTE = 60_000;
 const ALL = "GET /api/v1/me/notifications?state=all&limit=50";
 const MARKER = "X-PM-Interaction";
 type Handler = () => Response | Promise<Response>;
@@ -176,7 +177,7 @@ test("a Portfolio viewer subscribes to nothing and polls nothing", async () => {
   const mock = await openApp("/nowhere", {}, { ...ME, role: "portfolio_viewer" });
   server.last.open();
   fakeTimers();
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(server.last.sent.filter((m) => m.type === "subscribe")).toEqual([]);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(0);
 });
@@ -268,7 +269,7 @@ test("subscribed reloads once, also after a reconnect", async () => {
   await advance(0);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(start.count + 2);
   expect(callsTo(mock, ALL)).toHaveLength(start.list + 2);
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(start.count + 2);
   expect(callsTo(mock, ALL)).toHaveLength(start.list + 2);
   vi.useRealTimers();
@@ -309,13 +310,13 @@ test("polling runs every 60 seconds while the connection is not open, without th
   fakeTimers();
   const before = await mark(mock, socket, sub);
   socket.serverClose(1006);
-  await advance(POLL_INTERVAL_MS - 1);
+  await advance(MINUTE - 1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   expect(callsTo(mock, ALL)).toHaveLength(before.list + 1);
-  await advance(POLL_INTERVAL_MS - 1);
+  await advance(MINUTE - 1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
@@ -332,12 +333,12 @@ test("a drop long after the last reload reloads at once, and a live connection n
   const { socket, sub } = await goLive();
   fakeTimers();
   const before = await mark(mock, socket, sub);
-  await advance(2 * POLL_INTERVAL_MS);
+  await advance(2 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   socket.serverClose(1006);
   await advance(0);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
-  await advance(POLL_INTERVAL_MS - 1);
+  await advance(MINUTE - 1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
@@ -357,7 +358,7 @@ test("the next poll counts from the last live reload", async () => {
   await advance(10_000);
   socket.serverClose(1006);
   // The frame reload ran at 30.3 seconds. The poll comes at 90.3 seconds
-  await advance(POLL_INTERVAL_MS - 10_001);
+  await advance(MINUTE - 10_001);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
@@ -373,7 +374,7 @@ test("a new notification shows at the next poll while the connection is not open
   server.last.serverClose(1006);
   fake.data.unread = 1;
   fake.data.items = [note(3)];
-  await advance(POLL_INTERVAL_MS);
+  await advance(MINUTE);
   vi.useRealTimers();
   await waitFor(() => expect(rows()).toEqual(["T-3"]));
   await screen.findByRole("link", { name: "Inbox (1 unread)" });
@@ -386,7 +387,7 @@ test("with the inbox closed, a poll reads the count only", async () => {
   const before = await tally(mock);
   fakeTimers();
   server.last.serverClose(1006);
-  await advance(POLL_INTERVAL_MS);
+  await advance(MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   expect(callsTo(mock, ALL)).toHaveLength(0);
 });
@@ -406,7 +407,7 @@ test("no poll while the connection is open and the subscription is pending", asy
   expect(next).not.toBe(socket);
   next.open();
   expect(next.sent.some((m) => m.type === "subscribe" && m.topic === TOPIC)).toBe(true);
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
 });
 
@@ -426,7 +427,7 @@ test("a refused subscription on an open connection polls nothing and purges noth
   const next = server.last;
   next.open();
   next.frame({ type: "error", sub: next.subOf(TOPIC), code: "limit" });
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
   // No access denial: no further /me read
@@ -461,7 +462,7 @@ test("open and close flips of the connection keep the polls 60 seconds apart", a
   expect(times.length).toBeGreaterThanOrEqual(2);
   expect(times.length).toBeLessThanOrEqual(3);
   for (let index = 1; index < times.length; index += 1) {
-    expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(POLL_INTERVAL_MS);
+    expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(MINUTE);
   }
 });
 
@@ -476,7 +477,7 @@ test("a hidden page does not poll, and a late return reloads at once", async () 
   const before = await mark(mock, socket, sub);
   socket.serverClose(1006);
   setVisibility("hidden");
-  await advance(5 * POLL_INTERVAL_MS);
+  await advance(5 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
   // The return is a resume: the indicator shows again when /me answers, at this fake time
@@ -486,7 +487,7 @@ test("a hidden page does not poll, and a late return reloads at once", async () 
   expect(screen.queryByText("Loading.")).toBeNull();
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   expect(callsTo(mock, ALL)).toHaveLength(before.list + 1);
-  await advance(POLL_INTERVAL_MS - 1);
+  await advance(MINUTE - 1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
@@ -500,7 +501,7 @@ test("a quick hide and show after a poll does not bring the next poll forward", 
   fakeTimers();
   const before = await mark(mock, socket, sub);
   socket.serverClose(1006);
-  await advance(POLL_INTERVAL_MS);
+  await advance(MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(5_000);
   setVisibility("hidden");
@@ -508,7 +509,7 @@ test("a quick hide and show after a poll does not bring the next poll forward", 
   setVisibility("visible");
   await advance(0);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
-  await advance(POLL_INTERVAL_MS - 7_001);
+  await advance(MINUTE - 7_001);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   await advance(1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
@@ -526,12 +527,12 @@ test("a resume with a pending /me polls nothing until /me answers", async () => 
   const before = await mark(mock, socket, sub);
   socket.serverClose(1006);
   setVisibility("hidden");
-  await advance(2 * POLL_INTERVAL_MS);
+  await advance(2 * MINUTE);
   setVisibility("visible");
   await advance(0);
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.getByRole("link", { name: "Inbox", hidden: true })).toBeTruthy();
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   me.resolve(json(ME));
   await flushIO();
@@ -555,7 +556,7 @@ test("a failed /me read of a resume keeps the indicator hidden and polls nothing
   await advance(0);
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.getByText("Loading.")).toBeTruthy();
-  await advance(5 * POLL_INTERVAL_MS);
+  await advance(5 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
 });
 
@@ -568,7 +569,7 @@ test("polling stops when the connection is open again", async () => {
   const { socket, sub } = await goLive();
   const before = await tally(mock);
   fakeTimers();
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   socket.frame({ type: "notifications.changed", sub });
   await advance(300);
@@ -589,25 +590,110 @@ test("a late notification below the cutoff shows after a live reload", async () 
   expect(mock.mock.calls.some(([input]) => String(input).includes("cursor="))).toBe(false);
 });
 
-// AC8 (round 2, AT-64.13): the shown rows fill a whole page of the real page size. A late row just
-// below the old bottom row commits on page two. The next reload (here the one after `subscribed`)
-// reads past the old bottom row, so the late row shows without Load more
-test("a late row below a full page shows after the next reload", async () => {
-  const full = Array.from({ length: INBOX_PAGE_SIZE }, (_, index) => note(100 + index));
-  const fake = inboxServer(INBOX_PAGE_SIZE, full);
-  fake.data.next = "p2";
-  const NEXT = `${ALL}&cursor=p2`;
-  let second = [note(2)];
-  const mock = await openApp("/inbox", { ...fake.handlers, [NEXT]: () => json(page(second)) });
+// Round 3: a paging inbox server of the real page size. `rows` is the whole list, newest first. A
+// cursor `at:<id>` reads after that row, as the server anchors a cursor on a row ID.
+function pagingServer(list: InboxItem[]) {
+  const data = { rows: list };
+  const answer = (after: string | null) => {
+    const start = after === null ? 0 : data.rows.findIndex((item) => item.id === after) + 1;
+    const items = data.rows.slice(start, start + INBOX_PAGE_SIZE);
+    const more = start + INBOX_PAGE_SIZE < data.rows.length;
+    return json(page(items, more ? `at:${items.at(-1)?.id}` : null, data.rows.length));
+  };
+  const handlers = new Proxy({} as Record<string, Handler>, {
+    get: (_target, key) => {
+      if (key === ALL) {
+        return () => answer(null);
+      }
+      const prefix = `${ALL}&cursor=`;
+      if (typeof key === "string" && key.startsWith(prefix)) {
+        const cursor = decodeURIComponent(key.slice(prefix.length));
+        return cursor.startsWith("at:") ? () => answer(cursor.slice(3)) : undefined;
+      }
+      return key === UNREAD_COUNT ? () => json({ unread: 0 }) : undefined;
+    },
+  });
+  return { data, handlers };
+}
+
+function listReads(mock: ReturnType<typeof stubApi>): number {
+  return mock.mock.calls.filter(([input]) => String(input).startsWith("/api/v1/me/notifications?")).length;
+}
+
+const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => note(from + index));
+
+// Open the inbox with 50 shown rows of a longer list, go live, and let the subscribed reload run.
+// That first refresh learns the first row after the shown range.
+async function longInbox(list: InboxItem[]) {
+  const server = pagingServer(list);
+  const mock = stubApi({ "GET /api/v1/me": () => json(ME) });
+  mock.mockImplementation(async (input, init) => {
+    const key = `${init?.method ?? "GET"} ${String(input)}`;
+    const handler = key === "GET /api/v1/me" ? () => json(ME) : server.handlers[key];
+    if (handler === undefined) {
+      throw new Error(`unexpected request: ${key}`);
+    }
+    return handler();
+  });
+  window.history.replaceState(null, "", "/inbox");
+  render(<App />);
+  await screen.findByText("Ada Lovelace");
   await waitFor(() => expect(rows()).toHaveLength(INBOX_PAGE_SIZE));
-  expect(callsTo(mock, NEXT)).toHaveLength(0);
-  second = [note(1), note(2)];
-  await goLive();
-  await waitFor(() => expect(rows()).toHaveLength(INBOX_PAGE_SIZE + 2));
-  expect(rows().slice(-2)).toEqual(["T-1", "T-2"]);
-  expect(new Set(rows()).size).toBe(INBOX_PAGE_SIZE + 2);
-  expect(callsTo(mock, NEXT)).toHaveLength(1);
-  noMarker(mock, NEXT);
+  await waitFor(() => expect(listReads(mock)).toBe(1));
+  const live = await goLive();
+  await waitFor(() => expect(listReads(mock)).toBe(3));
+  await settle();
+  return { server, mock, ...live };
+}
+
+// AC8 (round 3, AT-64.13): 50 shown rows, then 50 newer rows and a late row just below the old
+// bottom row, on page three. The refresh reads until a row follows the old bottom row, and the
+// late row shows once. The old row after the range stays for Load more
+test("a late row below the old bottom row shows after 50 newer rows", async () => {
+  const { server, mock, socket, sub } = await longInbox([...range(100, 50), ...range(200, 60)]);
+  expect(rows()).toEqual(range(100, 50).map((item) => item.task.display_id));
+  server.data.rows = [...range(300, 50), ...range(100, 50), note(1), ...range(200, 60)];
+  socket.frame({ type: "notifications.changed", sub });
+  await waitFor(() => expect(rows()).toHaveLength(101));
+  expect(rows().filter((id) => id === "T-1")).toHaveLength(1);
+  expect(rows().at(-1)).toBe("T-1");
+  expect(rows()).not.toContain("T-200");
+  expect(listReads(mock)).toBe(6);
+  // Load more after the refresh: no gap and no repeated row
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(rows()).toHaveLength(150));
+  expect(rows().slice(100, 103)).toEqual(["T-1", "T-200", "T-201"]);
+  expect(new Set(rows()).size).toBe(150);
+});
+
+// AC6, AC8 (round 3): refreshes of an unchanged inbox show the same rows and send the same number
+// of list requests each time. Load more then shows the next rows with no gap and no repeat
+test("refreshes of an unchanged long inbox keep the rows and the request count", async () => {
+  const { mock, socket, sub } = await longInbox([...range(100, 50), ...range(200, 60)]);
+  const shown = rows();
+  for (let refresh = 1; refresh <= 3; refresh += 1) {
+    socket.frame({ type: "notifications.changed", sub });
+    await waitFor(() => expect(listReads(mock)).toBe(3 + 2 * refresh));
+    await settle();
+    expect(rows()).toEqual(shown);
+  }
+  await settle();
+  expect(listReads(mock)).toBe(9);
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  expect(rows()).toEqual([...range(100, 50), ...range(200, 50)].map((item) => item.task.display_id));
+});
+
+// Generalising check (round 3): Mark read on a long inbox keeps the user range. Its follow-up
+// refresh sends the same number of list requests as a live refresh
+test("Mark read on a long inbox keeps the range and the request count", async () => {
+  const { mock } = await longInbox([...range(100, 50), ...range(200, 60)]);
+  const shown = rows();
+  mock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
+  fireEvent.click(screen.getAllByRole("button", { name: /^Mark read/ })[0]);
+  await waitFor(() => expect(listReads(mock)).toBe(5));
+  await settle();
+  expect(rows()).toEqual(shown);
 });
 
 // AC8 adversarial (AT-64.7): a reload whose pages overlap shows each notification once
@@ -657,43 +743,57 @@ test.each([
   await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
 });
 
-// AC10 (DEC-48): a 401 of a poll takes the session-end path. No feed request goes out after it
-test("a 401 of a poll ends the session and stops the feed", async () => {
+// AC10 (DEC-48, packet 051 AC10): a 401 of a poll takes the session-end path. `session_changed`
+// reads /me again. `unauthenticated` shows the sign-in link with no new /me read. No feed request
+// goes out after either
+test.each([
+  ["unauthenticated", "unauthenticated", 1],
+  ["session_changed", "session_changed", 2],
+])("a 401 %s of a poll ends the session and stops the feed", async (_name, type, meReads) => {
   const fake = inboxServer(0, []);
   const mock = await openApp("/nowhere", {
     ...fake.handlers,
-    "GET /api/v1/me": sequence(() => json(ME), () => new Response("{}", { status: 401 })),
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ type: "unauthenticated", status: 401 }, 401)),
   });
   await goLive();
   const before = await tally(mock);
-  fake.data.countStatus = 401;
+  const count = mock.getMockImplementation();
+  mock.mockImplementation(async (input, init) =>
+    `${init?.method ?? "GET"} ${String(input)}` === UNREAD_COUNT
+      ? json({ type, status: 401 }, 401)
+      : (count as typeof fetch)(input, init),
+  );
   fakeTimers();
   server.last.serverClose(1006);
-  await advance(POLL_INTERVAL_MS);
+  await advance(MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   vi.useRealTimers();
   await screen.findByRole("link", { name: "Sign in" });
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  await settle();
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(meReads);
   fakeTimers();
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
 });
 
-// AC10 (packet 029): a 4001 close takes the session-end path. No feed request goes out after it
+// AC10 (packet 029): a 4001 close takes the session-end path and reads /me again. No feed request
+// goes out after it
 test("a 4001 close ends the session and stops the feed", async () => {
   const fake = inboxServer(1, [note(1)]);
   const mock = await openApp("/inbox", {
     ...fake.handlers,
-    "GET /api/v1/me": sequence(() => json(ME), () => new Response("{}", { status: 401 })),
+    "GET /api/v1/me": sequence(() => json(ME), () => json({ type: "unauthenticated", status: 401 }, 401)),
   });
   await goLive();
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
   server.last.serverClose(4001);
   expect(rows()).toEqual([]);
   await screen.findByRole("link", { name: "Sign in" });
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   const before = await tally(mock);
   fakeTimers();
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
 });
@@ -731,6 +831,6 @@ test("a denied inbox unsubscribes and polls nothing", async () => {
   const before = await tally(mock);
   fakeTimers();
   socket.serverClose(1006);
-  await advance(3 * POLL_INTERVAL_MS);
+  await advance(3 * MINUTE);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
 });
