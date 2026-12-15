@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { setSessionToken } from "./api";
 import { Inbox } from "./Inbox";
 import type { InboxItem } from "./notificationsApi";
-import { mergeById } from "./useInbox";
+import { mergeById, refreshDone } from "./useInbox";
 import { CONTRIBUTOR, READ_TOKEN, callsTo, deferred, headersOf, json, page, settle, stubApi } from "./testSupport";
 
 const ALL = "GET /api/v1/me/notifications?state=all&limit=50";
@@ -404,9 +404,9 @@ test("the reload reads pages until it holds the shown count", async () => {
 });
 
 // Round 3 (condition 1): a full first page, then a notification commits below its bottom cutoff.
-// The refresh reads one page from the top and takes the new cursor. Load more then shows the late
-// row exactly once, and no row repeats.
-test("a late commit below a full page shows once after the refresh and Load more", async () => {
+// Packet 032 round 2 (AT-64.13): the refresh reads past the old bottom row, so the late row on
+// page two shows at once, exactly once, and no row repeats. The old cursor is never used.
+test("a late commit below a full page shows once after the refresh", async () => {
   const at = (minutes: number) => new Date(Date.UTC(2026, 11, 10, 12, 0) - minutes * 60_000).toISOString();
   const full = Array.from({ length: 50 }, (_, index) => note(100 + index, { created_at: at(index) }));
   const late = note(1, { created_at: at(60) });
@@ -421,14 +421,13 @@ test("a late commit below a full page shows once after the refresh and Load more
   renderInbox();
   await waitFor(() => expect(rows()).toHaveLength(50));
   fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-  await waitFor(() => expect(callsTo(fetchMock, ALL)).toHaveLength(2));
-  await waitFor(() => expect(screen.getByText("50 of 52 shown")).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-  await waitFor(() => expect(rows()).toHaveLength(52));
+  await waitFor(() => expect(screen.getByText("52 of 52 shown")).toBeTruthy());
   const shown = rows();
   expect(new Set(shown).size).toBe(52);
   expect(shown.filter((id) => id === "T-1")).toHaveLength(1);
   expect(shown.slice(-2)).toEqual(["T-1", "T-2"]);
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(callsTo(fetchMock, `${ALL}&cursor=r1`)).toHaveLength(1);
   expect(callsTo(fetchMock, `${ALL}&cursor=a1`)).toHaveLength(0);
 });
 
@@ -503,3 +502,18 @@ test.each(["Mark all read", "Mark read: T-2 Task 2"])("%s during a token change 
   expect(onCountChanged).toHaveBeenCalledTimes(1); // only the count refresh of the opening
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+// Packet 032 round 2 (AT-64.13): the refresh reads until it holds the old bottom row and one row
+// after it. Without old rows, one page is enough. When the old bottom row is gone, one page more
+// than the old row count ends the reads
+test("refreshDone stops after the old bottom row and one row below it", () => {
+  const ids = (from: number, count: number) => Array.from({ length: count }, (_, index) => note(from + index));
+  const bottom = note(5).id;
+  expect(refreshDone(ids(1, 3), null, 0)).toBe(true);
+  expect(refreshDone(ids(1, 4), bottom, 5)).toBe(false);
+  expect(refreshDone(ids(1, 5), bottom, 5)).toBe(false);
+  expect(refreshDone(ids(1, 6), bottom, 5)).toBe(true);
+  expect(refreshDone(ids(100, 54), bottom, 5)).toBe(false);
+  expect(refreshDone(ids(100, 55), bottom, 5)).toBe(true);
+});
+

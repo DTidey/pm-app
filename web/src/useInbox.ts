@@ -15,6 +15,7 @@ import {
   isCurrentSession,
 } from "./api";
 import {
+  INBOX_PAGE_SIZE,
   type InboxItem,
   type InboxPage,
   type InboxState,
@@ -63,6 +64,21 @@ export function mergeById(items: InboxItem[], more: InboxItem[]): InboxItem[] {
     }
   }
   return merged;
+}
+
+// Packet 032 round 2 (AT-64.13, DEC-45 condition 1): the refresh holds the old bottom row and at
+// least one row after it, so a late row next to the old bottom row shows. With no old rows, one
+// page is enough. When the old bottom row is gone (read in the Unread filter, or purged), one page
+// more than the old row count ends the reads.
+export function refreshDone(items: InboxItem[], bottom: string | null, shownCount: number): boolean {
+  if (bottom === null) {
+    return true;
+  }
+  const index = items.findIndex((item) => item.id === bottom);
+  if (index >= 0 && index < items.length - 1) {
+    return true;
+  }
+  return items.length >= shownCount + INBOX_PAGE_SIZE;
 }
 
 export function useInbox(
@@ -137,14 +153,15 @@ export function useInbox(
 
   // Build-plan condition 1 of DEC-45 (AT-64): `created_at` is the transaction start time, so a
   // late commit can sort below the old top row or below the old bottom row. A "newer than the
-  // top" read misses it. This refresh never filters by time: it reads again from the top until
-  // it holds at least as many rows as the list shows, then replaces the list. The late row then
-  // shows, or it stays reachable through the new next_cursor. A refetch is background traffic
-  // (SES-01 item 3). Packet 032 calls it on a live event, a reconnect and a poll.
+  // top" read misses it. This refresh never filters by time: it reads again from the top and then
+  // replaces the list. Packet 032 round 2: it reads past the old bottom row (`refreshDone`), so a
+  // late row next to it shows also when the shown rows fill whole pages. A refetch is background
+  // traffic (SES-01 item 3). Packet 032 calls it on a live event, a reconnect and a poll.
   const refetch = useCallback(async () => {
     const current = ++loads.current;
     const from = latest.current.state;
-    const wanted = Math.max(shown.current?.page.items.length ?? 0, 1);
+    const before = shown.current?.page.items ?? [];
+    const bottom = before.at(-1)?.id ?? null;
     // Packet 051 round 2: every page of the refetch belongs to the session of its start.
     const session = currentSession();
     markBusy(true);
@@ -166,7 +183,7 @@ export function useInbox(
       items = mergeById(items, answer.data.items);
       cursor = answer.data.next_cursor;
       last = { kind: "ok", data: { ...answer.data, items } };
-    } while (cursor !== null && items.length < wanted);
+    } while (cursor !== null && !refreshDone(items, bottom, before.length));
     markBusy(false);
     show(last, from, current, session);
   }, [request, show]);
