@@ -47,7 +47,7 @@
 - [x] AC10: The record shows component timings as diagnostics only (AT-130.6).
 - [x] AC11: The tool applies the p95 threshold of one second once to the whole sample (AT-130.1). The record states that exports do not exist yet (DEC-47.5).
 - [x] AC12: The API tool measures the outbox lock wait at the FIX-02 workload and reports its p95 against the 50 ms review trigger (DEC-37.10).
-- [x] AC13: The API tool runs the live workload test with slow clients and a reconnect burst, and measures the access-change wait in each phase (R-038, DEC-37.15).
+- [x] AC13: The API tool runs the live workload test with slow clients and a reconnect burst (R-038). It measures the access-change wait in each phase (DEC-37.15).
 - [x] AC14: Every measurement runs on a throwaway database. The tools take the database URL as a parameter. They refuse `pm_app_dev`. The record states the environment of each number and marks the central instance as not run yet.
 - [x] AC15: The record `docs/reviews/live-acceptance-measurement.md` holds the method, the environment, every number with its pass or fail, and the map of the 20 catalogue cases. It lists AT-130.11 to AT-130.13 as open (Q3).
 - [x] AC16: The record has a manual section for AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29. Each item has steps, the expected result and empty "Result", "Evidence" and "Date" fields. No item is marked as run.
@@ -55,8 +55,15 @@
 
 ## Tests
 - `api/tests/test_measure_stats.py` (new, 15 cases): the interval rules, the percentile, misses, the 5% boundary, the completeness check.
-- `api/tests/test_measure_workload.py` (new, 8 cases): the request mix and headers of the driver, a viewer never writes, a refused session stops, the refusal of `pm_app_dev`, the workload list.
-- `tests/test_e2e_measure.py` (new, 12 cases): the session hash against `pm.auth.tokens`, the SQL and its subject check, the output parsing and summary, the stack log lines, no measurement in the daily make targets or the workflows, the rules of the measure spec.
+- `api/tests/test_measure_workload.py` (new, 8 cases):
+  - the request mix and the headers of the driver
+  - a viewer never writes, and a refused session stops
+  - the refusal of `pm_app_dev`, and the workload list.
+- `tests/test_e2e_measure.py` (new, 12 cases):
+  - the session hash against `pm.auth.tokens`, the SQL and its subject check
+  - the output parsing, the summary and the stack log lines
+  - no measurement in the daily make targets or the workflows
+  - the rules of the measure spec.
 - `tests/test_live_measurement_record.py` (new, 6 cases): the catalogue map, the open Q3 cases, the manual items and their empty fields, the export and central-instance statements.
 - Mutation check: a manual result row with "Passed" fails `test_manual_items_not_run`.
 

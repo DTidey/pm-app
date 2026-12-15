@@ -250,7 +250,7 @@
 
 ## Why A saves with fetch and not with the board buttons
 - The live update delivery row starts the interval at the saved acknowledgement in the acting browser.
-- The board shows its saved notice only after its own board reload (KX-08, `decideSaved()` in `useBoard.ts`). That reload time would move the start of the interval later and shorten it.
+- The board shows its saved notice only after its own board reload (KX-08, `decideSaved()` in `useBoard.ts`). That reload time moves the start of the interval later and shortens it.
 - So A sends each write with `fetch` in its application page, as `e2e/tests/live-board.spec.ts` does. The acknowledgement is the moment the answer reaches the page. Both ends read `performance.timeOrigin + performance.now()`.
 
 ## Why the sessions come from the database

@@ -155,7 +155,7 @@ make measure-at130   # python e2e/run_measure.py
 - AC10: The record shows component timings as diagnostics only (AT-130.6).
 - AC11: The tool applies the p95 threshold of one second once to the whole sample (AT-130.1). The record states that exports do not exist yet (DEC-47.5).
 - AC12: The API tool measures the outbox lock wait at the FIX-02 workload and reports its p95 against the 50 ms review trigger (DEC-37.10).
-- AC13: The API tool runs the live workload test with slow clients and a reconnect burst, and measures the access-change wait in each phase (R-038, DEC-37.15).
+- AC13: The API tool runs the live workload test with slow clients and a reconnect burst (R-038). It measures the access-change wait in each phase (DEC-37.15).
 - AC14: Every measurement runs on a throwaway database. The tools take the database URL as a parameter. They refuse `pm_app_dev`. The record states the environment of each number and marks the central instance as not run yet.
 - AC15: The record `docs/reviews/live-acceptance-measurement.md` holds the method, the environment, every number with its pass or fail, and the map of the 20 catalogue cases. It lists AT-130.11 to AT-130.13 as open (Q3).
 - AC16: The record has a manual section for AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29. Each item has steps, the expected result and empty "Result", "Evidence" and "Date" fields. No item is marked as run.
@@ -212,7 +212,7 @@ Catalogue map (20 cases):
 - AC17 -> `tests/test_e2e_measure.py::test_measure_not_in_make_test_or_e2e`, `git diff --stat main -- api/src web/src deploy`
 
 ## Decision log
-- 2026-12-15: A acts with `fetch` in its page, not with the board buttons. The board shows its saved notice only after its own reload (KX-08). That reload time would move the start of the interval.
+- 2026-12-15: A acts with `fetch` in its page, not with the board buttons. The board shows its saved notice only after its own reload (KX-08). That reload time moves the start of the interval.
 - 2026-12-15: Sessions come from the database, not from Dex. The FIX-02 subjects are synthetic, and Dex knows only four users.
 - 2026-12-15: The API tool calls the application in process for HTTP and through a real Uvicorn socket for the live connections. This needs no new HTTP client dependency.
 - 2026-12-15: The probes wrap existing functions in the tool process only. The production code keeps its count-and-maximum summary line.

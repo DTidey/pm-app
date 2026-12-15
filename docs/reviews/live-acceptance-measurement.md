@@ -35,7 +35,7 @@ The two runs:
 
 | Run | Command | Environment |
 |---|---|---|
-| E2E | `make measure-at130` | A throwaway stack of the `make e2e-dev` harness: `api-dev` (Uvicorn), `proxy-dev` (Nginx), Dex, and a PostgreSQL 17.12 test container with TLS (`sslmode=verify-full`) on the run's own Compose network. Chromium of Playwright 1.65.2 in the runner image. The workload driver ran on the host over HTTPS. All parts on the same host |
+| E2E | `make measure-at130` | A throwaway stack of the `make e2e-dev` harness: `api-dev` (Uvicorn), `proxy-dev` (Nginx) and Dex. A PostgreSQL 17.12 test container with TLS (`sslmode=verify-full`) on the Compose network of the run. Chromium of Playwright 1.65.2 in the runner image. The workload driver ran on the host over HTTPS. All parts on the same host |
 | API | `make measure-live` | The application in the tool process: HTTP through the ASGI interface, the live endpoint through a real Uvicorn socket (`--ws-max-size 16384`, as deployed). A PostgreSQL 17.12 test container with TLS (`sslmode=require`) in local Docker. The clients and the server share one process and one event loop |
 
 ## 3. AT-130: the live-update metric (E2E run)
@@ -129,7 +129,10 @@ Run on 2026-12-15 at 21:13 UTC.
 
 ### 5.1 Method
 
-- One live connection for each workload account. A Contributor subscribes to the largest board when it reads it (5 Contributors), else to the first project of its list, and to its own `user` topic. A viewer has no topic (AC-21). Each client reloads the column or the task 300 ms after an event frame, with no user marker, as the web client does.
+- One live connection for each workload account. A Contributor subscribes to two topics:
+  - the largest board when it reads it (5 Contributors), else the first project of its list
+  - its own `user` topic.
+- A viewer has no topic (AC-21). Each client reloads the column or the task 300 ms after an event frame, with no user marker, as the web client does.
 - An administrator (`fix02-user-0001`) changes the team memberships of spare Contributors (`fix02-user-0026` to `fix02-user-0050`) every 5 seconds: a removal, then the same membership again. Each change is an access change (ARCHITECTURE.md 4.5).
 - The access-change wait is the time of the `disclosure_revision FOR UPDATE` lock of each access change (probe). The record also shows the whole request time.
 - Phases after a 10-second warm-up:
@@ -309,7 +312,11 @@ Expected result: each C item has a verdict, passed or failed, and evidence. The 
 
 Steps:
 1. Invite first-time Contributors. Each works alone in a moderated session. Nobody helps them.
-2. Each participant does the Increment 2 core journeys of UX-01: create a task, move a card, reorder a card, and find a task by display ID.
+2. Each participant does the Increment 2 core journeys of UX-01:
+   - create a task
+   - move a card
+   - reorder a card
+   - find a task by display ID.
 3. The comment, the project RAG update and the report download wait for later increments.
 
 Expected result: each moderated core journey completes without help.
