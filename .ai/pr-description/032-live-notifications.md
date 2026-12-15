@@ -171,13 +171,16 @@ The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64
 - Packet 033: measure the time from an assignment to the count of the recipient. Run the manual sessions.
 - Docs sync: ARCHITECTURE.md 6.6, the polling rule. The 60 seconds count from the last reload of any kind.
 - A poll page that is already in flight when the tab hides or the connection opens can still read its next page.
-- A later test-harness packet adds the browser end-to-end check of the 90-day purge (AT-64.8, AT-64.10, DEC-47.15, PM-126 A).
+- A later test-harness packet adds the browser end-to-end check of the 90-day purge (AT-64.8, AT-64.10, DEC-47.15).
 - Finding 3: in the Unread filter, Mark read can remove the row that Load more continues from.
 - Finding 6: when Load more reads rows that a refresh already shows, the merge keeps the shown order of the overlap.
 - Other inbox-range edge cases that show no data of another user are Follow-ups.
 - Codex round 5 finding 3: the first `subscribed` reload can end before the first inbox load. This is an accepted Follow-up.
 - Further poll-timing edge cases that only send an extra request and cannot show data of another user are Follow-ups.
 - Docs sync: `docs/acceptance/increment-2-catalogue.md`, the evidence of the 12 cases of packet 032.
+- Poll timing while the connection opens and drops again is best-effort. A poll moves the 60-second clock before its request checks run (`useNotificationFeed.ts`). When the connection opens for a short time and then drops before `subscribed`, the next read can wait up to about 120 seconds. The delay shows no data of another user. A later fix moves the clock only when a request starts.
+- Docs fix: the request-count formula of the spec is `max(1, ceil(N/50))`, with N the current position of the saved row.
+- Docs fix: the test plan still names the old 50-row test. It must name the round 4 test of the saved row.
 
 ## Open Risks
 - The E2E polling case uses the Playwright clock, not 60 real seconds. The clock runs the same interval of the client.
