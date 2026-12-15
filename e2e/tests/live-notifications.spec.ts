@@ -70,7 +70,8 @@ function inboxLink(page: Page, count: number) {
 // The live socket of B passes through unchanged, unless `blocked()` is true: then the test closes
 // it at once, as a network that blocks WebSocket. The state counts the confirmed user
 // subscriptions and the `notifications.changed` frames.
-async function watchLive(context: BrowserContext, blocked: () => boolean) {
+// `confirmed` runs when the server confirms a user subscription, before the page gets the frame.
+async function watchLive(context: BrowserContext, blocked: () => boolean, confirmed: () => void = () => undefined) {
   const state = { confirmed: 0, frames: 0 };
   await context.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     if (blocked()) {
@@ -90,6 +91,7 @@ async function watchLive(context: BrowserContext, blocked: () => boolean) {
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
       if (frame.sub === userSub && frame.type === "subscribed") {
         state.confirmed += 1;
+        confirmed();
       }
       if (frame.sub === userSub && frame.type === "notifications.changed") {
         state.frames += 1;
@@ -175,7 +177,11 @@ test("with a blocked socket, B polls every 60 seconds and gets live delivery bac
   const contextB = await browser.newContext();
   const a = await contextA.newPage();
   let blocked = true;
-  const live = await watchLive(contextB, () => blocked);
+  // Round 2: the index of the feed reads at the moment the server confirms the subscription.
+  const confirmedAt = { reads: -1 };
+  const live = await watchLive(contextB, () => blocked, () => {
+    confirmedAt.reads = reads.length;
+  });
   await contextB.clock.install();
   const b = await contextB.newPage();
   const reads = recordFeed(b);
@@ -238,10 +244,12 @@ test("with a blocked socket, B polls every 60 seconds and gets live delivery bac
       )
       .toBe(1);
     await expect(b.getByRole("link", { name: missed })).toBeVisible();
-    const after = reads.slice(start);
-    expect(after.some((read) => read.kind === "count"), "a count read after the return").toBe(true);
-    expect(after.some((read) => read.kind === "list"), "a list read after the return").toBe(true);
-    expect(after.filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
+    // Round 2: exactly one reload after `subscribed`: one count read and one list read. No poll
+    // runs while the connection is open.
+    const sinceConfirmed = () => reads.slice(confirmedAt.reads);
+    await expect.poll(() => sinceConfirmed().filter((read) => read.kind === "count").length).toBe(1);
+    expect(sinceConfirmed().filter((read) => read.kind === "list"), "list reads after subscribed").toHaveLength(1);
+    expect(reads.slice(start).filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
   });
 
   await test.step("AT-64.5, AT-64.7: live delivery resumes, and no notification shows twice", async () => {
@@ -253,6 +261,10 @@ test("with a blocked socket, B polls every 60 seconds and gets live delivery bac
     for (const title of [polled, missed, later]) {
       await expect(b.getByRole("link", { name: title }), title).toHaveCount(1);
     }
+    // Round 2: since `subscribed`, one reload for it and one for the frame. No poll ran.
+    const since = reads.slice(confirmedAt.reads);
+    expect(since.filter((read) => read.kind === "count"), "count reads since subscribed").toHaveLength(2);
+    expect(since.filter((read) => read.kind === "list"), "list reads since subscribed").toHaveLength(2);
   });
 
   await contextA.close();
