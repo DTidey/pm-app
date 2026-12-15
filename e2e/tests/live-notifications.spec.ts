@@ -1,0 +1,260 @@
+// Packet 032 AC11 (AT-64.1 to AT-64.7, AT-64.9, RT-04, NT-03): live notifications and the polling
+// fallback, with two browser sessions. User A (owner) assigns user B (contributor) to tasks
+// through the API. The whole live path runs: the outbox, the hub, Nginx, the WebSocket and the
+// notification feed of the web client.
+//
+// The blocked case closes every WebSocket of B in the test. It drives the page timers with the
+// Playwright clock, so a 60-second interval passes at once. The production code has no test-only
+// interval: the clock runs the same 60-second `setInterval` of the client.
+import { type BrowserContext, type Page, type Request, expect, test } from "@playwright/test";
+
+import { USERS, openJson, signIn } from "./support";
+
+const RUN = Date.now().toString(36);
+const PROJECT = `Live notifications ${RUN}`;
+const MARKER = "x-pm-interaction";
+const COUNT_PATH = "/api/v1/me/notifications/unread-count";
+const LIST_PATH = "/api/v1/me/notifications";
+
+// One API write in the page of A, with the CSRF token of the session and no user-action marker.
+async function write(page: Page, method: string, path: string, body: unknown): Promise<Record<string, unknown>> {
+  const answer = await page.evaluate(
+    async ({ method: verb, path: target, body: payload }) => {
+      const me = (await (await fetch("/api/v1/me")).json()) as { csrf_token: string };
+      const headers = { "Content-Type": "application/json", "X-PM-CSRF-Token": me.csrf_token };
+      const response = await fetch(target, { method: verb, headers, body: JSON.stringify(payload) });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    },
+    { method, path, body },
+  );
+  expect(answer.status, `${method} ${path}`).toBeLessThan(300);
+  return answer.body;
+}
+
+// A signs in, creates a project and one task for each title, and returns the task IDs. The
+// project name holds no task title: the AT-108 cases let a Portfolio viewer read project names,
+// but they treat a task title in a page of the viewer as a leak.
+async function tasksOfA(a: Page, label: string, titles: string[]): Promise<string[]> {
+  await signIn(a, USERS.owner);
+  const project = await write(a, "POST", "/api/v1/projects", {
+    name: `${PROJECT} ${label}`,
+    priority: "medium",
+    visibility: "organisation",
+  });
+  const teams = await openJson<{ items: { id: string; name: string }[] }>(a, "/api/v1/teams?limit=200");
+  const platform = teams.items.find((team) => team.name === "Platform");
+  expect(platform, "the team Platform").toBeDefined();
+  const ids: string[] = [];
+  for (const title of titles) {
+    const created = await write(a, "POST", "/api/v1/tasks", { title, team_id: platform?.id, project_id: project.id });
+    ids.push(String(created.id));
+  }
+  return ids;
+}
+
+async function assign(a: Page, taskId: string, userId: string): Promise<void> {
+  await write(a, "POST", `/api/v1/tasks/${taskId}/assignees`, { user_id: userId });
+}
+
+// The unread count in the user bar: "Inbox" is 0, "Inbox (3 unread)" is 3.
+async function unread(page: Page): Promise<number> {
+  const label = (await page.getByRole("link", { name: /^Inbox( \(\d+ unread\))?$/ }).textContent()) ?? "";
+  const found = /\((\d+) unread\)/.exec(label);
+  return found === null ? 0 : Number(found[1]);
+}
+
+function inboxLink(page: Page, count: number) {
+  return page.getByRole("link", { name: count === 0 ? "Inbox" : `Inbox (${count} unread)`, exact: true });
+}
+
+// The live socket of B passes through unchanged, unless `blocked()` is true: then the test closes
+// it at once, as a network that blocks WebSocket. The state counts the confirmed user
+// subscriptions and the `notifications.changed` frames.
+async function watchLive(context: BrowserContext, blocked: () => boolean) {
+  const state = { confirmed: 0, frames: 0 };
+  await context.routeWebSocket(/\/api\/v1\/live$/, (route) => {
+    if (blocked()) {
+      void route.close({ code: 1011, reason: "blocked by the test" });
+      return;
+    }
+    let userSub = "";
+    const server = route.connectToServer();
+    route.onMessage((message) => {
+      const sent = JSON.parse(String(message)) as { type?: string; sub?: string; topic?: string };
+      if (sent.type === "subscribe" && String(sent.topic).startsWith("user:")) {
+        userSub = String(sent.sub);
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
+      if (frame.sub === userSub && frame.type === "subscribed") {
+        state.confirmed += 1;
+      }
+      if (frame.sub === userSub && frame.type === "notifications.changed") {
+        state.frames += 1;
+      }
+      route.send(message);
+    });
+  });
+  return state;
+}
+
+// The count and list reads of the notification feed in one page.
+function recordFeed(page: Page) {
+  const reads: { kind: "count" | "list"; marker: string | undefined }[] = [];
+  page.on("request", (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === COUNT_PATH || path === LIST_PATH) {
+      reads.push({ kind: path === COUNT_PATH ? "count" : "list", marker: request.headers()[MARKER] });
+    }
+  });
+  return reads;
+}
+
+async function markPage(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { pmE2eLive?: boolean }).pmE2eLive = true;
+  });
+}
+
+async function stillMarked(page: Page): Promise<boolean | undefined> {
+  return page.evaluate(() => (window as unknown as { pmE2eLive?: boolean }).pmE2eLive);
+}
+
+test("an assignment reaches the open inbox and the count of B live (AT-64.1, AT-64.2)", async ({ browser }) => {
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const a = await contextA.newPage();
+  const live = await watchLive(contextB, () => false);
+  const inboxTab = await contextB.newPage();
+  const otherTab = await contextB.newPage();
+  const title = `Live assignment ${RUN}`;
+  const [taskId] = await tasksOfA(a, "live", [title]);
+
+  const contributorId = await test.step("B opens the inbox in one tab and My tasks in another", async () => {
+    await signIn(inboxTab, USERS.contributor);
+    await inboxTab.goto("/inbox");
+    await expect(inboxTab.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
+    await otherTab.goto("/");
+    await expect(otherTab.getByRole("link", { name: /^Inbox/ })).toBeVisible();
+    await expect.poll(() => live.confirmed, { message: "the user subscriptions of B" }).toBeGreaterThanOrEqual(2);
+    await markPage(inboxTab);
+    await markPage(otherTab);
+    return (await openJson<{ id: string }>(inboxTab, "/api/v1/me")).id;
+  });
+  const before = await unread(otherTab);
+
+  await test.step("A assigns B: the inbox row and both counts update with no reload", async () => {
+    await assign(a, taskId, contributorId);
+    await expect(inboxTab.getByRole("link", { name: title })).toBeVisible();
+    await expect(inboxLink(inboxTab, before + 1)).toBeVisible();
+    await expect(inboxLink(otherTab, before + 1)).toBeVisible();
+    expect(live.frames, "notifications.changed frames").toBeGreaterThanOrEqual(2);
+  });
+
+  await test.step("a Mark read in one tab lowers the count in the other tab", async () => {
+    await inboxTab.getByRole("button", { name: new RegExp(`^Mark read: T-\\d+ ${title}$`) }).click();
+    await expect(inboxLink(otherTab, before)).toBeVisible();
+    await expect(inboxLink(inboxTab, before)).toBeVisible();
+  });
+
+  await test.step("the pages of B never reloaded", async () => {
+    expect(await stillMarked(inboxTab), "the marker of the inbox tab").toBe(true);
+    expect(await stillMarked(otherTab), "the marker of the other tab").toBe(true);
+  });
+
+  await contextA.close();
+  await contextB.close();
+});
+
+test("with a blocked socket, B polls every 60 seconds and gets live delivery back (AT-64.3 to AT-64.7)", async ({
+  browser,
+}) => {
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const a = await contextA.newPage();
+  let blocked = true;
+  const live = await watchLive(contextB, () => blocked);
+  await contextB.clock.install();
+  const b = await contextB.newPage();
+  const reads = recordFeed(b);
+  const polled = `Polled assignment ${RUN}`;
+  const missed = `Missed assignment ${RUN}`;
+  const later = `Live again ${RUN}`;
+  const [polledId, missedId, laterId] = await tasksOfA(a, "blocked", [polled, missed, later]);
+
+  const contributorId = await test.step("B opens the inbox. The socket is blocked", async () => {
+    await signIn(b, USERS.contributor);
+    await b.goto("/inbox");
+    await expect(b.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
+    await expect(b.getByText(/ shown$|^No notifications\.$/)).toBeVisible();
+    expect(live.confirmed, "no confirmed subscription while blocked").toBe(0);
+    return (await openJson<{ id: string }>(b, "/api/v1/me")).id;
+  });
+
+  await test.step("AT-64.3: in 120 seconds the client polls twice, without the marker", async () => {
+    // The interval started when the page loaded, less than 60 seconds ago. Two ticks fall in
+    // the next 120 seconds of the paused clock.
+    await b.clock.pauseAt(new Date(Date.now() + 1_000));
+    reads.length = 0;
+    await b.clock.runFor(120_000);
+    await expect.poll(() => reads.filter((read) => read.kind === "count").length).toBe(2);
+    await expect.poll(() => reads.filter((read) => read.kind === "list").length).toBe(2);
+    expect(reads.filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
+  });
+
+  await test.step("AT-64.4: a new notification shows within one polling interval", async () => {
+    const before = await unread(b);
+    await assign(a, polledId, contributorId);
+    // The server holds the new notification, but the paused clock runs no poll, and the socket
+    // is blocked: the page does not show it yet. This read is not a feed read of the client.
+    const server = await openJson<{ unread: number }>(b, COUNT_PATH);
+    expect(server.unread, "the unread count on the server").toBe(before + 1);
+    await expect(b.getByRole("link", { name: polled })).toHaveCount(0);
+    await expect(inboxLink(b, before)).toBeVisible();
+    reads.length = 0;
+    await b.clock.runFor(60_000);
+    await expect(b.getByRole("link", { name: polled })).toBeVisible();
+    await expect(inboxLink(b, before + 1)).toBeVisible();
+    expect(live.confirmed, "no confirmed subscription while blocked").toBe(0);
+  });
+
+  await test.step("AT-64.6, AT-64.9: the socket returns, and the list and the count reload", async () => {
+    await assign(a, missedId, contributorId);
+    blocked = false;
+    await b.clock.resume();
+    const start = reads.length;
+    // The reconnect waits up to 30 seconds of backoff. The clock moves it on in 5-second steps.
+    await expect
+      .poll(
+        async () => {
+          if (live.confirmed === 0) {
+            await b.clock.fastForward(5_000);
+          }
+          return live.confirmed;
+        },
+        { message: "the user subscription of B after the socket returns", timeout: 60_000 },
+      )
+      .toBe(1);
+    await expect(b.getByRole("link", { name: missed })).toBeVisible();
+    const after = reads.slice(start);
+    expect(after.some((read) => read.kind === "count"), "a count read after the return").toBe(true);
+    expect(after.some((read) => read.kind === "list"), "a list read after the return").toBe(true);
+    expect(after.filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
+  });
+
+  await test.step("AT-64.5, AT-64.7: live delivery resumes, and no notification shows twice", async () => {
+    const before = await unread(b);
+    await assign(a, laterId, contributorId);
+    await expect(b.getByRole("link", { name: later })).toBeVisible({ timeout: 5_000 });
+    await expect(inboxLink(b, before + 1)).toBeVisible();
+    expect(live.frames, "notifications.changed frames").toBeGreaterThanOrEqual(1);
+    for (const title of [polled, missed, later]) {
+      await expect(b.getByRole("link", { name: title }), title).toHaveCount(1);
+    }
+  });
+
+  await contextA.close();
+  await contextB.close();
+});
