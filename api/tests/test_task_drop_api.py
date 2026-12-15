@@ -170,6 +170,7 @@ async def test_drop_is_one_narrow_write(app: FastAPI, world: World) -> None:
     assert changed == {
         "workflow_state",
         "workflow_revision",
+        "change_revision",  # packet 030 (DEC-45.9): a move raises it
         "state_entered_at",
         "updated_at",
         "updated_by",

@@ -138,7 +138,7 @@ test("changes of user A reach the open editor of user B with no reload (AT-62, A
       expected_workflow_revision: detail.workflow_revision,
       expected_scope_revision: detail.scope_revision,
     });
-    await expect(b.locator("dl.task-facts").first()).toContainText("In Progress");
+    await expect(b.getByRole("definition").filter({ hasText: /^In Progress$/ })).toBeVisible();
     await expect(title).toHaveValue(DRAFT);
   });
 

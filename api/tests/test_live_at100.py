@@ -83,8 +83,10 @@ async def _session(
     assert shown_board.status == shown_task.status == 200
     undo = await patch_task(owner, task_id, {"title": "Shown"}, revision + 1)
     assert undo.status == 200
-    # The detail revision counts the visible changes of both runs, so it differs by design
-    task_body = {key: item for key, item in shown_task.json().items() if key != "detail_revision"}
+    # The detail revision counts the visible changes of both runs, so it differs by design. Packet
+    # 030: so does the change revision of this task. It counts no change of another task.
+    counters = {"detail_revision", "change_revision"}
+    task_body = {key: item for key, item in shown_task.json().items() if key not in counters}
     return frames, _stable(shown_board.json()), task_body
 
 
