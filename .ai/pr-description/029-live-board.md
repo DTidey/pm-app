@@ -219,6 +219,10 @@
   - Closed by DEC-48 (round 7): the extra `/me` read of each screen answer of an evicted tab.
 - Round 8 (David), Follow-up:
   - Codex round 8, finding 1: a plain `401`, not `session_changed`, shows the sign-in link without a `/me` read. This is the behaviour of packet 051. It misses only a sign-in in another tab at the same moment, and no data of another user shows.
+- Round 10 (David, PM-122 A), Follow-ups:
+  - Codex round 10, blocker 2: in `web/src/useFilterOptions.ts`, a 403 or 404 of `/board/people` shows a filter error without a board purge, as on `main`.
+  - Codex round 10, drag tests: the drag tests in `web/src/AppLive.test.tsx` start while a column read still loads.
+  - Late async answers after a connection or access change are Follow-ups when they cannot show data of another user (DEC-48 server check).
 
 ## Parallel packets
 - Other packets can run beside this one. The packet that merges second merges `main` and keeps both changelog entries.
@@ -349,3 +353,12 @@ David's decisions PM-117 A and PM-113 A stay binding. No session-doubt part come
 - Behaviour change of packet 017: a 403 or 404 of the reload after a reorder now shows the board denial, not a column message. Two rows of `web/src/BoardOrder.test.tsx` changed.
 - Each fix reverted alone makes its named tests fail.
 - A `make test` run found a race in an older App test. The helper `acceptBoard()` now confirms a board subscribe that comes after the open.
+
+## Round 10 (Codex review of `c96aba1`, David, PM-122 A)
+This is the last, narrow round. Only blocker 1 is fixed. The other points are Follow-ups.
+- Codex round 10, blocker 1: `stillMatches()` checks the connection again after a column page answers. A late 403 or 404 of a closed connection then applies no denial, and the reload of the new connection still runs.
+- Test: "a late denial of a departure lookup after a reconnect keeps the reload of the new socket". Without the check, the test fails.
+- `UV_NO_SYNC=1 make lint`, `make security` and `make precommit` pass.
+- `UV_NO_SYNC=1 make test`: pytest 3588 passed. Vitest 867 passed in 36 files. The web build and the no-eval check pass.
+- `make e2e-dev` (`62c524f20ed9`): 43 passed (2.8 minutes). `make e2e-clean` leaves nothing of a run.
+- `.github/scripts/validate_pr.py` passes with a local event file of this branch.
