@@ -19,10 +19,18 @@
 - Editor (`TaskEditForm.tsx`): the draft and the base stay. The reloaded `change_revision` can differ from the base. A polite live region then says "Changed by <name>." The form lists the current values of the changed fields. Focus does not move.
 - AC-29 exceptions:
   - `subscription.closed {reason: access}`: the page purges at once. The window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The notice names no task. One reload runs, and the page subscribes again after an ok load.
-  - A not-found reload: the editor closes with the same notice and discards its draft.
-  - An `error` at subscribe: one reload. A not-found answer then closes the editor. The code `limit` keeps the draft.
+  - Round 2: every not-found answer of this task runs the same `purge()` at once. This covers either reload read, Show more activity, the candidates, the link options, the save and the assignee writes. A later write answer changes nothing.
+  - The project-link write keeps its 404 as a denial (DEC-37.8). Its reload decides.
+  - Round 2: `error {code: not_found}` at subscribe purges at once, also when the reload fails. Another code (for example `limit`) reloads and keeps the draft.
   - A `401` and a 4001: the session-end path of packet 051. The page unmounts, and no request of the page goes out after it.
 - No change in `api/src/pm/live/` and no new dependency.
+
+## Review
+- Round 2: Codex reviewed `911905b`. Hermes found four findings valid, and all four are fixed in `f122458`, `989e9f9`, `f5b0971` and `846aa0c`:
+  - Finding 1: every not-found answer of this task purges at once through `purge()`. A write that answers later changes nothing.
+  - Finding 2: the live client passes the error code. `error {code: not_found}` purges at once.
+  - Finding 3: the late-commit test and the Playwright case write as a third user (`admin`).
+  - Finding 4: the AT-100 runs require a counter rise of exactly one in each run.
 
 ## Spec
 - Spec: `docs/specs/030-live-task-page.md`
@@ -44,7 +52,7 @@
 - [x] AC7: Each `task.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the page runs one background reload of the task and the activity. The page then shows the new title, description, status, team, project, assignees and activity. Every live and reconnect reload carries no `X-PM-Interaction` header. A frame of another `sub` changes nothing.
 - [x] AC8: The editor keeps its draft and its base. A reload can give a `change_revision` that differs from the base. The form then shows "Changed by <name>." with the name of `updated_by`. The text is in a polite live region that is always present. It lists the current values of the changed form fields. The draft is not replaced. A focused field keeps the focus and its text while the reload runs and after it. An assignee change shows the notice. A reload with the same `change_revision` shows no notice.
 - [x] AC9: After the notice, a save sends `If-Match` with the base `detail_revision`. After an assignee change, the save succeeds. After an edit of another user, the save gets the CON-01 conflict answer. The form shows `CONFLICT_MESSAGE` and keeps the unsaved text, and the notice goes. The conflict tests of packet 019 still pass unchanged (AT-28).
-- [x] AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. A reload that answers not-found closes an open editor with the same notice and discards the draft. An `error` at subscribe starts one background reload. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
+- [x] AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. Every not-found answer of this task runs the same purge at once. This covers either reload read, with no wait for the other read. It also covers Show more activity, the candidates, the link options, the save and the assignee writes. A later write answer then changes nothing and starts no reload. A 404 of the project-link write does not purge, and the reload decides. `error {code: not_found}` at subscribe purges at once, also when the reload then fails. Another error code starts one background reload and keeps the draft. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
 - [x] AC11: Every close other than 4001 drops the waiting window of the old connection. After the reconnect and `subscribed`, the page reloads once and matches the saved state. This holds after a long outage and after many changes. No change is applied from a replay. With the board and the task page open on one client, both views reload after the reconnect.
 - [x] AC12: The live notices use polite live regions. A live reload, a purge and a reconnect move no focus.
 - [x] AC13: The Playwright case `live-task.spec.ts` uses two browser sessions. B has the task open in the editor with unsaved text. A edits the task and then adds an assignee. B sees "Changed by" with the name of A, the new values and the unsaved text, without a reload. A then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
@@ -81,6 +89,18 @@
   - the AT-100 comparison
   - the e2e rule "no `.locator(`".
 - Mutation runs: four of five client rules fail their test when removed. The test plan lists them.
+
+### Round 2 validation (tip `846aa0c`)
+- [x] `UV_NO_SYNC=1 make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 make test`: pytest 3605 passed. Vitest 906 passed in 39 files (14 new: 13 in `TaskLost.test.tsx`, 1 in `live.test.ts`). The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 make precommit`: ruff and ruff format pass.
+- [x] `UV_NO_SYNC=1 make e2e-dev`:
+  - run A (`f856edf23dfe`, tip `f5b0971`): 44 passed (3.0 minutes).
+  - run B (`4384fd0f84c5`, tip `846aa0c`): 44 passed (3.0 minutes).
+- [x] `UV_NO_SYNC=1 make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+- Red to green: the test plan, "Round 2", records the 11 red tests of findings 1 and 2 and the mutation runs of findings 3 and 4.
 
 ## Catalogue cases
 The test plan maps the 15 atomic cases of packet 030 (AT-31.6, AT-62.5, AT-62.19, AT-62.20, AT-63.1 to AT-63.7, AT-65.2, AT-65.7 to AT-65.9) to tests.
