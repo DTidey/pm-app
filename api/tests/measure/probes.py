@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import time
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -61,3 +62,25 @@ def installed() -> Iterator[Samples]:
     finally:
         waits.record = original_record  # type: ignore[method-assign]
         policy_write.lock_disclosure_revision = original_lock
+
+
+class KeptCounter(Counter[str]):
+    """The closure counter of the live stats. The 60-second summary line clears it, so the
+    probe keeps the cleared counts in `cleared`, and `all()` gives every closure since start."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cleared: Counter[str] = Counter()
+
+    def clear(self) -> None:
+        self.cleared.update(self)
+        super().clear()
+
+    def all(self) -> Counter[str]:
+        return self.cleared + Counter(self)
+
+
+def keep_closures(stats: live_stats.LiveStats) -> KeptCounter:
+    kept = KeptCounter()
+    stats.closures = kept
+    return kept

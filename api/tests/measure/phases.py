@@ -85,6 +85,7 @@ class Context:
     frames: clients.Frames = field(default_factory=clients.Frames)
     access_times: list[tuple[float, float, int]] = field(default_factory=list)
     live: list[clients.LiveClient] = field(default_factory=list)
+    closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
 
     async def refetch(self, token: str, topic: str, message: dict[str, Any]) -> None:
         """The web client's reload after an event: background, so no user marker."""
@@ -201,12 +202,12 @@ async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[st
     for token in tokens:
         with contextlib.suppress(OSError):
             sockets.append(await clients.slow_client(ctx.url, ctx.origin, token, topic))
-    before = Counter(ctx.app.state.live_registry.stats.closures)
+    before = ctx.closures.all()
     await hold(seconds)
     closed_by_server = sum(1 for sock in sockets if clients.aborted(sock))
     for sock in sockets:
         sock.close()
-    closures = Counter(ctx.app.state.live_registry.stats.closures) - before
+    closures = ctx.closures.all() - before
     return {
         "slow_clients": len(sockets),
         "closed_by_server": closed_by_server,

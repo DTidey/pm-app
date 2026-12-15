@@ -106,6 +106,7 @@ async def measure(url: str, options: argparse.Namespace) -> dict[str, Any]:
             async with app.router.lifespan_context(app), serve(app) as live_url:
                 driver = Driver(phases.AsgiTransport(app), fake_issuer.ORIGIN, options.seed)
                 ctx = phases.Context(app, live_url, fake_issuer.ORIGIN, fixture, driver, samples)
+                ctx.closures = probes.keep_closures(app.state.live_registry.stats)
                 result = await run_phases(ctx, made, options)
         result["select_1_round_trip"] = floor.as_dict()
         return result
@@ -157,6 +158,7 @@ async def run_phases(
         "spare_memberships": len(memberships),
         "phases": [phases.summarise(ctx, window) for window in windows],
         "all_statuses": {str(k): v for k, v in sorted(ctx.driver.log.statuses().items())},
+        "closures_whole_run": dict(ctx.closures.all()),
     }
 
 
@@ -276,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     out.write_text(json.dumps(result, indent=2, default=str), "utf-8")
     print(text_report(result))
+    print(f"live closures of the whole run: {result['closures_whole_run']}")
     print(f"result: {out}")
     return 0
 

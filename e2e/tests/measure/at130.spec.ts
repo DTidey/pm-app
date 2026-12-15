@@ -165,12 +165,21 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   let socket: WebSocketRoute | null = null;
   let server: WebSocketRoute | null = null;
   const frames: number[] = [];
+  // The topics of B that the server confirmed with `subscribed` on the current connection.
+  const subscribed = new Set<string>();
   await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     const upstream = route.connectToServer();
-    route.onMessage((message) => upstream.send(message));
+    const topics = new Map<string, string>();
+    route.onMessage((message) => {
+      const sent = JSON.parse(String(message)) as { type?: string; sub?: string; topic?: string };
+      if (sent.type === "subscribe") topics.set(String(sent.sub), String(sent.topic));
+      upstream.send(message);
+    });
     upstream.onMessage((message) => {
-      const type = (JSON.parse(String(message)) as { type?: string }).type ?? "";
+      const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
+      const type = frame.type ?? "";
       if (["column.changed", "task.changed", "task.left_board", "view.refetch"].includes(type)) frames.push(Date.now());
+      if (type === "subscribed") subscribed.add(topics.get(String(frame.sub)) ?? "");
       route.send(message);
     });
     socket = route;
@@ -188,6 +197,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     (socket as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" });
     (server as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" });
     socket = null;
+    subscribed.clear();
     return dropped;
   }
 
@@ -212,7 +222,12 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   }
 
   // One change: arm B, let A save, wait for the paint or the miss, and emit the sample.
-  async function change(step: Step, check: string, id: string, extra: Record<string, unknown>, act: () => Promise<Saved>, pattern: RegExp): Promise<boolean> {
+  // B is live for a view when the server confirmed its topic on the current connection.
+  async function live(topic: string): Promise<void> {
+    await expect.poll(() => subscribed.has(topic), { message: `subscribed ${topic}`, timeout: 60_000 }).toBe(true);
+  }
+
+  async function change(step: Step, topic: string, check: string, id: string, extra: Record<string, unknown>, act: () => Promise<Saved>, pattern: RegExp): Promise<boolean> {
     counter += 1;
     const key = `c${counter}`;
     await b.evaluate(({ key: k, check: c, id: target, extra: e, limit }) => {
@@ -231,7 +246,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     }, { key, ack: saved.ack, limit: MISS_MS });
     const frame = frames.find((at) => at >= saved.start) ?? null;
     emit("PM-MEASURE", { key, kind: step.kind, mode: step.mode, start: saved.start, ack: saved.ack, paint: painted, frame, dropped });
-    if (step.mode === "reconnect") await expect(b.getByText("Live", { exact: true })).toBeVisible({ timeout: 60_000 });
+    if (step.mode === "reconnect") await live(topic);
     await pause(PAUSE_MS);
     return true;
   }
@@ -240,7 +255,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
 
   await test.step("B views the largest board", async () => {
     await b.goto(`/projects/${BOARD}`);
-    await expect(b.getByText("Live", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await live(`project-board:${BOARD}`);
     await expect.poll(async () => (await todo()).length, { timeout: 60_000 }).toBeGreaterThan(10);
   });
 
@@ -252,12 +267,12 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
         let done: boolean;
         if (step.kind === "reorder") {
           const id = ids[5];
-          done = await change(step, "up", id, { before: 5 }, () => save(a, "POST", `/api/v1/tasks/${id}/reorder`, { board: "project", column: "todo", to: "top" }), pattern);
+          done = await change(step, `project-board:${BOARD}`, "up", id, { before: 5 }, () => save(a, "POST", `/api/v1/tasks/${id}/reorder`, { board: "project", column: "todo", to: "top" }), pattern);
         } else {
           const id = ids[1];
           const task = await read<{ workflow_revision: number; scope_revision: number }>(a, `/api/v1/tasks/${id}`);
           const body = { status: "in_progress", expected_workflow_revision: task.workflow_revision, expected_scope_revision: task.scope_revision };
-          done = await change(step, "left", id, {}, () => save(a, "POST", `/api/v1/tasks/${id}/move`, body), pattern);
+          done = await change(step, `project-board:${BOARD}`, "left", id, {}, () => save(a, "POST", `/api/v1/tasks/${id}/move`, body), pattern);
         }
         if (done) break;
       }
@@ -270,7 +285,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
       const id = tasks[Math.floor((index * tasks.length) / TASK_PLAN.length)];
       if (!b.url().endsWith(`/tasks/${id}`)) {
         await b.goto(`/tasks/${id}`);
-        await expect(b.getByText("Live", { exact: true })).toBeVisible({ timeout: 60_000 });
+        await live(`task:${id}`);
         await expect(b.getByRole("heading", { level: 2 })).toBeVisible();
       }
       const pattern = new RegExp(`/api/v1/tasks/${id}$`);
@@ -280,7 +295,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
         const revision = (JSON.parse(detail.body) as { detail_revision: number }).detail_revision;
         const title = `Measure 033 edit ${counter + 1}`;
         const act = () => save(a, "PATCH", `/api/v1/tasks/${id}`, { title }, { "If-Match": `"${revision}"` });
-        if (await change(step, "title", id, { title }, act, pattern)) break;
+        if (await change(step, `task:${id}`, "title", id, { title }, act, pattern)) break;
       }
     }
   });

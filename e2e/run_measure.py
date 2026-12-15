@@ -205,6 +205,11 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
             "zero_ms": sum(1 for s in samples if s["paint"] is not None and s["paint"] < s["ack"]),
         },
         "save_time": {**saves.as_dict(), "pass": saves.passes(stats.WRITE_THRESHOLD_MS)},
+        # The delayed-request saves wait 750 ms on purpose (AT-130.10), so this series leaves
+        # them out. It is the save time of the network path as it is.
+        "save_time_without_injected_delays": stats.Summary.of(
+            [s["ack"] - s["start"] for s in samples if not s["mode"].startswith("delayed")]
+        ).as_dict(),
         "completeness": {
             "saved": len(output["PM-MEASURE-SAVED"]),
             "in_sample": len(samples),
@@ -276,6 +281,8 @@ def give_sessions(run: harness.Run) -> dict[str, str]:
 
 
 def run_browsers(run: harness.Run, env: Mapping[str, str]) -> tuple[int, list[str]]:
+    # Created here, by this user: Docker would create a missing mount point as root.
+    run.results.mkdir(parents=True, exist_ok=True)
     env_file = run.folder / "measure.env"
     harness.write_env_file(env_file, env)
     command = harness.runner_command(run, os.getuid(), os.getgid())
@@ -329,6 +336,9 @@ def measure(run: harness.Run, changes: int) -> int:
     try:
         env = {"PM_E2E_MEASURE": "at130", "PM_E2E_TOKEN_A": tokens[a], "PM_E2E_TOKEN_B": tokens[b]}
         env |= {"PM_E2E_BOARD": board, "PM_E2E_CHANGES": str(changes)}
+        # The delayed-response change fetches the answer in Node (route.fetch). Node then trusts
+        # the throwaway CA of the run too. The certificate check stays on.
+        env["NODE_EXTRA_CA_CERTS"] = "/run/pm-e2e/ca.pem"
         status, lines = run_browsers(run, env)
     finally:
         thread.stop()
