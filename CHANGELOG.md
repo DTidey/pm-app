@@ -319,6 +319,7 @@ Release policy:
   - `subscription.closed` on the user topic clears the count and the rows through the existing inbox denial and reads `/me`. A `401` and a 4001 close take the existing session-end path
   - no reload and no poll sends the user-action marker. An API test shows that a poll leaves the idle clock unchanged
   - no server code change: every write that spec 025 names already publishes `notifications.changed`. A Playwright case with two browser sessions, and one with a blocked socket and the Playwright clock
+  - review round 2: polling runs only while the live connection is not open, the inbox indicator shows and the tab is visible. Each poll comes at least 60 seconds after the last reload, also across tab, connection and resume changes. A resume stops polling until `/me` answers. The inbox refresh reads past the old bottom row, so a late row below a full page shows. The feed gets the live client from the live context
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

@@ -126,34 +126,44 @@ Each write of spec 025 that changes an inbox publishes `notifications.changed` t
 - The client accepts `notifications.changed {sub}` for an open subscription. It goes to the `frame` handler of the subscription. A frame of an unknown or old `sub` changes nothing, as for the other frame types.
 
 ### The notification feed (`web/src/useNotificationFeed.ts`)
-`useNotificationFeed(client, userId, onAccessLost)` returns a number, the reload signal. Each reload adds 1 to it. The App calls it once.
-- `userId` is the ID of the signed-in user when the user bar shows the inbox indicator. That is, the role is Contributor or administrator and the inbox is not denied (packet 031, round 4). Otherwise `userId` is null, and the feed subscribes to nothing and polls nothing.
-- Subscription: while a client and a `userId` exist, the feed subscribes to `user:{userId}` through the client of `useLiveClient()`. A new session gives a new client, so the feed subscribes once for each signed-in session. The unmount sends `unsubscribe`.
+The App mounts one `NotificationFeed` component under `LiveContext.Provider` (round 2). The component gets the shared client of the session with `useLiveClient()`. It calls `onReload` for each reload. The App then adds 1 to a reload signal.
+- One rule in the App decides the inbox indicator (round 2). `inboxIndicator` holds when the session is signed in, the role is Contributor or administrator, and the inbox is not denied (packet 031, round 4). `inboxIndicatorShown` also needs that no resume hides the content.
+- `userId` is the ID of the signed-in user while `inboxIndicator` holds. Otherwise it is null, and the feed subscribes to nothing and polls nothing.
+- `indicatorShown` is `inboxIndicatorShown`. The feed polls only while it holds.
+- Subscription: while a client and a `userId` exist, the feed subscribes to `user:{userId}`. A new session gives a new client, so the feed subscribes once for each signed-in session. The unmount sends `unsubscribe`.
 - `notifications.changed`: the frame opens a 300 ms window (DEC-31.4). The window starts at the first frame and does not restart. When it ends, one reload runs.
 - `subscribed`: one reload runs at once. This also covers the reconnect. The server sends events only after its subscribe snapshot, so nothing is missed (RT-07).
 - `view.refetch`: the window closes, and one reload runs at once. The inbox reload replaces the rows, so a row that the reload does not return goes (AC-29 rule 2).
 - `subscription.closed {reason: access}` and `error {code: not_found}`: the window closes, and the feed calls `onAccessLost`. The App runs its existing inbox denial (packet 031, round 4): the count and the rows go at once, and the App reads `/me` again. When `/me` answers with the inbox role, the denial ends and the feed subscribes again.
-- Another `error` code, for example `limit`: no purge. The subscription is not confirmed, so the polling fallback runs.
+- Another `error` code, for example `limit`: no purge and no polling (round 2). Spec 025 has no rule for this case. Refer to "Follow-ups".
 - A close of the connection (the `reset` handler): the window closes. A 4001 close takes the session-end path of the App.
 
-The polling fallback:
-- The feed is live when the client state is `open` and the server confirmed the `user:{userId}` subscription. Packet 029 names the client state as the input of the polling rule. This packet adds the confirmation, so that an `error {code: limit}` also starts polling.
+The polling fallback (round 2):
 - The feed polls when all three hold (NT-03, spec 025 section f):
-  - the feed is not live
-  - `userId` is not null, that is, the inbox indicator is visible
+  - the live connection is not open, that is, the client state is not `open` (packet 029 Follow-up)
+  - the inbox indicator shows (`inboxIndicatorShown`)
   - the page is not hidden (`document.visibilityState`).
-- Interval: 60 seconds (DEC-45.7). The interval starts when the three conditions start to hold. Each tick runs one reload.
-- A hidden page stops the interval. When the page shows again and the other two conditions hold, one reload runs at once, and a new interval starts.
-- When the feed becomes live, the interval stops. The `subscribed` reload is the single reload of AT-64.
+- A pending or refused user subscription on an open connection does not start polling.
+- The feed keeps the time of the last reload of any kind in a ref. A frame, `subscribed`, `view.refetch` and a poll all set it. It survives every change of the three conditions.
+- A poll runs only when 60 seconds or more passed since the last reload (DEC-45.7, "at most every 60 seconds"). Then the next poll comes 60 seconds later.
+- When the three conditions start to hold, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise it waits for the rest of the 60 seconds. This applies to a return to a visible tab, a drop of the connection and the end of a resume.
+- So a restart of the timer never brings a poll forward. It also never postpones a poll past 60 seconds after the last reload while the conditions hold.
+- When the connection opens, polling stops. The `subscribed` reload is the single reload of AT-64.
 
 ### A reload
 A reload adds 1 to the signal. Two views read it:
 - `InboxLink` (the count) reads `GET /api/v1/me/notifications/unread-count` again. The request carries no marker (`background`, SES-01 item 4).
-- `Inbox` (only when the inbox page is open) calls the refresh of packet 031 (`reload()` of `useInbox`). It reads from the top until it holds at least as many rows as the list shows, then replaces the list. Each request carries no marker. Rows are keyed by notification ID, so no row shows twice (DEC-45 build-plan condition 1).
+- `Inbox` (only when the inbox page is open) calls the refresh of packet 031 (`reload()` of `useInbox`). It reads from the top and then replaces the list. Each request carries no marker. Rows are keyed by notification ID, so no row shows twice (DEC-45 build-plan condition 1).
+- Round 2: the refresh reads pages until it holds the old bottom row and at least one row after it, or the cursor ends. So a late row next to the old bottom row shows, also when the shown rows fill whole pages (AT-64.13).
+- With no old rows, one page is enough.
+- The old bottom row can be gone, for example after a Mark read in the Unread filter. Then the reads end at one page more than the old row count.
+- The refresh never filters by time (spec 025 section f).
 - An inbox that is not open sends no list request.
 
 ### Session rules (AC-29, DEC-48)
-- A `401` of any reload or poll goes to `onSignedOut` of the view. The App takes the packet 051 path: it purges and reads `/me`.
+- A `401` of any reload or poll goes to `onSignedOut` of the view. The App takes the packet 051 path (packet 051 AC10):
+  - `401 session_changed`: the App closes the protected screens and reads `/me` again. `/me` decides.
+  - `401 unauthenticated`: the App purges the session and shows the sign-in link, with no new `/me` read.
 - A 4001 close takes the packet 029 path: the App ends the session and reads `/me`.
 - A `403` of a reload takes the packet 031 inbox denial.
 - This packet adds no session logic.
@@ -161,23 +171,24 @@ A reload adds 1 to the signal. Two views read it:
 ### Examples
 - B has the inbox open and the connection is live. A assigns B to a task. About 300 ms after the frame, the count reads "Inbox (1 unread)" and the row shows at the top.
 - The network blocks the WebSocket of B. The count and the open inbox reload every 60 seconds. A assigns B. The row shows at the next poll, within 60 seconds.
-- B switches to another tab for 5 minutes. No poll runs. B comes back. One reload runs at once.
+- B switches to another tab for 5 minutes. No poll runs. B comes back. The resume reads `/me`. When it answers, one reload runs at once, because more than 60 seconds passed.
+- B hides the tab for 2 seconds just after a poll. No reload runs on the return. The next poll comes 60 seconds after the last one.
 - The connection of B returns. The server confirms the subscription. The count and the inbox reload once. Polling stops.
 
 ## Acceptance criteria
 - AC1: No server code changes. Each write of the publish table publishes `notifications.changed` for its user in the transaction of the write. The named existing tests prove it, and they pass.
-- AC2: The App runs one notification feed for the signed-in session. For a Contributor or an administrator with the inbox indicator, the feed subscribes to `user:{me.id}` through `useLiveClient()`. A Portfolio viewer, a signed-out tab and a denied inbox subscribe to nothing and poll nothing. A new session closes the old subscription and opens a new one. The unmount sends `unsubscribe`.
+- AC2: The App runs one notification feed for the signed-in session, under `LiveContext.Provider`. For a Contributor or an administrator with the inbox indicator, the feed subscribes to `user:{me.id}` through `useLiveClient()`. A Portfolio viewer, a signed-out tab and a denied inbox subscribe to nothing and poll nothing. A new session closes the old subscription and opens a new one. The unmount sends `unsubscribe`.
 - AC3: `web/src/live.ts` accepts `notifications.changed` for an open `sub` and passes it to the frame handler. A frame of an unknown `sub` changes nothing.
 - AC4: Each `notifications.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the count reloads once, and an open inbox runs one refresh from the top. The count and the rows show the new data. This covers an assignment, a Mark read in another tab and the purge invalidation (AT-64.8, AT-64.10).
 - AC5: After each `subscribed`, also after a reconnect, the count and an open inbox reload once at once. `view.refetch` closes the window and reloads once at once, and a row that the reload does not return goes.
-- AC6: The feed can be not live while the page is not hidden. Then the count and an open inbox reload every 60 seconds and not more often. A closed inbox sends no list request. An `error {code: limit}` on the user topic counts as not live.
-- AC7: A hidden page sends no poll. When the page shows again while the feed is not live, one reload runs at once, and the interval starts again. When the feed becomes live, polling stops.
-- AC8: The reload of the inbox starts from the top and replaces the list. A late notification that commits below the loaded cutoff shows after the reload (AT-64.13). No notification ID shows twice after a reload, a reconnect or a poll.
+- AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
+- AC7: A hidden page sends no poll. When the polling conditions start to hold again, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise the next poll comes 60 seconds after the last reload. Flips of the connection state never put two polls less than 60 seconds apart. When the connection opens, polling stops.
+- AC8: The reload of the inbox starts from the top and replaces the list. It reads until it holds the old bottom row and one row after it, or the cursor ends. A late notification that commits below the loaded cutoff shows after the reload, also below a full page (AT-64.13). No notification ID shows twice after a reload, a reconnect or a poll.
 - AC9: Every live reload, reconnect reload and poll request carries no `X-PM-Interaction` header. A pytest test proves that the two poll requests, the count and the inbox page without the marker, leave `last_user_activity_at` unchanged (AT-66.4).
-- AC10: `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic clear the count and the inbox rows at once. The existing inbox denial does this, and it reads `/me` again. A `401` of a reload or a poll takes the packet 051 session-end path. A 4001 close takes the packet 029 path. After either, no feed request goes out.
+- AC10: `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic clear the count and the inbox rows at once. The existing inbox denial does this, and it reads `/me` again. A `401` of a reload or a poll takes the packet 051 path. After `401 session_changed`, the App reads `/me` again. After `401 unauthenticated`, it purges and shows the sign-in link with no new `/me` read. A 4001 close takes the packet 029 path and reads `/me`. After each of these, no feed request goes out.
 - AC11: `e2e/tests/live-notifications.spec.ts` has two cases with two browser sessions:
   - Live: A assigns B. The open inbox and the count of B update without a reload (AT-64.1, AT-64.2). A Mark read in one tab of B lowers the count in another tab of B.
-  - Blocked socket: the WebSocket of B is blocked. With the Playwright clock, the count and the inbox poll once each 60 seconds, without the marker (AT-64.3). A new notification shows within one interval (AT-64.4). When the socket returns, the subscription is confirmed. The list and the count reload once (AT-64.6, AT-64.9). A new assignment arrives live (AT-64.5), and no row shows twice (AT-64.7).
+  - Blocked socket: the WebSocket of B is blocked. With the Playwright clock, the count and the inbox poll once each 60 seconds, without the marker (AT-64.3). A new notification shows within one interval (AT-64.4). When the socket returns, the subscription is confirmed. The list and the count reload exactly once (AT-64.6, AT-64.9). A new assignment arrives live (AT-64.5), and no row shows twice (AT-64.7).
   - `make e2e-dev` passes every test.
 - AC12: No migration, no dependency and no file in `api/src/` changes. `CHANGELOG.md`, `log/changelog-2026-12-15.md`, the test plan and the PR draft describe the packet.
 
@@ -191,24 +202,25 @@ A reload adds 1 to the signal. Two views read it:
 
 ## Edge cases
 - A frame arrives while a poll reload runs. Both reloads run. The newest inbox load wins (packet 031).
-- The connection flaps between `connecting` and `waiting` while it never opens. The feed stays not live, so the interval does not restart.
-- The App hides the content during a resume (packet 029). The feed keeps its state. The resume reads `/me` itself.
-- A Load more is in flight when a reload starts. The reload starts a new load generation, so the Load more answer is dropped (packet 031). The reload reads at least as many rows as the list showed.
+- The connection flips between `open` and `waiting`, for example when each attempt opens and closes at once. Each flip restarts the timer from the kept time of the last reload, so the polls stay 60 seconds apart.
+- The App hides the content during a resume (packet 029). The feed keeps its subscription but polls nothing until `/me` answers. A failed `/me` read keeps the content hidden, and the feed polls nothing.
+- A Load more is in flight when a reload starts. The reload starts a new load generation, so the Load more answer is dropped (packet 031). The reload reads past the old bottom row.
 - A Portfolio viewer gets no subscription, so the server never answers it with `not_found`.
 
 ## Test guidance
 - AC1 -> the existing tests of the publish table
 - AC2, AC4, AC5, AC6, AC7, AC10 -> `web/src/NotificationLive.test.tsx` (new, App with a fake socket and fake timers)
 - AC3 -> `web/src/live.test.ts`
-- AC8 -> `web/src/NotificationLive.test.tsx` (a late row below the cutoff, no duplicates). The server part: `api/tests/test_inbox_late_commit.py`
+- AC8 -> `web/src/NotificationLive.test.tsx` (a late row below the cutoff and below a full page, no duplicates), `web/src/Inbox.test.tsx` (`refreshDone` and the full-page refresh). The server part: `api/tests/test_inbox_late_commit.py`
 - AC9 -> `web/src/NotificationLive.test.tsx` (no marker), `api/tests/test_inbox_poll_activity.py` (new)
 - AC11 -> `e2e/tests/live-notifications.spec.ts` in `make e2e-dev`
 - AC12 -> `git diff --stat origin/main`, review of the documents
 
 ## Follow-ups
 - Packet 033: the live measurements, also the time from an assignment to the count of the recipient.
+- Docs sync (spec 025 section f and ARCHITECTURE.md 6.6) must decide one gap. The connection can be open while the server refuses the user subscription, for example with `error {code: limit}`. The client then gets no live notification and does not poll. This packet follows spec 025 as written and does not poll in this case.
 - The docs packet after Increment 2:
-  - ARCHITECTURE.md 6.6: the polling rule "not live" includes an unconfirmed user subscription.
+  - ARCHITECTURE.md 6.6: the time of the last reload as the base of "at most every 60 seconds".
   - `docs/acceptance/increment-2-catalogue.md`: the evidence of the 12 cases of packet 032.
 
 ## Risks and open items
@@ -219,6 +231,22 @@ A reload adds 1 to the signal. Two views read it:
 ## Decision log
 - 2026-12-15: No server change. Reason: each publish that spec 025 requires is on main with a test (the publish table).
 - 2026-12-15: One feed in the App, not in the inbox. Reason: the count needs the subscription on every screen, and the build plan asks for one subscription for each session.
-- 2026-12-15: The feed is live only when the subscription is confirmed. Reason: an open connection with a denied or limited user subscription delivers no notification.
+- 2026-12-15: The feed is live only when the subscription is confirmed. Reason: an open connection with a denied or limited user subscription delivers no notification. Superseded in round 2.
+- 2026-12-15 (round 2): The polling input is the client state `open` only. Reason: spec 025 section f says "the live connection is not open". The limit case goes to "Follow-ups".
+- 2026-12-15 (round 2): One kept time of the last reload governs every poll. Reason: RT-04 and NT-03 say "at most every 60 seconds", also across visibility and connection changes.
+- 2026-12-15 (round 2): One App rule for the indicator and the feed. Reason: spec 025 section f polls only while the indicator is visible, and a resume hides it.
+- 2026-12-15 (round 2): The feed is a component under the live context. Reason: AC2 names `useLiveClient()`. The component needs no new session logic.
+- 2026-12-15 (round 2): The inbox refresh reads past the old bottom row. Reason: a late row below a full page landed on the next page and stayed hidden.
 - 2026-12-15: The access closure reuses the inbox denial of packet 031. Reason: it already clears the count and the rows and reads `/me`. The brief forbids new session logic.
 - 2026-12-15: The E2E case uses the Playwright clock. Reason: spec 025 and the E2E harness have no test-only interval, and a 60-second real wait is slow.
+
+## Review round 2
+Codex reviewed tip `c75516f`. All seven findings are fixed:
+1. The polling input is the client state `open` only. A pending or refused user subscription on an open connection does not poll. The limit case is a Follow-up.
+2. One kept time of the last reload governs every poll. A return to a visible tab, a drop and the end of a resume reload at once only after 60 seconds or more.
+3. One App rule decides the inbox indicator and the feed. A resume that hides the indicator stops polling until `/me` answers.
+4. The inbox refresh reads past the old bottom row, so a late row below a full page shows.
+5. The feed is a component under `LiveContext.Provider`, and it gets the client with `useLiveClient()`.
+6. AC10 describes both `401` outcomes of packet 051.
+7. The Playwright case counts exactly one reload after `subscribed`. The Vitest reconnect case fakes the timers before the disconnect.
+

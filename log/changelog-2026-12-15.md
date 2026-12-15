@@ -138,3 +138,36 @@
 - `tests/test_e2e_runner.py` forbids fixed waits in the Playwright files.
 - The case needs to show that the row is absent before the next tick. The paused clock runs no poll and the socket is blocked, so nothing can bring the row. An in-page API read shows that the notification is on the server. The absence check then needs no wait.
 
+# Packet 032, review round 2
+
+## Why the polling input is the connection state only
+- Spec 025 section f polls when "the live connection is not open". Packet 029 names the client state as that input.
+- Round 1 also counted a pending or refused user subscription as not live. That goes beyond spec 025, so round 2 removes it.
+- The open connection with `error {code: limit}` is now a gap: no live notification and no poll. The spec records it as a Follow-up for spec 025 and ARCHITECTURE.md 6.6.
+
+## Why one kept time of the last reload
+- Round 1 reloaded at once on each return to a visible tab, also seconds after a poll. RT-04 and NT-03 say "at most every 60 seconds".
+- The feed now keeps the time of the last reload in a ref. Every reload sets it: a frame, `subscribed`, `view.refetch` and a poll.
+- The polling timer counts from that time. A restart never brings a poll forward and never postpones it past 60 seconds after the last reload.
+- This also answers the round 1 concern about refused reconnects that open and close at once. Each flip restarts the timer from the same kept time.
+
+## Why one rule for the indicator and the feed
+- A resume hides the signed-in content, also the inbox indicator, until `/me` answers. Round 1 still polled then.
+- `inboxIndicator` decides when the indicator renders. `inboxIndicatorShown` adds the resume. The feed subscribes on the first and polls on the second, so the two cannot drift apart.
+- The subscription stays open during a resume. A resume therefore sends no `unsubscribe` and no new `subscribe`.
+
+## Why the refresh reads past the old bottom row
+- Round 1 stopped when the refresh held the old row count. With 50 rows on one full page, a late row just below the old bottom row lands on page two and stayed hidden.
+- The refresh now reads until it holds the old bottom row and one row after it. A late row next to the old bottom row then shows. Time plays no part (spec 025 section f).
+- When the old bottom row is gone, for example after Mark read in the Unread filter, the reads end at one page more than the old row count. Without this bound, the refresh can read the whole inbox.
+- The packet 031 test of a full page now shows the late row at once instead of after Load more.
+
+## Why the feed is a component
+- AC2 names `useLiveClient()`. The App created the client with `useLiveSession()` and passed it in directly.
+- `NotificationFeed` renders nothing. It sits under `LiveContext.Provider` and calls `onReload`, which adds 1 to a signal of the App. So it uses the same shared client, with no new session logic.
+
+## Why the Vitest timing cases changed
+- The feed counts from `Date.now()`, so the timing cases fake `Date` too.
+- `mark()` sends `view.refetch` under the fake clock. That sets the last reload at a known time, so a case can check 1 ms before and at the 60-second mark.
+- A polling timer that started under real timers never fires on the fake clock. A case therefore starts its timer on the fake clock, through a drop or a quick resume (`resumeOnFakeClock()`). The mutation runs showed two cases that passed for this reason before the fix.
+
