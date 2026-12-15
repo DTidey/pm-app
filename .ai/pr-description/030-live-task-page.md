@@ -100,7 +100,7 @@
   - run B (`4384fd0f84c5`, tip `846aa0c`): 44 passed (3.0 minutes).
 - [x] `UV_NO_SYNC=1 make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
-- Red to green: the test plan, "Round 2", records the 11 red tests of findings 1 and 2 and the mutation runs of findings 3 and 4.
+- Red to green: the test plan, "Round 2", records the results. Findings 1 and 2 had 11 red tests. Findings 3 and 4 used mutation runs.
 
 ## Catalogue cases
 The test plan maps the 15 atomic cases of packet 030 (AT-31.6, AT-62.5, AT-62.19, AT-62.20, AT-63.1 to AT-63.7, AT-65.2, AT-65.7 to AT-65.9) to tests.
