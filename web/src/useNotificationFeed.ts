@@ -51,7 +51,9 @@ export function useNotificationFeed(client: LiveClient | null, props: FeedProps)
   const accessLost = useCallback(() => latest.current.onAccessLost(), []);
   useInboxSubscription(client, props.userId, reload, accessLost);
   const open = useConnectionOpen(client);
-  usePolling(props.userId !== null && props.indicatorShown && !open, reload, lastReload);
+  // Round 4 (finding 5): the timer checks the connection and the tab again when it fires.
+  const allowed = useCallback(() => client?.state !== "open" && document.visibilityState !== "hidden", [client]);
+  usePolling(props.userId !== null && props.indicatorShown && !open, reload, lastReload, allowed);
 }
 
 // Spec 025 section f, packet 029 Follow-up: the client state `open` or not is the polling input.
@@ -125,7 +127,12 @@ function useInboxSubscription(
 // NT-03, RT-04: while `active` and the page is not hidden, reload at most every 60 seconds,
 // counted from `lastReload`. A restart never brings a poll forward and never postpones it past
 // 60 seconds after the last reload.
-function usePolling(active: boolean, reload: () => void, lastReload: { readonly current: number }): void {
+function usePolling(
+  active: boolean,
+  reload: () => void,
+  lastReload: { readonly current: number },
+  allowed: () => boolean,
+): void {
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
   useEffect(() => {
     const changed = () => setVisible(document.visibilityState !== "hidden");
@@ -140,6 +147,11 @@ function usePolling(active: boolean, reload: () => void, lastReload: { readonly 
     const next = () => {
       const wait = Math.max(0, lastReload.current + POLL_INTERVAL_MS - Date.now());
       timer = setTimeout(() => {
+        // Round 4: the connection can have opened, or the tab hidden, before React ran the
+        // effect again. Then send nothing. That state change restarts this effect.
+        if (!allowed()) {
+          return;
+        }
         // A live reload can have run in the wait: count from it.
         if (Date.now() - lastReload.current >= POLL_INTERVAL_MS) {
           reload();
@@ -149,5 +161,5 @@ function usePolling(active: boolean, reload: () => void, lastReload: { readonly 
     };
     next();
     return () => clearTimeout(timer);
-  }, [active, visible, reload, lastReload]);
+  }, [active, visible, reload, lastReload, allowed]);
 }

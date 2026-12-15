@@ -560,6 +560,24 @@ test("a failed /me read of a resume keeps the indicator hidden and polls nothing
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
 });
 
+// Round 4 (finding 5): the tab hides, and the poll comes due before the App hears of it. The timer
+// checks the tab again when it fires and sends nothing. When the tab shows again, the overdue poll
+// runs at once
+test("a poll that comes due in a hidden tab sends nothing", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  // No visibilitychange event yet: the effect still runs its timer
+  visibility = "hidden";
+  await advance(MINUTE);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  setVisibility("hidden");
+  await resumeOnFakeClock();
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+});
+
 // AC7 (AT-64.5): when the connection returns, polling stops, and live delivery runs again
 test("polling stops when the connection is open again", async () => {
   const mock = await openApp("/nowhere", {});
@@ -624,7 +642,9 @@ const range = (from: number, count: number) => Array.from({ length: count }, (_,
 
 // Open the inbox with 50 shown rows of a longer list, go live, and let the subscribed reload run.
 // That first refresh learns the first row after the shown range.
-async function longInbox(list: InboxItem[]) {
+// Round 4: the load also reads the row after the page (2 list requests). `beforeLive` runs after
+// that, before the first refresh.
+async function longInbox(list: InboxItem[], beforeLive: (server: ReturnType<typeof pagingServer>) => void = () => undefined) {
   const server = pagingServer(list);
   const mock = stubApi({ "GET /api/v1/me": () => json(ME) });
   mock.mockImplementation(async (input, init) => {
@@ -639,31 +659,49 @@ async function longInbox(list: InboxItem[]) {
   render(<App />);
   await screen.findByText("Ada Lovelace");
   await waitFor(() => expect(rows()).toHaveLength(INBOX_PAGE_SIZE));
-  await waitFor(() => expect(listReads(mock)).toBe(1));
+  await waitFor(() => expect(listReads(mock)).toBe(2));
+  await settle();
+  beforeLive(server);
   const live = await goLive();
-  await waitFor(() => expect(listReads(mock)).toBe(3));
+  await waitFor(() => expect(listReads(mock)).toBe(4));
   await settle();
   return { server, mock, ...live };
 }
 
-// AC8 (round 3, AT-64.13): 50 shown rows, then 50 newer rows and a late row just below the old
-// bottom row, on page three. The refresh reads until a row follows the old bottom row, and the
-// late row shows once. The old row after the range stays for Load more
-test("a late row below the old bottom row shows after 50 newer rows", async () => {
+// AC8 (round 4, finding 1, AT-64.13): 50 shown rows, then 60 newer rows (more than one page) and a
+// late row just below the old bottom row. The refresh reads with no page cap until it reaches the
+// saved row after the range, and the late row shows once. The saved row stays for Load more
+test("a late row below the old bottom row shows after 60 newer rows", async () => {
   const { server, mock, socket, sub } = await longInbox([...range(100, 50), ...range(200, 60)]);
   expect(rows()).toEqual(range(100, 50).map((item) => item.task.display_id));
-  server.data.rows = [...range(300, 50), ...range(100, 50), note(1), ...range(200, 60)];
+  server.data.rows = [...range(300, 60), ...range(100, 50), note(1), ...range(200, 60)];
   socket.frame({ type: "notifications.changed", sub });
-  await waitFor(() => expect(rows()).toHaveLength(101));
+  await waitFor(() => expect(rows()).toHaveLength(111));
   expect(rows().filter((id) => id === "T-1")).toHaveLength(1);
   expect(rows().at(-1)).toBe("T-1");
   expect(rows()).not.toContain("T-200");
-  expect(listReads(mock)).toBe(6);
+  expect(listReads(mock)).toBe(7);
   // Load more after the refresh: no gap and no repeated row
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-  await waitFor(() => expect(rows()).toHaveLength(150));
-  expect(rows().slice(100, 103)).toEqual(["T-1", "T-200", "T-201"]);
-  expect(new Set(rows()).size).toBe(150);
+  await waitFor(() => expect(rows()).toHaveLength(160));
+  expect(rows().slice(110, 113)).toEqual(["T-1", "T-200", "T-201"]);
+  expect(new Set(rows()).size).toBe(160);
+});
+
+// AC8 (round 4, finding 2): a late row commits just below the old bottom row before the first
+// refresh. The load saved the row after the range, so the late row shows and never becomes the
+// saved row: a second late row next to it shows too
+test("a late row before the first refresh shows, and so does the next one", async () => {
+  const { server, socket, sub } = await longInbox([...range(100, 50), ...range(200, 60)], (paging) => {
+    paging.data.rows = [...range(100, 50), note(1), ...range(200, 60)];
+  });
+  await waitFor(() => expect(rows()).toHaveLength(51));
+  expect(rows().at(-1)).toBe("T-1");
+  server.data.rows = [...range(100, 50), note(1), note(2), ...range(200, 60)];
+  socket.frame({ type: "notifications.changed", sub });
+  await waitFor(() => expect(rows()).toHaveLength(52));
+  expect(rows().slice(-2)).toEqual(["T-1", "T-2"]);
+  expect(rows()).not.toContain("T-200");
 });
 
 // AC6, AC8 (round 3): refreshes of an unchanged inbox show the same rows and send the same number
@@ -673,12 +711,12 @@ test("refreshes of an unchanged long inbox keep the rows and the request count",
   const shown = rows();
   for (let refresh = 1; refresh <= 3; refresh += 1) {
     socket.frame({ type: "notifications.changed", sub });
-    await waitFor(() => expect(listReads(mock)).toBe(3 + 2 * refresh));
+    await waitFor(() => expect(listReads(mock)).toBe(4 + 2 * refresh));
     await settle();
     expect(rows()).toEqual(shown);
   }
   await settle();
-  expect(listReads(mock)).toBe(9);
+  expect(listReads(mock)).toBe(10);
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await waitFor(() => expect(rows()).toHaveLength(100));
   expect(rows()).toEqual([...range(100, 50), ...range(200, 50)].map((item) => item.task.display_id));
@@ -691,7 +729,7 @@ test("Mark read on a long inbox keeps the range and the request count", async ()
   const shown = rows();
   mock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
   fireEvent.click(screen.getAllByRole("button", { name: /^Mark read/ })[0]);
-  await waitFor(() => expect(listReads(mock)).toBe(5));
+  await waitFor(() => expect(listReads(mock)).toBe(6));
   await settle();
   expect(rows()).toEqual(shown);
 });
