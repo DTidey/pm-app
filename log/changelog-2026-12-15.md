@@ -275,3 +275,23 @@
 ## Why Node trusts the run CA in the runner
 - The delayed-response change uses `route.fetch()`. Playwright fetches that answer in Node, and Node does not read the NSS database of Chromium.
 - `NODE_EXTRA_CA_CERTS` points at the throwaway CA of the run. The certificate check stays on.
+
+# Packet 033, review round 2
+
+## Why reserved cards
+- In round 1, the workload can move a card above the target, or move the target itself. Then a board check of B takes an unrelated change as the paint of A.
+- The runner reserves the first 120 cards of the To Do column of the largest board. The workload never writes them and never reorders that board. 70 moves leave enough reserved cards on the first page of B.
+- A move goes to the top of In Progress (`drop`, packet 044). A plain move goes to the bottom, which B does not show on the first page.
+
+## Why the checks are a separate file
+- The checks run in the page of B. Playwright copies a function into the page as text, so the checks are plain functions with no outer name.
+- A `.mjs` file needs no build step. Python runs it in Node with fixed views, so `make test` covers the rules.
+
+## Why the burst failure is a question and not a fix
+- With the reloads of the web client, 100 reconnects start 100 board loads at once. The access check of the hub then did not confirm in 4 seconds, and the hub closed every connection with `unavailable` (AC-27 rule 18).
+- It happened in two runs in a row. Round 1 had no reload after `subscribed`, and its burst passed.
+- The tool runs the clients in the event loop of the server, so it cannot isolate the cause. The brief forbids production changes. The record asks David for a fix packet.
+
+## Why the controlled stall queues frames directly
+- At the AT-32 workload, a slow client gets small frames, and the socket buffers take them. No send stalls, so the hand-off bounds never act.
+- The packet 027 test queues frames on the connection to stall it. The tool does the same, in its own process only. Then each bound acts, and the probe records it.

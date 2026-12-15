@@ -48,6 +48,7 @@
 | DEC-47.9 | C | 07-decision-register.md | Uses the FIX-02 generator of packet 046 |
 | DEC-47.12 | C | 07-decision-register.md | The slow-client phase examines the hand-off bounds again. The behaviour stays a P detail |
 | DEC-47.14 | C | 07-decision-register.md | This packet is the last measurement |
+| PM-129 A | C | Decision of David Tidey, 2026-12-15 (round 2) | The measurements run on a throwaway PostgreSQL 17.12 test container with TLS, as in the ADR-0008 spike. The central-instance run stays open until that instance exists (OI-12, OI-13). Not a blocker |
 | R-038 | P | ARCHITECTURE.md, sections 6.8 and 16.1 | The live workload test: slow clients and a reconnect burst |
 | AT-130 | C | 06-delivery-and-acceptance.md, section 5.14 | AT-130.1 to AT-130.10 and AT-130.14 (Increment 2 part) |
 | AT-32 | C / P | 06-delivery-and-acceptance.md, section 5.6 | The workload of the AT-130 run. AT-32 itself is final in Increment 7 and is not run here |
@@ -82,6 +83,8 @@ Out of scope / non-goals:
 - AT-130.11 to AT-130.13. They wait for the pending decision Q3. The record lists them as open.
 - Team boards and comments (Increment 3). Exports (Increment 6, DEC-47.5). The WCAG evaluation and the AT-31 screen sizes (Increment 7, DEC-47.7).
 - The run on the central PostgreSQL 17 instance. The tools accept its URL, but this packet runs only on throwaway databases. The record marks the central instance as not run yet.
+- Decision PM-129 A (David Tidey, 2026-12-15): the outbox lock wait (DEC-37.10) and the other measurements run on a throwaway PostgreSQL 17.12 test container.
+  The container uses TLS, as in the ADR-0008 spike. The central-instance run stays open until the central PostgreSQL 17 instance of the organisation exists (OI-12, OI-13). This is not a blocker.
 - A connection to `pm_app_dev` or to any database on the shared PostgreSQL server.
 - New dependencies, migrations, and edits of `docs/requirements/`, `docs/ARCHITECTURE.md`, the ADRs, other specs and `.github/`.
 - A run of the manual items. Only David runs them.
@@ -99,6 +102,10 @@ Out of scope / non-goals:
   - So 5% of the sample are changes during a client reconnect.
 - The acting browser A sends each write with `fetch` in its application page, as `e2e/tests/live-board.spec.ts` does. The saved acknowledgement is the moment the successful write response reaches the page of A.
 - The paint is the first animation frame in browser B after its document shows the change. Both pages read the same clock: `performance.timeOrigin + performance.now()`.
+- Round 2 (finding 1): A changes only reserved cards, the first 120 cards of the To Do column of the largest board. The workload never writes a reserved card and never reorders the largest board. So no workload change can show as the change of A.
+- Round 2 (finding 1): each paint check is true only for its own change. A move goes to the top of In Progress, and the card must show there and not in To Do. A reorder goes to the top of To Do, and the card must be first. A title edit must show the exact title.
+- Round 2 (finding 2): a reconnect change counts only when A saves after the socket of B closed. The save must also end before the new `subscribed`.
+- Round 2 (finding 5): the live clients of the API tool reload like the web client (`web/src/useLiveBoard.ts`, `web/src/useLiveTask.ts`). After each `subscribed`, the whole view loads. An event frame opens a 300 ms window. At its end, each named column reloads once, or the task reloads once.
 
 ## Proposed behavior / API
 ### Public interface
@@ -108,10 +115,13 @@ Out of scope / non-goals:
   - `database.py`: the throwaway database. A PostgreSQL 17.12 test container with TLS, migrated and loaded with FIX-02, or a given runtime URL. It refuses `pm_app_dev`.
   - `probes.py`: test-only wrappers that time the outbox lock wait and the `disclosure_revision` lock of each protected write. They wrap the existing functions in process. They change no file in `api/src/`.
   - `clients.py`: live clients (normal, slow and burst) with the `websockets` library.
-  - `phases.py`: the steady, slow-client and reconnect-burst phases, and the access changes.
+  - `phases.py`: the steady, slow-client, controlled-stall and reconnect-burst phases, and the access changes.
+  - Round 2: `probes.py` also keeps failed lock attempts, and the frames, bytes, time and outcome of each hand-off.
   - `__main__.py`: the CLI.
 - `e2e/run_measure.py` (new): starts a throwaway e2e stack with the functions of `e2e/run_e2e.py`, loads FIX-02, gives sessions, runs the workload and Playwright, then cleans up.
-- `e2e/tests/measure/at130.spec.ts` (new) and a Playwright project `at130` that exists only when `PM_E2E_MEASURE=at130`.
+- `e2e/tests/measure/at130.spec.ts` (new) and a Playwright project `at130` that exists only when `PM_E2E_MEASURE=at130`. The project keeps no trace, video or screenshot (round 2, finding 8).
+- `e2e/tests/measure/predicates.mjs` (new, round 2): the paint checks as pure functions.
+- `docs/reviews/live-acceptance-measurement/at130-sample.json` (round 2): one row for each change of the recorded run. `live-result.json`: the API result.
 
 ### CLI
 ```
@@ -131,16 +141,28 @@ make measure-at130   # python e2e/run_measure.py
 | AT-130 live interval | p95 of the whole sample | at most 1,000 ms: pass, else fail | C, live update delivery row |
 | AT-130 save time | p95 of the save times | at most 1,000 ms: pass, else fail | C, write response row |
 | AT-130 components | acknowledgement to frame, frame to paint | none, diagnostics only | C, live update delivery row |
-| Outbox lock wait | p95 for each phase | more than 50 ms starts a review | C, DEC-37.10. The 50 ms value is P |
+| Outbox lock wait | the raw p95 for each phase, and every failed attempt | more than 50 ms starts a review. A phase with no lock wait is "not measured" and fails the run | C, DEC-37.10. The 50 ms value is P |
 | Access-change wait | p50, p95 and maximum for each phase | none decided | C, DEC-37.15 |
-| R-038 slow clients | the closures of each reason, and the workload numbers of the phase | no write gets `503`. The write response p95 stays at most 1,000 ms. A close is recorded, not required | P, ARCHITECTURE.md 6.8 |
-| R-038 reconnect burst | time to `subscribed` for each connection | every connection reconnects. No `503` from a write | P, ARCHITECTURE.md 6.8 |
+| R-038 slow clients, representative phase | the closures of each reason, and the workload numbers of the phase | none. The record states what happened | P, ARCHITECTURE.md 6.8 |
+| Hand-off batch budget at a controlled stall | the frames and bytes of each transaction | at most 50 frames and at most 256 KiB for more than one frame. One larger frame goes alone. A bound that does not apply is a fault | P, DEC-45.12, DEC-47.12 |
+| Hand-off send deadline at a controlled stall | the time of the stalled hand-off, and the close reason | the connection closes as `slow_client` after the 1-second deadline. Else a fault | P, DEC-45.12 |
+| R-038 reconnect burst | time to `subscribed` for each connection, and the closures | every connection reconnects. No connection closes as `unavailable`. No `503` from a write | P, ARCHITECTURE.md 6.8, AC-27 rule 18 |
 | R-038 incoming limits | oversized and too-frequent client messages | each such connection closes | P, ARCHITECTURE.md 6.8 |
 
 ### Error handling
 - A refused database (name `pm_app_dev`, no FIX-02 data) stops the tool with exit status 1 before any write.
 - A failed step of `e2e/run_measure.py` stops the run. The cleanup still runs, as in `make e2e-dev`.
-- A write of browser A that the server refuses (for example `409` when the workload changed the same task) is not a change. The tool records it apart and picks another card.
+- A write of browser A that the server refuses is not a change. The tool records it apart and tries again. Three refusals for one step fail the run.
+- Round 2 (finding 3): the AT-130 runner gives no verdict for an empty or incomplete sample. It fails the run in these cases:
+  - the test was skipped or failed
+  - a planned change type or mode is missing
+  - the saved changes and the sample entries do not match one to one
+  - a delayed response did not paint first
+  - a reconnect change saved outside its window.
+- Round 2: the API tool exits with status 1 in these cases:
+  - a phase has no lock wait, or a subscription gets `error`
+  - a hand-off bound does not apply
+  - a burst connection does not reconnect, or a connection closes as `unavailable`.
 
 ## Acceptance criteria
 - AC1: The AT-130 tool measures two browsers, A and B, on the throwaway e2e stack with the FIX-02 data, while the AT-32 workload runs. A and B are two workload Contributors on the largest board (AT-130.1 setup).
@@ -160,6 +182,8 @@ make measure-at130   # python e2e/run_measure.py
 - AC15: The record `docs/reviews/live-acceptance-measurement.md` holds the method, the environment, every number with its pass or fail, and the map of the 20 catalogue cases. It lists AT-130.11 to AT-130.13 as open (Q3).
 - AC16: The record has a manual section for AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29. Each item has steps, the expected result and empty "Result", "Evidence" and "Date" fields. No item is marked as run.
 - AC17: The measurement code is test-only. `make test` and `make e2e-dev` do not run the measurements. `make test` runs the fast unit tests of the rules. No file under `api/src/`, `web/src/` or `deploy/` changes.
+- AC18: The API tool runs a controlled stall. The record states whether each hand-off bound applied, with the close reason and the time. The bounds are 50 frames, 256 KiB and the 1-second send deadline (DEC-45.12), and one larger frame alone (DEC-47.12).
+- AC19: The AT-130 runner refuses a verdict for an empty, skipped or incomplete sample. Its result keeps one row for each change with no credential. A copy of the rows of the recorded run is next to the record.
 
 Catalogue map (20 cases):
 
@@ -209,10 +233,15 @@ Catalogue map (20 cases):
 - AC12, AC13 -> the API run (`make measure-live`), `api/tests/test_measure_workload.py`
 - AC14 -> `api/tests/test_measure_workload.py::test_refuses_dev_database`, `tests/test_e2e_measure.py`
 - AC15, AC16 -> `tests/test_live_measurement_record.py`
-- AC17 -> `tests/test_e2e_measure.py::test_measure_not_in_make_test_or_e2e`, `git diff --stat main -- api/src web/src deploy`
+- AC17 -> `tests/test_e2e_measure.py::test_measure_not_in_make_test_or_e2e`, `tests/test_e2e_measure.py::test_at130_project_keeps_no_trace`, `git diff --stat main -- api/src web/src deploy`
+- AC18 -> the API run, `api/tests/test_measure_live_tool.py` (the stall report cases)
+- AC19 -> `tests/test_e2e_measure.py` (the round 2 validation and row cases), `test_committed_sample_rows`
 
 ## Decision log
 - 2026-12-15: A acts with `fetch` in its page, not with the board buttons. The board shows its saved notice only after its own reload (KX-08). That reload time moves the start of the interval.
 - 2026-12-15: Sessions come from the database, not from Dex. The FIX-02 subjects are synthetic, and Dex knows only four users.
 - 2026-12-15: The API tool calls the application in process for HTTP and through a real Uvicorn socket for the live connections. This needs no new HTTP client dependency.
 - 2026-12-15: The probes wrap existing functions in the tool process only. The production code keeps its count-and-maximum summary line.
+- 2026-12-15, round 2: the Codex review of tip 25aaa21 asked for 11 fixes. The test plan and the PR draft list them. AC18 and AC19 are new.
+- 2026-12-15, round 2: decision PM-129 A of David. The measurements run on a throwaway PostgreSQL 17.12 test container with TLS. The central-instance run stays open.
+- 2026-12-15, round 2: the reconnect burst failed with the reloads of the web client. This packet records it and asks David. It changes no production code.

@@ -48,7 +48,9 @@ Spec: `docs/specs/033-live-measurement.md`
 | AC14 | `test_measure_workload.py`: `test_refuses_dev_database` (3 cases), `test_accepts_a_throwaway_database`. `test_e2e_measure.py`: `test_session_hash_matches_the_api`, `test_sessions_sql`, `test_adversarial_subject_refused` (3 cases). `test_live_measurement_record.py::test_central_instance_not_run` |
 | AC15 | `test_live_measurement_record.py`: `test_catalogue_map`, `test_open_q3_cases` |
 | AC16 | `test_live_measurement_record.py`: `test_manual_items`, `test_manual_items_not_run` |
-| AC17 | `test_e2e_measure.py`: `test_measure_not_in_make_test_or_e2e`, `test_measure_spec_rules`. `git diff --stat main -- api/src web/src deploy` is empty |
+| AC17 | `test_e2e_measure.py`: `test_measure_not_in_make_test_or_e2e`, `test_measure_spec_rules`, `test_at130_project_keeps_no_trace`. `git diff --stat main -- api/src web/src deploy` is empty |
+| AC18 | API run, the `stall` phase. `test_measure_live_tool.py`: `test_stall_report_all_bounds`, `test_stall_report_detects_a_bound_that_did_not_apply` (5 cases) |
+| AC19 | `test_e2e_measure.py`: `test_complete_sample_is_valid`, `test_empty_or_skipped_sample_fails`, `test_missing_planned_change_fails`, `test_failed_step_fails`, `test_missing_early_paint_fails`, `test_extra_sample_entry_fails`, `test_rows_hold_no_credentials`, `test_adversarial_credential_in_a_row_detected`, `test_committed_sample_rows` |
 
 ## Catalogue cases (AT)
 
@@ -71,3 +73,24 @@ Spec: `docs/specs/033-live-measurement.md`
 - `UV_NO_SYNC=1 make lint`, `make test`, `make security`, `make precommit`: refer to the PR draft for the counts.
 - `make measure-live` and `make measure-at130`: one run each. The record holds the numbers.
 - `make e2e-dev`, then `make e2e-clean`.
+
+## Round 2
+
+The Codex review of tip `25aaa21` asked for 11 fixes. Each fix and its tests:
+
+1. Unique paint checks (AC2, AC3):
+   - A changes only 120 reserved cards. The workload never writes them and never reorders the largest board.
+   - The checks are pure functions in `e2e/tests/measure/predicates.mjs`: "moved" needs the card in In Progress, "top" needs the first place, "title" needs the exact title.
+   - Tests: `test_paint_checks_in_node` (9 views, run in Node, among them an unrelated card that leaves To Do first, and a title prefix), `test_measure_spec_uses_the_checks`, `test_workload_keeps_away_from_the_measured_cards`.
+2. Reconnect window (AC7): `drop()` awaits both closes. A reconnect change counts only when A saved after the close and before the new `subscribed`. Tests: `test_reconnect_outside_the_window_fails` (3 cases).
+3. No verdict for an incomplete sample (AC2, AC5 to AC8, AC11). The runner checks the plan, the counts for each type and mode, and failed steps. It also checks a skipped test, the early paints and the one-to-one keys. Tests: the six validation tests of AC19.
+4. Per-change rows (AC9, AC15): the result keeps one row for each change. `docs/reviews/live-acceptance-measurement/at130-sample.json` holds the rows of the recorded run. Tests: `test_rows_hold_no_credentials`, `test_adversarial_credential_in_a_row_detected`, `test_committed_sample_rows`.
+5. Subscriptions and reloads (AC12, AC13): only `subscribed` counts, and an `error` fails the open. The clients reload like the web client. Tests: `test_one_reload_per_changed_column`, `test_whole_view_reload`, `test_subscribe_error_fails_the_run`.
+6. Hand-off bounds (AC13, AC18): the slow-client phase records what happened, with no verdict. A controlled stall checks each bound. Tests: the stall report tests of AC18.
+7. Review trigger (AC12): the raw p95 against 50 ms, "not measured" for an empty phase, and failed lock attempts. Tests: `test_review_trigger_uses_the_raw_p95` (50.04 ms), `test_empty_phase_is_not_measured`, `test_timed_out_attempt_is_kept`, `test_unmeasured_phase_fails_the_run`.
+8. No trace (AC14): the `at130` project sets trace, video and screenshot to off. Two earlier trial folders with traces were deleted. Test: `test_at130_project_keeps_no_trace`.
+9. Manual fields (AC16): M5 has one row for each action and state, 27 rows. M1 to M4 have one row for each step, control or session part. Test: `test_m5_one_row_for_each_state`.
+10. The `MEASURE_ARGS` example: a test run passed the URL as one argument, and the tool refused `pm_app_dev` before any connection. The record and the spec state decision PM-129 A. Test: `test_central_instance_not_run`.
+11. STE: "Nobody ran them." Test: `test_manual_section_simple_tense`.
+
+Also in round 2: `test_burst_and_fail_closed_fail_the_run`. The reconnect burst of the API run failed twice in a row (section 5.2 of the record). The tool now exits with status 1 for it.

@@ -77,7 +77,7 @@ The two runs:
 - A delayed request: the request of A waits 750 ms before it reaches the server (AT-130.10). A delayed response: the answer reaches A 750 ms after the server sent it, so B can paint first (AT-130.5).
 - The runner refuses a verdict (round 2) when:
   - the sample is empty, or Playwright skipped or failed the test
-  - a planned change type or mode is missing, or A could not save one step in 3 tries
+  - a planned change type or mode is missing, or A did not save one step in 3 tries
   - the saved changes and the sample entries do not match one to one
   - a delayed-response change did not paint before its acknowledgement
   - a reconnect change saved outside its reconnect window.
@@ -196,7 +196,7 @@ R-038 checks:
 | Batch budget, 256 KiB | The frames of 32 KiB left in transactions of 7, 7 and 6 frames. The largest held 229,625 bytes | At most 256 KiB in a transaction of more than one frame | Applied |
 | One frame over 256 KiB (DEC-47.12) | The frame of 300 KiB (307,235 bytes) left alone in its own transaction | One frame alone | Applied |
 | Send deadline, 1 second | The stalled hand-off ended after 1.015 seconds. The hub closed the connection as `slow_client` 1.071 seconds after that hand-off started | The transaction rolls back and the connection closes as `slow_client` | Applied |
-| Reconnect burst | 99 of 100 connections reconnected and subscribed. Time to `subscribed`: p50 1,133.0 ms, p95 2,325.5 ms, maximum 2,935.4 ms. During the burst, the access check of the hub could not confirm in time. It closed 100 connections with the reason `unavailable` | Every connection reconnects. No write gets `503` | Fail |
+| Reconnect burst | 99 of 100 connections reconnected and subscribed. Time to `subscribed`: p50 1,133.0 ms, p95 2,325.5 ms, maximum 2,935.4 ms. During the burst, the access check of the hub did not confirm in time. It closed 100 connections with the reason `unavailable` | Every connection reconnects. No write gets `503` | Fail |
 | Oversized message (17 KiB) | 2 of 2 connections closed | Each closes | Pass |
 | Too many messages (30 at once) | 2 of 2 connections closed, reason `rate_limit` | Each closes | Pass |
 
@@ -452,8 +452,9 @@ Expected result: the record states the number of participants.
 2. **Active user for the workload (P).** The definition of an active user stays P (00-overview). This record uses one request every 5 seconds for each of the 30 accounts. Options:
    - A. Accept this assumption for Increment 2 (recommended).
    - B. Name another rate. The tools take it as a parameter in a later packet.
-3. **The reconnect burst closes every connection (R-038, AC-27 rule 18).** In the API run, 100 connections reconnected at once and loaded their views. The access check of the hub could not confirm in 4 seconds, so the hub closed every connection with `unavailable`. Section 5.2 gives the details. This packet changes no production code. Options:
-   - A. A fix packet (recommended). It first repeats the burst with the clients in a separate process, to remove the effect of the tool. When the failure stays, the packet gives the access check a database connection that the board loads cannot take, and adds a test of a burst of 100 reconnects.
+3. **The reconnect burst closes every connection (R-038, AC-27 rule 18).** In the API run, 100 connections reconnected at once and loaded their views. The access check of the hub did not confirm in 4 seconds, so the hub closed every connection with `unavailable`. Section 5.2 gives the details. This packet changes no production code. Options:
+   - A. A fix packet (recommended). It first repeats the burst with the clients in a separate process, to remove the effect of the tool.
+     When the failure stays, the packet gives the access check its own database connection. It also adds a test of a burst of 100 reconnects.
    - B. A fix packet that spreads the reconnects of the web client over a longer random time, so 100 board loads do not start at once.
    - C. Accept the behaviour for Increment 2 and record the risk. A deploy with many open boards can then close all connections a second time.
 

@@ -328,6 +328,8 @@ Release policy:
   - `make measure-at130`: AT-130 in two browsers on a throwaway e2e stack with the FIX-02 data and the AT-32 workload. Each interval runs from the saved acknowledgement in A to the paint in B
   - the record `docs/reviews/live-acceptance-measurement.md`, with the numbers, the catalogue map and the manual items for David
   - test-only code in `api/tests/measure/`, `e2e/run_measure.py` and `e2e/tests/measure/`. Neither `make test` nor `make e2e-dev` runs a measurement. No production code change
+  - review round 2: A changes only reserved cards, and each paint check is unique to its change. A reconnect change counts only between the close and the new `subscribed`. The runner refuses an incomplete sample and keeps one row for each change. The API clients reload like the web client. A controlled stall shows the hand-off bounds. The review trigger reads the raw p95. The `at130` project keeps no trace
+  - review round 2 result: AT-130 passes (p95 635.9 ms). The reconnect burst of the API run fails: the hub closes 100 connections as `unavailable`. The record asks David for a fix packet
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

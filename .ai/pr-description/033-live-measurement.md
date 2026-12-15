@@ -1,33 +1,37 @@
 ## Summary
 - Implements spec 025, "Build plan", section 033: the last live packet (DEC-47.14). It adds test-only measurement tools, runs each once and records the numbers in `docs/reviews/live-acceptance-measurement.md`.
 - `make measure-at130`: AT-130 in two browsers on a throwaway e2e stack with the FIX-02 data (packet 046) and the AT-32 workload.
-  - A and B are two workload Contributors on the largest board (5,000 tasks). The other 28 workload accounts run the workload from the host.
+  - A and B are two workload Contributors on the largest board (5,000 tasks). The other 28 workload accounts run the workload from the host. A changes only 120 reserved cards that the workload never writes.
   - Each interval runs from the saved acknowledgement in A to the paint in B. A paint before the acknowledgement is 0 ms. No paint within 10 seconds is a miss. The p95 threshold applies once to the whole sample.
   - The sample: 70 moves and 30 reorders on the board, 100 title edits on the task page. 10 changes happen while B reconnects, 6 have a delayed request and 4 a delayed response.
 - `make measure-live`: the live workload test (R-038) on a PostgreSQL 17.12 test container with TLS and FIX-02, or on a given throwaway database.
-  - Phases: steady (120 s), slow clients (60 s), reconnect burst of 100 connections (30 s), and the incoming message limits.
+  - Phases: steady (120 s), slow clients (60 s), a controlled stall of one client, and a reconnect burst of 100 connections (30 s).
+  - The burst phase also checks the incoming message limits.
+  - The controlled stall shows the hand-off bounds. The clients reload like the web client.
   - Probes in the tool process time every outbox lock wait (DEC-37.10) and every `disclosure_revision` lock of an access change (DEC-37.15). An administrator changes memberships every 5 seconds.
 - The record also has the manual section for David: AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29. Each item has steps, the expected result and empty result fields. None is run.
 - No production code change: no file under `api/src/`, `web/src/` or `deploy/` changes. No new dependency, no migration.
 
 ## Results
 
+Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 17.12 test containers with TLS (decision PM-129 A).
+
 | Measurement | Environment | n | p50 | p95 | Maximum | Threshold | Result |
 |---|---|---|---|---|---|---|---|
-| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload | 200 | 510.6 ms | 664.8 ms | 1,287.2 ms | p95 at most 1,000 ms | Pass |
-| AT-130 save time | the same | 200 | 42.8 ms | 141.8 ms | 857.7 ms | p95 at most 1,000 ms | Pass |
-| Outbox lock wait, steady | API tool, test container | 133 | 0.4 ms | 3.3 ms | 7.7 ms | review above 50 ms (P) | Not reached |
-| Outbox lock wait, slow clients | the same | 77 | 0.5 ms | 4.4 ms | 10.0 ms | the same | Not reached |
-| Outbox lock wait, reconnect burst | the same | 38 | 0.5 ms | 8.8 ms | 10.4 ms | the same | Not reached |
-| Access-change lock wait, steady | the same | 24 | 0.6 ms | 5.7 ms | 6.7 ms | none decided (DEC-37.15) | Recorded |
-| Access-change lock wait, slow clients | the same | 12 | 0.6 ms | 8.1 ms | 8.1 ms | none decided | Recorded |
-| Access-change lock wait, reconnect burst | the same | 6 | 0.6 ms | 26.5 ms | 26.5 ms | none decided | Recorded |
-| Reconnect burst, time to `subscribed` | the same | 100 | 1,114.3 ms | 1,364.9 ms | 1,378.9 ms | every connection reconnects | Pass (100 of 100) |
+| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload, run `6b6f9f1063b5` | 200 | 429.8 ms | 635.9 ms | 1,216.0 ms | p95 at most 1,000 ms | Pass |
+| AT-130 save time | the same | 200 | 42.7 ms | 93.3 ms | 812.7 ms | p95 at most 1,000 ms | Pass |
+| Outbox lock wait, steady | API tool, test container | 151 | 0.4 ms | 1.8 ms | 6.8 ms | review above 50 ms (P) | Not reached |
+| Outbox lock wait, slow clients | the same | 79 | 0.4 ms | 1.9 ms | 3.1 ms | the same | Not reached |
+| Outbox lock wait, controlled stall | the same | 3 | 0.6 ms | 1.0 ms | 1.0 ms | the same | Not reached |
+| Outbox lock wait, reconnect burst | the same | 38 | 0.4 ms | 4.9 ms | 6.6 ms | the same | Not reached |
+| Access-change lock wait, steady / slow / stall / burst | the same | 24 / 12 / 2 / 6 | 0.6 / 0.5 / 0.7 / 0.5 ms | 4.8 / 7.7 / 261.4 / 66.1 ms | 6.2 / 7.7 / 261.4 / 66.1 ms | none decided (DEC-37.15) | Recorded |
+| Hand-off bounds at a controlled stall | the same | 1 stall | - | - | - | 50 frames, 256 KiB, one large frame alone, 1-second deadline | Applied: batches 50 and 11, at most 229,625 bytes, 307,235 bytes alone, stalled hand-off 1.015 s, close `slow_client` |
+| Reconnect burst, time to `subscribed` | the same | 99 of 100 | 1,133.0 ms | 2,325.5 ms | 2,935.4 ms | every connection reconnects, none closes as `unavailable` | Fail |
 
-- AT-130: 0 misses, 200 of 200 saved changes in the sample, 4 changes at 0 ms (the delayed responses). Every reconnect change took more than one second (1,101.7 to 1,287.2 ms), because the client waits at least 1 second before it reconnects (P). The p95 without them is 629.9 ms.
-- R-038: the write response p95 stayed at most 396.7 ms in every phase. No write got `503`. Every access change succeeded. The 10 slow clients closed as `disconnected` (probably the Uvicorn keepalive), not as `slow_client`. The oversized and rate-limit clients closed.
-- Central PostgreSQL 17 instance: not run yet. The record gives the command.
-- Exports do not exist yet (DEC-47.5). No run had an export running.
+- AT-130: 0 misses, and 200 of 200 saved changes matched one to one. 4 changes were at 0 ms (the delayed responses). 10 of 10 reconnect changes were inside their window. The p95 without the reconnect changes is 595.7 ms.
+- R-038: no write got `503`, every access change succeeded, and the write response p95 stayed at most 946.7 ms. The representative slow clients closed as `disconnected` through the keepalive: recorded, with no verdict.
+- The reconnect burst failed in two API runs in a row. The access check of the hub did not confirm within 4 seconds, so it closed 100 connections as `unavailable` (AC-27 rule 18). The view reloads after `subscribed` (finding 5) seem to cause it. Question 3.
+- Central PostgreSQL 17 instance: not run yet (decision PM-129 A). Exports do not exist yet (DEC-47.5).
 
 ## Spec
 - `docs/specs/033-live-measurement.md`
@@ -52,19 +56,29 @@
 - [x] AC15: The record `docs/reviews/live-acceptance-measurement.md` holds the method, the environment, every number with its pass or fail, and the map of the 20 catalogue cases. It lists AT-130.11 to AT-130.13 as open (Q3).
 - [x] AC16: The record has a manual section for AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29. Each item has steps, the expected result and empty "Result", "Evidence" and "Date" fields. No item is marked as run.
 - [x] AC17: The measurement code is test-only. `make test` and `make e2e-dev` do not run the measurements. `make test` runs the fast unit tests of the rules. No file under `api/src/`, `web/src/` or `deploy/` changes.
+- [x] AC18: The API tool runs a controlled stall. The record states whether each hand-off bound applied, with the close reason and the time. The bounds are 50 frames, 256 KiB and the 1-second send deadline (DEC-45.12), and one larger frame alone (DEC-47.12).
+- [x] AC19: The AT-130 runner refuses a verdict for an empty, skipped or incomplete sample. Its result keeps one row for each change with no credential. A copy of the rows of the recorded run is next to the record.
 
 ## Tests
-- `api/tests/test_measure_stats.py` (new, 15 cases): the interval rules, the percentile, misses, the 5% boundary, the completeness check.
-- `api/tests/test_measure_workload.py` (new, 8 cases):
+- `api/tests/test_measure_stats.py` (17 cases): the interval rules, the percentile, misses, the 5% boundary, the completeness check. Round 2: the raw p95 at 50.04 ms and an empty phase.
+- `api/tests/test_measure_workload.py` (9 cases):
   - the request mix and the headers of the driver
   - a viewer never writes, and a refused session stops
-  - the refusal of `pm_app_dev`, and the workload list.
-- `tests/test_e2e_measure.py` (new, 12 cases):
+  - the refusal of `pm_app_dev`, and the workload list
+  - round 2: the workload never writes a reserved card and never reorders the measured board.
+- `api/tests/test_measure_live_tool.py` (new in round 2, 12 cases):
+  - the reload rule and a timed-out lock attempt
+  - an unmeasured phase, a subscription error, a lost reconnect and a fail-closed close
+  - the verdict of each hand-off bound.
+- `tests/test_e2e_measure.py` (27 cases):
   - the session hash against `pm.auth.tokens`, the SQL and its subject check
   - the output parsing, the summary and the stack log lines
-  - no measurement in the daily make targets or the workflows
-  - the rules of the measure spec.
-- `tests/test_live_measurement_record.py` (new, 6 cases): the catalogue map, the open Q3 cases, the manual items and their empty fields, the export and central-instance statements.
+  - no measurement in the daily make targets or the workflows, and no trace in the `at130` project
+  - round 2: the validation of an incomplete sample, the reconnect window, the rows with no credential, the committed rows, and the paint checks in Node.
+- `tests/test_live_measurement_record.py` (8 cases):
+  - the catalogue map, the open Q3 cases, the manual items and their empty fields
+  - one M5 row for each state, and the simple tense
+  - the export, decision PM-129 A and the central-instance statements.
 - Mutation check: a manual result row with "Passed" fails `test_manual_items_not_run`.
 
 ## Security Review
@@ -78,6 +92,7 @@
   - Test-only code. No route, policy, session rule or production file changes.
   - The tools write session rows for synthetic FIX-02 accounts in throwaway databases only, with the token rules of `pm.auth.tokens`. The tokens are new for each run. They stay in process memory and in the run folder (mode 700, removed at cleanup). The SQL holds only token hashes. The result files hold no token, cookie or password.
   - The e2e SQL checks each account subject against a fixed pattern before it builds a statement. The server never logs the failed statement (`log_min_error_statement = panic`), as for the runtime role.
+  - Round 2: the `at130` project keeps no trace, video or screenshot, because a trace holds the session cookie. The committed rows hold no credential (tested).
   - The tools refuse `pm_app_dev` by name before any connection. The e2e run keeps every isolation rule of `make e2e-dev`. The certificate check stays on: Chromium trusts the throwaway CA through its NSS database, and Node through `NODE_EXTRA_CA_CERTS`.
   - `make security` runs Bandit on `.github/scripts` and `api/src` only, so it does not scan these files. Their `nosec` markers state a reason: B311 for the seeded workload mix, B404 and B603 for the fixed `docker run` list, B101 for two asserts. No new dependency.
 
@@ -103,16 +118,34 @@
 ## Open Risks
 - One host ran every part of each measurement, while other jobs ran. The numbers are for this host, not for production.
 - The API tool runs the clients and the server in one event loop. The burst numbers are an upper bound for the server.
+- The reconnect burst failed: the hub closed 100 connections as `unavailable`. In production, a deploy with many open boards can close every connection a second time (question 3).
 - The AT-130 pass depends on the reconnect share of 5%. More than 5% fails while the first reconnect waits at least 1 second.
 - The active-user rate is an assumption of this packet (P in 00-overview).
 
 ## Questions for David
 1. Share of reconnect changes in the AT-130 sample: A. confirm 5% (recommended), or B. name another share. A share above 5% needs a shorter first reconnect delay, in a fix packet.
 2. Active user for the workload: A. accept one request every 5 seconds for each of the 30 accounts (recommended), or B. name another rate.
+3. The reconnect burst closes every connection as `unavailable`. Options:
+   - A. A fix packet repeats the burst with the clients in a separate process (recommended). When the failure stays, it gives the access check its own database connection.
+   - B. A fix packet spreads the client reconnects over a longer random time.
+   - C. Accept the risk for Increment 2.
 
 ## Follow-ups
-1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when OI-13 permits it.
-2. If the hand-off bounds need a measurement at a real stall, a later packet can add a stress phase with large frames. Packet 027 already proves the bound.
+1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when that instance exists (decision PM-129 A, OI-12, OI-13).
+2. The fix packet of question 3, then `make measure-live` again.
 3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
 4. Run AT-130 again with an export running in Increment 6 (DEC-47.5). AT-130.11 to AT-130.13 after the answer to Q3.
 5. The docs packet: the Increment 2 acceptance record (`docs/reviews/increment-2-acceptance.md`) can point at this record.
+
+## Round 2 (Codex review of tip `25aaa21`)
+1. Unique paint checks: 120 reserved cards that the workload never writes, and no workload reorder on the largest board. Pure checks in `predicates.mjs` have Node tests. A move goes to the top of In Progress and must show there. A reorder must make the card first. A title edit must match exactly.
+2. Reconnect window: both closes are awaited. A reconnect change counts only between the close and the new `subscribed`. 10 of 10 counted.
+3. No verdict for an incomplete sample: the plan, the counts for each type and mode, failed steps, skipped tests, early paints and one-to-one keys.
+4. Per-change rows in the result, with no credential. `docs/reviews/live-acceptance-measurement/at130-sample.json` holds the 200 rows of the recorded run.
+5. Only `subscribed` counts. The API clients reload like the web client (`useLiveBoard.ts`, `useLiveTask.ts`). `make measure-live` ran again under this load.
+6. The slow-client phase is a record with no verdict. A controlled stall shows that each hand-off bound applied.
+7. The review trigger reads the raw p95. An empty phase is "not measured" and fails the run. Failed lock attempts are kept.
+8. The `at130` project keeps no trace, video or screenshot. Two trial folders with traces (`6598a60848ac`, `8a4123f7cffa`) were deleted from `e2e/test-results/`.
+9. M5 has one row for each action and state. M1 to M4 have one row for each step, control or session part.
+10. A working `MEASURE_ARGS` example, tested once on the refusal path. Decision PM-129 A is in the record and the spec.
+11. STE: "Nobody ran them."

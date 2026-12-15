@@ -569,6 +569,7 @@ make measure-live MEASURE_ARGS="--database-url <runtime role URL>"   # a prepare
 
 - Both targets need Docker. `make test`, `make e2e-dev` and the workflows do not run them.
 - `make measure-at130` uses the isolation rules of `make e2e-dev`. It loads FIX-02 with `fixture-scale` instead of `dev-seed`, and gives the 30 workload accounts sessions in the database. Its result stays in `e2e/test-results/<run id>/at130-result.json`. Run `make e2e-clean` after an interrupted run.
+- Both tools exit with status 1 when a check fails or the sample is incomplete. The result names each problem.
 - `make measure-live` starts a PostgreSQL 17.12 test container with TLS and loads FIX-02. With `--database-url`, it uses a throwaway database at the Alembic head that `fixture-scale` loaded. It refuses `pm_app_dev`. It prints the numbers and the path of its JSON result.
 
 ## Operator commands
