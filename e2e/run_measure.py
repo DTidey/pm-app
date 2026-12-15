@@ -1,0 +1,380 @@
+"""AT-130 measurement runner -- packet 033 (`make measure-at130`).
+
+It starts a throwaway e2e stack with the functions and the isolation rules of e2e/run_e2e.py,
+loads the FIX-02 profile (`fixture-scale`, packet 046) instead of `dev-seed`, gives the 30
+workload accounts new sessions, runs the AT-32 workload (api/tests/measure/workload.py) from this
+host, and runs the Playwright project `at130` (e2e/tests/measure/at130.spec.ts) for browsers A and
+B. It computes the AT-130 numbers with api/tests/measure/stats.py, keeps the result in
+e2e/test-results/<run id>/, and removes everything else that it created.
+
+Never part of `make test`, `make e2e-dev` or CI. The database is the run's own PostgreSQL 17 test
+container, never `pm_app_dev`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import concurrent.futures
+import hashlib
+import http.client
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import ssl
+import subprocess  # nosec B404 - fixed argument lists, no shell
+import sys
+import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import run_e2e as harness
+
+sys.path.insert(0, str(harness.ROOT / "api" / "tests"))
+from measure import stats, workload  # noqa: E402 - after the path of the measure package
+
+# The measurement needs sessions that stay valid for the whole run: 30 minutes of idle time
+# instead of the 60 seconds of the AT-108 expiry case. Only this runner changes it.
+harness.SESSION_IDLE_SECONDS = 1800
+SUBJECT = re.compile(r"fix02-user-[0-9]{4}")
+CONTRIBUTORS = [f"fix02-user-{n:04d}" for n in range(6, 26)]
+VIEWERS = [f"fix02-user-{n:04d}" for n in range(56, 66)]
+SESSION_HOURS = 8
+KINDS = ("move", "reorder", "edit")
+MEASURE_TIMEOUT = 3600
+LARGEST = re.compile(r"^fixture-scale: largest board ([0-9a-f-]{36}) ", re.M)
+SAMPLE = re.compile(r"^(PM-MEASURE(?:-SAVED|-REFUSED)?) (\{.*\})$")
+SUMMARY_LINE = re.compile(r"outbox_lock_waits=(\d+) outbox_lock_wait_max_ms=([0-9.]+)")
+
+
+def session_hash(token: str) -> str:
+    """The `session.token_hash` of a token, as pm.auth.tokens.session_token_hash() computes it."""
+    return hashlib.sha256(b"pm-session:" + token.encode("utf-8")).hexdigest()
+
+
+def sessions_sql(tokens: Mapping[str, str]) -> str:
+    """One new session for each workload account. The tokens never appear: only their hashes."""
+    lines = ["SET log_min_error_statement = panic;"]
+    for subject, token in tokens.items():
+        if not SUBJECT.fullmatch(subject):
+            raise harness.E2EError(f"refused account subject {subject!r}")
+        lines.append(
+            "INSERT INTO session (id, token_hash, user_id, authenticated_at,"
+            " last_user_activity_at, absolute_expires_at)"
+            f" SELECT gen_random_uuid(), decode('{session_hash(token)}', 'hex'), id, now(), now(),"
+            f" now() + interval '{SESSION_HOURS} hours' FROM \"user\""
+            f" WHERE okta_subject = '{subject}' AND NOT suspended;"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def largest_board(report: str) -> str:
+    match = LARGEST.search(report)
+    if match is None:
+        raise harness.E2EError("fixture-scale printed no largest board")
+    return match.group(1)
+
+
+@dataclass(frozen=True)
+class HttpsTransport:
+    """The workload transport: HTTPS to the run's proxy on 127.0.0.1 with SNI pm.localhost and
+    the full certificate check against the throwaway CA, as run_e2e.https_status() does."""
+
+    port: int
+    ca_file: Path
+
+    def _context(self) -> ssl.SSLContext:
+        context = ssl.create_default_context(cafile=str(self.ca_file))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
+
+    def _send(
+        self, method: str, path: str, token: str, headers: dict[str, str], body: bytes | None
+    ) -> workload.Response:
+        context = self._context()
+        connection = http.client.HTTPSConnection(harness.HOST, self.port, timeout=30)
+        try:
+            sock = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+            connection.sock = context.wrap_socket(sock, server_hostname=harness.HOST)
+            sent = {**headers, "cookie": f"__Host-session={token}"}
+            connection.request(method, path, body=body, headers=sent)
+            response = connection.getresponse()
+            data = response.read()
+            return workload.Response(response.status, dict(response.getheaders()), data)
+        finally:
+            connection.close()
+
+    async def send(
+        self,
+        method: str,
+        path: str,
+        token: str,
+        *,
+        headers: dict[str, str],
+        body: bytes | None = None,
+    ) -> workload.Response:
+        return await asyncio.to_thread(self._send, method, path, token, headers, body)
+
+
+class WorkloadThread:
+    """The AT-32 workload in its own thread and event loop, until stop()."""
+
+    def __init__(self, driver: workload.Driver, accounts: list[workload.Account]) -> None:
+        self.driver, self.accounts = driver, accounts
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.ready = threading.Event()
+        self.thread = threading.Thread(target=self._main, name="at32-workload", daemon=True)
+
+    def _main(self) -> None:
+        async def body() -> None:
+            self.loop = asyncio.get_running_loop()
+            self.loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(40))
+            self.ready.set()
+            await self.driver.run(self.accounts)
+
+        asyncio.run(body())
+
+    def start(self) -> None:
+        self.thread.start()
+        self.ready.wait(30)
+
+    def stop(self) -> None:
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self.driver.stop.set)
+        self.thread.join(60)
+
+
+def board_readers(transport: HttpsTransport, tokens: Mapping[str, str], board: str) -> list[str]:
+    """The workload Contributors that read the largest board (packet 046: at least two)."""
+
+    async def probe(subject: str) -> bool:
+        token = tokens[subject]
+        me = await transport.send("GET", "/api/v1/me", token, headers=dict(workload.MARKER))
+        if me.status != 200:
+            return False
+        headers = {workload.CSRF_HEADER: str(me.json()["csrf_token"]), **workload.MARKER}
+        path = f"/api/v1/projects/{board}/board?limit=1"
+        return (await transport.send("GET", path, token, headers=headers)).status == 200
+
+    async def every() -> list[str]:
+        found = await asyncio.gather(*(probe(subject) for subject in CONTRIBUTORS))
+        return [s for s, ok in zip(CONTRIBUTORS, found, strict=True) if ok]
+
+    return asyncio.run(every())
+
+
+# ---- results ----
+
+
+def parse_output(lines: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = {"PM-MEASURE": [], "PM-MEASURE-SAVED": []}
+    found["PM-MEASURE-REFUSED"] = []
+    for line in lines:
+        match = SAMPLE.match(line.strip())
+        if match:
+            found[match.group(1)].append(json.loads(match.group(2)))
+    return found
+
+
+def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """The AT-130 numbers. The p95 threshold applies once, to the whole sample (AT-130.1)."""
+    samples = output["PM-MEASURE"]
+    intervals = {s["key"]: stats.live_interval(s["ack"], s["paint"]) for s in samples}
+
+    def series(select: Any) -> dict[str, Any]:
+        return stats.Summary.of([intervals[s["key"]] for s in samples if select(s)]).as_dict()
+
+    whole = stats.Summary.of(list(intervals.values()))
+    saves = stats.Summary.of([s["ack"] - s["start"] for s in samples])
+    frames = [s for s in samples if s["frame"] is not None and s["paint"] is not None]
+    return {
+        "live_interval": {
+            "whole_sample": whole.as_dict(),
+            "pass": whole.passes(stats.LIVE_THRESHOLD_MS),
+            "by_kind": {k: series(lambda s, k=k: s["kind"] == k) for k in KINDS},
+            "by_mode": {
+                m: series(lambda s, m=m: s["mode"] == m)
+                for m in ("normal", "reconnect", "delayed-request", "delayed-response")
+            },
+            "without_reconnects": series(lambda s: s["mode"] != "reconnect"),
+            "zero_ms": sum(1 for s in samples if s["paint"] is not None and s["paint"] < s["ack"]),
+        },
+        "save_time": {**saves.as_dict(), "pass": saves.passes(stats.WRITE_THRESHOLD_MS)},
+        "completeness": {
+            "saved": len(output["PM-MEASURE-SAVED"]),
+            "in_sample": len(samples),
+            "missing": stats.sample_complete(
+                [s["key"] for s in output["PM-MEASURE-SAVED"]], [s["key"] for s in samples]
+            ),
+            "refused_writes": len(output["PM-MEASURE-REFUSED"]),
+        },
+        "diagnostics_only": {
+            "ack_to_first_frame_ms": stats.Summary.of(
+                [max(0.0, s["frame"] - s["ack"]) for s in frames]
+            ).as_dict(),
+            "first_frame_to_paint_ms": stats.Summary.of(
+                [max(0.0, s["paint"] - s["frame"]) for s in frames]
+            ).as_dict(),
+        },
+    }
+
+
+def server_lock_waits(stack_log: str) -> dict[str, Any]:
+    """The `Live summary` lines of the API (packet 027): count and maximum of each minute."""
+    found = [(int(n), float(ms)) for n, ms in SUMMARY_LINE.findall(stack_log)]
+    return {
+        "summary_lines": len(found),
+        "outbox_lock_waits": sum(n for n, _ in found),
+        "max_ms": max((ms for _, ms in found), default=None),
+    }
+
+
+def workload_summary(driver: workload.Driver) -> dict[str, Any]:
+    log = driver.log
+    return {
+        "requests": len(log.requests),
+        "writes": sum(1 for r in log.requests if r.write),
+        "statuses": {str(k): v for k, v in sorted(log.statuses().items())},
+        "write_response": stats.Summary.of(log.write_times()).as_dict(),
+        "seconds": round(log.requests[-1].started - log.requests[0].started, 1)
+        if log.requests
+        else 0,
+    }
+
+
+# ---- run ----
+
+
+def load_fix02(run: harness.Run) -> str:
+    harness.log("migrate (migration role, sslmode=verify-full)")
+    harness.execute(
+        harness.compose_command(run, "run", "--rm", "--pull", "never", "migrate"), "migrate"
+    )
+    harness.log("fixture-scale: the FIX-02 profile at full size")
+    command = harness.compose_command(
+        run,
+        *("run", "--rm", "--pull", "never", "--env", "PM_ENVIRONMENT=development"),
+        *("--env", f"PM_OIDC_ISSUER={run.issuer}", "operator", "fixture-scale"),
+    )
+    report = harness.execute(command, "fixture-scale", timeout=1200).stdout
+    print(report, flush=True)
+    return largest_board(report)
+
+
+def give_sessions(run: harness.Run) -> dict[str, str]:
+    tokens = {subject: secrets.token_urlsafe(32) for subject in CONTRIBUTORS + VIEWERS}
+    command = harness.compose_command(
+        run, "exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d"
+    )
+    harness.execute([*command, harness.DATABASE_NAME], "sessions", stdin=sessions_sql(tokens))
+    return tokens
+
+
+def run_browsers(run: harness.Run, env: Mapping[str, str]) -> tuple[int, list[str]]:
+    env_file = run.folder / "measure.env"
+    harness.write_env_file(env_file, env)
+    command = harness.runner_command(run, os.getuid(), os.getgid())
+    image = command.pop()
+    command += ["--env-file", str(env_file), image, "--project", "at130"]
+    lines: list[str] = []
+    process = subprocess.Popen(  # nosec B603 - fixed argument list, no shell
+        command,
+        cwd=harness.ROOT,
+        env=harness.child_environment(os.environ),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    assert process.stdout is not None  # nosec B101 - Popen with stdout=PIPE
+    for line in process.stdout:
+        lines.append(line)
+        if not line.startswith("PM-MEASURE"):
+            print(line, end="", flush=True)
+    return process.wait(timeout=MEASURE_TIMEOUT), lines
+
+
+def measure(run: harness.Run, changes: int) -> int:
+    passwords = {"owner": secrets.token_hex(24), "runtime": secrets.token_hex(24)}
+    harness.log(f"project {run.project}, port {run.port}, tag {run.tag}")
+    harness.make_certificates(run.folder)
+    values = harness.env_values(run, passwords, harness.network_prefix(0, 0))
+    harness.write_env_file(run.env_file, values)
+    harness.build_images(run)
+    harness.pull_images(run)
+    harness.start_database(run, passwords)
+    harness.create_runtime_role(run, passwords["runtime"])
+    board = load_fix02(run)
+    tokens = give_sessions(run)
+    harness.start_stack(run)
+    transport = HttpsTransport(run.port, run.ca_file)
+    readers = board_readers(transport, tokens, board)
+    if len(readers) < 2:
+        raise harness.E2EError(f"only {len(readers)} workload Contributors read the largest board")
+    a, b = readers[:2]
+    harness.log(f"browser A: {a}, browser B: {b}, largest board {board}")
+    accounts = [
+        workload.Account(s, s in CONTRIBUTORS, tokens[s], home=board if s in readers else None)
+        for s in CONTRIBUTORS + VIEWERS
+        if s not in (a, b)
+    ]
+    driver = workload.Driver(transport, run.base_url, seed=46)
+    thread = WorkloadThread(driver, accounts)
+    thread.start()
+    try:
+        env = {"PM_E2E_MEASURE": "at130", "PM_E2E_TOKEN_A": tokens[a], "PM_E2E_TOKEN_B": tokens[b]}
+        env |= {"PM_E2E_BOARD": board, "PM_E2E_CHANGES": str(changes)}
+        status, lines = run_browsers(run, env)
+    finally:
+        thread.stop()
+    harness.save_stack_log(run)
+    result = {
+        "environment": "throwaway e2e stack (make e2e-dev harness): api-dev, proxy-dev, Dex,"
+        " PostgreSQL 17 test container with TLS on the run's Compose network, Chromium in the"
+        " runner image, all on one host",
+        "accounts": {"a": a, "b": b, "workload": len(accounts), "board": board},
+        "playwright_status": status,
+        **summarise(parse_output(lines)),
+        "workload": workload_summary(driver),
+        "server_outbox_lock_waits": server_lock_waits(
+            (run.results / "stack.log").read_text("utf-8")
+        ),
+        "exports": "not run: exports do not exist yet (DEC-47.5, Increment 6)",
+    }
+    out = run.results / "at130-result.json"
+    out.write_text(json.dumps(result, indent=2), "utf-8")
+    print(json.dumps(result, indent=2), flush=True)
+    harness.log(f"result: {out}")
+    complete = not result["completeness"]["missing"]
+    return status if status != 0 else (0 if complete else 1)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--changes-per-kind", type=int, default=100, help="changes per phase")
+    arguments = parser.parse_args(argv)
+    harness.check_tools()
+    signal.signal(signal.SIGTERM, harness._terminate)
+    run = harness.new_run(os.environ)
+    status = 1
+    try:
+        status = measure(run, arguments.changes_per_kind)
+    except harness.STEP_ERRORS as error:
+        harness.log(f"error: {error}")
+    except KeyboardInterrupt:
+        harness.log("interrupted")
+        status = 130
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        remaining = harness.cleanup(run, failed=status != 0)
+    return harness.report(status, remaining, run.results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
