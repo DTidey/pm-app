@@ -315,11 +315,12 @@ Release policy:
   - the App runs one notification feed for each signed-in session. Contributors and administrators subscribe to their own `user:{id}` topic
   - a `notifications.changed` frame opens a 300 ms window, then the unread count and an open inbox reload once. The inbox reads again from the top, so a late notification shows and no row shows twice
   - after each confirmed subscription, also after a reconnect, the count and the open inbox reload once
-  - while the live connection is down, the count and an open inbox reload every 60 seconds. A hidden tab polls nothing and reloads once when it shows again. Polling stops when the subscription is confirmed again
-  - `subscription.closed` on the user topic clears the count and the rows through the existing inbox denial and reads `/me`. A `401` and a 4001 close take the existing session-end path
+  - while the live connection is not open, the count and an open inbox reload at most every 60 seconds. A hidden tab polls nothing. After a return to the tab or a resume, the poll waits until it is due. Polling stops when the connection opens
+  - `subscription.closed` on the user topic clears the count and the rows through the existing inbox denial and reads `/me`. A `401` and a 4001 close take the existing session-end path. After `401 unauthenticated`, the sign-in link shows with no new `/me` read
   - no reload and no poll sends the user-action marker. An API test shows that a poll leaves the idle clock unchanged
   - no server code change: every write that spec 025 names already publishes `notifications.changed`. A Playwright case with two browser sessions, and one with a blocked socket and the Playwright clock
   - review round 2: polling runs only while the live connection is not open, the inbox indicator shows and the tab is visible. Each poll comes at least 60 seconds after the last reload, also across tab, connection and resume changes. A resume stops polling until `/me` answers. The inbox refresh reads past the old bottom row, so a late row below a full page shows. The feed gets the live client from the live context
+  - review round 3: the inbox refresh keeps the range that the user loaded. Rows read past that range only show when they are late rows next to its bottom row. So an unchanged inbox shows the same rows and sends the same list requests on each refresh. The kept cursor anchors on a shown row, so Load more skips and repeats no row
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

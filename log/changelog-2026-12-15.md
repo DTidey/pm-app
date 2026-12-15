@@ -98,7 +98,7 @@
 - The feed returns a number that rises on each reload. The count and the open inbox read it, so one subscription serves both views.
 - The feed runs only while the user bar shows the inbox indicator. A Portfolio viewer has no inbox, and the server refuses the topic for this role (AC-21).
 
-## Why "live" needs the confirmed subscription
+## Why "live" needs the confirmed subscription (superseded in round 2)
 - Packet 029 names the client state `open` as the input of the polling rule.
 - An open connection with `error {code: limit}` on the user topic delivers no notification. With the state alone, the client then has neither live delivery nor polling.
 - So the feed is live only when the connection is open and the server confirmed the user subscription.
@@ -170,4 +170,38 @@
 - The feed counts from `Date.now()`, so the timing cases fake `Date` too.
 - `mark()` sends `view.refetch` under the fake clock. That sets the last reload at a known time, so a case can check 1 ms before and at the 60-second mark.
 - A polling timer that started under real timers never fires on the fake clock. A case therefore starts its timer on the fake clock, through a drop or a quick resume (`resumeOnFakeClock()`). The mutation runs showed two cases that passed for this reason before the fix.
+
+# Packet 032, review round 3
+
+## Why the refresh keeps the user range
+- Round 2 showed every row that the refresh read. The refresh reads past the old bottom row, so an unchanged inbox grew by up to one page on each refresh. The next refresh then read one page more.
+- The user range is the first page plus each Load more. A refresh shows the rows up to its old bottom row, also the late rows inside it.
+- The refresh records the first row after the range that it read, the boundary. A later refresh shows the rows between the old bottom row and the boundary. These are late rows next to the range (AT-64.13).
+- The rows from the boundary on are look-ahead rows. They do not show, so an unchanged inbox shows the same rows and sends the same list requests on each refresh.
+- When the old range held the whole list, no row was after it. Every row read after it is new, so all of them show. The packet 031 tests need this.
+
+## Why the boundary is unknown after a load
+- A first page and a Load more end the range at the last row of a page. The client does not read the next row then, so the boundary is unknown until the first refresh.
+- Without a boundary, a late row next to the old bottom row looks the same as an old row after it. The refresh then shows neither. Load more shows the late row first, because its cursor anchors on the old bottom row.
+- A connected inbox runs its first refresh right after the load, on `subscribed`. So the gap is short. The round 2 test that expected the late row after the first refresh changed for this reason.
+
+## Why the kept cursor can anchor before the last shown row
+- The server anchors a cursor on a row ID, and the client never builds a cursor. A late row shown after the old bottom row has no cursor of its own.
+- The kept cursor is the one whose anchor row is the latest shown row: the end of a read page, or the old cursor. Load more then reads after that row and merges by ID. It skips no row and repeats no row.
+- When the old bottom row is gone, the range ends at the end of the read page that holds the old row count. That page has its own cursor, so the cursor matches the last shown row.
+
+## Why the reads past a present bottom row have no cap
+- Round 2 also ended the reads at one page more than the old row count when the old bottom row was the last row read. Then a late row just below it stayed hidden after 50 newer rows.
+- The cap now applies only when the old bottom row is absent. While it is present, the reads go on until a row follows it or the cursor ends.
+
+## Why the purge has no browser end-to-end case
+- Spec 031 asks packets 028 and 032 for an end-to-end check of the purge invalidation on a connected browser inbox.
+- The Playwright runner is a separate container on the stack network. It has no PostgreSQL client, and the e2e package has no `pg` dependency. It cannot run the `notifications-purge` operator command, which needs Docker on the host. The API runs the purge only at start-up and every hour.
+- So a running test cannot age a row past 90 days or start the purge. Each way to do it needs a new channel between the runner and the host script, a test-only route or a new dependency. The brief allows none of these in this round.
+- The server part is `test_purge_reaches_connected_inbox` (packet 028). The client part is a Vitest case. The test plan and the PR draft record the gap as a Follow-up.
+
+## Why the timing tests use their own 60 seconds
+- The tests used the production constant. A wrong constant then still passes them. The tests now use `60_000` and check 59,999 ms and 60,000 ms.
+- In the Playwright case, the first poll is not aligned to a step. The Playwright clock fires the poll timer inside `runFor`, but React renders and sends the count request only after `runFor` returns. So the request time is not the poll time.
+- The case therefore steps the paused clock and lets the page run its `MessageChannel` tasks between steps. A `fetch` wrapper, set in the page by the test, counts the count reads. The case finds the next poll to the millisecond and then checks 59,999 ms and 60,000 ms.
 

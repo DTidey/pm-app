@@ -27,8 +27,8 @@ Packet 032 owns 12 atomic cases. Each one maps to a test.
 | AT-64.6 | `live-notifications.spec.ts`, case 2, step "AT-64.6, AT-64.9" (exactly one list read after `subscribed`, and the row of an assignment made while blocked). `NotificationLive.test.tsx` "subscribed reloads once, also after a reconnect" |
 | AT-64.9 | The same Playwright step (exactly one count read after `subscribed`). The same Vitest case |
 | AT-64.7 | `live-notifications.spec.ts`, case 2, step "AT-64.5, AT-64.7" (each title once). `NotificationLive.test.tsx` "a reload whose pages overlap shows no row twice" |
-| AT-64.13 | `NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload" and "a late row below a full page shows after the next reload". `Inbox.test.tsx` "a late commit below a full page shows once after the refresh". Server part: `api/tests/test_inbox_late_commit.py` (AT-64.11, AT-64.12) |
-| AT-64.8 | Server: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (packet 028). Client: `NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox" |
+| AT-64.13 | `NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload" and "a late row below the old bottom row shows after 50 newer rows". `Inbox.test.tsx` "a late commit below a full page shows once after the refresh and Load more" (packet 031). Server part: `api/tests/test_inbox_late_commit.py` (AT-64.11, AT-64.12) |
+| AT-64.8 | Server: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (packet 028). Client: `NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox". The browser end-to-end case is a gap (refer to "Round 3") |
 | AT-64.10 | Server: the same `test_purge_reaches_connected_inbox` (the other user gets no frame). Client: the same Vitest case. The client shows only what the reload returns |
 | AT-66.4 | `api/tests/test_inbox_poll_activity.py::test_poll_does_not_change_the_idle_clock` and `test_repeated_polls_do_not_extend`. Control: `test_marker_control`. Client: the `noMarker()` checks of `NotificationLive.test.tsx` and the marker check of the Playwright case 2 |
 
@@ -69,21 +69,25 @@ Packet 032 owns 12 atomic cases. Each one maps to a test.
   - "polling stops when the connection is open again"
 - AC8 (from the top, past the old bottom row, no duplicates):
   - `NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload"
-  - `NotificationLive.test.tsx` "a late row below a full page shows after the next reload"
+  - `NotificationLive.test.tsx` "a late row below the old bottom row shows after 50 newer rows"
+  - `NotificationLive.test.tsx` "refreshes of an unchanged long inbox keep the rows and the request count"
+  - `NotificationLive.test.tsx` "Mark read on a long inbox keeps the range and the request count"
+  - `inboxRange.test.ts` (5 cases of the range rules)
   - `NotificationLive.test.tsx` "a reload whose pages overlap shows no row twice"
-  - `Inbox.test.tsx` "a late commit below a full page shows once after the refresh" and "refreshDone stops after the old bottom row and one row below it"
+  - `Inbox.test.tsx`: the packet 031 refresh tests, unchanged from main
 - AC9 (idle clock): `api/tests/test_inbox_poll_activity.py`. The `noMarker()` checks of `NotificationLive.test.tsx`
 - AC10 (session rules): `NotificationLive.test.tsx`
   - "subscription.closed clears the count and the rows and reads /me"
   - "the not_found error clears the count and the rows and reads /me"
-  - "a 401 of a poll ends the session and stops the feed"
-  - "a 4001 close ends the session and stops the feed"
+  - "a 401 unauthenticated of a poll ends the session and stops the feed" (one `/me` read, the sign-in link)
+  - "a 401 session_changed of a poll ends the session and stops the feed" (a second `/me` read)
+  - "a 4001 close ends the session and stops the feed" (a second `/me` read)
 - AC11 (Playwright): `e2e/tests/live-notifications.spec.ts` in `make e2e-dev`
 - AC12 (scope): `git diff --stat origin/main`. Review of the documents
 
 ## Existing tests that change
 - `web/src/live.test.ts`: the example of a frame type of a later packet is `comment.changed`, because `notifications.changed` is now known.
-- Round 2: `web/src/Inbox.test.tsx` "a late commit below a full page shows once after the refresh and Load more" (packet 031) becomes "a late commit below a full page shows once after the refresh". The refresh now reads past the old bottom row, so the late row shows at once and no Load more is left (finding 4).
+- Round 2 changed one packet 031 test in `web/src/Inbox.test.tsx`. Round 3 restores it, so `Inbox.test.tsx` is the same as on main. The first refresh after a load knows no boundary, so the late row there shows on Load more, as packet 031 expects.
 
 ## Edge cases
 - From spec:
@@ -140,4 +144,46 @@ Every call of `reload` in `useNotificationFeed.ts`, with its rule and its test:
 
 - Every reload sets the kept time. So no path runs two reloads within 60 seconds without a frame, a `subscribed` or a `view.refetch`.
 - The inbox opening, Mark read and Mark all read refresh the count through the packet 031 signal, not through the feed. They are user actions (NT-03).
+
+## Round 3 (Codex review of `2c19549`)
+
+### Mutation runs
+Each run changed one rule in `web/src/inboxRange.ts`, ran `NotificationLive.test.tsx` and `Inbox.test.tsx`, and restored the file from a saved copy.
+
+| Change | Finding | Result |
+|---|---|---|
+| The page cap also ends the reads when the old bottom row is present and last | 1 | 1 fails ("a late row below the old bottom row ...") |
+| The refresh shows every row read, as round 2 did | 2 | 4 fail, also the two long-inbox cases and the packet 031 Load more case |
+| No late rows next to the old bottom row | 1 | 1 fails |
+
+### Generalising check: every path that sets the inbox rows
+The counts are list requests for an unchanged inbox with n shown rows. Pages hold 50 rows.
+
+| Path | List requests | Changes the user range | Test |
+|---|---|---|---|
+| First load | 1 | Sets it to the first page | `Inbox.test.tsx` "lists the notifications with a direct task link" |
+| Filter change | 1 | Sets it to the first page of the filter | `Inbox.test.tsx` "the Unread filter and the empty states" |
+| Load more | 1 | Extends it to the end of the answer | "refreshes of an unchanged long inbox ..." (Load more at the end), "a late row below the old bottom row ..." |
+| Refresh after a frame | ceil((n + 1) / 50) | No | "refreshes of an unchanged long inbox keep the rows and the request count" |
+| Refresh after `subscribed` | ceil((n + 1) / 50) | No | `longInbox()` setup (2 requests for 50 rows), "subscribed reloads once, also after a reconnect" |
+| Refresh after `view.refetch` | ceil((n + 1) / 50) | No | "view.refetch reloads at once ..." |
+| Poll | ceil((n + 1) / 50) | No | "polling runs every 60 seconds ..." |
+| Mark read | 0 for the write, then one refresh | No | "Mark read on a long inbox keeps the range and the request count" |
+| Mark all read | 0 for the write, then one refresh | No | `Inbox.test.tsx` "the reload reads pages until it holds the shown count" |
+
+- A refresh adds rows to the range only for late rows, or when the old range held the whole list.
+- A refresh after the old bottom row is gone reads until it holds one page more than the old row count. It ends the range at the end of a read page, once.
+
+### Purge invalidation in the browser (AT-64.8, AT-64.10)
+- Spec 031 asks packet 032 for a browser end-to-end check of the purge. It is a gap of this packet.
+- The Playwright runner is a separate container. It has no PostgreSQL client, and the e2e package has no `pg` dependency. It cannot run the `notifications-purge` operator command, which needs Docker on the host. The API runs the purge at start-up and every hour only.
+- To age a row and start the purge during a test, the harness needs one of three things. These are a new runner-to-host channel, a test-only route or a new dependency. The brief allows none of these.
+- Evidence now: the server test `test_purge_reaches_connected_inbox` (packet 028) and the Vitest case "the purge invalidation removes the purged row from the open inbox".
+
+### Timing tests
+- `NotificationLive.test.tsx` and `live-notifications.spec.ts` use their own `MINUTE = 60_000`.
+- The Playwright case checks no count read at 59,999 ms after the last poll and one at 60,000 ms. A `fetch` wrapper, set in the page by the test, counts the count reads.
+- The Playwright clock fires a timer inside `runFor`, but React renders and sends the request after `runFor` returns. So the case steps the paused clock and lets the page tasks run between steps through `MessageChannel`, which the clock does not fake.
+- The case finds the next poll in 1-second steps, then the one after it in 1-millisecond steps. From that exact poll time it runs the clock 59,999 ms and then 1 ms.
+- The first round 3 runs (`8a35eef09230`, `7936d0174851`) failed this step. They used the request time as the poll time, which is the end of `runFor`.
 

@@ -154,9 +154,18 @@ The polling fallback (round 2):
 A reload adds 1 to the signal. Two views read it:
 - `InboxLink` (the count) reads `GET /api/v1/me/notifications/unread-count` again. The request carries no marker (`background`, SES-01 item 4).
 - `Inbox` (only when the inbox page is open) calls the refresh of packet 031 (`reload()` of `useInbox`). It reads from the top and then replaces the list. Each request carries no marker. Rows are keyed by notification ID, so no row shows twice (DEC-45 build-plan condition 1).
-- Round 2: the refresh reads pages until it holds the old bottom row and at least one row after it, or the cursor ends. So a late row next to the old bottom row shows, also when the shown rows fill whole pages (AT-64.13).
+- Round 2: the refresh reads pages until it holds the old bottom row and at least one row after it, or the cursor ends. While the old bottom row is present, no page cap applies (round 3).
 - With no old rows, one page is enough.
-- The old bottom row can be gone, for example after a Mark read in the Unread filter. Then the reads end at one page more than the old row count.
+- The old bottom row can be gone, for example after a Mark read in the Unread filter. Only then do the reads end at one page more than the old row count.
+- Round 3 (`web/src/inboxRange.ts`): the refresh keeps the user range. The user range is the first page plus each Load more. The refresh shows:
+  - the rows up to the old bottom row, also the late rows inside that range
+  - the rows between the old bottom row and the boundary, that is, the first row after the range that the last refresh read. These are late rows next to the range (AT-64.13).
+  - every row read, when the old range held the whole list (no cursor).
+- The rows from the boundary on are look-ahead rows. They do not show.
+- After a load or a Load more, the boundary is unknown until the first refresh. That refresh shows no row after the old bottom row. Load more then shows a late row there first.
+- When the old bottom row is gone, the range ends at the end of the read page that holds the old row count.
+- The kept cursor anchors on the latest shown row that has a cursor: the end of a read page, or the old cursor. Load more merges by ID, so it skips and repeats no row. The client never builds a cursor.
+- Request bound: a refresh of an unchanged inbox with n shown rows sends ceil((n + 1) / 50) list requests. The number is the same each time.
 - The refresh never filters by time (spec 025 section f).
 - An inbox that is not open sends no list request.
 
@@ -181,9 +190,9 @@ A reload adds 1 to the signal. Two views read it:
 - AC3: `web/src/live.ts` accepts `notifications.changed` for an open `sub` and passes it to the frame handler. A frame of an unknown `sub` changes nothing.
 - AC4: Each `notifications.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the count reloads once, and an open inbox runs one refresh from the top. The count and the rows show the new data. This covers an assignment, a Mark read in another tab and the purge invalidation (AT-64.8, AT-64.10).
 - AC5: After each `subscribed`, also after a reconnect, the count and an open inbox reload once at once. `view.refetch` closes the window and reloads once at once, and a row that the reload does not return goes.
-- AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
+- AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. A refresh of an unchanged inbox shows the same rows and sends the same number of list requests each time. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
 - AC7: A hidden page sends no poll. When the polling conditions start to hold again, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise the next poll comes 60 seconds after the last reload. Flips of the connection state never put two polls less than 60 seconds apart. When the connection opens, polling stops.
-- AC8: The reload of the inbox starts from the top and replaces the list. It reads until it holds the old bottom row and one row after it, or the cursor ends. A late notification that commits below the loaded cutoff shows after the reload, also below a full page (AT-64.13). No notification ID shows twice after a reload, a reconnect or a poll.
+- AC8: The reload of the inbox starts from the top. It reads until it holds the old bottom row and one row after it, or the cursor ends. It shows the user range with its late rows and the late rows between the old bottom row and the boundary. A late notification below the loaded cutoff then shows, also after many newer rows (AT-64.13). Load more after a reload skips and repeats no row. No notification ID shows twice.
 - AC9: Every live reload, reconnect reload and poll request carries no `X-PM-Interaction` header. A pytest test proves that the two poll requests, the count and the inbox page without the marker, leave `last_user_activity_at` unchanged (AT-66.4).
 - AC10: `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic clear the count and the inbox rows at once. The existing inbox denial does this, and it reads `/me` again. A `401` of a reload or a poll takes the packet 051 path. After `401 session_changed`, the App reads `/me` again. After `401 unauthenticated`, it purges and shows the sign-in link with no new `/me` read. A 4001 close takes the packet 029 path and reads `/me`. After each of these, no feed request goes out.
 - AC11: `e2e/tests/live-notifications.spec.ts` has two cases with two browser sessions:
@@ -204,19 +213,23 @@ A reload adds 1 to the signal. Two views read it:
 - A frame arrives while a poll reload runs. Both reloads run. The newest inbox load wins (packet 031).
 - The connection flips between `open` and `waiting`, for example when each attempt opens and closes at once. Each flip restarts the timer from the kept time of the last reload, so the polls stay 60 seconds apart.
 - The App hides the content during a resume (packet 029). The feed keeps its subscription but polls nothing until `/me` answers. A failed `/me` read keeps the content hidden, and the feed polls nothing.
-- A Load more is in flight when a reload starts. The reload starts a new load generation, so the Load more answer is dropped (packet 031). The reload reads past the old bottom row.
+- A Load more is in flight when a reload starts. The reload starts a new load generation, so the Load more answer is dropped (packet 031). The reload keeps the old user range.
+- A poll page that is already in flight when the tab hides or the connection opens can still read its next page. Refer to "Follow-ups".
 - A Portfolio viewer gets no subscription, so the server never answers it with `not_found`.
 
 ## Test guidance
 - AC1 -> the existing tests of the publish table
 - AC2, AC4, AC5, AC6, AC7, AC10 -> `web/src/NotificationLive.test.tsx` (new, App with a fake socket and fake timers)
 - AC3 -> `web/src/live.test.ts`
-- AC8 -> `web/src/NotificationLive.test.tsx` (a late row below the cutoff and below a full page, no duplicates), `web/src/Inbox.test.tsx` (`refreshDone` and the full-page refresh). The server part: `api/tests/test_inbox_late_commit.py`
+- AC6, AC8 (round 3) -> `web/src/inboxRange.test.ts` (new), `web/src/NotificationLive.test.tsx` (the long-inbox cases)
+- AC8 -> `web/src/NotificationLive.test.tsx` (a late row below the cutoff, no duplicates), `web/src/Inbox.test.tsx` (the packet 031 refresh tests, unchanged from main). The server part: `api/tests/test_inbox_late_commit.py`
 - AC9 -> `web/src/NotificationLive.test.tsx` (no marker), `api/tests/test_inbox_poll_activity.py` (new)
 - AC11 -> `e2e/tests/live-notifications.spec.ts` in `make e2e-dev`
 - AC12 -> `git diff --stat origin/main`, review of the documents
 
 ## Follow-ups
+- The end-to-end check of the purge invalidation on a connected browser inbox (spec 031 Follow-up, AT-64.8, AT-64.10). A running Playwright test cannot age a row or start the purge in the E2E harness. It needs a channel from the runner to the host script, a test-only route or a new dependency. The server part and a Vitest case cover it now.
+- A poll page that is already in flight when the tab hides or the connection opens can still read its next page. The refresh has a bound, so the extra read is small.
 - Packet 033: the live measurements, also the time from an assignment to the count of the recipient.
 - Docs sync (spec 025 section f and ARCHITECTURE.md 6.6) must decide one gap. The connection can be open while the server refuses the user subscription, for example with `error {code: limit}`. The client then gets no live notification and does not poll. This packet follows spec 025 as written and does not poll in this case.
 - The docs packet after Increment 2:
@@ -249,4 +262,13 @@ Codex reviewed tip `c75516f`. All seven findings are fixed:
 5. The feed is a component under `LiveContext.Provider`, and it gets the client with `useLiveClient()`.
 6. AC10 describes both `401` outcomes of packet 051.
 7. The Playwright case counts exactly one reload after `subscribed`. The Vitest reconnect case fakes the timers before the disconnect.
+
+## Review round 3
+Codex reviewed tip `2c19549`. Hermes found six findings valid. Five are fixed, and one is a recorded gap:
+1. The page cap of the refresh applies only when the old bottom row is absent. A late row below the old bottom row shows after 50 newer rows.
+2. The refresh keeps the user range, so an unchanged inbox shows the same rows and sends the same list requests each time. The kept cursor anchors on a shown row.
+3. The browser end-to-end check of the purge is a gap. The E2E harness gives a running test no way to age a row or start the purge. Refer to "Follow-ups".
+4. The timing tests use their own 60 seconds and check 59,999 ms and 60,000 ms.
+5. The `401` tests check both reasons and the `/me` reads. The 4001 test checks the `/me` read.
+6. The changelog and the PR draft describe the polling rules of round 2 correctly.
 
