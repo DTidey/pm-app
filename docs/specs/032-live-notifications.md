@@ -162,6 +162,7 @@ A reload adds 1 to the signal. Two views read it:
 - When the read of the saved row fails, the refresh stops at the row after the old bottom row.
 - The Load more cursor of the loaded range stays. Load more merges by ID, so it repeats no row. The client never builds a cursor.
 - Request count of a refresh: ceil((n + k + 1) / 50) list requests. Here n is the loaded row count, and k is the count of new rows above the saved row. With no page cap, k has no limit.
+- The saved row can be gone. Then the refresh reads to the end of the inbox: ceil(N / 50) list requests, with N rows in the inbox.
 - The refresh never filters by time (spec 025 section f).
 - An inbox that is not open sends no list request.
 
@@ -188,7 +189,7 @@ A reload adds 1 to the signal. Two views read it:
 - AC5: After each `subscribed`, also after a reconnect, the count and an open inbox reload once at once. `view.refetch` closes the window and reloads once at once, and a row that the reload does not return goes.
 - AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. A refresh of an unchanged inbox shows the same rows and sends the same number of list requests each time. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
 - AC7: A hidden page sends no poll. When the polling conditions start to hold again, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise the next poll comes 60 seconds after the last reload. Flips of the connection state never put two polls less than 60 seconds apart. When the connection opens, polling stops.
-- AC8: The reload of the inbox starts from the top. It reads until it holds the old bottom row and one row after it, or the cursor ends. It shows the user range with its late rows and the late rows between the old bottom row and the boundary. A late notification below the loaded cutoff then shows, also after many newer rows (AT-64.13). Load more after a reload skips and repeats no row. No notification ID shows twice.
+- AC8: The reload of the inbox starts from the top. When a page loads, the inbox saves the first row after the loaded range. The reload reads with no page cap until it reaches that row. It reads to the end of the inbox when that row no longer exists. It shows every row above that row. A late notification below the loaded cutoff then shows, also after many newer rows (AT-64.13). No notification ID shows twice.
 - AC9: Every live reload, reconnect reload and poll request carries no `X-PM-Interaction` header. A pytest test proves that the two poll requests, the count and the inbox page without the marker, leave `last_user_activity_at` unchanged (AT-66.4).
 - AC10: `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic clear the count and the inbox rows at once. The existing inbox denial does this, and it reads `/me` again. A `401` of a reload or a poll takes the packet 051 path. After `401 session_changed`, the App reads `/me` again. After `401 unauthenticated`, it purges and shows the sign-in link with no new `/me` read. A 4001 close takes the packet 029 path and reads `/me`. After each of these, no feed request goes out.
 - AC11: `e2e/tests/live-notifications.spec.ts` has two cases with two browser sessions:
@@ -201,7 +202,7 @@ A reload adds 1 to the signal. Two views read it:
 - Auth and authz: no change. The server checks the user topic at subscribe and before each frame (packet 028, AC-21, AC-27 rule 13). The client only reads the count and the inbox through the existing REST routes, with the session token (DEC-48).
 - Data exposure: the frame holds no data (DEC-29.1). The client keeps no notification data after `subscription.closed`, a `401` or a 4001 close (AC-29).
 - Session: no reload and no poll carries the marker, so live traffic cannot keep an idle session alive (RT-05). A pytest test proves the server side.
-- Load: while the live connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends the list requests of one refresh, that is, ceil((n + k + 1) / 50). A hidden tab sends none.
+- Load: while the live connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends the list requests of one refresh, that is, ceil((n + k + 1) / 50). When the saved row no longer exists, the refresh reads to the end of the inbox, that is, ceil(N / 50) for N rows. A hidden tab sends none.
 - Input handling, secrets, database privileges, dependencies: no change.
 - Security review disposition: low risk. No new route, no new grant, no new dependency.
 
@@ -276,4 +277,11 @@ Codex reviewed tip `bb05248`. David answered PM-125 B and PM-126 A on 2026-12-15
 3. The spec states the real request count of a poll (finding 7).
 4. The browser end-to-end check of the 90-day purge is an accepted gap (PM-126 A). The evidence of packet 032 is the packet 028 server test and the Vitest case with an injected frame.
 5. Findings 3 and 6 and other inbox-range edge cases that show no data of another user are Follow-ups in the PR draft.
+
+## Review round 5
+Codex reviewed tip `8f56b5d`. David answered PM-127 A on 2026-12-15. This round only does these changes:
+1. A poll that the fire-time check skips checks again after 1 second. So polling goes on while the socket stays down (finding 1, a round 4 regression).
+2. A poll passes a guard to the count and the inbox. They check it when their requests start, and send nothing while the connection is open or the tab is hidden (finding 2).
+3. The request count says that a refresh reads to the end of the inbox when the saved row no longer exists (finding 4).
+4. AC8 describes the round 4 rule (finding 5).
 

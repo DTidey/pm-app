@@ -230,3 +230,18 @@
 - David answered PM-126 A on 2026-12-15: the browser end-to-end check of the 90-day purge is an accepted gap.
 - The evidence of packet 032 is the packet 028 server test and the Vitest case with an injected frame. A later test-harness packet adds the browser case.
 
+# Packet 032, review round 5
+
+## Why a skipped poll checks again after 1 second
+- Round 4 made the timer send nothing when the connection was open or the tab hidden at fire time. It then set no new timer.
+- Codex finding 1: the socket can open and close again before React hears of it. React then never restarts the polling effect, and polling stops while the socket stays down.
+- The timer now checks again after 1 second. A state change that React hears still restarts the effect and clears this timer.
+
+## Why the count and the inbox check the poll again
+- Codex finding 2: a poll sets React state, and the count and the inbox start their requests in effects after the render. The socket can open in between.
+- A poll therefore passes a guard with its reload. The App keeps the guard of the last reload. The count and the inbox call it when their requests start. A live reload has no guard.
+- The poll still counts as the last reload, so the next poll comes 60 seconds later.
+
+## Why the docs changed
+- Codex findings 4 and 5: the request count did not cover a refresh that reads to the end of the inbox, and AC8 still described the round 3 rule.
+

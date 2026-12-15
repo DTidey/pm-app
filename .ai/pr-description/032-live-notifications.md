@@ -47,7 +47,7 @@
 - [x] AC5: After each `subscribed`, also after a reconnect, the count and an open inbox reload once at once. `view.refetch` closes the window and reloads once at once, and a row that the reload does not return goes.
 - [x] AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. A refresh of an unchanged inbox shows the same rows and sends the same number of list requests each time. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
 - [x] AC7: A hidden page sends no poll. When the polling conditions start to hold again, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise the next poll comes 60 seconds after the last reload. Flips of the connection state never put two polls less than 60 seconds apart. When the connection opens, polling stops.
-- [x] AC8: The reload of the inbox starts from the top. It reads until it holds the old bottom row and one row after it, or the cursor ends. It shows the user range with its late rows and the late rows between the old bottom row and the boundary. A late notification below the loaded cutoff then shows, also after many newer rows (AT-64.13). Load more after a reload skips and repeats no row. No notification ID shows twice.
+- [x] AC8: The reload of the inbox starts from the top. When a page loads, the inbox saves the first row after the loaded range. The reload reads with no page cap until it reaches that row. It reads to the end of the inbox when that row no longer exists. It shows every row above that row. A late notification below the loaded cutoff then shows, also after many newer rows (AT-64.13). No notification ID shows twice.
 - [x] AC9: Every live reload, reconnect reload and poll request carries no `X-PM-Interaction` header. A pytest test proves that the two poll requests, the count and the inbox page without the marker, leave `last_user_activity_at` unchanged (AT-66.4).
 - [x] AC10: `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic clear the count and the inbox rows at once. The existing inbox denial does this, and it reads `/me` again. A `401` of a reload or a poll takes the packet 051 path. After `401 session_changed`, the App reads `/me` again. After `401 unauthenticated`, it purges and shows the sign-in link with no new `/me` read. A 4001 close takes the packet 029 path and reads `/me`. After each of these, no feed request goes out.
 - [x] AC11: `e2e/tests/live-notifications.spec.ts` has two cases with two browser sessions:
@@ -80,6 +80,12 @@
   - Finding 7: this draft and the spec state the real request count of a poll.
   - PM-126 A: the browser end-to-end check of the purge is an accepted gap. The browser part of AC4 is not ticked.
   - Findings 3 and 6 are Follow-ups.
+- Round 5: Codex reviewed `8f56b5d`. David answered PM-127 A on 2026-12-15. This round only does these changes:
+  - Finding 1: a poll that the fire-time check skips checks again after 1 second, so polling goes on while the socket stays down.
+  - Finding 2: the count and the inbox check the guard of a poll when their requests start.
+  - Finding 4: the request count covers a refresh that reads to the end of the inbox.
+  - Finding 5: AC8 describes the round 4 rule.
+  - Finding 3 and further poll-timing edge cases are Follow-ups.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -91,7 +97,7 @@
   - `web/src/useNotificationFeed.ts`: only `notifications.changed` of the own `sub` starts a reload. No frame data reaches a view.
   - the access closure removes the count and the rows at once, through the existing inbox denial (AC-29)
   - no feed request carries the marker, so polls cannot keep an idle session alive (RT-05)
-  - load: while the connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends ceil((n + k + 1) / 50) list requests, with n loaded rows and k new rows. A hidden tab sends none.
+  - load: while the connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends ceil((n + k + 1) / 50) list requests, with n loaded rows and k new rows. When the saved row no longer exists, the refresh reads to the end of the inbox: ceil(N / 50) list requests for N rows. A hidden tab sends none.
 - Disposition: low risk. No server code, no route, no grant, no migration and no dependency changes.
 
 ## Validation
@@ -137,6 +143,14 @@
 - [x] `make e2e-dev` (`003333fbe2fd`): 46 passed (3.5 minutes). Then `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 
+### Round 5 validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3610 passed. Vitest 953 passed in 41 files. The web build and the no-eval check pass. The first run found one CHANGELOG sentence of 27 words (`tests/test_packet_029_docs.py`). The fixed sentence passes.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev` (`ad1430d9d2cb`): 46 passed (3.5 minutes). Then `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+
 ## Catalogue cases
 The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64.13 and AT-66.4) to tests. AT-64.8 and AT-64.10 use the server test of packet 028 and add the client part.
 
@@ -161,6 +175,8 @@ The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64
 - Finding 3: in the Unread filter, Mark read can remove the row that Load more continues from.
 - Finding 6: when Load more reads rows that a refresh already shows, the merge keeps the shown order of the overlap.
 - Other inbox-range edge cases that show no data of another user are Follow-ups.
+- Codex round 5 finding 3: the first `subscribed` reload can end before the first inbox load. This is an accepted Follow-up.
+- Further poll-timing edge cases that only send an extra request and cannot show data of another user are Follow-ups.
 - Docs sync: `docs/acceptance/increment-2-catalogue.md`, the evidence of the 12 cases of packet 032.
 
 ## Open Risks

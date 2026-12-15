@@ -67,7 +67,7 @@ Packet 032 owns 12 atomic cases. Each one maps to a test.
   - "a hidden page does not poll, and a late return reloads at once"
   - "a quick hide and show after a poll does not bring the next poll forward"
   - "polling stops when the connection is open again"
-- AC8 (from the top, past the old bottom row, no duplicates):
+- AC8 (from the top, to the saved row after the loaded range, no duplicates):
   - `NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload"
   - `NotificationLive.test.tsx` "a late row below the old bottom row shows after 50 newer rows"
   - `NotificationLive.test.tsx` "refreshes of an unchanged long inbox keep the rows and the request count"
@@ -224,4 +224,20 @@ The counts are list requests for an unchanged inbox with n shown rows. Pages hol
 - The browser end-to-end check of the 90-day purge is an accepted gap (AT-64.8, AT-64.10, DEC-47.15).
 - The evidence is the packet 028 server test `test_purge_reaches_connected_inbox` and the Vitest case "the purge invalidation removes the purged row from the open inbox", with an injected frame.
 - A later test-harness packet adds the browser case.
+
+## Round 5 (Codex review of `8f56b5d`, PM-127 A)
+
+### New tests
+- `NotificationLive.test.tsx` "a poll skipped by the fire-time check runs once the socket is down again" (finding 1). The socket opens at the poll time and closes before React updates. The next poll runs 1 second later.
+- `NotificationLive.test.tsx` "a poll sends nothing when the socket opens before its requests start" (finding 2). The poll fires, and the socket opens before the count and the inbox start their requests. No count read and no list read go out.
+- Both cases open and close the fake socket inside the `act()` that moves the fake clock. React applies the state change only when the `act()` ends.
+
+### Mutation runs
+| Change | Finding | Result |
+|---|---|---|
+| A skipped poll sets no new timer, as in round 4 | 1 | 1 fails ("a poll skipped by the fire-time check ...") |
+| The count and the inbox ignore the guard of a poll | 2 | 1 fails ("a poll sends nothing when the socket opens ...") |
+
+### Request count (finding 4)
+- When the saved row no longer exists, a refresh reads to the end of the inbox: ceil(N / 50) list requests for N rows.
 

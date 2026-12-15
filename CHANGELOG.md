@@ -322,6 +322,7 @@ Release policy:
   - review round 2: polling runs only while the live connection is not open, the inbox indicator shows and the tab is visible. Each poll comes at least 60 seconds after the last reload, also across tab, connection and resume changes. A resume stops polling until `/me` answers. The inbox refresh reads past the old bottom row, so a late row below a full page shows. The feed gets the live client from the live context
   - review round 3: the inbox refresh keeps the range that the user loaded. Rows read past that range only show when they are late rows next to its bottom row. So an unchanged inbox shows the same rows and sends the same list requests on each refresh. The kept cursor anchors on a shown row, so Load more skips and repeats no row
   - review round 4 (PM-125 B, PM-126 A): one range rule replaces the round 2 and 3 rules. When a page loads, the inbox saves the first row after it. A refresh reads to that row with no page cap and shows every row above it. The poll timer checks the connection and the tab again before it sends. The browser end-to-end check of the 90-day purge is an accepted gap
+  - review round 5 (PM-127 A): a skipped poll checks again after 1 second. So polling goes on while the socket stays down. The count and the inbox check the guard of a poll when their requests start
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
