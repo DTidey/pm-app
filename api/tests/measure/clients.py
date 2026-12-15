@@ -1,8 +1,14 @@
 """Live clients of the API measurement (packet 033): normal, slow and burst connections.
 
-A normal client acts like the web client: `hello`, then its subscriptions, then a debounced
-column or task refetch after each event frame (300 ms, C, DEC-31.4), with no user marker. A slow
-client is a raw socket that subscribes to a board and then never reads (as in
+A normal client acts like the web client (round 2, finding 5):
+- Only `subscribed` counts as ready. An `error` answer makes the open fail (`errors`).
+- After each `subscribed`, the view loads again, as after a reconnect (RT-07):
+  web/src/useLiveBoard.ts lines 5-6 and 80, web/src/useLiveTask.ts lines 4-5.
+- An event frame opens a 300 ms window (C, DEC-31.4). The window starts at the first frame and does
+  not restart. When it ends, each named column gets one reload, or the task reloads once:
+  web/src/useLiveBoard.ts lines 2-5 and 48-75, web/src/useLiveTask.ts lines 2-4.
+- Every reload is a background request with no user marker.
+A slow client is a raw socket that subscribes to a board and then never reads (as in
 api/tests/test_live_backpressure.py), so the server fills its buffers (R-038).
 """
 
@@ -15,7 +21,6 @@ import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
 from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
@@ -33,7 +38,24 @@ DEBOUNCE_SECONDS = 0.3  # C (DEC-31.4): the refetch debounce of each view
 OPEN_SECONDS = 30.0
 EVENT_TYPES = {"column.changed", "task.changed", "task.left_board", "view.refetch"}
 
-Refetch = Callable[[str, str, dict[str, Any]], Awaitable[None]]
+# (token, topic, column): a column reload, or the whole view when the column is None
+Refetch = Callable[[str, str, str | None], Awaitable[None]]
+
+
+@dataclass
+class Window:
+    """The frames of one subscription during its 300 ms window."""
+
+    columns: set[str] = field(default_factory=set)
+    whole: bool = False
+
+
+def window_reloads(window: Window) -> list[str | None]:
+    """The reloads at the end of a window: one for each named column, else the whole view."""
+    if window.whole or not window.columns:
+        return [None]
+    reloads: list[str | None] = [*sorted(window.columns)]
+    return reloads
 
 
 @dataclass
@@ -56,10 +78,12 @@ class LiveClient:
         self.reader: asyncio.Task[None] | None = None
         self.subscribed_in: float | None = None
         self.refused: int = 0
+        self.errors: int = 0
+        self.loads: list[asyncio.Task[None]] = []
 
     async def open(self, refetch: Refetch) -> float | None:
         """Connect, send `hello` and every subscription. Return the seconds until the last
-        `subscribed` (or `error`) answer, or None when the handshake failed."""
+        `subscribed`, or None when the handshake failed or a subscription got `error`."""
         started = time.monotonic()
         try:
             self.client = await connect(
@@ -73,27 +97,35 @@ class LiveClient:
             self.refused += 1
             return None
         await self.client.send(json.dumps({"type": "hello", "csrf_token": csrf_token(self.token)}))
-        pending = set()
-        for index, topic in enumerate(self.topics):
-            sub = f"s{index}"
-            pending.add(sub)
-            await self.client.send(json.dumps({"type": "subscribe", "sub": sub, "topic": topic}))
         subs = {f"s{index}": topic for index, topic in enumerate(self.topics)}
+        for sub, topic in subs.items():
+            await self.client.send(json.dumps({"type": "subscribe", "sub": sub, "topic": topic}))
+        if not await self._confirmed(set(subs)):
+            return None
+        self.subscribed_in = time.monotonic() - started
+        # RT-07: after each `subscribed`, the view loads again in the background
+        self.loads = [asyncio.create_task(self._load(refetch, t, None)) for t in subs.values()]
+        self.reader = asyncio.create_task(self._read(subs, refetch))
+        return self.subscribed_in
+
+    async def _confirmed(self, pending: set[str]) -> bool:
+        assert self.client is not None  # nosec B101 - test-only tool
         try:
             async with asyncio.timeout(OPEN_SECONDS):
                 while pending:
                     message = json.loads(await self.client.recv())
-                    if message.get("type") in {"subscribed", "error"}:
+                    if message.get("type") == "error":
+                        self.errors += 1
+                        return False
+                    if message.get("type") == "subscribed":
                         pending.discard(message.get("sub"))
         except TimeoutError, ConnectionClosed:
-            return None
-        self.subscribed_in = time.monotonic() - started
-        self.reader = asyncio.create_task(self._read(subs, refetch))
-        return self.subscribed_in
+            return False
+        return True
 
     async def _read(self, subs: dict[str, str], refetch: Refetch) -> None:
         assert self.client is not None  # nosec B101 - test-only tool
-        waiting: dict[str, asyncio.Task[None]] = {}
+        windows: dict[str, Window] = {}
         try:
             async for raw in self.client:
                 message = json.loads(raw)
@@ -101,10 +133,16 @@ class LiveClient:
                     continue
                 self.frames.arrivals.append(time.monotonic())
                 sub = str(message.get("sub"))
-                if sub in subs and (sub not in waiting or waiting[sub].done()):
-                    waiting[sub] = asyncio.create_task(
-                        self._later(refetch, sub, subs[sub], message)
-                    )
+                if sub not in subs:
+                    continue
+                if sub not in windows:  # the first frame opens the window, a later one does not
+                    windows[sub] = Window()
+                    task = self._flush(refetch, windows, sub, subs[sub])
+                    self.loads.append(asyncio.create_task(task))
+                if message.get("type") == "column.changed" and message.get("column"):
+                    windows[sub].columns.add(str(message["column"]))
+                else:
+                    windows[sub].whole = True
         except ConnectionClosed:
             pass
         finally:
@@ -112,10 +150,17 @@ class LiveClient:
                 (self.token[:4], self.client.close_code, self.client.close_reason)
             )
 
-    async def _later(self, refetch: Refetch, sub: str, topic: str, message: dict[str, Any]) -> None:
+    async def _flush(
+        self, refetch: Refetch, windows: dict[str, Window], sub: str, topic: str
+    ) -> None:
         await asyncio.sleep(DEBOUNCE_SECONDS)
+        window = windows.pop(sub)
+        for column in window_reloads(window):  # one queue: the reloads run one after another
+            await self._load(refetch, topic, column)
+
+    async def _load(self, refetch: Refetch, topic: str, column: str | None) -> None:
         with contextlib.suppress(OSError):
-            await refetch(self.token, topic, message)
+            await refetch(self.token, topic, column)
 
     async def close(self) -> None:
         if self.client is not None:
@@ -124,6 +169,8 @@ class LiveClient:
         if self.reader is not None:
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.wait_for(self.reader, OPEN_SECONDS)
+        for load in self.loads:
+            load.cancel()
 
 
 async def slow_client(url: str, origin: str, token: str, topic: str) -> socket.socket:

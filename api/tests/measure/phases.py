@@ -27,11 +27,15 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 import asgi_client
+from live_support import session_id_of, until
 from measure import clients, database, probes
-from measure.stats import Summary
+from measure.stats import WRITE_THRESHOLD_MS, Summary
 from measure.workload import CSRF_HEADER, MARKER, Account, Driver, Response
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token
+from pm.live.connection import LiveConnection
+from pm.live.handoff import BATCH_BYTES, BATCH_FRAMES
+from pm.live.protocol import frame
 
 ACCESS_INTERVAL_SECONDS = 5.0
 OVERSIZED = "x" * (17 * 1024)  # more than the 16 KiB incoming limit (P, ARCHITECTURE.md 6.8)
@@ -85,21 +89,30 @@ class Context:
     frames: clients.Frames = field(default_factory=clients.Frames)
     access_times: list[tuple[float, float, int]] = field(default_factory=list)
     live: list[clients.LiveClient] = field(default_factory=list)
+    reloads: int = 0
+    open_errors: int = 0
     closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
 
-    async def refetch(self, token: str, topic: str, message: dict[str, Any]) -> None:
-        """The web client's reload after an event: background, so no user marker."""
+    async def refetch(self, token: str, topic: str, column: str | None) -> None:
+        """The web client's reload: background, so no user marker. A board reloads one column,
+        or the whole board after `subscribed`. A task reloads the task and its activity."""
         kind, _, ident = topic.partition(":")
-        if kind == "project-board" and "column" in message:
-            path = f"/api/v1/projects/{ident}/board/columns/{message['column']}"
+        if kind == "project-board":
+            paths = [f"/api/v1/projects/{ident}/board"]
+            if column is not None:
+                paths = [f"/api/v1/projects/{ident}/board/columns/{column}"]
         elif kind == "task":
-            path = f"/api/v1/tasks/{ident}"
+            paths = [f"/api/v1/tasks/{ident}", f"/api/v1/tasks/{ident}/activity"]
+        elif kind == "user":  # packet 032: the unread count (the inbox is not open)
+            paths = ["/api/v1/me/notifications/unread-count"]
         else:
             return
         headers = {CSRF_HEADER: csrf_token(token)}
-        await asgi_client.request(
-            self.app, "GET", path, headers=headers, cookies={SESSION_COOKIE: token}
-        )
+        for path in paths:
+            await asgi_client.request(
+                self.app, "GET", path, headers=headers, cookies={SESSION_COOKIE: token}
+            )
+        self.reloads += len(paths)
 
 
 async def board_topics(ctx: Context, accounts: list[Account]) -> list[list[str]]:
@@ -130,12 +143,32 @@ async def board_topics(ctx: Context, accounts: list[Account]) -> list[list[str]]
     return topics
 
 
+async def toggle_membership(
+    ctx: Context, admin_token: str, membership: tuple[uuid.UUID, uuid.UUID], remove: bool
+) -> tuple[float, int]:
+    """One access change through the API: remove or add one membership. Return (ms, status)."""
+    team, user = membership
+    transport = AsgiTransport(ctx.app)
+    headers = {CSRF_HEADER: csrf_token(admin_token), "origin": ctx.origin, **MARKER}
+    started = time.monotonic()
+    if remove:
+        path = f"/api/v1/teams/{team}/memberships/{user}"
+        answer = await transport.send("DELETE", path, admin_token, headers=headers)
+    else:
+        body = json.dumps({"user_id": str(user)}).encode()
+        add = {**headers, "content-type": "application/json"}
+        path = f"/api/v1/teams/{team}/memberships"
+        answer = await transport.send("POST", path, admin_token, headers=add, body=body)
+    ended = time.monotonic()
+    ctx.access_times.append((ended, (ended - started) * 1000, answer.status))
+    return (ended - started) * 1000, answer.status
+
+
 async def access_changes(
     ctx: Context, admin_token: str, memberships: list[tuple[uuid.UUID, uuid.UUID]]
 ) -> None:
-    """Remove a membership, then add it again at the next tick: one access change each time."""
-    transport = AsgiTransport(ctx.app)
-    headers = {CSRF_HEADER: csrf_token(admin_token), "origin": ctx.origin, **MARKER}
+    """Remove a membership, then add it again at the next tick: one access change each time.
+    The last membership stays for the stall phase."""
     index = 0
     while not ctx.driver.stop.is_set():
         try:
@@ -143,21 +176,8 @@ async def access_changes(
             return
         except TimeoutError:
             pass
-        team, user = memberships[(index // 2) % len(memberships)]
-        started = time.monotonic()
-        if index % 2 == 0:
-            answer = await transport.send(
-                "DELETE", f"/api/v1/teams/{team}/memberships/{user}", admin_token, headers=headers
-            )
-        else:
-            body = json.dumps({"user_id": str(user)}).encode()
-            add = {**headers, "content-type": "application/json"}
-            answer = await transport.send(
-                "POST", f"/api/v1/teams/{team}/memberships", admin_token, headers=add, body=body
-            )
-        ctx.access_times.append(
-            (time.monotonic(), (time.monotonic() - started) * 1000, answer.status)
-        )
+        membership = memberships[(index // 2) % (len(memberships) - 1)]
+        await toggle_membership(ctx, admin_token, membership, remove=index % 2 == 0)
         index += 1
 
 
@@ -183,7 +203,10 @@ async def open_all(ctx: Context, tokens: list[str], topics: list[list[str]]) -> 
         for token, mine in zip(tokens, topics, strict=True)
     ]
     ctx.live.extend(opened)
-    return list(await asyncio.gather(*(client.open(ctx.refetch) for client in opened)))
+    try:
+        return list(await asyncio.gather(*(client.open(ctx.refetch) for client in opened)))
+    finally:
+        ctx.open_errors += sum(client.errors for client in opened)
 
 
 async def close_all(ctx: Context) -> None:
@@ -212,6 +235,10 @@ async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[st
         "slow_clients": len(sockets),
         "closed_by_server": closed_by_server,
         "closures": dict(closures),
+        # Round 2, finding 6: a record of what happened, not a pass
+        "observed": "the hub closed a slow client"
+        if closures.get("slow_client")
+        else "no send stalled: the hand-off bounds were not reached",
     }
 
 
@@ -243,6 +270,8 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
     access = [(at, ms, status) for at, ms, status in ctx.access_times if s <= at < e]
     requests = [r for r in ctx.driver.log.requests if s <= r.started < e]
     statuses = Counter(r.status for r in requests)
+    outbox = Summary.of(probes.Samples.between(ctx.samples.outbox_lock, s, e))
+    writes = Summary.of(ctx.driver.log.write_times(s, e))
     return {
         "phase": window.name,
         "seconds": round(e - s, 1),
@@ -251,10 +280,15 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "refused_by_kind": dict(
             Counter(f"{r.kind} {r.status}" for r in requests if r.status >= 300)
         ),
-        "write_response": Summary.of(ctx.driver.log.write_times(s, e)).as_dict(),
-        "outbox_lock_wait": Summary.of(
-            probes.Samples.between(ctx.samples.outbox_lock, s, e)
-        ).as_dict(),
+        "write_response": writes.as_dict(),
+        "write_response_pass": writes.passes(WRITE_THRESHOLD_MS),  # the raw p95
+        "outbox_lock_wait": outbox.as_dict(),
+        # DEC-37.10: the raw p95 against 50 ms. An empty phase is "not measured" (finding 7).
+        "outbox_review_trigger": outbox.review_trigger(),
+        "failed_attempts": dict(Counter(kind for at, _, kind in ctx.samples.failed if s <= at < e)),
+        "failed_attempt_max_ms": max(
+            (ms for at, ms, _ in ctx.samples.failed if s <= at < e), default=None
+        ),
         "share_lock_wait": Summary.of(
             probes.Samples.between(ctx.samples.share_lock, s, e)
         ).as_dict(),
@@ -265,4 +299,123 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "access_change_statuses": dict(Counter(str(status) for _, _, status in access)),
         "event_frames": sum(1 for at in ctx.frames.arrivals if s <= at < e),
         **window.notes,
+    }
+
+
+# ---- round 2, finding 6: the controlled stall (DEC-45.12, DEC-47.12) ----
+
+PAD_32K = "x" * (32 * 1024)
+LARGE_PAD = "x" * (300 * 1024)  # one frame over the 256 KiB batch budget
+SMALL_FRAMES, PADDED_FRAMES = 60, 20
+
+
+async def _connection_of(ctx: Context, session: uuid.UUID) -> LiveConnection:
+    registry = ctx.app.state.live_registry
+    found: list[LiveConnection] = []
+
+    def present() -> bool:
+        found[:] = [c for c in registry.connections() if c.session_id == session]
+        return bool(found)
+
+    await until(present, 10)
+    return found[0]
+
+
+async def _drained(connection: LiveConnection) -> None:
+    await until(lambda: len(connection._queue) == 0 or connection.closing, 20)
+
+
+async def stall_phase(
+    ctx: Context, token: str, admin_token: str, membership: tuple[uuid.UUID, uuid.UUID]
+) -> dict[str, Any]:
+    """One stalled client. Queue frames as packet 027 does (api/tests/test_live_backpressure.py),
+    first while the socket buffers still take them (the batch budget), then until the socket
+    stalls (the send deadline). Return what the hub did for each bound."""
+    topic = f"project-board:{ctx.fixture.largest_project}"
+    sock = await clients.slow_client(ctx.url, ctx.origin, token, topic)
+    try:
+        connection = await _connection_of(ctx, await session_id_of(ctx.app.state.engine, token))
+        before = ctx.closures.all()
+        started = time.monotonic()
+        for number in range(SMALL_FRAMES):  # no await: the writer sees all of them at once
+            connection.enqueue(frame("test.fill", n=number))
+        await _drained(connection)
+        for number in range(PADDED_FRAMES):
+            connection.enqueue(frame("test.fill", n=number, pad=PAD_32K))
+        await _drained(connection)
+        connection.enqueue(frame("test.fill", n=0, pad=LARGE_PAD))
+        await _drained(connection)
+        budget_end = time.monotonic()
+        access = await _fill_until_closed(ctx, connection, admin_token, membership)
+        registry = ctx.app.state.live_registry
+        await until(lambda: connection not in list(registry.connections()), 20)
+        closed_at = time.monotonic()
+    finally:
+        sock.close()
+    await toggle_membership(ctx, admin_token, membership, remove=False)  # put it back
+    report = stall_report(ctx.samples, started, budget_end, closed_at, ctx.closures.all() - before)
+    # DEC-37.15: one access change that starts while the hand-off holds its locks on a stall
+    report["access_change_during_stall"] = {"ms": round(access[0], 1), "status": access[1]}
+    return report
+
+
+async def _fill_until_closed(
+    ctx: Context,
+    connection: LiveConnection,
+    admin_token: str,
+    membership: tuple[uuid.UUID, uuid.UUID],
+) -> tuple[float, int]:
+    """Queue padded frames until the hub closes the connection. When no hand-off ended for
+    0.3 seconds, the send stalls: then one access change starts (as packet 027 detects it)."""
+    stats = ctx.app.state.live_registry.stats
+    number, seen, since = 0, -1, time.monotonic()
+    change: asyncio.Task[tuple[float, int]] | None = None
+    async with asyncio.timeout(60):
+        while not connection.closing:
+            while len(connection._queue) < 8 and not connection.closing:
+                connection.enqueue(frame("test.fill", n=number, pad=PAD_32K))
+                number += 1
+            if stats.handoffs != seen:
+                seen, since = stats.handoffs, time.monotonic()
+            elif change is None and time.monotonic() - since >= 0.3:
+                change = asyncio.create_task(
+                    toggle_membership(ctx, admin_token, membership, remove=True)
+                )
+            await asyncio.sleep(0.05)
+    if change is None:  # the hub closed before the stall was seen: change access now
+        return await toggle_membership(ctx, admin_token, membership, remove=True)
+    return await change
+
+
+def stall_report(
+    samples: probes.Samples,
+    started: float,
+    budget_end: float,
+    closed_at: float,
+    closures: Counter[str],
+) -> dict[str, Any]:
+    """The verdict of each bound, from the probe rows. A bound that did not apply is a fault."""
+    batches = [(n, size) for at, n, size in samples.batches if started <= at < budget_end]
+    multi = [(n, size) for n, size in batches if n > 1]
+    stalled = [h for h in samples.handoffs if budget_end <= h[0] < closed_at and h[3] == "stalled"]
+    frames_bound = any(n == BATCH_FRAMES for n, _ in batches) and all(
+        n <= BATCH_FRAMES for n, _ in batches
+    )
+    bytes_bound = all(size <= BATCH_BYTES for _, size in multi) and any(
+        n < BATCH_FRAMES and size > BATCH_BYTES - len(PAD_32K) - 64 for n, size in multi
+    )
+    large_alone = any(n == 1 and size > BATCH_BYTES for n, size in batches)
+    deadline = bool(stalled) and closures.get("slow_client", 0) >= 1
+    return {
+        "batches": [list(item) for item in batches],
+        "frames_bound_applied": frames_bound,
+        "max_frames_per_transaction": max((n for n, _ in batches), default=0),
+        "bytes_bound_applied": bytes_bound,
+        "max_bytes_multi_frame_transaction": max((size for _, size in multi), default=0),
+        "large_frame_alone": large_alone,
+        "send_deadline_applied": deadline,
+        "stalled_handoff_seconds": [round(h[1], 3) for h in stalled],
+        "stall_to_close_seconds": round(closed_at - stalled[0][0], 3) if stalled else None,
+        "closures": dict(closures),
+        "all_bounds_applied": frames_bound and bytes_bound and large_alone and deadline,
     }

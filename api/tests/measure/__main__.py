@@ -28,7 +28,7 @@ import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
 from measure import database, phases, probes
-from measure.stats import LOCK_WAIT_REVIEW_MS, WRITE_THRESHOLD_MS, Summary
+from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
 from pm.config import RuntimeSettings
@@ -143,10 +143,16 @@ async def run_phases(
     )
     slow.notes = await phases.slow_phase(ctx, await fresh(ctx, slow_tokens), options.slow)
     slow.end = time.monotonic()
+    stall = phases.Window("stall", time.monotonic())
+    if readers:
+        (stalled,) = await fresh(ctx, readers[:1])
+        bounds = await phases.stall_phase(ctx, stalled, made["admin"], memberships[-1])
+        stall.notes = {"bounds": bounds}
+    stall.end = time.monotonic()
     burst = phases.Window("burst", time.monotonic())
     burst.notes = await burst_phase(ctx, accounts, topics, made, options)
     burst.end = time.monotonic()
-    windows = [steady, slow, burst]
+    windows = [steady, slow, stall, burst]
     ctx.driver.stop.set()
     await asyncio.gather(*tasks)
     await phases.close_all(ctx)
@@ -159,6 +165,8 @@ async def run_phases(
         "phases": [phases.summarise(ctx, window) for window in windows],
         "all_statuses": {str(k): v for k, v in sorted(ctx.driver.log.statuses().items())},
         "closures_whole_run": dict(ctx.closures.all()),
+        "view_reloads": ctx.reloads,
+        "subscribe_errors": ctx.open_errors,
     }
 
 
@@ -211,27 +219,41 @@ async def burst_phase(
     }
 
 
+def problems(result: dict[str, Any]) -> list[str]:
+    """What makes the run fail: an unmeasured phase, a refused subscription, a 503, or a
+    hand-off bound that did not apply (a fault to report, not to hide)."""
+    found = []
+    for phase in result["phases"]:
+        if phase["outbox_review_trigger"] == NOT_MEASURED:
+            found.append(f"{phase['phase']}: no outbox lock wait was measured")
+        if "503" in phase["statuses"]:
+            found.append(f"{phase['phase']}: {phase['statuses']['503']} writes got 503")
+        bounds = phase.get("bounds")
+        if phase["phase"] == "stall" and not (bounds and bounds["all_bounds_applied"]):
+            found.append(f"stall: a hand-off bound did not apply: {bounds}")
+    if result["subscribe_errors"]:
+        found.append(f"{result['subscribe_errors']} subscriptions got error")
+    return found
+
+
 def text_report(result: dict[str, Any]) -> str:
     lines = [
         f"environment: {result['environment']}",
         f"SELECT 1 round trip: {result['select_1_round_trip']}",
+        f"view reloads: {result['view_reloads']}, subscribe errors: {result['subscribe_errors']}",
     ]
     for phase in result["phases"]:
-        lock = phase["outbox_lock_wait"]
-        review = (
-            "review trigger reached"
-            if (lock["p95_ms"] or 0) > LOCK_WAIT_REVIEW_MS
-            else "below the 50 ms review trigger"
-        )
         write = phase["write_response"]
-        verdict = (
-            "pass" if write["count"] and (write["p95_ms"] or 0) <= WRITE_THRESHOLD_MS else "fail"
-        )
+        verdict = "pass" if phase["write_response_pass"] else "fail"
         lines.append(
             f"[{phase['phase']}] {phase['seconds']} s, requests {phase['requests']},"
             f" statuses {phase['statuses']}"
         )
-        lines.append(f"  outbox lock wait: {lock} ({review})")
+        lines.append(
+            f"  outbox lock wait: {phase['outbox_lock_wait']}"
+            f" (review trigger: {phase['outbox_review_trigger']})"
+            f" failed attempts: {phase['failed_attempts']}"
+        )
         lines.append(f"  write response: {write} ({verdict} against 1000 ms)")
         lines.append(
             f"  access change: lock {phase['access_change_lock_wait']}"
@@ -239,24 +261,24 @@ def text_report(result: dict[str, Any]) -> str:
             f" statuses {phase['access_change_statuses']}"
         )
         lines.append(f"  event frames received: {phase['event_frames']}")
-        extra = {
-            k: v
-            for k, v in phase.items()
-            if k
-            in {
-                "live_connections",
-                "slow_clients",
-                "closed_by_server",
-                "closures",
-                "burst_connections",
-                "reconnected",
-                "reconnect_to_subscribed",
-                "limit_checks",
-            }
-        }
+        extra = {k: v for k, v in phase.items() if k in NOTE_KEYS}
         if extra:
             lines.append(f"  {extra}")
     return "\n".join(lines)
+
+
+NOTE_KEYS = {
+    "live_connections",
+    "slow_clients",
+    "closed_by_server",
+    "closures",
+    "observed",
+    "bounds",
+    "burst_connections",
+    "reconnected",
+    "reconnect_to_subscribed",
+    "limit_checks",
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -276,11 +298,15 @@ def main(argv: list[str] | None = None) -> int:
     out = (
         options.out or Path(tempfile.gettempdir()) / f"pm-measure-live-{started:%Y%m%dT%H%M%S}.json"
     )
+    result["problems"] = problems(result)
     out.write_text(json.dumps(result, indent=2, default=str), "utf-8")
     print(text_report(result))
     print(f"live closures of the whole run: {result['closures_whole_run']}")
     print(f"result: {out}")
-    return 0
+    found = problems(result)
+    for problem in found:
+        print(f"measure: FAILED: {problem}", file=sys.stderr)
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ MISS = math.inf  # a change that never appears: more than every measured value
 LIVE_THRESHOLD_MS = 1000.0  # C: "at most one second"
 WRITE_THRESHOLD_MS = 1000.0  # C (DEC-11): saved acknowledgement within one second
 LOCK_WAIT_REVIEW_MS = 50.0  # P (DEC-37.10): a review trigger, not a pass criterion
+NOT_MEASURED, REACHED, NOT_REACHED = "not measured", "reached", "not reached"
 
 
 def percentile(values: Sequence[float], fraction: float) -> float:
@@ -73,7 +74,15 @@ class Summary:
         """True when the p95 is at most the threshold. An empty sample never passes."""
         return self.count > 0 and self.p95 <= threshold_ms
 
+    def review_trigger(self, limit_ms: float = LOCK_WAIT_REVIEW_MS) -> str:
+        """DEC-37.10: compare the raw p95, not a rounded value. An empty phase is not measured."""
+        if self.count == 0:
+            return NOT_MEASURED
+        return REACHED if self.p95 > limit_ms else NOT_REACHED
+
     def as_dict(self) -> dict[str, float | int | None]:
+        """Rounded for display only. No verdict reads these values."""
+
         def number(value: float) -> float | None:
             return None if math.isinf(value) or math.isnan(value) else round(value, 1)
 

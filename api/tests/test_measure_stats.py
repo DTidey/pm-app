@@ -12,6 +12,9 @@ import pytest
 from measure.stats import (
     LIVE_THRESHOLD_MS,
     MISS,
+    NOT_MEASURED,
+    NOT_REACHED,
+    REACHED,
     Summary,
     live_interval,
     percentile,
@@ -91,3 +94,15 @@ def test_sample_complete() -> None:
 # Adversarial: a sample entry without a saved change does not hide a missing one
 def test_extra_sample_entries_do_not_hide_a_gap() -> None:
     assert sample_complete(["a", "b"], ["a", "x", "y"]) == ["b"]
+
+
+# Round 2, finding 7 (AC12): the review trigger reads the raw p95, never a rounded value
+def test_review_trigger_uses_the_raw_p95() -> None:
+    assert Summary.of([50.04] * 20).review_trigger() == REACHED
+    assert Summary.of([50.04] * 20).as_dict()["p95_ms"] == 50.0  # display only
+    assert Summary.of([50.0] * 20).review_trigger() == NOT_REACHED
+
+
+# Round 2, finding 7 adversarial: an empty phase is not measured, never "below 50 ms"
+def test_empty_phase_is_not_measured() -> None:
+    assert Summary.of([]).review_trigger() == NOT_MEASURED
