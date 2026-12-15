@@ -5,6 +5,9 @@
 // still reaches the app shell, because it ends the session. Writes run one at a time. After a
 // write, the page reloads the task and the activity from the server. Nothing changes on screen
 // before the server answers.
+//
+// Packet 030 (AC-29 rules 3 and 4): `purge()` removes the task and the activity at once. Reloads in
+// flight and write answers that arrive after the purge change nothing.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -40,6 +43,7 @@ export interface TaskPage {
   write: Guarded;
   reload: (interaction: Interaction) => Promise<void>;
   loadMoreActivity: () => Promise<void>;
+  purge: () => void;
 }
 
 // After these answers the server state can differ from the page, so the page reloads.
@@ -54,6 +58,8 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   const open = useRef(false);
   const writing = useRef(false);
   const loads = useRef(0);
+  // Packet 030: every purge adds 1. A write that started before it reports and loads nothing.
+  const access = useRef(0);
   // Packet 051 round 2: the session that read the shown activity. Load more stays in it.
   const activitySession = useRef<SessionHandle | null>(null);
   const onSignedOutRef = useRef(onSignedOut);
@@ -104,11 +110,14 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       }
       writing.current = true;
       setBusy(true);
+      const generation = access.current;
+      const current = () => open.current && generation === access.current;
       try {
         // Packet 051 round 3: the follow-up read only in the session of the write.
         const session = currentSession();
         const result = await request(call);
-        if (result === null) {
+        // Packet 030 (AC-29 rule 4): an answer under the old authority is dropped after a purge.
+        if (result === null || !current()) {
           return null;
         }
         // Review round 2 (CON-01, KX-07): a task in the answer (a saved task, or the `current`
@@ -123,8 +132,8 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
           await reload("background");
         }
         // Review round 2: the page can close during the reload. Then the caller gets null and
-        // changes nothing.
-        return open.current ? result : null;
+        // changes nothing. Packet 030: the same after a purge.
+        return current() ? result : null;
       } finally {
         writing.current = false;
         if (open.current) {
@@ -156,6 +165,16 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     setActivity({ kind: "ok", data: { ...next.data, items } });
   }, [activity, request, taskId]);
 
+  // Packet 030 (AC-29 rules 3 and 4): the task and its activity leave memory at once. Every
+  // reload in flight and every write answer that arrives later changes nothing.
+  const purge = useCallback(() => {
+    access.current += 1;
+    loads.current += 1;
+    setTask(null);
+    setActivity(null);
+    setReloadFailed(false);
+  }, []);
+
   // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).
   useLayoutEffect(() => {
     open.current = true;
@@ -172,5 +191,5 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     void reload(mountInteraction());
   }, [reload, mountInteraction]);
 
-  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity };
+  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity, purge };
 }

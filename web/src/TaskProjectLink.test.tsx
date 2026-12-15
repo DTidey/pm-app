@@ -47,6 +47,8 @@ function task(extra: Partial<Task> = {}): Task {
     detail_revision: 1,
     workflow_revision: 1,
     scope_revision: 1,
+    change_revision: 1,
+    updated_by: OWNER,
     ...extra,
   };
 }

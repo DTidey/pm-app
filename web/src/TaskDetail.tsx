@@ -5,6 +5,10 @@
 // Packet 043: the project-link control comes after the facts. It shows only for an actor who can
 // perform the operation (KX-07). The server checks every request. The screens only hide what a
 // role cannot use.
+//
+// Packet 030 (RT-01, RT-03, AC-29): the page is live (useLiveTask). An open editor keeps its draft
+// and shows "Changed by <name>" (TaskEditForm). When the user can no longer read the task, the
+// page purges it, and an open editor closes with a notice that names no task.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
@@ -12,6 +16,7 @@ import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
+import { useLiveClient } from "./liveContext";
 import {
   type BoardReturn,
   type Navigate,
@@ -26,7 +31,13 @@ import { TaskAssignees } from "./TaskAssignees";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
 import { TaskProjectLink } from "./TaskProjectLink";
+import { useLiveTask } from "./useLiveTask";
 import { useTaskPage } from "./useTaskPage";
+
+// Packet 030 (RT-03 exceptions, AC-29 rule 3): the notices name no task, because the user can
+// possibly no longer read it.
+export const TASK_GONE = "This task is no longer available.";
+export const EDITOR_CLOSED = `${TASK_GONE} The editor closed and its unsaved text was discarded.`;
 
 interface TaskDetailProps {
   taskId: string;
@@ -82,6 +93,25 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setAlert(nextAlert);
   };
   const task = page.task?.kind === "ok" ? page.task.data : null;
+  // Packet 030 (RT-03 exceptions): a purge or a not-found reload removes the task. An open editor
+  // then closes, and its draft goes with it. Set in render, so no frame shows the editor without
+  // its task.
+  if (editing && task === null) {
+    setEditing(false);
+    report(EDITOR_CLOSED, "");
+  }
+  useLiveTask(
+    useLiveClient(),
+    taskId,
+    {
+      reload: () => void page.reload("background"),
+      purge: () => {
+        page.purge();
+        report(TASK_GONE, "");
+      },
+    },
+    task !== null,
+  );
   // The project of the task at the first load: the board that can have opened this page. Round
   // 3: it lives in the history entry too, so a remount after a move reads the first value.
   const [opening, setOpening] = useState<string | null | undefined>(() => taskOpening(taskId));

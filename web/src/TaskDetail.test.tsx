@@ -47,6 +47,8 @@ function task(extra: Partial<Task> = {}): Task {
     detail_revision: 1,
     workflow_revision: 2,
     scope_revision: 1,
+    change_revision: 3,
+    updated_by: ADA,
     ...extra,
   };
 }
