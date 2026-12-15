@@ -14,7 +14,7 @@ import {
   inSession,
   isCurrentSession,
 } from "./api";
-import { type InboxRange, type ReadPage, mergeById, pageRange, readDone, refreshRange } from "./inboxRange";
+import { type InboxRange, type ReadPage, mergeById, readDone, refreshRange } from "./inboxRange";
 import {
   type InboxItem,
   type InboxPage,
@@ -31,10 +31,9 @@ interface Shown {
   load: number;
   // Packet 051 round 2: the session that read the page. Load more stays in it.
   session: SessionHandle | null;
-  // Packet 032 round 3: the row that `page.next_cursor` anchors on, and the first row after the
-  // user range that the last refresh read (`inboxRange.ts`).
-  anchor: string | null;
-  boundary: string | null;
+  // Packet 032 round 4: the first row after the loaded range (`inboxRange.ts`). Null: the range
+  // ends the list. Undefined: not read yet, or its read failed.
+  next: string | null | undefined;
 }
 
 export { mergeById };
@@ -62,9 +61,9 @@ export interface InboxCallbacks {
 // The shown range of `state`. Rows of another filter are no range of this one.
 function rangeOf(shown: Shown | null, state: InboxState): InboxRange {
   if (shown === null || shown.state !== state) {
-    return pageRange([], null);
+    return { items: [], next_cursor: null, next: null };
   }
-  return { items: shown.page.items, next_cursor: shown.page.next_cursor, anchor: shown.anchor, boundary: shown.boundary };
+  return { items: shown.page.items, next_cursor: shown.page.next_cursor, next: shown.next };
 }
 
 export function useInbox(
@@ -112,22 +111,37 @@ export function useInbox(
     return open.current ? answer : null;
   }, []);
 
-  // `range`: the anchor and the boundary of a refresh or an edit. Without it, the shown rows are a
-  // user range that ends at its last row (a first page or a Load more).
+  // `after`: the first row after the shown range, from a refresh or an edit. Without it, a page
+  // with no cursor ends the list, and the row after a page with a cursor is not read yet.
   const show = useCallback(
     (
       next: ApiResult<InboxPage>,
       from: InboxState,
       load: number,
       session: SessionHandle | null,
-      range?: Pick<InboxRange, "anchor" | "boundary">,
+      after?: string | null,
     ) => {
-      const { anchor, boundary } =
-        range ?? (next.kind === "ok" ? pageRange(next.data.items, next.data.next_cursor) : pageRange([], null));
-      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session, anchor, boundary } : null;
+      const row = after !== undefined ? after : next.kind === "ok" && next.data.next_cursor === null ? null : undefined;
+      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session, next: row } : null;
       setResult(next);
     },
     [],
+  );
+
+  // Packet 032 round 4 (PM-125 B): when a page loads, read the row that Load more shows first and
+  // save it. The read is background traffic. It applies only while the same range is shown.
+  const learnNext = useCallback(
+    async (state: InboxState, load: number, session: SessionHandle | null, cursor: string | null) => {
+      if (cursor === null) {
+        return;
+      }
+      const answer = await request(() => inSession(session, () => getInboxPage(state, cursor, "background")));
+      const now = shown.current;
+      if (answer?.kind === "ok" && now !== null && now.load === load && now.page.next_cursor === cursor) {
+        now.next = answer.data.items[0]?.id ?? null;
+      }
+    },
+    [request],
   );
 
   // A new first page of the chosen filter. The newest load wins.
@@ -143,21 +157,23 @@ export function useInbox(
       }
       markBusy(false);
       show(answer, from, current, session);
+      if (answer.kind === "ok") {
+        void learnNext(from, current, session, answer.data.next_cursor);
+      }
     },
-    [request, show],
+    [request, show, learnNext],
   );
 
   // Build-plan condition 1 of DEC-45 (AT-64): `created_at` is the transaction start time, so a
   // late commit can sort below the old top row or below the old bottom row. A "newer than the
   // top" read misses it. This refresh never filters by time: it reads again from the top and then
-  // replaces the list. Packet 032 rounds 2 and 3: it reads a little past the old bottom row
-  // (`readDone`) and keeps the user range (`refreshRange`). A refetch is background traffic
+  // replaces the list. Packet 032 round 4: it reads until it reaches the saved first row after the
+  // loaded range, and shows every row above it (`inboxRange.ts`). A refetch is background traffic
   // (SES-01 item 3). Packet 032 calls it on a live event, a reconnect and a poll.
   const refetch = useCallback(async () => {
     const current = ++loads.current;
     const from = latest.current.state;
     const old = rangeOf(shown.current, from);
-    const bottom = old.items.at(-1)?.id ?? null;
     // Packet 051 round 2: every page of the refetch belongs to the session of its start.
     const session = currentSession();
     markBusy(true);
@@ -181,7 +197,7 @@ export function useInbox(
       pages.push(answer.data);
       cursor = answer.data.next_cursor;
       last = answer;
-    } while (cursor !== null && !readDone(items, bottom, old.items.length));
+    } while (cursor !== null && !readDone(items, old));
     markBusy(false);
     if (last?.kind !== "ok") {
       show(last ?? { kind: "error" }, from, current, session);
@@ -189,7 +205,7 @@ export function useInbox(
     }
     const range = refreshRange(pages, old);
     const page = { items: range.items, total: last.data.total, next_cursor: range.next_cursor };
-    show({ kind: "ok", data: page }, from, current, session, range);
+    show({ kind: "ok", data: page }, from, current, session, range.next);
   }, [request, show]);
 
   const loadMore = useCallback(async () => {
@@ -211,11 +227,10 @@ export function useInbox(
       return;
     }
     const items = mergeById(shown.current?.page.items ?? from.page.items, answer.data.items);
-    // Round 3: the new cursor anchors on the last row of the answer, which can be a row shown
-    // already. The user range now ends at the end of the answer.
-    const range = pageRange(answer.data.items, answer.data.next_cursor);
-    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load, from.session, range);
-  }, [request, show]);
+    // The loaded range now ends at the end of the answer. Round 4: read the row after it.
+    show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load, from.session);
+    void learnNext(from.state, from.load, from.session, answer.data.next_cursor);
+  }, [request, show, learnNext]);
 
   // Round 3 (NT-02, AC-29): a 403 on a mark means the role changed. Drop every pending read, clear
   // the rows and labels at once, and let the app shell check the session again.
@@ -238,7 +253,7 @@ export function useInbox(
       }
       const items = change(from.page.items);
       const page = { ...from.page, items, total: Math.max(from.page.total + totalDelta, 0) };
-      show({ kind: "ok", data: page }, from.state, from.load, from.session, from);
+      show({ kind: "ok", data: page }, from.state, from.load, from.session, from.next);
     },
     [show],
   );

@@ -1,7 +1,8 @@
-// Packet 032 round 3 (AT-64.13, AC6, AC8): the range rules of the inbox refresh.
+// Packet 032 round 4 (AT-64.13, PM-125 B): the one range rule of the inbox refresh. The refresh
+// reads until it reaches the saved first row after the loaded range, and shows every row above it.
 import { expect, test } from "vitest";
 
-import { type InboxRange, pageRange, readDone, refreshRange } from "./inboxRange";
+import { type InboxRange, readDone, refreshRange } from "./inboxRange";
 import type { InboxItem } from "./notificationsApi";
 
 function row(n: number): InboxItem {
@@ -17,74 +18,71 @@ function row(n: number): InboxItem {
 
 const rows = (from: number, count: number) => Array.from({ length: count }, (_, index) => row(from + index));
 const ids = (items: InboxItem[]) => items.map((item) => item.id);
+// The pages of a list, 50 rows each, as the server reads them from the top.
+const pagesOf = (list: InboxItem[]) =>
+  Array.from({ length: Math.ceil(list.length / 50) }, (_, index) => ({
+    items: list.slice(index * 50, index * 50 + 50),
+    next_cursor: index * 50 + 50 < list.length ? `c${index}` : null,
+  }));
 
-// Finding 1: while the old bottom row is present and last, the reads go on. The page cap applies
-// only when the old bottom row is absent
-test("readDone goes on past a present bottom row and caps only an absent one", () => {
-  expect(readDone(rows(1, 3), null, 0)).toBe(true);
-  expect(readDone(rows(1, 100), "id-100", 50)).toBe(false);
-  expect(readDone(rows(1, 101), "id-100", 50)).toBe(true);
-  expect(readDone(rows(1, 99), "id-0", 50)).toBe(false);
-  expect(readDone(rows(1, 100), "id-0", 50)).toBe(true);
+// 50 loaded rows. Load more would show id-200 first.
+const loaded: InboxRange = { items: rows(100, 50), next_cursor: "c-load", next: "id-200" };
+
+// The reads stop only at the saved row, with no page cap
+test("readDone stops at the saved row and nowhere else", () => {
+  expect(readDone(rows(1, 150), loaded)).toBe(false);
+  expect(readDone([...rows(1, 150), row(200)], loaded)).toBe(true);
+  expect(readDone(rows(1, 500), { ...loaded, next: null })).toBe(false);
 });
 
-// An unchanged inbox: the shown rows and the cursor stay. The first row after them is the boundary
-test("refreshRange keeps an unchanged user range and learns the boundary", () => {
-  const old = pageRange(rows(1, 50), "c50");
-  const range = refreshRange(
-    [
-      { items: rows(1, 50), next_cursor: "r50" },
-      { items: rows(51, 50), next_cursor: "r100" },
-    ],
-    old,
-  );
-  expect(ids(range.items)).toEqual(ids(rows(1, 50)));
-  expect(range.anchor).toBe("id-50");
-  expect(range.next_cursor).toBe("r50");
-  expect(range.boundary).toBe("id-51");
+// An unchanged inbox shows the same rows, keeps the cursor and the saved row
+test("an unchanged inbox shows the same rows", () => {
+  const range = refreshRange(pagesOf([...rows(100, 50), ...rows(200, 60)]).slice(0, 2), loaded);
+  expect(ids(range.items)).toEqual(ids(rows(100, 50)));
+  expect(range.next_cursor).toBe("c-load");
+  expect(range.next).toBe("id-200");
 });
 
-// Late rows between the old bottom row and the boundary show. The kept cursor anchors on a shown
-// row, so Load more after it neither skips nor repeats a row
-test("refreshRange shows the late rows before the boundary", () => {
-  const old: InboxRange = { items: rows(1, 50), next_cursor: "r50", anchor: "id-50", boundary: "id-51" };
-  const late = [row(900), row(901)];
-  const range = refreshRange(
-    [
-      { items: rows(1, 50), next_cursor: "r50" },
-      { items: [...late, ...rows(51, 48)], next_cursor: "r100" },
-    ],
-    old,
-  );
-  expect(ids(range.items)).toEqual([...ids(rows(1, 50)), "id-900", "id-901"]);
-  expect(range.anchor).toBe("id-50");
-  expect(range.next_cursor).toBe("r50");
-  expect(range.boundary).toBe("id-51");
+// Finding 1: 60 new rows (more than one page) above the range and a late row just below its bottom
+// row. The refresh reads past every page cap and shows the late row once
+test("a late row shows after more than one page of new rows", () => {
+  const list = [...rows(300, 60), ...rows(100, 50), row(1), ...rows(200, 60)];
+  const pages = pagesOf(list);
+  const read: typeof pages = [];
+  for (const page of pages) {
+    read.push(page);
+    if (readDone(read.flatMap((item) => item.items), loaded)) {
+      break;
+    }
+  }
+  expect(read).toHaveLength(3);
+  const range = refreshRange(read, loaded);
+  expect(ids(range.items)).toEqual(ids([...rows(300, 60), ...rows(100, 50), row(1)]));
+  expect(range.next).toBe("id-200");
 });
 
-// The old bottom row is gone: the range ends at the end of the read page that holds the old count,
-// and the cursor of that page matches the last shown row
-test("refreshRange ends at a page end when the old bottom row is gone", () => {
-  const old = pageRange(rows(1, 50), "c50");
-  const range = refreshRange(
-    [
-      { items: rows(2, 50), next_cursor: "r51" },
-      { items: rows(52, 50), next_cursor: "r101" },
-    ],
-    { ...old, items: [...old.items.slice(0, 49), row(0)] },
-  );
-  // Position 50 of the old count is on page one, so the range ends at its last row
-  expect(range.items.at(-1)?.id).toBe("id-51");
-  expect(range.anchor).toBe("id-51");
-  expect(range.next_cursor).toBe("r51");
-  expect(range.boundary).toBe("id-52");
+// Finding 2: the saved row comes from the load, never from a refresh. A late row that commits next
+// to the bottom row before the first refresh shows, and the saved row stays
+test("a late row before the first refresh shows and is never the saved row", () => {
+  const first = refreshRange(pagesOf([...rows(100, 50), row(1), ...rows(200, 60)]).slice(0, 2), loaded);
+  expect(ids(first.items).at(-1)).toBe("id-1");
+  expect(first.next).toBe("id-200");
+  const second = refreshRange(pagesOf([...rows(100, 50), row(1), row(2), ...rows(200, 60)]).slice(0, 2), first);
+  expect(ids(second.items).slice(-2)).toEqual(["id-1", "id-2"]);
+  expect(second.next).toBe("id-200");
 });
 
-// The old range held the whole list: every row read is new, and the list ends with no cursor
-test("refreshRange shows every row read when the old range was the whole list", () => {
-  const old = pageRange(rows(1, 3), null);
-  const range = refreshRange([{ items: [row(0), ...rows(1, 3), row(9)], next_cursor: null }], old);
-  expect(ids(range.items)).toEqual(["id-0", "id-1", "id-2", "id-3", "id-9"]);
+// The saved row is gone: the refresh reads to the end and shows every row, with no cursor
+test("a gone saved row reads to the end of the list", () => {
+  const range = refreshRange(pagesOf([...rows(100, 50), ...rows(201, 59)]), loaded);
+  expect(range.items).toHaveLength(109);
   expect(range.next_cursor).toBeNull();
-  expect(range.anchor).toBeNull();
+  expect(range.next).toBeNull();
+});
+
+// The read of the saved row failed: the refresh stops at the row after the old bottom row
+test("an unknown saved row stops at the row after the old bottom row", () => {
+  const range = refreshRange(pagesOf([...rows(100, 50), ...rows(200, 60)]).slice(0, 2), { ...loaded, next: undefined });
+  expect(ids(range.items)).toEqual(ids(rows(100, 50)));
+  expect(range.next).toBe("id-200");
 });

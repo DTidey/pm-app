@@ -113,7 +113,10 @@ test("Load more appends the next page", async () => {
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(screen.getByText("3 of 3 shown")).toBeTruthy();
-  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+  // Packet 032 round 4: the load reads the row after the page in the background, then Load more
+  // reads the page as a user action.
+  expect(headersOf(callsTo(fetchMock, more)[0])).toEqual(READ_TOKEN);
+  expect(headersOf(callsTo(fetchMock, more)[1])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
 });
 
 // Packet 051 round 2 (finding 1): Load more stays in the session that read the shown page.
@@ -128,7 +131,8 @@ test("Load more sends nothing after the session token changed", async () => {
   setSessionToken("csrf-rotated");
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await waitFor(() => expect(screen.queryByText("2 of 3 shown")).toBeNull());
-  expect(callsTo(fetchMock, more)).toHaveLength(0);
+  // Packet 032 round 4: only the background read of the load, before the token changed.
+  expect(callsTo(fetchMock, more)).toHaveLength(1);
   expect(screen.queryByText("T-3")).toBeNull();
 });
 
@@ -186,19 +190,23 @@ test("a 404 on the last shown row reads again from the top and shows the next ro
   let reads = 0;
   const fetchMock = stubApi({
     [ALL]: () => (++reads === 1 ? json(page([note(2)], "c+2", 2)) : json(page([note(1)], null, 1))),
+    [`${ALL}&cursor=c%2B2`]: () => json(page([note(1)], null, 2)),
     [readPath(2)]: () => json({ type: "not_found" }, 404),
   });
   renderInbox();
   fireEvent.click(await screen.findByRole("button", { name: "Mark read: T-2 Task 2" }));
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
   expect(screen.queryByText("No notifications.")).toBeNull();
-  expect(callsTo(fetchMock, `${ALL}&cursor=c%2B2`)).toHaveLength(0);
+  // Packet 032 round 4: one background read of the row after the page, at the load. The refresh
+  // does not use the old cursor.
+  expect(callsTo(fetchMock, `${ALL}&cursor=c%2B2`)).toHaveLength(1);
   expect(headersOf(callsTo(fetchMock, ALL)[1])).toEqual(READ_TOKEN);
 });
 
 // Round 2 (NT-03): the empty state shows only when no next page exists
 test("an empty page with a next cursor shows Load more, not the empty state", async () => {
-  stubApi({ [ALL]: () => json(page([], "c+9", 4)) });
+  // Packet 032 round 4: the load also reads the row after the page.
+  stubApi({ [ALL]: () => json(page([], "c+9", 4)), [`${ALL}&cursor=c%2B9`]: () => json(page([], null, 4)) });
   renderInbox();
   expect(await screen.findByRole("button", { name: "Load more" })).toBeTruthy();
   expect(screen.queryByText("No notifications.")).toBeNull();
@@ -393,12 +401,10 @@ test("the reload reads pages until it holds the shown count", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
   fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3", "T-1"]));
-  expect(callsTo(fetchMock, `${ALL}&cursor=r1`)).toHaveLength(1);
-  expect(callsTo(fetchMock, `${ALL}&cursor=r2`)).toHaveLength(0);
-  // The refreshed cursor reaches the rest. No row repeats.
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  // Packet 032 round 4: the loaded range ended the list, so the refresh reads to the end and shows
+  // every row, also the late row and the older one. No row repeats.
   await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3", "T-1", "T-9"]));
+  expect(callsTo(fetchMock, `${ALL}&cursor=r1`)).toHaveLength(1);
   expect(callsTo(fetchMock, `${ALL}&cursor=r2`)).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
@@ -422,14 +428,16 @@ test("a late commit below a full page shows once after the refresh and Load more
   await waitFor(() => expect(rows()).toHaveLength(50));
   fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
   await waitFor(() => expect(callsTo(fetchMock, ALL)).toHaveLength(2));
-  await waitFor(() => expect(screen.getByText("50 of 52 shown")).toBeTruthy());
+  // Packet 032 round 4: the load saved the row after the page (T-2). The refresh shows every row
+  // above it, so the late row shows at once.
+  await waitFor(() => expect(screen.getByText("51 of 52 shown")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await waitFor(() => expect(rows()).toHaveLength(52));
   const shown = rows();
   expect(new Set(shown).size).toBe(52);
   expect(shown.filter((id) => id === "T-1")).toHaveLength(1);
   expect(shown.slice(-2)).toEqual(["T-1", "T-2"]);
-  expect(callsTo(fetchMock, `${ALL}&cursor=a1`)).toHaveLength(0);
+  expect(callsTo(fetchMock, `${ALL}&cursor=a1`)).toHaveLength(2);
 });
 
 // Adversarial: an older load that answers after a newer filter change changes nothing
