@@ -85,3 +85,56 @@
 - After `subscription.closed`, the page purges and the open editor closes with its own notice. The reload then gets a not-found answer and purges again.
 - The second purge replaced the editor notice with the shorter text. A screen reader can miss the first notice.
 - Both texts name no task. So the purge keeps the editor notice when it already shows.
+
+# Packet 032, live notifications and the polling fallback
+
+## Why no server code changes
+- Spec 025 names three writes that publish `notifications.changed`: the assignment, Mark read and Mark all read. The purge of packet 031 is a fourth.
+- Each one is on main and adds the event through the collector of `run_protected_write()`, so the outbox row commits with the write.
+- Existing tests prove each one (`test_outbox_events.py`, `test_inbox_api.py::test_mark_read_event`, `test_inbox_api.py::test_mark_all_read`, `test_live_purge_invalidation.py`).
+
+## Why one feed in the App
+- The unread count shows on every screen, so the subscription cannot live in the inbox page.
+- The feed returns a number that rises on each reload. The count and the open inbox read it, so one subscription serves both views.
+- The feed runs only while the user bar shows the inbox indicator. A Portfolio viewer has no inbox, and the server refuses the topic for this role (AC-21).
+
+## Why "live" needs the confirmed subscription
+- Packet 029 names the client state `open` as the input of the polling rule.
+- An open connection with `error {code: limit}` on the user topic delivers no notification. With the state alone, the client then has neither live delivery nor polling.
+- So the feed is live only when the connection is open and the server confirmed the user subscription.
+- A refused handshake opens and closes the socket at once. With the state alone, each attempt restarts the 60-second interval. The confirmation stays false during these attempts, so the interval does not restart (`NotificationLive.test.tsx`, "failed reconnect attempts").
+
+## Why the access closure reuses the inbox denial
+- Packet 031 round 4 already has a denial for a `403` of the inbox. It removes the count and the rows at once and reads `/me`. When `/me` answers, the inbox comes back.
+- `subscription.closed {reason: access}` and `error {code: not_found}` on the user topic mean the same: the inbox check failed. So they call the same denial.
+- The brief forbids new session logic. The denial adds none.
+
+## How the idle clock stays unchanged
+- The web client has no idle timer. The server alone moves `last_user_activity_at`, and only for a successful `interactive` request with `X-PM-Interaction: user` (packet 007).
+- Every feed request is `background`, so it sends no marker. The Vitest cases check the headers.
+- `api/tests/test_inbox_poll_activity.py` sends the two poll requests as the client does and checks that the clock stays the same. Its control sends the inbox read with the marker, and then the clock moves. So the test would catch a client that sends the marker.
+
+## Why the Vitest timing cases advance the clock in `act()`
+- A reload sets React state. The count request starts in an effect after the render.
+- Outside `act()`, React renders later than the assertion. `advance()` wraps `vi.advanceTimersByTimeAsync()` in `act()`, so the render and the request happen inside the step.
+- The setup runs with real timers, as in `BoardLive.test.tsx`. A case fakes the timers before the interval that it measures starts. A drop of the connection or a hidden page starts that interval.
+
+## Why the E2E case uses the Playwright clock
+- Spec 025 and the E2E harness have no test-only polling interval. A real 60-second wait makes the case slow, and the e2e stack has a short idle limit.
+- `BrowserContext.clock` (Playwright 1.65) fakes the timers of the page. `runFor()` fires each timer in the range, so two ticks in 120 seconds prove the interval of 60 seconds. The production code runs unchanged.
+- The test closes every WebSocket of B while the socket is blocked. Each close starts the `/me` check and the backoff of packet 029, as a blocked network does.
+
+
+## Why the unknown-frame tests of packet 029 changed again
+- Packet 030 changed the example of an unknown frame type to `notifications.changed`. Packet 032 makes it a known type.
+- The two tests now use `comment.changed`. No frame of Increment 2 has this type.
+
+## Why the E2E project names hold no task title
+- The AT-108 cases collect the task titles that user A can read. A page of the viewer must not hold any of them.
+- The viewer can read the names of organisation projects. The first version named the project after its first task title, so the project list of the viewer held a task title. Four AT-108 cases failed on this text.
+- The project names now hold a label and the run ID only.
+
+## Why the blocked E2E case reads the count through the API
+- `tests/test_e2e_runner.py` forbids fixed waits in the Playwright files.
+- The case needs to show that the row is absent before the next tick. The paused clock runs no poll and the socket is blocked, so nothing can bring the row. An in-page API read shows that the notification is on the server. The absence check then needs no wait.
+

@@ -311,6 +311,14 @@ Release policy:
   - review round 2: every not-found answer of the task, and a `not_found` error of the subscription, purge the page at once. A later write answer changes nothing. The live client passes the error code to the view. The late-commit test and the Playwright case write as a third user. The AT-100 runs check the rise of the counter
   - review round 3: every purge ends in one shared path. It drops the waiting live window and replaces earlier notices and alerts with a text that names no task. An API test shows that `ETag` and `If-Match` stay on `detail_revision`.
   - review round 3 fix: the not-found purge after `subscription.closed` keeps the notice of the closed editor
+- Live notifications and the polling fallback (packet `032-live-notifications`, RT-04, RT-05, NT-03, AC-27 rule 13, AC-29, DEC-45.7, AT-64, AT-66):
+  - the App runs one notification feed for each signed-in session. Contributors and administrators subscribe to their own `user:{id}` topic
+  - a `notifications.changed` frame opens a 300 ms window, then the unread count and an open inbox reload once. The inbox reads again from the top, so a late notification shows and no row shows twice
+  - after each confirmed subscription, also after a reconnect, the count and the open inbox reload once
+  - while the live connection is down, the count and an open inbox reload every 60 seconds. A hidden tab polls nothing and reloads once when it shows again. Polling stops when the subscription is confirmed again
+  - `subscription.closed` on the user topic clears the count and the rows through the existing inbox denial and reads `/me`. A `401` and a 4001 close take the existing session-end path
+  - no reload and no poll sends the user-action marker. An API test shows that a poll leaves the idle clock unchanged
+  - no server code change: every write that spec 025 names already publishes `notifications.changed`. A Playwright case with two browser sessions, and one with a blocked socket and the Playwright clock
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
