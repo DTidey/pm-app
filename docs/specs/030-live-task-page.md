@@ -79,7 +79,7 @@ Spec 025, section e, is the design of this packet. Its write table gives the rev
 AT mapping:
 - AT-62 (C), task detail part: a change, a move and an assignee change reach the open task detail of B (catalogue AT-62.5, AT-62.19, AT-62.20).
 - AT-63 (C): "Changed by A", the new values and the kept unsaved text. The assignee-change case. The AC-29 exception. The CON-01 path on save (catalogue AT-63.1 to AT-63.7).
-- AT-65 (C), task detail part: the reconnect refetch, also with a long outage, with many changes and with the board open at the same time (catalogue AT-65.2, AT-65.7 to AT-65.9).
+- AT-65 (C), task detail part: the reconnect refetch (catalogue AT-65.2, AT-65.7 to AT-65.9). The cases add a long outage, many changes and the board open at the same time.
 - AT-28 (C): the conflict path stays the same.
 - AT-31 (C / P): web tests of announcements without a focus move and of input that a reload does not interrupt (catalogue AT-31.6). Packet 033 runs the manual sessions.
 
@@ -138,7 +138,10 @@ Each write raises `change_revision` by 1 in the `UPDATE` of the task row. That u
 ### `TaskDetail` (`GET /api/v1/tasks/{id}` and every answer that returns it)
 - New `change_revision` (integer). The counter of the task row.
 - New `updated_by` (`UserRef`: `id` and `name`). The actor of the latest committed change. After a create, it is the creator.
-- The PATCH answer, the project-link answer, the assignee answers and the `current` record of a `409 revision_conflict` all carry both fields, because they all use `read_detail()`.
+- These answers carry both fields, because they all use `read_detail()`:
+  - the PATCH answer and the project-link answer
+  - the assignee answers
+  - the `current` record of a `409 revision_conflict`.
 - OpenAPI lists both fields as required properties of `TaskDetail`.
 - The `ETag` stays the detail revision.
 - The board card (`TaskCard`) does not change.
@@ -156,7 +159,7 @@ Each write raises `change_revision` by 1 in the `UPDATE` of the task row. That u
 - The form keeps the draft and its base task. The base holds `detail_revision` and `change_revision`. A reload changes the `task` of the page, not the base or the draft.
 - After a reload, the reloaded `change_revision` can differ from the base. The form then shows "Changed by <name>." The name is `updated_by.name` of the reloaded task, or "Unnamed user" for an empty name.
 - The notice is in a polite live region (`role="status"`) that is always in the form. Focus does not move.
-- Under the notice, the form lists the current values of the form fields that differ from the base: "Current title", "Current description" and "Current responsible team". The page also shows the new status, project, team, assignees, description and activity.
+- Under the notice, the form lists the current values of the form fields that differ from the base. The labels are "Current title", "Current description" and "Current responsible team". The page also shows the new status, project, team, assignees, description and activity.
 - A reload never replaces a field of the form. The user can type during a reload, and the focus and the caret stay.
 - A change by the same user in another tab shows the name of the user.
 - A save sends `If-Match` with the base `detail_revision`, as now.
@@ -192,15 +195,15 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 
 ## Acceptance criteria
 - AC1: Migration `0010` (`down_revision` `0009`) adds `task.change_revision`, `bigint`, not null, default 1. An existing task gets 1. The runtime grants on `task` do not change. A downgrade to `0009` drops the column, and an upgrade adds it again. Alembic has one head.
-- AC2: Each write of the write table raises `change_revision` by exactly 1 and sets `updated_by` to the actor: the move, the edit, the team change, the project-link change, the assignee add and the assignee remove. A reorder, a drop that respaces its neighbours, a create and a write that changes nothing leave the counter of every task row unchanged. The other revisions follow packet 019 and packet 043, so an assignee change does not raise `detail_revision`. A save with the base `detail_revision` after an assignee change succeeds.
-- AC3: `TaskDetail` has the keys `change_revision` and `updated_by` (`id` and `name`) in the GET answer, the PATCH answer, the project-link answer, the assignee answers and the `current` record of a `409`. `updated_by` names the actor of the latest committed change. OpenAPI lists both as required properties. The `ETag` stays the detail revision.
+- AC2: Each write of the write table raises `change_revision` by exactly 1 and sets `updated_by` to the actor. These writes are the move, the edit, the team change, the project-link change and the assignee changes. A reorder, a drop that respaces its neighbours, a create and a write that changes nothing leave the counter of every task row unchanged. The other revisions follow packet 019 and packet 043, so an assignee change does not raise `detail_revision`. A save with the base `detail_revision` after an assignee change succeeds.
+- AC3: `TaskDetail` has the keys `change_revision` and `updated_by` (`id` and `name`). The GET, PATCH, project-link and assignee answers have them, and so does the `current` record of a `409`. `updated_by` names the actor of the latest committed change. OpenAPI lists both as required properties. The `ETag` stays the detail revision.
 - AC4: A `task:{id}` subscriber gets `task.changed` for an assignee change, an edit and a move of another user, with identifiers only. The next GET shows the raised `change_revision` and `updated_by` of that user.
 - AC5: A write transaction can start before the editor reads the task and commit after that read. Its activity entry then sorts before the read time. After the commit, `change_revision` is still higher than the read value, and `updated_by` names the writer. A web test shows that the notice uses `change_revision` only, with an activity list that has no new entry.
 - AC6: The task page subscribes to `task:{task_id}` through `useLiveClient()` while it is mounted and a client exists. The unmount sends `unsubscribe`. Without a client, the page subscribes to nothing and works as before. After each `subscribed`, also after a reconnect, the page runs one background reload of the task and the activity.
 - AC7: Each `task.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the page runs one background reload of the task and the activity. The page then shows the new title, description, status, team, project, assignees and activity. Every live and reconnect reload carries no `X-PM-Interaction` header. A frame of another `sub` changes nothing.
-- AC8: The editor keeps its draft and its base. When a reload gives a `change_revision` that differs from the base, the form shows "Changed by <name>." with the name of `updated_by`, in a polite live region that is always present. It lists the current values of the changed form fields. The draft is not replaced. A focused field keeps the focus and its text while the reload runs and after it. An assignee change shows the notice. A reload with the same `change_revision` shows no notice.
+- AC8: The editor keeps its draft and its base. A reload can give a `change_revision` that differs from the base. The form then shows "Changed by <name>." with the name of `updated_by`. The text is in a polite live region that is always present. It lists the current values of the changed form fields. The draft is not replaced. A focused field keeps the focus and its text while the reload runs and after it. An assignee change shows the notice. A reload with the same `change_revision` shows no notice.
 - AC9: After the notice, a save sends `If-Match` with the base `detail_revision`. After an assignee change, the save succeeds. After an edit of another user, the save gets the CON-01 conflict answer. The form shows `CONFLICT_MESSAGE` and keeps the unsaved text, and the notice goes. The conflict tests of packet 019 still pass unchanged (AT-28).
-- AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. A reload that answers not-found closes an open editor with the same notice and discards the draft. An `error` at subscribe starts one background reload. A `401` of a live reload and a 4001 close take the session-end path: the page unmounts, and no request of the page goes out after it.
+- AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. A reload that answers not-found closes an open editor with the same notice and discards the draft. An `error` at subscribe starts one background reload. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
 - AC11: Every close other than 4001 drops the waiting window of the old connection. After the reconnect and `subscribed`, the page reloads once and matches the saved state. This holds after a long outage and after many changes. No change is applied from a replay. With the board and the task page open on one client, both views reload after the reconnect.
 - AC12: The live notices use polite live regions. A live reload, a purge and a reconnect move no focus.
 - AC13: The Playwright case `live-task.spec.ts` uses two browser sessions. B has the task open in the editor with unsaved text. A edits the task and then adds an assignee. B sees "Changed by" with the name of A, the new values and the unsaved text, without a reload. A then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
@@ -240,14 +243,16 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 - AC5 (client), AC6, AC7, AC8, AC9, AC10, AC11, AC12 -> `web/src/TaskLive.test.tsx`
 - AC6 (frame type) -> `web/src/live.test.ts`
 - AC9 (AT-28) -> `web/src/TaskDetail.test.tsx` (unchanged conflict tests)
-- AC10 (401, 4001) -> `web/src/TaskLive.test.tsx` with `App` (`AppLive.test.tsx` pattern)
+- AC10 (401, 4001) -> `web/src/TaskLiveApp.test.tsx`
 - AC13 -> `e2e/tests/live-task.spec.ts` in `make e2e-dev`
 - AC14 -> `git diff --stat origin/main`, review of the documents
 
 Test plan: `docs/test-plans/030-live-task-page.md`
 
 ## Follow-ups
-- ARCHITECTURE.md section 5.1, the `task` row, for the next docs sync: "Migration revision `0010` (packet 030) adds `change_revision`." Also name the project-link change as a write that raises the counter.
+- ARCHITECTURE.md section 5.1, the `task` row, for the next docs sync:
+  - "Migration revision `0010` (packet 030) adds `change_revision`."
+  - Name the project-link change as a write that raises the counter.
 - Spec 025, section e: the write table can add the project-link change of packet 043. The second "Migration:" line of section 030 replaces the first.
 - Packet 032: subscribe to `user:{id}` with the same client. The task page needs no change for it.
 - Packet 033: measure AT-62 for the task detail (AT-130). Run the manual screen-reader sessions with a live change during an edit (AT-31, AT-136).
