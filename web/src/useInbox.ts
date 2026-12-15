@@ -56,6 +56,8 @@ export interface InboxCallbacks {
   onCountChanged: () => void;
   // Round 3 (AC-29): a 403 on a mark. The app shell checks the session and the role again.
   onAccessLost?: () => void;
+  // Packet 032 round 5: false when a poll must not start its refresh now.
+  liveStart?: () => boolean;
 }
 
 // The shown range of `state`. Rows of another filter are no range of this one.
@@ -349,6 +351,9 @@ export function useInbox(
   useEffect(() => {
     if (liveRefresh !== seenRefresh.current) {
       seenRefresh.current = liveRefresh;
+      if (latest.current.callbacks.liveStart?.() === false) {
+        return;
+      }
       void refetch();
     }
   }, [liveRefresh, refetch]);

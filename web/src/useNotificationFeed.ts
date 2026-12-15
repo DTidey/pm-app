@@ -19,6 +19,8 @@ import { useLiveClient } from "./liveContext";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
 export const POLL_INTERVAL_MS = 60_000;
+// Round 5: a poll that the fire-time check skipped checks again after this wait.
+const SKIP_RETRY_MS = 1_000;
 
 interface FeedProps {
   // The signed-in user while the inbox indicator is rendered, else null. Null subscribes to
@@ -26,7 +28,9 @@ interface FeedProps {
   userId: string | null;
   // True while the inbox indicator shows (not hidden for a resume). Polling needs it (NT-03).
   indicatorShown: boolean;
-  onReload: () => void;
+  // `guard` (round 5): only a poll has one. The count and the inbox call it when their requests
+  // start, and send nothing when it is false.
+  onReload: (guard?: () => boolean) => void;
   // The user subscription closed for access (AC-29).
   onAccessLost: () => void;
 }
@@ -44,16 +48,17 @@ export function useNotificationFeed(client: LiveClient | null, props: FeedProps)
   });
   // The time of the last reload of any kind. It survives every visibility and connection change.
   const lastReload = useRef(Date.now());
-  const reload = useCallback(() => {
+  const reload = useCallback((guard?: () => boolean) => {
     lastReload.current = Date.now();
-    latest.current.onReload();
+    latest.current.onReload(guard);
   }, []);
   const accessLost = useCallback(() => latest.current.onAccessLost(), []);
   useInboxSubscription(client, props.userId, reload, accessLost);
   const open = useConnectionOpen(client);
   // Round 4 (finding 5): the timer checks the connection and the tab again when it fires.
   const allowed = useCallback(() => client?.state !== "open" && document.visibilityState !== "hidden", [client]);
-  usePolling(props.userId !== null && props.indicatorShown && !open, reload, lastReload, allowed);
+  const poll = useCallback(() => reload(allowed), [reload, allowed]);
+  usePolling(props.userId !== null && props.indicatorShown && !open, poll, lastReload, allowed);
 }
 
 // Spec 025 section f, packet 029 Follow-up: the client state `open` or not is the polling input.
@@ -144,20 +149,22 @@ function usePolling(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout>;
+    const fire = () => {
+      // Round 4: the connection can have opened, or the tab hidden, before React ran the effect
+      // again. Then send nothing. Round 5: check again soon, so polling goes on when the state
+      // changes back before React hears of it. A state change that React hears restarts this effect.
+      if (!allowed()) {
+        timer = setTimeout(fire, SKIP_RETRY_MS);
+        return;
+      }
+      // A live reload can have run in the wait: count from it.
+      if (Date.now() - lastReload.current >= POLL_INTERVAL_MS) {
+        reload();
+      }
+      next();
+    };
     const next = () => {
-      const wait = Math.max(0, lastReload.current + POLL_INTERVAL_MS - Date.now());
-      timer = setTimeout(() => {
-        // Round 4: the connection can have opened, or the tab hidden, before React ran the
-        // effect again. Then send nothing. That state change restarts this effect.
-        if (!allowed()) {
-          return;
-        }
-        // A live reload can have run in the wait: count from it.
-        if (Date.now() - lastReload.current >= POLL_INTERVAL_MS) {
-          reload();
-        }
-        next();
-      }, wait);
+      timer = setTimeout(fire, Math.max(0, lastReload.current + POLL_INTERVAL_MS - Date.now()));
     };
     next();
     return () => clearTimeout(timer);

@@ -12,6 +12,8 @@ import { INBOX_PATH, type Navigate } from "./route";
 interface InboxLinkProps {
   refresh: number;
   liveRefresh?: number;
+  // Round 5: false when a poll must not start its request now.
+  liveStart?: () => boolean;
   navigate: Navigate;
   onSignedOut: () => void;
   // Round 5 (PM-51 B): a count 403 goes to the shell denial, as every inbox 403 does.
@@ -23,7 +25,7 @@ export function inboxLabel(unread: number | null): string {
 }
 
 export function InboxLink(props: InboxLinkProps) {
-  const { refresh, liveRefresh = 0, navigate, onSignedOut, onAccessLost } = props;
+  const { refresh, liveRefresh = 0, liveStart, navigate, onSignedOut, onAccessLost } = props;
   const [unread, setUnread] = useState<number | null>(null);
   const requests = useRef(0);
   const signedOut = useRef(onSignedOut);
@@ -33,7 +35,19 @@ export function InboxLink(props: InboxLinkProps) {
     accessLost.current = onAccessLost;
   });
 
+  const mayStart = useRef(liveStart);
+  useLayoutEffect(() => {
+    mayStart.current = liveStart;
+  });
+  const seen = useRef({ refresh, liveRefresh });
   useEffect(() => {
+    // Round 5: a change of the feed signal alone is a feed reload. A poll checks its guard when
+    // the request starts: the connection can be open or the tab hidden by now.
+    const fromFeed = seen.current.refresh === refresh && seen.current.liveRefresh !== liveRefresh;
+    seen.current = { refresh, liveRefresh };
+    if (fromFeed && mayStart.current?.() === false) {
+      return undefined;
+    }
     let active = true;
     const request = ++requests.current;
     void getUnreadCount().then((answer) => {

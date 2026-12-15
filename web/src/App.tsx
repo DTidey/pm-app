@@ -415,7 +415,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Packet 032 (RT-04, NT-03): each reload of the notification feed adds 1, and the count and an
   // open inbox read their data again.
   const [feedRefresh, setFeedRefresh] = useState(0);
-  const reloadFeed = useCallback(() => setFeedRefresh((current) => current + 1), []);
+  // Round 5: the guard of a poll. The count and the inbox check it when their requests start.
+  const feedGuard = useRef<(() => boolean) | null>(null);
+  const reloadFeed = useCallback((guard?: () => boolean) => {
+    feedGuard.current = guard ?? null;
+    setFeedRefresh((current) => current + 1);
+  }, []);
+  const feedMayStart = useCallback(() => feedGuard.current?.() ?? true, []);
   // Packet 032 round 2: one rule for the inbox indicator and the feed. The indicator renders under
   // `inboxIndicator`, and it shows only while a resume does not hide the content. The feed
   // subscribes while it renders and polls only while it shows (spec 025 section f).
@@ -510,6 +516,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 key={`${session.me.id}:${session.me.role}:${session.epoch}`}
                 refresh={inboxRefresh}
                 liveRefresh={feedRefresh}
+                liveStart={feedMayStart}
                 navigate={navigateRoute}
                 onSignedOut={screenSignedOut}
                 onAccessLost={inboxAccessLost}
@@ -560,6 +567,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               search={searchFor(session.me)}
               onInboxChanged={refreshInbox}
               inboxLive={feedRefresh}
+              inboxLiveStart={feedMayStart}
               inboxDenied={inboxDenied}
               onInboxDenied={inboxAccessLost}
             />
@@ -591,6 +599,7 @@ interface ScreenProps {
   onInboxChanged: () => void;
   // Packet 032: the reload signal of the notification feed.
   inboxLive: number;
+  inboxLiveStart: () => boolean;
   inboxDenied: boolean;
   onInboxDenied: () => void;
 }
@@ -598,7 +607,7 @@ interface ScreenProps {
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen(props: ScreenProps) {
   const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck, search } = props;
-  const { onInboxChanged, inboxLive, inboxDenied, onInboxDenied } = props;
+  const { onInboxChanged, inboxLive, inboxLiveStart, inboxDenied, onInboxDenied } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -669,6 +678,7 @@ function Screen(props: ScreenProps) {
         onCountChanged={onInboxChanged}
         onAccessLost={onInboxDenied}
         liveRefresh={inboxLive}
+        liveStart={inboxLiveStart}
       />
     ) : (
       <NotFound navigate={navigate} />

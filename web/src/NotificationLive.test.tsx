@@ -578,6 +578,64 @@ test("a poll that comes due in a hidden tab sends nothing", async () => {
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
 });
 
+// Round 5: open or close a fake socket inside an act() that also moves the fake clock. React
+// applies the state changes only when the act() ends, so a timer in between sees the client state
+// before React does.
+function rawOpen(socket: FakeSocket) {
+  socket.readyState = 1;
+  socket.onopen?.(new Event("open"));
+}
+
+function rawClose(socket: FakeSocket) {
+  socket.readyState = 3;
+  socket.onclose?.(new CloseEvent("close", { code: 1006 }));
+}
+
+// Round 5 (finding 1): the socket opens at the poll time and closes again before React updates.
+// The fire-time check skips that poll, but the timer is set again, so the poll runs a moment later
+test("a poll skipped by the fire-time check runs once the socket is down again", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  await advance(1000);
+  const next = server.last;
+  expect(next).not.toBe(socket);
+  await advance(MINUTE - 1001);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  await act(async () => {
+    rawOpen(next);
+    await vi.advanceTimersByTimeAsync(1);
+    rawClose(next);
+  });
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  await advance(MINUTE);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+});
+
+// Round 5 (finding 2): the poll fires while the socket is down, and the socket opens before the
+// count and the inbox start their requests. They check the guard of the poll and send nothing
+test("a poll sends nothing when the socket opens before its requests start", async () => {
+  const fake = inboxServer(1, [note(1)]);
+  const mock = await openApp("/inbox", fake.handlers);
+  const { socket, sub } = await goLive();
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  await advance(1000);
+  const next = server.last;
+  await advance(MINUTE - 1001);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+    rawOpen(next);
+  });
+  await advance(0);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  expect(callsTo(mock, ALL)).toHaveLength(before.list);
+});
+
 // AC7 (AT-64.5): when the connection returns, polling stops, and live delivery runs again
 test("polling stops when the connection is open again", async () => {
   const mock = await openApp("/nowhere", {});

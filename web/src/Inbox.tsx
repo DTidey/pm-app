@@ -20,14 +20,16 @@ interface InboxProps {
   onAccessLost?: () => void;
   // Packet 032: the reload signal of the notification feed.
   liveRefresh?: number;
+  // Round 5: the guard of a poll, checked when the refresh starts.
+  liveStart?: () => boolean;
 }
 
 const STATE_LABELS: Record<InboxState, string> = { all: "All", unread: "Unread" };
 
 export function Inbox(props: InboxProps) {
-  const { me, navigate, onSignedOut, onCountChanged, onAccessLost, liveRefresh = 0 } = props;
+  const { me, navigate, onSignedOut, onCountChanged, onAccessLost, liveRefresh = 0, liveStart } = props;
   const [state, setState] = useState<InboxState>("all");
-  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost }, liveRefresh);
+  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost, liveStart }, liveRefresh);
   return (
     <section aria-labelledby="inbox-heading">
       <h2 id="inbox-heading">Inbox</h2>
