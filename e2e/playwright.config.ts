@@ -42,6 +42,8 @@ export default defineConfig({
     { name: "live-board", testMatch: "live-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 030: two users on one task. A change of one reaches the open editor of the other.
     { name: "live-task", testMatch: "live-task.spec.ts", dependencies: ["sign-in"] },
+    // Packet 032: live notifications, and the polling fallback with a blocked socket.
+    { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
     // Review round 4: the negative control of the N-017 leak check, on static pages. The Back
     // test runs only when the control passes.
     { name: "leak-check", testMatch: "leak-check.spec.ts" },

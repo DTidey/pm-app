@@ -14,6 +14,7 @@ import {
   inSession,
   isCurrentSession,
 } from "./api";
+import { type InboxRange, type ReadPage, mergeById, readDone, refreshRange } from "./inboxRange";
 import {
   type InboxItem,
   type InboxPage,
@@ -30,7 +31,12 @@ interface Shown {
   load: number;
   // Packet 051 round 2: the session that read the page. Load more stays in it.
   session: SessionHandle | null;
+  // Packet 032 round 4: the first row after the loaded range (`inboxRange.ts`). Null: the range
+  // ends the list. Undefined: not read yet, or its read failed.
+  next: string | null | undefined;
 }
+
+export { mergeById };
 
 export interface InboxData {
   result: ApiResult<InboxPage> | null;
@@ -50,22 +56,24 @@ export interface InboxCallbacks {
   onCountChanged: () => void;
   // Round 3 (AC-29): a 403 on a mark. The app shell checks the session and the role again.
   onAccessLost?: () => void;
+  // Packet 032 round 5: false when a poll must not start its refresh now.
+  liveStart?: () => boolean;
 }
 
-// Append `more` to `items`, without a second copy of an ID.
-export function mergeById(items: InboxItem[], more: InboxItem[]): InboxItem[] {
-  const seen = new Set(items.map((item) => item.id));
-  const merged = [...items];
-  for (const item of more) {
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-      merged.push(item);
-    }
+// The shown range of `state`. Rows of another filter are no range of this one.
+function rangeOf(shown: Shown | null, state: InboxState): InboxRange {
+  if (shown === null || shown.state !== state) {
+    return { items: [], next_cursor: null, next: null };
   }
-  return merged;
+  return { items: shown.page.items, next_cursor: shown.page.next_cursor, next: shown.next };
 }
 
-export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxCallbacks): InboxData {
+export function useInbox(
+  state: InboxState,
+  csrfToken: string,
+  callbacks: InboxCallbacks,
+  liveRefresh = 0,
+): InboxData {
   const mountInteraction = useContext(MountInteraction);
   const [result, setResult] = useState<ApiResult<InboxPage> | null>(null);
   const [busyShown, setBusyShown] = useState(false);
@@ -105,12 +113,37 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     return open.current ? answer : null;
   }, []);
 
+  // `after`: the first row after the shown range, from a refresh or an edit. Without it, a page
+  // with no cursor ends the list, and the row after a page with a cursor is not read yet.
   const show = useCallback(
-    (next: ApiResult<InboxPage>, from: InboxState, load: number, session: SessionHandle | null) => {
-      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session } : null;
+    (
+      next: ApiResult<InboxPage>,
+      from: InboxState,
+      load: number,
+      session: SessionHandle | null,
+      after?: string | null,
+    ) => {
+      const row = after !== undefined ? after : next.kind === "ok" && next.data.next_cursor === null ? null : undefined;
+      shown.current = next.kind === "ok" ? { page: next.data, state: from, load, session, next: row } : null;
       setResult(next);
     },
     [],
+  );
+
+  // Packet 032 round 4 (PM-125 B): when a page loads, read the row that Load more shows first and
+  // save it. The read is background traffic. It applies only while the same range is shown.
+  const learnNext = useCallback(
+    async (state: InboxState, load: number, session: SessionHandle | null, cursor: string | null) => {
+      if (cursor === null) {
+        return;
+      }
+      const answer = await request(() => inSession(session, () => getInboxPage(state, cursor, "background")));
+      const now = shown.current;
+      if (answer?.kind === "ok" && now !== null && now.load === load && now.page.next_cursor === cursor) {
+        now.next = answer.data.items[0]?.id ?? null;
+      }
+    },
+    [request],
   );
 
   // A new first page of the chosen filter. The newest load wins.
@@ -126,24 +159,28 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       markBusy(false);
       show(answer, from, current, session);
+      if (answer.kind === "ok") {
+        void learnNext(from, current, session, answer.data.next_cursor);
+      }
     },
-    [request, show],
+    [request, show, learnNext],
   );
 
   // Build-plan condition 1 of DEC-45 (AT-64): `created_at` is the transaction start time, so a
   // late commit can sort below the old top row or below the old bottom row. A "newer than the
-  // top" read misses it. This refresh never filters by time: it reads again from the top until
-  // it holds at least as many rows as the list shows, then replaces the list. The late row then
-  // shows, or it stays reachable through the new next_cursor. A refetch is background traffic
-  // (SES-01 item 3). Packet 032 calls it on a poll.
+  // top" read misses it. This refresh never filters by time: it reads again from the top and then
+  // replaces the list. Packet 032 round 4: it reads until it reaches the saved first row after the
+  // loaded range, and shows every row above it (`inboxRange.ts`). A refetch is background traffic
+  // (SES-01 item 3). Packet 032 calls it on a live event, a reconnect and a poll.
   const refetch = useCallback(async () => {
     const current = ++loads.current;
     const from = latest.current.state;
-    const wanted = Math.max(shown.current?.page.items.length ?? 0, 1);
+    const old = rangeOf(shown.current, from);
     // Packet 051 round 2: every page of the refetch belongs to the session of its start.
     const session = currentSession();
     markBusy(true);
     let items: InboxItem[] = [];
+    const pages: ReadPage[] = [];
     let cursor: string | null = null;
     let last: ApiResult<InboxPage> | null = null;
     do {
@@ -159,11 +196,18 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
         break;
       }
       items = mergeById(items, answer.data.items);
+      pages.push(answer.data);
       cursor = answer.data.next_cursor;
-      last = { kind: "ok", data: { ...answer.data, items } };
-    } while (cursor !== null && items.length < wanted);
+      last = answer;
+    } while (cursor !== null && !readDone(items, old));
     markBusy(false);
-    show(last, from, current, session);
+    if (last?.kind !== "ok") {
+      show(last ?? { kind: "error" }, from, current, session);
+      return;
+    }
+    const range = refreshRange(pages, old);
+    const page = { items: range.items, total: last.data.total, next_cursor: range.next_cursor };
+    show({ kind: "ok", data: page }, from, current, session, range.next);
   }, [request, show]);
 
   const loadMore = useCallback(async () => {
@@ -185,8 +229,10 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       return;
     }
     const items = mergeById(shown.current?.page.items ?? from.page.items, answer.data.items);
+    // The loaded range now ends at the end of the answer. Round 4: read the row after it.
     show({ kind: "ok", data: { ...answer.data, items } }, from.state, from.load, from.session);
-  }, [request, show]);
+    void learnNext(from.state, from.load, from.session, answer.data.next_cursor);
+  }, [request, show, learnNext]);
 
   // Round 3 (NT-02, AC-29): a 403 on a mark means the role changed. Drop every pending read, clear
   // the rows and labels at once, and let the app shell check the session again.
@@ -209,7 +255,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
       }
       const items = change(from.page.items);
       const page = { ...from.page, items, total: Math.max(from.page.total + totalDelta, 0) };
-      show({ kind: "ok", data: page }, from.state, from.load, from.session);
+      show({ kind: "ok", data: page }, from.state, from.load, from.session, from.next);
     },
     [show],
   );
@@ -299,6 +345,18 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     first.current = false;
     void load(interaction);
   }, [state, load, mountInteraction]);
+
+  // Packet 032: each change of the feed signal after the mount refreshes from the top.
+  const seenRefresh = useRef(liveRefresh);
+  useEffect(() => {
+    if (liveRefresh !== seenRefresh.current) {
+      seenRefresh.current = liveRefresh;
+      if (latest.current.callbacks.liveStart?.() === false) {
+        return;
+      }
+      void refetch();
+    }
+  }, [liveRefresh, refetch]);
 
   return { result, busy: busyShown, pending, markFailed, load, reload: refetch, loadMore, markOne, markAll };
 }

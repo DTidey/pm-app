@@ -111,8 +111,9 @@ test("an unknown sub, an unknown frame type, a heartbeat and malformed JSON chan
   server.accept();
   board.subscribed.mockClear();
   server.last.frame({ type: "column.changed", sub: "s99", column: "todo", change: "order" });
-  // Packet 030 knows `task.changed`. `notifications.changed` is a frame of packet 032.
-  server.last.frame({ type: "notifications.changed", sub: "s1" });
+  // Packets 030 and 032 know `task.changed` and `notifications.changed`. `comment.changed` is not
+  // a frame of Increment 2.
+  server.last.frame({ type: "comment.changed", sub: "s1" });
   server.last.frame({ type: "heartbeat" });
   server.last.frame("{not json");
   server.last.frame("[1, 2]");
@@ -320,13 +321,27 @@ test("a task.changed frame of an open sub reaches the frame handler", () => {
   expect(page.frame).toHaveBeenCalledTimes(1);
 });
 
+// Packet 032 AC3 (AC-27 rule 13): `notifications.changed` of an open sub reaches the frame handler.
+// A frame of an unknown sub changes nothing
+test("a notifications.changed frame of an open sub reaches the frame handler", () => {
+  start();
+  const inbox = handlers();
+  client.subscribe("user:u1", inbox);
+  server.accept();
+  const frame = { type: "notifications.changed", sub: "s1" };
+  server.last.frame(frame);
+  expect(inbox.frame).toHaveBeenCalledWith(frame);
+  server.last.frame({ ...frame, sub: "s2" });
+  expect(inbox.frame).toHaveBeenCalledTimes(1);
+});
+
 // Round 2 (finding 8): ignored input is not proof that hello passed. It resets no backoff and
 // rearms no watchdog
 test.each([
   ["malformed JSON", "{not json"],
   ["a JSON array", "[1, 2]"],
   ["an unknown sub", JSON.stringify({ type: "column.changed", sub: "s99", column: "todo" })],
-  ["an unknown type", JSON.stringify({ type: "notifications.changed", sub: "s1" })],
+  ["an unknown type", JSON.stringify({ type: "comment.changed", sub: "s1" })],
   ["no type", JSON.stringify({ sub: "s1" })],
 ])("%s counts for nothing: no backoff reset and no watchdog rearm", async (_name, data) => {
   start(() => 1);

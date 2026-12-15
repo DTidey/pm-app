@@ -311,6 +311,18 @@ Release policy:
   - review round 2: every not-found answer of the task, and a `not_found` error of the subscription, purge the page at once. A later write answer changes nothing. The live client passes the error code to the view. The late-commit test and the Playwright case write as a third user. The AT-100 runs check the rise of the counter
   - review round 3: every purge ends in one shared path. It drops the waiting live window and replaces earlier notices and alerts with a text that names no task. An API test shows that `ETag` and `If-Match` stay on `detail_revision`.
   - review round 3 fix: the not-found purge after `subscription.closed` keeps the notice of the closed editor
+- Live notifications and the polling fallback (packet `032-live-notifications`, RT-04, RT-05, NT-03, AC-27 rule 13, AC-29, DEC-45.7, AT-64, AT-66):
+  - the App runs one notification feed for each signed-in session. Contributors and administrators subscribe to their own `user:{id}` topic
+  - a `notifications.changed` frame opens a 300 ms window, then the unread count and an open inbox reload once. The inbox reads again from the top, so a late notification shows and no row shows twice
+  - after each confirmed subscription, also after a reconnect, the count and the open inbox reload once
+  - while the live connection is not open, the count and an open inbox reload at most every 60 seconds. A hidden tab polls nothing. After a return to the tab or a resume, the poll waits until it is due. Polling stops when the connection opens
+  - `subscription.closed` on the user topic clears the count and the rows through the existing inbox denial and reads `/me`. A `401` and a 4001 close take the existing session-end path. After `401 unauthenticated`, the sign-in link shows with no new `/me` read
+  - no reload and no poll sends the user-action marker. An API test shows that a poll leaves the idle clock unchanged
+  - no server code change: every write that spec 025 names already publishes `notifications.changed`. A Playwright case with two browser sessions, and one with a blocked socket and the Playwright clock
+  - review round 2: polling runs only while the live connection is not open, the inbox indicator shows and the tab is visible. Each poll comes at least 60 seconds after the last reload, also across tab, connection and resume changes. A resume stops polling until `/me` answers. The inbox refresh reads past the old bottom row, so a late row below a full page shows. The feed gets the live client from the live context
+  - review round 3: the inbox refresh keeps the range that the user loaded. Rows read past that range only show when they are late rows next to its bottom row. So an unchanged inbox shows the same rows and sends the same list requests on each refresh. The kept cursor anchors on a shown row, so Load more skips and repeats no row
+  - review round 4 (PM-125 B, PM-126 A): one range rule replaces the round 2 and 3 rules. When a page loads, the inbox saves the first row after it. A refresh reads to that row with no page cap and shows every row above it. The poll timer checks the connection and the tab again before it sends. The browser end-to-end check of the 90-day purge is an accepted gap
+  - review round 5 (PM-127 A): a skipped poll checks again after 1 second. So polling goes on while the socket stays down. The count and the inbox check the guard of a poll when their requests start
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
