@@ -15,6 +15,8 @@ const PROJECT = `Live notifications ${RUN}`;
 const MARKER = "x-pm-interaction";
 const COUNT_PATH = "/api/v1/me/notifications/unread-count";
 const LIST_PATH = "/api/v1/me/notifications";
+// Round 3: the 60 seconds of RT-04 and DEC-45.7, independent of the client constant.
+const MINUTE = 60_000;
 
 // One API write in the page of A, with the CSRF token of the session and no user-action marker.
 async function write(page: Page, method: string, path: string, body: unknown): Promise<Record<string, unknown>> {
@@ -114,6 +116,38 @@ function recordFeed(page: Page) {
   return reads;
 }
 
+// Round 3: let the tasks of the page run without a move of its paused clock. React renders and
+// starts its requests in MessageChannel tasks, which the Playwright clock does not fake.
+async function settlePage(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    for (let turn = 0; turn < 10; turn += 1) {
+      await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve(undefined);
+        channel.port2.postMessage(0);
+      });
+    }
+  });
+}
+
+// The count reads of the feed so far, from the `fetch` wrapper of the blocked case.
+async function pollCount(page: Page): Promise<number> {
+  await settlePage(page);
+  return page.evaluate(() => (window as unknown as { pmPolls: number[] }).pmPolls.length);
+}
+
+// Move the paused clock in steps of `step` ms until a poll runs. False after `limit` steps.
+async function stepUntilPoll(page: Page, step: number, limit: number): Promise<boolean> {
+  const start = await pollCount(page);
+  for (let count = 0; count < limit; count += 1) {
+    await page.clock.runFor(step);
+    if ((await pollCount(page)) > start) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function markPage(page: Page): Promise<void> {
   await page.evaluate(() => {
     (window as unknown as { pmE2eLive?: boolean }).pmE2eLive = true;
@@ -203,8 +237,20 @@ test("with a blocked socket, B polls every 60 seconds and gets live delivery bac
     // The interval started when the page loaded, less than 60 seconds ago. Two ticks fall in
     // the next 120 seconds of the paused clock.
     await b.clock.pauseAt(new Date(Date.now() + 1_000));
+    // Round 3: the page time of each count read, from a wrapper of `fetch` in this page only.
+    await b.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const polls: number[] = [];
+      (window as unknown as { pmPolls: number[] }).pmPolls = polls;
+      window.fetch = (input, init) => {
+        if (String(input).endsWith("/unread-count")) {
+          polls.push(Date.now());
+        }
+        return original(input, init);
+      };
+    });
     reads.length = 0;
-    await b.clock.runFor(120_000);
+    await b.clock.runFor(2 * MINUTE);
     await expect.poll(() => reads.filter((read) => read.kind === "count").length).toBe(2);
     await expect.poll(() => reads.filter((read) => read.kind === "list").length).toBe(2);
     expect(reads.filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
@@ -219,11 +265,26 @@ test("with a blocked socket, B polls every 60 seconds and gets live delivery bac
     expect(server.unread, "the unread count on the server").toBe(before + 1);
     await expect(b.getByRole("link", { name: polled })).toHaveCount(0);
     await expect(inboxLink(b, before)).toBeVisible();
-    reads.length = 0;
-    await b.clock.runFor(60_000);
+    // The next poll comes within one interval, and it shows the row.
+    expect(await stepUntilPoll(b, 1_000, 61), "a poll within 60 seconds").toBe(true);
     await expect(b.getByRole("link", { name: polled })).toBeVisible();
     await expect(inboxLink(b, before + 1)).toBeVisible();
     expect(live.confirmed, "no confirmed subscription while blocked").toBe(0);
+  });
+
+  await test.step("AT-64.3 (round 3): no poll at 59,999 ms after the last poll, one at 60,000 ms", async () => {
+    // The last poll ran in the last 1-second step. The next one is due 59 to 60 seconds later:
+    // find it to the millisecond, then check the interval after it.
+    const start = await pollCount(b);
+    await b.clock.runFor(MINUTE - 1_000);
+    expect(await pollCount(b), "polls 59 seconds after the last one").toBe(start);
+    expect(await stepUntilPoll(b, 1, 1_000), "the next poll to the millisecond").toBe(true);
+    const found = await pollCount(b);
+    await b.clock.runFor(MINUTE - 1);
+    expect(await pollCount(b), "polls at 59,999 ms").toBe(found);
+    await b.clock.runFor(1);
+    expect(await pollCount(b), "polls at 60,000 ms").toBe(found + 1);
+    expect(reads.filter((read) => read.marker !== undefined), "reads with the marker").toEqual([]);
   });
 
   await test.step("AT-64.6, AT-64.9: the socket returns, and the list and the count reload", async () => {
