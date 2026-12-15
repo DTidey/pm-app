@@ -1,7 +1,7 @@
 // Packet 031: the in-app inbox (NT-01-NT-03) for Contributors and administrators (AC-21).
 // Unread and All filters, newest first, a direct link to each task, Mark read and Mark all read.
-// The server decides every row, label and count with current task access (NT-02). No live part:
-// the count refreshes on load and on opening the inbox (packet 032 adds live delivery).
+// The server decides every row, label and count with current task access (NT-02). Packet 032: each
+// change of `liveRefresh` (a live event, a reconnect or a poll) refreshes the rows from the top.
 import { useState } from "react";
 
 import type { ApiResult, Me } from "./api";
@@ -18,14 +18,16 @@ interface InboxProps {
   onCountChanged: () => void;
   // Round 3: a 403 on a mark. The app shell checks the session again.
   onAccessLost?: () => void;
+  // Packet 032: the reload signal of the notification feed.
+  liveRefresh?: number;
 }
 
 const STATE_LABELS: Record<InboxState, string> = { all: "All", unread: "Unread" };
 
 export function Inbox(props: InboxProps) {
-  const { me, navigate, onSignedOut, onCountChanged, onAccessLost } = props;
+  const { me, navigate, onSignedOut, onCountChanged, onAccessLost, liveRefresh = 0 } = props;
   const [state, setState] = useState<InboxState>("all");
-  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost });
+  const data = useInbox(state, me.csrf_token, { onSignedOut, onCountChanged, onAccessLost }, liveRefresh);
   return (
     <section aria-labelledby="inbox-heading">
       <h2 id="inbox-heading">Inbox</h2>

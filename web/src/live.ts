@@ -53,7 +53,8 @@ export interface LiveFrame {
 }
 
 export interface SubscriptionHandlers {
-  // `column.changed` and `task.left_board`. Packet 030: also `task.changed`.
+  // `column.changed` and `task.left_board`. Packet 030: also `task.changed`. Packet 032: also
+  // `notifications.changed`.
   frame: (frame: LiveFrame) => void;
   // The server confirmed the subscription. Events after its snapshot follow.
   subscribed: () => void;
@@ -106,6 +107,8 @@ const FRAME_TYPES: ReadonlySet<string> = new Set([
   "task.left_board",
   // Packet 030: the task page (spec 025 section b).
   "task.changed",
+  // Packet 032: the own inbox (AC-27 rule 13).
+  "notifications.changed",
 ]);
 
 function browserSocket(url: string, protocol: string): LiveSocket {
@@ -326,6 +329,7 @@ export class LiveClient {
       case "column.changed":
       case "task.left_board":
       case "task.changed":
+      case "notifications.changed":
         entry.handlers.frame(frame);
         return;
       default:

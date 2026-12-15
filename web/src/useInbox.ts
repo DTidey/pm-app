@@ -65,7 +65,12 @@ export function mergeById(items: InboxItem[], more: InboxItem[]): InboxItem[] {
   return merged;
 }
 
-export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxCallbacks): InboxData {
+export function useInbox(
+  state: InboxState,
+  csrfToken: string,
+  callbacks: InboxCallbacks,
+  liveRefresh = 0,
+): InboxData {
   const mountInteraction = useContext(MountInteraction);
   const [result, setResult] = useState<ApiResult<InboxPage> | null>(null);
   const [busyShown, setBusyShown] = useState(false);
@@ -135,7 +140,7 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
   // top" read misses it. This refresh never filters by time: it reads again from the top until
   // it holds at least as many rows as the list shows, then replaces the list. The late row then
   // shows, or it stays reachable through the new next_cursor. A refetch is background traffic
-  // (SES-01 item 3). Packet 032 calls it on a poll.
+  // (SES-01 item 3). Packet 032 calls it on a live event, a reconnect and a poll.
   const refetch = useCallback(async () => {
     const current = ++loads.current;
     const from = latest.current.state;
@@ -299,6 +304,15 @@ export function useInbox(state: InboxState, csrfToken: string, callbacks: InboxC
     first.current = false;
     void load(interaction);
   }, [state, load, mountInteraction]);
+
+  // Packet 032: each change of the feed signal after the mount refreshes from the top.
+  const seenRefresh = useRef(liveRefresh);
+  useEffect(() => {
+    if (liveRefresh !== seenRefresh.current) {
+      seenRefresh.current = liveRefresh;
+      void refetch();
+    }
+  }, [liveRefresh, refetch]);
 
   return { result, busy: busyShown, pending, markFailed, load, reload: refetch, loadMore, markOne, markAll };
 }

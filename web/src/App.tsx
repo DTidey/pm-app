@@ -44,6 +44,7 @@ import {
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
+import { useNotificationFeed } from "./useNotificationFeed";
 
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
 // history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
@@ -411,6 +412,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
     setInboxDenied(true);
     accessLost();
   }, [accessLost]);
+  // Packet 032 (RT-04, NT-03): one notification feed for the session, while the user bar shows the
+  // inbox indicator. Each change of `feedRefresh` reloads the count and an open inbox.
+  const feedRefresh = useNotificationFeed(
+    live,
+    session.status === "signed-in" && canWrite(session.me.role) && !inboxDenied ? session.me.id : null,
+    inboxAccessLost,
+  );
 
   // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
   // available, and it binds each 401 and 403 to the session that sent the request.
@@ -499,6 +507,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               <InboxLink
                 key={`${session.me.id}:${session.me.role}:${session.epoch}`}
                 refresh={inboxRefresh}
+                liveRefresh={feedRefresh}
                 navigate={navigateRoute}
                 onSignedOut={screenSignedOut}
                 onAccessLost={inboxAccessLost}
@@ -548,6 +557,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               adminCheck={adminCheck}
               search={searchFor(session.me)}
               onInboxChanged={refreshInbox}
+              inboxLive={feedRefresh}
               inboxDenied={inboxDenied}
               onInboxDenied={inboxAccessLost}
             />
@@ -570,6 +580,8 @@ interface ScreenProps {
   adminCheck: AdminCheck;
   search: SearchMemory | null;
   onInboxChanged: () => void;
+  // Packet 032: the reload signal of the notification feed.
+  inboxLive: number;
   inboxDenied: boolean;
   onInboxDenied: () => void;
 }
@@ -577,7 +589,7 @@ interface ScreenProps {
 // Packet 013: the screen of the current address. The key gives each board its own state.
 function Screen(props: ScreenProps) {
   const { route, visit, me, navigate, onSignedOut, onSessionChanged, adminCheck, search } = props;
-  const { onInboxChanged, inboxDenied, onInboxDenied } = props;
+  const { onInboxChanged, inboxLive, inboxDenied, onInboxDenied } = props;
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
@@ -647,6 +659,7 @@ function Screen(props: ScreenProps) {
         onSignedOut={onSignedOut}
         onCountChanged={onInboxChanged}
         onAccessLost={onInboxDenied}
+        liveRefresh={inboxLive}
       />
     ) : (
       <NotFound navigate={navigate} />
