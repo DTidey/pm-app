@@ -124,3 +124,38 @@ def test_workload_accounts() -> None:
     assert subjects[0] == "fix02-user-0006" and subjects[19] == "fix02-user-0025"
     assert subjects[20] == "fix02-user-0056" and subjects[-1] == "fix02-user-0065"
     assert not set(subjects) & set(database.spare_subjects())
+
+
+# Round 2, finding 1 adversarial: the workload never writes a reserved card and never reorders
+# the measured board, so no workload change can satisfy a paint check of browser A
+async def test_workload_keeps_away_from_the_measured_cards() -> None:
+    other = "33333333-3333-4333-8333-333333333333"
+
+    class TwoCards(FakeTransport):
+        async def send(self, method: str, path: str, token: str, **kwargs: Any) -> Response:
+            if path.startswith(f"/api/v1/projects/{PROJECT}/board") and "columns" not in path:
+                self.sent.append((method, path, token, kwargs["headers"], None))
+                items = [dict(CARD), {"id": other, "status": "todo"}]
+                return _json({"columns": [{"items": items}]})
+            if path == f"/api/v1/tasks/{other}" and method == "GET":
+                self.sent.append((method, path, token, kwargs["headers"], None))
+                return _json(DETAIL)
+            return await super().send(method, path, token, **kwargs)
+
+    transport = TwoCards()
+    driver = Driver(
+        transport,
+        ORIGIN,
+        seed=3,
+        think=(0.001, 0.002),
+        reserved=frozenset({TASK}),
+        no_reorder=frozenset({PROJECT}),
+    )
+    task = asyncio.create_task(driver.run([Account("fix02-user-0006", True, "tok", home=PROJECT)]))
+    await asyncio.sleep(0.5)
+    driver.stop.set()
+    await asyncio.wait_for(task, 5)
+    writes = [s for s in transport.sent if s[0] != "GET"]
+    assert writes, "the workload still writes the other card"
+    assert all(TASK not in path for _, path, *_ in writes)
+    assert not any(path.endswith("/reorder") for _, path, *_ in writes)

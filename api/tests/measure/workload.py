@@ -103,6 +103,8 @@ class Driver:
         *,
         think: tuple[float, float] = THINK_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        reserved: frozenset[str] = frozenset(),
+        no_reorder: frozenset[str] = frozenset(),
     ) -> None:
         self.transport = transport
         self.origin = origin
@@ -112,6 +114,10 @@ class Driver:
         self.log = Log()
         self.stop = asyncio.Event()
         self._edits = 0
+        # Packet 033 round 2 (finding 1): the cards that browser A measures. The workload reads
+        # them but never writes them, and it never reorders a board in `no_reorder`.
+        self.reserved = reserved
+        self.no_reorder = no_reorder
 
     async def run(self, accounts: list[Account]) -> None:
         await asyncio.gather(*(self._loop(account) for account in accounts))
@@ -166,7 +172,9 @@ class Driver:
             )
             if answer is not None and answer.status == 200:
                 columns = answer.json()["columns"]
-                state.cards = [card for column in columns for card in column["items"]]
+                state.cards = [
+                    {**card, "project": project} for column in columns for card in column["items"]
+                ]
         elif kind == "column":
             status = self.random.choice(STATES)
             path = f"/api/v1/projects/{project}/board/columns/{status}?limit=50"
@@ -181,9 +189,15 @@ class Driver:
             await self._call(account, state, kind, "GET", f"/api/v1/search?q={term}")
 
     async def _write(self, account: Account, state: _State) -> None:
-        card = self.random.choice(state.cards)
+        writable = [card for card in state.cards if str(card["id"]) not in self.reserved]
+        if not writable:
+            await self._read(account, state)
+            return
+        card = self.random.choice(writable)
         task = f"/api/v1/tasks/{card['id']}"
         kind = self.random.choice(("move", "reorder", "edit"))
+        if kind == "reorder" and card.get("project") in self.no_reorder:
+            kind = "move"
         if kind == "reorder":
             body = {"board": "project", "column": card["status"], "to": "top"}
             await self._call(account, state, kind, "POST", f"{task}/reorder", body, write=True)

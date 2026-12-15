@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+import shutil
+import subprocess  # nosec B404 - node with fixed arguments
 import sys
 from pathlib import Path
 
@@ -140,3 +143,197 @@ def test_measure_spec_rules() -> None:
     assert "test.skip(!TOKEN_A || !TOKEN_B || !BOARD" in text
     # AT-130.9: both ends of the interval read the same clock
     assert text.count("performance.timeOrigin + performance.now()") >= 3
+
+
+# ---- round 2 ----
+
+SAMPLE_JSON = ROOT / "docs/reviews/live-acceptance-measurement/at130-sample.json"
+
+
+def _complete_output(measure, changes: int = 2):  # noqa: ANN001, ANN202
+    """Lines of a complete run of the plan at PM_E2E_CHANGES=`changes`."""
+    plan = measure.expected_plan(changes)
+    lines = [_line("PM-MEASURE-PLAN", plan)]
+    number = 0
+    for name, count in plan.items():
+        kind, mode = name.split(" ")
+        for _ in range(count):
+            number += 1
+            key = f"c{number}"
+            entry = {"key": key, "kind": kind, "mode": mode, "start": 1000.0, "ack": 1040.0}
+            entry |= {"paint": 1400.0, "frame": None, "closed": None, "resubscribed": None}
+            if mode == "delayed-response":
+                entry |= {"ack": 1800.0, "paint": 1300.0}
+            if mode == "reconnect":
+                entry |= {"closed": 990.0, "resubscribed": 2100.0, "paint": 2300.0}
+            lines += [_line("PM-MEASURE-SAVED", {"key": key}), _line("PM-MEASURE", entry)]
+    return lines + ["  1 passed (3.5m)\n"]
+
+
+def _problems(measure, lines: list[str], status: int = 0) -> list[str]:  # noqa: ANN001
+    return measure.validate(measure.parse_output(lines), 2, status, "".join(lines))
+
+
+# Finding 3: a complete sample of the plan has no problem
+def test_complete_sample_is_valid(measure) -> None:  # noqa: ANN001
+    assert _problems(measure, _complete_output(measure)) == []
+    assert measure.expected_plan(100)["move normal"] == 60
+    assert sum(measure.expected_plan(100).values()) == 200
+
+
+# Finding 3 adversarial: an empty sample, a skipped test and a failed Playwright run fail
+def test_empty_or_skipped_sample_fails(measure) -> None:  # noqa: ANN001
+    assert "the sample is empty" in _problems(measure, ["  1 skipped\n"])
+    assert "Playwright skipped the measurement" in _problems(measure, ["  1 skipped\n"])
+    assert "Playwright exited with status 1" in _problems(measure, _complete_output(measure), 1)
+
+
+# Finding 3 adversarial: a missing planned change fails, also when the rest is complete
+def test_missing_planned_change_fails(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    last_saved = max(i for i, line in enumerate(lines) if line.startswith("PM-MEASURE-SAVED"))
+    del lines[last_saved : last_saved + 2]
+    problems = _problems(measure, lines)
+    assert any("planned" in problem for problem in problems), problems
+
+
+# Finding 3 adversarial: three refusals for one step fail the run
+def test_failed_step_fails(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    lines.append(_line("PM-MEASURE-FAILED-STEP", {"kind": "move", "mode": "normal", "attempts": 3}))
+    assert "A could not save a move normal change" in _problems(measure, lines)
+
+
+# Finding 3 adversarial: a delayed response that did not paint first fails (AT-130.5)
+def test_missing_early_paint_fails(measure) -> None:  # noqa: ANN001
+    lines = [
+        line.replace('"paint": 1300.0', '"paint": 1900.0') if "delayed-response" in line else line
+        for line in _complete_output(measure)
+    ]
+    problems = _problems(measure, lines)
+    assert "a delayed-response change did not paint before its acknowledgement" in problems
+
+
+# Finding 3 adversarial: the keys must match one to one
+def test_extra_sample_entry_fails(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    lines.append(lines[2])  # the first sample entry twice
+    assert "a change key appears twice" in _problems(measure, lines)
+
+
+# Finding 2 (AC7): a reconnect change saved before the close or after the new subscription
+@pytest.mark.parametrize(
+    ("closed", "reopened"), [(1010.0, 2100.0), (990.0, 1020.0), (None, 2100.0)]
+)
+def test_reconnect_outside_the_window_fails(measure, closed, reopened) -> None:  # noqa: ANN001
+    lines = [
+        line.replace('"closed": 990.0', f'"closed": {json.dumps(closed)}').replace(
+            '"resubscribed": 2100.0', f'"resubscribed": {json.dumps(reopened)}'
+        )
+        for line in _complete_output(measure)
+    ]
+    problems = _problems(measure, lines)
+    assert any(p.startswith("reconnect changes saved outside") for p in problems), problems
+    result = measure.summarise(measure.parse_output(lines))
+    assert result["reconnect_window"]["inside"] < result["reconnect_window"]["planned"]
+
+
+# Finding 4 (AT-130.14): one row for each change, with no credential field or value
+CREDENTIAL = re.compile(r"token|cookie|csrf|session|password|secret|authorization", re.I)
+
+
+def _credential_problems(rows: list[dict]) -> list[str]:
+    found = []
+    for row in rows:
+        for name, value in row.items():
+            if CREDENTIAL.search(name) or (isinstance(value, str) and CREDENTIAL.search(value)):
+                found.append(f"{name}={value!r}")
+            if isinstance(value, str) and len(value) >= 32:
+                found.append(f"{name}: a long string")
+    return found
+
+
+def test_rows_hold_no_credentials(measure) -> None:  # noqa: ANN001
+    lines = [
+        line.replace('"frame": null', '"frame": null, "token": "abc", "csrf": "x"')
+        for line in _complete_output(measure)
+    ]
+    rows = measure.summarise(measure.parse_output(lines))["changes"]
+    assert len(rows) == sum(measure.expected_plan(2).values())
+    assert set(rows[0]) == set(measure.ROW_FIELDS)
+    assert _credential_problems(rows) == []
+
+
+# Finding 4 adversarial: the check finds a credential in a row
+def test_adversarial_credential_in_a_row_detected() -> None:
+    assert _credential_problems([{"key": "c1", "cookie": "v"}]) != []
+    assert _credential_problems([{"key": "_6M4o5OJD2sBE4iewrWEgNGtwZt12EpmW_RNn0B7YVI"}]) != []
+
+
+# Finding 4: the committed rows of the recorded run hold the row fields only
+def test_committed_sample_rows() -> None:
+    rows = json.loads(SAMPLE_JSON.read_text("utf-8"))["changes"]
+    assert len(rows) == 200
+    assert all(set(row) == set(ROW_FIELDS_EXPECTED) for row in rows)
+    assert _credential_problems(rows) == []
+
+
+ROW_FIELDS_EXPECTED = (
+    "key", "kind", "mode", "start", "ack", "paint", "interval_ms", "save_ms", "frame",
+    "closed", "resubscribed", "in_reconnect_window",
+)  # fmt: skip
+
+
+# Finding 8: the measurement project keeps no trace, video or screenshot
+def test_at130_project_keeps_no_trace() -> None:
+    config = CONFIG.read_text("utf-8")
+    project = config.split('name: "at130"', 1)[1].split("}", 2)
+    block = "}".join(project[:2])
+    for setting in ('trace: "off"', 'video: "off"', 'screenshot: "off"'):
+        assert setting in block, setting
+
+
+# Finding 1: the paint checks, run in Node on fixed views
+NODE_CHECKS = """
+import { satisfied } from %s;
+const view = (todo, inProgress = [], heading = null) => ({ todo, inProgress, heading });
+const cases = [
+  ["moved", view(["b"], ["a"]), { id: "a" }],
+  ["moved", view(["b"], []), { id: "a" }],
+  ["moved", view(["a"], ["a"]), { id: "a" }],
+  ["top", view(["a", "b"]), { id: "a" }],
+  ["top", view(["x", "a"]), { id: "a" }],
+  ["top", view([]), { id: "a" }],
+  ["title", view([], [], "Measure 033 edit 12 (T-41)"), { id: "a", title: "Measure 033 edit 12" }],
+  ["title", view([], [], "Measure 033 edit 12 (T-41)"), { id: "a", title: "Measure 033 edit 1" }],
+  ["title", view([], [], null), { id: "a", title: "Measure 033 edit 1" }],
+];
+console.log(JSON.stringify(cases.map(([check, v, t]) => satisfied(check, v, t))));
+"""
+
+
+def test_paint_checks_in_node() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is not installed")
+    module = (E2E / "tests/measure/predicates.mjs").as_uri()
+    script = NODE_CHECKS % json.dumps(module)
+    result = subprocess.run(  # nosec B603 - fixed arguments
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    # moved: in In Progress only. An unrelated card that leaves To Do first does not count.
+    # top: the target is the first card. title: the exact title, not a prefix of a longer one.
+    assert json.loads(result.stdout) == [True, False, False, True, False, False, True, False, False]
+
+
+# Finding 1: the measure spec uses the pure checks and the reserved cards
+def test_measure_spec_uses_the_checks() -> None:
+    text = SPEC.read_text("utf-8")
+    assert 'import { satisfied } from "./predicates.mjs";' in text
+    assert "PM_E2E_RESERVED" in text and 'drop: { board: "project", to: "top" }' in text
+    assert "startsWith(extra.title" not in text and "before:" not in text
+    assert "await Promise.all([" in text  # finding 2: both closes are awaited

@@ -19,6 +19,7 @@ import concurrent.futures
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import secrets
@@ -28,6 +29,7 @@ import ssl
 import subprocess  # nosec B404 - fixed argument lists, no shell
 import sys
 import threading
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +50,26 @@ SESSION_HOURS = 8
 KINDS = ("move", "reorder", "edit")
 MEASURE_TIMEOUT = 3600
 LARGEST = re.compile(r"^fixture-scale: largest board ([0-9a-f-]{36}) ", re.M)
-SAMPLE = re.compile(r"^(PM-MEASURE(?:-SAVED|-REFUSED)?) (\{.*\})$")
+SAMPLE = re.compile(r"^(PM-MEASURE(?:-SAVED|-REFUSED|-PLAN|-FAILED-STEP)?) (\{.*\})$")
+SKIPPED = re.compile(r"^\s*\d+ skipped\b", re.M)
+# The plan of at130.spec.ts (BOARD_PLAN, TASK_PLAN): (kind, mode, changes at PM_E2E_CHANGES=100)
+PLAN = (
+    ("move", "normal", 60),
+    ("reorder", "normal", 30),
+    ("move", "reconnect", 5),
+    ("move", "delayed-request", 3),
+    ("move", "delayed-response", 2),
+    ("edit", "normal", 90),
+    ("edit", "reconnect", 5),
+    ("edit", "delayed-request", 3),
+    ("edit", "delayed-response", 2),
+)
+RESERVED_CARDS = 120  # the first To Do cards of the largest board: 70 moves need room
+# Finding 4: the fields of a per-change row. No token, cookie or CSRF value is one of them.
+ROW_FIELDS = (
+    "key", "kind", "mode", "start", "ack", "paint", "interval_ms", "save_ms", "frame",
+    "closed", "resubscribed", "in_reconnect_window",
+)  # fmt: skip
 SUMMARY_LINE = re.compile(r"outbox_lock_waits=(\d+) outbox_lock_wait_max_ms=([0-9.]+)")
 
 
@@ -149,6 +170,22 @@ class WorkloadThread:
         self.thread.join(60)
 
 
+def reserved_cards(transport: HttpsTransport, token: str, board: str) -> list[str]:
+    """Finding 1: the first RESERVED_CARDS cards of the To Do column of the largest board, as
+    the board shows them. Only browser A changes them. The workload never writes them."""
+
+    async def read() -> list[str]:
+        me = await transport.send("GET", "/api/v1/me", token, headers=dict(workload.MARKER))
+        headers = {workload.CSRF_HEADER: str(me.json()["csrf_token"]), **workload.MARKER}
+        path = f"/api/v1/projects/{board}/board/columns/todo?limit={RESERVED_CARDS}"
+        page = await transport.send("GET", path, token, headers=headers)
+        if page.status != 200:
+            raise harness.E2EError(f"the To Do column of the largest board answered {page.status}")
+        return [str(item["id"]) for item in page.json()["items"]]
+
+    return asyncio.run(read())
+
+
 def board_readers(transport: HttpsTransport, tokens: Mapping[str, str], board: str) -> list[str]:
     """The workload Contributors that read the largest board (packet 046: at least two)."""
 
@@ -173,12 +210,90 @@ def board_readers(transport: HttpsTransport, tokens: Mapping[str, str], board: s
 
 def parse_output(lines: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
     found: dict[str, list[dict[str, Any]]] = {"PM-MEASURE": [], "PM-MEASURE-SAVED": []}
-    found["PM-MEASURE-REFUSED"] = []
+    found |= {"PM-MEASURE-REFUSED": [], "PM-MEASURE-PLAN": [], "PM-MEASURE-FAILED-STEP": []}
     for line in lines:
         match = SAMPLE.match(line.strip())
         if match:
             found[match.group(1)].append(json.loads(match.group(2)))
     return found
+
+
+def expected_plan(changes: int) -> dict[str, int]:
+    """The counts that at130.spec.ts plans: max(1, Math.round(count * changes / 100))."""
+    scale = changes / 100
+    return {f"{kind} {mode}": max(1, math.floor(n * scale + 0.5)) for kind, mode, n in PLAN}
+
+
+def in_reconnect_window(sample: Mapping[str, Any]) -> bool:
+    """Finding 2: A saved after the socket of B closed and before the new `subscribed`."""
+    closed, reopened = sample.get("closed"), sample.get("resubscribed")
+    if closed is None or reopened is None:
+        return False
+    return bool(closed <= sample["start"] and sample["ack"] <= reopened)
+
+
+def rows(samples: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Finding 4: one row for each change, with the ROW_FIELDS only (AT-130.14)."""
+    found = []
+    for sample in samples:
+        interval = stats.live_interval(sample["ack"], sample["paint"])
+        row = {name: sample.get(name) for name in ROW_FIELDS}
+        row["interval_ms"] = None if math.isinf(interval) else round(interval, 1)
+        row["save_ms"] = round(sample["ack"] - sample["start"], 1)
+        row["in_reconnect_window"] = (
+            in_reconnect_window(sample) if sample["mode"] == "reconnect" else None
+        )
+        found.append(row)
+    return found
+
+
+def validate(
+    output: Mapping[str, list[dict[str, Any]]], changes: int, status: int, text: str
+) -> list[str]:
+    """Finding 3: every reason to refuse a verdict. An empty list means a complete sample."""
+    problems = []
+    samples = output["PM-MEASURE"]
+    if status != 0:
+        problems.append(f"Playwright exited with status {status}")
+    if SKIPPED.search(text):
+        problems.append("Playwright skipped the measurement")
+    if not samples:
+        problems.append("the sample is empty")
+    for step in output["PM-MEASURE-FAILED-STEP"]:
+        problems.append(f"A could not save a {step['kind']} {step['mode']} change")
+    planned = output["PM-MEASURE-PLAN"]
+    expected = expected_plan(changes)
+    if planned != [expected]:
+        problems.append(f"the plan {planned} is not the expected plan {expected}")
+    counted = Counter(f"{s['kind']} {s['mode']}" for s in samples)
+    for name, count in expected.items():
+        if counted.get(name, 0) != count:
+            problems.append(
+                f"{name}: {counted.get(name, 0)} changes in the sample, {count} planned"
+            )
+    problems += _one_to_one(output)
+    early = [s for s in samples if s["mode"] == "delayed-response"]
+    if any(s["paint"] is None or s["paint"] >= s["ack"] for s in early):
+        problems.append("a delayed-response change did not paint before its acknowledgement")
+    outside = [s["key"] for s in samples if s["mode"] == "reconnect" and not in_reconnect_window(s)]
+    if outside:
+        problems.append(f"reconnect changes saved outside the reconnect window: {outside}")
+    return problems
+
+
+def _one_to_one(output: Mapping[str, list[dict[str, Any]]]) -> list[str]:
+    saved = [s["key"] for s in output["PM-MEASURE-SAVED"]]
+    measured = [s["key"] for s in output["PM-MEASURE"]]
+    problems = []
+    if len(set(saved)) != len(saved) or len(set(measured)) != len(measured):
+        problems.append("a change key appears twice")
+    missing = stats.sample_complete(saved, measured)
+    extra = stats.sample_complete(measured, saved)
+    if missing:
+        problems.append(f"saved changes without a sample entry: {missing}")
+    if extra:
+        problems.append(f"sample entries without a saved change: {extra}")
+    return problems
 
 
 def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
@@ -192,6 +307,7 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
     whole = stats.Summary.of(list(intervals.values()))
     saves = stats.Summary.of([s["ack"] - s["start"] for s in samples])
     frames = [s for s in samples if s["frame"] is not None and s["paint"] is not None]
+    reconnects = [s for s in samples if s["mode"] == "reconnect"]
     return {
         "live_interval": {
             "whole_sample": whole.as_dict(),
@@ -203,6 +319,10 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
             },
             "without_reconnects": series(lambda s: s["mode"] != "reconnect"),
             "zero_ms": sum(1 for s in samples if s["paint"] is not None and s["paint"] < s["ack"]),
+        },
+        "reconnect_window": {
+            "planned": len(reconnects),
+            "inside": sum(1 for s in reconnects if in_reconnect_window(s)),
         },
         "save_time": {**saves.as_dict(), "pass": saves.passes(stats.WRITE_THRESHOLD_MS)},
         # The delayed-request saves wait 750 ms on purpose (AT-130.10), so this series leaves
@@ -226,6 +346,7 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
                 [max(0.0, s["paint"] - s["frame"]) for s in frames]
             ).as_dict(),
         },
+        "changes": rows(samples),
     }
 
 
@@ -325,17 +446,27 @@ def measure(run: harness.Run, changes: int) -> int:
         raise harness.E2EError(f"only {len(readers)} workload Contributors read the largest board")
     a, b = readers[:2]
     harness.log(f"browser A: {a}, browser B: {b}, largest board {board}")
+    reserved = reserved_cards(transport, tokens[a], board)
+    if len(reserved) < RESERVED_CARDS:
+        raise harness.E2EError(f"only {len(reserved)} To Do cards to reserve on the largest board")
     accounts = [
         workload.Account(s, s in CONTRIBUTORS, tokens[s], home=board if s in readers else None)
         for s in CONTRIBUTORS + VIEWERS
         if s not in (a, b)
     ]
-    driver = workload.Driver(transport, run.base_url, seed=46)
+    driver = workload.Driver(
+        transport,
+        run.base_url,
+        seed=46,
+        reserved=frozenset(reserved),
+        no_reorder=frozenset({board}),
+    )
     thread = WorkloadThread(driver, accounts)
     thread.start()
     try:
         env = {"PM_E2E_MEASURE": "at130", "PM_E2E_TOKEN_A": tokens[a], "PM_E2E_TOKEN_B": tokens[b]}
         env |= {"PM_E2E_BOARD": board, "PM_E2E_CHANGES": str(changes)}
+        env["PM_E2E_RESERVED"] = ",".join(reserved)
         # The delayed-response change fetches the answer in Node (route.fetch). Node then trusts
         # the throwaway CA of the run too. The certificate check stays on.
         env["NODE_EXTRA_CA_CERTS"] = "/run/pm-e2e/ca.pem"
@@ -343,13 +474,17 @@ def measure(run: harness.Run, changes: int) -> int:
     finally:
         thread.stop()
     harness.save_stack_log(run)
+    output = parse_output(lines)
+    problems = validate(output, changes, status, "".join(lines))
     result = {
         "environment": "throwaway e2e stack (make e2e-dev harness): api-dev, proxy-dev, Dex,"
         " PostgreSQL 17 test container with TLS on the run's Compose network, Chromium in the"
         " runner image, all on one host",
         "accounts": {"a": a, "b": b, "workload": len(accounts), "board": board},
         "playwright_status": status,
-        **summarise(parse_output(lines)),
+        "reserved_cards": len(reserved),
+        "problems": problems,
+        **summarise(output),
         "workload": workload_summary(driver),
         "server_outbox_lock_waits": server_lock_waits(
             (run.results / "stack.log").read_text("utf-8")
@@ -360,8 +495,9 @@ def measure(run: harness.Run, changes: int) -> int:
     out.write_text(json.dumps(result, indent=2), "utf-8")
     print(json.dumps(result, indent=2), flush=True)
     harness.log(f"result: {out}")
-    complete = not result["completeness"]["missing"]
-    return status if status != 0 else (0 if complete else 1)
+    for problem in problems:
+        harness.log(f"FAILED: {problem}")
+    return 0 if not problems else (status or 1)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

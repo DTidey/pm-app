@@ -8,18 +8,28 @@
 // page of it. The paint is the first animation frame after the document of B shows the change.
 // Both pages read performance.timeOrigin + performance.now(). Each result goes to standard output
 // as one "PM-MEASURE" line. The runner computes the intervals with api/tests/measure/stats.py.
+//
+// Round 2 (finding 1): A changes only reserved cards (PM_E2E_RESERVED). The workload never writes
+// them and never reorders the measured board. Each paint check (predicates.mjs) is true only for
+// the change of its own step. Round 2 (finding 2): a reconnect change counts only when A saves
+// after the socket closed and before the new `subscribed`. Round 2 (finding 3): the plan and every
+// failed step go to standard output, so the runner can refuse an incomplete sample.
 import { type BrowserContext, type Page, type Route, type WebSocketRoute, expect, test } from "@playwright/test";
+
+import { satisfied } from "./predicates.mjs";
 
 declare const process: { env: Record<string, string | undefined> };
 
 const TOKEN_A = process.env.PM_E2E_TOKEN_A ?? "";
 const TOKEN_B = process.env.PM_E2E_TOKEN_B ?? "";
 const BOARD = process.env.PM_E2E_BOARD ?? "";
+const RESERVED = new Set((process.env.PM_E2E_RESERVED ?? "").split(",").filter(Boolean));
 const SCALE = Number(process.env.PM_E2E_CHANGES ?? "100") / 100;
 const SESSION_COOKIE = "__Host-session";
 const MISS_MS = 10_000; // no paint within 10 seconds: a miss over one second (AT-130.4)
 const DELAY_MS = 750; // the delayed request (AT-130.10) and the delayed response (AT-130.5)
 const PAUSE_MS = 300; // between two changes: the refetch debounce of the web client (DEC-31.4)
+const ATTEMPTS = 3; // a step that A cannot save three times fails the run
 
 type Mode = "normal" | "reconnect" | "delayed-request" | "delayed-response";
 type Kind = "move" | "reorder" | "edit";
@@ -75,32 +85,30 @@ function emit(tag: string, value: unknown): void {
 }
 
 // The watcher of B. It runs in every document of B. Each watch is armed before A saves and
-// resolves with the paint time, or null after MISS_MS.
+// resolves with the paint time, or null after the limit. It reads the document of B into a view
+// and asks `pmSatisfied` (predicates.mjs, copied into the page) whether the change shows.
 function installWatcher(): void {
-  type Check = () => boolean;
+  type View = { todo: string[]; inProgress: string[]; heading: string | null };
+  type Target = { id: string; title?: string };
   const scope = window as unknown as Record<string, unknown>;
   const pending: Record<string, Promise<number | null>> = {};
   const now = () => performance.timeOrigin + performance.now();
-  const todo = (): string[] => {
-    const heading = document.getElementById("column-todo");
-    const section = heading?.closest("section");
+  const column = (status: string): string[] => {
+    const section = document.getElementById(`column-${status}`)?.closest("section");
     if (!section) return [];
     return Array.from(section.getElementsByTagName("li")).map((item) => {
       const link = item.getElementsByTagName("a")[0];
       return link ? (link.getAttribute("href") ?? "").split("/").pop() ?? "" : "";
     });
   };
-  const checks: Record<string, (id: string, extra: { before?: number; title?: string }) => Check> = {
-    left: (id) => () => document.getElementById("column-todo") !== null && !todo().includes(id),
-    up: (id, extra) => () => {
-      const index = todo().indexOf(id);
-      return index >= 0 && index < (extra.before ?? 0);
-    },
-    title: (_id, extra) => () => (document.getElementById("task-heading")?.textContent ?? "").startsWith(extra.title ?? "\u0000"),
-  };
-  scope.pmTodo = todo;
-  scope.pmArm = (key: string, check: string, id: string, extra: { before?: number; title?: string }, limit: number) => {
-    const ready = checks[check](id, extra);
+  const view = (): View => ({
+    todo: column("todo"),
+    inProgress: column("in_progress"),
+    heading: document.getElementById("task-heading")?.textContent ?? null,
+  });
+  scope.pmTodo = () => column("todo");
+  scope.pmArm = (key: string, check: string, target: Target, limit: number) => {
+    const decide = scope.pmSatisfied as (check: string, view: View, target: Target) => boolean;
     pending[key] = new Promise<number | null>((resolve) => {
       let done = false;
       const finish = (value: number | null) => {
@@ -110,7 +118,7 @@ function installWatcher(): void {
         resolve(value);
       };
       const observer = new MutationObserver(() => {
-        if (!done && ready()) requestAnimationFrame(() => finish(now()));
+        if (!done && decide(check, view(), target)) requestAnimationFrame(() => finish(now()));
       });
       observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
       AbortSignal.timeout(limit).addEventListener("abort", () => finish(null));
@@ -152,21 +160,26 @@ async function read<T>(a: Page, path: string): Promise<T> {
 }
 
 test("AT-130: live delivery from the saved acknowledgement in A to the paint in B", async ({ browser, baseURL }) => {
-  test.skip(!TOKEN_A || !TOKEN_B || !BOARD, "only `make measure-at130` runs this measurement");
+  test.skip(!TOKEN_A || !TOKEN_B || !BOARD || RESERVED.size === 0, "only `make measure-at130` runs this measurement");
   const base = baseURL ?? "";
   const contextA = await browser.newContext();
   const contextB = await browser.newContext();
   await signedIn(contextA, TOKEN_A, base);
   await signedIn(contextB, TOKEN_B, base);
+  await contextB.addInitScript({ content: `window.pmSatisfied = ${satisfied.toString()};` });
   await contextB.addInitScript(installWatcher);
+  const plan = [...BOARD_PLAN, ...TASK_PLAN].map((step) => `${step.kind} ${step.mode}`);
+  emit("PM-MEASURE-PLAN", Object.fromEntries([...new Set(plan)].map((name) => [name, plan.filter((p) => p === name).length])));
 
   // The live socket of B passes through the test: it timestamps event frames (diagnostics only)
   // and can drop the connection for the reconnect changes (AT-130.7).
   let socket: WebSocketRoute | null = null;
   let server: WebSocketRoute | null = null;
   const frames: number[] = [];
-  // The topics of B that the server confirmed with `subscribed` on the current connection.
+  // The topics of B that the server confirmed with `subscribed` on the current connection, and
+  // the time (Node clock, ms) of the first `subscribed` after the last drop.
   const subscribed = new Set<string>();
+  let resubscribed: number | null = null;
   await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     const upstream = route.connectToServer();
     const topics = new Map<string, string>();
@@ -179,7 +192,10 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
       const type = frame.type ?? "";
       if (["column.changed", "task.changed", "task.left_board", "view.refetch"].includes(type)) frames.push(Date.now());
-      if (type === "subscribed") subscribed.add(topics.get(String(frame.sub)) ?? "");
+      if (type === "subscribed") {
+        subscribed.add(topics.get(String(frame.sub)) ?? "");
+        resubscribed ??= Date.now();
+      }
       route.send(message);
     });
     socket = route;
@@ -192,13 +208,17 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   await expect(a.getByText(/^Signed in as /)).toBeVisible();
   let counter = 0;
 
+  // Finding 2: wait until both ends of the routed socket closed. The time after that is the close
+  // time of the reconnect change. The next `subscribed` sets `resubscribed`.
   async function drop(): Promise<number> {
-    const dropped = Date.now();
-    (socket as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" });
-    (server as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" });
-    socket = null;
     subscribed.clear();
-    return dropped;
+    resubscribed = null;
+    await Promise.all([
+      (socket as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" }),
+      (server as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" }),
+    ]);
+    socket = null;
+    return Date.now();
   }
 
   async function routed(mode: Mode, pattern: RegExp, run: () => Promise<Saved>): Promise<Saved> {
@@ -227,13 +247,13 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     await expect.poll(() => subscribed.has(topic), { message: `subscribed ${topic}`, timeout: 60_000 }).toBe(true);
   }
 
-  async function change(step: Step, topic: string, check: string, id: string, extra: Record<string, unknown>, act: () => Promise<Saved>, pattern: RegExp): Promise<boolean> {
+  async function change(step: Step, topic: string, check: string, target: { id: string; title?: string }, act: () => Promise<Saved>, pattern: RegExp): Promise<boolean> {
     counter += 1;
     const key = `c${counter}`;
-    await b.evaluate(({ key: k, check: c, id: target, extra: e, limit }) => {
-      (window as unknown as { pmArm: (...args: unknown[]) => void }).pmArm(k, c, target, e, limit);
-    }, { key, check, id, extra, limit: MISS_MS * 2 });
-    const dropped = step.mode === "reconnect" ? await drop() : null;
+    await b.evaluate(({ key: k, check: c, target: t, limit }) => {
+      (window as unknown as { pmArm: (...args: unknown[]) => void }).pmArm(k, c, t, limit);
+    }, { key, check, target, limit: MISS_MS * 2 });
+    const closed = step.mode === "reconnect" ? await drop() : null;
     const saved = await routed(step.mode, pattern, act);
     if (saved.status >= 300) {
       emit("PM-MEASURE-REFUSED", { key, kind: step.kind, mode: step.mode, status: saved.status });
@@ -244,11 +264,21 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
       const value = await (window as unknown as { pmResult: (k: string) => Promise<number | null> }).pmResult(k);
       return value !== null && value - ack > limit ? null : value;
     }, { key, ack: saved.ack, limit: MISS_MS });
-    const frame = frames.find((at) => at >= saved.start) ?? null;
-    emit("PM-MEASURE", { key, kind: step.kind, mode: step.mode, start: saved.start, ack: saved.ack, paint: painted, frame, dropped });
     if (step.mode === "reconnect") await live(topic);
+    const frame = frames.find((at) => at >= saved.start) ?? null;
+    const reopened = step.mode === "reconnect" ? resubscribed : null;
+    emit("PM-MEASURE", { key, kind: step.kind, mode: step.mode, start: saved.start, ack: saved.ack, paint: painted, frame, closed, resubscribed: reopened });
     await pause(PAUSE_MS);
     return true;
+  }
+
+  // A step that A cannot save in ATTEMPTS tries fails the run (finding 3).
+  async function attempt(step: Step, run: () => Promise<boolean>): Promise<void> {
+    for (let tries = 0; tries < ATTEMPTS; tries += 1) {
+      if (await run()) return;
+    }
+    emit("PM-MEASURE-FAILED-STEP", { kind: step.kind, mode: step.mode, attempts: ATTEMPTS });
+    throw new Error(`A could not save a ${step.kind} ${step.mode} change in ${ATTEMPTS} attempts`);
   }
 
   const todo = () => b.evaluate(() => (window as unknown as { pmTodo: () => string[] }).pmTodo());
@@ -256,31 +286,41 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   await test.step("B views the largest board", async () => {
     await b.goto(`/projects/${BOARD}`);
     await live(`project-board:${BOARD}`);
-    await expect.poll(async () => (await todo()).length, { timeout: 60_000 }).toBeGreaterThan(10);
+    await expect.poll(async () => (await todo()).filter((id) => RESERVED.has(id)).length, { timeout: 60_000 }).toBeGreaterThan(10);
   });
 
+  // The reserved cards that B shows in To Do, in column order.
+  const reservedTodo = async () => (await todo()).filter((id) => RESERVED.has(id));
+  const board = `project-board:${BOARD}`;
+
   await test.step("project board changes: moves and reorders", async () => {
+    const pattern = /\/api\/v1\/tasks\/[^/]+\/(move|reorder)$/;
     for (const step of BOARD_PLAN) {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const ids = await todo();
-        const pattern = /\/api\/v1\/tasks\/[^/]+\/(move|reorder)$/;
-        let done: boolean;
+      await attempt(step, async () => {
+        const ids = await reservedTodo();
+        expect(ids.length, "reserved cards in the To Do column of B").toBeGreaterThan(6);
         if (step.kind === "reorder") {
-          const id = ids[5];
-          done = await change(step, `project-board:${BOARD}`, "up", id, { before: 5 }, () => save(a, "POST", `/api/v1/tasks/${id}/reorder`, { board: "project", column: "todo", to: "top" }), pattern);
-        } else {
-          const id = ids[1];
-          const task = await read<{ workflow_revision: number; scope_revision: number }>(a, `/api/v1/tasks/${id}`);
-          const body = { status: "in_progress", expected_workflow_revision: task.workflow_revision, expected_scope_revision: task.scope_revision };
-          done = await change(step, `project-board:${BOARD}`, "left", id, {}, () => save(a, "POST", `/api/v1/tasks/${id}/move`, body), pattern);
+          // The last reserved card that B shows: an earlier move cannot make it the first card.
+          const id = ids[ids.length - 1];
+          const body = { board: "project", column: "todo", to: "top" };
+          return change(step, board, "top", { id }, () => save(a, "POST", `/api/v1/tasks/${id}/reorder`, body), pattern);
         }
-        if (done) break;
-      }
+        const id = ids[0];
+        const task = await read<{ workflow_revision: number; scope_revision: number }>(a, `/api/v1/tasks/${id}`);
+        const body = {
+          status: "in_progress",
+          expected_workflow_revision: task.workflow_revision,
+          expected_scope_revision: task.scope_revision,
+          drop: { board: "project", to: "top" }, // packet 044: the top of In Progress, so B shows it
+        };
+        return change(step, board, "moved", { id }, () => save(a, "POST", `/api/v1/tasks/${id}/move`, body), pattern);
+      });
     }
   });
 
   await test.step("task detail changes: title edits", async () => {
-    const tasks = (await todo()).slice(0, 4);
+    const tasks = (await reservedTodo()).slice(0, 4);
+    expect(tasks.length, "reserved tasks for the edits").toBe(4);
     for (const [index, step] of TASK_PLAN.entries()) {
       const id = tasks[Math.floor((index * tasks.length) / TASK_PLAN.length)];
       if (!b.url().endsWith(`/tasks/${id}`)) {
@@ -289,14 +329,14 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
         await expect(b.getByRole("heading", { level: 2 })).toBeVisible();
       }
       const pattern = new RegExp(`/api/v1/tasks/${id}$`);
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      await attempt(step, async () => {
         const detail = await save(a, "GET", `/api/v1/tasks/${id}`, undefined);
         expect(detail.status).toBe(200);
         const revision = (JSON.parse(detail.body) as { detail_revision: number }).detail_revision;
         const title = `Measure 033 edit ${counter + 1}`;
         const act = () => save(a, "PATCH", `/api/v1/tasks/${id}`, { title }, { "If-Match": `"${revision}"` });
-        if (await change(step, `task:${id}`, "title", id, { title }, act, pattern)) break;
-      }
+        return change(step, `task:${id}`, "title", { id, title }, act, pattern);
+      });
     }
   });
 
