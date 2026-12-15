@@ -559,6 +559,9 @@ async function stillMatches(
       ctx.signedOut();
       return null;
     }
+    if (!alive()) {
+      return "stop"; // round 10: a late answer of a closed connection keeps the new reloads
+    }
     if (page.kind === "forbidden" || page.kind === "not-found") {
       // The column read checks the project access, as a live reload does (round 5). The task read
       // above keeps its meaning: a denied task left the board (PM-113 A).

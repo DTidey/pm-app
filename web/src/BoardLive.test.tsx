@@ -1305,4 +1305,55 @@ test("the departure check reads five pages of a candidate, not the sixth", async
   expect(screen.getByRole("status").textContent).toBe("");
 });
 
+// ---- Round 10 of packet 029 (Codex review of c96aba1, David, PM-122 A) ----
+
+// Round 10 (blocker 1): a drop with a deferred focus refresh and held live work. The column page of
+// the first departure lookup waits. The socket closes, a new socket opens and queues a column
+// reload. The late 403 of the old lookup then arrives: it applies no denial, and the new reload runs
+test("a late denial of a departure lookup after a reconnect keeps the reload of the new socket", async () => {
+  const [one, two, three] = [card(1, "todo"), card(2, "blocked"), card(3, "blocked")];
+  const moved = { ...one, status: "in_progress" as const, workflow_revision: 2 };
+  const lookup = deferred();
+  let boards = 0;
+  const fetchMock = stubApi({
+    // The load after the move still shows both blocked cards. The held load after the drag shows
+    // neither, so both are departure candidates
+    [BOARD]: () => {
+      boards += 1;
+      if (boards <= 2) {
+        return json(board([one, two, three]));
+      }
+      return json(board(boards === 3 ? [moved, two, three] : [moved]));
+    },
+    [`POST /api/v1/tasks/${one.id}/move`]: () => json(moved),
+    [taskRead(two)]: () => json(two),
+    [checkPage("blocked")]: () => lookup.promise,
+    [column("in_progress")]: answers(page([moved], "in_progress")),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  fireEvent.dragStart(item("T-1"), { dataTransfer: dataTransfer() });
+  changed(server.last, sub, "blocked");
+  await wait(400); // held by the drag
+  act(() => {
+    window.dispatchEvent(new Event("focus")); // deferred by the drag
+  });
+  const progress = screen.getByRole("region", { name: /^In Progress/ });
+  fireEvent.dragOver(progress, { dataTransfer: dataTransfer() });
+  fireEvent.drop(progress, { dataTransfer: dataTransfer() });
+  fireEvent.dragEnd(item("T-1"), { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(callsTo(fetchMock, checkPage("blocked"))).toHaveLength(1)); // held
+  server.last.serverClose(1012);
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+  await waitFor(() => expect(server.sockets).toHaveLength(2));
+  const socket = server.accept();
+  changed(socket, socket.subOf(TOPIC), "in_progress");
+  await wait(400); // the reload of the new socket waits behind the lookup
+  await act(async () => lookup.resolve(json({ detail: "denied" }, 403)));
+  await waitFor(() => expect(callsTo(fetchMock, column("in_progress"))).toHaveLength(1));
+  expect(screen.queryByText("You do not have access to this board.")).toBeNull();
+  expect(screen.getByText("T-1")).toBeTruthy();
+});
+
 export type { ProjectBoard };
