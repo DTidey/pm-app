@@ -132,8 +132,9 @@ make measure-at130   # python e2e/run_measure.py
 | AT-130 components | acknowledgement to frame, frame to paint | none, diagnostics only | C, live update delivery row |
 | Outbox lock wait | p95 for each phase | more than 50 ms starts a review | C, DEC-37.10. The 50 ms value is P |
 | Access-change wait | p50, p95 and maximum for each phase | none decided | C, DEC-37.15 |
-| R-038 slow clients | closures as `slow_client` | every slow client closes | P, ARCHITECTURE.md 6.8 |
+| R-038 slow clients | the closures of each reason, and the workload numbers of the phase | no write gets `503`. The write response p95 stays at most 1,000 ms. A close is recorded, not required | P, ARCHITECTURE.md 6.8 |
 | R-038 reconnect burst | time to `subscribed` for each connection | every connection reconnects. No `503` from a write | P, ARCHITECTURE.md 6.8 |
+| R-038 incoming limits | oversized and too-frequent client messages | each such connection closes | P, ARCHITECTURE.md 6.8 |
 
 ### Error handling
 - A refused database (name `pm_app_dev`, no FIX-02 data) stops the tool with exit status 1 before any write.
@@ -199,6 +200,7 @@ Catalogue map (20 cases):
 - A workload reorder puts another card first in the column. The reorder predicate in B checks that the card moved up, not that it is first.
 - B paints before the acknowledgement of A. The interval is 0 ms.
 - B never paints. The interval is a miss. The percentile treats a miss as more than every measured value.
+- A slow client of the AT-32 workload gets few small frames. Its socket buffers can take them all, so its send does not stall. The test records this. The stalled-send bound itself has the proof of packet 027 (`api/tests/test_live_backpressure.py`).
 - The reconnect backoff starts at 1 second (P, ARCHITECTURE.md 6.8). A change during a reconnect therefore always takes more than one second. The record shows this and the effect of the reconnect share on the p95.
 
 ## Test guidance

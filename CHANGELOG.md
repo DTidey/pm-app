@@ -323,6 +323,11 @@ Release policy:
   - review round 3: the inbox refresh keeps the range that the user loaded. Rows read past that range only show when they are late rows next to its bottom row. So an unchanged inbox shows the same rows and sends the same list requests on each refresh. The kept cursor anchors on a shown row, so Load more skips and repeats no row
   - review round 4 (PM-125 B, PM-126 A): one range rule replaces the round 2 and 3 rules. When a page loads, the inbox saves the first row after it. A refresh reads to that row with no page cap and shows every row above it. The poll timer checks the connection and the tab again before it sends. The browser end-to-end check of the 90-day purge is an accepted gap
   - review round 5 (PM-127 A): a skipped poll checks again after 1 second. So polling goes on while the socket stays down. The count and the inbox check the guard of a poll when their requests start
+- The live acceptance measurement (packet `033-live-measurement`, AT-130, AT-31, AT-136, DEC-37.10, DEC-37.15, DEC-47.7, R-038):
+  - `make measure-live`: the live workload test on a PostgreSQL 17.12 test container with TLS and the FIX-02 data, or on a given throwaway database. It measures the outbox lock wait, the access-change wait, slow clients, a reconnect burst and the incoming message limits
+  - `make measure-at130`: AT-130 in two browsers on a throwaway e2e stack with the FIX-02 data and the AT-32 workload. Each interval runs from the saved acknowledgement in A to the paint in B
+  - the record `docs/reviews/live-acceptance-measurement.md`, with the numbers, the catalogue map and the manual items for David
+  - test-only code in `api/tests/measure/`, `e2e/run_measure.py` and `e2e/tests/measure/`. Neither `make test` nor `make e2e-dev` runs a measurement. No production code change
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

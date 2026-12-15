@@ -1,0 +1,72 @@
+# Test Plan: live-measurement
+
+Path: `docs/test-plans/033-live-measurement.md`
+
+Spec: `docs/specs/033-live-measurement.md`
+
+## What changed
+- `api/tests/measure/` (new, test-only): the API measurement tool and the shared rules.
+  - `stats.py`: the percentile, the live interval rules, the completeness check and the summary.
+  - `workload.py`: the AT-32 workload driver with a pluggable transport.
+  - `database.py`, `probes.py`, `clients.py`, `phases.py` and `__main__.py`: the live workload test.
+- `e2e/run_measure.py` (new): the AT-130 runner on a throwaway e2e stack.
+- `e2e/tests/measure/at130.spec.ts` (new): the two-browser measurement.
+- `e2e/playwright.config.ts`: the project `at130`, only when `PM_E2E_MEASURE=at130`.
+- `Makefile`: the targets `measure-live` and `measure-at130`.
+- `api/tests/test_measure_stats.py`, `api/tests/test_measure_workload.py`, `tests/test_e2e_measure.py` and `tests/test_live_measurement_record.py` (new): fast tests in `make test`.
+- `docs/reviews/live-acceptance-measurement.md` (new): the record.
+- No file under `api/src/`, `web/src/` or `deploy/` changes.
+
+## How the tests and the measurements run
+- The fast tests need no Docker and no stack:
+  - `test_measure_stats.py` checks the rules of the live update delivery row with fixed numbers.
+  - `test_measure_workload.py` runs the driver against a fake transport. It reads the request mix and the headers. It also checks the refusal of `pm_app_dev`.
+  - `test_e2e_measure.py` loads `e2e/run_measure.py` by path. It checks the session hash against `pm.auth.tokens`, the SQL, the parsing of the Playwright lines and the summary. It also checks that no make target of the daily workflow and no workflow runs the measurement.
+  - `test_live_measurement_record.py` reads the record. It checks the catalogue map, the open cases and the empty manual fields.
+- `make measure-live` runs the API measurement once. It needs Docker. It starts a PostgreSQL 17.12 test container with TLS, migrates it and loads FIX-02 at full size.
+- `make measure-at130` runs the AT-130 measurement once. It needs Docker. It uses the isolation rules of `make e2e-dev` and removes everything except its result folder.
+- `make test` and `make e2e-dev` run no measurement.
+
+## Acceptance criteria and tests
+
+| AC | Tests and measurements |
+|---|---|
+| AC1 | AT-130 run (`make measure-at130`), record section 3. `test_measure_workload.py`: `test_contributor_reads_and_writes`, `test_workload_accounts`. `test_e2e_measure.py::test_workload_accounts_are_the_packet_046_list` |
+| AC2 | AT-130 run, `by_kind` in the result. `test_e2e_measure.py::test_summary_of_a_sample` |
+| AC3 | `test_measure_stats.py::test_interval_runs_from_acknowledgement_to_paint`. `test_e2e_measure.py::test_measure_spec_rules` (the same clock at both ends) |
+| AC4 | `test_measure_stats.py`: `test_missing_paint_is_a_miss`, `test_misses_push_the_p95_over_the_threshold`. AT-130 run, `misses` |
+| AC5 | `test_measure_stats.py::test_paint_before_acknowledgement_is_zero` (3 cases). AT-130 run, `delayed-response` and `zero_ms` |
+| AC6 | `test_measure_stats.py::test_delayed_save_does_not_shorten_the_interval`. AT-130 run, `delayed-request` |
+| AC7 | AT-130 run, `reconnect` |
+| AC8 | `test_measure_stats.py`: `test_sample_complete`, `test_extra_sample_entries_do_not_hide_a_gap`. `test_e2e_measure.py::test_missing_sample_entry_reported`. AT-130 run, `completeness` |
+| AC9 | AT-130 run, `save_time` and `save_time_without_injected_delays` |
+| AC10 | AT-130 run, `diagnostics_only` |
+| AC11 | `test_measure_stats.py`: `test_percentile_nearest_rank`, `test_five_percent_over_still_passes_at_the_boundary`, `test_empty_sample_never_passes`, `test_bad_fraction_refused`. AT-130 run, `whole_sample` and `pass`. `test_live_measurement_record.py::test_exports_stated` |
+| AC12 | API run (`make measure-live`), `outbox_lock_wait` of each phase |
+| AC13 | API run: the `slow` and `burst` phases, `access_change_lock_wait` and `access_change_request` |
+| AC14 | `test_measure_workload.py`: `test_refuses_dev_database` (3 cases), `test_accepts_a_throwaway_database`. `test_e2e_measure.py`: `test_session_hash_matches_the_api`, `test_sessions_sql`, `test_adversarial_subject_refused` (3 cases). `test_live_measurement_record.py::test_central_instance_not_run` |
+| AC15 | `test_live_measurement_record.py`: `test_catalogue_map`, `test_open_q3_cases` |
+| AC16 | `test_live_measurement_record.py`: `test_manual_items`, `test_manual_items_not_run` |
+| AC17 | `test_e2e_measure.py`: `test_measure_not_in_make_test_or_e2e`, `test_measure_spec_rules`. `git diff --stat main -- api/src web/src deploy` is empty |
+
+## Catalogue cases (AT)
+
+| Case | Evidence |
+|---|---|
+| AT-130.1 to AT-130.10, AT-130.14 | The AT-130 run, record section 3 |
+| AT-31.1, AT-31.2, AT-31.4, AT-31.7 | Manual items M1 to M4 of the record. Not run |
+| AT-136.1, AT-136.8 to AT-136.10, AT-136.29 | Manual items M5 to M9 of the record. Not run |
+| AT-130.11 to AT-130.13 | Open, pending decision Q3. Not built |
+
+## Adversarial cases (beyond the spec edge cases)
+- `test_adversarial_subject_refused`: a subject with SQL in it, a short number and a fixed user name are refused before any SQL runs.
+- `test_viewer_never_writes`: a Portfolio viewer never writes, whatever the random stream gives.
+- `test_refused_session_stops_the_account`: an account whose `/api/v1/me` answers 401 sends no further request.
+- `test_extra_sample_entries_do_not_hide_a_gap` and `test_missing_sample_entry_reported`: an unknown sample entry does not hide a saved change without a sample.
+- `test_misses_push_the_p95_over_the_threshold`: 6% misses fail the sample, also when every other value is fast.
+- `test_refuses_dev_database`: `pm_app_dev` in capitals and in a `dbname` parameter is refused.
+
+## Commands run
+- `UV_NO_SYNC=1 make lint`, `make test`, `make security`, `make precommit`: refer to the PR draft for the counts.
+- `make measure-live` and `make measure-at130`: one run each. The record holds the numbers.
+- `make e2e-dev`, then `make e2e-clean`.
