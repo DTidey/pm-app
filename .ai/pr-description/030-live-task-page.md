@@ -37,6 +37,9 @@
   - Finding 3: an API test shows that `ETag` and `If-Match` use `detail_revision` when it differs from `change_revision`.
   - Finding 4: the migration takes a short `ACCESS EXCLUSIVE` lock on `task`. The documents say so.
   - Finding 5: one sentence of this draft is in the simple tense.
+- Round 3 hand fix: Codex reviewed `bac9b2e`. Hermes found one blocking finding valid and fixed it, with the AC13 wording:
+  - Finding 1: the not-found purge after `subscription.closed` replaced the editor notice. The purge now keeps that notice, and a test checks it after the reload.
+  - Finding 3: AC13 names the three browser sessions of the Playwright case.
 
 ## Spec
 - Spec: `docs/specs/030-live-task-page.md`
@@ -61,7 +64,7 @@
 - [x] AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. Every not-found answer of this task runs the same purge at once. This covers either reload read, with no wait for the other read. It also covers Show more activity, the candidates, the link options, the save and the assignee writes. A later write answer then changes nothing and starts no reload. A 404 of the project-link write does not purge, and the reload decides. `error {code: not_found}` at subscribe purges at once, also when the reload then fails. Another error code starts one background reload and keeps the draft. Every purge drops the waiting window and replaces earlier notices and alerts with the text that names no task. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
 - [x] AC11: Every close other than 4001 drops the waiting window of the old connection. After the reconnect and `subscribed`, the page reloads once and matches the saved state. This holds after a long outage and after many changes. No change is applied from a replay. With the board and the task page open on one client, both views reload after the reconnect.
 - [x] AC12: The live notices use polite live regions. A live reload, a purge and a reconnect move no focus.
-- [x] AC13: The Playwright case `live-task.spec.ts` uses two browser sessions. B has the task open in the editor with unsaved text. A edits the task and then adds an assignee. B sees "Changed by" with the name of A, the new values and the unsaved text, without a reload. A then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
+- [x] AC13: The Playwright case `live-task.spec.ts` uses three browser sessions. A creates the task. B has the task open in the editor with unsaved text. W edits the task and then adds an assignee. B sees "Changed by" with the name of W, the new values and the unsaved text, without a reload. W then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
 - [x] AC14: No file in `api/src/pm/live/` changes, and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-15.md`, the test plan and the PR draft describe the packet. The PR draft states that migration `0010` on the shared development database needs the approval of David after the merge.
 
 ## Security Review
@@ -117,6 +120,10 @@
 - [x] `UV_NO_SYNC=1 make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 - Red to green: the test plan, "Round 3", records the results. 3 of the 4 new web tests failed first. Finding 3 used mutation runs.
+
+### Round 3 hand fix validation
+- [x] `UV_NO_SYNC=1 make lint` passes, and Vitest passes. The new assertion fails without the fix.
+- [x] The round 3 `make e2e-dev` result stands, because the fix changes one notice text only.
 
 ## Catalogue cases
 The test plan maps the 15 atomic cases of packet 030 (AT-31.6, AT-62.5, AT-62.19, AT-62.20, AT-63.1 to AT-63.7, AT-65.2, AT-65.7 to AT-65.9) to tests.

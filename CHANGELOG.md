@@ -307,9 +307,10 @@ Release policy:
   - the task page subscribes to its task topic. A `task.changed` frame opens a 300 ms window, then the page reloads once in the background. After each confirmed subscription, the page loads again
   - an open editor keeps its unsaved text and shows "Changed by <name>" and the current values when the counter moves. Focus does not move
   - when the user can no longer read the task, the page purges it. The editor closes with a notice that names no task, and its unsaved text goes
-  - API tests for the write rules, the live delivery and a write that commits after the editor opened. A Playwright case with two browser sessions
+  - API tests for the write rules, the live delivery and a write that commits after the editor opened. A Playwright case with three browser sessions
   - review round 2: every not-found answer of the task, and a `not_found` error of the subscription, purge the page at once. A later write answer changes nothing. The live client passes the error code to the view. The late-commit test and the Playwright case write as a third user. The AT-100 runs check the rise of the counter
   - review round 3: every purge ends in one shared path. It drops the waiting live window and replaces earlier notices and alerts with a text that names no task. An API test shows that `ETag` and `If-Match` stay on `detail_revision`.
+  - review round 3 fix: the not-found purge after `subscription.closed` keeps the notice of the closed editor
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

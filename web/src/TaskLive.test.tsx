@@ -349,7 +349,11 @@ test("subscription.closed purges the page and the editor at once, then the reloa
   expect(screen.getByRole("heading", { level: 2, name: "Task" })).toBeTruthy();
   expect(screen.getByText(EDITOR_CLOSED).getAttribute("role")).toBe("status");
   await screen.findByText("This task was not found.");
+  // Round 3 hand fix: the not-found purge keeps the editor notice.
+  expect(screen.getByText(EDITOR_CLOSED).getAttribute("role")).toBe("status");
+  expect(screen.queryByText(TASK_GONE, { exact: true })).toBeNull();
   await wait(400);
+  expect(screen.getByText(EDITOR_CLOSED)).toBeTruthy();
   expect(callsTo(fetchMock, TASK)).toHaveLength(3); // the purge reload only, the window was dropped
   expect(main.textContent).not.toContain("Write docs");
 });

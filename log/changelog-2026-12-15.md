@@ -78,3 +78,10 @@
 ## Why the ETag test uses its own task
 - `test_each_write_raises_by_one` checks the exact counter after each write. A save with `If-Match: 2` there changes every later value.
 - A separate test makes the detail revision and the counter differ, then checks `ETag` and `If-Match`.
+
+# Packet 030, review round 3 fix
+
+## Why the purge keeps the editor notice
+- After `subscription.closed`, the page purges and the open editor closes with its own notice. The reload then gets a not-found answer and purges again.
+- The second purge replaced the editor notice with the shorter text. A screen reader can miss the first notice.
+- Both texts name no task. So the purge keeps the editor notice when it already shows.

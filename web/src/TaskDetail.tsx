@@ -114,7 +114,9 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
   useLayoutEffect(() => {
     purged.current = () => {
       dropWindow();
-      setNotice(TASK_GONE);
+      // Round 3 hand fix: the not-found reload after subscription.closed purges again. It keeps
+      // the editor notice, so a screen reader does not miss it.
+      setNotice((current) => (current === EDITOR_CLOSED ? current : TASK_GONE));
       setAlert("");
     };
   }, [dropWindow]);

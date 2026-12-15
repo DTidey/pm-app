@@ -16,7 +16,7 @@
   - a migration and the task writes in `api/src/pm/modules/tasks/`
   - the task detail schema and its OpenAPI entry
   - the task page in `web/src/` and a new hook `web/src/useLiveTask.ts`
-  - one Playwright case with two browser sessions.
+  - one Playwright case with three browser sessions.
 - Expected outcome:
   - The task page shows a change of another user without a Refresh.
   - An open editor keeps its unsaved text. It shows "Changed by <name>" and the new values.
@@ -94,7 +94,7 @@ In scope:
 - `web/src/useTaskPage.ts`, `TaskDetail.tsx`, `TaskEditForm.tsx` and `taskApi.ts`: the purge, the notice and the new fields.
 - pytest tests for the migration, the write rules, the detail fields, the live delivery and the late commit.
 - Vitest tests with a fake socket.
-- `e2e/tests/live-task.spec.ts`: one Playwright case with two browser sessions, and its project in `e2e/playwright.config.ts`.
+- `e2e/tests/live-task.spec.ts`: one Playwright case with three browser sessions, and its project in `e2e/playwright.config.ts`.
 - `CHANGELOG.md`, `log/changelog-2026-12-15.md`, the test plan and the PR draft.
 
 Out of scope / non-goals:
@@ -218,7 +218,7 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 - AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. Every not-found answer of this task runs the same purge at once. This covers either reload read, with no wait for the other read. It also covers Show more activity, the candidates, the link options, the save and the assignee writes. A later write answer then changes nothing and starts no reload. A 404 of the project-link write does not purge, and the reload decides. `error {code: not_found}` at subscribe purges at once, also when the reload then fails. Another error code starts one background reload and keeps the draft. Every purge drops the waiting window and replaces earlier notices and alerts with the text that names no task. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
 - AC11: Every close other than 4001 drops the waiting window of the old connection. After the reconnect and `subscribed`, the page reloads once and matches the saved state. This holds after a long outage and after many changes. No change is applied from a replay. With the board and the task page open on one client, both views reload after the reconnect.
 - AC12: The live notices use polite live regions. A live reload, a purge and a reconnect move no focus.
-- AC13: The Playwright case `live-task.spec.ts` uses two browser sessions. B has the task open in the editor with unsaved text. A edits the task and then adds an assignee. B sees "Changed by" with the name of A, the new values and the unsaved text, without a reload. A then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
+- AC13: The Playwright case `live-task.spec.ts` uses three browser sessions. A creates the task. B has the task open in the editor with unsaved text. W edits the task and then adds an assignee. B sees "Changed by" with the name of W, the new values and the unsaved text, without a reload. W then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
 - AC14: No file in `api/src/pm/live/` changes, and no dependency changes. `CHANGELOG.md`, `log/changelog-2026-12-15.md`, the test plan and the PR draft describe the packet. The PR draft states that migration `0010` on the shared development database needs the approval of David after the merge.
 
 ## Security considerations
