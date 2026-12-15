@@ -173,3 +173,42 @@ Every place that receives a not-found answer for this task, and its test. All ro
 | `reload()` does not purge on a not-found read | 4 tests fail |
 | `useLiveTask.ts` purges only on `access`, not on `not_found` | 2 tests fail |
 | The project-link write purges on its 404 | 1 test fails |
+
+## Round 3 (Codex review of `80732a0`)
+
+### Generalising check of findings 1 and 2: every purge entry point
+Every purge runs `purge()` in `web/src/useTaskPage.ts`. `purge()` clears the task and the activity, then calls `onPurge`. In `TaskDetail.tsx`, `onPurge` drops the live window and sets the notice to "This task is no longer available." with no alert. The render check `editing && task === null` then closes the editor and sets `EDITOR_CLOSED`.
+
+| Entry point | Task and activity | Editor | Notice and alert | Waiting window |
+|---|---|---|---|---|
+| `subscription.closed {access}` | `TaskLive.test.tsx` "subscription.closed purges the page and the editor at once ..." | the same test | `TaskLost.test.tsx` "subscription.closed clears an earlier notice in the same way" | `TaskLive.test.tsx` "subscription.closed purges ..." (one reload only) |
+| `error {code: not_found}` | `TaskLost.test.tsx` "a not_found error at subscribe purges at once ..." | the same test | the shared `onPurge` path. No separate test | the `closed` handler clears it first. No separate test |
+| Reload, task 404 | `TaskLost.test.tsx` "a task 404 purges at once while the activity read is pending" | the same test | `TaskLost.test.tsx` "a not-found purge clears a notice of a successful add" and "... an alert of a failed add" | `TaskLost.test.tsx` "a not-found purge drops the waiting window of a frame" |
+| Reload, activity 404 | `TaskLost.test.tsx` "an activity 404 with a task 200 purges" (both orders) | the same tests | the shared `onPurge` path. No separate test | the shared `onPurge` path. No separate test |
+| Show more activity, candidates, link options, save, assignee add | `TaskLost.test.tsx` "a 404 of %s purges the page at once" (5 cases) | the same tests | the shared `onPurge` path. No separate test | the shared `onPurge` path. No separate test |
+
+The cells without a separate test use the same `purge()` call, so the tests of the other rows cover the code.
+
+### New tests
+- `web/src/TaskLost.test.tsx`:
+  - "a not-found purge clears a notice of a successful add"
+  - "a not-found purge clears an alert of a failed add"
+  - "subscription.closed clears an earlier notice in the same way"
+  - "a not-found purge drops the waiting window of a frame"
+- `api/tests/test_task_change_revision.py::test_etag_and_if_match_stay_on_the_detail_revision`.
+
+### Red to green
+- The 4 new web tests ran on `80732a0` first. 3 failed for the intended reason: the earlier notice stayed, the alert stayed, and a fourth task read went out. "subscription.closed clears an earlier notice in the same way" passed, because that path already called `report()`. After the fix, all 4 pass.
+- Finding 3 is a test-strength finding. The red step is a mutation run, with the old test file as a control:
+
+| Mutation | Old test file (`80732a0`) | New test |
+|---|---|---|
+| The `ETag` header holds `change_revision` | Passes | Fails |
+| `If-Match` is compared with `change_revision` | Fails (`test_each_write_raises_by_one`) | Fails |
+
+- Mutation runs of the web fix (each restored after the run):
+
+| Change | Result |
+|---|---|
+| `onPurge` does not drop the live window | "a not-found purge drops the waiting window of a frame" fails |
+| `onPurge` does not clear the alert | "a not-found purge clears an alert of a failed add" fails |

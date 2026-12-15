@@ -3,7 +3,7 @@
 ## Why packet 030 adds a migration
 - Section 030 of the spec 025 build plan has two "Migration:" lines: "none" and "`task.change_revision`".
 - DEC-45.9 (C) decides: "Packet 030 adds the column." The first line is a left-over of the first draft.
-- Migration `0010` adds the column with a constant default. PostgreSQL 17 stores that default in the catalogue, so the upgrade rewrites no table.
+- Migration `0010` adds the column with a constant default. PostgreSQL 17 stores that default in the catalogue, so the upgrade rewrites no table. It still takes a short `ACCESS EXCLUSIVE` lock on `task` and waits for open transactions on it (round 3).
 
 ## Why a counter and not the activity
 - `occurred_at` of an activity entry is the transaction start time (`now()`).
@@ -63,3 +63,18 @@
 ## Note on the shared `.venv`
 - In round 1, one background command ran `make e2e-clean` before it set `UV_NO_SYNC=1`. That plain `uv run` re-pointed the shared `pm_app.pth`.
 - Round 2 sets `UV_NO_SYNC=1` on every Make target.
+
+# Packet 030, review round 3
+
+## Why one callback ends every purge
+- Round 2 shared `purge()` for the data. But only the `subscription.closed` path replaced the notice, and only the live handlers dropped the window.
+- So `purge()` now calls one callback of the page. `TaskDetail` sets it, because it owns the notice, the alert and the live hook.
+- The callback lives in a ref. `useTaskPage` runs before `useLiveTask` in the render, so the ref joins them without a new hook order.
+
+## Why the migration documents name a lock
+- `ALTER TABLE ... ADD COLUMN` takes an `ACCESS EXCLUSIVE` lock on `task`, also with a constant default. It is short, but it waits for open transactions on `task`.
+- The round 1 text said "no new lock". That was true for the task writes only, which reuse their row locks.
+
+## Why the ETag test uses its own task
+- `test_each_write_raises_by_one` checks the exact counter after each write. A save with `If-Match: 2` there changes every later value.
+- A separate test makes the detail revision and the counter differ, then checks `ETag` and `If-Match`.

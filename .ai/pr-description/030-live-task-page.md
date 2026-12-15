@@ -69,7 +69,7 @@
   - `purge()` and the purge generation of `write()` in `web/src/useTaskPage.ts`: no answer under the old authority applies after a purge
   - `web/src/useLiveTask.ts`: only `task.changed` of the own `sub` and the own task ID starts a reload. No frame text reaches the page
   - the purge notice names no task
-  - the migration adds one column with a constant default, no grant and no new lock. The DEC-29.4 lock order does not change.
+  - the migration adds one column with a constant default and no grant. PostgreSQL 17 then rewrites no table. `ADD COLUMN` takes an `ACCESS EXCLUSIVE` lock on `task` for a short time, and it waits for open transactions on `task`. The task writes reuse their existing row locks, so the DEC-29.4 lock order does not change.
 
 ## Validation
 - [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
@@ -100,7 +100,7 @@
   - run B (`4384fd0f84c5`, tip `846aa0c`): 44 passed (3.0 minutes).
 - [x] `UV_NO_SYNC=1 make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
-- Red to green: the test plan, "Round 2", records the results. Findings 1 and 2 had 11 red tests. Findings 3 and 4 used mutation runs.
+- Red to green: the test plan, "Round 2", records the results. 11 new tests of findings 1 and 2 failed first. Findings 3 and 4 used mutation runs.
 
 ## Catalogue cases
 The test plan maps the 15 atomic cases of packet 030 (AT-31.6, AT-62.5, AT-62.19, AT-62.20, AT-63.1 to AT-63.7, AT-65.2, AT-65.7 to AT-65.9) to tests.

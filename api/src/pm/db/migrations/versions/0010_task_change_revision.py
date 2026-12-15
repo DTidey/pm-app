@@ -20,7 +20,8 @@ depends_on: str | Sequence[str] | None = None
 # RT-03: every change of what the task page shows raises the counter in the update that holds the
 # task row lock. The runtime role already has SELECT and UPDATE on `task` (revision 0004), so the
 # revision grants nothing. PostgreSQL 11 and later store a constant default in the catalogue, so
-# the existing rows get 1 without a table rewrite.
+# the existing rows get 1 without a table rewrite. ADD COLUMN still takes a short ACCESS EXCLUSIVE
+# lock on `task`, so it waits for open transactions on `task`.
 
 
 def upgrade() -> None:
