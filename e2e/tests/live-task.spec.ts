@@ -1,8 +1,9 @@
 // Packet 030 AC13 (AT-62.5, AT-62.19, AT-62.20, AT-63.1 to AT-63.3, AT-63.5, AT-63.6, AT-31.6,
-// RT-01, RT-03): two users and one task. B has the task open in the editor with unsaved text.
-// User A edits the task, adds an assignee and moves it, through the API. The page of B shows each
-// change with no reload: "Changed by owner", the new values, and the unsaved text and the focus
-// kept. A save of B then gets the CON-01 conflict answer and keeps the text. The whole live path
+// RT-01, RT-03): three users and one task. User A (owner) creates the task. B has the task open
+// in the editor with unsaved text. Round 2: a third user W (admin) edits the task, adds an assignee
+// and moves it, through the API, so the notice can only name W if the page reads the latest
+// actor. The page of B shows each change with no reload: "Changed by admin", the new values, and
+// the unsaved text and the focus kept. A save of B then gets the CON-01 conflict answer and keeps the text. The whole live path
 // runs: the outbox, the hub, Nginx, the WebSocket and the task reload of the web client.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -49,12 +50,14 @@ async function write(
   return answer.body;
 }
 
-test("changes of user A reach the open editor of user B with no reload (AT-62, AT-63)", async ({ browser }) => {
+test("changes of user W reach the open editor of user B with no reload (AT-62, AT-63)", async ({ browser }) => {
   const contextA = await browser.newContext();
   const contextB = await browser.newContext();
+  const contextW = await browser.newContext();
   const a = await contextA.newPage();
+  const w = await contextW.newPage();
   // The live socket of B passes through the test unchanged. The test only records when the
-  // server confirmed the task subscription, so A writes after B listens.
+  // server confirmed the task subscription, so W writes after B listens.
   let taskSub = "";
   let confirmed = false;
   await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
@@ -112,28 +115,29 @@ test("changes of user A reach the open editor of user B with no reload (AT-62, A
     return (await openJson<{ id: string }>(b, "/api/v1/me")).id;
   });
 
-  await test.step("A edits the title: B sees Changed by owner, the new value and the draft", async () => {
-    await write(a, "PATCH", `/api/v1/tasks/${taskId}`, { title: "Title of A" }, 1);
-    await expect(form.getByRole("status").filter({ hasText: "Changed by" })).toHaveText("Changed by owner.");
-    await expect(b.getByRole("heading", { level: 2, name: /^Title of A \(T-\d+\)$/ })).toBeVisible();
-    await expect(form.getByLabel("Current values")).toContainText("Title of A");
+  await test.step("W edits the title: B sees Changed by admin, the new value and the draft", async () => {
+    await signIn(w, USERS.admin);
+    await write(w, "PATCH", `/api/v1/tasks/${taskId}`, { title: "Title of W" }, 1);
+    await expect(form.getByRole("status").filter({ hasText: "Changed by" })).toHaveText("Changed by admin.");
+    await expect(b.getByRole("heading", { level: 2, name: /^Title of W \(T-\d+\)$/ })).toBeVisible();
+    await expect(form.getByLabel("Current values")).toContainText("Title of W");
     await expect(title).toHaveValue(DRAFT);
     await expect(title).toBeFocused();
   });
 
-  await test.step("A adds B as an assignee: the page of B shows the new assignee", async () => {
-    await write(a, "POST", `/api/v1/tasks/${taskId}/assignees`, { user_id: contributorId });
+  await test.step("W adds B as an assignee: the page of B shows the new assignee", async () => {
+    await write(w, "POST", `/api/v1/tasks/${taskId}/assignees`, { user_id: contributorId });
     // The list of assignees, not the options of the picker, which also name people. Each item
     // holds the name and its Remove button.
     const assignees = b.getByRole("region", { name: "Assignees" }).getByRole("list");
     await expect(assignees.getByRole("button", { name: "Remove contributor" })).toBeVisible();
-    await expect(form.getByRole("status").filter({ hasText: "Changed by" })).toHaveText("Changed by owner.");
+    await expect(form.getByRole("status").filter({ hasText: "Changed by" })).toHaveText("Changed by admin.");
     await expect(title).toHaveValue(DRAFT);
   });
 
-  await test.step("A moves the task: the page of B shows the new status", async () => {
-    const detail = await openJson<Detail>(a, `/api/v1/tasks/${taskId}`);
-    await write(a, "POST", `/api/v1/tasks/${taskId}/move`, {
+  await test.step("W moves the task: the page of B shows the new status", async () => {
+    const detail = await openJson<Detail>(w, `/api/v1/tasks/${taskId}`);
+    await write(w, "POST", `/api/v1/tasks/${taskId}/move`, {
       status: "in_progress",
       expected_workflow_revision: detail.workflow_revision,
       expected_scope_revision: detail.scope_revision,
@@ -156,4 +160,5 @@ test("changes of user A reach the open editor of user B with no reload (AT-62, A
 
   await contextA.close();
   await contextB.close();
+  await contextW.close();
 });
