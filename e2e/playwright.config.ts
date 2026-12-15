@@ -56,6 +56,11 @@ export default defineConfig({
       // back-forward cache, as in a browser of a person. Only this project drops the switch.
       use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
     },
+    // Packet 033: the AT-130 measurement. Only `make measure-at130` sets PM_E2E_MEASURE, so
+    // `make e2e-dev` never has this project. The run takes minutes, so it has a long limit.
+    ...(process.env.PM_E2E_MEASURE === "at130"
+      ? [{ name: "at130", testMatch: /measure\/at130\.spec\.ts$/, timeout: 3_600_000 }]
+      : []),
     // Packet 034: the browser state cases of AT-108 (spec 025, build plan 034). They use the
     // recorder of the leak check, so they run after its negative control. The back-forward cache
     // stays on, as in a browser of a person. The session expiry case waits for the idle limit
@@ -67,10 +72,5 @@ export default defineConfig({
       timeout: 240_000,
       use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
     },
-    // Packet 033: the AT-130 measurement. Only `make measure-at130` sets PM_E2E_MEASURE, so
-    // `make e2e-dev` never has this project. The run takes minutes, so it has a long limit.
-    ...(process.env.PM_E2E_MEASURE === "at130"
-      ? [{ name: "at130", testMatch: /measure\/at130\.spec\.ts$/, timeout: 3_600_000 }]
-      : []),
   ],
 });

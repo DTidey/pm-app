@@ -13,6 +13,7 @@ Spec: `docs/specs/033-live-measurement.md`
 - `e2e/tests/measure/at130.spec.ts` (new): the two-browser measurement.
 - `e2e/playwright.config.ts`: the project `at130`, only when `PM_E2E_MEASURE=at130`.
 - `Makefile`: the targets `measure-live` and `measure-at130`.
+- `CLAUDE.md`, "Commands": the two targets. `tests/test_repo_config.py`: the two targets in `MAKE_TARGETS` and their recipes.
 - `api/tests/test_measure_stats.py`, `api/tests/test_measure_workload.py`, `tests/test_e2e_measure.py` and `tests/test_live_measurement_record.py` (new): fast tests in `make test`.
 - `docs/reviews/live-acceptance-measurement.md` (new): the record.
 - No file under `api/src/`, `web/src/` or `deploy/` changes.

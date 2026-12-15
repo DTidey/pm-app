@@ -73,6 +73,7 @@ In scope:
 - The AT-130 browser tool: `e2e/run_measure.py`, the workload driver of the measure package, and the Playwright spec `e2e/tests/measure/at130.spec.ts`. It runs on a throwaway e2e stack that holds the FIX-02 data.
 - The pure rules of the measurement (percentile, miss, 0 ms, sample completeness) in `api/tests/measure/stats.py`, with fast unit tests in `make test`.
 - Two make targets, `measure-live` and `measure-at130`. Neither `make test` nor `make e2e-dev` runs them.
+- `CLAUDE.md`, "Commands", names the two targets. `tests/test_repo_config.py` adds them to its list of targets.
 - The record `docs/reviews/live-acceptance-measurement.md`, with the manual section.
 - `README.md`, `CHANGELOG.md`, the log, the test plan and the PR draft.
 

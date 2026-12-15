@@ -18,7 +18,7 @@ from workflow_support import SETUP_UV, mask_setup_uv
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
     "sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008", "spike-0008-v11",
-    "e2e-dev", "e2e-clean",
+    "e2e-dev", "e2e-clean", "measure-live", "measure-at130",
 ]  # fmt: skip
 GITATTRIBUTES = [
     "* text=auto eol=lf",
@@ -616,6 +616,7 @@ def _recipes(text: str) -> dict[str, list[str]]:
 # Packet 014 AC9: `spike-0008-v11` runs point 11 alone
 # Packet 015 AC10, AC14: `e2e-dev` and `e2e-clean` run the smoke test script, and `security`
 # also audits the e2e lock file
+# Packet 033 AC17: `measure-live` and `measure-at130` run the measurement tools, outside `test`
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
     targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
@@ -661,6 +662,10 @@ def test_makefile_targets() -> None:
         ],
         "e2e-dev": ["uv run python e2e/run_e2e.py"],
         "e2e-clean": ["uv run python e2e/run_e2e.py --clean"],
+        "measure-live": [
+            "PYTHONPATH=api/src:api/tests uv run python -m measure live $(MEASURE_ARGS)"
+        ],
+        "measure-at130": ["uv run python e2e/run_measure.py $(MEASURE_ARGS)"],
     }
 
 

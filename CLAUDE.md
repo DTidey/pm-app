@@ -57,6 +57,12 @@ make e2e-dev     # Playwright against a throwaway stack and database
 make e2e-clean   # only after an interrupted run
 ```
 
+Run the packet 033 live measurements (refer to README.md, "Live acceptance measurement"). They need Docker. `make test`, `make e2e-dev` and CI do not run them.
+```bash
+make measure-at130   # AT-130 in two browsers on a throwaway e2e stack with FIX-02
+make measure-live    # live workload test, outbox lock wait and access-change wait
+```
+
 Run the ADR-0008 job queue spike (refer to README.md, "ADR-0008 validation spike"). It needs Docker. `make test` and CI do not run it.
 ```bash
 make spike-0008       # all spike tests (packet 010)

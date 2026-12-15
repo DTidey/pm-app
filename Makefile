@@ -1,8 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean \
-	measure-live measure-at130
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130
 
 sync:
 	uv sync --locked
