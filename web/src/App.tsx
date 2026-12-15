@@ -23,10 +23,12 @@ import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink } from "./InboxLink";
 import { Link } from "./Link";
+import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import { Search } from "./Search";
 import { SearchForm } from "./SearchForm";
+import { type SessionSignal, openSessionSignal } from "./sessionSignal";
 import {
   ADMIN_USERS_PATH,
   INBOX_PATH,
@@ -124,6 +126,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [inboxDenied, setInboxDenied] = useState(false);
   // Round 2 (packet 037): the role of the last applied /me answer. A role change drops the search.
   const lastRole = useRef<Role | null>(null);
+  // Packet 029: the session signals of the live client, set by the effect below.
+  const liveSignals = useRef<LiveSignals | null>(null);
+  // Packet 029 (PM-108 A, round 7): the content-free session-end signal to the other tabs.
+  const sessionSignal = useRef<SessionSignal | null>(null);
 
   useEffect(() => {
     mountInteraction.current = "user";
@@ -131,7 +137,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   // Packet 013: the session is gone. The page shows the sign-in link. Packet 051: after
   // `session_changed` (`changed`), /me decides instead.
-  const endSession = useCallback((changed: boolean) => {
+  // Packet 029 round 7 (DEC-48): a 4001 live close and a session signal of another tab take this
+  // same path with `changed` true, so /me decides. Only a tab that learned of the end itself posts
+  // the signal (`post`), so signals never chain between tabs.
+  const endSession = useCallback((changed: boolean, post = true) => {
+    if (post) {
+      sessionSignal.current?.post();
+    }
     // Packet 051: the cookie can belong to another session now. No request carries the old token.
     setSessionToken(null);
     // Round 3: from now until a /me answer applies, every /me read fails closed.
@@ -174,7 +186,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   useEffect(() => {
     let active = true;
-    const read = (interaction: Interaction, failClosed = interaction === "user") => {
+    // Round 8 (finding 2, AC2): the promise ends after the answer applied or failed, so the live
+    // client starts its next retry only then.
+    const read = (interaction: Interaction, failClosed = interaction === "user"): Promise<void> => {
       const id = ++sentReads.current;
       // Packet 047 round 4: `confirmed` is false for a failed check, which proves no account.
       const apply = async (me: Me | null, confirmed = true) => {
@@ -248,7 +262,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
           setAdminCheck("failed");
         }
       };
-      fetchMe(interaction).then((me) => apply(me), failed);
+      return fetchMe(interaction).then(
+        (me) => apply(me),
+        () => failed(),
+      );
     };
     recheckAccess.current = () => {
       // Round 5: close the request gate first, in this same call.
@@ -308,15 +325,49 @@ export function App({ navigate = replaceLocation }: AppProps) {
       }
     };
     window.addEventListener("pageshow", restored);
+    // Packet 029 round 7 (DEC-48): a 4001 live close is a session end, and /me decides. A close
+    // before the first valid frame (a refused handshake has one form) asks for a /me read.
+    liveSignals.current = {
+      ended: () => endSession(true),
+      check: () => read("background"),
+    };
+    // Packet 029 (PM-108 A): any message of another tab closes the screens of a signed-in tab and
+    // reads /me. The content is never read. Chromium evicts a cached page when its channel gets a
+    // message, so the channel closes at pagehide and opens again at a restore.
+    const openSignal = () => {
+      sessionSignal.current?.close();
+      sessionSignal.current = openSessionSignal(() => {
+        if (lastUser.current !== null) {
+          endSession(true, false);
+        }
+      });
+    };
+    openSignal();
+    const pageHidden = () => {
+      sessionSignal.current?.close();
+      sessionSignal.current = null;
+    };
+    const reopenSignal = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        openSignal();
+      }
+    };
+    window.addEventListener("pagehide", pageHidden);
+    window.addEventListener("pageshow", reopenSignal);
     return () => {
       active = false;
       recheckAccess.current = null;
       rereadSession.current = null;
+      liveSignals.current = null;
+      sessionSignal.current?.close();
+      sessionSignal.current = null;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", restored);
+      window.removeEventListener("pageshow", reopenSignal);
+      window.removeEventListener("pagehide", pageHidden);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, []);
+  }, [endSession]);
 
   // Round 7: a 401 ends the session only when it comes from the current session.
   const signedOutFor = useCallback(
@@ -337,6 +388,20 @@ export function App({ navigate = replaceLocation }: AppProps) {
     [endSession],
   );
   const screenEpoch = session.status === "signed-in" ? session.epoch : -1;
+  // Packet 029: one live connection for each signed-in tab, for the whole session. Another user,
+  // a new epoch or a new CSRF token closes it and opens a new one. No session, no connection.
+  const live = useLiveSession(
+    session.status === "signed-in"
+      ? {
+          key: `${session.me.id}:${session.epoch}:${session.me.csrf_token}`,
+          csrfToken: session.me.csrf_token,
+        }
+      : null,
+    {
+      ended: () => liveSignals.current?.ended(),
+      check: () => liveSignals.current?.check(),
+    },
+  );
   const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
   // Packet 018, round 4: every admin screen reports a possible loss of admin access here (an
   // admin 403, an own role change or an own suspension). The screens close at once, and /me is
@@ -471,6 +536,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). Packet
               051: the epoch too, so the same user after `session_changed` gets fresh screens. */}
           <MountInteraction.Provider value={readMountInteraction}>
+            <LiveContext.Provider value={live}>
             <Screen
               key={`${session.me.id}:${accessGeneration}:${session.epoch}`}
               route={route}
@@ -485,6 +551,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
               inboxDenied={inboxDenied}
               onInboxDenied={inboxAccessLost}
             />
+            </LiveContext.Provider>
           </MountInteraction.Provider>
         </div>
       )}

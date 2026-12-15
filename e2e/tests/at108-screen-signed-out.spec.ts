@@ -3,6 +3,9 @@
 // holds one answer until the other has arrived, so each order runs for certain. In both orders
 // the tab purges the board return state, the session storage, localStorage and the Cache
 // Storage, and shows no data of A. Before PM-29 A, a screen 401 that came first purged nothing.
+// Packet 029: a live channel ends the session before the focus, so this case routes the live
+// connection to a silent mock (routeWebSocket). The tab then models a tab without live delivery,
+// for example on a network that blocks WebSocket, and learns of the session end at its focus.
 import { type Page, expect, test } from "@playwright/test";
 
 import {
@@ -30,6 +33,8 @@ import { USERS, column, escapeRegExp, signIn, signedInText } from "./support";
 const person = USERS.contributor;
 const ME = "/api/v1/me";
 const SCREEN = "/api/v1/tasks/";
+// Packet 029: the live endpoint (web/src/live.ts).
+const LIVE = /\/api\/v1\/live$/;
 // Each order names the answer that comes first. The other answer waits for it.
 const ORDERS = [
   { name: "the screen 401 before the /me 401", first: SCREEN, held: ME },
@@ -108,6 +113,8 @@ for (const order of ORDERS) {
   test(`a screen 401 and the /me 401 purge the same state: ${order.name} (AT-108)`, async ({
     context,
   }) => {
+    // Packet 029: the live connection opens, but the mock never sends a frame or a close.
+    await context.routeWebSocket(LIVE, () => undefined);
     const caching = recordApiCaching(context);
     const historyWrites = await recordHistoryWrites(context);
     const tabs = await recordTabs(context);
@@ -169,8 +176,8 @@ for (const order of ORDERS) {
     });
 
     await test.step("no frame after the session end showed data of A", async () => {
-      // The tab learns of the session end at its focus (focusLeaks, the known gap until packet
-      // 029, David, PM-23 A).
+      // The tab has no live delivery, so it learns of the session end at its focus (focusLeaks).
+      // Packet 029 keeps the focus check only for this case.
       const userBar = signedInText(person);
       const reports = tabs.reportsOf(page);
       const leaks = reports.focusLeaks(0, forbidden, userBar, shownBefore);

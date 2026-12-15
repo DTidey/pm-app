@@ -30,7 +30,8 @@ import {
   moveTask,
   reorderTask,
 } from "./boardApi";
-import { type BoardFilters, filterKey } from "./boardFilters";
+import { LOST_DRAG } from "./boardDrag";
+import { type BoardFilters, filterKey, isFiltered } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
 import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
@@ -68,7 +69,36 @@ export interface BoardNotes {
 interface DragGate {
   active: boolean;
   deferred: boolean;
+  // Packet 029 round 3 (finding 5): a live full load that waits for the drop, with its token.
+  deferredLive: Token | null;
 }
+
+// Packet 029 round 3 (findings 1 and 5): the generations of a queued or deferred unit. `access`:
+// the access generation of the board. A purge and a session end add 1.
+// `epoch`: the connection generation of a live unit. A unit whose generations changed does not
+// start, and its continuations change nothing.
+interface Token {
+  access: number;
+  epoch?: number;
+  // Round 4 (finding 7): the view (filter) generation of a queued column unit.
+  view?: number;
+}
+// Packet 029 (RT-02): the live reloads of the board. `epoch`: the connection generation. A close
+// of the connection adds 1, and a unit of an older epoch does nothing (round 2, finding 4).
+// `queued`: columns with a reload unit in the queue that has not started. `held`: columns and
+// departed task IDs that wait for the drop of a drag. `left`: the tasks of `task.left_board`
+// frames. `departed`: the cards that left a reloaded column in the current batch, with that
+// column, or null for a `task.left_board` frame. `batch`: the columns reloaded in the batch.
+interface LiveReloads {
+  epoch: number;
+  queued: Set<WorkflowState>;
+  held: Set<WorkflowState>;
+  heldLeft: Set<string>;
+  left: Set<string>;
+  departed: Map<string, WorkflowState | null>;
+  batch: Set<WorkflowState>;
+}
+
 // The answers of a board read that deny access. They apply at once, also during a drag.
 const DENIALS: ReadonlySet<Kind> = new Set<Kind>(["signed-out", "forbidden", "not-found"]);
 type Kind = ApiResult<unknown>["kind"];
@@ -99,6 +129,8 @@ interface Context {
   csrfToken: () => string;
   view: () => BoardView | null;
   apply: (next: ApiResult<BoardView>) => void;
+  // Packet 029 (AC-29): remove the board answer from memory.
+  clear: () => void;
   chosen: () => Chosen;
   // Packet 024: the current filter generation, and the abort signal of its reads.
   generation: () => number;
@@ -116,23 +148,46 @@ interface Context {
   drag: DragGate;
   // Round 3 (KX-08): a saved move waits here until a load of the current view decides.
   moved: { card: TaskCard; status: WorkflowState } | null;
+  live: LiveReloads;
+  // Round 3: the access generation, the token of the running unit and the session mark of the
+  // board. `fresh()` is false while a stale unit runs: its reports and links change nothing.
+  access: number;
+  running: Token | null;
+  fresh: () => boolean;
 }
 
-type Run = <T>(work: () => Promise<T>) => Promise<T>;
+function stale(ctx: Context, token: Token): boolean {
+  return (
+    token.access !== ctx.access ||
+    (token.epoch !== undefined && token.epoch !== ctx.live.epoch) ||
+    (token.view !== undefined && token.view !== ctx.generation())
+  );
+}
+
+type Run = <T>(work: () => Promise<T>, background?: boolean) => Promise<T>;
 
 // The one rule of the board: every board request runs in this queue, one at a time, in the order
 // it was started. A unit starts at once when the queue is idle, and after the unit before it
-// otherwise. `busy` is true while a unit runs or waits. Review round 6: the queue is private to
-// this module. Every caller goes through the guarded units of `useBoard`.
-function useSerialQueue(): { busy: boolean; run: Run } {
+// otherwise. `busy` is true while a unit of a user action runs or waits. Packet 029 round 2
+// (finding 7): `working` is also true while a background unit (a focus load, a live reload, a
+// reconnect load) runs or waits. Background work never disables a control, so a focused control
+// keeps the focus. Its handler ignores the action instead. Review round 6: the queue is private
+// to this module. Every caller goes through the guarded units of `useBoard`.
+function useSerialQueue(): { busy: boolean; working: boolean; run: Run } {
   const tail = useRef<Promise<unknown>>(Promise.resolve());
   const count = useRef(0);
+  const userCount = useRef(0);
   const [pending, setPending] = useState(0);
+  const [userPending, setUserPending] = useState(0);
 
-  const run = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+  const run = useCallback(<T,>(work: () => Promise<T>, background = false): Promise<T> => {
     const idle = count.current === 0;
     count.current += 1;
     setPending(count.current);
+    if (!background) {
+      userCount.current += 1;
+      setUserPending(userCount.current);
+    }
     // The Promise constructor calls `work` at once and turns a throw into a rejection.
     const result = idle ? new Promise<T>((resolve) => resolve(work())) : tail.current.then(work);
     // A failed unit does not stop the queue.
@@ -144,11 +199,15 @@ function useSerialQueue(): { busy: boolean; run: Run } {
     void settled.then(() => {
       count.current -= 1;
       setPending(count.current);
+      if (!background) {
+        userCount.current -= 1;
+        setUserPending(userCount.current);
+      }
     });
     return result;
   }, []);
 
-  return { busy: pending > 0, run };
+  return { busy: userPending > 0, working: pending > 0, run };
 }
 
 class BoardClosed extends Error {}
@@ -167,6 +226,13 @@ async function followUp<T>(read: () => Promise<T>): Promise<T | null> {
       return null;
     }
     throw error;
+  }
+}
+
+// Round 8 (finding 1): an answer that is dropped as stale still reports its 401 to the app shell.
+function forwardSignedOut(answer: unknown, signedOut: () => void): void {
+  if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
+    signedOut();
   }
 }
 
@@ -307,24 +373,34 @@ function fetchColumn(
   );
 }
 
-// KX-04: reload the loaded range of one column of the current board answer.
-async function reloadColumn(ctx: Context, status: WorkflowState): Promise<ReloadOutcome> {
+// KX-04: reload the loaded range of one column of the current board answer. Packet 029 round 2
+// (finding 6): a live reload passes the range that it measured before it removed a departed card.
+async function reloadColumn(
+  ctx: Context,
+  status: WorkflowState,
+  range?: number,
+): Promise<ReloadOutcome> {
   const owner = ctx.view();
   if (owner === null) {
     return { kind: "silent" };
   }
-  const loaded = columnOf(owner, status)?.items.length ?? 0;
+  const loaded = range ?? columnOf(owner, status)?.items.length ?? 0;
   const fetch = (request: { cursor?: string; limit?: number }) =>
     fetchColumn(ctx, owner, status, request, "background");
-  const range = await fetchRange(fetch, loaded);
-  if (range.kind === "signed-out") {
+  const answer = await fetchRange(fetch, loaded);
+  if (answer.kind === "signed-out") {
     ctx.signedOut();
     return { kind: "silent" };
   }
-  if (range.kind === "failed") {
-    return range;
+  if (answer.kind === "failed") {
+    if (answer.denied !== undefined) {
+      // Round 9 (wider check): every column reload of the current board, also after Load more
+      // and a reorder, treats a 403 or 404 as a board denial, as a live reload does (round 5).
+      ctx.apply({ kind: answer.denied });
+    }
+    return answer;
   }
-  setColumn(ctx, owner, range.page, range.items);
+  setColumn(ctx, owner, answer.page, answer.items);
   return { kind: "ok" };
 }
 
@@ -340,6 +416,8 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
     ctx.signedOut();
   } else if (outcome.kind === "ok") {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
+  } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
+    ctx.apply({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
   } else {
     const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
     ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
@@ -356,6 +434,9 @@ async function move(
   ctx.report("", "");
   const session = currentSession();
   const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
+  if (!ctx.fresh()) {
+    return; // round 3 (finding 1): an access change during the write. Nothing more of this card
+  }
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -378,6 +459,9 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   ctx.report("", "");
   const session = currentSession();
   const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
+  if (!ctx.fresh()) {
+    return; // round 3 (finding 1): no announcement of a card after an access change
+  }
   if (outcome.kind === "signed-out") {
     ctx.signedOut();
     return;
@@ -402,6 +486,201 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   }
 }
 
+// Packet 029 (RT-02): the departure notice. It names no task: the task can be one that the user
+// can no longer read (AC-29 rule 3).
+export function departureNotice(count: number, filtered: boolean): string {
+  if (filtered) {
+    return count === 1
+      ? "A task no longer matches the filters and left the board."
+      : `${count} tasks no longer match the filters and left the board.`;
+  }
+  return count === 1 ? "A task left this board." : `${count} tasks left this board.`;
+}
+export const PURGED = "The board is loading again.";
+
+// Packet 029: remove the cards of `task.left_board` frames from one column before its reload.
+function removeLeft(ctx: Context, status: WorkflowState) {
+  const owner = ctx.view();
+  const column = owner === null ? undefined : columnOf(owner, status);
+  if (owner === null || column === undefined) {
+    return;
+  }
+  const items = column.items.filter((item) => !ctx.live.left.has(item.id));
+  if (items.length === column.items.length) {
+    return;
+  }
+  for (const item of column.items) {
+    if (ctx.live.left.delete(item.id)) {
+      ctx.live.departed.set(item.id, null);
+    }
+  }
+  const removed = column.items.length - items.length;
+  const page = { ...column, total: Math.max(0, column.total - removed), done_window: null };
+  setColumn(ctx, owner, page, items);
+}
+
+// Packet 029 round 3 (finding 7): a candidate that the board does not show is checked through
+// the paginated API. The task read gives its column now. Then the pages of that column, with the
+// filters of the board, show whether it still matches. A denied read means that the card left.
+// No answer within the page limit gives no notice: a false "left the board" is the worse error.
+const MAX_CHECKED = 10;
+const MAX_PAGES = 5;
+const CHECK_PAGE = 200;
+
+// Round 9 (Codex items 2 and 3): "stop" ends the batch. A column page that the API denies applies
+// the board denial, and a closed connection or a stale unit sends no further lookup.
+async function stillMatches(
+  ctx: Context,
+  view: BoardView,
+  id: string,
+  alive: () => boolean,
+): Promise<boolean | null | "stop"> {
+  if (!alive()) {
+    return "stop";
+  }
+  const task = await read(ctx, view.generation, (signal) => getTask(id, "background", signal));
+  if (task.kind === "signed-out") {
+    ctx.signedOut();
+    return null;
+  }
+  if (task.kind === "not-found" || task.kind === "forbidden") {
+    return false;
+  }
+  if (task.kind !== "ok") {
+    return null;
+  }
+  let request: { cursor?: string; limit: number } = { limit: CHECK_PAGE };
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
+    if (!alive()) {
+      return "stop";
+    }
+    const page = await fetchColumn(ctx, view, task.data.status, request, "background");
+    if (page.kind === "signed-out") {
+      ctx.signedOut();
+      return null;
+    }
+    if (!alive()) {
+      return "stop"; // round 10: a late answer of a closed connection keeps the new reloads
+    }
+    if (page.kind === "forbidden" || page.kind === "not-found") {
+      // The column read checks the project access, as a live reload does (round 5). The task read
+      // above keeps its meaning: a denied task left the board (PM-113 A).
+      ctx.apply({ kind: page.kind });
+      return "stop";
+    }
+    if (page.kind !== "ok") {
+      return null;
+    }
+    if (page.data.items.some((item) => item.id === id)) {
+      return true;
+    }
+    if (page.data.next_cursor === null) {
+      return false;
+    }
+    request = { cursor: page.data.next_cursor, limit: CHECK_PAGE };
+  }
+  return null;
+}
+
+// The departure notice of a batch. A card of a `task.left_board` frame counts when the board
+// does not show it. Any other card counts when the board does not show it and the API confirms
+// that it no longer matches (round 3). This covers a filter departure from a paginated column,
+// a card pushed after the loaded range and a move whose frames fall in two windows.
+async function decideDepartures(ctx: Context, view: BoardView, epoch: number) {
+  const alive = () => epoch === ctx.live.epoch && ctx.fresh();
+  const candidates = [...ctx.live.departed].filter(([id]) => !shows(view, id));
+  ctx.live.departed.clear();
+  ctx.live.batch.clear();
+  // Round 4 (finding 6): every explicit `task.left_board` counts, outside the bound. The bound
+  // of 10 cards applies only to the inferred departures (David, PM-113 A).
+  let count = candidates.filter(([, column]) => column === null).length;
+  const inferred = candidates.filter(([, column]) => column !== null);
+  for (const [id] of inferred.slice(0, MAX_CHECKED)) {
+    const matches = await stillMatches(ctx, view, id, alive);
+    if (matches === "stop") {
+      return;
+    }
+    if (matches === false) {
+      count += 1;
+    }
+  }
+  if (count > 0 && alive()) {
+    ctx.report(departureNotice(count, isFiltered(view.filters)), "");
+  }
+}
+
+function noteDeparted(ctx: Context, status: WorkflowState, ids: string[]) {
+  for (const id of ids) {
+    if (!ctx.live.departed.has(id)) {
+      ctx.live.departed.set(id, status);
+    }
+  }
+}
+
+// Packet 029 (RT-02, spec 025 section b): one live reload of one column. It reads the view, the
+// filters, the sort and the Done scope when it starts (reloadColumn). It is a background request,
+// without the marker (SES-01 item 3). Round 2 (finding 4): a unit of a closed connection does
+// nothing. Finding 6: it reloads the range that it measured before it removed a departed card.
+async function liveReload(ctx: Context, status: WorkflowState, epoch: number): Promise<void> {
+  if (epoch !== ctx.live.epoch) {
+    return;
+  }
+  ctx.live.queued.delete(status);
+  const measured = ctx.view();
+  const range = measured === null ? 0 : (columnOf(measured, status)?.items.length ?? 0);
+  removeLeft(ctx, status);
+  const before = ctx.view();
+  const items = before === null ? [] : (columnOf(before, status)?.items ?? []);
+  const outcome = await reloadColumn(ctx, status, range);
+  const after = ctx.view();
+  if (epoch !== ctx.live.epoch) {
+    return; // the connection closed during the read: its batch is gone
+  }
+  if (outcome.kind === "ok" && after !== null) {
+    ctx.live.batch.add(status);
+    const now = new Set((columnOf(after, status)?.items ?? []).map((item) => item.id));
+    noteDeparted(ctx, status, items.filter((item) => !now.has(item.id)).map((item) => item.id));
+  } else if (outcome.kind === "failed" && outcome.denied !== undefined) {
+    // Round 5 (blocker 2, AC-29): a live column reload that the API denies is a board denial.
+    // `reloadColumn` applied it: the cards, the project name, the create form and the filter
+    // options go, and the denial message shows.
+    return;
+  } else if (outcome.kind === "failed") {
+    ctx.report("", outcome.message);
+  }
+  if (ctx.live.queued.size > 0 || after === null) {
+    return;
+  }
+  await decideDepartures(ctx, after, epoch);
+}
+
+// Packet 029 round 2 (finding 5): the deferred full load after a drag, with the live work that the
+// drag held. The cards of the held columns and of the held `task.left_board` frames are the
+// departure candidates. The load decides them as one batch.
+async function heldLoad(
+  ctx: Context,
+  held: WorkflowState[],
+  heldLeft: string[],
+  epoch: number,
+): Promise<void> {
+  const view = ctx.view();
+  const live = epoch === ctx.live.epoch && view !== null;
+  if (live) {
+    heldLeft.filter((id) => shows(view, id)).forEach((id) => ctx.live.departed.set(id, null));
+    for (const status of held) {
+      ctx.live.batch.add(status);
+      noteDeparted(ctx, status, (columnOf(view, status)?.items ?? []).map((item) => item.id));
+    }
+  }
+  const kind = await load(ctx, "background");
+  const after = ctx.view();
+  if (live && kind === "ok" && after !== null && epoch === ctx.live.epoch) {
+    // Round 9 (Codex item 3): the unit token of a deferred focus refresh has no epoch, so the
+    // departure lookups check the captured epoch themselves.
+    await decideDepartures(ctx, after, epoch);
+  }
+}
+
 export function useBoard(
   projectId: string,
   csrfToken: string,
@@ -410,8 +689,10 @@ export function useBoard(
   report: Report,
   notes: BoardNotes,
 ) {
-  const { busy, run } = useSerialQueue();
+  const { busy, working, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
+  // Packet 029 (RT-02, KX-01): the time of the last board or column answer that applied.
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const latest = useRef({ chosen, csrfToken, onSignedOut, report, notes });
   useLayoutEffect(() => {
     latest.current = { chosen, csrfToken, onSignedOut, report, notes };
@@ -419,7 +700,7 @@ export function useBoard(
   // Every member reads the current state when a unit runs, so one context serves every render.
   // The Board remounts for another project or user, so the project stays the same.
   const [ctx] = useState((): Context => {
-    const gate: DragGate = { active: false, deferred: false };
+    const gate: DragGate = { active: false, deferred: false, deferredLive: null };
     let shown: ApiResult<BoardView> | null = null;
     let mounted = false;
     let generation = 0;
@@ -431,14 +712,30 @@ export function useBoard(
       apply: (next) => {
         shown = next;
         setResult(next);
+        if (next.kind === "ok") {
+          setUpdatedAt(Date.now());
+        }
         if (DENIALS.has(next.kind)) {
           // Round 3 (AC-29): a denial applies at once. It ends the drag (the columns go), drops a
           // deferred load and a pending saved message, and clears the saved notice and link.
           gate.active = false;
           gate.deferred = false;
+          gate.deferredLive = null;
           context.moved = null;
+          // Round 8 (finding 3, AC17): the denial ends the queued units, as a purge does. A queued
+          // Create does not start, and a write that answers later reports nothing.
+          context.access += 1;
+          // Round 9 (Codex item 1): the ended units owned the pending live work. It goes too, so
+          // a later frame on the same connection queues its column again. The epoch stays.
+          const live = context.live;
+          [live.queued, live.held, live.heldLeft, live.left, live.batch].forEach((set) => set.clear());
+          live.departed.clear();
           latest.current.notes.denied();
         }
+      },
+      clear: () => {
+        shown = null;
+        setResult(null);
       },
       chosen: () => latest.current.chosen,
       generation: () => generation,
@@ -447,18 +744,28 @@ export function useBoard(
         generation += 1;
         reads.abort();
         reads = new AbortController();
+        context.live.departed.clear();
+        context.live.batch.clear();
+        context.live.queued.clear(); // round 4 (finding 7): the queued units of the old view go
       },
       request: async (call) => {
-        if (!mounted) {
+        // Round 4 (finding 3): the running unit's token is checked before each request and after
+        // each answer, so a live reload of a closed connection applies nothing.
+        const runningStale = () => context.running !== null && stale(context, context.running);
+        // Round 7 (DEC-48): every request carries the token of its session (packet 051), and the
+        // server answers a read of another session with 401 session_changed. The board needs no
+        // session gate of its own. A session end clears the token at once, so with no current
+        // session a queued unit, also a write with its own token, sends nothing.
+        if (!mounted || currentSession() === null || runningStale()) {
           throw new BoardClosed();
         }
         const answer = await call();
-        if (!mounted) {
+        if (!mounted || currentSession() === null || runningStale()) {
           // Review round 6: a 401 ends the session for the whole app, not only for this board
           // (packet 013). The app shell checks that the 401 belongs to the current session.
-          if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
-            latest.current.onSignedOut();
-          }
+          // Round 8 (finding 1): also for a stale unit, for example a live reload of a closed
+          // connection, before its answer is dropped.
+          forwardSignedOut(answer, latest.current.onSignedOut);
           throw new BoardClosed();
         }
         return answer;
@@ -467,17 +774,51 @@ export function useBoard(
         mounted = on;
       },
       signedOut: () => latest.current.onSignedOut(),
-      report: (notice, alert) => latest.current.report(notice, alert),
-      notes: () => latest.current.notes,
+      report: (notice, alert) => {
+        if (context.fresh()) {
+          latest.current.report(notice, alert);
+        }
+      },
+      notes: () =>
+        context.fresh() ? latest.current.notes : { saved: () => undefined, denied: () => undefined },
       drag: gate,
       moved: null,
+      live: {
+        epoch: 0,
+        queued: new Set(),
+        held: new Set(),
+        heldLeft: new Set(),
+        left: new Set(),
+        departed: new Map(),
+        batch: new Set(),
+      },
+      access: 0,
+      running: null,
+      fresh: () => context.running === null || !stale(context, context.running),
     };
     return context;
   });
-  // Every board unit runs in the queue and stops quietly when the board closed.
+  // Every board unit runs in the queue and stops quietly when the board closed. A background unit
+  // (round 2, finding 7) marks the board `working`, not `busy`.
+  // Round 3 (findings 1 and 5): each unit carries the generations of its enqueue. A stale unit
+  // does not start.
   const unit = useCallback(
-    (work: () => Promise<unknown>) => run(() => work().then(() => undefined, ignoreClosed)),
-    [run],
+    (work: () => Promise<unknown>, background = false, token: Token = { access: ctx.access }) =>
+      run(async () => {
+        if (stale(ctx, token)) {
+          return undefined;
+        }
+        ctx.running = token;
+        try {
+          await work();
+        } catch (error) {
+          ignoreClosed(error);
+        } finally {
+          ctx.running = null;
+        }
+        return undefined;
+      }, background),
+    [run, ctx],
   );
   // Round 3 (RT-02): a background load waits while a drag runs, and runs once after it.
   const background = useCallback(() => {
@@ -485,30 +826,147 @@ export function useBoard(
       ctx.drag.deferred = true;
       return Promise.resolve(undefined);
     }
-    return unit(() => load(ctx, "background"));
+    return unit(() => load(ctx, "background"), true);
   }, [unit, ctx]);
-  const dragState = useCallback(
-    (active: boolean) => {
-      ctx.drag.active = active;
-      if (!active && ctx.drag.deferred) {
-        ctx.drag.deferred = false;
-        void unit(() => load(ctx, "background"));
+  // Round 3 (finding 5): the full load after `subscribed`. It belongs to the connection and the
+  // access generation of its frame. A drag defers it with that token.
+  const liveLoad = useCallback(() => {
+    const token: Token = { access: ctx.access, epoch: ctx.live.epoch };
+    if (ctx.drag.active) {
+      ctx.drag.deferredLive = token;
+      return Promise.resolve(undefined);
+    }
+    return unit(() => load(ctx, "background"), true, token);
+  }, [unit, ctx]);
+  // Packet 029 (RT-02, DEC-31.4): queue one live reload unit for each column, unless the column
+  // already has a unit that has not started. During a drag they wait for the drop (RT-02).
+  const liveColumns = useCallback(
+    (columns: WorkflowState[], left: string[]) => {
+      if (ctx.drag.active) {
+        columns.forEach((status) => ctx.live.held.add(status));
+        left.forEach((id) => ctx.live.heldLeft.add(id));
+        return;
+      }
+      const view = ctx.view();
+      const statuses = new Set(columns);
+      for (const id of left) {
+        ctx.live.left.add(id);
+        const column = view?.board.columns.find((each) => each.items.some((item) => item.id === id));
+        if (column !== undefined) {
+          statuses.add(column.status);
+        }
+      }
+      const epoch = ctx.live.epoch;
+      for (const status of statuses) {
+        if (!ctx.live.queued.has(status)) {
+          ctx.live.queued.add(status);
+          const token: Token = { access: ctx.access, epoch, view: ctx.generation() };
+          void unit(() => liveReload(ctx, status, epoch), true, token);
+        }
       }
     },
     [unit, ctx],
   );
+  // Round 2 (finding 4): the live work of the connection goes, and its queued units do nothing.
+  const dropLive = useCallback(() => {
+    const live = ctx.live;
+    live.epoch += 1;
+    [live.queued, live.held, live.heldLeft, live.left, live.batch].forEach((set) => set.clear());
+    live.departed.clear();
+  }, [ctx]);
+  const dragState = useCallback(
+    (active: boolean) => {
+      ctx.drag.active = active;
+      if (active) {
+        return;
+      }
+      const held = [...ctx.live.held];
+      const heldLeft = [...ctx.live.heldLeft];
+      ctx.live.held.clear();
+      ctx.live.heldLeft.clear();
+      const live = ctx.drag.deferredLive;
+      ctx.drag.deferredLive = null;
+      const liveFresh = live !== null && !stale(ctx, live);
+      if (ctx.drag.deferred || liveFresh) {
+        // The full load reads every column, so the held column reloads add nothing. It decides
+        // the departures of the held work (round 2, finding 5). Round 3 (finding 5): a deferred
+        // live load of a closed connection or an older access generation does not run.
+        const token: Token = ctx.drag.deferred ? { access: ctx.access } : (live as Token);
+        ctx.drag.deferred = false;
+        const epoch = ctx.live.epoch;
+        void unit(() => heldLoad(ctx, held, heldLeft, epoch), true, token);
+      } else if (held.length > 0 || heldLeft.length > 0) {
+        liveColumns(held, heldLeft);
+      }
+    },
+    [unit, ctx, liveColumns],
+  );
+  // Packet 029 (AC-29 rules 2-4, AC-27 rule 19): `subscription.closed` and `view.refetch`. Drop
+  // every queued, held and deferred reload, stop the queued reads and abort the reads in flight
+  // (a new view generation), remove the board answer, then load the board again. A drag in
+  // progress ends with the columns.
+  const purge = useCallback(() => {
+    dropLive();
+    const dragging = ctx.drag.active;
+    ctx.drag.deferred = false;
+    ctx.drag.deferredLive = null;
+    ctx.moved = null;
+    ctx.access += 1; // round 3 (finding 1): queued actions and their continuations go
+    ctx.newView();
+    ctx.clear();
+    latest.current.notes.denied();
+    latest.current.report(dragging ? LOST_DRAG : PURGED, ""); // not a unit: always shown
+    void unit(() => load(ctx, "background"), true);
+  }, [unit, ctx, dropLive]);
+  // Packet 029 (AT-108, AC-29 rule 4): a session end drops every queued reload and stops the
+  // queued reads. Nothing is applied and nothing is loaded.
+  const dropQueued = useCallback(() => {
+    dropLive();
+    ctx.drag.deferred = false;
+    ctx.drag.deferredLive = null;
+    ctx.access += 1;
+    ctx.newView();
+  }, [ctx, dropLive]);
+
   useBoardLoads(unit, ctx, chosen, background);
   // Review round 6: a write that a child component sends (Create task) also runs in the queue and
   // through `request`. It resolves to null when the board closed, so the caller does nothing more.
   // The raw queue stays inside this hook, so no call site can bypass the guard.
+  // Round 3 (finding 1): a queued create of an older access generation does not start, and its
+  // answer after an access change is dropped.
   const guarded = useCallback(
-    <T,>(call: () => Promise<T>): Promise<T | null> =>
-      run(() => ctx.request(call).catch((error: unknown) => ignoreClosed(error) ?? null)),
+    <T,>(call: () => Promise<T>): Promise<T | null> => {
+      const token: Token = { access: ctx.access };
+      return run(async () => {
+        if (stale(ctx, token)) {
+          return null;
+        }
+        try {
+          const answer = await ctx.request(call);
+          if (stale(ctx, token)) {
+            // Round 8 (finding 1, generalising check): a write of an older access generation
+            // drops its answer, but its 401 still ends the session.
+            forwardSignedOut(answer, ctx.signedOut);
+            return null;
+          }
+          return answer;
+        } catch (error) {
+          return ignoreClosed(error) ?? null;
+        }
+      });
+    },
     [run, ctx],
   );
   return {
     result,
     busy,
+    working,
+    updatedAt,
+    liveColumns,
+    purge,
+    dropQueued,
+    dropLive,
+    liveLoad,
     guarded,
     refresh: (interaction: Interaction) =>
       interaction === "background" ? background() : unit(() => load(ctx, interaction)),
@@ -526,7 +984,7 @@ export function useBoard(
 // every view change (filter, sort or Done scope) starts a new view generation first, by one rule.
 // So an old read changes nothing and never decides the saved notice of the new view.
 function useBoardLoads(
-  unit: (work: () => Promise<unknown>) => Promise<undefined>,
+  unit: (work: () => Promise<unknown>, background?: boolean) => Promise<undefined>,
   ctx: Context,
   chosen: Chosen,
   background: () => Promise<undefined>,
@@ -554,6 +1012,6 @@ function useBoardLoads(
       loadedView.current = view;
       ctx.newView();
     }
-    void unit(() => load(ctx, interaction));
+    void unit(() => load(ctx, interaction), interaction === "background");
   }, [view, unit, ctx, mountInteraction]);
 }

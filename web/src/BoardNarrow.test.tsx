@@ -471,7 +471,7 @@ test("Cancel after a failed refresh gives focus to Refresh", async () => {
 
 // Finding 3, adversarial: with Create task gone and Refresh disabled by a pending load, focus
 // goes to the board heading, never to the page body.
-test("Cancel during a pending load after a failure gives focus to the board heading", async () => {
+test("Cancel during a pending background load after a failure gives focus to Refresh", async () => {
   stubViewport(true);
   const held = deferred();
   let reads = 0;
@@ -492,15 +492,13 @@ test("Cancel during a pending load after a failure gives focus to the board head
   focusWindow();
   await screen.findByText("The board could not be loaded. Try Refresh.");
   focusWindow();
+  // Packet 029 round 2 (finding 7): the background load leaves Refresh focusable but inactive, so
+  // the focus goes to Refresh, never to the page body.
   await waitFor(() =>
-    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    ),
+    expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-disabled")).toBe("true"),
   );
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Board" })),
-  );
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" })));
   held.resolve(json(board([card(1, "todo")])));
   await screen.findByText("T-1");
 });

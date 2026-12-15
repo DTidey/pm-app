@@ -15,6 +15,9 @@
 // Packet 047: the narrow view (KX-09). Below the board breakpoint, a labelled column selector with
 // counts chooses the one column that the board shows. The create form takes focus when it opens,
 // and Create task gets it back when the form closes.
+//
+// Packet 029: the live board (RT-01, RT-02, RT-07). useLiveBoard subscribes to the board topic
+// and queues the column reloads in the useBoard() queue. The indicator shows Live or Reconnecting.
 import { useEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
@@ -29,6 +32,8 @@ import { type BoardOrder, isSorted, parseOrder } from "./boardSort";
 import { DoneWindowNote } from "./DoneWindowNote";
 import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
+import { useLiveClient } from "./liveContext";
+import { LiveIndicator } from "./LiveIndicator";
 import {
   type BoardReturn,
   type Navigate,
@@ -42,6 +47,7 @@ import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
+import { useLiveBoard } from "./useLiveBoard";
 import { useNarrowView } from "./useNarrowView";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
@@ -82,7 +88,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
   const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const { createButton, refreshButton } = useCreateFocus(formOpen);
+  // Round 3 (finding 8): a live purge closes the form without the focus restoration of Cancel.
+  const purging = useRef(false);
+  const { createButton, refreshButton } = useCreateFocus(formOpen, purging);
   // KX-09: the column of the narrow view. It survives a reload and every board load.
   // Round 2 (AT-108): only the account of the confirmed session reads and writes it.
   const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId, me.id));
@@ -100,15 +108,39 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   // Round 3 (AC-29): a denied board read clears the saved notice, its task ID and the link.
   const notes: BoardNotes = {
     saved: setHidden,
+    // Round 4 (finding 4, AC-29): a denied board read (403 or 404) also closes the create form,
+    // with no focus move, and drops the filter options, as a live purge does. The denial message
+    // stays. `filterOptions` exists when a read answers.
     denied: () => {
       setNotice("");
       setHidden(null);
+      purging.current = formOpen;
+      setFormOpen(false);
+      filterOptions.reset();
     },
   };
   const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
-  const options = useFilterOptions(projectId, board.guarded, filtersOpen, onSignedOut);
-  const { result, busy } = board;
+  // Round 2 (finding 3): the options load only for a board that the user can read: an ok answer,
+  // or an unknown filter reference. After a purge, they load again only when such an answer is back.
+  const readable = board.result?.kind === "ok" || board.result?.kind === "invalid-reference";
+  const optionsWanted = filtersOpen && readable;
+  const filterOptions = useFilterOptions(projectId, board.guarded, optionsWanted, onSignedOut);
+  const options = filterOptions.options;
+  const { result, busy, working } = board;
   const shown = result?.kind === "ok" ? result.data : null;
+  const client = useLiveClient();
+  // Packet 029 round 2 (finding 3, AC-29 rule 3): the purge also closes the create form, with the
+  // project notes that it read, and drops the loaded filter options.
+  const liveActions = {
+    ...board,
+    purge: () => {
+      purging.current = formOpen;
+      setFormOpen(false);
+      filterOptions.reset();
+      board.purge();
+    },
+  };
+  const live = useLiveBoard(client, projectId, liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
@@ -157,6 +189,9 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
         </>
       )}
       {result !== null && <BoardHeader result={result} />}
+      {client !== null && shown !== null && (
+        <LiveIndicator live={live} updatedAt={board.updatedAt} />
+      )}
       {result !== null && result.kind !== "signed-out" && (
         <div className="actions">
           {writer && result.kind === "ok" && !formOpen && (
@@ -168,7 +203,11 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
             type="button"
             ref={refreshButton}
             disabled={busy}
+            aria-disabled={working || undefined}
             onClick={() => {
+              if (working) {
+                return; // round 2 (finding 7): background work keeps the focus, the action waits
+              }
               report("", "");
               void board.refresh("user");
             }}
@@ -212,6 +251,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           shown={shown}
           narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
+          working={working}
           onCancel={(reason) => report(reason, "")}
           onDragState={dragState}
           onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
@@ -263,7 +303,7 @@ function useLostDragNotice(
 // Create task when the form closes (KX-09). Round 2: after a failed load, Create task is gone, so
 // focus goes to Refresh. While a load runs, Refresh is disabled, so focus goes to the board
 // heading. Focus never falls to the page body.
-function useCreateFocus(formOpen: boolean) {
+function useCreateFocus(formOpen: boolean, purging: { current: boolean }) {
   const createButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -271,6 +311,12 @@ function useCreateFocus(formOpen: boolean) {
   const held = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     held.current = null;
+    if (purging.current && !formOpen) {
+      // Round 3 (finding 8): no focus move for a live purge (AC10).
+      purging.current = false;
+      wasOpen.current = false;
+      return;
+    }
     if (formOpen) {
       document.getElementById("task-title")?.focus();
     } else if (wasOpen.current && focusInFormOrBody()) {
@@ -278,7 +324,7 @@ function useCreateFocus(formOpen: boolean) {
       focusAfterForm([createButton.current, refreshButton.current]);
     }
     wasOpen.current = formOpen;
-  }, [formOpen]);
+  }, [formOpen, purging]);
   // Round 3: when that button goes away with the focus, focus goes on to Refresh or the heading.
   // Focus that the user moved elsewhere stays.
   useEffect(() => {
@@ -318,6 +364,9 @@ interface BoardColumnsProps {
   // KX-09: on a narrow viewport, the column selector and the one chosen column.
   narrow: NarrowView | null;
   busy: boolean;
+  // Packet 029 round 2 (finding 7): background work. No drag starts, and the controls stay
+  // focusable but ignore the action.
+  working: boolean;
   onCancel: (reason: string) => void;
   onDragState: (active: boolean) => void;
   onMove?: (card: TaskCard, status: WorkflowState, drop?: Placement) => void;
@@ -331,14 +380,15 @@ interface BoardColumnsProps {
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
 // KX-09: a narrow viewport shows the selector and only the chosen column, never four squeezed.
 function BoardColumns(props: BoardColumnsProps) {
-  const { shown, busy, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } = props;
+  const { shown, busy, working, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } =
+    props;
   const columns: Column[] = shown.board.columns;
   const { onCancel, onDragState, narrow } = props;
   const visible =
     narrow === null ? columns : columns.filter((column) => column.status === narrow.chosen);
   // Round 2: a layout change or a load that removes the dragged card ends the drag.
   const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
-  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, busy, view);
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, working, view);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -353,6 +403,7 @@ function BoardColumns(props: BoardColumnsProps) {
             column={column}
             filtered={filtered}
             moving={busy}
+            held={working && !busy}
             onMove={onMove}
             onReorder={onReorder}
             drag={drag}

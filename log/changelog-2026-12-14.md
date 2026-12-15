@@ -204,3 +204,92 @@
 
 ## Why the OpenAPI step uses path_format
 - The schema lists only top-level routes, by FastAPI's `path_format`. Joined mount paths can repeat a parameter name, and Starlette refuses to compile them. The step now lists the checked reads before it builds the schema, so a failure leaves no partly changed schema in the cache.
+
+# Packet 029, review round 4 (final, David, PM-113 A)
+
+## Why a loading tab reads /me again after a signal
+- Before its first answer, the tab has no user, so the round 3 receiver ignored the signal. Its pending answer can still show the account of before the signal (finding 1).
+- The boundary makes the pending answer stale, so only a read after the signal can show a user.
+
+## Why the request gate also checks the running token
+- The unit token was checked only when the unit started. A live reload in flight at a socket close still applied its answer (finding 3). `request()` now checks the token before each read and after each answer.
+
+## Why a REST denial runs the local purge
+- A 403 or 404 board read can come before the live control. The create form and the filter options then stay with project data (finding 4). The denial callback now closes them, and the denial message stays.
+
+## Why the bound of the departure check stays
+- David accepted the bound of 10 cards and 5 pages for each reload (PM-113 A). A `task.left_board` is a statement of the server, so it needs no check and counts outside the bound.
+
+# Packet 029, review round 5 (final, David, PM-114 A)
+
+## Why the doubt check lives in requestJson
+- An evicted tab keeps the user bar of A. After B signs in elsewhere, the cookie belongs to B, so a board read answers for B (blocker 1).
+- The first version checked the doubt in the board request gate. The generalising test showed that the create form reads use another path. `requestJson` serves every screen request, so the check now lives there.
+- `/me` uses `apiFetch` directly, so the check does not call itself.
+
+## Why a valid live frame ends the doubt
+- The server accepts `hello` only with the CSRF token of the session of the cookie. A valid frame after `hello` therefore proves that the cookie still belongs to the shown session.
+
+## Why only a live column reload turns a denial into the board purge
+- The column read checks the same project access as the board read (blocker 2). The reload after a user reorder keeps the alert of packet 017, which tells the user what happened to the action.
+
+# Packet 029, review round 6 (last, David, PM-115 A)
+
+## Why a /me check no longer ends a doubt
+- An evicted tab has no live connection. After one `/me` check confirms A, B can still sign in elsewhere before any signal arrives (blocker 1).
+- A valid live frame proves the session of the CSRF token at that moment, and the server closes the connection at a session end. So only that frame ends the doubt.
+
+## Why a 401 skips the doubt check
+- A 401 proves that the session ended. With the check first, a failing `/me` turned the 401 into a plain failure, and the create form kept its project notes (blocker 2).
+
+## Why the restored-tab case waits for a stable view
+- The first round 6 run of `make e2e-dev` failed the restored-tab case on a frame of A before the sign-out. The fresh document of tab two made tab one mount again.
+- Those reads now wait for the `/me` checks of the doubt, so they render later, after the recorder started. The frame belongs to the valid session of A. The case now starts the recorder when the view of tab one is stable.
+
+# Packet 029, review round 7 (DEC-48, David, PM-117 A)
+
+## Why the client session checks went
+Packet 051 binds every read to its session. The server answers a read of another session with `401 session_changed`. So the request gate, the session doubt and the `/me` check of each board answer protect nothing more. They cost one `/me` read for each screen answer of an evicted tab, and they caused the races of rounds 5 and 6.
+
+## Why the board checks for no current session
+`endSession()` of packet 051 clears the token at once. A check against the token of the mount broke the same-user token rotation of packet 051. A create form sends its own write token, which packet 051 lets win. So the board refuses every request while no session is current.
+
+## Why the session-end signal stays
+A tab without a live connection, for example after a 4003, keeps the cards of A on the screen until its next read. The content-free signal clears it at once. A receiving tab does not post again, so the signal does not chain between tabs.
+
+## Why the fresh-document signal went
+It made every signed-in sibling tab mount again at each new tab, and an open create form lost its text. DEC-48 already stops a read of A from showing data of B. The evicted-tab E2E case now reaches the account-change purge through a reconnect: the server refuses the `hello` of A with 1008.
+
+## Why the second account-switch case uses a silent live mock
+With live delivery, the 4001 clears tab one before its held read of A answers. The case then cannot show the `401 session_changed` evidence of packet 051. The first case keeps the strict frame check with live delivery.
+
+# Packet 029, review round 8 (Codex review of d20eeb2)
+
+## Why a stale answer still reports its 401
+A unit becomes stale when its connection or its access generation changes. Its answer then changes nothing on the board. A `401` is not board data: it says that the session ended. The app shell decides whether the `401` belongs to the current session, so the board reports it before it drops the answer.
+
+## Why a denial advances the access generation
+A purge already ends the queued units with a new access generation. A denial is the same kind of change. Without it, a queued Create sent after the access loss, and its follow-up load replaced the denial message.
+
+## Why read() returns the promise of the applied answer
+The live client waits for the promise of `check` before its next retry. The promise ends after the answer applies. So a refused handshake of an older session opens no socket with the old token before `/me` decides.
+
+## Why the Create test refuses only the write
+The purge load after `view.refetch` also finds the session end when the server refuses it. So the stub answers the reads of A with the board of A, and only the Create answer tells the tab of the switch.
+
+# Packet 029, review round 9 (Codex review of 8105d42)
+
+## Why a denial clears the pending live work
+A denial ends the queued units with a new access generation. Their columns stayed in the set of queued columns. A later frame for such a column was then skipped. The connection generation stays, because the connection itself is still open.
+
+## Why a denied column page ends the departure check
+The column read checks the project access, as the board read does. A 403 or 404 there means that the project is gone for the user. The board then applies the denial at once. A denied task read keeps its meaning: the card left the board (PM-113 A).
+
+## Why the departure lookups carry the connection generation
+A focus refresh that a drag deferred runs with a token that has no connection generation. So `request()` cannot see a socket close. The departure check now compares the generation that it captured before each lookup.
+
+## Why Load more and the reorder reload apply the denial
+Packet 017 showed a column message for a 403 or 404 of these reads. The cards of the project then stayed on the screen. AC-29 asks that a lost access removes them, so every column read of the current board now applies the board denial.
+
+## Why the App tests confirm a late board subscribe
+The fake server confirms only the subscribe messages that exist when the socket opens. Under load, the board effect subscribes after the open. Its subscription then stays unconfirmed, and the board never shows Live. The helper waits for that subscribe and confirms it. The application code does not change.

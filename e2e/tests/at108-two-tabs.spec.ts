@@ -1,9 +1,9 @@
 // Packet 034 AC1 (AT-108, AC-29, DEC-29.5): user A has two tabs, with a board and a task page.
 // A signs out in one tab. Both tabs clear the history state, the stored data and every view of
-// A. The other tab learns of the sign-out at its next focus. The live part, a push to the other
-// tab at once, is packet 029. Round 3: seeded entries in both tabs and the board return state of
-// tab two prove the purge. User B then signs in, and the shared storage is empty before B's first
-// signed-in view.
+// A. Packet 029: the live channel tells the other tab at once (close code 4001), so it clears
+// with no focus, and every frame of both tabs passes the strict check. Round 3: seeded entries in
+// both tabs and the board return state of tab two prove the purge. User B then signs in, and the
+// shared storage is empty before B's first signed-in view.
 import { expect, test } from "@playwright/test";
 
 import {
@@ -24,10 +24,9 @@ import {
   recordTabs,
   returnState,
   seedBrowserStorage,
-  shownText,
-  staleFrames,
   storedSeeds,
   visibleData,
+  waitForStableView,
 } from "./browser-state";
 import { forbiddenTexts } from "./leaks";
 import {
@@ -38,7 +37,6 @@ import {
   escapeRegExp,
   signIn,
   signOut,
-  signedInText,
 } from "./support";
 
 const person = USERS.owner;
@@ -111,9 +109,11 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
 
   const reportsOne = tabs.reportsOf(one);
   const reportsTwo = tabs.reportsOf(two);
-  const shownBefore = await shownText(two);
   await test.step("A signs out in tab one: tab one shows the signed-out page", async () => {
     await focusTab(context, one);
+    // Packet 029: the focus refresh of tab one ends first. Its answer renders the view of the
+    // still valid session, before the sign-out.
+    await waitForStableView(one);
     tabs.arm();
     const writesBefore = historyWrites.length;
     endFrom = writesBefore;
@@ -129,18 +129,16 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
     expect(await storedSeeds(one), "seeded entries of tab one after the sign-out").toEqual([]);
   });
 
-  await test.step("tab two gets the focus: the sign-in link, no return state, no seeds", async () => {
-    // Tab two still holds its own session storage until it learns of the sign-out.
-    expect(await storedSeeds(two), "the session storage of tab two before its focus").toEqual([
-      "sessionStorage",
-    ]);
-    await focusTab(context, two);
+  await test.step("tab two clears at once, with no focus: the sign-in link, no return state, no seeds", async () => {
+    // Packet 029: the live channel ends the session of tab two (4001). The tab hides, reads /me
+    // and purges. The test never gives tab two the focus before this check.
     await expectSignedOut(two, forbidden);
     expect(await returnState(two), "the board return state of tab two").toBeNull();
     expect(await storedSeeds(two), "seeded entries of tab two after the sign-out").toEqual([]);
   });
 
   await test.step("Back in tab two: no data of A", async () => {
+    await focusTab(context, two);
     await two.goBack({ waitUntil: "commit" });
     await expectSignedOut(two, forbidden);
   });
@@ -167,17 +165,13 @@ test("sign-out in one tab clears the signed-in state in both tabs (AT-108)", asy
   await expectSignedInAs(one, second, forbiddenForSecond, hiddenForSecond);
 
   await test.step("no frame of either tab after the sign-out showed data of A", async () => {
-    // Tab one clears before it renders. Tab two learns of the sign-out at its focus (focusLeaks,
-    // the known gap until packet 029, David, PM-23 A).
-    const userBar = signedInText(person);
+    // Both tabs clear before they render (packet 029 replaces the focus check of packet 034, PM-23
+    // A): no frame of either tab after the sign-out shows any text of A.
     const leaks = [
       ...reportsOne.leaks(0, forbidden, signInFrom),
       ...reportsOne.leaks(signInFrom, forbiddenForSecond),
-      ...reportsTwo.focusLeaks(0, forbidden, userBar, shownBefore),
+      ...reportsTwo.leaks(0, forbidden),
     ];
-    const stale = staleFrames(reportsTwo.reports, userBar);
-    console.log(`two tabs: frames of tab two before it heard of the sign-out: ${stale}`);
-    test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with signed-in content or data of A after the sign-out").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), forbidden);
     const second = { from: secondFrom, account: secondAccount, hidden: hiddenForSecond };

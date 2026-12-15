@@ -287,6 +287,19 @@ Release policy:
   - each case has an ID, basis, setup, action, one expected outcome, sources, planned evidence and the state Not run
   - coverage tables: 268 cases cite a test on main. 102 wait for packets 029, 030, 032, 033 or 049. 72 are gaps with no full evidence
   - the deferred parts, the parts that wait for a decision, open items, and six questions for David on 06 and 03. Documentation only. No requirement, test or code changes.
+- The live project board in the web client (packet `029-live-board`, RT-01, RT-02, RT-07, KX-01, AC-29, AT-62, AT-96, AT-107, AT-108):
+  - one live connection to `/api/v1/live` for each signed-in tab. The client sends `hello` with the CSRF token, subscribes again after each reconnect and reconnects with backoff from 1 to 30 seconds with jitter. 60 seconds without a frame start a reconnect. A page closes its socket at `pagehide`
+  - the board subscribes to its topic. A `column.changed` frame opens a 300 ms window. Then each named column gets one reload in the board queue, with the current filters. During a drag, the reloads wait for the drop. A card that leaves the board gives a short notice that names no task
+  - the board shows Live, or Reconnecting with the time of the last update. After each confirmed subscription, the board loads again, so a reconnect needs no replay
+  - `subscription.closed` and `view.refetch` purge the board at once: queued reloads go, the cards go, a drag ends, and the board loads again
+  - a 4001 close hides the tab before the next paint, drops every queued reload and reads `/me`. So a sign-out, an account switch or a session expiry clears every tab at once, with no focus
+  - the AT-108 Playwright cases two tabs, account switch and session expiry use the strict frame check. The screen 401 case keeps the focus check with a silent live mock. A new Playwright case shows a move and a reorder of one user on the board of another user
+  - API test for AT-96: a reorder sends `column.changed` with `order` to a second board subscriber
+  - API test for AT-132: after a restart of the API process with open connections, the board matches the saved state, with no replay
+  - review round 2: a 4001 unmounts every screen before `/me`. A close before the first valid frame checks `/me` before the next retry. Tabs share a session-end signal over `BroadcastChannel` that holds no user data. Every close drops the queued and held reloads of the old connection. The board purge also closes the create form and drops the filter options. Background work keeps the board controls focusable.
+  - review rounds 3 to 6: every queued board unit carries its access, connection and filter generations, and a stale unit sends and reports nothing. A denied board read or live column reload runs the board purge. The client checks each inferred departure through the API, within a bound of 10 cards and 5 pages (PM-113 A). Every `task.left_board` gets its notice
+  - review round 7 (DEC-48, packet 051): the server binds every read to its session. So the client session-doubt checks, the request gate and the fresh-document signal are gone. A 401, a 4001 close and a content-free signal of another tab take the session-end path of packet 051. The screens close, the board data goes, and `/me` decides. No server code change and no new dependency.
+  - review rounds 8 and 9: a stale board unit still reports its 401. The next live retry waits for the `/me` answer. Every column read of the current board applies the board denial on a 403 or 404, and the denial ends the queued units. The departure lookups stop at a socket close.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

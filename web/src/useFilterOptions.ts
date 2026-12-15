@@ -35,17 +35,21 @@ async function allPeople(projectId: string, guarded: Guarded): Promise<ApiResult
   }
 }
 
+// Packet 029 round 2 (finding 3, AC-29 rule 3): `reset` drops the loaded options after a board
+// purge. A load that started before the reset applies nothing, and the next opening loads again.
 export function useFilterOptions(
   projectId: string,
   guarded: Guarded,
   open: boolean,
   onSignedOut: () => void,
-): FilterOptions {
+): { options: FilterOptions; reset: () => void } {
   const [options, setOptions] = useState<FilterOptions>(NOT_LOADED);
   const started = useRef(false);
+  const round = useRef(0);
   // Review round 2: a 401 ends the session right after its own answer. The loader does not
   // wait for another request first, and it sends nothing more.
   const load = useCallback(async () => {
+    const mine = round.current;
     const teams = await guarded(() => listVisibleTeams("background"));
     if (teams === null) {
       return; // the board closed
@@ -62,17 +66,27 @@ export function useFilterOptions(
       onSignedOut(); // allPeople stops at the first page that answers 401
       return;
     }
+    if (mine !== round.current) {
+      return; // a purge came during the load
+    }
     setOptions({
       teams: teams.kind === "ok" ? teams.data : null,
       people: people.kind === "ok" ? people.data : null,
       failed: teams.kind !== "ok" || people.kind !== "ok",
     });
   }, [projectId, guarded, onSignedOut]);
+  const [resets, setResets] = useState(0);
   useEffect(() => {
     if (open && !started.current) {
       started.current = true;
       void load();
     }
-  }, [open, load]);
-  return options;
+  }, [open, load, resets]);
+  const reset = useCallback(() => {
+    round.current += 1;
+    started.current = false;
+    setOptions(NOT_LOADED);
+    setResets((count) => count + 1);
+  }, []);
+  return { options, reset };
 }

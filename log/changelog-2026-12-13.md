@@ -153,3 +153,105 @@
 
 ## Why the checker reads the commit
 - A test that exists only on a branch is not evidence on main. `git show dfc61a1:<path>` reads the file as main had it.
+
+# Packet 029, live project board
+
+## Why one connection for the whole session, not only on a board
+- The 4001 close is the signal that clears a background tab at once (AT-108, the live parts). A tab on My tasks or a task page needs it too.
+- Packet 030 and packet 032 add their subscriptions to the same connection.
+
+## Why a 4001 close reuses the resume path
+- Packet 034 round 3 built the resume path: a new boundary, the hide with `flushSync` before the next paint, then `/me`.
+- The `/me` path already holds the purge, the account switch, the history account and the column choice purge. A second purge path can drift from it.
+- A session that ended never becomes valid again, so a 4001 always ends the session of the tab. The `/me` answer then decides between "signed out" and "another session".
+
+## Why the live client drops its work before it reports the end
+- The board drops its debounce timer, its held reloads and its queued reads first (a new view generation). Then the app hides the tab.
+- So no queued refetch goes out after the session end (AC-29 rule 4, RT-07). A web test holds one reload in flight and queues another, then sends the 4001: no second request goes out.
+
+## Why the board loads again after every `subscribed`
+- The server sends events only after the subscribe snapshot (packet 028, cutoff). A board load that started before `subscribed` can miss a change that committed between the two.
+- A load after `subscribed` misses nothing. It costs one more board read when a board opens. It also is the reconnect refetch of RT-07.
+
+## Why every live reload waits during any drag
+- RT-02 and ARCHITECTURE.md 6.6 hold the reloads that affect the dragged card. A reload of another column can still move the drop target under the pointer.
+- KX-09: "Do not ... move cards underneath an ongoing drag." Holding all reloads is the simple rule that meets both.
+
+## Why the 300 ms window does not restart
+- A window that restarts on each frame never ends under a steady stream of frames. RT-01 needs the change within about 1 second.
+
+## Why the departure notice names no task
+- A card can leave because the user can no longer read it, for example after a project-link move. AC-29 rule 3: the client removes that data. A notice with the display ID shows it again.
+
+## Why a 4003 close does not reconnect at once
+- The server closes the oldest connection of a session when the eleventh opens. With 11 tabs, each reconnect pushes out another tab, which reconnects in turn.
+- The client reconnects at the next `visibilitychange` to visible or `online`, so the tab that the user looks at takes the slot.
+
+## Why the client closes its socket at `pagehide`
+- Chromium does not keep a page with an open WebSocket in the back-forward cache. The AT-108 restored-tab cases need the cache.
+- A restored page sets the session to "loading", so the app opens a new client after `/me`.
+
+## Why the screen 401 case keeps the focus check
+- The case tests the order of a screen 401 and the `/me` 401 at a focus. With a live channel, the 4001 ends the session before the focus, so the order never happens.
+- The case routes the live connection to a silent Playwright mock (`routeWebSocket`). The tab then models a tab without live delivery, for example on a network that blocks WebSocket. AC-29 rule 9 still covers the view that it shows until the focus.
+
+## The close code of a server restart
+- Uvicorn closes an open WebSocket with 1012 when the process stops (`api/tests/test_live_restart.py`). The client reconnects on every code except 4001 and 4003, so the test asserts only "not 4001".
+
+## Backoff values
+- ARCHITECTURE.md 6.8 (P): "Exponential backoff with jitter, 1 to 30 seconds". Retry k waits a random time between half and all of min(30 s, 2^k s), at least 1 second. The first frame of a connection resets k, because it proves that the server accepted `hello`.
+
+# Packet 029, review round 2
+
+## Why a 4001 unmounts the screens instead of hiding them
+- A hidden screen keeps its request queue. A queued full read takes the new view generation when it starts, so it can send while `/me` waits (finding 1).
+- An unmount closes the request gate of every screen in the same event task. The last user stays known, so `/me` still decides between a purge, an account switch and a fresh mount.
+- The cost: the same user in a new session loses unsaved text. A session end discards it under AC-29 anyway.
+
+## Why the session signal holds no data (PM-108 A)
+- A receiver must not trust a message: another script of the same origin can post on the channel. So any message only starts the purge and the `/me` read, which the server answers.
+- A tab posts only when it leaves a signed-in state. A receiver that is already signed out ignores the signal. So the posts end after one round.
+
+## Why a 403 from /me counts as a session end
+- PM-108 A names it. When a tab keeps its session on a 403 and posts the signal, each read of a sibling starts the siblings again.
+
+## Why background work uses aria-disabled
+- A disabled button loses the focus, and the browser moves it to the page body (finding 7). `aria-disabled` keeps the focus and tells a screen reader that the control is inactive.
+- A user action still disables the controls, as packet 013 built. Only the queue knows which unit is background work, so the queue tracks both counts.
+
+## Why an incomplete column gives no departure notice
+- After a reload, a card can be missing from the loaded range because it moved after the range, not because it left (finding 6). The client cannot tell the two apart without another read.
+- A `task.left_board` frame is the server saying that the card left, so it always counts.
+
+## Why the options wait for a readable board
+- After a purge, the reload can be a denial. Options of a denied board are of no use, and their read only gives another denial.
+
+## Why the session channel closes at pagehide
+- The first round 2 run of `make e2e-dev` failed three back-forward cache cases. Chromium gave the reason `BroadcastChannelOnMessage`: a cached page whose channel receives a message leaves the cache.
+- The channel now closes at `pagehide`, as the live socket does. A restored page opens it again before its `/me` read.
+
+## Why the evicted-tab case opens plain sockets
+- The first version opened eleven board tabs. In one run, Chromium never started the navigation of the eleventh tab, and the page stayed blank.
+- The case now opens ten plain sockets from a second tab of the same session. The server counts them toward the session limit, so the board tab is still the oldest and closes with 4003.
+
+# Packet 029, review round 3
+
+## Why one gate and one token
+- Findings 1, 2, 3 and 5 are one fault: work of an old connection, access state or session runs after the change.
+- The session gate closes in the same call that learns of the end. React commits the unmount later, so an unmount alone leaves a gap.
+- Each queued unit carries the access generation, and a live unit also the connection generation. A unit checks its token when it starts, and a write checks it again when it answers.
+
+## Why a 4001 purges before /me
+- A 4001 is a confirmed end of the session. The same user then signs in to a new session, so the search term and the stored state of the old session go (finding 3).
+- The epoch advances at the 4001, so a late 401 of an old screen no longer matches the current session.
+
+## Why a fresh document posts session-changed (PM-109 A)
+- A sign-in of B in a fresh tab ends the session of A on the server. A tab of A after a 4003 has no socket for the 4001, and a fresh document does not know A.
+- So every fresh document posts at its first confirmed user. A sibling with the same user mounts its screens again. The cost: an open create form of the sibling loses its text.
+
+## Why the departure check reads the API
+- A missing card can sit after the loaded range, or in a column that the client did not reload yet (finding 7). Only the server knows whether the card still matches.
+- The check reads the task, then the pages of its column with the board filters. It stops at 10 cards and 5 pages, and then it gives no notice.
+
+## Why positional buttons use aria-disabled
+- A live reorder can make the focused card first. A disabled Up button then loses the focus (finding 8). `aria-disabled` keeps the focus and tells a screen reader that the button is inactive.

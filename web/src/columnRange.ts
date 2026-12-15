@@ -11,10 +11,17 @@ export type ColumnFetch = (
 export type RangeResult =
   | { kind: "ok"; page: ColumnPage; items: BoardColumn["items"] }
   | { kind: "signed-out" }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string; denied?: Denial };
+
+// Packet 029 round 5 (blocker 2): a 403 or 404 of a column read. The column read checks the same
+// project access as the board read, so a live reload treats it as a board denial.
+export type Denial = "forbidden" | "not-found";
 
 // The result of a column reload, for a message. "silent": the user is signed out.
-export type ReloadOutcome = { kind: "ok" } | { kind: "failed"; message: string } | { kind: "silent" };
+export type ReloadOutcome =
+  | { kind: "ok" }
+  | { kind: "failed"; message: string; denied?: Denial }
+  | { kind: "silent" };
 
 const FIRST_PAGE = 50;
 const MAX_PAGE = 200;
@@ -44,7 +51,11 @@ async function attempt(fetch: ColumnFetch, loaded: number): Promise<Attempt> {
       return { kind: "retry" };
     }
     if (outcome.kind !== "ok") {
-      return { kind: "failed", message: RELOAD_FAILURES[outcome.kind] ?? RELOAD_FAILED };
+      const message = RELOAD_FAILURES[outcome.kind] ?? RELOAD_FAILED;
+      if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
+        return { kind: "failed", message, denied: outcome.kind };
+      }
+      return { kind: "failed", message };
     }
     items = [...items, ...outcome.data.items];
     const cursor = outcome.data.next_cursor;

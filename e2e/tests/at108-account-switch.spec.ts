@@ -1,8 +1,9 @@
 // Packet 034 AC4 (AT-108, AC-29, DEC-29.5): an account switch to a second Dex user in the same
 // browser, with no sign-out. User A has a search term (packet 037), a My tasks filter and a board
 // filter (packet 024) in two tabs. User B signs in in a third tab, and the callback ends the
-// session of A. Each tab of A shows only B at its next focus: no search term, no filter and no
-// data of A.
+// session of A. Packet 029: the live channel ends the connections of A at once (4001), so each
+// tab of A shows only B with no focus: no search term, no filter and no data of A. Every frame
+// passes the strict check, and the old page of A sends no read after the switch.
 import { type Page, type Request, type Route, expect, test } from "@playwright/test";
 
 import {
@@ -28,9 +29,9 @@ import {
   returnState,
   seedBrowserStorage,
   shownText,
-  staleFrames,
   storedSeeds,
   visibleData,
+  waitForStableView,
 } from "./browser-state";
 import { MY_TASKS, type Named, PROJECTS, USERS, card, column, signIn, signedInText } from "./support";
 
@@ -44,6 +45,8 @@ const SEARCH_TERM = "Private budget";
 const TEXT_TERM = "page list";
 const KNOWN_TASK = "Agree the page list";
 const SEARCH_LABEL = "Search projects and tasks";
+// Packet 029: the live endpoint (web/src/live.ts).
+const LIVE = /\/api\/v1\/live$/;
 // Any document outside the application. Leaving a page by a normal navigation puts its document
 // in the back-forward cache.
 const OTHER_DOCUMENT = "/dex/.well-known/openid-configuration";
@@ -130,17 +133,21 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await three.goto(OTHER_DOCUMENT);
   });
 
+  // Packet 029 round 3 (PM-109 A): the fresh document of tab three posted "session-changed", so
+  // tabs one and two of A mounted their screens again. Their answers belong to the valid session
+  // of A. The hold of the task reads and the recorder start when both views are stable.
+  await waitForStableView(one);
+  await waitForStableView(two);
   // Round 2 (packet 048): the history writes of tab two after the switch, and each read of the
   // known task by tab two, with the number of those writes at its request and at its answer.
   const switchMark = historyWrites.length;
   const tabTwoWrites = () => historyWrites.slice(switchMark).filter((write) => write.page === two);
   const knownTaskPath = `/api/v1/tasks/${firstData.tasks.find((task) => task.title === KNOWN_TASK)?.id}`;
-  // Round 4 (packet 048): tab two holds each read of the known task after the switch. Each read has
-  // its own release, so the test releases the reads after the purge first, and the old read from
-  // before the purge last. The released reads get the real answer of the server.
+  // Round 4 (packet 048): tab two holds each read of the known task after the switch. Packet 029:
+  // the live channel purges the tab before any read of the old page, so no read from before the
+  // purge exists. The released reads get the real answer of the server.
   const hold = await holdTaskReads(two, knownTaskPath, () => tabTwoWrites().length, continueRead);
 
-  const shownBefore = [await shownText(one), await shownText(two)];
   const secondData = await test.step("tab three: B signs in through Dex in the same browser", async () => {
     tabs.arm();
     await focusTab(context, three);
@@ -158,8 +165,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   const notInAddresses = [...forbidden, TEXT_TERM];
   await expectSignedInAs(three, second, forbidden, hiddenForSecond);
 
-  await test.step("tab one gets the focus: B on My tasks with the default filters", async () => {
-    await focusTab(context, one);
+  await test.step("tab one shows B with no focus: My tasks with the default filters", async () => {
     await expectSignedInAs(one, second, forbidden, hiddenForSecond);
     await expect(one.getByRole("heading", { name: MY_TASKS })).toBeVisible();
     expect(new URL(one.url()).search, "the filter of A in the address").toBe("");
@@ -170,6 +176,7 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   });
 
   await test.step("tab one goes Back to the search entry of A: the prompt, no results", async () => {
+    await focusTab(context, one);
     await one.goBack({ waitUntil: "commit" });
     await expect(one).toHaveURL(/\/search$/);
     await expect(one.getByText(/^Enter a project name, a task title/)).toBeVisible();
@@ -184,20 +191,21 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
     await expectSignedInAs(one, second, forbidden, hiddenForSecond);
   });
 
-  await test.step("tab two gets the focus: B on the task page, with no return state of A", async () => {
-    await focusTab(context, two);
+  await test.step("tab two shows B with no focus: the task page, with no return state of A", async () => {
     const evidence = await expectOwnOpeningOfB(two, hold, tabTwoWrites, firstAccount, {
       bar: signedInText(second),
       heading: new RegExp(`^${KNOWN_TASK} `),
       check: () => expectSignedInAs(two, second, forbidden, hiddenForSecond),
       realProject: website.id,
       writtenProject: website.id,
+      oldRead: "none",
     });
     secondAccount = evidence.account;
     expect(await storedSeeds(two), "the session storage of tab two").toEqual([]);
   });
 
   await test.step("B returns to the board from the task: the filter stays empty", async () => {
+    await focusTab(context, two);
     await two.getByRole("link", { name: "Back to board" }).click();
     await expect(column(two, "To Do")).toBeVisible();
     // Round 4 (packet 048): the board of packet 034, Website relaunch, with no query and only the
@@ -252,17 +260,12 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   });
 
   await test.step("no frame of any tab after the switch showed data of A", async () => {
-    // Tab three shows only B after the switch. Tabs one and two learn of the switch at their
-    // focus (focusLeaks, the known gap until packet 029, David, PM-23 A).
-    const userBar = signedInText(first);
+    // Packet 029 replaces the focus check of packet 034 (PM-23 A): every tab uses the strict check.
     const leaks = [
-      ...tabs.reportsOf(one).focusLeaks(0, forbidden, userBar, shownBefore[0]),
-      ...tabs.reportsOf(two).focusLeaks(0, forbidden, userBar, shownBefore[1]),
+      ...tabs.reportsOf(one).leaks(0, forbidden),
+      ...tabs.reportsOf(two).leaks(0, forbidden),
       ...tabs.reportsOf(three).leaks(0, forbidden),
     ];
-    const stale = [one, two].map((page) => staleFrames(tabs.reportsOf(page).reports, userBar));
-    console.log(`account switch: frames of tabs one and two before the switch check: ${stale}`);
-    test.info().annotations.push({ type: "frames before the session check", description: `${stale}` });
     expect(leaks, "frames with data of A after the switch").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), notInAddresses);
     // Round 2 (packet 048): after the switch, every write holds only the account of B and no ID
@@ -276,6 +279,9 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
   });
 });
 
+// Packet 029 round 7 (DEC-48): this case keeps the server evidence of packet 051. Its tab one has
+// no live delivery (a silent live mock), so it learns of the switch at its focus, and its old read
+// of A gets 401 session_changed from the server.
 // Round 4 (packet 048): the task opening of B comes from the answer to B, not from the memory of
 // A. A and B read the same task in the same project, so the test changes the project of the
 // answer to B: the held reads get the real answer with Data warehouse as the project. B reads Data
@@ -283,7 +289,11 @@ test("an account switch in the same browser shows none of the data of A (AT-108)
 test("after an account switch the task opening comes from the answer to B (AT-108)", async ({
   context,
 }) => {
+  // Packet 029 round 7: the live connection opens, but the mock never sends a frame or a close.
+  await context.routeWebSocket(LIVE, () => undefined);
   const historyWrites = await recordHistoryWrites(context);
+  // Packet 029 round 2 (finding 9): the strict frame check of both tabs around the switch.
+  const tabs = await recordTabs(context);
   const [one, two] = [await context.newPage(), await context.newPage()];
 
   const firstData = await test.step("A signs in in tab one and opens the known task from the board", async () => {
@@ -316,6 +326,7 @@ test("after an account switch the task opening comes from the answer to B (AT-10
 
   const secondData = await test.step("tab two: B signs in through Dex in the same browser", async () => {
     await focusTab(context, two);
+    tabs.arm();
     await two.goto("/auth/login");
     await loginOnDex(two, second);
     return visibleData(two);
@@ -333,8 +344,14 @@ test("after an account switch the task opening comes from the answer to B (AT-10
       check: () => expectSignedInAs(one, second, forbidden, hiddenForSecond),
       realProject: website.id,
       writtenProject: warehouse.id,
+      oldRead: "released",
     });
     secondAccount = evidence.account;
+  });
+
+  await test.step("no frame of either tab after the switch showed data of A", async () => {
+    const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...tabs.reportsOf(two).leaks(0, forbidden)];
+    expect(leaks, "frames with data of A after the switch").toEqual([]);
   });
 
   // Packet 051 round 2 (DEC-48): the old read of A carries the token of A. The server answers its
@@ -454,11 +471,11 @@ async function holdTaskReads(page: Page, path: string, writes: () => number, ans
   return {
     held,
     loads,
+    releaseBeforePurge: () => held.filter((read) => read.requested === 0).forEach((read) => read.release()),
     releaseAfterPurge: () => {
       passAfterPurge = true;
       held.filter((read) => read.requested >= 1).forEach((read) => read.release());
     },
-    releaseBeforePurge: () => held.filter((read) => read.requested === 0).forEach((read) => read.release()),
     stop: async () => {
       held.forEach((read) => read.release());
       await page.unroute(isPath, hold);
@@ -483,11 +500,14 @@ interface OpeningChecks {
   // The project of the task as B reads it, and the project that the opening of B must name.
   realProject: string;
   writtenProject: string;
+  // Packet 029 round 7: "none" when the live channel purges the tab before any read of the old
+  // page. "released" when the tab has no live delivery, so its focus sends the old read of A.
+  oldRead: "none" | "released";
 }
 
 // Round 4 (packet 048): the task page of B after the switch, with the held reads. The state stays
 // null while they wait. The reads after the purge go first, and the opening of B follows them.
-// The old read from before the purge goes last, and it changes neither the state nor the view.
+// Packet 029: the old page of A sends no read after the switch (expectNoOldRead).
 async function expectOwnOpeningOfB(
   page: Page,
   hold: TaskReadHold,
@@ -508,7 +528,11 @@ async function expectOwnOpeningOfB(
   const opened = (write: HistoryWrite) => JSON.stringify(write.state ?? null).includes("openingTaskId");
   await expect.poll(() => writesOf().some(opened), "a task opening write").toBe(true);
   const writes = writesOf();
-  await expectOldReadChangesNothing(page, hold, writesOf);
+  if (checks.oldRead === "released") {
+    await expectOldReadChangesNothing(page, hold, writesOf);
+  } else {
+    expectNoOldRead(hold);
+  }
   const loads = [...hold.loads];
   await hold.stop();
   const own = await ownTaskOpening(page);
@@ -527,6 +551,16 @@ async function expectOwnOpeningOfB(
   expectWriteOrder(writes, loads, expected, releasedAt);
   await expect.poll(() => returnState(page), "only the task opening of B").toEqual(expected);
   return { account };
+}
+
+// Packet 029 (closes the known gap of packet 048, PM-23 A): the live channel purges the tab of A
+// before the tab gets the focus, so the old page of A sends no read of the known task. Every read
+// of the tab starts after the purge.
+function expectNoOldRead(hold: TaskReadHold) {
+  const old = hold.held.filter((read) => read.requested === 0).map((read) => read.outcome);
+  expect(old, "a read of the old page of A from before the purge").toEqual([]);
+  const ended = hold.loads.filter((load) => load.requested === 0);
+  expect(ended, "an ended read from before the purge").toEqual([]);
 }
 
 // Round 4 (F3): release the old read from before the purge. Wait until it ends, and until the page
