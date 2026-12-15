@@ -3,7 +3,8 @@
 Add and remove are idempotent. The task row lock (FOR NO KEY UPDATE) serialises every assignee
 change of one task, so two concurrent adds of one person give one row, one event and one
 notification. Assignee changes are not replacement detail edits (D-05): they take no `If-Match`
-and keep `detail_revision`. They set `updated_at` and `updated_by`.
+and keep `detail_revision`. They set `updated_at` and `updated_by`, and packet 030 raises
+`change_revision` (DEC-45.9, RT-03).
 
 Packet 026: each real change adds `column.changed {detail}` and `task.changed {detail}`, and an
 add with a notification adds `notifications.changed` for the recipient (spec 025, section c).
@@ -87,11 +88,16 @@ def _assignee_events(events: OutboxEvents, locked: Any) -> None:
 
 
 async def _touch(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> None:
-    """An assignee change updates "last updated" (KX-11), not the revisions (D-05, CON-01)."""
+    """An assignee change updates "last updated" (KX-11), not the CON-01 revisions (D-05).
+    Packet 030 (DEC-45.9, RT-03): it raises change_revision, so an open editor shows it."""
     await connection.execute(
         task.update()
         .where(task.c.id == task_id)
-        .values(updated_at=func.now(), updated_by=actor.user_id)
+        .values(
+            change_revision=task.c.change_revision + 1,
+            updated_at=func.now(),
+            updated_by=actor.user_id,
+        )
     )
 
 
