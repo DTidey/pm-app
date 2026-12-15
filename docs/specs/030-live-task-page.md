@@ -175,8 +175,16 @@ Each write raises `change_revision` by 1 in the `UPDATE` of the task row. That u
   5. The status line says "This task is no longer available." With an open editor, it adds "The editor closed and its unsaved text was discarded."
   6. It runs one background reload. The reload gets the not-found answer, or the task that the user can still read.
   7. After an ok load, the page subscribes again.
-- A reload that answers not-found (404) closes an open editor in the same way, with the same notice. The page shows "This task was not found."
-- `error {code}` at subscribe: the page runs one background reload. A not-found answer then closes the editor as above. Other codes (for example `limit`) keep the draft.
+- Round 2: every not-found (404) answer of this task runs the same purge at once, through `purge()`. The page then shows "This task was not found." These answers are:
+  - either read of the newest reload, the task or the activity. The purge does not wait for the other read, and its later answer changes nothing
+  - Show more activity
+  - the assignee candidates and the project-link options
+  - the save of the editor, and the assignee add and remove.
+- A write that started before the purge changes nothing when it answers, also with `200`. It starts no reload.
+- Exception: a 404 of the project-link write is also the denial of the move (DEC-37.8). It does not purge. The reload after it decides.
+- `error {code: not_found}` at subscribe: the denial of the subscription (AC-27 rule 4). The page purges at once, as for `subscription.closed`. Then it runs one background reload, and after an ok load it subscribes again. A reload that fails keeps nothing (round 2).
+- `error` with another code (for example `limit`): the page runs one background reload and keeps the draft.
+- The live client passes the code of an `error` frame to the `closed` handler as a second argument (round 2). The board of packet 029 ignores it.
 - `view.refetch`: the page drops the reloads in flight and runs one background reload (AC-29 rule 2). Increment 2 sends it to `user:{id}` only. The handler exists for a later packet.
 - A `401` of a page request and a 4001 close take the session-end path of packet 051 (`endSession()` in `App.tsx`). The screens unmount, so the task data and the draft go. The app reads `/me`. No request of the page goes out after it.
 - The notice names no task, because the user can possibly no longer read it (AC-29 rule 3).
@@ -203,7 +211,7 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 - AC7: Each `task.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the page runs one background reload of the task and the activity. The page then shows the new title, description, status, team, project, assignees and activity. Every live and reconnect reload carries no `X-PM-Interaction` header. A frame of another `sub` changes nothing.
 - AC8: The editor keeps its draft and its base. A reload can give a `change_revision` that differs from the base. The form then shows "Changed by <name>." with the name of `updated_by`. The text is in a polite live region that is always present. It lists the current values of the changed form fields. The draft is not replaced. A focused field keeps the focus and its text while the reload runs and after it. An assignee change shows the notice. A reload with the same `change_revision` shows no notice.
 - AC9: After the notice, a save sends `If-Match` with the base `detail_revision`. After an assignee change, the save succeeds. After an edit of another user, the save gets the CON-01 conflict answer. The form shows `CONFLICT_MESSAGE` and keeps the unsaved text, and the notice goes. The conflict tests of packet 019 still pass unchanged (AT-28).
-- AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. A reload that answers not-found closes an open editor with the same notice and discards the draft. An `error` at subscribe starts one background reload. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
+- AC10: `subscription.closed {reason: access}` purges the page at once. The waiting window, the reloads in flight and a late write answer are dropped. The task, the activity, the editor with its draft and the assignee and project-link controls go. The status line shows a notice that names no task. Then one background reload runs, and after an ok load the page subscribes again. Every not-found answer of this task runs the same purge at once. This covers either reload read, with no wait for the other read. It also covers Show more activity, the candidates, the link options, the save and the assignee writes. A later write answer then changes nothing and starts no reload. A 404 of the project-link write does not purge, and the reload decides. `error {code: not_found}` at subscribe purges at once, also when the reload then fails. Another error code starts one background reload and keeps the draft. A `401` of a live reload and a 4001 close take the session-end path. The page unmounts, and no request of the page goes out after it.
 - AC11: Every close other than 4001 drops the waiting window of the old connection. After the reconnect and `subscribed`, the page reloads once and matches the saved state. This holds after a long outage and after many changes. No change is applied from a replay. With the board and the task page open on one client, both views reload after the reconnect.
 - AC12: The live notices use polite live regions. A live reload, a purge and a reconnect move no focus.
 - AC13: The Playwright case `live-task.spec.ts` uses two browser sessions. B has the task open in the editor with unsaved text. A edits the task and then adds an assignee. B sees "Changed by" with the name of A, the new values and the unsaved text, without a reload. A then moves the task, and the page of B shows the new status. `make e2e-dev` passes every test.
@@ -213,7 +221,7 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 - Auth/authz impact:
   - The server stays the authority. The page reads every value through `GET /api/v1/tasks/{id}`, which applies POL-01. A frame never carries a value (DEC-29.1).
   - The subscription uses the read check of packet 028. A denial is `error {code: not_found}`.
-  - The purge removes the task data at once on `subscription.closed` and on a not-found reload (AC-29 rules 3, 4 and 6).
+  - The purge removes the task data at once on `subscription.closed` and on `error {code: not_found}`. Every not-found answer of this task does the same (AC-29 rules 3, 4 and 6).
 - Input handling or injection risk: the client acts only on known frame types of a known `sub`. No frame text reaches the page. React escapes the name of `updated_by`.
 - Secrets or credential handling: none. The live client of packet 029 sends the CSRF token in `hello` only.
 - Data exposure or privacy impact:
@@ -244,6 +252,8 @@ server -> {"type":"subscription.closed","sub":"s2","reason":"access"}
 - AC6 (frame type) -> `web/src/live.test.ts`
 - AC9 (AT-28) -> `web/src/TaskDetail.test.tsx` (unchanged conflict tests)
 - AC10 (401, 4001) -> `web/src/TaskLiveApp.test.tsx`
+- AC10 (round 2: not-found answers, `not_found` error) -> `web/src/TaskLost.test.tsx`, `web/src/live.test.ts`
+- AC5 (round 2: third writer), AT-100 counter rise -> `api/tests/test_live_task_page.py`, `api/tests/test_live_at100.py`
 - AC13 -> `e2e/tests/live-task.spec.ts` in `make e2e-dev`
 - AC14 -> `git diff --stat origin/main`, review of the documents
 
@@ -266,6 +276,15 @@ Test plan: `docs/test-plans/030-live-task-page.md`
 - 2026-12-15: packet 030 adds the column, as DEC-45.9 decides. Reason: section 030 of spec 025 has two "Migration:" lines, and DEC-45.9 is the decision.
 - 2026-12-15: the project-link change raises `change_revision`. Reason: DEC-45.9 says "raised under the task row lock by every change", and the link change shows on the task page.
 - 2026-12-15: the reload after every `subscribed`, also the first. Reason: the packet 029 rule. A load that started before `subscribed` can miss a change.
-- 2026-12-15: an `error` at subscribe reloads and does not purge. Reason: the error code `limit` is not an access loss. A not-found reload then purges, so an access loss still closes the editor.
+- Superseded in round 2: "an `error` at subscribe reloads and does not purge."
+- 2026-12-15, round 2: `error {code: not_found}` purges at once, then reloads. Other codes reload and keep the draft. Reason: `not_found` is the denial of the subscription (AC-27 rule 4). A failed reload must not keep the task on a connection with no subscription.
+- 2026-12-15, round 2: every not-found answer of this task purges at once through one helper. Reason: a 404 of either read, or of a write, means the same loss. The project-link write is the exception, because its 404 is also a denial (DEC-37.8).
 - 2026-12-15: `updated_by.name` is read in the read snapshot of the detail. Reason: one query, and the name is the current profile name, as for the activity actor.
 - 2026-12-15: no connection indicator on the task page. Reason: RT-02 and AT-62 name the indicator for the board only.
+
+## Review round 2
+Codex reviewed `911905b`. Hermes found four findings valid. All four are fixed:
+- Finding 1: a not-found answer of either reload read, and of every other request of this task, now purges at once through `purge()`. A write that answers later changes nothing.
+- Finding 2: the live client passes the error code. `error {code: not_found}` purges at once, also when the reload fails.
+- Finding 3: the late-commit test and the Playwright case write as a third user. `updated_by` must name that writer.
+- Finding 4: the AT-100 runs require a rise of exactly one of the counter of the shown task in each run.

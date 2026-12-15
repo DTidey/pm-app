@@ -35,3 +35,31 @@
 ## Why the 029 test of an unknown frame type changed
 - `live.test.ts` used `task.changed` as the example of a frame type of a later packet. Packet 030 makes it a known type.
 - The two tests now use `notifications.changed`, a frame type of packet 032.
+
+# Packet 030, review round 2
+
+## Why one helper purges on every not-found answer
+- Round 1 purged only on `subscription.closed`. A 404 of a reload waited for the other read, and an activity 404 kept the task.
+- A 404 of any read or write of this task means one thing: the user can no longer read the task.
+- `lose()` calls `purge()`, then sets the not-found answer. So the `subscription.closed` path and the not-found path share one code path.
+- `purge()` raises the access generation. A write that started before it then changes nothing when it answers.
+
+## Why the project-link write keeps its 404
+- The link route answers every denial with the missing-task answer (DEC-37.8). A readable task can get it.
+- A purge discards the draft, and RT-03 forbids that while the task is readable. So the reload after the answer decides.
+
+## Why the error code goes to the handler as a second argument
+- The board of packet 029 needs no change. Its handler ignores the argument.
+- No frame changes. The server already sends `error {sub, code}` (spec 028). This is a client change only.
+
+## Why the API tests use a third writer
+- The creator was also the writer. A reload that kept the actor of the create passed the check.
+- With the administrator as the writer, `updated_by` must name the actor of the late commit.
+
+## Why AT-100 checks the rise of the counter
+- Round 1 left the counter out of the comparison. A hidden write that raised the counter of the shown task then passed.
+- Each run now reads the counter first and requires a rise of exactly one, the visible edit.
+
+## Note on the shared `.venv`
+- In round 1, one background command ran `make e2e-clean` before it set `UV_NO_SYNC=1`. That plain `uv run` re-pointed the shared `pm_app.pth`.
+- Round 2 sets `UV_NO_SYNC=1` on every Make target.

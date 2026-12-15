@@ -22,15 +22,15 @@ Packet 030 owns 15 atomic cases. Each one maps to a test.
 
 | Case | Test |
 |---|---|
-| AT-31.6 | `TaskLive.test.tsx` "the editor keeps the draft and the focus, and shows Changed by with the current values" (B types during the reload). `live-task.spec.ts`, step "A edits the title" (`toBeFocused`) |
-| AT-62.5 | `test_live_task_page.py::test_changes_reach_the_task_page` (the edit). `TaskLive.test.tsx` "a task.changed frame reloads the page once and shows the new values". `live-task.spec.ts`, step "A edits the title" |
-| AT-62.19 | `test_changes_reach_the_task_page` (the move). `TaskLive.test.tsx` "a task.changed frame reloads ..." (status Done). `live-task.spec.ts`, step "A moves the task" |
-| AT-62.20 | `test_changes_reach_the_task_page` (the assignee). `TaskLive.test.tsx` "a task.changed frame reloads ..." and "an assignee change shows the notice ...". `live-task.spec.ts`, step "A adds B as an assignee" |
-| AT-63.1 | `TaskLive.test.tsx` "the editor keeps the draft and the focus ..." and "the notice names the last actor". `live-task.spec.ts`, step "A edits the title" |
-| AT-63.2 | `TaskLive.test.tsx` "the editor keeps the draft and the focus ..." (the heading and "Current values"). `live-task.spec.ts`, step "A edits the title" |
+| AT-31.6 | `TaskLive.test.tsx` "the editor keeps the draft and the focus, and shows Changed by with the current values" (B types during the reload). `live-task.spec.ts`, step "W edits the title" (`toBeFocused`) |
+| AT-62.5 | `test_live_task_page.py::test_changes_reach_the_task_page` (the edit). `TaskLive.test.tsx` "a task.changed frame reloads the page once and shows the new values". `live-task.spec.ts`, step "W edits the title" |
+| AT-62.19 | `test_changes_reach_the_task_page` (the move). `TaskLive.test.tsx` "a task.changed frame reloads ..." (status Done). `live-task.spec.ts`, step "W moves the task" |
+| AT-62.20 | `test_changes_reach_the_task_page` (the assignee). `TaskLive.test.tsx` "a task.changed frame reloads ..." and "an assignee change shows the notice ...". `live-task.spec.ts`, step "W adds B as an assignee" |
+| AT-63.1 | `TaskLive.test.tsx` "the editor keeps the draft and the focus ..." and "the notice names the last actor". `live-task.spec.ts`, step "W edits the title" |
+| AT-63.2 | `TaskLive.test.tsx` "the editor keeps the draft and the focus ..." (the heading and "Current values"). `live-task.spec.ts`, step "W edits the title" |
 | AT-63.3 | `TaskLive.test.tsx` "the editor keeps the draft and the focus ...". `live-task.spec.ts`, every step checks the draft |
-| AT-63.4 | `TaskLive.test.tsx` "subscription.closed purges the page and the editor at once ..." and "a reload in flight at the purge applies nothing" |
-| AT-63.7 | `TaskLive.test.tsx` "subscription.closed purges ..." (the notice `EDITOR_CLOSED` names no task) and "a not-found reload after a frame closes the editor ...". `TaskLiveApp.test.tsx` (4001 and 401) |
+| AT-63.4 | `TaskLive.test.tsx` "subscription.closed purges the page and the editor at once ..." and "a reload in flight at the purge applies nothing". Round 2: every test of `TaskLost.test.tsx` |
+| AT-63.7 | `TaskLive.test.tsx` "subscription.closed purges ..." (the notice `EDITOR_CLOSED` names no task) and "a not-found reload after a frame closes the editor ...". `TaskLiveApp.test.tsx` (4001 and 401). Round 2: `TaskLost.test.tsx` (each not-found path and the `not_found` error) |
 | AT-63.5 | `TaskLive.test.tsx` "after an edit of another user, the save conflicts ...". `live-task.spec.ts`, step "B saves with the old revision" |
 | AT-63.6 | The same two tests: the draft stays after the conflict message |
 | AT-65.2 | `TaskLive.test.tsx` "a reconnect drops the window of the old connection and reloads once after subscribed" |
@@ -125,3 +125,51 @@ Each run changed one rule, ran the named test and restored the file.
 - Determinism considerations:
   - The live client uses `random: () => 0`, so the first retry waits 1 second.
   - The Playwright case writes only after the server confirmed the task subscription of B. It records the `subscribed` frame through `routeWebSocket`.
+
+## Round 2 (Codex review of `911905b`)
+
+### Generalising check of finding 1
+Every place that receives a not-found answer for this task, and its test. All rows run `lose()` in `web/src/useTaskPage.ts`, which calls `purge()`. The `subscription.closed` path calls the same `purge()`.
+
+| Path | Where the answer arrives | Behaviour | Test in `web/src/TaskLost.test.tsx` |
+|---|---|---|---|
+| Reload, task read | `reload()` in `useTaskPage.ts` | Purge at once, with no wait for the activity read | "a task 404 purges at once while the activity read is pending" |
+| Reload, activity read | `reload()` | Purge at once, in both answer orders | "an activity 404 with a task 200 purges (task first)" and "(activity first)" |
+| Show more activity | `loadMoreActivity()` | Purge at once | "a 404 of Load more activity purges the page at once" |
+| Assignee candidates | `request()` through `getCandidates()` in `TaskAssignees.tsx` | Purge at once | "a 404 of the assignee candidates purges the page at once" |
+| Project-link options | `request()` in `TaskProjectLink.tsx` | Purge at once | "a 404 of the project-link options purges the page at once" |
+| Save of the editor | `write()` in `TaskEditForm.tsx` | Purge at once, no reload | "a 404 of Save of the editor purges the page at once" |
+| Assignee add and remove | `write()` in `TaskAssignees.tsx` | Purge at once, no reload. Remove uses the same `change()` call as add | "a 404 of Add assignee purges the page at once" |
+| Project-link write | `write(..., false)` in `TaskProjectLink.tsx` | No purge. The 404 is also the denial (DEC-37.8). The reload decides | "a 404 of the project-link write keeps the draft, and the reload decides" |
+| A write answer after a purge | `write()` | Changes nothing and starts no reload | "a save that answers 200 after a 404 reload shows nothing and reloads nothing" |
+| Subscription, `not_found` | `closed()` in `useLiveTask.ts` | Purge at once, then one reload | "a not_found error at subscribe purges at once, also when the reload gets a 500" and "... a network error" |
+| Subscription, `limit` | `closed()` in `useLiveTask.ts` | One reload. The draft stays | "a limit error at subscribe keeps the task and the draft" |
+| `TaskDetail.tsx` | the render check `editing && task === null` | Closes the editor with `EDITOR_CLOSED` for every purge above | the editor checks of each test (`expectPurged()`) |
+| `useLiveTask.ts`, `task.changed` | no answer | Starts a reload only, so the reload rows apply | rows "Reload" above |
+
+### New and changed tests
+- `web/src/TaskLost.test.tsx` (new, 13 tests): findings 1 and 2.
+- `web/src/live.test.ts`: "error closes the subscription with the kind error" now expects the code as a second argument. New: "an error without a string code passes no code".
+- `web/src/TaskProjectLink.test.tsx` "no control when the options fail" uses a `500`. The route answers 404 only for an unreadable task, and that 404 now purges.
+- `api/tests/test_live_task_page.py::test_late_commit_still_raises_the_counter`: the writer is `admin`. It asserts that `updated_by` names the admin and that the counter is higher than the value of the editor read.
+- `api/tests/test_live_at100.py`: each run reads the counter of the shown task first and requires a rise of exactly `VISIBLE_CHANGES` (1).
+- `e2e/tests/live-task.spec.ts`: a third user W (`admin`) writes. B sees "Changed by admin.".
+- `web/src/BoardLive.test.tsx`: unchanged, and it passes.
+
+### Red to green
+- Findings 1 and 2: the 13 tests of `TaskLost.test.tsx` ran on `911905b` first. 11 failed, each for the intended reason ("This task was not found." missing, the task still on the page, or a fourth task read). The 2 tests that passed are the link denial and the `limit` code, which round 2 must keep. After the fix, 13 passed.
+- Finding 3 and finding 4 are test-strength findings, and the code was correct. So the red step is a mutation run, with the old test as a control:
+
+| Mutation | Old test (`911905b`) | New test |
+|---|---|---|
+| `_touch()` in `assignees.py` does not set `updated_by` | Passes | Fails |
+| `_apply()` in `edit.py` also raises the counter of every other task | Passes | Fails |
+
+- Mutation runs of the web fixes (each restored after the run):
+
+| Change | Result |
+|---|---|
+| `request()` does not purge on not-found | 4 tests of `TaskLost.test.tsx` fail |
+| `reload()` does not purge on a not-found read | 4 tests fail |
+| `useLiveTask.ts` purges only on `access`, not on `not_found` | 2 tests fail |
+| The project-link write purges on its 404 | 1 test fails |
