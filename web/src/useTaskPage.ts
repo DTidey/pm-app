@@ -5,6 +5,10 @@
 // still reaches the app shell, because it ends the session. Writes run one at a time. After a
 // write, the page reloads the task and the activity from the server. Nothing changes on screen
 // before the server answers.
+//
+// Packet 030 (AC-29 rules 3 and 4): `purge()` removes the task and the activity at once. Reloads in
+// flight and write answers that arrive after the purge change nothing. Round 2 (RT-03 exception):
+// every answer of this task that says not-found runs the same purge at once (`lose()`).
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -25,7 +29,13 @@ import {
 } from "./taskApi";
 import { MountInteraction } from "./useApiData";
 
-export type Guarded = <T>(call: () => Promise<ApiResult<T>>) => Promise<ApiResult<T> | null>;
+// Packet 030 round 2: a not-found answer of a page request means that the user can no longer
+// read the task, so the page purges at once. `purgeOnNotFound` false: the caller decides. The
+// project-link write uses it, because its 404 is also the denial of the move (DEC-37.8).
+export type Guarded = <T>(
+  call: () => Promise<ApiResult<T>>,
+  purgeOnNotFound?: boolean,
+) => Promise<ApiResult<T> | null>;
 
 export interface TaskPage {
   task: ApiResult<TaskDetail> | null;
@@ -40,12 +50,19 @@ export interface TaskPage {
   write: Guarded;
   reload: (interaction: Interaction) => Promise<void>;
   loadMoreActivity: () => Promise<void>;
+  purge: () => void;
 }
 
 // After these answers the server state can differ from the page, so the page reloads.
 const RELOAD_AFTER = new Set(["ok", "conflict", "not-found", "forbidden", "invalid-reference"]);
 
-export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
+// Round 3: `onPurge` runs in every purge, after the data went. The page uses it to drop the live
+// window and to replace its notices (TaskDetail), so every purge path ends the same way.
+export function useTaskPage(
+  taskId: string,
+  onSignedOut: () => void,
+  onPurge: () => void = () => undefined,
+): TaskPage {
   const mountInteraction = useContext(MountInteraction);
   const [task, setTask] = useState<ApiResult<TaskDetail> | null>(null);
   const [activity, setActivity] = useState<ApiResult<Page<ActivityEntry>> | null>(null);
@@ -54,32 +71,74 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   const open = useRef(false);
   const writing = useRef(false);
   const loads = useRef(0);
+  // Packet 030: every purge adds 1. A write that started before it reports and loads nothing.
+  const access = useRef(0);
   // Packet 051 round 2: the session that read the shown activity. Load more stays in it.
   const activitySession = useRef<SessionHandle | null>(null);
   const onSignedOutRef = useRef(onSignedOut);
   useEffect(() => {
     onSignedOutRef.current = onSignedOut;
   }, [onSignedOut]);
+  const onPurgeRef = useRef(onPurge);
+  useEffect(() => {
+    onPurgeRef.current = onPurge;
+  }, [onPurge]);
 
-  const request: Guarded = useCallback(async (call) => {
-    if (!open.current) {
-      return null;
-    }
-    const result = await call();
-    if (result.kind === "signed-out") {
-      onSignedOutRef.current(); // the app shell checks that the 401 belongs to its session
-    }
-    return open.current ? result : null;
+  // Packet 030 (AC-29 rules 3 and 4): the task and its activity leave memory at once. Every
+  // reload in flight and every write answer that arrives later changes nothing.
+  const purge = useCallback(() => {
+    access.current += 1;
+    loads.current += 1;
+    setTask(null);
+    setActivity(null);
+    setReloadFailed(false);
+    onPurgeRef.current();
   }, []);
+
+  // Round 2 (RT-03 exception, AC-29): the user can no longer read the task. The same purge as
+  // `subscription.closed`, then the not-found answer. An open editor closes (TaskDetail).
+  const lose = useCallback(() => {
+    purge();
+    setTask({ kind: "not-found" });
+  }, [purge]);
+
+  const request: Guarded = useCallback(
+    async (call, purgeOnNotFound = true) => {
+      if (!open.current) {
+        return null;
+      }
+      const result = await call();
+      if (result.kind === "signed-out") {
+        onSignedOutRef.current(); // the app shell checks that the 401 belongs to its session
+      }
+      if (!open.current) {
+        return null;
+      }
+      if (result.kind === "not-found" && purgeOnNotFound) {
+        lose();
+      }
+      return result;
+    },
+    [lose],
+  );
 
   // The newest load wins: an older answer that arrives later changes nothing.
   const reload = useCallback(
     async (interaction: Interaction) => {
       const load = ++loads.current;
       const session = currentSession();
+      // Round 2: a not-found answer of either read of the newest load purges at once. It does
+      // not wait for the other read, whose answer then changes nothing.
+      const read = <T>(call: () => Promise<ApiResult<T>>) =>
+        request(call, false).then((result) => {
+          if (result?.kind === "not-found" && load === loads.current) {
+            lose();
+          }
+          return result;
+        });
       const [nextTask, nextActivity] = await Promise.all([
-        request(() => inSession(session, () => getTask(taskId, interaction))),
-        request(() => inSession(session, () => getActivity(taskId, undefined, interaction))),
+        read(() => inSession(session, () => getTask(taskId, interaction))),
+        read(() => inSession(session, () => getActivity(taskId, undefined, interaction))),
       ]);
       if (load !== loads.current || nextTask === null || nextActivity === null) {
         return;
@@ -94,21 +153,24 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
       }
       setReloadFailed(keep(nextTask.kind) || keep(nextActivity.kind));
     },
-    [request, taskId],
+    [lose, request, taskId],
   );
 
   const write: Guarded = useCallback(
-    async (call) => {
+    async (call, purgeOnNotFound = true) => {
       if (writing.current) {
         return null;
       }
       writing.current = true;
       setBusy(true);
+      const generation = access.current;
+      const current = () => open.current && generation === access.current;
       try {
         // Packet 051 round 3: the follow-up read only in the session of the write.
         const session = currentSession();
-        const result = await request(call);
-        if (result === null) {
+        const result = await request(call, purgeOnNotFound);
+        // Packet 030 (AC-29 rule 4): an answer under the old authority is dropped after a purge.
+        if (result === null || !current()) {
           return null;
         }
         // Review round 2 (CON-01, KX-07): a task in the answer (a saved task, or the `current`
@@ -123,8 +185,8 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
           await reload("background");
         }
         // Review round 2: the page can close during the reload. Then the caller gets null and
-        // changes nothing.
-        return open.current ? result : null;
+        // changes nothing. Packet 030: the same after a purge.
+        return current() ? result : null;
       } finally {
         writing.current = false;
         if (open.current) {
@@ -142,10 +204,15 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     }
     const load = loads.current;
     const session = activitySession.current;
-    const next = await request(() =>
-      inSession(session, () => getActivity(taskId, shown.next_cursor ?? undefined, "user")),
+    const next = await request(
+      () => inSession(session, () => getActivity(taskId, shown.next_cursor ?? undefined, "user")),
+      false,
     );
     if (next === null || load !== loads.current) {
+      return;
+    }
+    if (next.kind === "not-found") {
+      lose(); // round 2: the same purge
       return;
     }
     if (next.kind !== "ok") {
@@ -154,7 +221,7 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     }
     const items = [...shown.items, ...next.data.items];
     setActivity({ kind: "ok", data: { ...next.data, items } });
-  }, [activity, request, taskId]);
+  }, [activity, lose, request, taskId]);
 
   // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).
   useLayoutEffect(() => {
@@ -172,5 +239,5 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     void reload(mountInteraction());
   }, [reload, mountInteraction]);
 
-  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity };
+  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity, purge };
 }

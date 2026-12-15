@@ -1,12 +1,23 @@
 // Packet 019: the detail edit of the task page (KX-07, D-05). Explicit Save and Cancel. Pending,
 // saved, denied and conflict states. The form never discards the user's unsaved text: after a
 // conflict it keeps every value and saves against the revision that the server returned.
+//
+// Packet 030 (RT-03, DEC-45.9): a live reload changes the task of the page, never the base or the
+// draft. When the reloaded `change_revision` differs from the base, the form shows "Changed by
+// <name>" in a polite live region and the current values of the changed fields. Focus does not
+// move. The save still sends the base `detail_revision` (D-05, CON-01).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import type { ApiResult } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
-import { type TaskDetail, type TaskUpdateBody, isTaskDetail, updateTask } from "./taskApi";
+import {
+  type TaskDetail,
+  type TaskUpdateBody,
+  isTaskDetail,
+  personName,
+  updateTask,
+} from "./taskApi";
 import { type Team, listUsableTeams } from "./teamsApi";
 import type { Guarded } from "./useTaskPage";
 
@@ -40,6 +51,21 @@ function changes(base: TaskDetail, draft: Draft): TaskUpdateBody {
     body.team_id = draft.teamId;
   }
   return body;
+}
+
+// Packet 030 (RT-03): the current values of the form fields that changed since the base.
+function currentValues(base: TaskDetail, task: TaskDetail): [string, string][] {
+  const values: [string, string][] = [];
+  if (task.title !== base.title) {
+    values.push(["Current title", task.title]);
+  }
+  if ((task.description ?? "") !== (base.description ?? "")) {
+    values.push(["Current description", task.description ?? "No description."]);
+  }
+  if (task.team.id !== base.team.id) {
+    values.push(["Current responsible team", task.team.name]);
+  }
+  return values;
 }
 
 function failureOf(result: ApiResult<TaskDetail>): string {
@@ -137,10 +163,25 @@ export function TaskEditForm(props: TaskEditFormProps) {
   };
 
   const formErrors = errors[FORM_LEVEL];
+  // Packet 030 (RT-03): another change committed after the base. The name is the actor of the
+  // latest committed change.
+  const changed = task.change_revision !== base.change_revision;
+  const current = changed ? currentValues(base, task) : [];
   return (
     <form className="panel" aria-label="Edit task" onSubmit={(event) => void submit(event)}>
       {pending && <p role="status">Saving.</p>}
       {alert !== "" && <p role="alert">{alert}</p>}
+      <p role="status">{changed ? `Changed by ${personName(task.updated_by)}.` : ""}</p>
+      {current.length > 0 && (
+        <dl className="task-facts" aria-label="Current values">
+          {current.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <FieldError id="edit-form-error" messages={formErrors} />
       <div className="field">
         <label htmlFor="edit-title">Title</label>

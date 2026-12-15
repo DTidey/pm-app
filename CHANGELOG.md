@@ -300,6 +300,17 @@ Release policy:
   - review rounds 3 to 6: every queued board unit carries its access, connection and filter generations, and a stale unit sends and reports nothing. A denied board read or live column reload runs the board purge. The client checks each inferred departure through the API, within a bound of 10 cards and 5 pages (PM-113 A). Every `task.left_board` gets its notice
   - review round 7 (DEC-48, packet 051): the server binds every read to its session. So the client session-doubt checks, the request gate and the fresh-document signal are gone. A 401, a 4001 close and a content-free signal of another tab take the session-end path of packet 051. The screens close, the board data goes, and `/me` decides. No server code change and no new dependency.
   - review rounds 8 and 9: a stale board unit still reports its 401. The next live retry waits for the `/me` answer. Every column read of the current board applies the board denial on a 403 or 404, and the denial ends the queued units. The departure lookups stop at a socket close.
+- The live task page and the open-editor notice (packet `030-live-task-page`, RT-01, RT-03, RT-07, AC-29, DEC-45.9, AT-28, AT-62, AT-63, AT-65):
+  - Alembic revision `0010`: the task counter `task.change_revision` (`bigint`, not null, default 1). No new grant
+  - the move, the edit, the team change, the project-link change and the assignee changes raise the counter by 1 under the task row lock. A reorder does not
+  - `TaskDetail` adds `change_revision` and `updated_by`, the actor of the latest committed change. `If-Match` stays on `detail_revision`
+  - the task page subscribes to its task topic. A `task.changed` frame opens a 300 ms window, then the page reloads once in the background. After each confirmed subscription, the page loads again
+  - an open editor keeps its unsaved text and shows "Changed by <name>" and the current values when the counter moves. Focus does not move
+  - when the user can no longer read the task, the page purges it. The editor closes with a notice that names no task, and its unsaved text goes
+  - API tests for the write rules, the live delivery and a write that commits after the editor opened. A Playwright case with three browser sessions
+  - review round 2: every not-found answer of the task, and a `not_found` error of the subscription, purge the page at once. A later write answer changes nothing. The live client passes the error code to the view. The late-commit test and the Playwright case write as a third user. The AT-100 runs check the rise of the counter
+  - review round 3: every purge ends in one shared path. It drops the waiting live window and replaces earlier notices and alerts with a text that names no task. An API test shows that `ETag` and `If-Match` stay on `detail_revision`.
+  - review round 3 fix: the not-found purge after `subscription.closed` keeps the notice of the closed editor
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

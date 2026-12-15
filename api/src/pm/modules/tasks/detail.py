@@ -9,8 +9,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.auth.models import user
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.tasks.enums import DISPLAY_PREFIX
 from pm.modules.tasks.schemas import ProjectRef, TaskDetail, TeamRef, UserRef
@@ -19,8 +21,8 @@ from pm.policy.actor import Actor
 from pm.policy.snapshot import actor_snapshot
 
 
-def detail_from_row(row: Any, assignees: list[UserRef]) -> TaskDetail:
-    """A `card_statement()` row and its assignees as the task detail."""
+def detail_from_row(row: Any, assignees: list[UserRef], updated_by: UserRef) -> TaskDetail:
+    """A `card_statement()` row, its assignees and its last actor as the task detail."""
     project_ref = None
     if row.project_id is not None:
         project_ref = ProjectRef(
@@ -41,14 +43,24 @@ def detail_from_row(row: Any, assignees: list[UserRef]) -> TaskDetail:
         detail_revision=row.detail_revision,
         workflow_revision=row.workflow_revision,
         scope_revision=row.scope_revision,
+        change_revision=row.change_revision,
+        updated_by=updated_by,
     )
+
+
+async def _last_actor(connection: AsyncConnection, row: Any) -> UserRef:
+    """Packet 030 (RT-03): the actor of the latest committed change, for "Changed by <name>". The
+    activity already names each actor to the readers of the task (ACT-01)."""
+    statement = select(user.c.name).where(user.c.id == row.updated_by)
+    name: str = (await connection.execute(statement)).scalar_one()  # a foreign key: one row
+    return UserRef(id=row.updated_by, name=name)
 
 
 async def read_detail(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> TaskDetail:
     """The detail of a task that the actor can read, in the caller transaction. 404 otherwise."""
     row = await _read_row(connection, actor, task_id)
     assignees = await assignees_of(connection, [row.id])
-    return detail_from_row(row, assignees[row.id])
+    return detail_from_row(row, assignees[row.id], await _last_actor(connection, row))
 
 
 async def task_detail(engine: AsyncEngine, actor: Actor, task_id: uuid.UUID) -> TaskDetail:

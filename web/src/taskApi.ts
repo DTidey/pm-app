@@ -17,6 +17,11 @@ export interface TaskDetail {
   detail_revision: number;
   workflow_revision: number;
   scope_revision: number;
+  // Packet 030 (DEC-45.9, RT-03): rises with every change of the task, in commit order. An open
+  // editor compares it with its base. `If-Match` stays on `detail_revision`.
+  change_revision: number;
+  // The actor of the latest committed change ("Changed by <name>").
+  updated_by: Person;
 }
 
 // Only the fields that change. The edit form sends no project field: the project-link control

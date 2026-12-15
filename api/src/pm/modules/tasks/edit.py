@@ -132,7 +132,10 @@ async def _apply(
     if not values:
         return
     values.update(
-        detail_revision=task.c.detail_revision + 1, updated_at=func.now(), updated_by=actor.user_id
+        detail_revision=task.c.detail_revision + 1,
+        change_revision=task.c.change_revision + 1,  # DEC-45.9 (packet 030)
+        updated_at=func.now(),
+        updated_by=actor.user_id,
     )
     await connection.execute(task.update().where(task.c.id == locked.id).values(**values))
     event = {"actor_id": actor.user_id, "task_id": locked.id, "project_id": locked.project_id}

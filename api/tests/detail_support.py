@@ -33,6 +33,8 @@ DETAIL_KEYS = {
     "detail_revision",
     "workflow_revision",
     "scope_revision",
+    "change_revision",  # packet 030 (DEC-45.9)
+    "updated_by",  # packet 030 (DEC-45.9)
 }
 ENTRY_KEYS = {"id", "occurred_at", "action", "actor"}
 ENTRY_FIELDS = {

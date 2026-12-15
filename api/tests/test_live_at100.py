@@ -35,6 +35,7 @@ from task_support import board as read_board
 from task_support import create_task
 
 CHANGES = 50
+VISIBLE_CHANGES = 1  # each run makes one visible change, the title edit of the shown task
 
 
 @pytest.fixture
@@ -66,6 +67,11 @@ async def _session(
     token = watcher.session_token
     assert token is not None
     frames: list[dict[str, Any]] = []
+    # Round 2: the counter of the shown task before the run. The run must raise it by exactly its
+    # one visible change, also when 50 hidden changes of other tasks run in between.
+    before = await read_task(watcher, task_id)
+    assert before.status == 200
+    counter = before.json()["change_revision"]
     async with live_client(url, token) as client:
         await subscribed(client, "b", board(INTRANET))
         await subscribed(client, "t", task_topic(task_id))
@@ -81,10 +87,13 @@ async def _session(
     shown_board = await read_board(watcher, INTRANET)
     shown_task = await read_task(watcher, task_id)
     assert shown_board.status == shown_task.status == 200
+    assert shown_task.json()["change_revision"] == counter + VISIBLE_CHANGES
     undo = await patch_task(owner, task_id, {"title": "Shown"}, revision + 1)
     assert undo.status == 200
-    # The detail revision counts the visible changes of both runs, so it differs by design
-    task_body = {key: item for key, item in shown_task.json().items() if key != "detail_revision"}
+    # The detail revision counts the visible changes of both runs, so it differs by design. Packet
+    # 030: so does the change revision of this task. The check above holds its rise in each run.
+    counters = {"detail_revision", "change_revision"}
+    task_body = {key: item for key, item in shown_task.json().items() if key not in counters}
     return frames, _stable(shown_board.json()), task_body
 
 

@@ -56,6 +56,9 @@ task = Table(
     _revision("detail_revision"),
     _revision("workflow_revision"),
     _revision("scope_revision"),
+    # DEC-45.9 (packet 030): every change of what the task page shows raises it under the task
+    # row lock, so it rises in commit order. RT-03 compares it; `If-Match` stays on detail_revision.
+    _revision("change_revision"),
     Column("state_entered_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     # ARCHITECTURE.md 5.3: server-only fractional-index keys, compared byte by byte.
     Column("project_board_rank", Text(collation="C"), nullable=True),

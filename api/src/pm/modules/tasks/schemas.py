@@ -167,7 +167,12 @@ class TaskCard(_Strict):
 
 
 class TaskDetail(_Strict):
-    """Packet 019 (KX-07): the task detail. `detail_revision` is also the `ETag` (CON-01)."""
+    """Packet 019 (KX-07): the task detail. `detail_revision` is also the `ETag` (CON-01).
+
+    Packet 030 (DEC-45.9, RT-03): `change_revision` rises with every change of what the task page
+    shows, and `updated_by` is the actor of the latest committed change. An open editor compares
+    the counter with its base and names that actor ("Changed by <name>").
+    """
 
     id: uuid.UUID
     display_id: str
@@ -181,6 +186,13 @@ class TaskDetail(_Strict):
     detail_revision: int
     workflow_revision: int
     scope_revision: int
+    change_revision: Annotated[
+        int,
+        Field(description="Rises by 1 with every change of the task, in commit order (RT-03)."),
+    ]
+    updated_by: Annotated[
+        UserRef, Field(description="The actor of the latest committed change of the task.")
+    ]
 
 
 class TaskUpdate(_Strict):

@@ -328,7 +328,7 @@ async def _apply_move(
     drop: tuple[TaskDrop, Column] | None = None,
 ) -> None:
     """Save only workflow fields (CON-01), with the ranks of `_destination_ranks()`.
-    detail_revision and scope_revision stay."""
+    detail_revision and scope_revision stay. Packet 030: change_revision rises (DEC-45.9)."""
     ranks = await _destination_ranks(connection, actor, row, state, drop)
     await connection.execute(
         task.update()
@@ -336,6 +336,7 @@ async def _apply_move(
         .values(
             workflow_state=state.value,
             workflow_revision=task.c.workflow_revision + 1,
+            change_revision=task.c.change_revision + 1,  # DEC-45.9 (packet 030)
             state_entered_at=func.now(),
             updated_at=func.now(),
             updated_by=actor.user_id,

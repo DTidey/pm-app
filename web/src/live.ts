@@ -49,15 +49,17 @@ export interface LiveFrame {
   column?: unknown;
   task_id?: unknown;
   change?: unknown;
+  code?: unknown;
 }
 
 export interface SubscriptionHandlers {
-  // `column.changed` and `task.left_board`.
+  // `column.changed` and `task.left_board`. Packet 030: also `task.changed`.
   frame: (frame: LiveFrame) => void;
   // The server confirmed the subscription. Events after its snapshot follow.
   subscribed: () => void;
-  // `subscription.closed {reason: access}` ("access") or `error {code}` ("error").
-  closed: (kind: "access" | "error") => void;
+  // `subscription.closed {reason: access}` ("access") or `error {code}` ("error"). Packet 030
+  // round 2: `code` is the code of an `error` frame, for example `not_found` or `limit`.
+  closed: (kind: "access" | "error", code?: string) => void;
   // `view.refetch {sub}`: the view refetches and removes what the refetch does not return.
   refetch: () => void;
   // The connection is gone. Queued and held reloads of it are dropped. `ended`: a 4001 close.
@@ -102,6 +104,8 @@ const FRAME_TYPES: ReadonlySet<string> = new Set([
   "view.refetch",
   "column.changed",
   "task.left_board",
+  // Packet 030: the task page (spec 025 section b).
+  "task.changed",
 ]);
 
 function browserSocket(url: string, protocol: string): LiveSocket {
@@ -310,13 +314,18 @@ export class LiveClient {
         entry.status = "closed";
         this.bySub.delete(frame.sub as string);
         this.changed();
-        entry.handlers.closed(frame.type === "error" ? "error" : "access");
+        if (frame.type === "error") {
+          entry.handlers.closed("error", typeof frame.code === "string" ? frame.code : undefined);
+        } else {
+          entry.handlers.closed("access");
+        }
         return;
       case "view.refetch":
         entry.handlers.refetch();
         return;
       case "column.changed":
       case "task.left_board":
+      case "task.changed":
         entry.handlers.frame(frame);
         return;
       default:
