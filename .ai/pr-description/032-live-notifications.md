@@ -91,6 +91,18 @@
   - `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 
+### Round 2 validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3610 passed. Vitest 941 passed in 40 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev`, then `make e2e-clean`:
+  - run A (`a470a7280ed2`) and run B (`c18383148e93`): 46 passed each.
+  - run C (`8e05f8aeda96`, the committed tip): 46 passed (3.3 minutes). The two new cases took 6.5 and 4.6 seconds.
+  - `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+- The first round 2 `make test` found one packet 029 test that expects the board subscription first. The feed now mounts after the screen, so the order stays as before.
+
 ## Catalogue cases
 The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64.13 and AT-66.4) to tests. AT-64.8 and AT-64.10 use the server test of packet 028 and add the client part.
 
