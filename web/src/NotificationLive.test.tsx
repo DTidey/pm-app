@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import { FakeServer, FakeSocket } from "./liveTestSupport";
-import type { InboxItem } from "./notificationsApi";
+import { INBOX_PAGE_SIZE, type InboxItem } from "./notificationsApi";
 import { UNREAD_COUNT, callsTo, deferred, headersOf, json, page, settle, stubApi } from "./testSupport";
 import { POLL_INTERVAL_MS } from "./useNotificationFeed";
 
@@ -91,7 +91,38 @@ async function goLive(): Promise<{ socket: FakeSocket; sub: string }> {
 }
 
 function fakeTimers() {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  // Round 2: Date too, because the feed counts 60 seconds from its last reload.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+}
+
+// Round 2: let fetch answers and React work run without a move of the fake clock. `setImmediate`
+// is not faked, so each turn lets the body reads of the stub answers go on.
+const immediate = (globalThis as unknown as { setImmediate: (callback: () => void) => void }).setImmediate;
+
+async function flushIO(turns = 20) {
+  for (let turn = 0; turn < turns; turn += 1) {
+    await act(async () => {
+      await new Promise<void>((resolve) => immediate(resolve));
+    });
+  }
+}
+
+// Round 2: a quick hide and show is a resume. /me answers at once, so the indicator hides and shows
+// again, and the polling timer starts again on the fake clock, whatever the polling rule.
+async function resumeOnFakeClock() {
+  setVisibility("hidden");
+  setVisibility("visible");
+  await flushIO();
+  await advance(0);
+  expect(screen.queryByText("Loading.")).toBeNull();
+}
+
+// Round 2: a reload at a known time of the fake clock. `view.refetch` reloads at once, so the
+// polling rule counts its 60 seconds from here.
+async function mark(mock: ReturnType<typeof stubApi>, socket: FakeSocket, sub: string) {
+  socket.frame({ type: "view.refetch", sub });
+  await advance(0);
+  return { count: callsTo(mock, UNREAD_COUNT).length, list: callsTo(mock, ALL).length };
 }
 
 // Advance the fake clock inside act(), so that a reload renders and its requests start.
@@ -213,7 +244,9 @@ test("the purge invalidation removes the purged row from the open inbox", async 
   await screen.findByRole("link", { name: "Inbox (1 unread)" });
 });
 
-// AC5 (AT-64.6, AT-64.9, RT-07): after each `subscribed`, also after a reconnect, one reload
+// AC5 (AT-64.6, AT-64.9, RT-07): after each `subscribed`, also after a reconnect, one reload.
+// Round 2: the timers are fake from before the disconnect, so a polling timer that survives the
+// reconnect makes the case fail
 test("subscribed reloads once, also after a reconnect", async () => {
   const fake = inboxServer(1, [note(1)]);
   const mock = await openApp("/inbox", fake.handlers);
@@ -222,16 +255,25 @@ test("subscribed reloads once, also after a reconnect", async () => {
   await goLive();
   await waitFor(() => expect(callsTo(mock, ALL)).toHaveLength(start.list + 1));
   await waitFor(() => expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(start.count + 1));
-  // Changes while the connection is down show after the reconnect
+  fakeTimers();
   server.last.serverClose(1006);
+  // Changes while the connection is down show after the reconnect
   fake.data.unread = 2;
   fake.data.items = [note(2), note(1)];
-  await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3000 });
-  await goLive();
+  await advance(1000);
+  expect(server.sockets).toHaveLength(2);
+  const socket = server.last;
+  socket.open();
+  socket.frame({ type: "subscribed", sub: socket.subOf(TOPIC) });
+  await advance(0);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(start.count + 2);
+  expect(callsTo(mock, ALL)).toHaveLength(start.list + 2);
+  await advance(3 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(start.count + 2);
+  expect(callsTo(mock, ALL)).toHaveLength(start.list + 2);
+  vi.useRealTimers();
   await waitFor(() => expect(rows()).toEqual(["T-2", "T-1"]));
   await screen.findByRole("link", { name: "Inbox (2 unread)" });
-  const after = await tally(mock);
-  expect(after).toEqual({ count: start.count + 2, list: start.list + 2 });
   noMarker(mock, UNREAD_COUNT);
   noMarker(mock, ALL, 1);
 });
@@ -257,19 +299,16 @@ test("view.refetch reloads at once and removes the rows that the reload does not
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
 });
 
-// AC6, AC9 (AT-64.3, AT-66.4): while the connection is down, the count and the open inbox reload
-// every 60 seconds and not more often, with no marker
-test("polling runs every 60 seconds while the connection is down, without the marker", async () => {
+// AC6, AC9 (AT-64.3, AT-66.4): while the connection is not open, the count and the open inbox
+// reload every 60 seconds after the last reload, and not more often, with no marker
+test("polling runs every 60 seconds while the connection is not open, without the marker", async () => {
   const fake = inboxServer(1, [note(1)]);
   const mock = await openApp("/inbox", fake.handlers);
-  await goLive();
+  const { socket, sub } = await goLive();
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
-  const before = await tally(mock);
   fakeTimers();
-  // A live connection does not poll
-  await advance(2 * POLL_INTERVAL_MS);
-  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
-  server.last.serverClose(1006);
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
   await advance(POLL_INTERVAL_MS - 1);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
@@ -286,8 +325,46 @@ test("polling runs every 60 seconds while the connection is down, without the ma
   noMarker(mock, ALL, 1);
 });
 
+// AC6 (round 2): a live connection does not poll. A drop more than 60 seconds after the last
+// reload reloads at once
+test("a drop long after the last reload reloads at once, and a live connection never polls", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  await advance(2 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  socket.serverClose(1006);
+  await advance(0);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(POLL_INTERVAL_MS - 1);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(1);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
+});
+
+// Generalising check (round 2): a live reload counts as the last reload. After a drop, the next
+// poll comes 60 seconds after that reload, not 60 seconds after the reload before it
+test("the next poll counts from the last live reload", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  await advance(30_000);
+  socket.frame({ type: "notifications.changed", sub });
+  await advance(300);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(10_000);
+  socket.serverClose(1006);
+  // The frame reload ran at 30.3 seconds. The poll comes at 90.3 seconds
+  await advance(POLL_INTERVAL_MS - 10_001);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(1);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
+});
+
 // AC6 (AT-64.4): a new notification shows within one polling interval
-test("a new notification shows at the next poll while the connection is down", async () => {
+test("a new notification shows at the next poll while the connection is not open", async () => {
   const fake = inboxServer(0, []);
   await openApp("/inbox", fake.handlers);
   await goLive();
@@ -314,66 +391,99 @@ test("with the inbox closed, a poll reads the count only", async () => {
   expect(callsTo(mock, ALL)).toHaveLength(0);
 });
 
-// AC6 adversarial: an `error {code: limit}` on the user topic leaves the connection open with no
-// inbox delivery. It is not an access loss, and the feed polls
-test("a limit error on the user topic starts polling and purges nothing", async () => {
+// AC6 (round 2, spec 025 section f): an open connection is the live input, also while the user
+// subscription waits for `subscribed`. The poll timer runs on the fake clock from the drop, and
+// the reconnect opens a socket whose subscription stays pending. No poll in that gap
+test("no poll while the connection is open and the subscription is pending", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  await resumeOnFakeClock();
+  socket.serverClose(1006);
+  await advance(1000);
+  const next = server.last;
+  expect(next).not.toBe(socket);
+  next.open();
+  expect(next.sent.some((m) => m.type === "subscribe" && m.topic === TOPIC)).toBe(true);
+  await advance(3 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+});
+
+// AC6 (round 2): a refused user subscription (`error {code: limit}`) on an open connection is a
+// gap of spec 025. No poll, and nothing is purged
+test("a refused subscription on an open connection polls nothing and purges nothing", async () => {
   const fake = inboxServer(1, [note(1)]);
   const mock = await openApp("/inbox", fake.handlers);
-  await goLive();
+  const { socket, sub } = await goLive();
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
-  const before = await tally(mock);
   fakeTimers();
-  server.last.serverClose(1006);
+  const before = await mark(mock, socket, sub);
+  await resumeOnFakeClock();
+  const meReads = callsTo(mock, "GET /api/v1/me").length;
+  socket.serverClose(1006);
   await advance(1000);
-  expect(server.sockets).toHaveLength(2);
-  const socket = server.last;
-  socket.open();
-  socket.frame({ type: "error", sub: socket.subOf(TOPIC), code: "limit" });
-  expect(socket.readyState).toBe(1);
-  await advance(POLL_INTERVAL_MS - 1000);
-  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
-  expect(callsTo(mock, ALL)).toHaveLength(before.list + 1);
-  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(1);
+  const next = server.last;
+  next.open();
+  next.frame({ type: "error", sub: next.subOf(TOPIC), code: "limit" });
+  await advance(3 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  expect(callsTo(mock, ALL)).toHaveLength(before.list);
+  // No access denial: no further /me read
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(meReads);
   expect(rows()).toEqual(["T-1"]);
 });
 
-// AC6 adversarial: reconnect attempts that never open do not restart the interval
-test("failed reconnect attempts do not restart the polling interval", async () => {
-  const mock = await openApp("/nowhere", {});
-  await goLive();
-  const before = await tally(mock);
+// AC6 adversarial (round 2): attempts that open and close every second flip the connection state
+// many times. The polls stay at least 60 seconds apart
+test("open and close flips of the connection keep the polls 60 seconds apart", async () => {
+  const times: number[] = [];
+  const mock = await openApp("/nowhere", {
+    [UNREAD_COUNT]: () => {
+      times.push(Date.now());
+      return json({ unread: 0 });
+    },
+  });
+  const { socket, sub } = await goLive();
   fakeTimers();
-  server.last.serverClose(1006);
-  // Each retry opens a socket that the server refuses at once
-  for (let second = 0; second < 59; second += 1) {
+  await mark(mock, socket, sub);
+  times.length = 0;
+  socket.serverClose(1006);
+  for (let second = 0; second < 200; second += 1) {
     await advance(1000);
-    const socket = server.last;
-    if (socket.readyState === 0) {
-      socket.serverClose(1006);
+    const next = server.last;
+    if (next.readyState === 0) {
+      next.open();
+      next.serverClose(1006);
     }
   }
-  expect(server.sockets.length).toBeGreaterThan(2);
-  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
-  await advance(1000);
-  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  expect(server.sockets.length).toBeGreaterThan(3);
+  expect(times.length).toBeGreaterThanOrEqual(2);
+  expect(times.length).toBeLessThanOrEqual(3);
+  for (let index = 1; index < times.length; index += 1) {
+    expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(POLL_INTERVAL_MS);
+  }
 });
 
-// AC7 (NT-03): a hidden page does not poll. When it shows again, one reload at once, and the
-// interval starts again
-test("a hidden page does not poll, and a reload runs when it shows again", async () => {
+// AC7 (NT-03): a hidden page does not poll. When it shows again more than 60 seconds after the
+// last reload, one reload runs at once, and the next one 60 seconds later
+test("a hidden page does not poll, and a late return reloads at once", async () => {
   const fake = inboxServer(1, [note(1)]);
   const mock = await openApp("/inbox", fake.handlers);
-  await goLive();
+  const { socket, sub } = await goLive();
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
-  const before = await tally(mock);
   fakeTimers();
-  server.last.serverClose(1006);
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
   setVisibility("hidden");
   await advance(5 * POLL_INTERVAL_MS);
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
   expect(callsTo(mock, ALL)).toHaveLength(before.list);
+  // The return is a resume: the indicator shows again when /me answers, at this fake time
   setVisibility("visible");
+  await flushIO();
   await advance(0);
+  expect(screen.queryByText("Loading.")).toBeNull();
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
   expect(callsTo(mock, ALL)).toHaveLength(before.list + 1);
   await advance(POLL_INTERVAL_MS - 1);
@@ -382,8 +492,75 @@ test("a hidden page does not poll, and a reload runs when it shows again", async
   expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
 });
 
+// AC7 (round 2, RT-04 "at most every 60 seconds"): a quick hide and show just after a poll runs
+// no extra reload. The next poll comes 60 seconds after the last one
+test("a quick hide and show after a poll does not bring the next poll forward", async () => {
+  const mock = await openApp("/nowhere", {});
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  await advance(POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(5_000);
+  setVisibility("hidden");
+  await advance(2_000);
+  setVisibility("visible");
+  await advance(0);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(POLL_INTERVAL_MS - 7_001);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+  await advance(1);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 2);
+});
+
+// AC6, AC7 (round 2, spec 025 section f): a resume hides the inbox indicator until /me answers.
+// No poll while it is hidden. A late /me answer shows it, and the overdue poll runs at once
+test("a resume with a pending /me polls nothing until /me answers", async () => {
+  const me = deferred();
+  const mock = await openApp("/nowhere", {
+    "GET /api/v1/me": sequence(() => json(ME), () => me.promise),
+  });
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  setVisibility("hidden");
+  await advance(2 * POLL_INTERVAL_MS);
+  setVisibility("visible");
+  await advance(0);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Inbox", hidden: true })).toBeTruthy();
+  await advance(3 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+  me.resolve(json(ME));
+  await flushIO();
+  await advance(0);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count + 1);
+});
+
+// AC6, AC7 (round 2): a failed /me read of a resume keeps the indicator hidden. No poll then
+test("a failed /me read of a resume keeps the indicator hidden and polls nothing", async () => {
+  const mock = await openApp("/nowhere", {
+    "GET /api/v1/me": sequence(() => json(ME), () => json({}, 503)),
+  });
+  const { socket, sub } = await goLive();
+  fakeTimers();
+  const before = await mark(mock, socket, sub);
+  socket.serverClose(1006);
+  setVisibility("hidden");
+  await advance(1000);
+  setVisibility("visible");
+  await flushIO();
+  await advance(0);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
+  expect(screen.getByText("Loading.")).toBeTruthy();
+  await advance(5 * POLL_INTERVAL_MS);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before.count);
+});
+
 // AC7 (AT-64.5): when the connection returns, polling stops, and live delivery runs again
-test("polling stops when the feed is live again", async () => {
+test("polling stops when the connection is open again", async () => {
   const mock = await openApp("/nowhere", {});
   await goLive();
   server.last.serverClose(1006);
@@ -410,6 +587,27 @@ test("a late notification below the cutoff shows after a live reload", async () 
   await waitFor(() => expect(rows()).toEqual(["T-3", "T-2", "T-1"]));
   // Every list read starts from the top: no cursor
   expect(mock.mock.calls.some(([input]) => String(input).includes("cursor="))).toBe(false);
+});
+
+// AC8 (round 2, AT-64.13): the shown rows fill a whole page of the real page size. A late row just
+// below the old bottom row commits on page two. The next reload (here the one after `subscribed`)
+// reads past the old bottom row, so the late row shows without Load more
+test("a late row below a full page shows after the next reload", async () => {
+  const full = Array.from({ length: INBOX_PAGE_SIZE }, (_, index) => note(100 + index));
+  const fake = inboxServer(INBOX_PAGE_SIZE, full);
+  fake.data.next = "p2";
+  const NEXT = `${ALL}&cursor=p2`;
+  let second = [note(2)];
+  const mock = await openApp("/inbox", { ...fake.handlers, [NEXT]: () => json(page(second)) });
+  await waitFor(() => expect(rows()).toHaveLength(INBOX_PAGE_SIZE));
+  expect(callsTo(mock, NEXT)).toHaveLength(0);
+  second = [note(1), note(2)];
+  await goLive();
+  await waitFor(() => expect(rows()).toHaveLength(INBOX_PAGE_SIZE + 2));
+  expect(rows().slice(-2)).toEqual(["T-1", "T-2"]);
+  expect(new Set(rows()).size).toBe(INBOX_PAGE_SIZE + 2);
+  expect(callsTo(mock, NEXT)).toHaveLength(1);
+  noMarker(mock, NEXT);
 });
 
 // AC8 adversarial (AT-64.7): a reload whose pages overlap shows each notification once
