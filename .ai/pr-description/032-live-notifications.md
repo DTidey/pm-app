@@ -14,7 +14,7 @@
   - `web/src/live.ts` accepts `notifications.changed` for an open `sub`.
   - New `web/src/useNotificationFeed.ts`. The App mounts one `NotificationFeed` under `LiveContext.Provider` (round 2). It gets the shared client with `useLiveClient()`, subscribes to `user:{me.id}` and calls `onReload`, which adds 1 to a signal of the App.
   - One App rule decides the inbox indicator and the feed (round 2). `inboxIndicator` (Contributors and administrators, inbox not denied) renders the indicator and opens the subscription. `inboxIndicatorShown` also needs that no resume hides the content, and polling needs it.
-  - `InboxLink` reads the count again on each signal. `Inbox` calls the refresh of packet 031 (`reload()` of `useInbox`), which reads from the top and keys rows by ID. Round 3 (`web/src/inboxRange.ts`): the refresh keeps the user range (the first page plus each Load more). It shows the late rows inside it and the late rows between its bottom row and the first row after it. An unchanged inbox shows the same rows and sends the same list requests each time. The kept cursor anchors on a shown row.
+  - `InboxLink` reads the count again on each signal. `Inbox` calls the refresh of packet 031 (`reload()` of `useInbox`), which reads from the top and keys rows by ID. Round 4 (`web/src/inboxRange.ts`, PM-125 B): when a page loads, the client saves the first row after the loaded range. A refresh reads to that row with no page cap and shows every row above it.
   - A frame opens a 300 ms window that does not restart. `subscribed` (also after a reconnect) and `view.refetch` reload at once.
 - Polling and visibility (round 2):
   - The feed polls only while the client state is not `open`, the indicator shows and the page is not hidden (spec 025 section f). A pending or refused user subscription on an open connection does not poll.
@@ -43,6 +43,7 @@
 - [x] AC2: The App runs one notification feed for the signed-in session, under `LiveContext.Provider`. For a Contributor or an administrator with the inbox indicator, the feed subscribes to `user:{me.id}` through `useLiveClient()`. A Portfolio viewer, a signed-out tab and a denied inbox subscribe to nothing and poll nothing. A new session closes the old subscription and opens a new one. The unmount sends `unsubscribe`.
 - [x] AC3: `web/src/live.ts` accepts `notifications.changed` for an open `sub` and passes it to the frame handler. A frame of an unknown `sub` changes nothing.
 - [x] AC4: Each `notifications.changed` frame joins a 300 ms window that starts at the first frame and does not restart. When the window ends, the count reloads once, and an open inbox runs one refresh from the top. The count and the rows show the new data. This covers an assignment, a Mark read in another tab and the purge invalidation (AT-64.8, AT-64.10).
+  - [ ] The browser part of AC4 for the purge invalidation (AT-64.8, AT-64.10, DEC-47.15): no browser end-to-end case runs the 90-day purge. PM-126 A accepts this gap. The evidence is the packet 028 server test and the Vitest case with an injected frame.
 - [x] AC5: After each `subscribed`, also after a reconnect, the count and an open inbox reload once at once. `view.refetch` closes the window and reloads once at once, and a row that the reload does not return goes.
 - [x] AC6: The feed polls only while the live connection is not open, the inbox indicator shows and the page is not hidden. Then the count and an open inbox reload at most every 60 seconds, counted from the last reload of any kind. A closed inbox sends no list request. A refresh of an unchanged inbox shows the same rows and sends the same number of list requests each time. An open connection with a pending or refused user subscription does not poll. A resume that hides the indicator stops polling until `/me` answers.
 - [x] AC7: A hidden page sends no poll. When the polling conditions start to hold again, the feed reloads at once only when 60 seconds or more passed since the last reload. Otherwise the next poll comes 60 seconds after the last reload. Flips of the connection state never put two polls less than 60 seconds apart. When the connection opens, polling stops.
@@ -73,6 +74,12 @@
   - Finding 5: the tests check both `401` reasons and the `/me` reads.
   - Finding 6: the changelog and this draft describe the round 2 polling rules.
   - Mutation runs and the generalising check of every path that sets the inbox rows are in the test plan, "Round 3".
+- Round 4: Codex reviewed `bb05248`. David answered PM-125 B and PM-126 A on 2026-12-15. This round only does these changes:
+  - Findings 1 and 2: one range rule replaces the round 2 and 3 range rules. The load saves the first row after the loaded range, and a refresh reads to it with no page cap.
+  - Finding 5: the poll timer checks the connection and the tab again before it sends.
+  - Finding 7: this draft and the spec state the real request count of a poll.
+  - PM-126 A: the browser end-to-end check of the purge is an accepted gap. The browser part of AC4 is not ticked.
+  - Findings 3 and 6 are Follow-ups.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -84,7 +91,7 @@
   - `web/src/useNotificationFeed.ts`: only `notifications.changed` of the own `sub` starts a reload. No frame data reaches a view.
   - the access closure removes the count and the rows at once, through the existing inbox denial (AC-29)
   - no feed request carries the marker, so polls cannot keep an idle session alive (RT-05)
-  - load: at most two background requests each 60 seconds for each visible tab while the connection is down. A hidden tab sends none.
+  - load: while the connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends ceil((n + k + 1) / 50) list requests, with n loaded rows and k new rows. A hidden tab sends none.
 - Disposition: low risk. No server code, no route, no grant, no migration and no dependency changes.
 
 ## Validation
@@ -122,6 +129,14 @@
   - `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
 - [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
 
+### Round 4 validation
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: ruff, ruff format, mypy, import-linter (4 contracts kept), tsc and ESLint pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pytest 3610 passed. Vitest 951 passed in 41 files. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
+- [x] `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: ruff and ruff format pass.
+- [x] `make e2e-dev` (`003333fbe2fd`): 46 passed (3.5 minutes). Then `make e2e-clean`: no container, network, volume, image tag or temporary folder of a run remains.
+- [x] `.github/scripts/validate_pr.py` passes with a local event file of this branch.
+
 ## Catalogue cases
 The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64.13 and AT-66.4) to tests. AT-64.8 and AT-64.10 use the server test of packet 028 and add the client part.
 
@@ -141,8 +156,11 @@ The test plan maps the 12 atomic cases of packet 032 (AT-64.1 to AT-64.10, AT-64
 - Docs sync (spec 025 section f, ARCHITECTURE.md 6.6): decide the gap of an open connection with a refused user subscription, for example `error {code: limit}`. The client then gets no live notification and does not poll. This packet follows spec 025 as written.
 - Packet 033: measure the time from an assignment to the count of the recipient. Run the manual sessions.
 - Docs sync: ARCHITECTURE.md 6.6, the polling rule. The 60 seconds count from the last reload of any kind.
-- A poll page that is already in flight when the tab hides or the connection opens can still read its next page. Round 3 bounds the refresh, so this is no blocker.
-- The end-to-end check of the purge invalidation in a browser (spec 031 Follow-up, AT-64.8, AT-64.10). The E2E harness gives a running Playwright test no way to age a row or to run the purge. Refer to the test plan, "Round 3".
+- A poll page that is already in flight when the tab hides or the connection opens can still read its next page.
+- A later test-harness packet adds the browser end-to-end check of the 90-day purge (AT-64.8, AT-64.10, DEC-47.15, PM-126 A).
+- Finding 3: in the Unread filter, Mark read can remove the row that Load more continues from.
+- Finding 6: when Load more reads rows that a refresh already shows, the merge keeps the shown order of the overlap.
+- Other inbox-range edge cases that show no data of another user are Follow-ups.
 - Docs sync: `docs/acceptance/increment-2-catalogue.md`, the evidence of the 12 cases of packet 032.
 
 ## Open Risks

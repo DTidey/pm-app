@@ -205,3 +205,28 @@
 - In the Playwright case, the first poll is not aligned to a step. The Playwright clock fires the poll timer inside `runFor`, but React renders and sends the count request only after `runFor` returns. So the request time is not the poll time.
 - The case therefore steps the paused clock and lets the page run its `MessageChannel` tasks between steps. A `fetch` wrapper, set in the page by the test, counts the count reads. The case finds the next poll to the millisecond and then checks 59,999 ms and 60,000 ms.
 
+# Packet 032, review round 4
+
+## Why one range rule
+- David answered PM-125 B on 2026-12-15: replace the range state of rounds 2 and 3 with one rule.
+- When a page loads, the client saves the first row after the loaded range, the row that Load more shows first. A refresh reads to that row with no page cap and shows every row above it.
+- Codex finding 1: the round 3 cap hid a late row after 51 or more new rows. The rule has no cap.
+- Codex finding 2: round 3 learned its boundary at the first refresh, so a late row that committed before it became the boundary. The rule learns the row at the load.
+
+## Why the load sends one more request
+- The client can only know the row after the loaded range when it reads it. The page answer holds a cursor, not the next row.
+- So the load and each Load more read the next page in the background, with the existing request and cursor. No new route, query or server change is necessary.
+- Six packet 031 tests count requests to the cursor URL or expect a late row only after Load more. They now count the background read, or show the late row at once, as the rule says.
+
+## Why a refresh with no old rows shows one page
+- A 404 on Mark read can remove the only shown row. The saved row is then the first row of the list, and no row is above it.
+- With no loaded range left, the refresh shows one page, as in rounds 2 and 3. The packet 031 test of this case still passes.
+
+## Why the poll timer checks again when it fires
+- Codex finding 5: the connection can open, or the tab hide, before React runs the polling effect again. The old timer then still sent.
+- The timer now checks the client state and `document.visibilityState` when it fires. When either fails, it sends nothing. The state change restarts the effect.
+
+## Why the browser purge case stays a gap
+- David answered PM-126 A on 2026-12-15: the browser end-to-end check of the 90-day purge is an accepted gap.
+- The evidence of packet 032 is the packet 028 server test and the Vitest case with an injected frame. A later test-harness packet adds the browser case.
+

@@ -154,18 +154,14 @@ The polling fallback (round 2):
 A reload adds 1 to the signal. Two views read it:
 - `InboxLink` (the count) reads `GET /api/v1/me/notifications/unread-count` again. The request carries no marker (`background`, SES-01 item 4).
 - `Inbox` (only when the inbox page is open) calls the refresh of packet 031 (`reload()` of `useInbox`). It reads from the top and then replaces the list. Each request carries no marker. Rows are keyed by notification ID, so no row shows twice (DEC-45 build-plan condition 1).
-- Round 2: the refresh reads pages until it holds the old bottom row and at least one row after it, or the cursor ends. While the old bottom row is present, no page cap applies (round 3).
-- With no old rows, one page is enough.
-- The old bottom row can be gone, for example after a Mark read in the Unread filter. Only then do the reads end at one page more than the old row count.
-- Round 3 (`web/src/inboxRange.ts`): the refresh keeps the user range. The user range is the first page plus each Load more. The refresh shows:
-  - the rows up to the old bottom row, also the late rows inside that range
-  - the rows between the old bottom row and the boundary, that is, the first row after the range that the last refresh read. These are late rows next to the range (AT-64.13).
-  - every row read, when the old range held the whole list (no cursor).
-- The rows from the boundary on are look-ahead rows. They do not show.
-- After a load or a Load more, the boundary is unknown until the first refresh. That refresh shows no row after the old bottom row. Load more then shows a late row there first.
-- When the old bottom row is gone, the range ends at the end of the read page that holds the old row count.
-- The kept cursor anchors on the latest shown row that has a cursor: the end of a read page, or the old cursor. Load more merges by ID, so it skips and repeats no row. The client never builds a cursor.
-- Request bound: a refresh of an unchanged inbox with n shown rows sends ceil((n + 1) / 50) list requests. The number is the same each time.
+- Round 4 (`web/src/inboxRange.ts`, PM-125 B) replaces the range rules of rounds 2 and 3 with one rule:
+  - When a page loads (the first page or a Load more), the client reads the next page in the background. It saves its first row, the row that Load more shows first. It saves none when the loaded page was the last.
+  - A refresh reads from the top, with no page cap, until it reaches the saved row or the end of the list. It shows every row above the saved row.
+  - So every late row above the saved row shows, also after many new rows (AT-64.13). No row after the loaded range shows.
+- With no old rows, for example after a 404 removed the last one, the refresh shows one page.
+- When the read of the saved row fails, the refresh stops at the row after the old bottom row.
+- The Load more cursor of the loaded range stays. Load more merges by ID, so it repeats no row. The client never builds a cursor.
+- Request count of a refresh: ceil((n + k + 1) / 50) list requests. Here n is the loaded row count, and k is the count of new rows above the saved row. With no page cap, k has no limit.
 - The refresh never filters by time (spec 025 section f).
 - An inbox that is not open sends no list request.
 
@@ -205,7 +201,7 @@ A reload adds 1 to the signal. Two views read it:
 - Auth and authz: no change. The server checks the user topic at subscribe and before each frame (packet 028, AC-21, AC-27 rule 13). The client only reads the count and the inbox through the existing REST routes, with the session token (DEC-48).
 - Data exposure: the frame holds no data (DEC-29.1). The client keeps no notification data after `subscription.closed`, a `401` or a 4001 close (AC-29).
 - Session: no reload and no poll carries the marker, so live traffic cannot keep an idle session alive (RT-05). A pytest test proves the server side.
-- Load: at most two requests each 60 seconds for each visible tab while the live connection is down. A hidden tab sends none.
+- Load: while the live connection is not open, each visible tab polls at most every 60 seconds. A poll sends one count request. With the inbox open, it also sends the list requests of one refresh, that is, ceil((n + k + 1) / 50). A hidden tab sends none.
 - Input handling, secrets, database privileges, dependencies: no change.
 - Security review disposition: low risk. No new route, no new grant, no new dependency.
 
@@ -228,7 +224,7 @@ A reload adds 1 to the signal. Two views read it:
 - AC12 -> `git diff --stat origin/main`, review of the documents
 
 ## Follow-ups
-- The end-to-end check of the purge invalidation on a connected browser inbox (spec 031 Follow-up, AT-64.8, AT-64.10). A running Playwright test cannot age a row or start the purge in the E2E harness. It needs a channel from the runner to the host script, a test-only route or a new dependency. The server part and a Vitest case cover it now.
+- A later test-harness packet adds the browser end-to-end check of the 90-day purge (AT-64.8, AT-64.10, DEC-47.15). PM-126 A accepts this gap for packet 032.
 - A poll page that is already in flight when the tab hides or the connection opens can still read its next page. The refresh has a bound, so the extra read is small.
 - Packet 033: the live measurements, also the time from an assignment to the count of the recipient.
 - Docs sync (spec 025 section f and ARCHITECTURE.md 6.6) must decide one gap. The connection can be open while the server refuses the user subscription, for example with `error {code: limit}`. The client then gets no live notification and does not poll. This packet follows spec 025 as written and does not poll in this case.
@@ -237,6 +233,7 @@ A reload adds 1 to the signal. Two views read it:
   - `docs/acceptance/increment-2-catalogue.md`: the evidence of the 12 cases of packet 032.
 
 ## Risks and open items
+- Accepted gap (PM-126 A): no browser end-to-end case runs the 90-day purge (AT-64.8, AT-64.10, DEC-47.15). The evidence is the packet 028 server test `test_purge_reaches_connected_inbox` and the Vitest case "the purge invalidation removes the purged row from the open inbox", with an injected frame.
 - The E2E polling case uses the Playwright clock, not 60 real seconds. The production code has no test-only interval. The clock controls the page timers, so the interval runs as in production.
 - A Portfolio viewer has no inbox, so the feed does not run for this role (AC-21).
 - An inconsistent server, which denies the user topic while `/me` gives the inbox role, can make the denial and the `/me` read repeat. Each round waits for a `/me` answer. The server rules of packet 028 make this case impossible today.
@@ -271,4 +268,12 @@ Codex reviewed tip `2c19549`. Hermes found six findings valid. Five are fixed, a
 4. The timing tests use their own 60 seconds and check 59,999 ms and 60,000 ms.
 5. The `401` tests check both reasons and the `/me` reads. The 4001 test checks the `/me` read.
 6. The changelog and the PR draft describe the polling rules of round 2 correctly.
+
+## Review round 4
+Codex reviewed tip `bb05248`. David answered PM-125 B and PM-126 A on 2026-12-15. This round only does these changes:
+1. One range rule replaces the range rules of rounds 2 and 3 (PM-125 B). The load saves the first row after the loaded range. A refresh reads to it with no page cap and shows every row above it. This fixes finding 1, a late row hidden after more than one page of new rows. It also fixes finding 2, a late row saved as the boundary.
+2. The poll timer checks again that the connection is not open and the tab is visible before it sends (finding 5).
+3. The spec states the real request count of a poll (finding 7).
+4. The browser end-to-end check of the 90-day purge is an accepted gap (PM-126 A). The evidence of packet 032 is the packet 028 server test and the Vitest case with an injected frame.
+5. Findings 3 and 6 and other inbox-range edge cases that show no data of another user are Follow-ups in the PR draft.
 

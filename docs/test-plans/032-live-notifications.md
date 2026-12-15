@@ -28,7 +28,7 @@ Packet 032 owns 12 atomic cases. Each one maps to a test.
 | AT-64.9 | The same Playwright step (exactly one count read after `subscribed`). The same Vitest case |
 | AT-64.7 | `live-notifications.spec.ts`, case 2, step "AT-64.5, AT-64.7" (each title once). `NotificationLive.test.tsx` "a reload whose pages overlap shows no row twice" |
 | AT-64.13 | `NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload" and "a late row below the old bottom row shows after 50 newer rows". `Inbox.test.tsx` "a late commit below a full page shows once after the refresh and Load more" (packet 031). Server part: `api/tests/test_inbox_late_commit.py` (AT-64.11, AT-64.12) |
-| AT-64.8 | Server: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (packet 028). Client: `NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox". The browser end-to-end case is a gap (refer to "Round 3") |
+| AT-64.8 | Server: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (packet 028). Client: `NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox". The browser end-to-end case is an accepted gap (PM-126 A, refer to "Round 4") |
 | AT-64.10 | Server: the same `test_purge_reaches_connected_inbox` (the other user gets no frame). Client: the same Vitest case. The client shows only what the reload returns |
 | AT-66.4 | `api/tests/test_inbox_poll_activity.py::test_poll_does_not_change_the_idle_clock` and `test_repeated_polls_do_not_extend`. Control: `test_marker_control`. Client: the `noMarker()` checks of `NotificationLive.test.tsx` and the marker check of the Playwright case 2 |
 
@@ -186,4 +186,42 @@ The counts are list requests for an unchanged inbox with n shown rows. Pages hol
 - The Playwright clock fires a timer inside `runFor`, but React renders and sends the request after `runFor` returns. So the case steps the paused clock and lets the page tasks run between steps through `MessageChannel`, which the clock does not fake.
 - The case finds the next poll in 1-second steps, then the one after it in 1-millisecond steps. From that exact poll time it runs the clock 59,999 ms and then 1 ms.
 - The first round 3 runs (`8a35eef09230`, `7936d0174851`) failed this step. They used the request time as the poll time, which is the end of `runFor`.
+
+## Round 4 (Codex review of `bb05248`, PM-125 B and PM-126 A)
+
+### What changed
+- `web/src/inboxRange.ts` has one rule. The load reads the next page in the background and saves its first row. A refresh reads to that row with no page cap and shows every row above it.
+- `useInbox.ts` keeps only the saved row (`next`). The round 3 anchor and boundary are gone.
+- The poll timer checks again that the connection is not open and the tab is visible before it sends.
+
+### New and changed tests
+- `inboxRange.test.ts`, rewritten for the one rule (6 cases):
+  - "a late row shows after more than one page of new rows" (finding 1)
+  - "a late row before the first refresh shows and is never the saved row" (finding 2)
+  - the unchanged inbox, a gone saved row and an unknown saved row.
+- `NotificationLive.test.tsx`:
+  - "a late row below the old bottom row shows after 60 newer rows" (finding 1, in the App)
+  - "a late row before the first refresh shows, and so does the next one" (finding 2, in the App)
+  - "a poll that comes due in a hidden tab sends nothing" (finding 5)
+  - the long-inbox cases count the background read of the load: 2 list requests at the load, 2 for each unchanged refresh.
+- `Inbox.test.tsx` (packet 031) changes where the round 4 rule changes the result:
+  - The load also reads the cursor URL once in the background. "Load more appends the next page", "Load more sends nothing after the session token changed", "a 404 on the last shown row ..." and "an empty page with a next cursor ..." count or stub that read.
+  - "the reload reads pages until it holds the shown count": the loaded range ended the list, so the refresh reads to the end and shows every row.
+  - "a late commit below a full page shows once after the refresh and Load more": the late row shows after the refresh (51 of 52), and Load more shows the older row.
+
+### Mutation runs
+| Change | Finding | Result |
+|---|---|---|
+| The poll timer sends without the check at fire time | 5 | 1 fails ("a poll that comes due in a hidden tab sends nothing") |
+| The load saves no row after the range | 2 | 1 fails ("a late row before the first refresh ...") |
+
+### Request count of a poll (finding 7)
+- A poll sends one count request.
+- With the inbox open, it also sends the list requests of one refresh: ceil((n + k + 1) / 50).
+- Here n is the loaded row count, and k is the count of new rows above the saved row.
+
+### Purge in the browser (PM-126 A)
+- The browser end-to-end check of the 90-day purge is an accepted gap (AT-64.8, AT-64.10, DEC-47.15).
+- The evidence is the packet 028 server test `test_purge_reaches_connected_inbox` and the Vitest case "the purge invalidation removes the purged row from the open inbox", with an injected frame.
+- A later test-harness packet adds the browser case.
 
