@@ -97,13 +97,15 @@ Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 1
   - `make security` runs Bandit on `.github/scripts` and `api/src` only, so it does not scan these files. Their `nosec` markers state a reason: B311 for the seeded workload mix, B404 and B603 for the fixed `docker run` list, B101 for two asserts. No new dependency.
 
 ## Validation
+Round 2, on the tip of this branch:
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: pass.
-- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pass. pytest 3,651 passed. Vitest 953 passed in 41 files. The web build and the no-eval check passed.
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pass. pytest 3,683 passed. Vitest 953 passed in 41 files. The web build and the no-eval check passed.
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: pass. Bandit no issue, pip-audit no known vulnerability, npm audit 0 in `web/` and `e2e/`.
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: pass (ruff, ruff-format).
 - `make e2e-dev`: PASSED, 46 Playwright tests passed in 3.4 minutes, cleanup clean. Then `make e2e-clean`: nothing remained.
-- `make measure-at130`: run `fff716a24157`, PASSED, cleanup clean.
-- `make measure-live`: run of 2026-12-15 21:13 UTC, exit status 0.
+- `make measure-at130`: run `6b6f9f1063b5`, PASSED, the runner found no problem, cleanup clean.
+- `make measure-live`: run of 2026-12-15 22:37 UTC, exit status 1. The tool reports the failed reconnect burst (question 3). Every other check passed.
+- The `MEASURE_ARGS` example of the record: one test run on the refusal path with the database name `pm_app_dev`. The tool refused before any connection.
 - `.github/scripts/validate_pr.py` on this draft, with a local event for `main...HEAD`: "PR validation passed."
 - `git diff --stat main -- api/src web/src deploy`: empty.
 
