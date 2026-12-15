@@ -171,6 +171,29 @@ async def test_save_after_assignee_change(app: FastAPI, world: World) -> None:
     assert _counter(saved) == (3, _actor(world, "contributor"))
 
 
+# Round 3 (AC3, D-05, CON-01): the ETag and If-Match stay on detail_revision. After an edit and
+# an assignee add, the detail revision is 2 and the counter is 3, so the two differ. The assignee
+# answer and a GET send ETag "2". If-Match 3 gets the conflict, and If-Match 2 saves
+async def test_etag_and_if_match_stay_on_the_detail_revision(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    contributor = await world.browser(app, "contributor")
+    task_id = (await new_task(owner))["id"]
+    assert (await patch_task(contributor, task_id, {"title": "Renamed"}, if_match=1)).status == 200
+    added = await assign(owner, task_id, world.users["contributor"])
+    assert added.status in (200, 201), added.body
+    assert (added.json()["detail_revision"], added.json()["change_revision"]) == (2, 3)
+    assert added.header("etag") == '"2"'
+    read = await read_task(contributor, task_id)
+    assert read.header("etag") == '"2"'
+    assert read.json()["change_revision"] == 3
+    stale = await patch_task(contributor, task_id, {"title": "By counter"}, if_match=3)
+    assert stale.status == 409, stale.body
+    saved = await patch_task(contributor, task_id, {"title": "By detail"}, if_match=2)
+    assert saved.status == 200, saved.body
+    assert saved.header("etag") == '"3"'
+    assert saved.json()["change_revision"] == 4
+
+
 # AC3 (CON-01): the `current` record of a 409 carries the counter and the actor of the edit that
 # won
 async def test_conflict_current_names_the_winner(app: FastAPI, world: World) -> None:
