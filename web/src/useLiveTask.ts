@@ -4,7 +4,7 @@
 // and its activity once. The window starts at the first frame and does not restart. After each
 // `subscribed`, the page reloads too: the server sends events only after its subscribe snapshot,
 // so nothing is missed (RT-07). Frames carry identifiers only (DEC-29.1).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
@@ -22,7 +22,7 @@ export function useLiveTask(
   taskId: string,
   actions: LiveTaskActions,
   loaded: boolean,
-): void {
+): () => void {
   const latest = useRef(actions);
   useLayoutEffect(() => {
     latest.current = actions;
@@ -30,6 +30,8 @@ export function useLiveTask(
   const subscription = useRef<LiveSubscription | null>(null);
   // After `subscription.closed`, the page subscribes again after its next ok load.
   const renewAfterLoad = useRef(false);
+  // Round 3: drops the waiting window. Every purge of the page calls it (TaskDetail).
+  const dropWindow = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (client === null) {
@@ -77,10 +79,12 @@ export function useLiveTask(
       reset: () => clear(),
     });
     subscription.current = page;
+    dropWindow.current = clear;
     return () => {
       clear();
       page.close();
       subscription.current = null;
+      dropWindow.current = () => undefined;
     };
   }, [client, taskId]);
 
@@ -90,4 +94,6 @@ export function useLiveTask(
       subscription.current?.renew();
     }
   }, [loaded]);
+
+  return useCallback(() => dropWindow.current(), []);
 }

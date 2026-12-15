@@ -9,7 +9,7 @@
 // Packet 030 (RT-01, RT-03, AC-29): the page is live (useLiveTask). An open editor keeps its draft
 // and shows "Changed by <name>" (TaskEditForm). When the user can no longer read the task, the
 // page purges it, and an open editor closes with a notice that names no task.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ApiResult, type Me, canWrite } from "./api";
 import { pageQuery, parseFilters } from "./boardFilters";
@@ -78,7 +78,12 @@ function loadMessage(result: ApiResult<Task>): string {
 }
 
 export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProps) {
-  const page = useTaskPage(taskId, onSignedOut);
+  // Round 3 (AC-29 rule 3): every purge (subscription.closed, a not_found error, a not-found
+  // answer) runs `purged`. It drops the live window and replaces the notice and the alert of
+  // earlier actions with the text that names no task. The editor check below adds EDITOR_CLOSED.
+  const purged = useRef<() => void>(() => undefined);
+  const onPurge = useCallback(() => purged.current(), []);
+  const page = useTaskPage(taskId, onSignedOut, onPurge);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
@@ -100,18 +105,19 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setEditing(false);
     report(EDITOR_CLOSED, "");
   }
-  useLiveTask(
+  const dropWindow = useLiveTask(
     useLiveClient(),
     taskId,
-    {
-      reload: () => void page.reload("background"),
-      purge: () => {
-        page.purge();
-        report(TASK_GONE, "");
-      },
-    },
+    { reload: () => void page.reload("background"), purge: page.purge },
     task !== null,
   );
+  useLayoutEffect(() => {
+    purged.current = () => {
+      dropWindow();
+      setNotice(TASK_GONE);
+      setAlert("");
+    };
+  }, [dropWindow]);
   // The project of the task at the first load: the board that can have opened this page. Round
   // 3: it lives in the history entry too, so a remount after a move reads the first value.
   const [opening, setOpening] = useState<string | null | undefined>(() => taskOpening(taskId));

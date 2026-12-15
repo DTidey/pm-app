@@ -56,7 +56,13 @@ export interface TaskPage {
 // After these answers the server state can differ from the page, so the page reloads.
 const RELOAD_AFTER = new Set(["ok", "conflict", "not-found", "forbidden", "invalid-reference"]);
 
-export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
+// Round 3: `onPurge` runs in every purge, after the data went. The page uses it to drop the live
+// window and to replace its notices (TaskDetail), so every purge path ends the same way.
+export function useTaskPage(
+  taskId: string,
+  onSignedOut: () => void,
+  onPurge: () => void = () => undefined,
+): TaskPage {
   const mountInteraction = useContext(MountInteraction);
   const [task, setTask] = useState<ApiResult<TaskDetail> | null>(null);
   const [activity, setActivity] = useState<ApiResult<Page<ActivityEntry>> | null>(null);
@@ -73,6 +79,10 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
   useEffect(() => {
     onSignedOutRef.current = onSignedOut;
   }, [onSignedOut]);
+  const onPurgeRef = useRef(onPurge);
+  useEffect(() => {
+    onPurgeRef.current = onPurge;
+  }, [onPurge]);
 
   // Packet 030 (AC-29 rules 3 and 4): the task and its activity leave memory at once. Every
   // reload in flight and every write answer that arrives later changes nothing.
@@ -82,6 +92,7 @@ export function useTaskPage(taskId: string, onSignedOut: () => void): TaskPage {
     setTask(null);
     setActivity(null);
     setReloadFailed(false);
+    onPurgeRef.current();
   }, []);
 
   // Round 2 (RT-03 exception, AC-29): the user can no longer read the task. The same purge as

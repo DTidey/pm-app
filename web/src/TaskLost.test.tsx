@@ -314,3 +314,65 @@ test("a limit error at subscribe keeps the task and the draft", async () => {
   expect(screen.getByDisplayValue("Secret draft")).toBeTruthy();
   expect(screen.getByRole("heading", { level: 2, name: "Secret plan (T-32)" })).toBeTruthy();
 });
+
+// ---- Round 3 (Codex review of 80732a0) ----
+
+// The texts of the status lines and the alerts of the page
+function regionTexts(role: "status" | "alert"): string[] {
+  return screen
+    .queryAllByRole(role)
+    .map((element) => element.textContent ?? "")
+    .filter((text) => text !== "");
+}
+
+// Finding 1 (a) and (b): with the editor closed, a notice or an alert of an earlier write stays
+// on the page. A not-found purge clears both and shows only the non-disclosing texts
+test.each([
+  ["a notice of a successful add", () => json(task({ assignees: [ADA, BEA], change_revision: 2 })), "Bea Builder added."],
+  ["an alert of a failed add", () => json({ type: "forbidden", status: 403 }, 403), "You cannot change the assignees of this task."],
+])("a not-found purge clears %s", async (_name, addAnswer, earlier) => {
+  const fetchMock = stub({ [TASK]: answers(task(), task(), task(), NOT_FOUND), [ADD]: addAnswer });
+  const server = await openPage(fetchMock);
+  fireEvent.change(await screen.findByLabelText("Add assignee"), { target: { value: BEA.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await screen.findByText(earlier);
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(3)); // the reload after the add
+  frame(server!);
+  await screen.findByText(FOUND_TEXT);
+  expect(regionTexts("status")).toEqual(["This task is no longer available."]);
+  expect(regionTexts("alert")).toEqual([FOUND_TEXT]);
+  expect(document.body.textContent).not.toContain("Bea Builder");
+  expectPurged();
+});
+
+// Finding 1 (c): the subscription.closed purge gives the same texts as a not-found purge
+test("subscription.closed clears an earlier notice in the same way", async () => {
+  const fetchMock = stub({
+    [TASK]: answers(task(), task(), task(), NOT_FOUND),
+    [ADD]: () => json(task({ assignees: [ADA, BEA], change_revision: 2 })),
+  });
+  const server = await openPage(fetchMock);
+  fireEvent.change(await screen.findByLabelText("Add assignee"), { target: { value: BEA.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await screen.findByText("Bea Builder added.");
+  await waitFor(() => expect(callsTo(fetchMock, TASK)).toHaveLength(3));
+  server!.last.frame({ type: "subscription.closed", sub: server!.last.subOf(TOPIC), reason: "access" });
+  await screen.findByText(FOUND_TEXT);
+  expect(regionTexts("status")).toEqual(["This task is no longer available."]);
+  expect(regionTexts("alert")).toEqual([FOUND_TEXT]);
+});
+
+// Finding 2: a frame opens the 300 ms window. A reload of a focus answers 404 before the window
+// ends. The purge drops the window, so no further task or activity read goes out
+test("a not-found purge drops the waiting window of a frame", async () => {
+  const fetchMock = stub({ [TASK]: answers(task(), task(), NOT_FOUND) });
+  const server = await openPage(fetchMock);
+  frame(server!);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await screen.findByText(FOUND_TEXT);
+  await wait(450);
+  expect(callsTo(fetchMock, TASK)).toHaveLength(3);
+  expect(callsTo(fetchMock, ACTIVITY)).toHaveLength(3);
+});
