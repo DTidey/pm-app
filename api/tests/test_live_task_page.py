@@ -86,14 +86,16 @@ async def test_changes_reach_the_task_page(app: FastAPI, world: World, url: str)
     assert clean([_frame(task_id, "detail"), _frame(task_id, "workflow")])
 
 
-# AC5 (spec 025, "Build plan", 030, New): the assignee change of the owner starts its transaction,
-# then waits for the task row. The editor of the contributor reads the task in that time. The
-# write then commits. Its activity entry sorts before the editor read, but the counter is higher
-# than the value that the editor read, and the last actor is the owner. The subscriber gets the
-# frame only after the commit.
+# AC5 (spec 025, "Build plan", 030, New): the assignee change of the administrator starts its
+# transaction, then waits for the task row. The editor of the contributor reads the task in that
+# time. The write then commits. Its activity entry sorts before the editor read, but the counter
+# is higher than the value that the editor read, and the last actor is the administrator. Round 2:
+# the writer is a third user, not the creator (owner) and not the editor, so a reload that kept
+# the actor of the create cannot pass. The subscriber gets the frame only after the commit.
 async def test_late_commit_still_raises_the_counter(app: FastAPI, world: World, url: str) -> None:
     owner = await world.browser(app, "owner")
     editor = await world.browser(app, "contributor")
+    writer = await world.browser(app, "admin")
     task_id = (await new_task(owner, project=INTRANET, title="Late"))["id"]
     async with live_client(url, await token_of(world, app, "contributor")) as watcher:
         await subscribed(watcher, "t", task_topic(task_id))
@@ -103,7 +105,7 @@ async def test_late_commit_still_raises_the_counter(app: FastAPI, world: World, 
                 text("SELECT 1 FROM task WHERE id = :id FOR UPDATE"), {"id": task_id}
             )
             pid = await backend_pid(holder)
-            write = asyncio.create_task(assign(owner, task_id, world.users["owner"]))
+            write = asyncio.create_task(assign(writer, task_id, world.users["owner"]))
             await wait_until_blocked_by(world.engine, pid)
             opened = await _detail(editor, task_id)  # the editor opens: its base
             opened_at = await value(world.engine, "SELECT clock_timestamp()")
@@ -114,8 +116,10 @@ async def test_late_commit_still_raises_the_counter(app: FastAPI, world: World, 
         assert await next_frame(watcher) == _frame(task_id, "detail")
     reloaded = await _detail(editor, task_id)
     assert opened["change_revision"] == 1
+    assert opened["updated_by"] == {"id": str(world.users["owner"]), "name": "Owner"}
+    assert reloaded["change_revision"] > opened["change_revision"]
     assert reloaded["change_revision"] == 2
-    assert reloaded["updated_by"] == {"id": str(world.users["owner"]), "name": "Owner"}
+    assert reloaded["updated_by"] == {"id": str(world.users["admin"]), "name": "Admin"}
     # The reason for the counter: the entry of the late commit sorts before the editor read
     added = [
         row for row in await events(world.engine, task_id) if row["action"] == "task.assignee_added"
