@@ -9,8 +9,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "docs/reviews/live-acceptance-measurement.md"
 CATALOGUE = ROOT / "docs/acceptance/increment-2-catalogue.md"
@@ -103,10 +101,34 @@ def test_exports_stated() -> None:
     assert "Exports do not exist yet." in _text()
 
 
-# AC14: the record marks the central instance as not run yet, and names no shared database
-@pytest.mark.parametrize("phrase", ["Central PostgreSQL 17 instance | Not run yet"])
-def test_central_instance_not_run(phrase: str) -> None:
+# AC14: the record marks the central instance as not run yet, names decision PM-129 A, and names no
+# shared database
+def test_central_instance_not_run() -> None:
     text = _text()
-    assert phrase in text
-    assert "Central PostgreSQL 17 instance: not run yet." in text
+    assert "| Central PostgreSQL 17 instance | Not run yet." in text
+    assert "Central PostgreSQL 17 instance: not run yet (decision PM-129 A)." in text
+    assert "Decision PM-129 A (David Tidey, 2026-12-15):" in text
     assert "No run used `pm_app_dev` or the shared PostgreSQL server" in text
+
+
+# Round 2, finding 9 (AC16): each write action and each state of M5 has its own result fields
+def test_m5_one_row_for_each_state() -> None:
+    m5 = _section(_text(), "### M5.", "### M6.")
+    rows = [line for line in m5.splitlines() if line.startswith("| ") and "---" not in line][1:]
+    states = [line.split("|")[2].strip() for line in rows]
+    assert len(rows) == 27
+    assert all("," not in state for state in states), states
+    for action in ("Task detail Save", "Move to", "Drag and drop", "Reorder"):
+        found = sorted(
+            state
+            for line, state in zip(rows, states, strict=True)
+            if line.startswith(f"| {action} |")
+        )
+        assert found == ["conflict", "denied", "pending", "saved"], action
+
+
+# Round 2, finding 11: the manual section uses a simple tense
+def test_manual_section_simple_tense() -> None:
+    manual = _section(_text(), "## 8. Manual record", "## 9.")
+    assert not re.search(r"\b(has|have) (run|been)\b", manual)
+    assert "Nobody ran them." in manual

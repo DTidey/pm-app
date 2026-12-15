@@ -1,0 +1,341 @@
+{
+ "fixture": {
+  "largest_project": "01996b1b-ad40-7d74-940a-b9984c3fc293",
+  "largest_board_readers": 5
+ },
+ "spare_memberships": 65,
+ "phases": [
+  {
+   "phase": "steady",
+   "seconds": 120.0,
+   "requests": 804,
+   "statuses": {
+    "200": 797,
+    "403": 7
+   },
+   "refused_by_kind": {
+    "reorder 403": 5,
+    "move 403": 1,
+    "edit 403": 1
+   },
+   "write_response": {
+    "count": 133,
+    "p50_ms": 28.7,
+    "p95_ms": 129.0,
+    "max_ms": 269.7,
+    "misses": 0
+   },
+   "write_response_pass": true,
+   "outbox_lock_wait": {
+    "count": 151,
+    "p50_ms": 0.4,
+    "p95_ms": 1.8,
+    "max_ms": 6.8,
+    "misses": 0
+   },
+   "outbox_review_trigger": "not reached",
+   "failed_attempts": {},
+   "failed_attempt_max_ms": null,
+   "share_lock_wait": {
+    "count": 140,
+    "p50_ms": 0.6,
+    "p95_ms": 4.1,
+    "max_ms": 17.1,
+    "misses": 0
+   },
+   "access_change_lock_wait": {
+    "count": 24,
+    "p50_ms": 0.6,
+    "p95_ms": 4.8,
+    "max_ms": 6.2,
+    "misses": 0
+   },
+   "access_change_request": {
+    "count": 24,
+    "p50_ms": 23.1,
+    "p95_ms": 106.0,
+    "max_ms": 107.6,
+    "misses": 0
+   },
+   "access_change_statuses": {
+    "201": 12,
+    "204": 12
+   },
+   "event_frames": 1095,
+   "live_connections": 30
+  },
+  {
+   "phase": "slow",
+   "seconds": 60.1,
+   "requests": 408,
+   "statuses": {
+    "200": 401,
+    "403": 4,
+    "409": 3
+   },
+   "refused_by_kind": {
+    "reorder 409": 3,
+    "reorder 403": 3,
+    "move 403": 1
+   },
+   "write_response": {
+    "count": 68,
+    "p50_ms": 31.1,
+    "p95_ms": 121.6,
+    "max_ms": 172.3,
+    "misses": 0
+   },
+   "write_response_pass": true,
+   "outbox_lock_wait": {
+    "count": 79,
+    "p50_ms": 0.4,
+    "p95_ms": 1.9,
+    "max_ms": 3.1,
+    "misses": 0
+   },
+   "outbox_review_trigger": "not reached",
+   "failed_attempts": {},
+   "failed_attempt_max_ms": null,
+   "share_lock_wait": {
+    "count": 75,
+    "p50_ms": 0.6,
+    "p95_ms": 3.1,
+    "max_ms": 7.9,
+    "misses": 0
+   },
+   "access_change_lock_wait": {
+    "count": 12,
+    "p50_ms": 0.5,
+    "p95_ms": 7.7,
+    "max_ms": 7.7,
+    "misses": 0
+   },
+   "access_change_request": {
+    "count": 12,
+    "p50_ms": 25.5,
+    "p95_ms": 251.8,
+    "max_ms": 251.8,
+    "misses": 0
+   },
+   "access_change_statuses": {
+    "201": 6,
+    "204": 6
+   },
+   "event_frames": 728,
+   "slow_clients": 10,
+   "closed_by_server": 10,
+   "closures": {
+    "disconnected": 10
+   },
+   "observed": "no send stalled: the hand-off bounds were not reached"
+  },
+  {
+   "phase": "stall",
+   "seconds": 1.4,
+   "requests": 13,
+   "statuses": {
+    "200": 12,
+    "409": 1
+   },
+   "refused_by_kind": {
+    "reorder 409": 1
+   },
+   "write_response": {
+    "count": 1,
+    "p50_ms": 33.9,
+    "p95_ms": 33.9,
+    "max_ms": 33.9,
+    "misses": 0
+   },
+   "write_response_pass": true,
+   "outbox_lock_wait": {
+    "count": 3,
+    "p50_ms": 0.6,
+    "p95_ms": 1.0,
+    "max_ms": 1.0,
+    "misses": 0
+   },
+   "outbox_review_trigger": "not reached",
+   "failed_attempts": {},
+   "failed_attempt_max_ms": null,
+   "share_lock_wait": {
+    "count": 2,
+    "p50_ms": 0.6,
+    "p95_ms": 1.4,
+    "max_ms": 1.4,
+    "misses": 0
+   },
+   "access_change_lock_wait": {
+    "count": 2,
+    "p50_ms": 0.7,
+    "p95_ms": 261.4,
+    "max_ms": 261.4,
+    "misses": 0
+   },
+   "access_change_request": {
+    "count": 2,
+    "p50_ms": 28.5,
+    "p95_ms": 348.3,
+    "max_ms": 348.3,
+    "misses": 0
+   },
+   "access_change_statuses": {
+    "204": 1,
+    "201": 1
+   },
+   "event_frames": 42,
+   "bounds": {
+    "batches": [
+     [
+      50,
+      1340
+     ],
+     [
+      11,
+      304
+     ],
+     [
+      7,
+      229621
+     ],
+     [
+      7,
+      229625
+     ],
+     [
+      6,
+      196824
+     ],
+     [
+      1,
+      307235
+     ]
+    ],
+    "frames_bound_applied": true,
+    "max_frames_per_transaction": 50,
+    "bytes_bound_applied": true,
+    "max_bytes_multi_frame_transaction": 229625,
+    "large_frame_alone": true,
+    "send_deadline_applied": true,
+    "stalled_handoff_seconds": [
+     1.015
+    ],
+    "stall_to_close_seconds": 1.071,
+    "closures": {
+     "slow_client": 1
+    },
+    "all_bounds_applied": true,
+    "access_change_during_stall": {
+     "ms": 348.3,
+     "status": 204
+    }
+   }
+  },
+  {
+   "phase": "burst",
+   "seconds": 30.0,
+   "requests": 202,
+   "statuses": {
+    "200": 201,
+    "403": 1
+   },
+   "refused_by_kind": {
+    "move 403": 1
+   },
+   "write_response": {
+    "count": 34,
+    "p50_ms": 29.0,
+    "p95_ms": 946.7,
+    "max_ms": 1100.2,
+    "misses": 0
+   },
+   "write_response_pass": true,
+   "outbox_lock_wait": {
+    "count": 38,
+    "p50_ms": 0.4,
+    "p95_ms": 4.9,
+    "max_ms": 6.6,
+    "misses": 0
+   },
+   "outbox_review_trigger": "not reached",
+   "failed_attempts": {},
+   "failed_attempt_max_ms": null,
+   "share_lock_wait": {
+    "count": 35,
+    "p50_ms": 0.6,
+    "p95_ms": 17.0,
+    "max_ms": 18.3,
+    "misses": 0
+   },
+   "access_change_lock_wait": {
+    "count": 6,
+    "p50_ms": 0.5,
+    "p95_ms": 66.1,
+    "max_ms": 66.1,
+    "misses": 0
+   },
+   "access_change_request": {
+    "count": 6,
+    "p50_ms": 20.3,
+    "p95_ms": 1203.0,
+    "max_ms": 1203.0,
+    "misses": 0
+   },
+   "access_change_statuses": {
+    "201": 3,
+    "204": 3
+   },
+   "event_frames": 42,
+   "burst_connections": 100,
+   "reconnected": 99,
+   "reconnect_to_subscribed": {
+    "count": 99,
+    "p50_ms": 1133.0,
+    "p95_ms": 2325.5,
+    "max_ms": 2935.4,
+    "misses": 0
+   },
+   "limit_checks": {
+    "oversized": 2,
+    "rate": 2,
+    "tried": 4
+   }
+  }
+ ],
+ "all_statuses": {
+  "200": 1486,
+  "403": 12,
+  "409": 4
+ },
+ "closures_whole_run": {
+  "disconnected": 42,
+  "slow_client": 1,
+  "unavailable": 100,
+  "rate_limit": 2
+ },
+ "view_reloads": 2050,
+ "subscribe_errors": 0,
+ "select_1_round_trip": {
+  "count": 50,
+  "p50_ms": 0.3,
+  "p95_ms": 0.3,
+  "max_ms": 0.6,
+  "misses": 0
+ },
+ "environment": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) test container (postgres:17.12), TLS, local Docker",
+ "started_at": "2026-12-15T22:37:58+00:00",
+ "parameters": {
+  "command": "live",
+  "environment": "given database",
+  "steady": 120.0,
+  "slow": 60.0,
+  "burst": 30.0,
+  "slow_clients": 10,
+  "burst_connections": 100,
+  "seed": 46
+ },
+ "problems": [
+  "burst: 99 of 100 reconnected",
+  "100 connections closed as unavailable (the access check failed)"
+ ]
+}
