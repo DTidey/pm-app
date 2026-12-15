@@ -105,3 +105,18 @@ def test_stall_report_detects_a_bound_that_did_not_apply(
     result = {"phases": [_phase("stall", 3, bounds=report)], "subscribe_errors": 0}
     assert problems(result)[0].startswith("stall: a hand-off bound did not apply")
     assert len(PAD_32K) == 32 * 1024
+
+
+# Round 2 adversarial: a burst that does not reconnect every connection, or a fail-closed close
+# of the access check (AC-27 rule 18), fails the run
+def test_burst_and_fail_closed_fail_the_run() -> None:
+    burst = _phase("burst", 5, reconnected=99, burst_connections=100)
+    result = {
+        "phases": [burst],
+        "subscribe_errors": 0,
+        "closures_whole_run": {"unavailable": 100, "disconnected": 3},
+    }
+    assert problems(result) == [
+        "burst: 99 of 100 reconnected",
+        "100 connections closed as unavailable (the access check failed)",
+    ]

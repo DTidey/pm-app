@@ -231,6 +231,13 @@ def problems(result: dict[str, Any]) -> list[str]:
         bounds = phase.get("bounds")
         if phase["phase"] == "stall" and not (bounds and bounds["all_bounds_applied"]):
             found.append(f"stall: a hand-off bound did not apply: {bounds}")
+        if phase.get("reconnected", 0) < phase.get("burst_connections", 0):
+            found.append(
+                f"burst: {phase['reconnected']} of {phase['burst_connections']} reconnected"
+            )
+    unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
+    if unavailable:
+        found.append(f"{unavailable} connections closed as unavailable (the access check failed)")
     if result["subscribe_errors"]:
         found.append(f"{result['subscribe_errors']} subscriptions got error")
     return found
