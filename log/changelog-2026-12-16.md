@@ -258,3 +258,13 @@
 ## Why test 3 keeps the old order
 - In the old order, the apply of the newer `/me` answer advances the generation. That alone stops the switch, so the old order passes without the resume boundary.
 - The new order detects a missing boundary. The old order still covers a purge that ends after the newer answer applied, so it stays as a separate test.
+
+# Packet 057, round 2
+
+## Why an `answerJson()` step counts as proven
+- `answerJson()` waits until the App calls `json()` on the held response. That only happens after the request went out and the App handled its answer.
+- So the older tests that use it need no extra call count. The Follow-ups list only steps that use `answerWithoutBody()` or a bare release.
+
+## Why a `/me` 401 keeps `answerWithoutBody()`
+- `fetchMe()` returns on a 401 without a body read. `answerJson()` would then wait forever.
+- A screen 401 goes through `failureOf()`, which reads the body. That step needs `answerJson()`.
