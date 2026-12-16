@@ -52,6 +52,12 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 2 `make lint`: passed. mypy found no issue in 361 source files. Import-linter kept 4 of 4 contracts.
+- Round 2 `make test`: passed. pytest 3822 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
+- Round 2 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
+- Round 2 `make e2e-dev`: 46 passed in 3.4 minutes. The harness cleanup left no container, network, volume, image tag or folder.
+- Round 2 negative checks: with every branch built first, the bound test failed. With no parameter limit, the many-teams test failed. With the snapshot at READ COMMITTED, the revoked-grant test failed.
+- Round 2 `make measure-live` (start 23:28 UTC, load average about 3.5): exit status 0, no problem. Every burst case kept 100 of 100 connections. No fail-closed moment. Examination burst p95 106.0 to 155.2 ms. `make measure-at130` did not run again: the examination sends the same 11 statements inside the batch limits.
 - `make lint`: passed. mypy found no issue in 360 source files. Import-linter kept 4 of 4 contracts.
 - `make test`: passed. pytest 3819 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
 - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
