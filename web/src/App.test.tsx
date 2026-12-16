@@ -585,12 +585,18 @@ test("a 401 of the old session while the account switch clears the browser state
   });
   render(<App />);
   await openDraftOnBoard();
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  // Packet 057 round 2: Create stays disabled until the project read ends. A click before that
+  // sends no POST, so the test waits for it and proves that the create went out.
+  const createButton = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
+  await waitFor(() => expect(createButton.disabled).toBe(false));
+  fireEvent.click(createButton);
+  expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(1);
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
   // The account-switch purge waits on its Cache Storage step.
   expect(purges).toHaveLength(1);
-  await answerWithoutBody(() => create.resolve(json({ type: "unauthenticated" }, 401)));
+  // Round 2: the App reads the body of every 401, so the checks run after that read.
+  await answerJson(create, json({ type: "unauthenticated" }, 401));
   // The 401 of session A starts no purge and no /me read. Nothing shows in between.
   expect(purges).toHaveLength(1);
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
@@ -770,6 +776,8 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
   // Packet 057: exactly the first read and the resume refresh that got the 401, before and after
   // the stale /me answer. That answer mounts no board again.
   expect(callsTo(mock, BOARD)).toHaveLength(2);
+  // Round 2: the resume /me is the held request that the next step answers.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   await answerJson(resumeMe, json(ME));
   expect(callsTo(mock, BOARD)).toHaveLength(2);
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
@@ -919,13 +927,15 @@ test("an older /me that fails after a boundary changes nothing", async () => {
 // Packet 057: the setup is shared by both orders of the purge end and the newer /me answer.
 async function resumeDuringPendingSwitch() {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
-  let releaseKeys: (keys: string[]) => void = () => undefined;
-  const keys = new Promise<string[]>((resolve) => {
-    releaseKeys = resolve;
-  });
-  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  // Round 2: one held promise for each Cache Storage step, so a release reaches a started purge.
+  const purges: ((keys: string[]) => void)[] = [];
+  const keys = () =>
+    new Promise<string[]>((resolve) => {
+      purges.push(resolve);
+    });
+  vi.stubGlobal("caches", { keys, delete: async () => true });
   const resumeRead = deferred();
-  signedIn({
+  const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B), () => resumeRead.promise),
     [BOARD]: A_BOARD,
   });
@@ -933,9 +943,14 @@ async function resumeDuringPendingSwitch() {
   await screen.findByText("A secret");
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+  // The switch to B started its purge, which waits on the Cache Storage step.
+  expect(purges).toHaveLength(1);
   setVisibility("hidden");
   setVisibility("visible");
-  return { releaseKeys, resumeRead };
+  // The resume sent the newer /me, which the tests answer later.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+  expect(purges).toHaveLength(1);
+  return { releaseKeys: (names: string[]) => purges[0](names), resumeRead };
 }
 
 test("a resume during a pending switch stops it. The new answer decides the user", async () => {
