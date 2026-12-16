@@ -7,6 +7,7 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - `web/src/live.test.ts`: new tests for the first window, the ceilings and the drawn wait. The existing backoff tests use the new values.
 - `api/tests/measure/`: the burst phase has three cases. The spread case gives the verdict. Two all-at-once cases are labelled stress cases: one with the clients in the server process, one with the clients in a separate process.
 - `api/tests/measure/backoff.py`: the Python copy of the rule. A test checks it against `web/src/live.ts`.
+- `web/src/NotificationLive.test.tsx` and one test of `web/src/AppLive.test.tsx` build the client of the app with `Math.random`. They stepped the clock by the old fixed 1-second first retry. They now set `Math.random` to 0, so the first retry is 1 second again. Before this, `make test` failed 5 tests of `NotificationLive.test.tsx`, and the `AppLive` test failed 2 of 3 runs.
 
 ## Acceptance tests (06)
 - AT-130 (C, 06-delivery-and-acceptance, section 5.14): the reconnect changes (AT-130.7) and the p95 (AT-130.1). `make measure-at130` runs them again.
@@ -49,4 +50,5 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the host load where it is known.
-- Determinism considerations: the web tests use fake timers and an injected `random`. The burst tool draws its delays from `random.Random(--burst-seed)`, so a run with the same seed uses the same delays.
+- Determinism considerations: each test that builds the client of the app sets `Math.random` to 0, or injects `random`. The full web suite passed 4 runs in a row after this change.
+- Measurement determinism: the web tests use fake timers and an injected `random`. The burst tool draws its delays from `random.Random(--burst-seed)`, so a run with the same seed uses the same delays.

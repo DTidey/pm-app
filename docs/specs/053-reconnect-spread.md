@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/053-reconnect-spread.md`  
 **Spec slug:** reconnect-spread  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -177,12 +177,26 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC9 -> `docs/reviews/live-acceptance-measurement.md`, section 11
 - AC10 -> this section "Effect on AT-130" and section 11 of the record
 
+## Results (2026-12-16)
+The record is `docs/reviews/live-acceptance-measurement.md`, section 11.
+- AT-130 (`make measure-at130`, run `af04729b468d`): Pass. The p95 is 607.6 ms, the largest normal change. The 10 reconnect changes took 1,867.7 to 4,911.9 ms, with no miss.
+- R-038 burst (`make measure-live`): Fail.
+  - The spread case reconnected 90 of 90. The time to the last `subscribed` fell to a p95 of 1,274.1 ms (all at once: 2,219.5 ms).
+  - The access check of the hub still failed closed once and closed all 100 connections with `unavailable`.
+  - A diagnostic run with a tool window of 1 to 15 seconds failed in the same way.
+  - The separate-process case gave times like the same-process case. So most of the delay comes from the server, not from the tool.
+- The brief says: if the spread burst still fails, stop and report. This packet builds no server fix.
+
+## Questions for David
+- **The fail-closed access check at 100 connections.** The client spread does not fix the burst. We recommend option A of section 11.4 of the record: a server packet that gives the access check of the hub its own database connection or a reserved part of the pool, and measures the examination time at 100 connections. Option B measures first. Option C accepts the Fail for Increment 2.
+
 ## Open risks
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025). This packet does not change it.
 - The burst tool runs 100 connections. The production number of tabs at a deploy is not known (the definition of an active user stays P).
 - One measurement run gives one sample of the random delays. A different seed gives a different spread.
 
 ## Follow-ups
+- A server packet for the fail-closed access check at 100 connections, after the answer to the question above.
 - Docs sync: ARCHITECTURE.md 6.8 and spec 025 keep "1 to 30 seconds with jitter". Add the P detail of this packet (first window 1 to 5 seconds, full jitter, ceiling 5 seconds x 2^n) in a docs packet.
 
 ## Decision log
@@ -190,3 +204,4 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - 2026-12-16: full jitter with a first ceiling of 5 seconds. Reason: the window is wider than the 3 seconds of the packet 033 herd, and a single reconnect waits at most 5 seconds.
 - 2026-12-16: the spread applies to every scheduled reconnect. The AT-130 p95 does not change at a 5% share (section "Effect on AT-130").
 - 2026-12-16: the immediate reconnect on `visibilitychange` and `online` keeps no delay. Spec 025 requires it.
+- 2026-12-16: the spread burst failed, also with a diagnostic window of 1 to 15 seconds. The packet keeps the 5-second window and stops before any server change, as the brief says.
