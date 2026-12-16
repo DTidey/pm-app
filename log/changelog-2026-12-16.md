@@ -66,7 +66,7 @@
 
 ## Why no test ties `e2e/Dockerfile` to `web/.nvmrc`
 - Packet 016 AC8 lets Dependabot update the root and the e2e Dockerfile in separate PRs.
-- A test that requires the same Node tag would fail every future Dependabot PR for `e2e/Dockerfile`, as PR #95 failed for the root file.
+- A test that requires the same Node tag fails every future Dependabot PR for `e2e/Dockerfile`, as PR #95 failed for the root file.
 
 ## Why `version_problems()` checks every stage
 - The old helper stopped with an assertion error when the two Python stages named different tags. A Dependabot PR that changes one stage only then gives an unclear failure.

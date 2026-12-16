@@ -27,11 +27,11 @@
 
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
-| DEC-11 | C (by DEC-31.1) | docs/requirements/07-decision-register.md | Part: patch updates within the pinned Python 3.14 and Node 22 lines. Every image stays pinned by version tag and digest |
+| DEC-11 | C (by DEC-31.1) | docs/requirements/07-decision-register.md | Part: a Python 3.14 patch update and a Node 22 minor update. Every image stays pinned by version tag and digest |
 | Python 3.14 ("Maintainer and stack" row, DEC-11) | P | docs/requirements/07-decision-register.md | Moves to the patch release 3.14.11 on the same line. The marker stays P. This packet does not change it |
-| Versions of the other components ("Maintainer and stack" row, DEC-11) | P | docs/requirements/07-decision-register.md | Moves the frontend image to Node 22.24.0 on the same line. The marker stays P. This packet does not change it |
+| Versions of the other components ("Maintainer and stack" row, DEC-11) | P | docs/requirements/07-decision-register.md | Moves the frontend image to Node 22.24.0, a minor update. The marker stays P. This packet does not change it |
 
-No acceptance test in 06 applies. This packet changes no confirmed (C) requirement. A patch release is not a new version line, so DEC-11 needs no new decision.
+No acceptance test in 06 applies. This packet changes no confirmed (C) requirement. A patch or minor update within a line is not a new version line, so DEC-11 needs no new decision. Packet 006 permits Node 22 minor updates.
 
 ## Where the Python and Node patch versions occur
 - Python 3.14.10 before this packet:
@@ -65,7 +65,8 @@ Out of scope / non-goals:
 
 ## Assumptions
 - The new digests are the digests of PRs #94 and #95. The `node` digest equals the digest in `e2e/Dockerfile`.
-- The CI and E2E workflows use `astral-sh/setup-uv` without a uv version, so they get the latest uv. uv 0.13.15 is the first release that can download Python 3.14.11. The latest release is 0.13.16.
+- The CI and E2E workflows use `astral-sh/setup-uv` without a uv version, so they get the latest uv.
+- uv 0.13.15 is the first release that can download Python 3.14.11. The latest release is 0.13.16.
 - The `app-build` stage uses uv 0.13.9 with `UV_PYTHON_DOWNLOADS=0`. It uses the Python of the base image, so its uv version needs no download list.
 
 ## Proposed behavior / API
@@ -82,7 +83,7 @@ Out of scope / non-goals:
 ## Acceptance criteria
 - AC1: The `app-build` and `app` stages of the `Dockerfile` use `python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e`. The `web-deps` stage uses `node:22.24.0-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1`, the image of `e2e/Dockerfile`.
 - AC2: `.python-version` is `3.14.11`. `web/.nvmrc` is `22.24.0`. `README.md` and `CLAUDE.md` name Python 3.14.11. `requires-python` and every `engines.node` range do not change.
-- AC3: `test_versions_agree_with_pins` passes. The drift check fails for the state of PR #94 and for the state of PR #95. It also fails when only one Python stage changes, and when a tag moves to an older patch release.
+- AC3: `test_versions_agree_with_pins` passes. The drift check fails for the state of PR #94 and for the state of PR #95. It also fails when only the `app-build` stage or only the `app` stage changes, and when a tag moves to an older patch release.
 - AC4: `docker build .` succeeds. This is the step of the `test` job in CI that failed for PR #94.
 
 ## Security considerations
@@ -94,7 +95,9 @@ Out of scope / non-goals:
 - Network or external service impact: none.
 - Dependency or supply-chain impact:
   - The images stay pinned by version tag and digest (DEC-11). `test_external_images_pinned` checks it.
-  - Python 3.14.11 and Node 22.24.0 are patch releases on the pinned lines. Patch releases carry the security fixes of their line.
+  - Python 3.14.11 is a patch release on the pinned 3.14 line.
+  - Node 22.24.0 is a minor release on the pinned 22 line. Packet 006 permits Node 22 minor updates.
+  - These releases carry the security fixes of their line.
   - The `node` digest equals the digest that `e2e/Dockerfile` already uses.
 - Security notes for reviewers/testers:
   - Compare the tags and digests with Dependabot PRs #94 and #95.
@@ -103,6 +106,7 @@ Out of scope / non-goals:
 - The state of PR #94: the `Dockerfile` names 3.14.11, and `.python-version` names 3.14.10.
 - The state of PR #95: the `Dockerfile` names 22.24.0, and `web/.nvmrc` names 22.23.5.
 - Only the `app` stage moves to a new Python, and `app-build` keeps the old one.
+- Only the `app-build` stage moves to a new Python, and `app` keeps the old one.
 - A local uv before 0.13.15 cannot install Python 3.14.11. Contributors upgrade uv. The shared development environment stays on 3.14.10 until Hermes updates it.
 
 ## Test guidance
@@ -117,5 +121,5 @@ Out of scope / non-goals:
 
 ## Decision log
 - 2026-12-16: one packet takes both image updates. Each Dependabot PR alone fails CI, and Dependabot cannot change the pin files.
-- 2026-12-16: no test requires the `e2e/Dockerfile` Node tag to equal `web/.nvmrc`. Packet 016 AC8 lets Dependabot update the two Dockerfiles in separate PRs. Such a test would fail every future Dependabot PR for `e2e/Dockerfile`.
+- 2026-12-16: no test requires the `e2e/Dockerfile` Node tag to equal `web/.nvmrc`. Packet 016 AC8 lets Dependabot update the two Dockerfiles in separate PRs. Such a test fails every future Dependabot PR for `e2e/Dockerfile`.
 - 2026-12-16: `README.md` and `CLAUDE.md` change, because they state the pinned Python patch version. The spike records in `docs/reviews/` keep 3.14.10, because they record a past run.
