@@ -96,8 +96,9 @@ async def test_timer_starts_from_admission_without_pool_checkout(
     assert abs(left - expected) < 5.0  # the same deadline, measured a few seconds apart
 
 
-# AC15: the timer closes the connection at the deadline that the admission gave. Its only read
-# is the read at the deadline, and the close is not early
+# AC15: the timer closes the connection at the deadline that the admission gave, and the close
+# is not early. Round 4: a read can run early by at most the admission query time, so the test
+# checks for reads before the deadline, not for a read count
 async def test_timer_closes_at_the_admission_deadline(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,7 +110,7 @@ async def test_timer_closes_at_the_admission_deadline(
         assert await close_of(client) == (4001, "session_ended")
         closed_at = time.time()
     assert deadline - 0.1 <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
-    assert len(reads) == 1 and reads[0] >= deadline - 0.1, (reads, deadline)
+    assert reads and all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
 
 
 # AC16: a session that ends earlier than the admission value said still closes on time. The
@@ -200,5 +201,32 @@ async def test_timer_checkout_wait_does_not_make_the_next_read_early(
             closed_at = time.time()
     # The first read waits in the checkout. Every later read comes at the real deadline
     assert len(reads) >= 2, (reads, deadline)
+    assert all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads[1:]), (reads, deadline)
+    assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
+
+
+# Round 4 (Codex F1, AC15): the admission query takes 0.5 seconds. The router takes its clock
+# before the query, so the timer reads about 0.5 seconds early. That read finds the session still
+# valid and re-arms the timer. The connection still closes with `session_ended` at the deadline
+async def test_slow_admission_query_rearms_and_closes_at_the_deadline(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query_delay = 0.5
+    reads = record_timer_reads(monkeypatch)
+
+    async def slow_query(connection: Any, *args: Any) -> Any:
+        await asyncio.sleep(query_delay)  # inside the query step: after the router clock
+        return await check_session_time_left(connection, *args)
+
+    monkeypatch.setattr(router_module, "check_session_time_left", slow_query)
+    token = await token_of(world, app, "contributor")
+    await set_absolute_deadline(world.engine, token, 2.5)
+    deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
+    async with live_client(url, token) as client:
+        assert await close_of(client) == (4001, "session_ended")
+        closed_at = time.time()
+    assert len(reads) >= 2, (reads, deadline)
+    earliest = deadline - query_delay - EARLY_MARGIN_SECONDS
+    assert earliest <= reads[0] < deadline - 0.2, (reads, deadline)  # the early read
     assert all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads[1:]), (reads, deadline)
     assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
