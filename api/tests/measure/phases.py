@@ -95,6 +95,8 @@ class Context:
     access_times: list[tuple[float, float, int]] = field(default_factory=list)
     live: list[clients.LiveClient] = field(default_factory=list)
     reloads: int = 0
+    # Round 3: (monotonic time, status) of each reload that did not answer 200
+    reload_failures: list[tuple[float, int]] = field(default_factory=list)
     open_errors: int = 0
     closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
     watch: watch_probe.WatchSamples | None = None  # packet 053: the access check timings
@@ -105,9 +107,11 @@ class Context:
         paths = clients.reload_paths(topic, column)
         headers = {CSRF_HEADER: csrf_token(token)}
         for path in paths:
-            await asgi_client.request(
+            answer = await asgi_client.request(
                 self.app, "GET", path, headers=headers, cookies={SESSION_COOKIE: token}
             )
+            if answer.status != 200:
+                self.reload_failures.append((time.monotonic(), answer.status))
         self.reloads += len(paths)
 
 
@@ -241,6 +245,7 @@ async def child_burst(
     paths = [str(Path(__file__).parents[1]), str(Path(pm.__file__).parents[1])]
     inherited = os.environ.get("PYTHONPATH")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([*paths, *filter(None, [inherited])])}
+    limit = hold_seconds + CHILD_GRACE_SECONDS
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -250,7 +255,12 @@ async def child_burst(
         env=env,
     )
     job = json.dumps(child_job(ctx, tokens, topics, hold_seconds)).encode()
-    out, _ = await process.communicate(job)
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(job), limit)
+    except TimeoutError:  # round 3: a child that hangs stops neither the tool nor the record
+        process.kill()  # the child of this tool only
+        await process.wait()
+        return {"child_failed": f"no result after {limit:.0f} seconds"}
     if process.returncode != 0:
         return {"child_failed": f"exit status {process.returncode}"}
     try:
@@ -270,6 +280,7 @@ async def hold(seconds: float) -> None:
 
 
 SETTLE_SECONDS = 10.0
+CHILD_GRACE_SECONDS = 60.0  # the child start, its opens and its closes after the hold
 
 
 async def settled(ctx: Context) -> bool:
@@ -375,6 +386,9 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "access_change_statuses": dict(Counter(str(status) for _, _, status in access)),
         "event_frames": sum(1 for at in ctx.frames.arrivals if s <= at < e),
         "access_check": ctx.watch.report(s, e) if ctx.watch is not None else None,
+        "reload_failures": dict(
+            Counter(str(status) for at, status in ctx.reload_failures if s <= at < e)
+        ),
         **window.notes,
     }
 

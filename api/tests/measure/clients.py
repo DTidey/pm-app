@@ -27,6 +27,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.client import ClientProtocol
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.http11 import Response
+from websockets.protocol import State
 from websockets.typing import Origin, Subprotocol
 from websockets.uri import parse_uri
 
@@ -130,6 +131,11 @@ class LiveClient:
         self.reader = asyncio.create_task(self._read(subs, refetch))
         return self.subscribed_in
 
+    def is_open(self) -> bool:
+        """Round 3 (Codex finding 1): the handshake succeeded and the server has not closed the
+        connection. It also holds for a viewer, which waits for no `subscribed`."""
+        return self.client is not None and self.client.state is State.OPEN
+
     async def _confirmed(self, pending: set[str]) -> bool:
         assert self.client is not None  # nosec B101 - test-only tool
         try:
@@ -189,7 +195,9 @@ class LiveClient:
             with contextlib.suppress(ConnectionClosed, OSError):
                 await self.client.close()
         if self.reader is not None:
-            with contextlib.suppress(asyncio.CancelledError):
+            # Round 3: a reader that does not end in time does not stop the tool. The drain
+            # check of the case (`phases.settled`) then decides.
+            with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(self.reader, OPEN_SECONDS)
         for load in self.loads:
             load.cancel()

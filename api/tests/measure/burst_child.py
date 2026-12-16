@@ -53,7 +53,10 @@ class HttpReloads:
 
     async def refetch(self, token: str, topic: str, column: str | None) -> None:
         for path in clients.reload_paths(topic, column):
-            status = await self.get(path, token)
+            try:
+                status = await self.get(path, token)
+            except OSError:  # round 3: a refused or reset reload counts as a failure
+                status = 0
             self.count += 1
             if status != 200:
                 self.failures += 1
@@ -75,9 +78,11 @@ async def run(job: dict[str, Any]) -> dict[str, Any]:
 
     times = await asyncio.gather(*(opened(c, d) for c, d in zip(live, delays, strict=True)))
     await asyncio.sleep(max(0.0, job["hold_seconds"] - (time.monotonic() - started)))
+    still_open = [client.is_open() for client in live]  # round 3: every client, not only topics
     await asyncio.gather(*(client.close() for client in live))
     return {
         "times": list(times),
+        "open_at_end": still_open,
         "reloads": reloads.count,
         "reload_failures": reloads.failures,
         "errors": sum(client.errors for client in live),
