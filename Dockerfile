@@ -52,7 +52,7 @@ COPY --chmod=0755 deploy/nginx/05-pm-check-service-host.sh /docker-entrypoint.d/
 COPY --from=web-build /web/dist/ /srv/pm-web/
 
 # ---- Python dependencies (build stage only: uv stays here) ----
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS app-build
+FROM python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS app-build
 COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -70,7 +70,7 @@ COPY api/src ./api/src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
 
 # ---- Application image ----
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS app
+FROM python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS app
 RUN groupadd --system --gid 10001 pm \
     && useradd --system --uid 10001 --gid pm --no-create-home --home-dir /nonexistent \
         --shell /usr/sbin/nologin pm
