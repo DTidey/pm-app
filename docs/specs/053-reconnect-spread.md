@@ -273,6 +273,7 @@ The record is `docs/reviews/live-acceptance-measurement.md`. Round 1 is section 
 - The hand-off, the deadline timer and the subscribe check still use the request pool. Under a full pool they can close single connections with `unavailable`. The all-at-once stress cases lost 5 to 9 of 100 connections in round 3. A closure frame that misses its 2-second delivery deadline also closes its connection.
   - Packet 055 moves these checks to their own pool, the live connection pool.
 - The examination opens one snapshot for each user. In the burst its p95 was about 1.1 to 1.4 seconds for 20 users, against a 2-second bound. Many more users with open subscriptions can reach the bound.
+  - Packet 056 closes this risk. One examination now opens one snapshot for every user and makes the same number of queries for 2 or 100 users.
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 - One measurement run gives one sample of the random delays. A different seed gives a different spread.
 
@@ -303,6 +304,7 @@ The check searched the burst tool for two defects:
   - The loss test cannot tell which check made each query.
 - Docs sync: ARCHITECTURE.md 6.8 and spec 025. Add the delay rule (first window 1 to 5 seconds, full jitter) and the live check pool (3 connections, pool plus four).
 - A set-based examination across users, if the number of users with subscriptions grows. One snapshot for each user is the binding rule of packet 039, so this is not a small change.
+  - Done in packet 056 (`docs/specs/056-set-access-examination.md`). The actors of all users are the first statement of one snapshot, so the packet 039 rule holds.
 - Codex finding 5: the separate-process clients reload through HTTP on Uvicorn. The same-process clients call the application directly. The two cases therefore differ in the reload path. A later tool packet can give the same-process clients the HTTP path too.
 - The hand-off and the subscribe check on the request pool. Refer to "Open risks".
 - Round 3: the three tool points of the generalising check that give no verdict: the steady count, the slow-client closures and the stall waits.

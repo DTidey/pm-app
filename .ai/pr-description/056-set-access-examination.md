@@ -1,0 +1,82 @@
+# perf(live): examine every user in one access snapshot (packet 056)
+
+## Summary
+- The access watcher re-checks open subscriptions after an access change (AC-27 rules 17 to 20). Before, it opened one `actor_snapshot()` for each user.
+- In the packet 055 round 4 burst, 20 user snapshots passed the 2-second bound. The access check failed closed, and 100 connections closed with `unavailable`.
+- Now one examination opens one snapshot for every user (`actors_snapshot()`). The actors of all users are its first statement, so the packet 039 rule holds.
+- Set-based queries then check every subscription, the closure drains and the inbox decisions. Each query is a `UNION ALL` of the existing policy selector of each actor.
+- One examination makes 11 statements for 2 users and for 100 users.
+- The rules, the deadlines (1, 2, 2 and 4 seconds), the hub wait, the drain order and the check before send do not change.
+- Options compared in the spec: (a) one snapshot with set-based queries (chosen), (b) concurrent per-user snapshots, (c) examine only new registrations.
+- Result: every burst case of `make measure-live` keeps 100 of 100 connections. The examination burst p95 fell from 1.1 to 1.4 seconds to 94.4 to 147.7 ms.
+
+## Spec
+- Spec: `docs/specs/056-set-access-examination.md`
+- Test plan: `docs/test-plans/056-set-access-examination.md`
+- PR draft path: `.ai/pr-description/056-set-access-examination.md`
+- Requirements covered:
+  - AC-27 rules 14 and 17 to 20 (C, rule 18 value P): no rule changes. One snapshot re-checks every user
+  - AC-29 rule 2 (C) and RT-07 (C): not changed
+  - R-038 (P): repeated burst
+  - AT-130 (C): scoped rerun.
+
+## Acceptance Criteria
+- [x] AC1: For the same data and the same subscriptions, the new examination gives the same closures, refetches, ended users, examined revision, hub wait target, inbox positions and drains as the per-user examination. The cases are: membership removed, role change, project moved between teams, user deactivated, inbox affected, inbox not affected, two users sharing one topic and a user with no remaining subscriptions.
+- [x] AC2: One examination opens one connection and one transaction for any number of users. With 100 users it makes the same number of queries as with 2 users, and at most 11.
+- [x] AC3: The actors of all users are the first statement of the examination snapshot. An access change that commits after that statement is in no read of the examination. The examination then reports the earlier revision, and the next examination closes the subscription.
+- [x] AC4: `permitted_many()` gives the same result as `permitted()` for each pair, also for a suspended actor, a Portfolio viewer, an administrator, an old scope and more IDs than `ID_BATCH`.
+- [x] AC5: The fail-closed rules do not change. A failed or stalled examination closes every connection with `unavailable` within 5 seconds. The bounds stay 1, 2, 2 and 4 seconds.
+- [x] AC6: A user that is missing or suspended in the snapshot ends with `session_ended`, and the other users of the same examination are still checked.
+- [x] AC7: The burst tool probe times the one snapshot of each examination. `docs/reviews/live-acceptance-measurement.md` has a new round section with `make measure-live` (three burst cases) and `make measure-at130`. It states the examination time for 20 users before and after. The earlier numbers stay.
+- [x] AC8: ARCHITECTURE.md 6.4 (CRLF kept), spec 028, spec 039, spec 053 and spec 055 name the set-based examination. The Follow-ups and Open risks of specs 053 and 055 name it as done.
+
+## Security Review
+- [x] Security considerations were reviewed and updated in the linked spec
+- [ ] No meaningful security impact
+- [x] Auth/authz behavior changed
+- [ ] Secrets or credential handling changed
+- [ ] Input validation, data exposure, file access, network access, or dependencies changed
+- Reviewer focus:
+  - Authorisation: the access rules do not change. The examination now evaluates them for many actors in one statement. Each branch is the selector of one actor, with a bound column `n` for that actor. Each row goes back only to that actor.
+  - `test_set_examination_matches_per_user` compares the new result with a frozen copy of the per-user examination (`api/tests/examination_reference.py`). `test_actors_do_not_mix` puts two actors with different answers in one statement.
+  - A mutation that sends every board row to the first actor fails 7 of 8 equivalence cases and the query count test.
+  - The snapshot: every actor and every access row come from one REPEATABLE READ snapshot. `test_write_after_actor_read_is_not_seen` shows a write after the actor read is in no read. The older revision makes the watcher examine again.
+  - Fail closed: a failure of the one snapshot fails the whole examination, as before. The check before send keeps `permitted()` with one actor.
+  - Every value is a bound parameter. No migration and no new dependency.
+
+## Validation
+- [x] `make lint`
+- [x] `make test`
+- [x] `make security`
+- Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- `make lint`: passed. mypy found no issue in 360 source files. Import-linter kept 4 of 4 contracts.
+- `make test`: passed. pytest 3819 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
+- `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- Negative checks: with board rows sent to the first actor, 7 of 8 equivalence cases and the query count test failed. With `MAX_QUERIES` 0, the count test reported 11 statements for 2 and for 100 users.
+- `make measure-live` (start 22:32 UTC, load average about 4 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
+  - Spread case: 100 of 100 reconnected, 90 of 90 subscribed, no `unavailable` closure, no failed reload.
+  - All at once, server process (stress): 100 of 100 reconnected, 100 `disconnected`.
+  - All at once, separate process (stress): 100 of 100 reconnected, 100 `disconnected`. In packet 055 round 4 it lost all 100 through `_fail_closed`.
+  - Examination of 20 users: steady p50 18.0 ms (before 82.5 ms). Burst p95 94.4 to 147.7 ms (before 1,135.6 to 1,385.8 ms). No fail-closed moment.
+- `make measure-at130` (run `74c80cac6a9a`): Pass for the scoped rerun. Whole sample p95 625.2 ms, n 200, 0 misses. Save time p95 79.5 ms.
+
+## GitHub Checks
+- Required checks for `main`:
+  - `test`
+  - `analyze (python)`
+  - `analyze (javascript-typescript)`
+  - `analyze (actions)`
+  - `Validate PR title`
+
+## Changelog
+- [x] Add to `CHANGELOG.md` under `## Unreleased` if the change needs a note before the next explicit release.
+
+## Open Risks
+- One measurement run is one sample of the machine load. The host load was about 4 on 4 CPUs.
+- The spread case write response p95 was 1,704.0 ms, over the 1,000 ms that the tool reports. The tool does not fail the run for it. The access check is not its cause.
+- More than 500 IDs, more than 125 users with inboxes or more than 250 closing subscriptions add one statement for each further batch. The examination stays inside one snapshot.
+
+## Follow-ups
+- The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

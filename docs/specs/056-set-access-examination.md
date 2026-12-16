@@ -171,19 +171,27 @@ async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
 - AC3 -> `api/tests/test_live_set_examination.py::test_write_after_actor_read_is_not_seen`, `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`
 - AC4 -> `api/tests/test_live_set_checks.py`
 - AC5 -> `api/tests/test_live_access_watch.py`, `api/tests/test_live_watch_order.py`, `api/tests/test_live_access_engine.py` (unchanged tests)
-- AC6 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user[deactivated]`, `api/tests/test_actor_snapshot.py::test_actors_snapshot_leaves_out_ended_users`
+- AC6 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user[deactivated]`, `api/tests/test_live_set_examination.py::test_only_ended_users`, `api/tests/test_actor_snapshot.py::test_actors_snapshot_leaves_out_ended_users`
 - AC7 -> `api/tests/test_measure_live_tool.py::test_watch_probe_times_the_snapshot`, the record section
 - AC8 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
 
 ## Results (2026-12-16)
 The record is `docs/reviews/live-acceptance-measurement.md`, section 15.
+- `make measure-live` (start 22:32 UTC): exit status 0, no problem. R-038 burst: Pass.
+  - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - The separate-process stress case keeps all 100 connections. In packet 055 round 4 it lost all of them through a fail-closed moment.
+  - The examination of 20 users took 18.0 ms at the p50 in the steady phase (before: 82.5 ms). Its burst p95 was 94.4 to 147.7 ms (before: 1.1 to 1.4 seconds, and 2 unfinished examinations).
+  - No phase had a fail-closed moment.
+- `make measure-at130` (run `74c80cac6a9a`): Pass for the scoped rerun. Whole sample p95 625.2 ms, n 200, 0 misses.
+- The expected result of the brief holds. The spread case has more margin in the access check, and the stress cases keep their connections.
+- The spread write response p95 was 1,704.0 ms, over the 1,000 ms that the tool reports. The access check is not its cause. Refer to "Open risks".
 
 ## Questions for David
 - None.
 
 ## Open risks
 - One measurement run is one sample of the machine load.
-- The burst write times are not part of this packet. The stress cases can still slow the writes.
+- The burst write times are not part of this packet. In round 10 the spread write response p95 was 1,704.0 ms, and the stress cases were 1,301.2 and 1,904.3 ms. The host load was about 4 on 4 CPUs.
 - Many closures at the same moment make a larger drain query. Each subscription keeps its limit of 200 events.
 
 ## Follow-ups

@@ -243,3 +243,22 @@
 - The new `cancelled` count changes how a burst case counts its reloads, so `make measure-live` ran once.
 - The spread case passed. One stress case lost all 100 connections, because two examinations of the access check passed their 2-second bound.
 - The examination opens one snapshot for each user. A set-based examination is a Follow-up, so the packet records the result and tries no other design.
+
+# Packet 056, set-based access examination
+
+## Why one snapshot with set-based queries
+- In the burst, one user snapshot took up to 257.9 ms (packet 055 round 4). The time was in the round trips, not in the pool wait.
+- One snapshot for every user makes the number of round trips fixed. 2 and 100 users both make 11 statements.
+- Concurrent per-user snapshots keep the same database work. They also take the connections of the reconciliation and the revision read in the live check pool.
+
+## Why a UNION ALL of the existing selectors
+- Each branch is `visible_tasks(actor)` or `visible_projects(actor)` of one actor, with a literal column `n` for that actor. So no second form of the access rules exists.
+- A rewrite with SQL columns for the actor inputs needs its own review of every rule. The brief allows no weaker rule.
+
+## Why the branch batch is 250
+- The inbox decision reads the state before and the state after, so it has 2 branches for each user. 100 users then fit in one statement.
+- The ID batch of 500 stays, so one statement stays far inside the bind parameter limit of PostgreSQL.
+
+## Why the test reference is a copy
+- The equivalence test needs the per-user examination as it was. A copy in `api/tests/examination_reference.py` cannot change with the new code.
+- `inbox_affected()` left the package, because only the per-user examination used it.

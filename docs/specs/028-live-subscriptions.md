@@ -182,7 +182,7 @@ Out of scope / non-goals:
   - when the 1-second read of `disclosure_revision` shows a new value (ARCHITECTURE.md 6.4, the independent signal)
   - after a subscribe whose snapshot revision differs from the last value that the watcher read.
 - Round 2 (finding 1): each registration stays pending until an examination covers it. A tick copies the subscriptions after its revision read. A registration after the copy with an older snapshot revision starts the next examination.
-- One examination opens one `actor_snapshot()` for each user with an open subscription. It runs the topic check of each subscription of that user.
+- Packet 056 amendment (2026-12-16): one examination opens one snapshot for every user with an open subscription (`actors_snapshot()`). The actors of all users are its first statement. Set-based queries then run the topic check of each subscription with the actor of its user. In the bullets below, a "user snapshot" means this examination snapshot. The results of the examination do not change. Superseded by packet 056: "One examination opens one `actor_snapshot()` for each user with an open subscription. It runs the topic check of each subscription of that user."
 - A failed check closes the subscription with `subscription.closed {sub, reason: "access"}`. A remaining route keeps it open (rule 20).
 - Round 2 (finding 7): the closures and the refetches of an examination wait for the hub. The hub must first read the outbox up to the position that the examination saw. Round 3 (finding 3): each user snapshot of the examination reads that position, after its actor. The wait target is the highest of them. The wait has a bound of 2 seconds and never passes the fail-closed deadline. A closed subscription takes no new frame. Its frames that are already queued still leave in order, each after its own check before send. `subscription.closed` follows them. A former team member therefore gets the scope frame of a team change, then the closure.
 - A user that is missing or suspended in the snapshot: the connections of the user close with `session_ended`.
@@ -392,6 +392,7 @@ server -> {"type":"subscription.closed","sub":"b1","reason":"access"}
 - 2026-12-12, round 4: A subscribe retries its snapshot when the hub cursor passed its cutoff. Reason: events after the snapshot and before the registration reached no one.
 - 2026-12-12, round 4: A closure has a delivery deadline of 2 seconds and fails closed. Reason: a hand-off can wait on the session row lock with no bound (DEC-37.15).
 - 2026-12-12, round 4 (David, PM-85 A): further race cases of this class are Open Risks, not blockers.
+- 2026-12-16 (packet 056): the examination reads every user in one snapshot, with set-based queries. Reason: one snapshot for each user passed the 2-second bound under burst load. The equivalence test of packet 056 compares the results with the per-user examination.
 
 ## Review round 4
 Codex reviewed `d72910c`. David decided PM-85 A: this is the last round. Hermes judged findings 1 to 7 valid. Each code fix has a test that failed on `d72910c` first. The test plan, "Round 4", lists the tests and their results.
