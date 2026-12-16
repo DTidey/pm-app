@@ -52,6 +52,8 @@
 - `make lint`: passed. mypy found no issue in 360 source files. Import-linter kept 4 of 4 contracts.
 - `make test`: passed. pytest 3819 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
 - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- `make precommit`: passed.
+- `make e2e-dev`: 46 passed in 3.4 minutes. The harness cleanup left no container, network, volume, image tag or folder.
 - Negative checks: with board rows sent to the first actor, 7 of 8 equivalence cases and the query count test failed. With `MAX_QUERIES` 0, the count test reported 11 statements for 2 and for 100 users.
 - `make measure-live` (start 22:32 UTC, load average about 4 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
   - Spread case: 100 of 100 reconnected, 90 of 90 subscribed, no `unavailable` closure, no failed reload.
