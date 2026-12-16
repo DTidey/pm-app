@@ -50,6 +50,22 @@ class Window:
     whole: bool = False
 
 
+def reload_paths(topic: str, column: str | None) -> list[str]:
+    """The GET paths of the web client's reload: a board reloads one column, or the whole board
+    after `subscribed`. A task reloads the task and its activity. Packet 053: one rule for the
+    in-process clients and the clients of the child process."""
+    kind, _, ident = topic.partition(":")
+    if kind == "project-board":
+        if column is not None:
+            return [f"/api/v1/projects/{ident}/board/columns/{column}"]
+        return [f"/api/v1/projects/{ident}/board"]
+    if kind == "task":
+        return [f"/api/v1/tasks/{ident}", f"/api/v1/tasks/{ident}/activity"]
+    if kind == "user":  # packet 032: the unread count (the inbox is not open)
+        return ["/api/v1/me/notifications/unread-count"]
+    return []
+
+
 def window_reloads(window: Window) -> list[str | None]:
     """The reloads at the end of a window: one for each named column, else the whole view."""
     if window.whole or not window.columns:

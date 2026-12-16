@@ -7,16 +7,22 @@ Finding 7: an attempt that fails is kept, and an unmeasured phase fails the run.
 from __future__ import annotations
 
 import asyncio
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
-from measure import probes
+from measure import backoff, probes
 from measure.__main__ import problems, with_topics
-from measure.clients import Window, window_reloads
+from measure.clients import Window, reload_paths, window_reloads
 from measure.phases import (
     EXPECTED_CLOSE,
     PAD_32K,
+    Context,
     StallChange,
+    child_burst,
     stall_change_report,
     stall_report,
 )
@@ -220,3 +226,104 @@ def test_absent_account_fails_the_run() -> None:
         "workload_absent": ["fix02-user-0007"],
     }
     assert problems(result) == ["workload accounts that did not take part: ['fix02-user-0007']"]
+
+
+# ---- packet 053: the reconnect spread ----
+
+LIVE_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "live.ts"
+
+
+def _ts_constant(source: str, name: str) -> float:
+    match = re.search(rf"export const {name} = ([0-9_]+);", source)
+    assert match, name
+    return float(match.group(1).replace("_", ""))
+
+
+# AC6: the burst tool uses the delay rule of the web client
+def test_backoff_matches_the_web_client() -> None:
+    source = LIVE_TS.read_text("utf-8")
+    assert _ts_constant(source, "MIN_RETRY_MS") == backoff.MIN_RETRY_SECONDS * 1000
+    assert _ts_constant(source, "MAX_RETRY_MS") == backoff.MAX_RETRY_SECONDS * 1000
+    assert (
+        _ts_constant(source, "FIRST_RETRY_CEILING_MS") == backoff.FIRST_RETRY_CEILING_SECONDS * 1000
+    )
+    # The same formula: full jitter from the floor to the doubled ceiling
+    assert "FIRST_RETRY_CEILING_MS * 2 ** attempt" in source
+    assert "MIN_RETRY_MS + random() * (ceiling - MIN_RETRY_MS)" in source
+
+
+# AC6: the first window is 1 to 5 seconds, the ceiling doubles up to 30 seconds
+def test_retry_delay_window() -> None:
+    assert backoff.retry_delay(0, lambda: 0.0) == 1.0
+    assert backoff.retry_delay(0, lambda: 0.5) == 3.0
+    assert backoff.retry_delay(0, lambda: 1.0) == 5.0
+    assert [backoff.retry_delay(n, lambda: 1.0) for n in range(5)] == [5, 10, 20, 30, 30]
+    # Adversarial: a huge attempt number stays inside 1 to 30 seconds
+    assert 1.0 <= backoff.retry_delay(10_000, lambda: 0.999) <= 30.0
+
+
+# AC7: the spread case draws its delays from a seed, over the whole first window
+def test_spread_delays_are_seeded() -> None:
+    delays = backoff.first_delays(100, 53)
+    assert delays == backoff.first_delays(100, 53)
+    assert delays != backoff.first_delays(100, 54)
+    assert all(1.0 <= d < 5.0 for d in delays)
+    assert min(delays) < 1.5 and max(delays) > 4.5
+    # Adversarial: no two clients share a delay, unlike the old 1-second first retry
+    assert len(set(delays)) == 100
+
+
+# AC7: both processes reload the same paths
+def test_reload_paths() -> None:
+    assert reload_paths("project-board:p", None) == ["/api/v1/projects/p/board"]
+    assert reload_paths("project-board:p", "todo") == ["/api/v1/projects/p/board/columns/todo"]
+    assert reload_paths("task:t", None) == ["/api/v1/tasks/t", "/api/v1/tasks/t/activity"]
+    assert reload_paths("user:u", None) == ["/api/v1/me/notifications/unread-count"]
+    assert reload_paths("team-board:x", None) == []
+
+
+# AC7: the child process reads its job on standard input and answers in JSON
+async def test_child_job_round_trip() -> None:
+    ctx = cast(Context, SimpleNamespace(url="ws://127.0.0.1:9/api/v1/live", origin="o"))
+    result = await child_burst(ctx, [], [], 0.0)
+    assert result == {"times": [], "reloads": 0, "reload_failures": 0, "errors": 0}
+
+
+def _burst(name: str, stress: bool, **extra: object) -> dict[str, object]:
+    return _phase(name, 5, stress=stress, burst_connections=100, **extra)
+
+
+# AC8: a stress case that fails its reconnects or gets 503 does not fail the run
+def test_stress_case_does_not_fail_the_run() -> None:
+    stress = _burst("burst_all_at_once", True, reconnected=10)
+    stress["statuses"] = {"200": 10, "503": 4}
+    result = {
+        "phases": [_burst("burst", False, reconnected=100), stress],
+        "subscribe_errors": 0,
+        "unavailable_before_stress": 0,
+        "closures_whole_run": {"unavailable": 90},
+    }
+    assert problems(result) == []
+
+
+# AC8: the same faults in the spread case fail the run
+def test_spread_case_failure_fails_the_run() -> None:
+    result = {
+        "phases": [_burst("burst", False, reconnected=97)],
+        "subscribe_errors": 0,
+        "unavailable_before_stress": 3,
+    }
+    assert problems(result) == [
+        "burst: 97 of 100 reconnected",
+        "3 connections closed as unavailable (the access check failed)",
+    ]
+
+
+# AC8 adversarial: unavailable closures that come only in the stress cases do not fail the run,
+# but a run without the key (packet 033 results) still counts the whole run
+def test_unavailable_in_stress_does_not_fail_the_run() -> None:
+    base = {"phases": [_burst("burst", False, reconnected=100)], "subscribe_errors": 0}
+    stress_only = {**base, "unavailable_before_stress": 0, "closures_whole_run": {"unavailable": 5}}
+    assert problems(stress_only) == []
+    old_result = {**base, "closures_whole_run": {"unavailable": 5}}
+    assert problems(old_result) == ["5 connections closed as unavailable (the access check failed)"]

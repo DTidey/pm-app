@@ -27,7 +27,7 @@ from sqlalchemy import text
 import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
-from measure import database, masking, phases, probes
+from measure import backoff, database, masking, phases, probes
 from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
@@ -51,6 +51,9 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     live.add_argument("--slow-clients", type=int, default=10)
     live.add_argument("--burst-connections", type=int, default=100)
     live.add_argument("--seed", type=int, default=46)
+    live.add_argument(
+        "--burst-seed", type=int, default=53, help="seed of the reconnect delays (packet 053)"
+    )
     live.add_argument("--out", type=Path, default=None, help="the JSON result file")
     return parser.parse_args(argv)
 
@@ -149,10 +152,8 @@ async def run_phases(
         bounds = await phases.stall_phase(ctx, stalled, made["admin"], memberships[-1])
         stall.notes = {"bounds": bounds}
     stall.end = time.monotonic()
-    burst = phases.Window("burst", time.monotonic())
-    burst.notes = await burst_phase(ctx, accounts, topics, made, options)
-    burst.end = time.monotonic()
-    windows = [steady, slow, stall, burst]
+    bursts, unavailable_before_stress = await burst_phases(ctx, accounts, topics, made, options)
+    windows = [steady, slow, stall, *bursts]
     ctx.driver.stop.set()
     await asyncio.gather(*tasks)
     await phases.close_all(ctx)
@@ -170,6 +171,8 @@ async def run_phases(
         "workload_absent": ctx.driver.absent(accounts),
         "workload_refused_me": ctx.driver.refused,
         "subscribe_errors": ctx.open_errors,
+        # Packet 053: the stress cases run last. Their closures do not fail the run.
+        "unavailable_before_stress": unavailable_before_stress,
     }
 
 
@@ -195,35 +198,80 @@ async def fresh(ctx: phases.Context, tokens: list[str]) -> list[str]:
     )
 
 
-async def burst_phase(
+# Packet 053: the burst cases, in this order. Only the spread case gives the R-038 verdict.
+SPREAD = "burst"
+STRESS_CASES = {
+    "burst_all_at_once": "all at once, clients in the server process (stress, no verdict)",
+    "burst_all_at_once_process": "all at once, clients in a separate process (stress, no verdict)",
+}
+SPREAD_CASE = "spread: each client waits the first reconnect delay of the web client (verdict)"
+
+
+async def burst_phases(
     ctx: phases.Context,
     accounts: list[Account],
     topics: list[list[str]],
     made: dict[str, Any],
     options: argparse.Namespace,
-) -> dict[str, Any]:
-    started = time.monotonic()
-    await phases.close_all(ctx)
+) -> tuple[list[phases.Window], int]:
+    """The three burst cases. Return their windows and the `unavailable` closures before the
+    first stress case."""
     tokens = [a.token for a in accounts] + list(made["burst"])
     # A burst connection uses a session of a Contributor, so it gets that Contributor's topics.
     contributor_topics = [mine for a, mine in zip(accounts, topics, strict=True) if a.contributor]
     all_topics = topics + [
         contributor_topics[i % len(contributor_topics)] for i in range(len(made["burst"]))
     ]
-    times = await phases.open_all(ctx, tokens, all_topics)
+    windows = []
+    unavailable_before_stress = 0
+    for name in (SPREAD, *STRESS_CASES):
+        window = phases.Window(name, time.monotonic())
+        window.notes = await burst_case(ctx, name, tokens, all_topics, made, options)
+        window.end = time.monotonic()
+        windows.append(window)
+        if name == SPREAD:
+            unavailable_before_stress = ctx.closures.all().get("unavailable", 0)
+    return windows, unavailable_before_stress
+
+
+async def burst_case(
+    ctx: phases.Context,
+    name: str,
+    tokens: list[str],
+    all_topics: list[list[str]],
+    made: dict[str, Any],
+    options: argparse.Namespace,
+) -> dict[str, Any]:
+    """Close every live connection at once, then reconnect them as the case says."""
+    started = time.monotonic()
+    before = ctx.closures.all()
+    await phases.close_all(ctx)
+    notes: dict[str, Any] = {"case": STRESS_CASES.get(name, SPREAD_CASE), "stress": name != SPREAD}
+    if name == SPREAD:
+        delays = backoff.first_delays(len(tokens), options.burst_seed)
+        times = await phases.open_all(ctx, tokens, all_topics, delays)
+        notes["first_delay_ms"] = Summary.of([d * 1000 for d in delays]).as_dict()
+        notes["limit_checks"] = await phases.limit_checks(ctx, made["limit"])
+    elif name == "burst_all_at_once":
+        times = await phases.open_all(ctx, tokens, all_topics)
+    else:
+        child = await phases.child_burst(ctx, tokens, all_topics, options.burst)
+        times = child.pop("times", None) or [None] * len(tokens)
+        notes["child"] = child
+        ctx.open_errors += int(child.get("errors", 0))
+    await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
     # Round 3 (finding 4): a viewer has no topic, so its open has no `subscribed` to wait for.
     # Its connection is part of the burst load, but not of the timings or the count.
     counted = with_topics(times, all_topics)
     reconnected = [t * 1000 for t in counted if t is not None]
-    limits = await phases.limit_checks(ctx, made["limit"])
-    await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
-    return {
-        "burst_connections": len(counted),
-        "connections_without_topic": len(tokens) - len(counted),
-        "reconnected": len(reconnected),
-        "reconnect_to_subscribed": Summary.of(reconnected).as_dict(),
-        "limit_checks": limits,
-    }
+    notes.update(
+        burst_connections=len(counted),
+        connections_without_topic=len(tokens) - len(counted),
+        reconnected=len(reconnected),
+        reconnect_to_subscribed=Summary.of(reconnected).as_dict(),
+        closures=dict(ctx.closures.all() - before),
+    )
+    return notes
 
 
 def with_topics(times: list[float | None], topics: list[list[str]]) -> list[float | None]:
@@ -237,6 +285,8 @@ def problems(result: dict[str, Any]) -> list[str]:
     hand-off bound that did not apply (a fault to report, not to hide)."""
     found = []
     for phase in result["phases"]:
+        if phase.get("stress"):
+            continue  # packet 053: a labelled stress case is a record, not a verdict
         if phase["outbox_review_trigger"] == NOT_MEASURED:
             found.append(f"{phase['phase']}: no outbox lock wait was measured")
         if "503" in phase["statuses"]:
@@ -251,7 +301,9 @@ def problems(result: dict[str, Any]) -> list[str]:
         limits = phase.get("limit_checks")
         if limits is not None and not limits["all_expected"]:
             found.append(f"{phase['phase']}: a limit close had another code: {limits['results']}")
-    unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
+    unavailable = result.get("unavailable_before_stress")
+    if unavailable is None:
+        unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
     if unavailable:
         found.append(f"{unavailable} connections closed as unavailable (the access check failed)")
     if result.get("workload_absent"):
@@ -299,6 +351,9 @@ NOTE_KEYS = {
     "closures",
     "observed",
     "bounds",
+    "case",
+    "first_delay_ms",
+    "child",
     "burst_connections",
     "reconnected",
     "reconnect_to_subscribed",
