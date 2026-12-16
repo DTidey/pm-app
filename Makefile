@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130
 
 sync:
 	uv sync --locked
@@ -64,3 +64,16 @@ e2e-dev:
 # Removes the containers, networks, volumes and image tags of interrupted smoke test runs.
 e2e-clean:
 	uv run python e2e/run_e2e.py --clean
+
+# Packet 033 measurements. Not part of `make test`, `make e2e-dev` or CI. Both need Docker.
+# `measure-live`: the live workload test (R-038), the outbox lock wait (DEC-37.10) and the
+# access-change wait (DEC-37.15) on a PostgreSQL 17.12 test container with FIX-02. Pass
+# MEASURE_ARGS="--database-url <runtime URL>" for a prepared throwaway database instead. The
+# recipes start with @, so make prints no command line and no URL with a password (round 3).
+measure-live:
+	@PYTHONPATH=api/src:api/tests uv run python -m measure live $(MEASURE_ARGS)
+
+# `measure-at130`: AT-130 in two browsers on a throwaway e2e stack with FIX-02 (refer to
+# docs/reviews/live-acceptance-measurement.md). Run `make e2e-clean` after an interrupted run.
+measure-at130:
+	@uv run python e2e/run_measure.py $(MEASURE_ARGS)

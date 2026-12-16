@@ -1,0 +1,499 @@
+# Live acceptance measurement (packet 033)
+
+Status: the automated measurements of round 4 ran once on 2026-12-16. The manual items (section 8) are not run. The run on the central PostgreSQL 17 instance is open (decision PM-129 A, section 2).
+
+Spec: `docs/specs/033-live-measurement.md`. Test plan: `docs/test-plans/033-live-measurement.md`.
+
+Data next to this record:
+
+- `live-acceptance-measurement/at130-sample.json`: one row for each saved change of the AT-130 run (AT-130.14). No row holds a token, a cookie or a CSRF value.
+- `live-acceptance-measurement/live-result.json`: the result of the API run.
+
+## 1. Purpose and scope
+
+This record holds the Increment 2 live measurements of spec 025, "Build plan", section 033:
+
+- AT-130 at the AT-32 workload, with client reconnects (C, the live update delivery row of 04-non-functional-and-operations)
+- the outbox lock wait at the FIX-02 workload (C, DEC-37.10)
+- the live workload test of ARCHITECTURE.md 6.8 with slow clients and a reconnect burst (P, R-038)
+- the hand-off bounds of DEC-45.12 at a real stall (DEC-47.12)
+- the access-change wait at the workload (C, DEC-37.15)
+- the manual items of AT-31 and the Increment 2 part of the UX-01 checklist (AT-136, DEC-47.7).
+
+Not in this record:
+
+- Exports do not exist yet. The part "with an export running" runs in Increment 6 (C, DEC-47.5). No run of this record had an export running.
+- AT-130.11 to AT-130.13 (team boards, project pages and changes that affect two boards) wait for the pending decision Q3. Section 7 lists them as open.
+- The WCAG 2.2 evaluation and the AT-31 screen sizes are final in Increment 7 (C, DEC-47.7).
+
+## 2. Environment
+
+Decision PM-129 A (David Tidey, 2026-12-15):
+
+- The outbox lock wait (DEC-37.10) and the other measurements run on a throwaway PostgreSQL 17.12 test container with TLS, as in the ADR-0008 spike.
+- The run on the central instance stays open until the central PostgreSQL 17 instance of the organisation exists (OI-12, OI-13).
+- This open run is not a blocker.
+
+| Item | Value |
+|---|---|
+| Host | One Linux host (kernel 7.0.14), 4 CPUs, 8 GB memory, Docker Engine 29.10.0. Other jobs ran on the host at the same time |
+| Database | Throwaway only. No run used `pm_app_dev` or the shared PostgreSQL server |
+| Central PostgreSQL 17 instance | Not run yet. It stays open under decision PM-129 A. Section 6 gives the command |
+| Data | FIX-02 at full size, generator of packet 046, seed 46: 350 accounts, 20 teams, 500 projects, 50,000 tasks, a largest board of 5,000 tasks |
+| Workload | The 30 workload accounts of packet 046: Contributors `fix02-user-0006` to `fix02-user-0025` and Portfolio viewers `fix02-user-0056` to `fix02-user-0065` |
+| Active user (P) | David confirmed the value on 2026-12-16 (section 9). Spec 033 uses it: one request every 5 seconds on average (random think time from 2.5 to 7.5 seconds). Contributors read 70% and write 30% (move, reorder, title edit). Viewers read only. 60% of the requests of an account go to the board that it views. This is not a decision |
+
+The two runs:
+
+| Run | Command | Environment |
+|---|---|---|
+| E2E | `make measure-at130` | A throwaway stack of the `make e2e-dev` harness: `api-dev` (Uvicorn), `proxy-dev` (Nginx) and Dex. A PostgreSQL 17.12 test container with TLS (`sslmode=verify-full`) on the Compose network of the run. Chromium of Playwright 1.65.2 in the runner image. The workload driver ran on the host over HTTPS. All parts on the same host |
+| API | `make measure-live` | The application in the tool process: HTTP through the ASGI interface, the live endpoint through a real Uvicorn socket (`--ws-max-size 16384`, as deployed). A PostgreSQL 17.12 test container with TLS (`sslmode=require`) in local Docker. The clients and the server share one process and one event loop |
+
+## 3. AT-130: the live-update metric (E2E run)
+
+### 3.1 Method
+
+- Browser A (`fix02-user-0008`) and browser B (`fix02-user-0013`) are two workload Contributors that read the largest board. They have new sessions from the database. The other 28 workload accounts ran the workload from the host during the whole run. Round 4: every account must take part. An account whose `/me` fails, or that sends no request, makes the sample invalid.
+- Reserved cards (round 2): before the run, the runner reserved the first 120 cards of the To Do column of the largest board. Only A changes them. The workload reads them but never writes them. The workload never reorders the largest board.
+- B viewed the largest board for the board changes, and a task page of a reserved card for the task changes.
+- Round 4: A picks each card from the server state, as A reads the To Do column. After a missed move, B can still show the moved card, so the view of B never chooses a card.
+- A saved each change with `fetch` in its application page. The saved acknowledgement is the moment the successful answer reached the page of A (AT-130.9).
+- The paint is the first animation frame in B after its document showed the change. The checks are pure functions (`e2e/tests/measure/predicates.mjs`). Each check is true only for the change of its own step:
+  - a move: A moves the card to the top of In Progress. The card shows in In Progress and no longer in To Do.
+  - a reorder: A moves the last reserved card that B shows to the top of To Do. It shows as the first card.
+  - a title edit: the task heading of B shows the exact new title.
+- Both ends read `performance.timeOrigin + performance.now()` in their pages, on the same host.
+- Each interval is the paint time minus the acknowledgement time. A paint before the acknowledgement counts as 0 ms (AT-130.5). No paint within 10 seconds after the acknowledgement counts as a miss over one second (AT-130.4). A miss is a sample entry, and the run goes on (round 3). No request start, commit or frame time enters the interval (AT-130.10).
+- The pass value is the nearest-rank 95th percentile of the whole sample, at most 1,000 ms. The tool applies the raw value once (AT-130.1).
+- Sample mix (spec 033, "Assumptions"). The documents fix no shares. David confirmed the 5% share of reconnect changes on 2026-12-16 (section 9):
+
+| Part | Changes |
+|---|---|
+| Project board, moves (To Do to the top of In Progress) | 60 normal, 5 during a reconnect, 3 with a delayed request, 2 with a delayed response |
+| Project board, reorders (to the top of To Do) | 30 normal |
+| Task detail, title edits | 90 normal, 5 during a reconnect, 3 with a delayed request, 2 with a delayed response |
+
+- A reconnect change: the test closes both ends of the live socket of B with code 1000 (round 3). The browser allows this normal close. Round 4: the test waits until the page of B shows its socket as closed. The close time is the page time after that, on the clock of the save of A. Then A saves. The reconnect time ends at the first `subscribed` of the board or task topic under test, not of another topic. The change counts only when A saved after the close and before the new `subscribed` on the next connection (AT-130.7).
+- A delayed request: the request of A waits 750 ms before it reaches the server (AT-130.10). A delayed response: the answer reaches A 750 ms after the server sent it, so B can paint first (AT-130.5).
+  - the sample is empty, or Playwright skipped or failed the test.
+- Round 3: an invalid sample gets no verdict (`pass` is empty). The runner exits with status 1 for an invalid sample and for a valid sample over a threshold. The cases of an invalid sample:
+  - a planned change type or mode is missing, or A did not save one step in 3 tries
+  - the saved changes and the sample entries do not match one to one
+  - a delayed-response change did not paint before its acknowledgement
+  - a reconnect change saved outside its reconnect window.
+- The `at130` project keeps no trace and no screenshot, because a trace holds the session cookie. No project records a video (round 2).
+
+### 3.2 Results
+
+Run on 2026-12-16, run ID `e301154a975c`. The Playwright test passed in 3.0 minutes. Every workload account took part. The runner found no problem. The cleanup left no container, network, volume, image tag or folder.
+
+| Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
+|---|---|---|---|---|---|---|---|
+| Live interval, whole sample (AT-130.1) | 200 | 385.7 | 633.5 | 1,168.0 | 0 | p95 at most 1,000 ms | Pass |
+| Save time, every change (AT-130.14) | 200 | 42.6 | 131.6 | 807.4 | 0 | p95 at most 1,000 ms (write response row) | Pass |
+
+Breakdown of the same sample. These rows are not pass criteria:
+
+| Part | n | p50 (ms) | p95 (ms) | Maximum (ms) |
+|---|---|---|---|---|
+| Moves (AT-130.2) | 70 | 552.2 | 1,135.8 | 1,168.0 |
+| Reorders (AT-130.2) | 30 | 420.2 | 512.5 | 522.2 |
+| Title edits (AT-130.3) | 100 | 313.7 | 355.0 | 1,104.9 |
+| Normal changes | 180 | 352.0 | 575.8 | 633.5 |
+| During a reconnect (AT-130.7) | 10 | 1,099.3 | 1,168.0 | 1,168.0 |
+| Delayed request (AT-130.10) | 6 | 340.2 | 585.7 | 585.7 |
+| Delayed response (AT-130.5) | 4 | 0.0 | 0.0 | 0.0 |
+| Without the reconnect changes | 190 | 345.4 | 585.2 | 633.5 |
+| Save time without the injected delays | 190 | 42.6 | 77.8 | 131.6 |
+
+Other results:
+
+- Completeness (AT-130.8): A saved 200 changes. The sample holds 200 entries, matched one to one. 200 paints, 0 misses. No write of A was refused.
+- 0 ms (AT-130.5): 4 changes painted before the acknowledgement. All 4 are the delayed-response changes.
+- Delayed save (AT-130.10): the delayed-request changes have intervals like the normal changes (p50 340.2 ms). The interval starts at the later acknowledgement, so the delay does not shorten it. The unit test `test_delayed_save_does_not_shorten_the_interval` shows the rule.
+- Reconnect window (AT-130.7): 10 of 10 planned reconnect changes saved inside their window. A started each save 1.5 to 2.9 ms after the confirmed close. The new `subscribed` of the topic under test came 862 to 1,053 ms after the acknowledgement.
+- In this run, every change during a reconnect took more than one second (1,004.7 to 1,168.0 ms). The client waits at least 1 second before it reconnects (P, ARCHITECTURE.md 6.8), so a reconnect change takes about one second or more. Section 9, question 1.
+- The 10 reconnect changes are 5% of the sample. The p95 is the 190th of 200 values, so it is the largest normal value. With more than 5% reconnect changes, the p95 is more than one second.
+
+Component timings, diagnostics only (AT-130.6). They are not pass criteria:
+
+| Component | n | p50 (ms) | p95 (ms) | Maximum (ms) |
+|---|---|---|---|---|
+| Acknowledgement in A to the first event frame of B | 190 | 0.0 | 9.9 | 108.2 |
+| First event frame of B to the paint in B | 190 | 366.2 | 579.4 | 634.1 |
+
+- The 10 reconnect changes have no frame on the routed socket, because B reloads after its new `subscribed`. So the table holds 190 changes.
+- The frame time is the time that the test saw the frame on the routed socket of B. A frame can arrive before the answer reaches A, so the first row is often 0 ms. On the board, a workload change can send the first frame, so the board values are approximate.
+- Most of the time after the frame is the 300 ms refetch debounce (C, DEC-31.4) and the column reload.
+- The server summary lines (packet 027) of the run: 361 outbox lock waits in 3 minutes, maximum 3.8 ms.
+
+The workload of the E2E run: 1,159 requests in 179 seconds (6.5 requests a second), 193 writes. 1,136 answers were `200` and 23 were `403`. No `/me` call failed. The `403` answers are writes that the access and lifecycle rules refused. The write response of the workload: p50 25.7 ms, p95 43.6 ms, maximum 98.4 ms.
+
+## 4. Outbox lock wait (DEC-37.10, API run)
+
+### 4.1 Method
+
+- `publish()` already times `pg_advisory_xact_lock` for the summary line (packet 027). A test-only probe keeps every value. The value includes one database round trip.
+- The probe also keeps each attempt that ends with an error, for example a lock timeout. Round 3: it times only the lock statement of that attempt.
+- The `SELECT 1` round trip on the same pool: p50 0.3 ms, p95 0.4 ms, maximum 0.8 ms.
+- The review trigger is a raw p95 of more than 50 ms (P). It is not a pass criterion. A phase with no lock wait is "not measured" and fails the run (round 2).
+
+### 4.2 Results
+
+Run on 2026-12-16 at 07:04 UTC.
+
+| Phase | Seconds | Lock waits | p50 (ms) | p95 (ms) | Maximum (ms) | Failed attempts | Review trigger (50 ms) |
+|---|---|---|---|---|---|---|---|
+| Steady | 120.0 | 125 | 0.6 | 2.1 | 7.1 | 0 | Not reached |
+| Slow clients | 60.1 | 83 | 0.6 | 1.7 | 5.6 | 0 | Not reached |
+| Controlled stall | 1.6 | 5 | 0.6 | 0.7 | 0.7 | 0 | Not reached |
+| Reconnect burst | 30.0 | 33 | 0.9 | 7.9 | 8.7 | 0 | Not reached |
+
+- E2E run (section 3.2): the summary lines showed a maximum of 3.8 ms in 361 waits.
+- Central PostgreSQL 17 instance: not run yet (decision PM-129 A). A test container on the same host has a shorter round trip than a central instance.
+
+## 5. Live workload test and access-change wait (R-038, DEC-37.15, API run)
+
+### 5.1 Method
+
+- One live connection for each workload account. A Contributor subscribes to two topics:
+  - the largest board when it reads it (5 Contributors), else the first project of its list
+  - its own `user` topic.
+- A viewer has no topic (AC-21).
+- Round 2: only `subscribed` counts as ready. An `error` answer makes the open fail and fails the run.
+- Round 2: each client reloads as the web client does (`web/src/useLiveBoard.ts`, `web/src/useLiveTask.ts`):
+  - after each `subscribed`, the whole view loads again (RT-07)
+  - an event frame opens a 300 ms window that does not restart (C, DEC-31.4)
+  - at its end, each named column reloads once, or the task and its activity reload once.
+- An administrator (`fix02-user-0001`) changes the team memberships of spare Contributors (`fix02-user-0026` to `fix02-user-0050`) every 5 seconds: a removal, then the same membership again. Each change is an access change (ARCHITECTURE.md 4.5).
+- The access-change wait is the time of the `disclosure_revision FOR UPDATE` lock of each access change (probe). The record also shows the whole request time.
+- Phases after a 10-second warm-up:
+  - steady: 120 seconds
+  - slow clients: 60 seconds, with 10 extra connections on the largest board that never read after `hello` and `subscribe`
+  - controlled stall (round 2): one more client that never reads. The tool queues frames on its connection, as the packet 027 test does. First the socket buffers take them: 60 small frames, then 20 frames of 32 KiB, then one frame of 300 KiB. Then the tool queues frames of 32 KiB until the socket stalls and the hub closes the connection. When the send stalls, one access change starts.
+  - reconnect burst: every live connection closes at once. Then 100 connections open at once: the 30 workload connections and 70 more on Contributor sessions. Then 2 clients send a message of 17 KiB, and 2 clients send 30 messages at once.
+  - Round 3: the 10 viewer connections have no topic, so they wait for no `subscribed`. They are part of the burst load, but not of the burst timings or the count. So the count is out of 90.
+  - Round 3: the stall verdict uses the hand-off rows and the close reason of the stalled connection only.
+  - Round 4: the access change of the stall phase starts when no hand-off of the stalled connection ended for 0.3 seconds. The record calls it "during the stall" only when it started inside the stalled hand-off of that connection. When the hub closes first, the access change runs after the close, and the record says so.
+  - Round 4: every workload account must take part, as in the AT-130 run.
+- DEC-37.15 decides no value of a long wait. So the access-change rows have no threshold.
+
+### 5.2 Results
+
+| Phase | Requests | Writes | Write response p95 (ms) | Access changes | Lock wait p50 / p95 / max (ms) | Request p50 / p95 / max (ms) |
+|---|---|---|---|---|---|---|
+| Steady | 796 | 105 | 79.9 (max 235.0) | 24 | 0.6 / 8.7 / 18.9 | 23.5 / 119.9 / 234.1 |
+| Slow clients | 394 | 73 | 136.7 (max 237.0) | 12 | 0.6 / 4.2 / 4.2 | 23.8 / 78.1 / 78.1 |
+| Controlled stall | 11 | 2 | 27.7 (max 27.7) | 3 | 177.3 / 690.1 / 690.1 | 205.2 / 715.4 / 715.4 |
+| Reconnect burst | 187 | 30 | 1,136.0 (max 1,874.6) | 5 | 0.6 / 13.2 / 13.2 | 28.4 / 826.9 / 826.9 |
+
+- Every access change succeeded (`201` and `204`). No write got `503`. No lock attempt failed.
+- The write response p95 stayed within the one-second target in the steady and slow-client phases. In the reconnect burst, the p95 was 1,136.0 ms and the maximum 1,874.6 ms. That is over the target, as a part of the burst failure.
+- The access change of the stall phase started during the stall: inside the stalled hand-off of the stalled connection. It took 715.4 ms. Its lock wait was the largest value of the phase, 690.1 ms (DEC-37.15).
+- The clients reloaded 2,598 views in the run. No subscription got `error`. Every workload account took part, and no `/me` call failed.
+
+R-038 checks:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Slow clients (representative phase) | 10 of 10 connected. All 10 closed during the phase, with the reason `disconnected`. No send of the hub stalled, so the hand-off bounds were not reached | A record of what happened | Observed, no verdict |
+| Batch budget, 50 frames | The 60 small frames left in 2 transactions: 50 and 11 frames | At most 50 frames | Applied |
+| Batch budget, 256 KiB | The frames of 32 KiB left in transactions of 7, 7 and 6 frames. The largest held 229,625 bytes | At most 256 KiB in a transaction of more than one frame | Applied |
+| One frame over 256 KiB (DEC-47.12) | The frame of 300 KiB (307,235 bytes) left alone in its own transaction | One frame alone | Applied |
+| Send deadline, 1 second | The stalled hand-off of the stalled connection ended after 1.004 seconds. The hub closed that connection as `slow_client` 1.063 seconds after that hand-off started | The hand-off of this connection stalls for 1 to 1.5 seconds, and the connection closes as `slow_client` within 1.5 seconds of its start | Applied |
+| Reconnect burst | 89 of 90 connections with a topic reconnected and subscribed. Time from the start of each new connection to its last `subscribed`: p50 1,282.3 ms, p95 2,305.4 ms, maximum 2,978.6 ms. During the burst, the access check of the hub did not confirm in time. In this run it closed 3 connections with the reason `unavailable` | Every connection reconnects. No write gets `503` | Fail |
+| Oversized message (17 KiB) | 2 of 2 connections closed with code 1009 | Each closes with code 1009 | Pass |
+| Too many messages (30 at once) | 2 of 2 connections closed with code 1008, reason `rate_limit` | Each closes with code 1008 | Pass |
+
+Notes:
+
+- The representative slow clients got few small frames. Their socket buffers took them, so no send stalled. The probable closer is the WebSocket keepalive of Uvicorn: a ping every 20 seconds and a 20-second timeout, the defaults of the deployed command. A client that never reads never answers a ping.
+- The controlled stall shows each bound of DEC-45.12 at a real stall. The values stay P.
+- The oversized messages closed at the Uvicorn limit (`--ws-max-size 16384`) before the application saw them, so the application recorded `disconnected`.
+- Reconnect burst failure (section 9, decision PM-131 B):
+  - The hub logged "Live access check failed closed: connections close". The rule closes every connection when the access check cannot confirm within 4 seconds (AC-27 rule 18, P 5 seconds).
+  - The failure came in the two runs of round 2, the run of round 3 and the run of round 4. Rounds 2 and 3 had 100 `unavailable` closures, round 4 had 3. Round 1 had no view reload after `subscribed`, and its burst passed.
+  - Probable cause: 100 board loads after `subscribed`, many of the 5,000-task board, at the same time. They hold the 15 connections of the database pool, so the reads of the access check wait.
+  - The clients share the event loop of the server in this tool. So the tool alone cannot rule out a part of the delay.
+  - A closed connection reconnects and loads again. So in production a burst can repeat itself, for example after a deploy (RT-07).
+- The burst values include the work of 100 clients in the same event loop as the server. The numbers are an upper bound for the server.
+
+## 6. How to run the measurements again
+
+- `make measure-at130`: the AT-130 run. Docker is necessary. It removes everything except `e2e/test-results/<run id>/`, which holds `at130-result.json` and `stack.log`. Run `make e2e-clean` after an interrupted run.
+- `make measure-live`: the API run on a new test container. It exits with status 1 when a check fails or a phase has no lock wait.
+- On another throwaway database, for example a database on the central PostgreSQL 17 instance (DEC-37.10, decision PM-129 A):
+  1. Create an empty database and migrate it with `migrate`.
+  2. Load the data with `fixture-scale` (packet 046). The command refuses a database that is not empty and `pm_app_dev`.
+  3. Run the tool with the runtime role URL as one argument. Put the URL in single quotes inside the double quotes:
+
+     ```bash
+     make measure-live MEASURE_ARGS="--database-url 'postgresql+psycopg://<role>:<password>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=<CA file>' --environment 'central PostgreSQL 17 instance, throwaway database'"
+     ```
+
+  4. The database name must be `pm_measure` or `pm_measure_<suffix>`, in the path of the URL (round 3). The tool refuses a URL with no database name, any other name, and a database without FIX-02 at full size.
+  5. The recipe starts with `@`, so `make` prints no command line. The output of both tools masks the password of a URL (round 3).
+  6. Limit (round 4): the saved stack logs (`e2e/test-results/<run id>/stack.log`) are not masked. Treat them as secret when a run uses a real password.
+  7. Round 4: `measure-live` takes the password from `PGPASSWORD`. Then the URL and the process arguments hold no password. libpq reads it when the URL has no password. A test on 2026-12-16 connected the same SQLAlchemy and psycopg path to a throwaway container this way:
+
+     ```bash
+     export PGPASSWORD='<password>'
+     make measure-live MEASURE_ARGS="--database-url 'postgresql+psycopg://<role>@<host>:5432/pm_measure?sslmode=verify-full&sslrootcert=<CA file>'"
+     ```
+
+- A test on 2026-12-15 ran this command with the database name `pm_app_dev`. The tool refused it before any connection: "measure: refused: the database pm_app_dev is the shared development database".
+- Round 3 repeated the test on 2026-12-16, with a password in the URL:
+  - The name `pm_app_dev` gave "measure: refused: the database pm_app_dev is the shared development database".
+  - A URL with no database name gave "measure: refused: the URL names no database, so PGDATABASE or the role name would choose it".
+  - `make` printed no command line. No output line held the password.
+- `make measure-at130` uses its own test container by default. Round 4: it also takes `--database-url` and `--database-ca`, with the same guard as `measure-live`:
+  - The URL is the runtime role of a prepared `pm_measure` database at the Alembic head, loaded with `fixture-scale`. It must be reachable from the Compose network of the run.
+  - `--database-ca` is the absolute host path of the root certificate of the database.
+  - The runner refuses a URL with no database name, any name that is not `pm_measure` or `pm_measure_<suffix>`, and a database without FIX-02 at full size. A refused URL stops the run before any Docker step.
+  - Limit: the URL is a process argument of the runner, so it needs its password. The runner passes it to the stack and to its SQL client only through env files (mode 600).
+
+## 7. Catalogue map
+
+The 20 cases of packet 033 in `docs/acceptance/increment-2-catalogue.md`:
+
+| Case | Evidence | Result |
+|---|---|---|
+| AT-130.1 | Section 3.2, whole sample | Pass: p95 633.5 ms |
+| AT-130.2 | Section 3.2: 70 moves and 30 reorders | Present |
+| AT-130.3 | Section 3.2: 100 title edits | Present |
+| AT-130.4 | Section 3.1 rule. `test_missing_paint_is_a_miss` | 0 misses in the run |
+| AT-130.5 | Section 3.1 rule. `test_paint_before_acknowledgement_is_zero` | 4 changes at 0 ms |
+| AT-130.6 | Section 3.2, component timings | Diagnostics only |
+| AT-130.7 | Section 3.2: 10 changes inside the reconnect window | Present |
+| AT-130.8 | Section 3.2, completeness | 200 of 200, one to one |
+| AT-130.9 | Section 3.1 method | Acknowledgement in A to paint in B |
+| AT-130.10 | Section 3.2: 6 delayed-request changes. `test_delayed_save_does_not_shorten_the_interval` | Not shortened |
+| AT-130.14 | Section 3.2, save time. `at130-sample.json` holds each save | Pass: p95 131.6 ms |
+| AT-31.1 | Manual item M1 | Not run |
+| AT-31.2 | Manual item M2 | Not run |
+| AT-31.4 | Manual item M3 | Not run |
+| AT-31.7 | Manual item M4 | Not run |
+| AT-136.1 | Manual item M5 | Not run |
+| AT-136.8 | Manual item M6 | Not run |
+| AT-136.9 | Manual item M7 | Not run |
+| AT-136.10 | Manual item M8 | Not run |
+| AT-136.29 | Manual item M9 | Not run |
+
+Open cases, not built (pending decision Q3):
+
+| Case | Expected outcome |
+|---|---|
+| AT-130.11 | The sample holds team board changes |
+| AT-130.12 | The sample holds project page changes |
+| AT-130.13 | The sample holds changes that affect two boards |
+
+The catalogue state of each case stays "Not run" until the Increment 2 acceptance run (TEST-01). This record is the evidence for the automated cases.
+
+## 8. Manual record (DEC-47.7)
+
+David runs these sessions. Nobody ran them. No item is marked as run.
+
+Set-up for every item:
+- Use the local stack with the demo fixture (README, "Local stack" and "Demo slice"). The catalogue setup "MANUAL" names this stack.
+- For the live parts, use two browsers or two browser profiles. Sign in as `owner` in browser A and as `contributor` in browser B. Both read the demo project "Website relaunch".
+- Write each result as "Passed" or "Failed". Write the evidence: for example a screenshot name, a screen-reader log or a short note. Write the date as YYYY-MM-DD.
+- A failed item gets a short description of the fault. Report it to the development team as a candidate fix packet.
+
+### M1. AT-31.1: keyboard-only journey (C, DEC-11, SC-08)
+
+Steps:
+1. In browser B, put the pointer away. Use only Tab, Shift+Tab, Enter, Space and the arrow keys.
+2. Open the project list. Create a project with "Create project". Save it.
+3. Open the board of the new project. Create a task with "Create task". Save it.
+4. Use "Move to" on the new card to move it to In Progress.
+5. Open the task page from its title link. Change the title and save it.
+
+Expected result: the journey completes without a pointer. The focus is always visible. Enter or Space activates each button and link in the browser (native key activation, test plan 047).
+
+| Step | Result | Evidence | Date |
+|---|---|---|---|
+| Create a project | | | |
+| Create a task | | | |
+| Move the task with "Move to" | | | |
+| Change the title on the task page | | | |
+
+### M2. AT-31.2: simple-pointer journey (C, DEC-11, SC-08, KX-10)
+
+Steps:
+1. In browser B, use single clicks only. Do not drag.
+2. Do the journey of M1: create a project, create a task, and change its status with "Move to".
+3. Reorder a card with the Up, Down, "Move to top" and "Move to bottom" buttons.
+
+Expected result: the journey completes without a drag.
+
+| Step | Result | Evidence | Date |
+|---|---|---|---|
+| Create a project | | | |
+| Create a task | | | |
+| Change the status with "Move to" | | | |
+| Reorder with Up and Down | | | |
+| Reorder with "Move to top" and "Move to bottom" | | | |
+
+### M3. AT-31.4: the narrow view by keyboard (C, KX-09)
+
+Steps:
+1. Make browser B narrow, for example 375 pixels wide, or use the device mode of the browser.
+2. Open the board of "Website relaunch". The column selector with counts shows (AT-31.3, AT-31.8).
+3. By keyboard only, use each control: "Create task", the filters, a task link, "Move to" and the reorder buttons.
+
+Expected result: each control works by keyboard on the narrow view. Enter or Space activates it natively. The web tests check the focus and the attributes only (`web/src/BoardNarrow.test.tsx`).
+
+| Control | Result | Evidence | Date |
+|---|---|---|---|
+| The column selector with counts | | | |
+| "Create task" | | | |
+| The filters | | | |
+| A task link | | | |
+| "Move to" | | | |
+| The reorder buttons | | | |
+
+### M4. AT-31.7: live announcements during a drag and during an edit (P, UX-01, R-051)
+
+The board holds live changes while a drag runs. It loads them once after the drop (`web/src/useBoard.ts`, RT-02). So the drag part checks the board before and after the drop.
+
+Steps:
+1. Start a screen reader in browser B, for example NVDA, VoiceOver or Orca.
+2. In browser B, open the board of "Website relaunch". Start a drag of a card with the pointer, and hold it.
+3. In browser A, move another card on the same board. Wait 3 seconds.
+4. In browser B, look at the board while the drag still runs. Then drop the card in another column.
+5. In browser A, move another card again. In browser B, reorder a card with the Up and Down buttons at the same time.
+6. In browser B, open a task page. Open the editor and type in the title field.
+7. In browser A, change the same task: its status, then its title.
+8. Note what the screen reader says, and where the focus is, after each change of A.
+
+Expected result:
+- During the drag (step 4), the board of B does not change. The change of A does not show yet. The drag goes on, and no announcement interrupts it.
+- After the drop, the board of B shows the drop of B and the change of A. The focus does not move to another control.
+- During the keyboard reorder (step 5), the focus stays on the reorder button.
+- In the editor (step 7), the text stays and the focus stays in the title field. The "Changed by" notice is announced politely.
+
+| Session part | Result | Evidence | Date |
+|---|---|---|---|
+| During a pointer drag: the board does not change, and the drag goes on | | | |
+| After the drop: the board shows the drop and the change of A | | | |
+| A keyboard reorder while A moves a card | | | |
+| An edit while A changes the status | | | |
+| An edit while A changes the title | | | |
+
+### M5. AT-136.1: the C items of the UX-01 checklist (C, KX-07, KX-09, DEC-47.7)
+
+The Increment 2 part of the checklist is the first usable slice and the board journeys (06, AT-136). Record a verdict for each C item.
+
+Each write action and each state has its own row and its own result fields.
+
+Steps and expected results:
+
+| Item | State | Steps | Expected result | Result | Evidence | Date |
+|---|---|---|---|---|---|---|
+| Task detail Save | pending | Edit a title and select Save on a slow network (the throttling of the browser tools) | A pending state shows before the answer | | | |
+| Task detail Save | saved | Edit a title and select Save | The saved state shows only after the answer | | | |
+| Task detail Save | denied | Edit a title and select Save after an administrator removed the access of the user | The denied message shows. A failure replaces the pending state | | | |
+| Task detail Save | conflict | Edit a title and select Save after browser A changed the same task | The conflict state shows. Unsaved text stays | | | |
+| Move to | pending | Use "Move to" on a card on a slow network (the throttling of the browser tools) | A pending state shows before the answer | | | |
+| Move to | saved | Use "Move to" on a card | The saved state shows only after the answer | | | |
+| Move to | denied | Use "Move to" on a card after an administrator removed the access of the user | The denied message shows. A failure replaces the pending state | | | |
+| Move to | conflict | Use "Move to" on a card after browser A changed the same task | The conflict state shows. Unsaved text stays | | | |
+| Drag and drop | pending | Drag a card to another column on a slow network (the throttling of the browser tools) | A pending state shows before the answer | | | |
+| Drag and drop | saved | Drag a card to another column | The saved state shows only after the answer | | | |
+| Drag and drop | denied | Drag a card to another column after an administrator removed the access of the user | The denied message shows. A failure replaces the pending state | | | |
+| Drag and drop | conflict | Drag a card to another column after browser A changed the same task | The conflict state shows. Unsaved text stays | | | |
+| Reorder | pending | Use the reorder buttons on a slow network (the throttling of the browser tools) | A pending state shows before the answer | | | |
+| Reorder | saved | Use the reorder buttons | The saved state shows only after the answer | | | |
+| Reorder | denied | Use the reorder buttons after an administrator removed the access of the user | The denied message shows. A failure replaces the pending state | | | |
+| Reorder | conflict | Use the reorder buttons after browser A changed the same task | The conflict state shows. Unsaved text stays | | | |
+| Create task | pending | Create a task on a slow network | A pending state shows before the answer | | | |
+| Create task | saved | Create a task | The saved state shows only after the answer | | | |
+| Create task | denied | Create a task as a user without the right | The denied message shows | | | |
+| Create project | pending | Create a project on a slow network | A pending state shows before the answer | | | |
+| Create project | saved | Create a project | The saved state shows only after the answer | | | |
+| Create project | denied | Create a project as a user without the right | The denied message shows | | | |
+| Board and search | empty | Open a board with an empty column | The empty-column text shows | | | |
+| Board and search | no-match | Filter a column to no result | The no-match text differs from the empty-column text | | | |
+| Board and search | loading failure | Stop the API, then open a board | The loading-failure message shows | | | |
+| Board and search | denied | Open a board that the user cannot read | The denied message shows | | | |
+| Board and search | search failure | Search while the API is stopped | The failure offers Try again | | | |
+
+Expected result: each C item has a verdict, passed or failed, and evidence. The catalogue lists the web tests that already cover parts of these items (AT-136.2 to AT-136.7, AT-136.12 to AT-136.28). The manual verdict is the record that AT-136.1 asks for.
+
+### M6. AT-136.8: moderated core journeys (P, UX-01, R-051)
+
+Steps:
+1. Invite first-time Contributors. Each works alone in a moderated session. Nobody helps them.
+2. Each participant does the Increment 2 core journeys of UX-01:
+   - create a task
+   - move a card
+   - reorder a card
+   - find a task by display ID.
+3. The comment, the project RAG update and the report download wait for later increments.
+
+Expected result: each moderated core journey completes without help.
+
+| Participant | Result | Evidence | Date |
+|---|---|---|---|
+| | | | |
+
+### M7. AT-136.9: accessibility sessions with live updates (P, UX-01, R-051)
+
+Steps:
+1. Run the keyboard session (M1), the pointer session (M2) and the screen-reader session (M4) again, while browser A changes the same board and task.
+2. Note every fault that stops the user.
+
+Expected result: no session finds a blocking accessibility fault with live updates.
+
+| Session | Result | Evidence | Date |
+|---|---|---|---|
+| Keyboard | | | |
+| Pointer | | | |
+| Screen reader | | | |
+
+### M8. AT-136.10: the design-system item (P, UX-01, R-051)
+
+Steps:
+1. Open each screen of the journeys: project list, project form, board, task page, My tasks, search and the inbox.
+2. Compare the typography, spacing, colours, buttons, forms, cards and dialogs with the shared components.
+
+Expected result: the screens of the journeys use the shared design-system components.
+
+| Result | Evidence | Date |
+|---|---|---|
+| | | |
+
+### M9. AT-136.29: the review record (P, UX-01, R-051)
+
+Steps:
+1. After M6, write the number of participants here.
+
+Expected result: the record states the number of participants.
+
+| Number of participants | Result | Evidence | Date |
+|---|---|---|---|
+| | | | |
+
+## 9. Questions for David
+
+No question stays open.
+
+Confirmed values:
+1. **Share of reconnect changes in the AT-130 sample.** The documents fix no share. Spec 033 uses 5%. David confirmed the value on 2026-12-16. The client waits at least 1 second before it reconnects (P), so a reconnect change takes about one second or more. With more than 5%, the p95 can fail.
+2. **Active user for the workload (P).** The definition of an active user stays P (00-overview). This record uses one request every 5 seconds for each of the 30 accounts. David confirmed the value on 2026-12-16.
+
+Decided: the reconnect burst (R-038, AC-27 rule 18). David answered PM-131 B on 2026-12-16:
+- A separate packet after packet 033 spreads the reconnects of the web client over a longer random delay.
+- That packet then repeats the burst with `make measure-live`.
+- Packet 033 changes no production code. The burst result stays a recorded Fail in section 5.2.
+
+One measurement failed its threshold: the reconnect burst. In the same phase, the write response p95 was over one second. Every other automated measurement passed or stayed below its review trigger.
+
+## 10. Follow-ups
+
+1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when that instance exists (decision PM-129 A, OI-12, OI-13). Add the numbers to section 4.
+2. The separate packet after 033 (PM-131 B) spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst with `make measure-live`.
+3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
+4. Exports: run AT-130 again with an export running in Increment 6 (DEC-47.5).
+5. AT-130.11 to AT-130.13 after the answer to Q3.

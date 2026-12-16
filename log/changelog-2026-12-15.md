@@ -245,3 +245,53 @@
 ## Why the docs changed
 - Codex findings 4 and 5: the request count did not cover a refresh that reads to the end of the inbox, and AC8 still described the round 3 rule.
 
+
+# Packet 033, live acceptance measurement
+
+## Why A saves with fetch and not with the board buttons
+- The live update delivery row starts the interval at the saved acknowledgement in the acting browser.
+- The board shows its saved notice only after its own board reload (KX-08, `decideSaved()` in `useBoard.ts`). That reload time moves the start of the interval later and shortens it.
+- So A sends each write with `fetch` in its application page, as `e2e/tests/live-board.spec.ts` does. The acknowledgement is the moment the answer reaches the page. Both ends read `performance.timeOrigin + performance.now()`.
+
+## Why the sessions come from the database
+- The FIX-02 accounts have synthetic subjects (`fix02-user-NNNN`). Dex knows only the four `dev-seed` users, and its subject is an encoded value.
+- The runners write session rows with the token rules of `pm.auth.tokens`. A test compares the hash of the e2e runner with `session_token_hash()`. The tokens stay in the run folder and in process memory.
+
+## Why the API tool runs the application in process
+- The probes must see every outbox lock wait and every `disclosure_revision` lock wait. The summary line of packet 027 keeps only a count and a maximum for each minute.
+- The probes wrap `OUTBOX_LOCK_WAITS.record` and `pm.policy.write.lock_disclosure_revision` in the tool process only. No file in `api/src/` changes.
+- HTTP goes through the ASGI interface (`asgi_client.py`), and the live connections go through a real Uvicorn socket. This needs no new HTTP client dependency.
+- Limit: the clients and the server share one event loop and one process. Client work can delay the server, mostly in the reconnect burst. The record states it.
+
+## Why the slow clients do not stall
+- A slow client of the AT-32 workload gets a few small frames each second. Its socket buffers can take them all (about 1.8 MB on this host, packet 027 note). So no send stalls, and the hub has no reason to close it as `slow_client`.
+- The run counts every close reason with a probe, because the summary line clears the closure counts every 60 seconds.
+
+## Why the reconnect share matters
+- The documents fix no share of changes during a reconnect. Spec 033 uses 5%.
+- The reconnect backoff starts at 1 second (P, ARCHITECTURE.md 6.8, `retryDelay()` in `live.ts`). So every change during a reconnect takes more than one second.
+- With the nearest-rank p95, 5% of the sample over one second can still pass. More than 5% fails. The record shows the p95 without the reconnect changes as a diagnostic, and asks David about the share.
+
+## Why Node trusts the run CA in the runner
+- The delayed-response change uses `route.fetch()`. Playwright fetches that answer in Node, and Node does not read the NSS database of Chromium.
+- `NODE_EXTRA_CA_CERTS` points at the throwaway CA of the run. The certificate check stays on.
+
+# Packet 033, review round 2
+
+## Why reserved cards
+- In round 1, the workload can move a card above the target, or move the target itself. Then a board check of B takes an unrelated change as the paint of A.
+- The runner reserves the first 120 cards of the To Do column of the largest board. The workload never writes them and never reorders that board. 70 moves leave enough reserved cards on the first page of B.
+- A move goes to the top of In Progress (`drop`, packet 044). A plain move goes to the bottom, which B does not show on the first page.
+
+## Why the checks are a separate file
+- The checks run in the page of B. Playwright copies a function into the page as text, so the checks are plain functions with no outer name.
+- A `.mjs` file needs no build step. Python runs it in Node with fixed views, so `make test` covers the rules.
+
+## Why the burst failure is a question and not a fix
+- With the reloads of the web client, 100 reconnects start 100 board loads at once. The access check of the hub then did not confirm in 4 seconds, and the hub closed every connection with `unavailable` (AC-27 rule 18).
+- It happened in two runs in a row. Round 1 had no reload after `subscribed`, and its burst passed.
+- The tool runs the clients in the event loop of the server, so it cannot isolate the cause. The brief forbids production changes. The record asks David for a fix packet.
+
+## Why the controlled stall queues frames directly
+- At the AT-32 workload, a slow client gets small frames, and the socket buffers take them. No send stalls, so the hand-off bounds never act.
+- The packet 027 test queues frames on the connection to stall it. The tool does the same, in its own process only. Then each bound acts, and the probe records it.

@@ -25,6 +25,7 @@ The service is not built yet. This repository holds the document set that the bu
 | `Dockerfile`, `deploy/` | The container images, the Compose stack, the Nginx and Dex configuration |
 | `spikes/adr-0008/` | The ADR-0008 job queue validation spike (packet 010). Not part of the application |
 | `e2e/` | The browser smoke test with Playwright (packet 015). Not part of the application |
+| `api/tests/measure/`, `e2e/run_measure.py` | The live acceptance measurement tools (packet 033). Test-only |
 
 There is no `05` document. The architecture fills that place.
 
@@ -555,6 +556,21 @@ The output has one line for each test with its result and its time. Each run has
 - `stack.log`, the logs of the stack containers.
 
 The result folders stay after the run, so you can examine an old failure. `make e2e-clean` does not remove them, because they are not Docker objects and hold synthetic data only. To remove them, delete the folders in `e2e/test-results/`.
+
+## Live acceptance measurement
+
+Packet 033 measures the live path of Increment 2. The record is `docs/reviews/live-acceptance-measurement.md`. It also holds the manual items for the AT-31 journeys and the UX-01 checklist.
+
+```bash
+make measure-at130   # AT-130 in two browsers on a throwaway e2e stack with the FIX-02 data
+make measure-live    # the live workload test, the outbox lock wait and the access-change wait
+make measure-live MEASURE_ARGS="--database-url <runtime role URL>"   # a prepared throwaway database
+```
+
+- Both targets need Docker. `make test`, `make e2e-dev` and the workflows do not run them.
+- `make measure-at130` uses the isolation rules of `make e2e-dev`. It loads FIX-02 with `fixture-scale` instead of `dev-seed`, and gives the 30 workload accounts sessions in the database. Its result stays in `e2e/test-results/<run id>/at130-result.json`. Run `make e2e-clean` after an interrupted run.
+- Both tools exit with status 1 when a check fails or the sample is incomplete. The result names each problem.
+- `make measure-live` starts a PostgreSQL 17.12 test container with TLS and loads FIX-02. With `--database-url`, it uses a throwaway database at the Alembic head that `fixture-scale` loaded. It refuses `pm_app_dev`. It prints the numbers and the path of its JSON result.
 
 ## Operator commands
 
