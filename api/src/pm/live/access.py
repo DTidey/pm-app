@@ -355,13 +355,13 @@ class _Decision:
 
     async def _frame_rows(self, subscriptions: list[Subscription]) -> dict[int, list[Row]]:
         """For each closing subscription, the frame events of its topic after the hub cursor and
-        its cutoff, at most 200. One UNION ALL reads them for every subscription."""
+        its cutoff, at most 200. A UNION ALL reads them for up to 250 subscriptions at a time."""
         drains: dict[int, list[Row]] = {id(subscription): [] for subscription in subscriptions}
-        branches = [
-            (1, self._frame_statement(n, subscription))
+        branches = (  # built one part at a time (round 2, Codex finding 1)
+            self._frame_statement(n, subscription)
             for n, subscription in enumerate(subscriptions)
             if subscription.topic.kind is not TopicKind.USER
-        ]
+        )
         for row in await union_rows(self.connection, branches):
             drains[id(subscriptions[row.n])].append((int(row.pos), row.event_type, row.payload))
         for rows in drains.values():

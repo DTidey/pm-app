@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role
-from pm.live.checks import Scope
+from pm.live.checks import ID_BATCH, Scope, _batches
 from pm.live.set_checks import readable_tasks, scopes_readable
 from pm.modules.notifications.models import notification
 from pm.modules.teams.models import team, team_membership
@@ -84,15 +84,16 @@ Case = tuple[Actor, Sequence[Change]]
 async def _notified(
     connection: AsyncConnection, users: list[uuid.UUID]
 ) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """The task IDs of the notifications of each user."""
-    statement = (
-        select(notification.c.recipient_id, notification.c.task_id)
-        .where(notification.c.recipient_id.in_(users))
-        .distinct()
-    )
+    """The task IDs of the notifications of each user, ID_BATCH users for each statement."""
     found: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for row in await connection.execute(statement):
-        found.setdefault(row.recipient_id, set()).add(row.task_id)
+    for part in _batches(users, ID_BATCH):
+        statement = (
+            select(notification.c.recipient_id, notification.c.task_id)
+            .where(notification.c.recipient_id.in_(part))
+            .distinct()
+        )
+        for row in await connection.execute(statement):
+            found.setdefault(row.recipient_id, set()).add(row.task_id)
     return found
 
 
@@ -101,24 +102,22 @@ async def _starts(connection: AsyncConnection, cases: Sequence[Case]) -> list[_B
     the teams that its changes name."""
     users = sorted({actor.user_id for actor, _changes in cases})
     members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
-    statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
-        team_membership.c.user_id.in_(users)
-    )
-    for row in await connection.execute(statement):
-        members[row.user_id].add(row.team_id)
+    for part in _batches(users, ID_BATCH):
+        statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
+            team_membership.c.user_id.in_(part)
+        )
+        for row in await connection.execute(statement):
+            members[row.user_id].add(row.team_id)
     candidates = [
         members[actor.user_id]
         | {uuid.UUID(change["team_id"]) for change in changes if change.get("team_id")}
         for actor, changes in cases
     ]
     named = sorted(set[uuid.UUID]().union(*candidates))
-    retired = set(
-        (
-            await connection.execute(
-                select(team.c.id).where(team.c.id.in_(named), team.c.retired.is_(True))
-            )
-        ).scalars()
-    )
+    retired: set[uuid.UUID] = set()
+    for part in _batches(named, ID_BATCH):
+        statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
+        retired |= set((await connection.execute(statement)).scalars())
     return [
         _Before(actor.role, set(members[actor.user_id]), retired & teams)
         for (actor, _changes), teams in zip(cases, candidates, strict=True)
