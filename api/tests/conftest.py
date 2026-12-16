@@ -154,6 +154,7 @@ async def app(
     application.state.oidc = OidcClient(identity, transport=issuer.transport())
     yield application
     await application.state.engine.dispose()
+    await application.state.live_check_engine.dispose()  # packet 053: the live check pool
 
 
 @pytest.fixture

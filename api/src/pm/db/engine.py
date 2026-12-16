@@ -11,6 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from pm.config import RuntimeSettings
 
 CONNECT_TIMEOUT_SECONDS = 5
+# P (packet 053): the two fail-closed live checks read through their own pool, outside the request
+# pool, so board loads and other requests cannot hold them past their deadlines: the access check
+# (AC-27 rule 18) and the session reconciliation (DEC-45.8). Each runs one statement at a time, so
+# one connection for each check is enough.
+LIVE_CHECK_POOL_SIZE = 2
 
 
 def driver_connect_args(*, tls_required: bool) -> dict[str, Any]:
@@ -36,6 +41,19 @@ async def read_snapshot(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
         )
         async with connection.begin():
             yield connection
+
+
+def create_live_check_engine(settings: RuntimeSettings) -> AsyncEngine:
+    """The engine of the fail-closed live checks: the runtime role, two connections, no overflow.
+    Pre-ping replaces a connection lost to a restart or a failover at the next check."""
+    return create_async_engine(
+        settings.database_url.get_secret_value(),
+        pool_size=LIVE_CHECK_POOL_SIZE,
+        max_overflow=0,
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args=driver_connect_args(tls_required=settings.tls_required),
+    )
 
 
 def create_runtime_engine(settings: RuntimeSettings) -> AsyncEngine:
