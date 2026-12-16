@@ -94,3 +94,21 @@ The Codex review of tip `25aaa21` asked for 11 fixes. Each fix and its tests:
 11. STE: "Nobody ran them." Test: `test_manual_section_simple_tense`.
 
 Also in round 2: `test_burst_and_fail_closed_fail_the_run`. The reconnect burst of the API run failed twice in a row (section 5.2 of the record). The tool now exits with status 1 for it.
+
+## Round 3
+
+The Codex review of tip `fee117b` asked for 11 fixes. Each fix and its tests:
+
+1. The reconnect step closes both ends of the socket with 1000, a close that the browser allows. Test: `test_spec_drop_and_miss_deadline`.
+2. A missed paint is a sample entry, and the run goes on. The miss deadline starts at the acknowledgement. Tests: `test_one_miss_keeps_the_sample_valid`, `test_spec_drop_and_miss_deadline`.
+3. An invalid sample gets no `pass`. The runner exits with status 1 for an invalid sample and for a valid sample over a threshold. Tests: `test_invalid_sample_has_no_pass`, `test_valid_sample_over_the_threshold_exits_1`.
+4. The burst timings and count leave out the connections with no topic. Test: `test_burst_counts_only_connections_with_topics`.
+5. The stall verdict uses the rows and the close reason of the stalled connection, and checks the 1-second deadline. Tests: `test_stall_report_all_bounds`, `test_stall_report_detects_a_bound_that_did_not_apply` (8 cases), `test_stall_of_another_connection_does_not_count`.
+6. Each limit close needs its code: 1009 and 1008. Test: `test_limit_close_with_another_code_fails_the_run`.
+7. A failed outbox attempt times only the lock statement. Tests: `test_failed_lock_timing_covers_the_lock_statement_only`, `test_failed_insert_is_not_a_lock_wait`.
+8. The URL must name a `pm_measure` database. The fixture check needs the full FIX-02 size. Tests: `test_refuses_a_database_that_is_not_a_throwaway` (6 cases), `test_accepts_a_suffixed_throwaway_database`, `test_full_fix02_size`.
+9. The recipes start with `@`, and every log line masks the password of a URL. Tests: `test_mask_hides_the_password`, `test_log_records_are_masked`, `test_runner_log_masks_passwords`, `test_makefile_targets`. A shell test with a password in the URL printed no command line and no password.
+10. M4 states what the user sees during the drag and after the drop. Test: `test_m4_drag_can_finish`.
+11. The record labels the reconnect timings exactly. One timing is the start of each save after the close. The other is the time from the start of each new connection to its last `subscribed`.
+
+Also in round 3: `test_assumptions_and_burst_decision`. The two assumptions are marked "awaiting confirmation", and decision PM-131 B is in the record.

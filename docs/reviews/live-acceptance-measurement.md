@@ -1,6 +1,6 @@
 # Live acceptance measurement (packet 033)
 
-Status: the automated measurements of round 2 ran once on 2026-12-15. The manual items (section 8) are not run. The run on the central PostgreSQL 17 instance is open (decision PM-129 A, section 2).
+Status: the automated measurements of round 3 ran once on 2026-12-16. The manual items (section 8) are not run. The run on the central PostgreSQL 17 instance is open (decision PM-129 A, section 2).
 
 Spec: `docs/specs/033-live-measurement.md`. Test plan: `docs/test-plans/033-live-measurement.md`.
 
@@ -41,7 +41,7 @@ Decision PM-129 A (David Tidey, 2026-12-15):
 | Central PostgreSQL 17 instance | Not run yet. It stays open under decision PM-129 A. Section 6 gives the command |
 | Data | FIX-02 at full size, generator of packet 046, seed 46: 350 accounts, 20 teams, 500 projects, 50,000 tasks, a largest board of 5,000 tasks |
 | Workload | The 30 workload accounts of packet 046: Contributors `fix02-user-0006` to `fix02-user-0025` and Portfolio viewers `fix02-user-0056` to `fix02-user-0065` |
-| Active user (P) | Assumption of spec 033: one request every 5 seconds on average (random think time from 2.5 to 7.5 seconds). Contributors read 70% and write 30% (move, reorder, title edit). Viewers read only. 60% of the requests of an account go to the board that it views. This is not a decision |
+| Active user (P) | Assumption, awaiting confirmation (section 9, question 2). Spec 033 uses it: one request every 5 seconds on average (random think time from 2.5 to 7.5 seconds). Contributors read 70% and write 30% (move, reorder, title edit). Viewers read only. 60% of the requests of an account go to the board that it views. This is not a decision |
 
 The two runs:
 
@@ -63,9 +63,9 @@ The two runs:
   - a reorder: A moves the last reserved card that B shows to the top of To Do. It shows as the first card.
   - a title edit: the task heading of B shows the exact new title.
 - Both ends read `performance.timeOrigin + performance.now()` in their pages, on the same host.
-- Each interval is the paint time minus the acknowledgement time. A paint before the acknowledgement counts as 0 ms (AT-130.5). No paint within 10 seconds counts as a miss over one second (AT-130.4). No request start, commit or frame time enters the interval (AT-130.10).
+- Each interval is the paint time minus the acknowledgement time. A paint before the acknowledgement counts as 0 ms (AT-130.5). No paint within 10 seconds after the acknowledgement counts as a miss over one second (AT-130.4). A miss is a sample entry, and the run goes on (round 3). No request start, commit or frame time enters the interval (AT-130.10).
 - The pass value is the nearest-rank 95th percentile of the whole sample, at most 1,000 ms. The tool applies the raw value once (AT-130.1).
-- Sample mix (spec 033, "Assumptions"). The documents fix no shares:
+- Sample mix (spec 033, "Assumptions"). The documents fix no shares. The 5% share of reconnect changes is an assumption, awaiting confirmation (section 9, question 1):
 
 | Part | Changes |
 |---|---|
@@ -73,10 +73,10 @@ The two runs:
 | Project board, reorders (to the top of To Do) | 30 normal |
 | Task detail, title edits | 90 normal, 5 during a reconnect, 3 with a delayed request, 2 with a delayed response |
 
-- A reconnect change (round 2): the test closes both ends of the live socket of B and waits for the close. Then A saves. The change counts only when A saved after the close and before the new `subscribed` on the next connection (AT-130.7).
+- A reconnect change: the test closes both ends of the live socket of B with code 1000 (round 3). The browser allows this normal close. The test waits for the close. Then A saves. The change counts only when A saved after the close and before the new `subscribed` on the next connection (AT-130.7).
 - A delayed request: the request of A waits 750 ms before it reaches the server (AT-130.10). A delayed response: the answer reaches A 750 ms after the server sent it, so B can paint first (AT-130.5).
-- The runner refuses a verdict (round 2) when:
-  - the sample is empty, or Playwright skipped or failed the test
+  - the sample is empty, or Playwright skipped or failed the test.
+- Round 3: an invalid sample gets no verdict (`pass` is empty). The runner exits with status 1 for an invalid sample and for a valid sample over a threshold. The cases of an invalid sample:
   - a planned change type or mode is missing, or A did not save one step in 3 tries
   - the saved changes and the sample entries do not match one to one
   - a delayed-response change did not paint before its acknowledgement
@@ -85,70 +85,71 @@ The two runs:
 
 ### 3.2 Results
 
-Run on 2026-12-15, run ID `6b6f9f1063b5`. The Playwright test passed in 2.9 minutes. The runner found no problem. The cleanup left no container, network, volume, image tag or folder.
+Run on 2026-12-16, run ID `b3705c28201e`. The Playwright test passed in 2.9 minutes. The runner found no problem. The cleanup left no container, network, volume, image tag or folder.
 
 | Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
 |---|---|---|---|---|---|---|---|
-| Live interval, whole sample (AT-130.1) | 200 | 429.8 | 635.9 | 1,216.0 | 0 | p95 at most 1,000 ms | Pass |
-| Save time, every change (AT-130.14) | 200 | 42.7 | 93.3 | 812.7 | 0 | p95 at most 1,000 ms (write response row) | Pass |
+| Live interval, whole sample (AT-130.1) | 200 | 418.6 | 851.0 | 1,229.1 | 0 | p95 at most 1,000 ms | Pass |
+| Save time, every change (AT-130.14) | 200 | 42.5 | 104.5 | 811.0 | 0 | p95 at most 1,000 ms (write response row) | Pass |
 
 Breakdown of the same sample. These rows are not pass criteria:
 
 | Part | n | p50 (ms) | p95 (ms) | Maximum (ms) |
 |---|---|---|---|---|
-| Moves (AT-130.2) | 70 | 564.7 | 1,191.0 | 1,216.0 |
-| Reorders (AT-130.2) | 30 | 466.5 | 549.4 | 564.4 |
-| Title edits (AT-130.3) | 100 | 315.1 | 365.6 | 1,107.1 |
-| Normal changes | 180 | 365.6 | 595.7 | 635.9 |
-| During a reconnect (AT-130.7) | 10 | 1,107.1 | 1,216.0 | 1,216.0 |
-| Delayed request (AT-130.10) | 6 | 342.0 | 569.8 | 569.8 |
+| Moves (AT-130.2) | 70 | 535.7 | 1,165.1 | 1,229.1 |
+| Reorders (AT-130.2) | 30 | 449.0 | 520.6 | 554.5 |
+| Title edits (AT-130.3) | 100 | 312.5 | 372.7 | 1,086.0 |
+| Normal changes | 180 | 372.7 | 558.9 | 851.0 |
+| During a reconnect (AT-130.7) | 10 | 1,086.0 | 1,229.1 | 1,229.1 |
+| Delayed request (AT-130.10) | 6 | 347.8 | 565.7 | 565.7 |
 | Delayed response (AT-130.5) | 4 | 0.0 | 0.0 | 0.0 |
-| Without the reconnect changes | 190 | 364.0 | 595.7 | 635.9 |
-| Save time without the injected delays | 190 | 42.7 | 79.6 | 93.3 |
+| Without the reconnect changes | 190 | 351.0 | 563.4 | 851.0 |
+| Save time without the injected delays | 190 | 42.5 | 79.3 | 104.5 |
 
 Other results:
 
 - Completeness (AT-130.8): A saved 200 changes. The sample holds 200 entries, matched one to one. 200 paints, 0 misses. No write of A was refused.
 - 0 ms (AT-130.5): 4 changes painted before the acknowledgement. All 4 are the delayed-response changes.
-- Delayed save (AT-130.10): the delayed-request changes have intervals like the normal changes (p50 342.0 ms). The interval starts at the later acknowledgement, so the delay does not shorten it. The unit test `test_delayed_save_does_not_shorten_the_interval` shows the rule.
-- Reconnect window (AT-130.7): 10 of 10 planned reconnect changes saved inside their window. A saved 1 to 7 ms after the close. The new `subscribed` came 941 to 1,058 ms after the acknowledgement.
-- Every change during a reconnect took more than one second (1,078.0 to 1,216.0 ms). The client waits at least 1 second before it reconnects (P, ARCHITECTURE.md 6.8). Section 9, question 1.
+- Delayed save (AT-130.10): the delayed-request changes have intervals like the normal changes (p50 347.8 ms). The interval starts at the later acknowledgement, so the delay does not shorten it. The unit test `test_delayed_save_does_not_shorten_the_interval` shows the rule.
+- Reconnect window (AT-130.7): 10 of 10 planned reconnect changes saved inside their window. A started each save 2 to 4 ms after the close. The new `subscribed` came 931 to 1,058 ms after the acknowledgement.
+- Every change during a reconnect took more than one second (1,074.9 to 1,229.1 ms). The client waits at least 1 second before it reconnects (P, ARCHITECTURE.md 6.8). Section 9, question 1.
 - The 10 reconnect changes are 5% of the sample. The p95 is the 190th of 200 values, so it is the largest normal value. With more than 5% reconnect changes, the p95 is more than one second.
 
 Component timings, diagnostics only (AT-130.6). They are not pass criteria:
 
 | Component | n | p50 (ms) | p95 (ms) | Maximum (ms) |
 |---|---|---|---|---|
-| Acknowledgement in A to the first event frame of B | 200 | 0.0 | 26.6 | 34.0 |
-| First event frame of B to the paint in B | 200 | 421.2 | 635.0 | 1,205.8 |
+| Acknowledgement in A to the first event frame of B | 190 | 0.0 | 8.3 | 89.9 |
+| First event frame of B to the paint in B | 190 | 373.2 | 559.9 | 761.1 |
 
+- The 10 reconnect changes have no frame on the routed socket, because B reloads after its new `subscribed`. So the table holds 190 changes.
 - The frame time is the time that the test saw the frame on the routed socket of B. A frame can arrive before the answer reaches A, so the first row is often 0 ms. On the board, a workload change can send the first frame, so the board values are approximate.
 - Most of the time after the frame is the 300 ms refetch debounce (C, DEC-31.4) and the column reload.
-- The server summary lines (packet 027) of the run: 349 outbox lock waits in 3 minutes, maximum 2.3 ms.
+- The server summary lines (packet 027) of the run: 218 outbox lock waits in 2 minutes, maximum 1.4 ms.
 
-The workload of the E2E run: 1,108 requests in 178 seconds (6.2 requests a second), 172 writes. 1,092 answers were `200` and 16 were `403`. The `403` answers are writes that the access and lifecycle rules refused. The write response of the workload: p50 25.7 ms, p95 58.9 ms, maximum 106.4 ms.
+The workload of the E2E run: 1,123 requests in 177 seconds (6.3 requests a second), 169 writes. 1,106 answers were `200` and 17 were `403`. The `403` answers are writes that the access and lifecycle rules refused. The write response of the workload: p50 25.0 ms, p95 42.9 ms, maximum 113.1 ms.
 
 ## 4. Outbox lock wait (DEC-37.10, API run)
 
 ### 4.1 Method
 
 - `publish()` already times `pg_advisory_xact_lock` for the summary line (packet 027). A test-only probe keeps every value. The value includes one database round trip.
-- Round 2: the probe also keeps each attempt that ends with an error, for example a lock timeout, with its time until the error.
+- The probe also keeps each attempt that ends with an error, for example a lock timeout. Round 3: it times only the lock statement of that attempt.
 - The `SELECT 1` round trip on the same pool: p50 0.3 ms, p95 0.3 ms, maximum 0.6 ms.
 - The review trigger is a raw p95 of more than 50 ms (P). It is not a pass criterion. A phase with no lock wait is "not measured" and fails the run (round 2).
 
 ### 4.2 Results
 
-Run on 2026-12-15 at 22:37 UTC.
+Run on 2026-12-16 at 00:14 UTC.
 
 | Phase | Seconds | Lock waits | p50 (ms) | p95 (ms) | Maximum (ms) | Failed attempts | Review trigger (50 ms) |
 |---|---|---|---|---|---|---|---|
-| Steady | 120.0 | 151 | 0.4 | 1.8 | 6.8 | 0 | Not reached |
-| Slow clients | 60.1 | 79 | 0.4 | 1.9 | 3.1 | 0 | Not reached |
-| Controlled stall | 1.4 | 3 | 0.6 | 1.0 | 1.0 | 0 | Not reached |
-| Reconnect burst | 30.0 | 38 | 0.4 | 4.9 | 6.6 | 0 | Not reached |
+| Steady | 120.0 | 138 | 0.6 | 2.2 | 12.4 | 0 | Not reached |
+| Slow clients | 60.1 | 71 | 0.6 | 3.6 | 4.6 | 0 | Not reached |
+| Controlled stall | 1.5 | 3 | 1.0 | 1.0 | 1.0 | 0 | Not reached |
+| Reconnect burst | 30.0 | 38 | 0.6 | 6.7 | 6.8 | 0 | Not reached |
 
-- E2E run (section 3.2): the summary lines showed a maximum of 2.3 ms in 349 waits.
+- E2E run (section 3.2): the summary lines showed a maximum of 1.4 ms in 218 waits.
 - Central PostgreSQL 17 instance: not run yet (decision PM-129 A). A test container on the same host has a shorter round trip than a central instance.
 
 ## 5. Live workload test and access-change wait (R-038, DEC-37.15, API run)
@@ -171,21 +172,23 @@ Run on 2026-12-15 at 22:37 UTC.
   - slow clients: 60 seconds, with 10 extra connections on the largest board that never read after `hello` and `subscribe`
   - controlled stall (round 2): one more client that never reads. The tool queues frames on its connection, as the packet 027 test does. First the socket buffers take them: 60 small frames, then 20 frames of 32 KiB, then one frame of 300 KiB. Then the tool queues frames of 32 KiB until the socket stalls and the hub closes the connection. When the send stalls, one access change starts.
   - reconnect burst: every live connection closes at once. Then 100 connections open at once: the 30 workload connections and 70 more on Contributor sessions. Then 2 clients send a message of 17 KiB, and 2 clients send 30 messages at once.
+  - Round 3: the 10 viewer connections have no topic, so they wait for no `subscribed`. They are part of the burst load, but not of the burst timings or the count. So the count is out of 90.
+  - Round 3: the stall verdict uses the hand-off rows and the close reason of the stalled connection only.
 - DEC-37.15 decides no value of a long wait. So the access-change rows have no threshold.
 
 ### 5.2 Results
 
 | Phase | Requests | Writes | Write response p95 (ms) | Access changes | Lock wait p50 / p95 / max (ms) | Request p50 / p95 / max (ms) |
 |---|---|---|---|---|---|---|
-| Steady | 804 | 133 | 129.0 (max 269.7) | 24 | 0.6 / 4.8 / 6.2 | 23.1 / 106.0 / 107.6 |
-| Slow clients | 408 | 68 | 121.6 (max 172.3) | 12 | 0.5 / 7.7 / 7.7 | 25.5 / 251.8 / 251.8 |
-| Controlled stall | 13 | 1 | 33.9 (max 33.9) | 2 | 0.7 / 261.4 / 261.4 | 28.5 / 348.3 / 348.3 |
-| Reconnect burst | 202 | 34 | 946.7 (max 1,100.2) | 6 | 0.5 / 66.1 / 66.1 | 20.3 / 1,203.0 / 1,203.0 |
+| Steady | 804 | 120 | 132.7 (max 219.6) | 24 | 0.6 / 5.1 / 9.0 | 25.3 / 80.8 / 93.9 |
+| Slow clients | 394 | 59 | 213.7 (max 297.5) | 12 | 0.6 / 0.9 / 0.9 | 24.8 / 30.4 / 30.4 |
+| Controlled stall | 6 | 0 | no write in the phase | 3 | 238.8 / 693.4 / 693.4 | 267.1 / 719.6 / 719.6 |
+| Reconnect burst | 198 | 35 | 1,222.5 (max 2,149.8) | 5 | 0.6 / 108.7 / 108.7 | 26.2 / 492.6 / 492.6 |
 
 - Every access change succeeded (`201` and `204`). No write got `503`. No lock attempt failed.
-- The write response p95 stayed within the one-second target in every phase. In the burst, the p95 was 946.7 ms and the maximum 1,100.2 ms.
-- The access change that started during the controlled stall waited 261.4 ms for its lock. Its request took 348.3 ms (DEC-37.15).
-- The clients reloaded 2,050 views in the run. No subscription got `error`.
+- The write response p95 stayed within the one-second target in the steady and slow-client phases. In the reconnect burst, the p95 was 1,222.5 ms and the maximum 2,149.8 ms. That is over the target, as a part of the burst failure.
+- The access change that started during the controlled stall took 719.6 ms. Its lock wait was the largest value of the phase, 693.4 ms (DEC-37.15).
+- The clients reloaded 2,272 views in the run. No subscription got `error`.
 
 R-038 checks:
 
@@ -195,19 +198,19 @@ R-038 checks:
 | Batch budget, 50 frames | The 60 small frames left in 2 transactions: 50 and 11 frames | At most 50 frames | Applied |
 | Batch budget, 256 KiB | The frames of 32 KiB left in transactions of 7, 7 and 6 frames. The largest held 229,625 bytes | At most 256 KiB in a transaction of more than one frame | Applied |
 | One frame over 256 KiB (DEC-47.12) | The frame of 300 KiB (307,235 bytes) left alone in its own transaction | One frame alone | Applied |
-| Send deadline, 1 second | The stalled hand-off ended after 1.015 seconds. The hub closed the connection as `slow_client` 1.071 seconds after that hand-off started | The transaction rolls back and the connection closes as `slow_client` | Applied |
-| Reconnect burst | 99 of 100 connections reconnected and subscribed. Time to `subscribed`: p50 1,133.0 ms, p95 2,325.5 ms, maximum 2,935.4 ms. During the burst, the access check of the hub did not confirm in time. It closed 100 connections with the reason `unavailable` | Every connection reconnects. No write gets `503` | Fail |
-| Oversized message (17 KiB) | 2 of 2 connections closed | Each closes | Pass |
-| Too many messages (30 at once) | 2 of 2 connections closed, reason `rate_limit` | Each closes | Pass |
+| Send deadline, 1 second | The stalled hand-off of the stalled connection ended after 1.004 seconds. The hub closed that connection as `slow_client` 1.063 seconds after that hand-off started | The hand-off of this connection stalls for 1 to 1.5 seconds, and the connection closes as `slow_client` within 1.5 seconds of its start | Applied |
+| Reconnect burst | 89 of 90 connections with a topic reconnected and subscribed. Time from the start of each new connection to its last `subscribed`: p50 1,144.1 ms, p95 2,579.4 ms, maximum 3,400.3 ms. During the burst, the access check of the hub did not confirm in time. It closed 100 connections with the reason `unavailable` | Every connection reconnects. No write gets `503` | Fail |
+| Oversized message (17 KiB) | 2 of 2 connections closed with code 1009 | Each closes with code 1009 | Pass |
+| Too many messages (30 at once) | 2 of 2 connections closed with code 1008, reason `rate_limit` | Each closes with code 1008 | Pass |
 
 Notes:
 
 - The representative slow clients got few small frames. Their socket buffers took them, so no send stalled. The probable closer is the WebSocket keepalive of Uvicorn: a ping every 20 seconds and a 20-second timeout, the defaults of the deployed command. A client that never reads never answers a ping.
 - The controlled stall shows each bound of DEC-45.12 at a real stall. The values stay P.
 - The oversized messages closed at the Uvicorn limit (`--ws-max-size 16384`) before the application saw them, so the application recorded `disconnected`.
-- Reconnect burst failure (section 9, question 3):
+- Reconnect burst failure (section 9, decision PM-131 B):
   - The hub logged "Live access check failed closed: connections close". The rule closes every connection when the access check cannot confirm within 4 seconds (AC-27 rule 18, P 5 seconds).
-  - The failure came in two runs of round 2 in a row. Round 1 had no view reload after `subscribed`, and its burst passed.
+  - The failure came in the two runs of round 2 and in the run of round 3. Round 1 had no view reload after `subscribed`, and its burst passed.
   - Probable cause: 100 board loads after `subscribed`, many of the 5,000-task board, at the same time. They hold the 15 connections of the database pool, so the reads of the access check wait.
   - The clients share the event loop of the server in this tool. So the tool alone cannot rule out a part of the delay.
   - A closed connection reconnects and loads again. So in production a burst can repeat itself, for example after a deploy (RT-07).
@@ -226,8 +229,13 @@ Notes:
      make measure-live MEASURE_ARGS="--database-url 'postgresql+psycopg://<role>:<password>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=<CA file>' --environment 'central PostgreSQL 17 instance, throwaway database'"
      ```
 
-  4. The tool refuses `pm_app_dev` and a database without the 350 FIX-02 accounts. `make` prints the command line, so the password shows in the terminal.
+  4. The database name must be `pm_measure` or `pm_measure_<suffix>`, in the path of the URL (round 3). The tool refuses a URL with no database name, any other name, and a database without FIX-02 at full size.
+  5. The recipe starts with `@`, so `make` prints no command line. Every log line of the tool masks the password of a URL (round 3).
 - A test on 2026-12-15 ran this command with the database name `pm_app_dev`. The tool refused it before any connection: "measure: refused: the database pm_app_dev is the shared development database".
+- Round 3 repeated the test on 2026-12-16, with a password in the URL:
+  - The name `pm_app_dev` gave "measure: refused: the database pm_app_dev is the shared development database".
+  - A URL with no database name gave "measure: refused: the URL names no database, so PGDATABASE or the role name would choose it".
+  - `make` printed no command line. No output line held the password.
 - `make measure-at130` always uses its own test container.
 
 ## 7. Catalogue map
@@ -236,7 +244,7 @@ The 20 cases of packet 033 in `docs/acceptance/increment-2-catalogue.md`:
 
 | Case | Evidence | Result |
 |---|---|---|
-| AT-130.1 | Section 3.2, whole sample | Pass: p95 635.9 ms |
+| AT-130.1 | Section 3.2, whole sample | Pass: p95 851.0 ms |
 | AT-130.2 | Section 3.2: 70 moves and 30 reorders | Present |
 | AT-130.3 | Section 3.2: 100 title edits | Present |
 | AT-130.4 | Section 3.1 rule. `test_missing_paint_is_a_miss` | 0 misses in the run |
@@ -246,7 +254,7 @@ The 20 cases of packet 033 in `docs/acceptance/increment-2-catalogue.md`:
 | AT-130.8 | Section 3.2, completeness | 200 of 200, one to one |
 | AT-130.9 | Section 3.1 method | Acknowledgement in A to paint in B |
 | AT-130.10 | Section 3.2: 6 delayed-request changes. `test_delayed_save_does_not_shorten_the_interval` | Not shortened |
-| AT-130.14 | Section 3.2, save time. `at130-sample.json` holds each save | Pass: p95 93.3 ms |
+| AT-130.14 | Section 3.2, save time. `at130-sample.json` holds each save | Pass: p95 104.5 ms |
 | AT-31.1 | Manual item M1 | Not run |
 | AT-31.2 | Manual item M2 | Not run |
 | AT-31.4 | Manual item M3 | Not run |
@@ -332,20 +340,28 @@ Expected result: each control works by keyboard on the narrow view. Enter or Spa
 
 ### M4. AT-31.7: live announcements during a drag and during an edit (P, UX-01, R-051)
 
+The board holds live changes while a drag runs. It loads them once after the drop (`web/src/useBoard.ts`, RT-02). So the drag part checks the board before and after the drop.
+
 Steps:
 1. Start a screen reader in browser B, for example NVDA, VoiceOver or Orca.
 2. In browser B, open the board of "Website relaunch". Start a drag of a card with the pointer, and hold it.
-3. In browser A, move another card on the same board. Release the drag in browser B after the change shows.
-4. Repeat steps 2 and 3 with a keyboard reorder in browser B (the Up and Down buttons).
-5. In browser B, open a task page. Open the editor and type in the title field.
-6. In browser A, change the same task: its status, then its title.
-7. Note what the screen reader says, and where the focus is, after each change of A.
+3. In browser A, move another card on the same board. Wait 3 seconds.
+4. In browser B, look at the board while the drag still runs. Then drop the card in another column.
+5. In browser A, move another card again. In browser B, reorder a card with the Up and Down buttons at the same time.
+6. In browser B, open a task page. Open the editor and type in the title field.
+7. In browser A, change the same task: its status, then its title.
+8. Note what the screen reader says, and where the focus is, after each change of A.
 
-Expected result: no session finds an announcement that moves the focus or interrupts the input. The drag continues. The text in the editor stays. The "Changed by" notice is announced politely.
+Expected result:
+- During the drag (step 4), the board of B does not change. The change of A does not show yet. The drag goes on, and no announcement interrupts it.
+- After the drop, the board of B shows the drop of B and the change of A. The focus does not move to another control.
+- During the keyboard reorder (step 5), the focus stays on the reorder button.
+- In the editor (step 7), the text stays and the focus stays in the title field. The "Changed by" notice is announced politely.
 
 | Session part | Result | Evidence | Date |
 |---|---|---|---|
-| A pointer drag while A moves a card | | | |
+| During a pointer drag: the board does not change, and the drag goes on | | | |
+| After the drop: the board shows the drop and the change of A | | | |
 | A keyboard reorder while A moves a card | | | |
 | An edit while A changes the status | | | |
 | An edit while A changes the title | | | |
@@ -452,18 +468,19 @@ Expected result: the record states the number of participants.
 2. **Active user for the workload (P).** The definition of an active user stays P (00-overview). This record uses one request every 5 seconds for each of the 30 accounts. Options:
    - A. Accept this assumption for Increment 2 (recommended).
    - B. Name another rate. The tools take it as a parameter in a later packet.
-3. **The reconnect burst closes every connection (R-038, AC-27 rule 18).** In the API run, 100 connections reconnected at once and loaded their views. The access check of the hub did not confirm in 4 seconds, so the hub closed every connection with `unavailable`. Section 5.2 gives the details. This packet changes no production code. Options:
-   - A. A fix packet (recommended). It first repeats the burst with the clients in a separate process, to remove the effect of the tool.
-     When the failure stays, the packet gives the access check its own database connection. It also adds a test of a burst of 100 reconnects.
-   - B. A fix packet that spreads the reconnects of the web client over a longer random time, so 100 board loads do not start at once.
-   - C. Accept the behaviour for Increment 2 and record the risk. A deploy with many open boards can then close all connections a second time.
+Questions 1 and 2 are assumptions, awaiting confirmation. The tools keep them until David answers.
 
-One measurement failed its threshold: the reconnect burst (question 3). Every other automated measurement passed or stayed below its review trigger.
+Decided: the reconnect burst (R-038, AC-27 rule 18). David answered PM-131 B on 2026-12-16:
+- A separate packet after packet 033 spreads the reconnects of the web client over a longer random delay.
+- That packet then repeats the burst with `make measure-live`.
+- Packet 033 changes no production code. The burst result stays a recorded Fail in section 5.2.
+
+One measurement failed its threshold: the reconnect burst. In the same phase, the write response p95 was over one second. Every other automated measurement passed or stayed below its review trigger.
 
 ## 10. Follow-ups
 
 1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when that instance exists (decision PM-129 A, OI-12, OI-13). Add the numbers to section 4.
-2. The fix packet of question 3, then `make measure-live` again.
+2. The separate packet after 033 (PM-131 B) spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst with `make measure-live`.
 3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
 4. Exports: run AT-130 again with an export running in Increment 6 (DEC-47.5).
 5. AT-130.11 to AT-130.13 after the answer to Q3.

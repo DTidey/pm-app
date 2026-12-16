@@ -14,23 +14,25 @@
 
 ## Results
 
-Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 17.12 test containers with TLS (decision PM-129 A).
+Round 3 record runs on 2026-12-16. Environment: one host, throwaway PostgreSQL 17.12 test containers with TLS (decision PM-129 A).
 
 | Measurement | Environment | n | p50 | p95 | Maximum | Threshold | Result |
 |---|---|---|---|---|---|---|---|
-| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload, run `6b6f9f1063b5` | 200 | 429.8 ms | 635.9 ms | 1,216.0 ms | p95 at most 1,000 ms | Pass |
-| AT-130 save time | the same | 200 | 42.7 ms | 93.3 ms | 812.7 ms | p95 at most 1,000 ms | Pass |
-| Outbox lock wait, steady | API tool, test container | 151 | 0.4 ms | 1.8 ms | 6.8 ms | review above 50 ms (P) | Not reached |
-| Outbox lock wait, slow clients | the same | 79 | 0.4 ms | 1.9 ms | 3.1 ms | the same | Not reached |
-| Outbox lock wait, controlled stall | the same | 3 | 0.6 ms | 1.0 ms | 1.0 ms | the same | Not reached |
-| Outbox lock wait, reconnect burst | the same | 38 | 0.4 ms | 4.9 ms | 6.6 ms | the same | Not reached |
-| Access-change lock wait, steady / slow / stall / burst | the same | 24 / 12 / 2 / 6 | 0.6 / 0.5 / 0.7 / 0.5 ms | 4.8 / 7.7 / 261.4 / 66.1 ms | 6.2 / 7.7 / 261.4 / 66.1 ms | none decided (DEC-37.15) | Recorded |
-| Hand-off bounds at a controlled stall | the same | 1 stall | - | - | - | 50 frames, 256 KiB, one large frame alone, 1-second deadline | Applied: batches 50 and 11, at most 229,625 bytes, 307,235 bytes alone, stalled hand-off 1.015 s, close `slow_client` |
-| Reconnect burst, time to `subscribed` | the same | 99 of 100 | 1,133.0 ms | 2,325.5 ms | 2,935.4 ms | every connection reconnects, none closes as `unavailable` | Fail |
+| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload, run `b3705c28201e` | 200 | 418.6 ms | 851.0 ms | 1,229.1 ms | p95 at most 1,000 ms | Pass |
+| AT-130 save time | the same | 200 | 42.5 ms | 104.5 ms | 811.0 ms | p95 at most 1,000 ms | Pass |
+| Outbox lock wait, steady | API tool, test container | 138 | 0.6 ms | 2.2 ms | 12.4 ms | review above 50 ms (P) | Not reached |
+| Outbox lock wait, slow clients | the same | 71 | 0.6 ms | 3.6 ms | 4.6 ms | the same | Not reached |
+| Outbox lock wait, controlled stall | the same | 3 | 1.0 ms | 1.0 ms | 1.0 ms | the same | Not reached |
+| Outbox lock wait, reconnect burst | the same | 38 | 0.6 ms | 6.7 ms | 6.8 ms | the same | Not reached |
+| Access-change lock wait, steady / slow / stall / burst | the same | 24 / 12 / 3 / 5 | 0.6 / 0.6 / 238.8 / 0.6 ms | 5.1 / 0.9 / 693.4 / 108.7 ms | 9.0 / 0.9 / 693.4 / 108.7 ms | none decided (DEC-37.15) | Recorded |
+| Hand-off bounds at a controlled stall, stalled connection only | the same | 1 stall | - | - | - | 50 frames, 256 KiB, one large frame alone, 1-second deadline | Applied: batches 50 and 11, at most 229,625 bytes, 307,235 bytes alone, stalled hand-off 1.004 s, close `slow_client` after 1.063 s |
+| Incoming limits | the same | 4 | - | - | - | close code 1009 (oversized), 1008 (rate) | Pass: 2 of 2 and 2 of 2 |
+| Reconnect burst, time from the start of each new connection to its last `subscribed` | the same | 89 of 90 with a topic | 1,144.1 ms | 2,579.4 ms | 3,400.3 ms | every connection reconnects, none closes as `unavailable` | Fail |
 
-- AT-130: 0 misses, and 200 of 200 saved changes matched one to one. 4 changes were at 0 ms (the delayed responses). 10 of 10 reconnect changes were inside their window. The p95 without the reconnect changes is 595.7 ms.
-- R-038: no write got `503`, every access change succeeded, and the write response p95 stayed at most 946.7 ms. The representative slow clients closed as `disconnected` through the keepalive: recorded, with no verdict.
-- The reconnect burst failed in two API runs in a row. The access check of the hub did not confirm within 4 seconds, so it closed 100 connections as `unavailable` (AC-27 rule 18). The view reloads after `subscribed` (finding 5) seem to cause it. Question 3.
+- AT-130: 0 misses, and 200 of 200 saved changes matched one to one. 4 changes were at 0 ms (the delayed responses). 10 of 10 reconnect changes were inside their window. The p95 without the reconnect changes is 563.4 ms.
+- R-038: no write got `503`, and every access change succeeded. The write response p95 was 132.7 ms (steady) and 213.7 ms (slow clients). In the burst it was 1,222.5 ms, over the target, as a part of the burst failure. The representative slow clients closed as `disconnected` through the keepalive: recorded, with no verdict.
+- The reconnect burst failed in the two runs of round 2 and in the run of round 3. The access check of the hub did not confirm within 4 seconds, so it closed 100 connections as `unavailable` (AC-27 rule 18). It stays a recorded Fail.
+- The fix is a separate packet after 033 (decision PM-131 B). It spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst.
 - Central PostgreSQL 17 instance: not run yet (decision PM-129 A). Exports do not exist yet (DEC-47.5).
 
 ## Spec
@@ -61,21 +63,21 @@ Round 2 record runs on 2026-12-15. Environment: one host, throwaway PostgreSQL 1
 
 ## Tests
 - `api/tests/test_measure_stats.py` (17 cases): the interval rules, the percentile, misses, the 5% boundary, the completeness check. Round 2: the raw p95 at 50.04 ms and an empty phase.
-- `api/tests/test_measure_workload.py` (9 cases):
+- `api/tests/test_measure_workload.py` (19 cases):
   - the request mix and the headers of the driver
   - a viewer never writes, and a refused session stops
   - the refusal of `pm_app_dev`, and the workload list
   - round 2: the workload never writes a reserved card and never reorders the measured board.
-- `api/tests/test_measure_live_tool.py` (new in round 2, 12 cases):
+- `api/tests/test_measure_live_tool.py` (new in round 2, 20 cases):
   - the reload rule and a timed-out lock attempt
   - an unmeasured phase, a subscription error, a lost reconnect and a fail-closed close
   - the verdict of each hand-off bound.
-- `tests/test_e2e_measure.py` (27 cases):
+- `tests/test_e2e_measure.py` (32 cases):
   - the session hash against `pm.auth.tokens`, the SQL and its subject check
   - the output parsing, the summary and the stack log lines
   - no measurement in the daily make targets or the workflows, and no trace in the `at130` project
   - round 2: the validation of an incomplete sample, the reconnect window, the rows with no credential, the committed rows, and the paint checks in Node.
-- `tests/test_live_measurement_record.py` (8 cases):
+- `tests/test_live_measurement_record.py` (10 cases):
   - the catalogue map, the open Q3 cases, the manual items and their empty fields
   - one M5 row for each state, and the simple tense
   - the export, decision PM-129 A and the central-instance statements.
@@ -120,21 +122,20 @@ Round 2, on the tip of this branch:
 ## Open Risks
 - One host ran every part of each measurement, while other jobs ran. The numbers are for this host, not for production.
 - The API tool runs the clients and the server in one event loop. The burst numbers are an upper bound for the server.
-- The reconnect burst failed: the hub closed 100 connections as `unavailable`. In production, a deploy with many open boards can close every connection a second time (question 3).
-- The AT-130 pass depends on the reconnect share of 5%. More than 5% fails while the first reconnect waits at least 1 second.
-- The active-user rate is an assumption of this packet (P in 00-overview).
+- The reconnect burst failed: the hub closed 100 connections as `unavailable`. In production, a deploy with many open boards can close every connection a second time. The packet of decision PM-131 B fixes it.
+- The AT-130 pass depends on the reconnect share of 5% (assumption, awaiting confirmation). More than 5% fails while the first reconnect waits at least 1 second.
+- The active-user rate is an assumption, awaiting confirmation (P in 00-overview).
 
 ## Questions for David
+Both questions are assumptions, awaiting confirmation. The tools keep them until David answers.
 1. Share of reconnect changes in the AT-130 sample: A. confirm 5% (recommended), or B. name another share. A share above 5% needs a shorter first reconnect delay, in a fix packet.
 2. Active user for the workload: A. accept one request every 5 seconds for each of the 30 accounts (recommended), or B. name another rate.
-3. The reconnect burst closes every connection as `unavailable`. Options:
-   - A. A fix packet repeats the burst with the clients in a separate process (recommended). When the failure stays, it gives the access check its own database connection.
-   - B. A fix packet spreads the client reconnects over a longer random time.
-   - C. Accept the risk for Increment 2.
+
+Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconnects of the web client over a longer random delay. The basis is R-038 and AC-27 rule 18. It then repeats the burst. Packet 033 keeps the burst as a recorded Fail.
 
 ## Follow-ups
 1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when that instance exists (decision PM-129 A, OI-12, OI-13).
-2. The fix packet of question 3, then `make measure-live` again.
+2. The separate packet after 033 (PM-131 B) spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst with `make measure-live`.
 3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
 4. Run AT-130 again with an export running in Increment 6 (DEC-47.5). AT-130.11 to AT-130.13 after the answer to Q3.
 5. The docs packet: the Increment 2 acceptance record (`docs/reviews/increment-2-acceptance.md`) can point at this record.
@@ -151,3 +152,16 @@ Round 2, on the tip of this branch:
 9. M5 has one row for each action and state. M1 to M4 have one row for each step, control or session part.
 10. A working `MEASURE_ARGS` example, tested once on the refusal path. Decision PM-129 A is in the record and the spec.
 11. STE: "Nobody ran them."
+
+## Round 3 (Codex review of tip `fee117b`)
+1. The reconnect step closes both ends of the socket with 1000, a close that the browser allows. The reconnect rows are a clean disconnect.
+2. A missed paint counts as a miss over one second, and the run goes on. The miss deadline starts at the saved acknowledgement.
+3. An invalid sample gets no `pass`. The runner exits with status 1 for an invalid sample and for a valid sample over a threshold.
+4. The burst timings and the "N of 90" count leave out the 10 viewer connections, which have no topic.
+5. The stall verdict uses the hand-off rows and the close reason of the stalled connection only. It checks the 1-second deadline.
+6. Each incoming-limit close needs its code (1009, 1008). A wrong code fails the run.
+7. A failed outbox attempt times only the lock statement, not the whole `publish()` call.
+8. The URL must name its database, and the name must be `pm_measure` or `pm_measure_<suffix>`. The fixture check needs the full FIX-02 size.
+9. The make recipes start with `@`. Every log line of both tools masks the password of a URL. A shell test with a password in the URL printed no command line and no password.
+10. M4 states what the user sees during the drag (no change) and after the drop (the change shows).
+11. The record labels the reconnect timings exactly.

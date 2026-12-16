@@ -90,7 +90,7 @@ Out of scope / non-goals:
 - A run of the manual items. Only David runs them.
 
 ## Assumptions
-- Active user (P, 00-overview glossary): this packet uses its own assumption. It is not a decision:
+- Active user (P, 00-overview glossary): this packet uses its own assumption, awaiting confirmation. It is not a decision:
   - each of the 30 workload accounts does one request every 5 seconds on average, with a random think time from 2.5 to 7.5 seconds
   - Contributors: 70% reads (project list, board, column page, task detail, My tasks, search) and 30% writes (move, reorder, title edit)
   - Portfolio viewers: reads only (project list, project detail, search).
@@ -99,7 +99,7 @@ Out of scope / non-goals:
 - AT-130 sample mix (New, this packet). The documents fix no shares. The record states them:
   - 100 project board changes: 60 moves, 30 reorders, 5 moves during a reconnect, 3 moves with a delayed request, 2 moves with a delayed response
   - 100 task detail changes: 90 title edits, 5 edits during a reconnect, 3 edits with a delayed request, 2 edits with a delayed response.
-  - So 5% of the sample are changes during a client reconnect.
+  - So 5% of the sample are changes during a client reconnect. This share is an assumption, awaiting confirmation.
 - The acting browser A sends each write with `fetch` in its application page, as `e2e/tests/live-board.spec.ts` does. The saved acknowledgement is the moment the successful write response reaches the page of A.
 - The paint is the first animation frame in browser B after its document shows the change. Both pages read the same clock: `performance.timeOrigin + performance.now()`.
 - Round 2 (finding 1): A changes only reserved cards, the first 120 cards of the To Do column of the largest board. The workload never writes a reserved card and never reorders the largest board. So no workload change can show as the change of A.
@@ -130,7 +130,7 @@ make measure-at130   # python e2e/run_measure.py
 ```
 - `python -m measure live [--database-url URL] [--steady S] [--slow S] [--burst-connections N] [--slow-clients N] [--seed N] [--out FILE]`
   - Without `--database-url`, the tool starts a PostgreSQL 17.12 test container with TLS, migrates it and loads FIX-02 at full size.
-  - With `--database-url`, the URL is the runtime role of a throwaway database at the Alembic head, already loaded with `fixture-scale`. The tool refuses `pm_app_dev` and a database without the 350 FIX-02 accounts.
+  - With `--database-url`, the URL is the runtime role of a throwaway database at the Alembic head, already loaded with `fixture-scale`. The tool refuses `pm_app_dev`. Round 3: the URL must name its database in the path, and the name must be `pm_measure` or `pm_measure_<suffix>`. The database must hold FIX-02 at full size. The recipes start with `@`, and every log line masks the password of a URL.
 - `python e2e/run_measure.py [--changes-per-kind N]`. It uses the same isolation rules as `make e2e-dev`.
 - Each tool writes a JSON result and prints a text summary.
 
@@ -145,9 +145,9 @@ make measure-at130   # python e2e/run_measure.py
 | Access-change wait | p50, p95 and maximum for each phase | none decided | C, DEC-37.15 |
 | R-038 slow clients, representative phase | the closures of each reason, and the workload numbers of the phase | none. The record states what happened | P, ARCHITECTURE.md 6.8 |
 | Hand-off batch budget at a controlled stall | the frames and bytes of each transaction | at most 50 frames and at most 256 KiB for more than one frame. One larger frame goes alone. A bound that does not apply is a fault | P, DEC-45.12, DEC-47.12 |
-| Hand-off send deadline at a controlled stall | the time of the stalled hand-off, and the close reason | the connection closes as `slow_client` after the 1-second deadline. Else a fault | P, DEC-45.12 |
-| R-038 reconnect burst | time to `subscribed` for each connection, and the closures | every connection reconnects. No connection closes as `unavailable`. No `503` from a write | P, ARCHITECTURE.md 6.8, AC-27 rule 18 |
-| R-038 incoming limits | oversized and too-frequent client messages | each such connection closes | P, ARCHITECTURE.md 6.8 |
+| Hand-off send deadline at a controlled stall | the time of the stalled hand-off, and the close reason, of the stalled connection only | the hand-off of that connection stalls for 1 to 1.5 seconds, and the connection closes as `slow_client` within 1.5 seconds of its start. Else a fault | P, DEC-45.12 |
+| R-038 reconnect burst | time from the start of each new connection with a topic to its last `subscribed`, and the closures. Round 3: a connection with no topic is not counted | every connection reconnects. No connection closes as `unavailable`. No `503` from a write | P, ARCHITECTURE.md 6.8, AC-27 rule 18 |
+| R-038 incoming limits | oversized and too-frequent client messages | each such connection closes with its code: 1009 for an oversized message, 1008 for too many messages | P, ARCHITECTURE.md 6.8 |
 
 ### Error handling
 - A refused database (name `pm_app_dev`, no FIX-02 data) stops the tool with exit status 1 before any write.
@@ -245,3 +245,5 @@ Catalogue map (20 cases):
 - 2026-12-15, round 2: the Codex review of tip 25aaa21 asked for 11 fixes. The test plan and the PR draft list them. AC18 and AC19 are new.
 - 2026-12-15, round 2: decision PM-129 A of David. The measurements run on a throwaway PostgreSQL 17.12 test container with TLS. The central-instance run stays open.
 - 2026-12-15, round 2: the reconnect burst failed with the reloads of the web client. This packet records it and asks David. It changes no production code.
+- 2026-12-16, round 3: the Codex review of tip fee117b asked for 11 fixes in the tools and the record. The test plan and the PR draft list them.
+- 2026-12-16, round 3: decision PM-131 B of David. A separate packet after 033 spreads the reconnects of the web client over a longer random delay, then repeats the burst. The burst result of packet 033 stays a recorded Fail.

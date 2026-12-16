@@ -132,3 +132,23 @@ def test_manual_section_simple_tense() -> None:
     manual = _section(_text(), "## 8. Manual record", "## 9.")
     assert not re.search(r"\b(has|have) (run|been)\b", manual)
     assert "Nobody ran them." in manual
+
+
+# Round 3, finding 10 (AC16): M4 says what the user sees during the drag and after the drop
+def test_m4_drag_can_finish() -> None:
+    m4 = _section(_text(), "### M4.", "### M5.")
+    assert "During the drag (step 4), the board of B does not change." in m4
+    assert "After the drop, the board of B shows the drop of B and the change of A." in m4
+    assert "Release the drag in browser B after the change shows" not in m4
+
+
+# Round 3: the two open assumptions are marked, and the burst fix is a separate packet
+def test_assumptions_and_burst_decision() -> None:
+    text = _text()
+    assert (
+        text.count("assumption, awaiting confirmation")
+        + text.count("Assumption, awaiting confirmation")
+        >= 2
+    )
+    assert "David answered PM-131 B on 2026-12-16" in text
+    assert "spreads the reconnects of the web client over a longer random delay" in text
