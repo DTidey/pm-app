@@ -12,16 +12,18 @@ import asyncio
 import contextlib
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from access_support import World
 from live_support import close_of, live_client
 from pm.db.engine import LIVE_CHECK_POOL_SIZE
 from pm.live.access import FAIL_CLOSED_SECONDS, AccessWatcher
+from pm.live.registry import LiveRegistry
 from subscription_support import INTRANET, RESEARCH, board, running, subscribed, token_of
 
 CLOSURE_SECONDS = 5.0
@@ -123,16 +125,73 @@ async def test_fails_closed_when_database_unreachable(app: FastAPI, world: World
         await unreachable.dispose()
 
 
-# AC14: lost connections (a database restart or failover) are replaced at the next check, and
-# each connection goes back to the pool after each check
-async def test_connections_reopen_after_loss(app: FastAPI, world: World, url: str) -> None:
+# AC14 (round 3, Codex finding 3): after the database ends both connections of the live check
+# pool, the access check and the session reconciliation each run a query that succeeds, on a new
+# backend, and give the connection back. The test opens no connection of its own after the loss,
+# so it cannot replace a stale connection that the checks did not use
+async def test_connections_reopen_after_loss(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check_engine: AsyncEngine = app.state.live_check_engine
+    pool_events: list[tuple[str, float, int]] = []  # (checkout or checkin, time, backend PID)
+
+    def on_pool(kind: str) -> Any:
+        def record(dbapi: Any, entry: Any, *args: Any) -> None:
+            pid = entry.driver_connection.info.backend_pid if entry.driver_connection else -1
+            pool_events.append((kind, time.monotonic(), pid))
+
+        return record
+
+    checkout, checkin = on_pool("checkout"), on_pool("checkin")
+    event.listen(check_engine.sync_engine, "checkout", checkout)
+    event.listen(check_engine.sync_engine, "checkin", checkin)
+    successes = await record_check_successes(monkeypatch)
     token = await token_of(world, app, "contributor")
-    async with live_client(url, token) as client:
-        await subscribed(client, "i", board(INTRANET))
-        lost = await check_pids(app)
-        async with app.state.engine.connect() as runtime:  # the same role can end its backends
-            for pid in lost:
-                assert await runtime.scalar(text("SELECT pg_terminate_backend(:p)"), {"p": pid})
-        await still_open(client, HOLD_SECONDS)
-        assert not (await check_pids(app)) & lost
-        assert app.state.live_check_engine.pool.checkedout() == 0
+    try:
+        async with live_client(url, token) as client:
+            await subscribed(client, "i", board(INTRANET))
+            lost = await check_pids(app)  # before the loss: the two backends of the pool
+            async with app.state.engine.connect() as runtime:  # the same role can end them
+                for pid in lost:
+                    assert await runtime.scalar(text("SELECT pg_terminate_backend(:p)"), {"p": pid})
+            ended = time.monotonic()
+            await both_checks_succeed_after(successes, ended)
+            after = [(kind, pid) for kind, at, pid in pool_events if at >= ended]
+            assert after, "no check took a connection after the loss"
+            assert not {pid for _, pid in after} & lost, "a check used a lost backend"
+            # A success is recorded after the check left its `async with`, so its connection went
+            # back first: each check gave back at least one connection on a new backend
+            assert sum(1 for kind, _ in after if kind == "checkin") >= 2
+            await still_open(client, HOLD_SECONDS)
+    finally:
+        event.remove(check_engine.sync_engine, "checkout", checkout)
+        event.remove(check_engine.sync_engine, "checkin", checkin)
+
+
+async def record_check_successes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
+    """The end times of each successful query of the access check and of the reconciliation."""
+    successes: dict[str, list[float]] = {"access": [], "reconciliation": []}
+    real_read, real_valid = AccessWatcher._read_revision, LiveRegistry._valid
+
+    async def read(self: AccessWatcher) -> int:
+        value = await real_read(self)
+        successes["access"].append(time.monotonic())
+        return value
+
+    async def valid(self: LiveRegistry, session_ids: set[Any]) -> set[Any]:
+        found = await real_valid(self, session_ids)
+        successes["reconciliation"].append(time.monotonic())
+        return found
+
+    monkeypatch.setattr(AccessWatcher, "_read_revision", read)
+    monkeypatch.setattr(LiveRegistry, "_valid", valid)
+    return successes
+
+
+async def both_checks_succeed_after(successes: dict[str, list[float]], ended: float) -> None:
+    """Wait until each check has a successful query after `ended`. The reconciliation runs every
+    3 seconds and the revision read every second, so 10 seconds is enough."""
+    deadline = time.monotonic() + 10.0
+    while not all(any(at > ended for at in times) for times in successes.values()):
+        assert time.monotonic() < deadline, f"a check did not succeed after the loss: {successes}"
+        await asyncio.sleep(0.05)
