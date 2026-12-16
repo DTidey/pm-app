@@ -354,3 +354,17 @@ async def test_write_after_actor_read_is_not_seen(
     second = setup.summary(await watcher._examine(entries, after))
     assert second["revision"] == after
     assert second["closures"] == ["contributor:research", "contributor:task"]
+
+
+# Edge case: every user of the examination is suspended or missing. No topic query runs, and the
+# examined revision is the revision that the tick read, as in the per-user examination
+async def test_only_ended_users(app: FastAPI, world: World) -> None:
+    setup = await _setup(world)
+    await _suspend(app, setup)
+    entries = [e for e in setup.entries if setup.names[e[0].user_id] == "contributor"]
+    engine: AsyncEngine = app.state.live_check_engine
+    old = await examine_per_user(engine, lambda: setup.cutoff, entries, 99)
+    new = await watcher_for(engine, setup.cutoff)._examine(entries, 99)
+    assert setup.summary(new) == setup.summary(old)
+    assert setup.summary(new)["ended"] == ["contributor"] and new.revision == 99
+    assert new.target == 0 and new.closures == []
