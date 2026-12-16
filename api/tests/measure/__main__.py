@@ -17,6 +17,7 @@ import logging
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -106,11 +107,16 @@ async def measure(url: str, options: argparse.Namespace) -> dict[str, Any]:
         made = await accounts_and_tokens(app, fixture, options)
         floor = await round_trip(app)
         watcher = app.state.live_access
-        with probes.installed() as samples, watch_probe.installed(watcher) as watch:
+        with (
+            probes.installed() as samples,
+            watch_probe.installed(watcher) as watch,
+            watch_probe.connection_pool_timed(app.state.live_registry) as pool,
+        ):
             async with app.router.lifespan_context(app), serve(app) as live_url:
                 driver = Driver(phases.AsgiTransport(app), fake_issuer.ORIGIN, options.seed)
                 ctx = phases.Context(app, live_url, fake_issuer.ORIGIN, fixture, driver, samples)
                 ctx.watch = watch
+                ctx.pool = pool
                 ctx.closures = probes.keep_closures(app.state.live_registry.stats)
                 result = await run_phases(ctx, made, options)
         result["select_1_round_trip"] = floor.as_dict()
@@ -213,6 +219,10 @@ STRESS_CASES = {
     "burst_all_at_once_process": "all at once, clients in a separate process (stress, no verdict)",
 }
 SPREAD_CASE = "spread: each client waits the first reconnect delay of the web client (verdict)"
+# Packet 055 (round 1 finding 5 of packet 053): the reload path of each case. The paths differ,
+# so the two stress cases differ in the process and in the reload path
+IN_PROCESS_RELOAD = "in-process ASGI call of the application, no HTTP"
+CHILD_RELOAD = "HTTP/1.1 through the Uvicorn server, from the child process"
 
 
 # Round 3: the closure reasons that the spread case expects. Its own close at the end of the case
@@ -272,6 +282,9 @@ async def burst_case(
     # connection of the case closes, and the server sees it, before the case ends.
     before, errors_before = ctx.closures.all(), ctx.open_errors
     notes: dict[str, Any] = {"case": STRESS_CASES.get(name, SPREAD_CASE), "stress": name != SPREAD}
+    notes["reload_path"] = (
+        CHILD_RELOAD if name == "burst_all_at_once_process" else IN_PROCESS_RELOAD
+    )
     if name == "burst_all_at_once_process":
         child = await phases.child_burst(ctx, tokens, all_topics, options.burst)
         times = child.pop("times", None) or [None] * len(tokens)
@@ -295,7 +308,13 @@ async def burst_case(
         ctx.open_errors = errors_before  # a stress case is a record, not a verdict
     notes.update(burst_counts(times, still_open, all_topics))
     notes["closures"] = dict(ctx.closures.all() - before)
+    notes["unavailable_sources"] = close_sources(ctx.samples, started)
     return notes
+
+
+def close_sources(samples: probes.Samples, started: float) -> dict[str, int]:
+    """Packet 055: the function that asked for each `unavailable` close since `started`."""
+    return dict(Counter(source for at, source in samples.unavailable_sources if at >= started))
 
 
 def burst_counts(
@@ -428,6 +447,9 @@ NOTE_KEYS = {
     "reload_failures",
     "reconnect_to_subscribed",
     "limit_checks",
+    "connection_pool",
+    "reload_path",
+    "unavailable_sources",
 }
 
 

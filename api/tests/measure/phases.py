@@ -41,6 +41,7 @@ from pm.auth.tokens import csrf_token
 from pm.live.connection import LiveConnection
 from pm.live.handoff import BATCH_BYTES, BATCH_FRAMES, SEND_DEADLINE_SECONDS
 from pm.live.protocol import CLOSE_CODES, CloseReason, frame
+from pm.live.registry import LiveRegistry
 
 ACCESS_INTERVAL_SECONDS = 5.0
 OVERSIZED = "x" * (17 * 1024)  # more than the 16 KiB incoming limit (P, ARCHITECTURE.md 6.8)
@@ -95,11 +96,13 @@ class Context:
     access_times: list[tuple[float, float, int]] = field(default_factory=list)
     live: list[clients.LiveClient] = field(default_factory=list)
     reloads: int = 0
-    # Round 3: (monotonic time, status) of each reload that did not answer 200
-    reload_failures: list[tuple[float, int]] = field(default_factory=list)
+    # Round 3: (monotonic time, status) of each reload that did not answer 200. Packet 055: the
+    # status is `exception` or `unfinished` for a reload that raised or did not end
+    reload_failures: list[tuple[float, int | str]] = field(default_factory=list)
     open_errors: int = 0
     closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
     watch: watch_probe.WatchSamples | None = None  # packet 053: the access check timings
+    pool: watch_probe.WatchSamples | None = None  # packet 055: the live connection pool waits
 
     async def refetch(self, token: str, topic: str, column: str | None) -> None:
         """The web client's reload: background, so no user marker. A board reloads one column,
@@ -273,6 +276,8 @@ async def child_burst(
 async def close_all(ctx: Context) -> None:
     live, ctx.live = ctx.live, []
     await asyncio.gather(*(client.close() for client in live))
+    for client in live:  # packet 055: the reloads that raised or did not end
+        ctx.reload_failures.extend(client.failed_loads)
 
 
 async def hold(seconds: float) -> None:
@@ -283,14 +288,20 @@ SETTLE_SECONDS = 10.0
 CHILD_GRACE_SECONDS = 60.0  # the child start, its opens and its closes after the hold
 
 
+def server_connections(registry: LiveRegistry) -> int:
+    """The live connections of the server, with the handshakes that it is still accepting (packet
+    055). A handshake holds a place in `LiveRegistry.waiting()` until its connection is added."""
+    return len(registry) + registry._waiting
+
+
 async def settled(ctx: Context) -> bool:
     """Round 2 (Codex finding 3): wait until the server holds no live connection, so the closures
     of one case are counted in that case. False when connections stay after 10 seconds."""
     registry = ctx.app.state.live_registry
     end = time.monotonic() + SETTLE_SECONDS
-    while len(registry) and time.monotonic() < end:
+    while server_connections(registry) and time.monotonic() < end:
         await asyncio.sleep(0.05)
-    return not len(registry)
+    return not server_connections(registry)
 
 
 async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[str, Any]:
@@ -386,6 +397,9 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "access_change_statuses": dict(Counter(str(status) for _, _, status in access)),
         "event_frames": sum(1 for at in ctx.frames.arrivals if s <= at < e),
         "access_check": ctx.watch.report(s, e) if ctx.watch is not None else None,
+        "connection_pool": (
+            watch_probe.pool_report(ctx.pool, s, e) if ctx.pool is not None else None
+        ),
         "reload_failures": dict(
             Counter(str(status) for at, status in ctx.reload_failures if s <= at < e)
         ),

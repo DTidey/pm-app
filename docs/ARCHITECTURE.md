@@ -875,7 +875,8 @@ All numbers are P, except the 300 ms refetch debounce. Section 5.3 decides it (C
 | Incoming message rate | 20 per second per connection | The connection closes |
 | Outbound queue | 500 frames or 1 MiB per connection | The connection closes as a slow client. The client reconnects and reloads its views |
 | Refetch after events | C (DEC-31.4, section 5.3): debounced per view, 300 ms | — (revised 2026-12-02, DEC-29: resume requests removed) (revised 2026-12-04, DEC-31) Superseded by DEC-31: the value was P under "Value (P)" |
-| Client reconnect | Exponential backoff with jitter, 1 to 30 seconds | — |
+| Client reconnect | Exponential backoff with jitter, 1 to 30 seconds. P (spec 053): full jitter. Before attempt n, counted from 0, the client waits a random time from 1 second to the lower of 30 seconds and 5 seconds x 2^n. The first window is 1 to 5 seconds. The reconnect when the page becomes visible or the browser comes online waits no delay (spec 025) (revised 2026-12-16, packet 053) | — |
+| Database connections per API process | 34: the request pool 15 (5 and overflow 10), the live connection pool 15, the live check pool 3 and the `LISTEN` connection 1. The live check pool serves the access check of section 6.4 and the session reconciliation. The live connection pool serves the checks of each live connection: the deadline timer at each deadline, the subscribe check and the hand-off. The handshake admission read gives the first deadline, so the timer reads nothing when a connection opens. Requests cannot take the connections of the live pools (added 2026-12-16, packets 053 and 055) | A live check that waits past its bound fails closed (section 6.4). A request waits for the request pool. OI-13 must allow the connections |
 
 Degraded mode:
 

@@ -155,6 +155,7 @@ async def app(
     yield application
     await application.state.engine.dispose()
     await application.state.live_check_engine.dispose()  # packet 053: the live check pool
+    await application.state.live_connection_engine.dispose()  # packet 055
 
 
 @pytest.fixture

@@ -158,3 +158,88 @@
 
 ## Why no new burst run
 - A larger pool cannot make a check wait longer. The burst does not reconnect `LISTEN`, so the hook does not run in it.
+
+# Packet 055, live pool follow-ups
+
+## Why a third pool and not a larger live check pool
+- The live check pool has one connection for each of its three process-wide callers (packet 053, round 4).
+- A per-connection check in that pool can take the connection of the access watcher or of a reconciliation. That caller then waits past its bound and closes every connection.
+- A separate pool keeps that guarantee. A full live connection pool can close one connection at most, never all of them.
+
+## Why 15 connections
+- The callers of the new pool are tasks of each live connection: the deadline timer, the reader and the writer. Up to three run at once for each connection.
+- One API process can hold 1,000 live connections. One connection for each caller then needs 3,000 database connections, so the packet 053 rule cannot apply here.
+- Before this packet, these callers shared the 15 connections of the request pool with every request. 15 of their own keep at least that capacity.
+- A test holds all 15 at once with the callers of 5 live connections. With 14 connections the same test fails.
+
+## Why the queue screen moves too
+- It runs in the writer task, as the hand-off does, and it fails closed after 1 second.
+- It reads through the engine of the connection, so it moves with the hand-off without a separate change.
+
+## Why the handshake admission stays on the request pool
+- It is not a fail-closed check. It waits for the request pool up to the pool timeout. After that timeout the handshake fails.
+- It runs before the connection exists, so a failure costs one reconnect, not a closed connection.
+
+## Why the two reload paths stay, with a label
+- The same-process clients give the spread verdict. A new reload path changes the basis of that verdict and of every earlier round.
+- Each burst case now records its reload path. A reader can then see that the two stress cases differ in the process and in the path.
+
+## Why the tool records the source of each `unavailable` close
+- Packet 053 could only name a "probable source" for the stress-case closures.
+- The probe keeps the name of the function that asked for the close. Only the request that decides the reason counts.
+
+## Why an unfinished reload gets 10 seconds after the close
+- A reload can be inside its 300 ms window, or still loading, when the case closes its clients. That is not a failure.
+- A reload that runs 10 seconds after the close has hung. The tool counts it as failed and cancels it.
+
+## Why the stress cases lost more connections, and why no second design
+- The new close-source probe shows that every lost connection came from the deadline timer. The timer reads the session when a connection opens.
+- In an all-at-once burst, the timer reads and the other checks of 100 connections wait for the same 15 connections. The timer read has a 1-second bound.
+- The pool probe also saw 34 and 42 waits that ended without a connection. It does not name their caller (round 2, Codex finding 4).
+- The brief says to record the cause and not to try a second design. The record and spec 055 ask David to choose: the first deadline from the admission query, a larger pool, or accept the stress result.
+
+# Packet 055, round 2
+
+## Why the first deadline comes from the admission query
+- David chose option A. The admission already reads the session on the request pool, so one more column costs no extra round trip.
+- A new function `check_session_time_left()` runs the same query with that column. `check_session()` stays as it is, because every HTTP request uses it and needs no time left.
+- The router takes the loop time before the read. The timer sleeps until that time plus the seconds left, so it never fires late.
+- A session that ends early, for example by sign-out, still closes through `session_ended` and the reconciliation. The timer read at connect time could not see that case either.
+
+## Why the reload grace starts at the socket close
+- Codex finding 2: a server close in the middle of the hold gave a hung reload a second grace at the cleanup.
+- The client now notes the first close of its socket. A reload that ends after the grace counts as failed, and the cleanup waits only for the rest of the grace.
+
+## Why the record no longer ties the stalled checkouts to the timer
+- Codex finding 4: the pool probe sees a wait that ends without a connection, but not its caller. A close request can also end a wait.
+- Only the close-source probe names a caller. The record now keeps the two statements apart.
+
+## Why the pool stays at 15
+- In round 2 no case lost a connection, and the stress cases had no checkout wait that ended without a connection. The spread case pool wait stayed at most 296.4 ms.
+
+# Packet 055, round 3
+
+## Why the clock comes after the checkout
+- PostgreSQL measures the time left when the query runs. A clock taken before the pool checkout adds the checkout wait to the timer start.
+- Then the timer fires early while the session is still valid, and it adds a read on the live pool under load.
+- A clock taken after the checkout and before the query is never later than the database measure, so the timer is still never late.
+- The same rule applies to the timer read at each deadline. Its clock now comes from `_time_left()`, after the checkout of the live connection pool.
+
+## What the generalising check found
+- The hand-off takes its clock after its checkout and before the session step, so it needs no change.
+- The reconciliation reads valid session IDs, not a time left. The access watcher keeps its own fail-closed clock, with no database time.
+- `pm.auth.sessions` reads no loop clock.
+
+# Packet 055, round 4
+
+## Why AC15 allows an early read
+- The router takes its clock before the admission query, and PostgreSQL measures the time left during it. So the timer fires early by at most the query time.
+- That early read finds the session valid and re-arms the timer. A connection never stays open past its deadline, so the design stays (option A).
+
+## Why a cancelled reload counts
+- A reload task that ended with `CancelledError` was done, so the cleanup did not count it. It loaded nothing, so it is a failed reload.
+
+## Why the rerun ran, and what it showed
+- The new `cancelled` count changes how a burst case counts its reloads, so `make measure-live` ran once.
+- The spread case passed. One stress case lost all 100 connections, because two examinations of the access check passed their 2-second bound.
+- The examination opens one snapshot for each user. A set-based examination is a Follow-up, so the packet records the result and tries no other design.

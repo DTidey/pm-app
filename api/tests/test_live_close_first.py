@@ -122,7 +122,7 @@ async def test_socket_closes_under_pool_contention(
 ) -> None:
     slow_server_cancel(monkeypatch)
     sleep_in_hand_off(monkeypatch)
-    app.state.live_registry.engine = small_pool
+    app.state.live_registry.connection_engine = small_pool  # packet 055: the live connection pool
     async with serve(app) as url:
         await _closes_first(app, world, url, (4002, "unavailable"), within=2.5)
 
@@ -133,12 +133,11 @@ async def test_timer_bound_does_not_wait_for_cancel(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slow_server_cancel(monkeypatch)
-    calls: list[int] = []
 
     async def stuck(connection: AsyncConnection, *args: Any) -> float | None:
-        calls.append(1)
-        if len(calls) > 1:  # the read at the deadline
-            await connection.execute(text("SELECT pg_sleep(30)"))
+        # Packet 055: the timer reads nothing when the connection opens (the admission gives the
+        # first deadline), so its first read is the read at the deadline
+        await connection.execute(text("SELECT pg_sleep(30)"))
         return await session_time_left(connection, *args)
 
     monkeypatch.setattr(connection_module, "session_time_left", stuck)

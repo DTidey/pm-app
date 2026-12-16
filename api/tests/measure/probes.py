@@ -16,11 +16,16 @@
   imports `hand_off()` by name. The probe wraps it there and keeps one row for each hand-off: its
   session, frames, bytes (UTF-8, as `Queued.size`), time and outcome. So a verdict can use the
   rows of one connection only.
+- Packet 055: the source of each `unavailable` close request. The probe wraps
+  `LiveConnection.request_close()` and keeps the name of the function that asked for it, for
+  example `_read_time_left` (a read of the deadline timer) or `_hand_off_once` (a failed
+  hand-off). Only the request that decides the close reason counts.
 """
 
 from __future__ import annotations
 
 import contextlib
+import sys
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Sequence
@@ -30,6 +35,7 @@ from typing import Any
 from pm.live import connection as live_connection
 from pm.live import stats as live_stats
 from pm.live.handoff import Result
+from pm.live.protocol import CloseReason
 from pm.policy import write as policy_write
 
 
@@ -55,6 +61,8 @@ class Samples:
     # (monotonic time at the error, milliseconds until the error, the error class)
     failed: list[tuple[float, float, str]] = field(default_factory=list)
     handoffs: list[Handoff] = field(default_factory=list)
+    # Packet 055: (monotonic time, the function that asked) for each `unavailable` close request
+    unavailable_sources: list[tuple[float, str]] = field(default_factory=list)
 
     @staticmethod
     def between(series: list[tuple[float, float]], start: float, end: float) -> list[float]:
@@ -115,6 +123,7 @@ def installed() -> Iterator[Samples]:
     original_lock = policy_write.lock_disclosure_revision
     original_publish = getattr(policy_write, "publish")  # noqa: B009 - not re-exported
     original_hand_off = getattr(live_connection, "hand_off")  # noqa: B009
+    original_close = live_connection.LiveConnection.request_close
 
     def record(seconds: float) -> None:
         samples.outbox_lock.append((time.monotonic(), seconds * 1000))
@@ -144,8 +153,15 @@ def installed() -> Iterator[Samples]:
             seconds = time.monotonic() - started
             samples.handoffs.append(Handoff(started, seconds, frames, size, outcome, session))
 
+    def request_close(self: live_connection.LiveConnection, reason: CloseReason) -> None:
+        if reason is CloseReason.UNAVAILABLE and not self.closing:
+            source = sys._getframe(1).f_code.co_name  # the caller: the check that failed
+            samples.unavailable_sources.append((time.monotonic(), source))
+        original_close(self, reason)
+
     waits.record = record  # type: ignore[method-assign]
     policy_write.lock_disclosure_revision = lock
+    setattr(live_connection.LiveConnection, "request_close", request_close)  # noqa: B010
     setattr(policy_write, "publish", publish)  # noqa: B010
     setattr(live_connection, "hand_off", hand_off)  # noqa: B010
     try:
@@ -155,6 +171,7 @@ def installed() -> Iterator[Samples]:
         policy_write.lock_disclosure_revision = original_lock
         setattr(policy_write, "publish", original_publish)  # noqa: B010
         setattr(live_connection, "hand_off", original_hand_off)  # noqa: B010
+        setattr(live_connection.LiveConnection, "request_close", original_close)  # noqa: B010
 
 
 class KeptCounter(Counter[str]):

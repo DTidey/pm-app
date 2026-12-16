@@ -7,7 +7,10 @@ standard input, never as arguments, and the result holds no token.
 
 Job: {"url": ws URL, "origin": str, "clients": [{"token": str, "topics": [str]}],
       "delays": [seconds] or null, "hold_seconds": float}
-Result: {"times": [seconds or null], "reloads": int, "reload_failures": int, "errors": int}
+Result: {"times": [seconds or null], "open_at_end": [bool], "reloads": int,
+         "reload_failures": int, "reload_failures_by_kind": {kind: int}, "errors": int}
+Packet 055: `reload_failures` also counts the reloads that raised (`exception`) or did not end
+after the close (`unfinished`).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import asyncio
 import json
 import sys
 import time
+from collections import Counter
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -80,11 +84,15 @@ async def run(job: dict[str, Any]) -> dict[str, Any]:
     await asyncio.sleep(max(0.0, job["hold_seconds"] - (time.monotonic() - started)))
     still_open = [client.is_open() for client in live]  # round 3: every client, not only topics
     await asyncio.gather(*(client.close() for client in live))
+    failed = Counter(kind for client in live for _, kind in client.failed_loads)
+    if reloads.failures:
+        failed["status"] = reloads.failures
     return {
         "times": list(times),
         "open_at_end": still_open,
         "reloads": reloads.count,
-        "reload_failures": reloads.failures,
+        "reload_failures": sum(failed.values()),
+        "reload_failures_by_kind": dict(failed),
         "errors": sum(client.errors for client in live),
     }
 

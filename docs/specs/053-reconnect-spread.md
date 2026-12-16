@@ -194,7 +194,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC11: The access watcher and the session reconciliation read through their own engine of 3 connections with no overflow. The hand-off and the deadline timer keep the request engine.
 - AC12: With every connection of the request pool held, the access check still reads a new revision and examines every subscription. The reconciliation closes nothing, and the live connection stays open.
 - AC13: When the live check pool cannot reach the database, the access check still fails closed with `unavailable` within 5 seconds.
-- AC14: The database ends both connections of the live check pool. Then the access check and the reconciliation each run a successful query on a new backend. They give the connection back before the test opens any connection itself, and the live connection stays open.
+- AC14: The database ends every connection of the live check pool (3 connections, round 4). Then the access check and the reconciliation each run a successful query on a new backend. They give the connection back before the test opens any connection itself, and the live connection stays open.
 - AC15: `make measure-live` times the access check in each phase. It records the pool wait, the queries, the time for each connection and the fail-closed moments. The record holds these numbers at 30 and at 100 connections.
 - AC16: In the burst tool, the errors of the stress cases do not decide the exit status. A close during `hello` or `subscribe` does not stop the tool. Each case counts only its own closures. A case starts only after the connections before it drain.
 - AC17: When the spread case does not drain, the burst is Inconclusive and the tool exits with status 1. When a stress case does not drain, its report says so and the next case does not run.
@@ -218,7 +218,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - The burst child gets the tokens of synthetic test sessions on its standard input, never as process arguments. Its output holds no token.
 - Data exposure or privacy impact: none.
 - File system access impact: none.
-- Network or external service impact: each API process opens up to 2 more connections to PostgreSQL. The child process of the tool connects only to 127.0.0.1.
+- Network or external service impact: each API process opens up to 3 more connections to PostgreSQL. The live check pool has one for each caller (round 4). Packet 055 corrected this value from 2. The child process of the tool connects only to 127.0.0.1.
 - Dependency or supply-chain impact: none. No new dependency.
 - Security notes for reviewers/testers: the check before send (AC-27 rule 5) stays the primary control. A client sees no event that it cannot read.
 
@@ -229,7 +229,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - A close before the first valid frame: the `/me` check runs first, then the new delay applies.
 - A wake event during the delay: the client connects at once (AC5).
 - A late examination: the bound cancels it, and the cleanup returns its connection to the live check pool. The next check waits for at most its own bound.
-- Both live check connections are lost: pre-ping replaces each one at its next checkout (AC14).
+- Every live check connection is lost: pre-ping replaces each one at its next checkout (AC14).
 - The child process exits with an error: the stress case reports it and the run continues.
 
 ## Test guidance
@@ -271,6 +271,7 @@ The record is `docs/reviews/live-acceptance-measurement.md`. Round 1 is section 
 
 ## Open risks
 - The hand-off, the deadline timer and the subscribe check still use the request pool. Under a full pool they can close single connections with `unavailable`. The all-at-once stress cases lost 5 to 9 of 100 connections in round 3. A closure frame that misses its 2-second delivery deadline also closes its connection.
+  - Packet 055 moves these checks to their own pool, the live connection pool.
 - The examination opens one snapshot for each user. In the burst its p95 was about 1.1 to 1.4 seconds for 20 users, against a 2-second bound. Many more users with open subscriptions can reach the bound.
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 - One measurement run gives one sample of the random delays. A different seed gives a different spread.

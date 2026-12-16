@@ -41,7 +41,12 @@ from pm.common.problems import (
 from pm.common.sealing import CursorSealer
 from pm.config import IdentitySettings, RuntimeSettings
 from pm.db import log_redaction
-from pm.db.engine import create_live_check_engine, create_runtime_engine, driver_connect_args
+from pm.db.engine import (
+    create_live_check_engine,
+    create_live_connection_engine,
+    create_runtime_engine,
+    driver_connect_args,
+)
 from pm.live import handshake_log
 from pm.live import router as live_router
 from pm.live.access import AccessWatcher
@@ -155,8 +160,16 @@ def create_app(
     # Packet 053: the fail-closed live checks read outside the request pool, so a full request pool
     # cannot make them close every connection (AC-27 rule 18, DEC-45.8).
     check_engine = create_live_check_engine(settings)
+    # Packet 055: the checks of each live connection read outside the request pool too.
+    connection_engine = create_live_connection_engine(settings)
     # Packet 027: the open live connections and their session rules.
-    registry = LiveRegistry(engine, session_limits, LiveStats(), check_engine=check_engine)
+    registry = LiveRegistry(
+        engine,
+        session_limits,
+        LiveStats(),
+        check_engine=check_engine,
+        connection_engine=connection_engine,
+    )
     registry.position = lambda: hub.cursor  # packet 028 round 2: the subscription cutoff
     registry.topics.ready = lambda: hub.cursor is not None  # round 3: no subscribe before it
     registry.topics.position = lambda: hub.cursor  # round 4: the subscribe recheck
@@ -173,10 +186,12 @@ def create_app(
             yield
         await engine.dispose()
         await check_engine.dispose()
+        await connection_engine.dispose()
 
     app = FastAPI(title="pm-app API", lifespan=lifespan)
     app.state.engine = engine
     app.state.live_check_engine = check_engine
+    app.state.live_connection_engine = connection_engine
     app.state.live_hub = hub
     app.state.live_registry = registry
     app.state.live_access = watcher

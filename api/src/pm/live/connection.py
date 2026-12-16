@@ -140,6 +140,7 @@ class LiveConnection:
         hello_token: str | None = None,
         cleanup: Cleanup | None = None,
         topics: TopicIndex | None = None,
+        time_left: tuple[float, float] | None = None,
     ) -> None:
         self.id = uuid.uuid7()
         # Round 4, finding 2: cancelled database work ends here, after the socket closed
@@ -163,6 +164,9 @@ class LiveConnection:
         self._close_requested = asyncio.Event()
         self._close_reason: CloseReason | None = None
         self._finishing = False
+        # Packet 055: (loop time, seconds left) from the handshake admission read. None: the
+        # deadline timer reads the session itself first.
+        self._admitted = time_left
 
     @property
     def closing(self) -> bool:
@@ -455,28 +459,45 @@ class LiveConnection:
                 self.request_close(refusal)
                 return
 
-    async def _time_left(self) -> float | None:
+    async def _time_left(self) -> tuple[float, float | None]:
+        """(loop time, seconds left or None). Round 3: the clock is taken after the pool checkout,
+        so a checkout wait does not make the timer early, and before the query, which measures
+        the time left, so the timer is never late."""
         async with self._engine.connect() as connection:
-            return await session_time_left(connection, self.session_id, self._limits)
+            started = asyncio.get_running_loop().time()
+            return started, await session_time_left(connection, self.session_id, self._limits)
 
     async def _watch_deadline(self) -> None:
         """Close at the earlier deadline. Re-read the session with database time first, because
-        another tab can extend the idle clock (SES-01 item 7). A valid session re-arms."""
+        another tab can extend the idle clock (SES-01 item 7). A valid session re-arms.
+
+        Packet 055: the first deadline comes from the handshake admission read, so the timer
+        makes no read when the connection opens. It reads at each deadline."""
         loop = asyncio.get_running_loop()
+        known, self._admitted = self._admitted, None
         while True:
-            started = loop.time()  # before the read, so the timer never fires late
-            reading = asyncio.create_task(self._time_left())
-            try:
-                # Round 4, finding 2: a bound that does not wait for the query cancel
-                await asyncio.wait({reading}, timeout=TIMER_READ_SECONDS)
-            finally:
-                if not reading.done():
-                    self._cleanup.adopt(reading)
-            if reading.cancelled() or not reading.done() or reading.exception() is not None:
-                self.request_close(CloseReason.UNAVAILABLE)
-                return
-            left = reading.result()
-            if left is None:
-                self.request_close(CloseReason.SESSION_ENDED)
-                return
+            if known is None:
+                known = await self._read_time_left()
+                if known is None:
+                    return
+            (started, left), known = known, None
             await asyncio.sleep(max(0.0, started + left - loop.time()))
+
+    async def _read_time_left(self) -> tuple[float, float] | None:
+        """(loop time, seconds left), or None after a close request: `unavailable` when the read
+        fails or passes its 1-second bound, `session_ended` when the session is no longer valid."""
+        reading = asyncio.create_task(self._time_left())
+        try:
+            # Round 4, finding 2: a bound that does not wait for the query cancel
+            await asyncio.wait({reading}, timeout=TIMER_READ_SECONDS)
+        finally:
+            if not reading.done():
+                self._cleanup.adopt(reading)
+        if reading.cancelled() or not reading.done() or reading.exception() is not None:
+            self.request_close(CloseReason.UNAVAILABLE)
+            return None
+        started, left = reading.result()
+        if left is None:
+            self.request_close(CloseReason.SESSION_ENDED)
+            return None
+        return started, left

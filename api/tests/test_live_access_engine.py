@@ -3,7 +3,8 @@
 P (packet 053): the access watcher (AC-27 rule 18) and the session reconciliation (DEC-45.8) read
 through their own engine of three connections, outside the request pool. A full request pool (for
 example 100 board loads after a reconnect burst) cannot make them fail closed. Their fail-closed
-rules and limits stay.
+rules and limits stay. Packet 055 moves the checks of each live connection to a third pool
+(`api/tests/test_live_connection_engine.py`).
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import event, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from access_support import World
+from live_pool_support import pool_events, pool_pids, still_open, tagged, whole_pool
 from live_support import close_of, live_client
 from pm.db.engine import LIVE_CHECK_POOL_SIZE
 from pm.live import registry as registry_module
@@ -34,9 +36,6 @@ CLOSURE_SECONDS = 5.0
 # Longer than the fail-closed limit plus the close frame: a check that waits for the request
 # pool would close the connection within this time
 HOLD_SECONDS = FAIL_CLOSED_SECONDS + 2.0
-# The default QueuePool of the request engine: 5 connections and 10 overflow
-REQUEST_POOL_CONNECTIONS = 15
-PID = text("SELECT pg_backend_pid()")
 
 
 @pytest.fixture
@@ -45,33 +44,8 @@ async def url(app: FastAPI) -> AsyncIterator[str]:
         yield found
 
 
-@contextlib.asynccontextmanager
-async def whole_pool(engine: AsyncEngine) -> AsyncIterator[None]:
-    """Hold every connection of the request pool, so no request and no read gets one."""
-    async with contextlib.AsyncExitStack() as stack:
-        for _ in range(REQUEST_POOL_CONNECTIONS):
-            await stack.enter_async_context(engine.connect())
-        yield
-
-
-async def still_open(client: object, seconds: float) -> None:
-    """The live connection stays open for `seconds`: no close of any kind."""
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(close_of(client), seconds)  # type: ignore[arg-type]
-
-
-async def check_pids(app: FastAPI) -> set[int]:
-    """The backend PIDs of every connection of the live check pool, held together."""
-    async with contextlib.AsyncExitStack() as stack:
-        engine: AsyncEngine = app.state.live_check_engine
-        held = [
-            await stack.enter_async_context(engine.connect()) for _ in range(LIVE_CHECK_POOL_SIZE)
-        ]
-        return {int(await connection.scalar(PID)) for connection in held}
-
-
 # AC11: both fail-closed checks use their own engine of three connections, apart from the request
-# engine. The hand-off and the deadline timer keep the request engine
+# engine. Packet 055: the hand-off and the deadline timer use the live connection engine
 def test_checks_have_their_own_pool(app: FastAPI) -> None:
     check_engine: AsyncEngine = app.state.live_check_engine
     watcher: AccessWatcher = app.state.live_access
@@ -88,8 +62,7 @@ def test_checks_have_their_own_pool(app: FastAPI) -> None:
 # AC12: with every request connection held, the access check still reads the new revision and
 # examines every subscription, and the reconciliation (every 3 seconds) closes nothing. The
 # revision comes through the owner role, as the independent 1-second signal (AT-102 point 3).
-# It closes no subscription, because a closure frame leaves through a hand-off on the request
-# pool (an open risk of spec 053)
+# It closes no subscription: packet 055 tests the closure frame under a full request pool
 async def test_check_runs_when_request_pool_is_exhausted(
     app: FastAPI, world: World, url: str, owner_async_engine: AsyncEngine
 ) -> None:
@@ -134,50 +107,41 @@ async def test_fails_closed_when_database_unreachable(app: FastAPI, world: World
 # AC14 (round 3, Codex finding 3): after the database ends every connection of the live check
 # pool, the access check and the session reconciliation each run a query that succeeds, on a new
 # backend, and give the connection back. The test opens no connection of its own after the loss,
-# so it cannot replace a stale connection that the checks did not use
+# so it cannot replace a stale connection that the checks did not use. Packet 055 AC7 (round 4
+# nit 1): each checkout carries the name of the check that made it, so the test shows the pool
+# and the backend of each check
 async def test_connections_reopen_after_loss(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     check_engine: AsyncEngine = app.state.live_check_engine
-    pool_events: list[tuple[str, float, int]] = []  # (checkout or checkin, time, backend PID)
-
-    def on_pool(kind: str) -> Any:
-        def record(dbapi: Any, entry: Any, *args: Any) -> None:
-            pid = entry.driver_connection.info.backend_pid if entry.driver_connection else -1
-            pool_events.append((kind, time.monotonic(), pid))
-
-        return record
-
-    checkout, checkin = on_pool("checkout"), on_pool("checkin")
-    event.listen(check_engine.sync_engine, "checkout", checkout)
-    event.listen(check_engine.sync_engine, "checkin", checkin)
     successes = await record_check_successes(monkeypatch)
     token = await token_of(world, app, "contributor")
-    try:
+    with pool_events(check_engine) as events:
         async with live_client(url, token) as client:
             await subscribed(client, "i", board(INTRANET))
-            lost = await check_pids(app)  # before the loss: the two backends of the pool
+            lost = await pool_pids(check_engine, LIVE_CHECK_POOL_SIZE)  # the three backends
             async with app.state.engine.connect() as runtime:  # the same role can end them
                 for pid in lost:
                     assert await runtime.scalar(text("SELECT pg_terminate_backend(:p)"), {"p": pid})
             ended = time.monotonic()
             await both_checks_succeed_after(successes, ended)
-            after = [(kind, pid) for kind, at, pid in pool_events if at >= ended]
-            assert after, "no check took a connection after the loss"
-            assert not {pid for _, pid in after} & lost, "a check used a lost backend"
-            # A success is recorded after the check left its `async with`, so its connection went
-            # back first: each check gave back at least one connection on a new backend
-            assert sum(1 for kind, _ in after if kind == "checkin") >= 2
+            after = [(kind, pid, check) for kind, at, pid, check in events if at >= ended]
+            for name in successes:
+                # A success is recorded after the check left its `async with`, so its connection
+                # went back first: each check took and gave back a connection on a new backend
+                kinds = {kind for kind, _, check in after if check == name}
+                assert kinds == {"checkout", "checkin"}, f"{name}: {after}"
+                pids = {pid for _, pid, check in after if check == name}
+                assert not pids & lost, f"{name} used a lost backend"
             await still_open(client, HOLD_SECONDS)
-    finally:
-        event.remove(check_engine.sync_engine, "checkout", checkout)
-        event.remove(check_engine.sync_engine, "checkin", checkin)
 
 
 async def record_check_successes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
-    """The end times of each successful query of the access check and of the reconciliation."""
+    """The end times of each successful query of the access check and of the reconciliation.
+    Each check also tags its pool checkouts with its name (packet 055)."""
     successes: dict[str, list[float]] = {"access": [], "reconciliation": []}
-    real_read, real_valid = AccessWatcher._read_revision, LiveRegistry._valid
+    real_read = tagged("access", AccessWatcher._read_revision)
+    real_valid = tagged("reconciliation", LiveRegistry._valid)
 
     async def read(self: AccessWatcher) -> int:
         value = await real_read(self)

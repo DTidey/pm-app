@@ -87,23 +87,29 @@ def _gate_sends(
 # AC4: the statements of one hand-off, in order: the backstop, disclosure_revision FOR SHARE, the
 # session row FOR SHARE OF session with the _valid() conditions
 async def test_statement_order(app: FastAPI, world: World, url: str) -> None:
+    # Packet 055: (connection, statement). The deadline timer reads through the same pool, so
+    # its statements can come between the statements of the hand-off on another connection
+    recorded: list[tuple[int, str]] = []
     statements: list[str] = []
 
-    def record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
-        statements.append(" ".join(statement.split()))
+    def record(conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        recorded.append((id(conn), " ".join(statement.split())))
 
-    sync_engine = app.state.engine.sync_engine
+    sync_engine = app.state.live_connection_engine.sync_engine  # packet 055
     event.listen(sync_engine, "before_cursor_execute", record)
     try:
         token = await _token(app, world)
         async with live_client(url, token) as client:
             connection = await only_connection(app)
-            statements.clear()
+            recorded.clear()
             connection.enqueue(frame("test.frame"))
             assert json.loads(await client.recv()) == {"type": "test.frame"}
     finally:
         event.remove(sync_engine, "before_cursor_execute", record)
-    start = statements.index("SET LOCAL idle_in_transaction_session_timeout = '2s'")
+    backstop = "SET LOCAL idle_in_transaction_session_timeout = '2s'"
+    handoff_conn = next(conn for conn, statement in recorded if statement == backstop)
+    statements = [statement for conn, statement in recorded if conn == handoff_conn]
+    start = statements.index(backstop)
     revision, session_step = statements[start + 1], statements[start + 2]
     assert "FROM disclosure_revision FOR SHARE" in revision
     assert "FROM session" in session_step and session_step.endswith("FOR SHARE OF session")
