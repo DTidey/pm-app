@@ -38,10 +38,11 @@
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - Results:
-  - `make lint`: RESULT_LINT
-  - `make test`: RESULT_TEST
-  - `make security`: RESULT_SECURITY
-  - `make precommit`: RESULT_PRECOMMIT
+  - `make lint`: ruff, ruff format (643 files), mypy (356 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3801 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+  - The first `make test` run reached its 10-minute background limit at 49 percent. It had one pytest failure, and the kill removed its name. The full rerun had no failure. This packet changes no Python file.
+  - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding. The first run stopped on a network reset during pip-audit. The rerun passed.
+  - `make precommit`: ruff and ruff-format pass.
   - Repeat: 20 of 20 separate runs of the 4 changed tests passed. 20 of 20 separate runs of the whole `App.test.tsx` (82 tests) passed.
   - Mutations: each of the 3 mutations in the spec fails the new test and passes the `main` test.
   - `.github/scripts/validate_pr.py` passes on this draft.
