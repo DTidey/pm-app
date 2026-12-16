@@ -7,6 +7,7 @@ the web client, so the burst models real clients.
 
 from __future__ import annotations
 
+import math
 import random as random_module
 from collections.abc import Callable
 
@@ -18,7 +19,11 @@ FIRST_RETRY_CEILING_SECONDS = 5.0
 def retry_delay(attempt: int, random: Callable[[], float]) -> float:
     """The wait in seconds before reconnect attempt `attempt` (0, 1, 2, ...)."""
     ceiling = min(MAX_RETRY_SECONDS, FIRST_RETRY_CEILING_SECONDS * 2.0 ** min(attempt, 16))
-    return MIN_RETRY_SECONDS + random() * (ceiling - MIN_RETRY_SECONDS)
+    # Round 2 (Codex finding 4): whole milliseconds, half up, as Math.round in the web client
+    return (
+        math.floor((MIN_RETRY_SECONDS + random() * (ceiling - MIN_RETRY_SECONDS)) * 1000 + 0.5)
+        / 1000
+    )
 
 
 def first_delays(count: int, seed: int) -> list[float]:

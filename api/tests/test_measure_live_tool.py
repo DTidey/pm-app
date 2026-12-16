@@ -6,6 +6,7 @@ Finding 7: an attempt that fails is kept, and an unmeasured phase fails the run.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import re
 from pathlib import Path
@@ -13,9 +14,10 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from websockets.exceptions import ConnectionClosed
 
-from measure import backoff, probes
-from measure.__main__ import problems, with_topics
+from measure import backoff, clients, phases, probes, watch_probe
+from measure.__main__ import burst_case, problems, with_topics
 from measure.clients import Window, reload_paths, window_reloads
 from measure.phases import (
     EXPECTED_CLOSE,
@@ -269,8 +271,9 @@ def test_spread_delays_are_seeded() -> None:
     assert delays != backoff.first_delays(100, 54)
     assert all(1.0 <= d < 5.0 for d in delays)
     assert min(delays) < 1.5 and max(delays) > 4.5
-    # Adversarial: no two clients share a delay, unlike the old 1-second first retry
-    assert len(set(delays)) == 100
+    # Adversarial: almost every client has its own delay (whole milliseconds, as in the browser),
+    # unlike the old 1-second first retry
+    assert len(set(delays)) >= 95
 
 
 # AC7: both processes reload the same paths
@@ -327,3 +330,99 @@ def test_unavailable_in_stress_does_not_fail_the_run() -> None:
     assert problems(stress_only) == []
     old_result = {**base, "closures_whole_run": {"unavailable": 5}}
     assert problems(old_result) == ["5 connections closed as unavailable (the access check failed)"]
+
+
+# ---- packet 053 round 2: the access check timings and Codex round 1 findings 1 to 3 ----
+
+
+# AC15: the probe report gives the pool wait, the query time and the time for each connection
+def test_watch_probe_report() -> None:
+    samples = watch_probe.WatchSamples()
+    samples.pool_waits += [(1.0, 2.0), (2.0, 300.0), (9.0, 50.0)]
+    samples.examinations += [
+        watch_probe.Examined(2.0, 400.0, 300.0, 100, 20, 200, True),
+        watch_probe.Examined(3.0, 2000.0, 1500.0, 100, 20, 200, False),
+    ]
+    samples.failed_closed.append(4.0)
+    report = samples.report(0.0, 5.0)
+    assert report["pool_wait"]["count"] == 2 and report["pool_wait"]["max_ms"] == 300.0
+    assert report["examination_queries"]["max_ms"] == 100.0  # 400 ms less 300 ms pool wait
+    assert report["per_connection"]["max_ms"] == 4.0
+    assert report["unfinished_examinations"] == 1
+    assert report["unfinished_examination_pool_wait"]["max_ms"] == 1500.0
+    assert report["connections_max"] == 100 and report["failed_closed"] == 1
+    # Adversarial: a sample outside the window does not count
+    assert samples.report(5.0, 10.0)["pool_wait"]["count"] == 1
+
+
+def _case_context() -> phases.Context:
+    """A burst case context with the closures of an earlier case already counted."""
+    ctx = SimpleNamespace(open_errors=0, closures=probes.KeptCounter(), live=[])
+    ctx.closures.update({"unavailable": 7})  # an earlier case: not counted in this one
+    return cast(phases.Context, ctx)
+
+
+def _patch_case(
+    monkeypatch: pytest.MonkeyPatch, ctx: phases.Context, errors: int, closures: dict[str, int]
+) -> None:
+    async def open_all(
+        ctx_: object, tokens: list[str], topics: object, delays: object = None
+    ) -> list[float]:
+        ctx.open_errors += errors
+        return [0.5 for _ in tokens]
+
+    async def close_all(ctx_: object) -> None:
+        ctx.closures.update(closures)
+
+    async def nothing(*args: object) -> object:
+        return {"results": [], "all_expected": True} if args and args[-1] == ["limit"] else True
+
+    monkeypatch.setattr(phases, "open_all", open_all)
+    monkeypatch.setattr(phases, "close_all", close_all)
+    monkeypatch.setattr(phases, "settled", nothing)
+    monkeypatch.setattr(phases, "hold", nothing)
+    monkeypatch.setattr(phases, "limit_checks", nothing)
+
+
+_OPTIONS = cast(argparse.Namespace, SimpleNamespace(burst=0.0, burst_seed=53))
+_TOKENS, _TOPICS = ["a", "b"], [["project-board:p"], ["project-board:q"]]
+
+
+# AC16 (Codex finding 1): the subscription errors of a stress case stay in its own record
+async def test_stress_errors_do_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=2, closures={})
+    made = {"limit": ["limit"]}
+    stress = await burst_case(ctx, "burst_all_at_once", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert stress["subscribe_errors"] == 2 and ctx.open_errors == 0
+    spread = await burst_case(ctx, "burst", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert spread["subscribe_errors"] == 2 and ctx.open_errors == 2
+
+
+# AC16 (Codex finding 3): a case counts the closures of its own connections only, after its close
+async def test_case_counts_only_its_closures(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=0, closures={"disconnected": 2})
+    made = {"limit": ["limit"]}
+    notes = await burst_case(ctx, "burst_all_at_once", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert notes["closures"] == {"disconnected": 2}  # not the 7 unavailable of an earlier case
+
+
+class _ClosingSocket:
+    """A connection that the server closes at the first send, as during `hello`."""
+
+    close_code, close_reason = 1011, "gone"
+
+    async def send(self, message: str) -> None:
+        raise ConnectionClosed(None, None)
+
+
+# AC16 (Codex finding 2): a close during hello is a failed open, and the tool goes on
+async def test_close_during_hello_is_a_failed_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def connect(*args: object, **kwargs: object) -> _ClosingSocket:
+        return _ClosingSocket()
+
+    monkeypatch.setattr(clients, "connect", connect)
+    client = clients.LiveClient("ws://x/api/v1/live", "o", "token", ["user:u"], clients.Frames())
+    assert await client.open(lambda *args: asyncio.sleep(0)) is None
+    assert client.refused == 1

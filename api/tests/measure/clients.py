@@ -112,10 +112,16 @@ class LiveClient:
         except InvalidStatus, OSError, TimeoutError:
             self.refused += 1
             return None
-        await self.client.send(json.dumps({"type": "hello", "csrf_token": csrf_token(self.token)}))
         subs = {f"s{index}": topic for index, topic in enumerate(self.topics)}
-        for sub, topic in subs.items():
-            await self.client.send(json.dumps({"type": "subscribe", "sub": sub, "topic": topic}))
+        try:
+            hello = {"type": "hello", "csrf_token": csrf_token(self.token)}
+            await self.client.send(json.dumps(hello))
+            for sub, topic in subs.items():
+                message = {"type": "subscribe", "sub": sub, "topic": topic}
+                await self.client.send(json.dumps(message))
+        except ConnectionClosed:  # round 2 (Codex finding 2): a failed open, not a stopped tool
+            self.refused += 1
+            return None
         if not await self._confirmed(set(subs)):
             return None
         self.subscribed_in = time.monotonic() - started

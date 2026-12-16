@@ -33,7 +33,7 @@ from sqlalchemy import text
 import asgi_client
 import pm
 from live_support import session_id_of, until
-from measure import clients, database, probes
+from measure import clients, database, probes, watch_probe
 from measure.stats import WRITE_THRESHOLD_MS, Summary
 from measure.workload import CSRF_HEADER, MARKER, Account, Driver, Response
 from pm.auth.cookies import SESSION_COOKIE
@@ -97,6 +97,7 @@ class Context:
     reloads: int = 0
     open_errors: int = 0
     closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
+    watch: watch_probe.WatchSamples | None = None  # packet 053: the access check timings
 
     async def refetch(self, token: str, topic: str, column: str | None) -> None:
         """The web client's reload: background, so no user marker. A board reloads one column,
@@ -268,6 +269,19 @@ async def hold(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+SETTLE_SECONDS = 10.0
+
+
+async def settled(ctx: Context) -> bool:
+    """Round 2 (Codex finding 3): wait until the server holds no live connection, so the closures
+    of one case are counted in that case. False when connections stay after 10 seconds."""
+    registry = ctx.app.state.live_registry
+    end = time.monotonic() + SETTLE_SECONDS
+    while len(registry) and time.monotonic() < end:
+        await asyncio.sleep(0.05)
+    return not len(registry)
+
+
 async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[str, Any]:
     """Slow clients on the largest board during the workload. Report what the server did."""
     topic = f"project-board:{ctx.fixture.largest_project}"
@@ -360,6 +374,7 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "access_change_request": Summary.of([ms for _, ms, _ in access]).as_dict(),
         "access_change_statuses": dict(Counter(str(status) for _, _, status in access)),
         "event_frames": sum(1 for at in ctx.frames.arrivals if s <= at < e),
+        "access_check": ctx.watch.report(s, e) if ctx.watch is not None else None,
         **window.notes,
     }
 

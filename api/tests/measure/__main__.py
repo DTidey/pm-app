@@ -27,7 +27,7 @@ from sqlalchemy import text
 import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
-from measure import backoff, database, masking, phases, probes
+from measure import backoff, database, masking, phases, probes, watch_probe
 from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
@@ -105,10 +105,12 @@ async def measure(url: str, options: argparse.Namespace) -> dict[str, Any]:
         fixture = await database.read_fixture(app.state.engine)
         made = await accounts_and_tokens(app, fixture, options)
         floor = await round_trip(app)
-        with probes.installed() as samples:
+        watcher = app.state.live_access
+        with probes.installed() as samples, watch_probe.installed(watcher) as watch:
             async with app.router.lifespan_context(app), serve(app) as live_url:
                 driver = Driver(phases.AsgiTransport(app), fake_issuer.ORIGIN, options.seed)
                 ctx = phases.Context(app, live_url, fake_issuer.ORIGIN, fixture, driver, samples)
+                ctx.watch = watch
                 ctx.closures = probes.keep_closures(app.state.live_registry.stats)
                 result = await run_phases(ctx, made, options)
         result["select_1_round_trip"] = floor.as_dict()
@@ -131,6 +133,9 @@ async def run_phases(
     memberships = await phases.spare_memberships(ctx)
     opened = await phases.open_all(ctx, [a.token for a in accounts], topics)
     tasks = [asyncio.create_task(ctx.driver.run(accounts))]
+    if ctx.watch is not None:  # packet 053: the event loop lag next to the access check
+        lag = watch_probe.sample_loop_lag(ctx.watch, ctx.driver.stop)
+        tasks.append(asyncio.create_task(lag))
     tasks.append(asyncio.create_task(phases.access_changes(ctx, made["admin"], memberships)))
     await phases.hold(WARM_UP_SECONDS)
     steady = phases.Window(
@@ -224,6 +229,8 @@ async def burst_phases(
     ]
     windows = []
     unavailable_before_stress = 0
+    await phases.close_all(ctx)  # the steady connections: their closures belong to no case
+    await phases.settled(ctx)
     for name in (SPREAD, *STRESS_CASES):
         window = phases.Window(name, time.monotonic())
         window.notes = await burst_case(ctx, name, tokens, all_topics, made, options)
@@ -244,8 +251,9 @@ async def burst_case(
 ) -> dict[str, Any]:
     """Close every live connection at once, then reconnect them as the case says."""
     started = time.monotonic()
-    before = ctx.closures.all()
-    await phases.close_all(ctx)
+    # Round 2 (Codex findings 1 and 3): only the closures and errors of this case. Every
+    # connection of the case closes, and the server sees it, before the case ends.
+    before, errors_before = ctx.closures.all(), ctx.open_errors
     notes: dict[str, Any] = {"case": STRESS_CASES.get(name, SPREAD_CASE), "stress": name != SPREAD}
     if name == SPREAD:
         delays = backoff.first_delays(len(tokens), options.burst_seed)
@@ -260,6 +268,11 @@ async def burst_case(
         notes["child"] = child
         ctx.open_errors += int(child.get("errors", 0))
     await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
+    await phases.close_all(ctx)
+    notes["settled"] = await phases.settled(ctx)
+    notes["subscribe_errors"] = ctx.open_errors - errors_before
+    if name != SPREAD:
+        ctx.open_errors = errors_before  # a stress case is a record, not a verdict
     # Round 3 (finding 4): a viewer has no topic, so its open has no `subscribed` to wait for.
     # Its connection is part of the burst load, but not of the timings or the count.
     counted = with_topics(times, all_topics)
@@ -352,6 +365,8 @@ NOTE_KEYS = {
     "observed",
     "bounds",
     "case",
+    "access_check",
+    "subscribe_errors",
     "first_delay_ms",
     "child",
     "burst_connections",
