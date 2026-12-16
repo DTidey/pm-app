@@ -6,6 +6,7 @@ Static checks of the text. `test_container_image.py` checks the built image.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -53,20 +54,28 @@ def pin_problems(text: str) -> list[str]:
     return image_pin_problems(external_images(text))
 
 
-def _tag(text: str, name: str) -> str:
-    tags = {PINNED.fullmatch(i)["tag"] for i in external_images(text) if i.startswith(name + ":")}
-    assert len(tags) == 1, f"{name}: {tags}"
-    return tags.pop()
+def _tags(text: str, name: str) -> set[str]:
+    return {PINNED.fullmatch(i)["tag"] for i in external_images(text) if i.startswith(name + ":")}
 
 
-def version_problems(text: str) -> list[str]:
+def _python_pin() -> str:
+    return Path(".python-version").read_text(encoding="utf-8").strip()
+
+
+def _node_pin() -> str:
+    return Path("web/.nvmrc").read_text(encoding="utf-8").strip()
+
+
+def version_problems(text: str, python: str | None = None, node: str | None = None) -> list[str]:
+    """Every python and node tag must equal the pin files (packet 054: in every stage)."""
+    expected = {
+        "python": f"{python or _python_pin()}-slim-trixie",
+        "node": f"{node or _node_pin()}-trixie-slim",
+    }
     problems = []
-    python = Path(".python-version").read_text(encoding="utf-8").strip()
-    if _tag(text, "python") != f"{python}-slim-trixie":
-        problems.append(f"python tag {_tag(text, 'python')} does not match {python}")
-    node = Path("web/.nvmrc").read_text(encoding="utf-8").strip()
-    if _tag(text, "node") != f"{node}-trixie-slim":
-        problems.append(f"node tag {_tag(text, 'node')} does not match {node}")
+    for name, tag in expected.items():
+        if _tags(text, name) != {tag}:
+            problems.append(f"{name} tags {sorted(_tags(text, name))} do not match {tag}")
     return problems
 
 
@@ -192,15 +201,84 @@ def test_adversarial_unpinned_image_detected(old: str, new: str) -> None:
     assert pin_problems(changed) != []
 
 
-# AC6 adversarial: a Python or Node tag that drifts from the repository pins is detected
+def _shift(version: str, step: int) -> str:
+    """Another release than `version`: `step` patches away, or one minor older at patch 0."""
+    major, minor, patch = (int(part) for part in version.split("."))
+    if patch + step >= 0:
+        return f"{major}.{minor}.{patch + step}"
+    return f"{major}.{minor - 1}.0"
+
+
+def _next_major(version: str) -> str:
+    return f"{int(version.split('.')[0]) + 2}.0.0"
+
+
+def _retag(text: str, name: str, version: str, stage: str | None = None) -> str:
+    """Give every `name` FROM line, or only the FROM line `AS <stage>`, the release `version`."""
+
+    def swap(match: re.Match[str]) -> str:
+        pinned = PINNED.fullmatch(match["image"])
+        if pinned is None or pinned["name"] != name or stage not in (None, match["stage"]):
+            return match[0]
+        variant = pinned["tag"].split("-", 1)[1]
+        return match[0].replace(f":{pinned['tag']}@", f":{version}-{variant}@")
+
+    return FROM.sub(swap, text)
+
+
+# AC6, packet 054 AC3 adversarial: a Python or Node tag that drifts from the repository pins is
+# detected, also an older or newer patch release and a change of one Python stage only. The
+# drift tags derive from the pin files, so a future pin cannot turn a case into a no-op.
 @pytest.mark.parametrize(
-    ("old", "new"),
-    [("python:3.14.10-slim-trixie", "python:3.14.9-slim-trixie"), ("node:22.", "node:24.")],
+    ("name", "drift", "stage"),
+    [
+        ("python", lambda v: _shift(v, -2), None),
+        ("python", lambda v: _shift(v, -1), None),
+        ("python", lambda v: _shift(v, 1), None),
+        ("python", lambda v: _shift(v, 1), "app-build"),
+        ("python", lambda v: _shift(v, -1), "app"),
+        ("node", lambda v: _shift(v, -1), None),
+        ("node", _next_major, None),
+    ],
+    ids=[
+        "python-two-patches-older",
+        "python-older-patch",
+        "python-newer-patch",
+        "python-app-build-only",
+        "python-app-only",
+        "node-older",
+        "node-next-major",
+    ],
 )
-def test_adversarial_version_drift_detected(old: str, new: str) -> None:
-    changed = _text().replace(old, new)
-    assert changed != _text()
+def test_adversarial_version_drift_detected(
+    name: str, drift: Callable[[str], str], stage: str | None
+) -> None:
+    pin = _python_pin() if name == "python" else _node_pin()
+    original = _text()
+    changed = _retag(original, name, drift(pin), stage)
+    assert drift(pin) != pin
+    assert changed != original
+    if stage is not None:
+        pairs = zip(original.splitlines(), changed.splitlines(), strict=True)
+        diff = [old for old, new in pairs if old != new]
+        assert len(diff) == 1 and diff[0].endswith(f" AS {stage}")
     assert version_problems(changed) != []
+
+
+# Packet 054 AC3 adversarial: the Dockerfile has the new image, but a pin file keeps the old
+# release. These are the states of Dependabot PRs #94 and #95, which change the Dockerfile only.
+@pytest.mark.parametrize(
+    ("python", "node", "problem"),
+    [("3.14.10", None, "python tags"), (None, "22.23.5", "node tags"), ("3.14", None, "python")],
+    ids=["pr-94", "pr-95", "python-minor-only"],
+)
+def test_adversarial_pin_file_drift_detected(
+    python: str | None, node: str | None, problem: str
+) -> None:
+    assert python != _python_pin() and node != _node_pin()
+    problems = version_problems(_text(), python=python, node=node)
+    assert len(problems) == 1
+    assert problems[0].startswith(problem)
 
 
 # AC6 (DEC-11): the `# syntax=` frontend is the first line, pinned to a release and a digest
@@ -228,6 +306,7 @@ def test_syntax_directive_pinned() -> None:
 def test_adversarial_unpinned_syntax_detected(directive: str) -> None:
     lines = _text().splitlines()
     changed = "\n".join([directive, *lines[1:]])
+    assert changed != _text()
     assert pin_problems(changed) != []
 
 
@@ -271,4 +350,5 @@ def test_test_images_pinned() -> None:
     ["postgres:17", "postgres:17.12", "testcontainers/ryuk:0.8.1", "postgres@sha256:" + "a" * 64],
 )
 def test_adversarial_unpinned_test_image_detected(image: str) -> None:
+    assert image not in test_image_constants(Path("api/tests/conftest.py")).values()
     assert image_pin_problems([image]) != []

@@ -90,7 +90,7 @@ These documents are the product source of truth. A packet must not contradict th
 
 ### Stack (ARCHITECTURE.md sections 3 and 15)
 
-- Backend: Python 3.14 (`.python-version` pins 3.14.10), uv, FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic, pydantic-settings and Authlib, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
+- Backend: Python 3.14 (`.python-version` pins 3.14.11), uv, FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic, pydantic-settings and Authlib, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
 - Frontend: React 19, TypeScript strict and Vite, with npm and `web/package-lock.json`, in `web/`. Node 22 (`web/.nvmrc`).
 - Database: the central PostgreSQL 17 instance, with TLS (DEC-31.5). There is no database container. Tests use PostgreSQL 17 in testcontainers.
 - Settings come from `PM_` environment variables only. The API reads `PM_DATABASE_URL` (runtime role). Only Alembic reads `PM_MIGRATION_DATABASE_URL` (migration role, OI-12).
