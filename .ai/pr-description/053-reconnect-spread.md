@@ -67,10 +67,10 @@
 - [x] `make security`
 - Round 4 checks. `make lint` and `make test` ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
 - `make lint`: passed. mypy found no issue in 353 source files. Import-linter kept 4 of 4 contracts.
-- `make test`: TEST_RESULT
+- `make test`: passed. pytest 3766 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
 - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
 - `make precommit`: passed.
-- `make e2e-dev`: E2E_RESULT
+- `make e2e-dev`: 46 passed in 3.4 minutes. `make e2e-clean` ran after it, and nothing remains.
 - `make measure-live`, round 3 (start 13:02 UTC): exit status 0, no problem.
   - Spread case: 100 of 100 reconnected, 90 of 90 subscribed. Time to the last `subscribed` p50 / p95 / max 243.0 / 355.2 / 400.5 ms.
   - Spread case: no `unavailable` closure, no failed reload, no write with `503`. Write response p95 603.2 ms. Every case drained.
