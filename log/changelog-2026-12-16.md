@@ -110,3 +110,20 @@
 ## Why each burst case closes its own connections
 - Before, each case closed the connections of the case before it. Their closures then counted in the wrong case.
 - Now each case closes its connections at its end and waits until the server holds none. Then it counts its closures.
+
+# Packet 053, round 3
+
+## Why a client counts when it is still open at the end of the hold
+- A viewer waits for no `subscribed`. A successful handshake alone does not show that the server accepted its `hello`.
+- A connection that is still open after the hold has passed the handshake and `hello`, and no check closed it.
+
+## Why an undrained spread case is Inconclusive and not a Fail
+- A connection that is still open can close later. Its closure is then not in the spread totals, so the tool cannot give a verdict either way.
+- The tool exits with status 1 and a clear message, so an undrained run is never a Pass.
+
+## Why the loss test watches pool events
+- Before, the test opened both pool connections itself after the loss. That open can replace a stale connection that neither check used.
+- Now it waits for a successful query of each check. The pool events show the backend PID of every connection that the checks took.
+
+## Why no new AT-130 run
+- Round 3 changes only the burst tool and a test. The web client and the API are the same as in the round 2 AT-130 run.

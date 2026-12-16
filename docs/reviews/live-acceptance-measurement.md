@@ -547,7 +547,7 @@ What the numbers show:
 - When the examination cannot confirm within 4 seconds, the hub fails closed. The round 1 tool did not measure the examination time.
 - Round 2 measured it and corrected the hypothesis. Refer to section 12.2.
 
-### 11.3 AT-130 (`make measure-at130`)
+### 11.3 AT-130 (`make measure-at130`, scoped rerun)
 Run on 2026-12-16, run ID `af04729b468d`. The Playwright test passed in 3.4 minutes. The runner found no problem. Every workload account took part. The cleanup left no container, network, volume, image tag or folder.
 
 | Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
@@ -562,7 +562,7 @@ Run on 2026-12-16, run ID `af04729b468d`. The Playwright test passed in 3.4 minu
 - No reconnect change came near the 10-second miss limit (AT-130.4).
 
 ### 11.4 Verdict and question
-- AT-130: Pass.
+- AT-130: Pass for the scoped rerun only: AT-130.1 to AT-130.10 and AT-130.14, with project board and task detail changes. The cases AT-130.11 to AT-130.13 stay open (team boards, project pages and changes that affect two boards, decision Q3, section 7).
 - R-038 reconnect burst: Fail, also with the spread. The client change does not remove the fail-closed closures. Refer to the question below.
 
 Question for David (packet 053):
@@ -643,7 +643,7 @@ R-038 check:
 |---|---|---|---|
 | Reconnect burst, spread | 90 of 90 connections with a topic reconnected and subscribed. No `unavailable` closure. No write got `503` | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
 
-### 12.4 AT-130 (`make measure-at130`)
+### 12.4 AT-130 (`make measure-at130`, scoped rerun)
 Run on 2026-12-16, run ID `75732a1e32c8`. The Playwright test passed in 3.4 minutes. The runner found no problem. Every workload account took part. The cleanup left no container, network, volume, image tag or folder.
 
 | Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
@@ -659,7 +659,52 @@ Run on 2026-12-16, run ID `75732a1e32c8`. The Playwright test passed in 3.4 minu
 - The workload of the run: 1,320 requests in 206 seconds, 203 writes. The write response p95 of the workload was 41.1 ms.
 
 ### 12.5 Verdict
-- AT-130: Pass.
+- AT-130: Pass for the scoped rerun only: AT-130.1 to AT-130.10 and AT-130.14, with project board and task detail changes. The cases AT-130.11 to AT-130.13 stay open (team boards, project pages and changes that affect two boards, decision Q3, section 7).
 - R-038 reconnect burst: Pass, with the client spread and the live check pool.
 - The stress cases show the remaining limits. All-at-once reconnects still slow the writes over one second, and a few single connections close with `unavailable`. They give no verdict.
 - No question for David stays open. Spec 053 lists the open risks and the follow-ups.
+
+## 13. Round 8: packet 053 round 3, the corrected burst counts
+
+### 13.1 Change
+Codex reviewed round 2 and found two defects in the burst tool. The server fix and the live check pool do not change.
+- The round 2 reconnect count left out the 10 viewers. A refused viewer handshake did not fail the spread case. Now `reconnected` counts all 100 clients.
+- A client counts as reconnected when its handshake succeeded and its connection was still open at the end of the hold.
+- `subscribed` counts the 90 clients with a topic. The timings to `subscribed` count only these clients.
+- A case now starts only after the connections before it have drained. An undrained spread case makes the burst Inconclusive, with exit status 1.
+- The spread case now also fails for a failed view reload and for a closure reason other than `disconnected` and `rate_limit`.
+
+A new run was necessary, because the round 2 record has no count for the viewers.
+
+### 13.2 Live workload test (`make measure-live`)
+Run on 2026-12-16, start 13:02 UTC, on a new PostgreSQL 17.12 test container with TLS. The host load was not recorded. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected (all clients) | Subscribed (clients with a topic) | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Drained | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 2 | not counted | 90 of 90 | 238.0 / 846.3 / 1,190.9 | 102 `disconnected`, 2 `rate_limit` | yes | 894.3 |
+| Spread (verdict) | 3 | 100 of 100 | 90 of 90 | 243.0 / 355.2 / 400.5 | 102 `disconnected`, 2 `rate_limit` | yes | 603.2 |
+| All at once, server process (stress) | 2 | not counted | 88 of 90 | 1,276.5 / 2,307.6 / 3,437.7 | 97 `disconnected`, 3 `unavailable` | yes | 1,255.3 |
+| All at once, server process (stress) | 3 | 91 of 100 | 85 of 90 | 1,298.2 / 2,421.7 / 3,141.6 | 91 `disconnected`, 9 `unavailable` | yes | 481.0 |
+| All at once, separate process (stress) | 2 | not counted | 90 of 90 | 1,236.6 / 2,654.9 / 3,218.3 | 98 `disconnected`, 2 `unavailable` | yes | 1,204.8 |
+| All at once, separate process (stress) | 3 | 95 of 100 | 89 of 90 | 1,299.6 / 2,433.6 / 2,945.8 | 95 `disconnected`, 5 `unavailable` | yes | 1,388.6 |
+
+- The spread case: no view reload failed. The oversized-message and rate checks closed with 1009 and 1008. No write got `503`.
+- No phase had a fail-closed moment. The access check pool wait stayed at most 18.8 ms in every phase.
+- The examination p95 in the burst cases was 1,272.2 to 1,297.4 ms, against its 2-second bound.
+- The stress cases now show more lost connections than the round 2 count showed. The round 2 count read only the clients with a topic, and it did not check the end of the hold.
+- In the stress cases, every connection that was lost closed with `unavailable`, one connection at a time. No check closed all connections. The probable source stays the hand-off or the subscribe check on the request pool (spec 053, "Open risks").
+- The child process reloaded 1,316 views with no failure.
+
+R-038 check:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Reconnect burst, spread | 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload, no write with `503`. Every case drained | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
+
+### 13.3 AT-130
+Round 3 changes only the burst tool. The web client and the API are the same as in the AT-130 run of section 12.4. So the scoped AT-130 result of section 12.4 stays valid, and no new AT-130 run was necessary.
+
+### 13.4 Verdict
+- R-038 reconnect burst: Pass, with all 100 clients counted.
+- AT-130: Pass for the scoped rerun only (section 12.4). AT-130.11 to AT-130.13 stay open (team boards, project pages and changes that affect two boards, decision Q3).
+- The stress cases give no verdict. They lost 9 and 5 of 100 connections, one at a time.

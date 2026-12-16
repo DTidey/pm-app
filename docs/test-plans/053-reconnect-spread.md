@@ -13,6 +13,8 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - `api/tests/measure/`: the burst phase has three cases. The spread case gives the verdict. Two all-at-once cases are labelled stress cases.
 - `api/tests/measure/backoff.py`: the Python copy of the rule. A test checks it against `web/src/live.ts`.
 - Round 2: `api/tests/measure/watch_probe.py` times the access check. Codex round 1 findings 1 to 4 are fixed in the tool.
+- Round 3: the burst tool counts all 100 clients for `reconnected`, and the 90 clients with a topic for `subscribed`. A case starts only after a drain. An undrained spread case is Inconclusive.
+- Round 3: the test of a lost connection observes a successful query of each check before the test opens any connection itself.
 
 ## Acceptance tests (06)
 - AT-130 (C, 06-delivery-and-acceptance, section 5.14): the reconnect changes (AT-130.7) and the p95 (AT-130.1). `make measure-at130` runs them again.
@@ -43,7 +45,8 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - AC6: `api/tests/test_measure_live_tool.py`: `test_backoff_matches_the_web_client` and `test_retry_delay_window`.
 - AC7: `api/tests/test_measure_live_tool.py`: `test_spread_delays_are_seeded`, `test_reload_paths` and `test_child_job_round_trip`. The `make measure-live` run shows the three cases.
 - AC8: `api/tests/test_measure_live_tool.py`: `test_stress_case_does_not_fail_the_run`, `test_spread_case_failure_fails_the_run` and `test_unavailable_in_stress_does_not_fail_the_run`.
-- AC9: `docs/reviews/live-acceptance-measurement.md`, sections 11 and 12.
+  - Round 3: `test_refused_handshake_is_not_open` (a real server answers the handshake with `503`) and `test_refused_viewer_fails_the_spread_case`.
+- AC9: `docs/reviews/live-acceptance-measurement.md`, sections 11, 12 and 13.
 - AC10: the spec section "Effect on AT-130" and sections 11.3 and 12.4 of the record.
 - AC11: `api/tests/test_live_access_engine.py::test_checks_have_their_own_pool`.
 - AC12: `api/tests/test_live_access_engine.py::test_check_runs_when_request_pool_is_exhausted`.
@@ -51,6 +54,7 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - AC14: `api/tests/test_live_access_engine.py::test_connections_reopen_after_loss`.
 - AC15: `api/tests/test_measure_live_tool.py::test_watch_probe_report`. Sections 12.2 and 12.3 of the record.
 - AC16: `api/tests/test_measure_live_tool.py`: `test_stress_errors_do_not_count`, `test_close_during_hello_is_a_failed_open` and `test_case_counts_only_its_closures`.
+- AC17: `api/tests/test_measure_live_tool.py`: `test_spread_drain_timeout_is_inconclusive`, `test_drain_timeout_before_spread_is_inconclusive` and `test_stress_drain_timeout_stops_the_next_case`.
 
 ## Edge cases
 - From spec:
@@ -71,6 +75,10 @@ Path: `docs/test-plans/053-reconnect-spread.md`
   - Round 2: an unreachable database for the live check pool still fails closed (AC13). The own pool does not hide a database loss.
   - Round 2: a sample outside the phase window does not count in the probe report.
   - Round 2: the closures of an earlier case do not count in the next case.
+  - Round 3: one viewer refused with `503` fails the spread case, although all clients with a topic subscribed.
+  - Round 3: a drain timeout before the spread case runs no case and makes the burst Inconclusive.
+  - Round 3: in the loss test, every connection that a check takes after the loss has a new backend PID. The pool events show it, and the test opens no connection itself.
+  - Round 3: the loss test passed 4 runs in a row.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the host load where it is known.
