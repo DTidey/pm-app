@@ -100,15 +100,15 @@ Round 4 record runs on 2026-12-16. Environment: one host, throwaway PostgreSQL 1
   - `make security` runs Bandit on `.github/scripts` and `api/src` only, so it does not scan these files. Their `nosec` markers state a reason: B311 for the seeded workload mix, B404 and B603 for the fixed `docker run` list, B101 for two asserts. No new dependency.
 
 ## Validation
-Round 3, on the tip of this branch:
+Round 4, on the tip of this branch:
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make lint`: pass.
-- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pass. pytest 3,708 passed. Vitest 953 passed in 41 files. The web build and the no-eval check passed.
+- `UV_NO_SYNC=1 PYTHONPATH=api/src make test`: pass. pytest 3,727 passed. Vitest 953 passed in 41 files. The web build and the no-eval check passed.
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make security`: pass. Bandit no issue, pip-audit no known vulnerability, npm audit 0 in `web/` and `e2e/`.
 - `UV_NO_SYNC=1 PYTHONPATH=api/src make precommit`: pass (ruff, ruff-format).
-- `make e2e-dev`: PASSED, 46 Playwright tests passed in 3.3 minutes, cleanup clean. Then `make e2e-clean`: nothing remained.
-- `make measure-at130`: run `b3705c28201e`, PASSED, the runner found no problem, cleanup clean, no trace kept.
-- `make measure-live`: run of 2026-12-16 00:14 UTC, exit status 1. The tool reports the failed reconnect burst. Every other check passed.
-- The `MEASURE_ARGS` example: two refusal tests with a password in the URL (`pm_app_dev`, and no database name). Both refused before any connection. `make` printed no command line and no password.
+- `make e2e-dev`: PASSED, 46 Playwright tests passed in 3.4 minutes, cleanup clean. Then `make e2e-clean`: nothing remained.
+- `make measure-at130`: run `e301154a975c`, PASSED, the runner found no problem, every workload account took part, cleanup clean, no trace kept.
+- `make measure-live`: run of 2026-12-16 07:04 UTC, exit status 1. The tool reports the failed reconnect burst. Every other check passed.
+- `PGPASSWORD` with a URL without a password: one connection test of the same SQLAlchemy and psycopg path on a throwaway container.
 - `.github/scripts/validate_pr.py` on this draft, with a local event for `main...HEAD`: "PR validation passed."
 - `git diff --stat main -- api/src web/src deploy`: empty.
 
