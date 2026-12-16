@@ -27,7 +27,7 @@ from sqlalchemy import text
 import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
-from measure import database, masking, phases, probes
+from measure import backoff, database, masking, phases, probes, watch_probe
 from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
@@ -51,6 +51,9 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     live.add_argument("--slow-clients", type=int, default=10)
     live.add_argument("--burst-connections", type=int, default=100)
     live.add_argument("--seed", type=int, default=46)
+    live.add_argument(
+        "--burst-seed", type=int, default=53, help="seed of the reconnect delays (packet 053)"
+    )
     live.add_argument("--out", type=Path, default=None, help="the JSON result file")
     return parser.parse_args(argv)
 
@@ -102,10 +105,12 @@ async def measure(url: str, options: argparse.Namespace) -> dict[str, Any]:
         fixture = await database.read_fixture(app.state.engine)
         made = await accounts_and_tokens(app, fixture, options)
         floor = await round_trip(app)
-        with probes.installed() as samples:
+        watcher = app.state.live_access
+        with probes.installed() as samples, watch_probe.installed(watcher) as watch:
             async with app.router.lifespan_context(app), serve(app) as live_url:
                 driver = Driver(phases.AsgiTransport(app), fake_issuer.ORIGIN, options.seed)
                 ctx = phases.Context(app, live_url, fake_issuer.ORIGIN, fixture, driver, samples)
+                ctx.watch = watch
                 ctx.closures = probes.keep_closures(app.state.live_registry.stats)
                 result = await run_phases(ctx, made, options)
         result["select_1_round_trip"] = floor.as_dict()
@@ -128,6 +133,9 @@ async def run_phases(
     memberships = await phases.spare_memberships(ctx)
     opened = await phases.open_all(ctx, [a.token for a in accounts], topics)
     tasks = [asyncio.create_task(ctx.driver.run(accounts))]
+    if ctx.watch is not None:  # packet 053: the event loop lag next to the access check
+        lag = watch_probe.sample_loop_lag(ctx.watch, ctx.driver.stop)
+        tasks.append(asyncio.create_task(lag))
     tasks.append(asyncio.create_task(phases.access_changes(ctx, made["admin"], memberships)))
     await phases.hold(WARM_UP_SECONDS)
     steady = phases.Window(
@@ -149,10 +157,10 @@ async def run_phases(
         bounds = await phases.stall_phase(ctx, stalled, made["admin"], memberships[-1])
         stall.notes = {"bounds": bounds}
     stall.end = time.monotonic()
-    burst = phases.Window("burst", time.monotonic())
-    burst.notes = await burst_phase(ctx, accounts, topics, made, options)
-    burst.end = time.monotonic()
-    windows = [steady, slow, stall, burst]
+    bursts, unavailable_before_stress, inconclusive = await burst_phases(
+        ctx, accounts, topics, made, options
+    )
+    windows = [steady, slow, stall, *bursts]
     ctx.driver.stop.set()
     await asyncio.gather(*tasks)
     await phases.close_all(ctx)
@@ -170,6 +178,9 @@ async def run_phases(
         "workload_absent": ctx.driver.absent(accounts),
         "workload_refused_me": ctx.driver.refused,
         "subscribe_errors": ctx.open_errors,
+        # Packet 053: the stress cases run last. Their closures do not fail the run.
+        "unavailable_before_stress": unavailable_before_stress,
+        "burst_inconclusive": inconclusive,  # round 3: a drain that did not end
     }
 
 
@@ -195,34 +206,112 @@ async def fresh(ctx: phases.Context, tokens: list[str]) -> list[str]:
     )
 
 
-async def burst_phase(
+# Packet 053: the burst cases, in this order. Only the spread case gives the R-038 verdict.
+SPREAD = "burst"
+STRESS_CASES = {
+    "burst_all_at_once": "all at once, clients in the server process (stress, no verdict)",
+    "burst_all_at_once_process": "all at once, clients in a separate process (stress, no verdict)",
+}
+SPREAD_CASE = "spread: each client waits the first reconnect delay of the web client (verdict)"
+
+
+# Round 3: the closure reasons that the spread case expects. Its own close at the end of the case
+# gives `disconnected`. The limit checks give `rate_limit`, and the oversized message closes at
+# the Uvicorn limit, which the application records as `disconnected`.
+SPREAD_CLOSURES = {"disconnected", "rate_limit"}
+NOT_DRAINED = "connections were still open after the drain wait, so its closures are not complete"
+
+
+async def burst_phases(
     ctx: phases.Context,
     accounts: list[Account],
     topics: list[list[str]],
     made: dict[str, Any],
     options: argparse.Namespace,
-) -> dict[str, Any]:
-    started = time.monotonic()
-    await phases.close_all(ctx)
+) -> tuple[list[phases.Window], int, str | None]:
+    """The three burst cases. Return their windows, the `unavailable` closures before the first
+    stress case, and why the burst is inconclusive (None when it is not). Round 3 (Codex
+    finding 2): a case starts only after the connections before it have drained."""
     tokens = [a.token for a in accounts] + list(made["burst"])
     # A burst connection uses a session of a Contributor, so it gets that Contributor's topics.
     contributor_topics = [mine for a, mine in zip(accounts, topics, strict=True) if a.contributor]
     all_topics = topics + [
         contributor_topics[i % len(contributor_topics)] for i in range(len(made["burst"]))
     ]
-    times = await phases.open_all(ctx, tokens, all_topics)
-    # Round 3 (finding 4): a viewer has no topic, so its open has no `subscribed` to wait for.
-    # Its connection is part of the burst load, but not of the timings or the count.
+    windows: list[phases.Window] = []
+    await phases.close_all(ctx)  # the steady connections: their closures belong to no case
+    if not await phases.settled(ctx):
+        return windows, 0, f"before the spread case: {NOT_DRAINED}"
+    unavailable_before_stress = ctx.closures.all().get("unavailable", 0)
+    for name in (SPREAD, *STRESS_CASES):
+        window = phases.Window(name, time.monotonic())
+        window.notes = await burst_case(ctx, name, tokens, all_topics, made, options)
+        window.end = time.monotonic()
+        windows.append(window)
+        if not window.notes["settled"]:
+            if name == SPREAD:
+                return windows, unavailable_before_stress, f"spread case: {NOT_DRAINED}"
+            window.notes["stopped"] = f"{NOT_DRAINED}. The next case did not run"
+            break
+        if name == SPREAD:
+            unavailable_before_stress = ctx.closures.all().get("unavailable", 0)
+    return windows, unavailable_before_stress, None
+
+
+async def burst_case(
+    ctx: phases.Context,
+    name: str,
+    tokens: list[str],
+    all_topics: list[list[str]],
+    made: dict[str, Any],
+    options: argparse.Namespace,
+) -> dict[str, Any]:
+    """Reconnect every client as the case says, hold, then close and drain them."""
+    started = time.monotonic()
+    # Round 2 (Codex findings 1 and 3): only the closures and errors of this case. Every
+    # connection of the case closes, and the server sees it, before the case ends.
+    before, errors_before = ctx.closures.all(), ctx.open_errors
+    notes: dict[str, Any] = {"case": STRESS_CASES.get(name, SPREAD_CASE), "stress": name != SPREAD}
+    if name == "burst_all_at_once_process":
+        child = await phases.child_burst(ctx, tokens, all_topics, options.burst)
+        times = child.pop("times", None) or [None] * len(tokens)
+        still_open = child.pop("open_at_end", None) or [False] * len(tokens)
+        notes["child"] = child
+        ctx.open_errors += int(child.get("errors", 0))
+    else:
+        if name == SPREAD:
+            delays = backoff.first_delays(len(tokens), options.burst_seed)
+            times = await phases.open_all(ctx, tokens, all_topics, delays)
+            notes["first_delay_ms"] = Summary.of([d * 1000 for d in delays]).as_dict()
+            notes["limit_checks"] = await phases.limit_checks(ctx, made["limit"])
+        else:
+            times = await phases.open_all(ctx, tokens, all_topics)
+        await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
+        still_open = [client.is_open() for client in ctx.live]  # the clients of this case
+    await phases.close_all(ctx)
+    notes["settled"] = await phases.settled(ctx)
+    notes["subscribe_errors"] = ctx.open_errors - errors_before
+    if name != SPREAD:
+        ctx.open_errors = errors_before  # a stress case is a record, not a verdict
+    notes.update(burst_counts(times, still_open, all_topics))
+    notes["closures"] = dict(ctx.closures.all() - before)
+    return notes
+
+
+def burst_counts(
+    times: list[float | None], still_open: list[bool], all_topics: list[list[str]]
+) -> dict[str, Any]:
+    """Round 3 (Codex finding 1): `reconnected` counts every client of the case, viewers too: its
+    connection opened and stayed open to the end of the hold. `subscribed` and its timings count
+    only the clients with a topic, because a viewer waits for no `subscribed`."""
     counted = with_topics(times, all_topics)
-    reconnected = [t * 1000 for t in counted if t is not None]
-    limits = await phases.limit_checks(ctx, made["limit"])
-    await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
+    subscribed = [t * 1000 for t in counted if t is not None]
     return {
-        "burst_connections": len(counted),
-        "connections_without_topic": len(tokens) - len(counted),
-        "reconnected": len(reconnected),
-        "reconnect_to_subscribed": Summary.of(reconnected).as_dict(),
-        "limit_checks": limits,
+        "burst_connections": len(times),
+        "reconnected": sum(1 for is_open in still_open if is_open),
+        "connections_with_topic": len(counted),
+        "subscribed": len(subscribed),
+        "reconnect_to_subscribed": Summary.of(subscribed).as_dict(),
     }
 
 
@@ -232,11 +321,37 @@ def with_topics(times: list[float | None], topics: list[list[str]]) -> list[floa
     return [t for t, mine in zip(times, topics, strict=True) if mine]
 
 
+def spread_problems(phase: dict[str, Any]) -> list[str]:
+    """The R-038 checks of the spread case. Every client counts, not only the subscribed ones."""
+    found = []
+    name = phase["phase"]
+    if phase.get("reconnected", 0) < phase.get("burst_connections", 0):
+        found.append(f"{name}: {phase['reconnected']} of {phase['burst_connections']} reconnected")
+    if phase.get("subscribed", 0) < phase.get("connections_with_topic", 0):
+        found.append(
+            f"{name}: {phase['subscribed']} of {phase['connections_with_topic']} subscribed"
+        )
+    if not phase.get("settled", True):
+        found.append(f"{name}: Inconclusive: {NOT_DRAINED}")
+    # `unavailable` and subscription errors have their own checks in `problems()`
+    expected = SPREAD_CLOSURES | {"unavailable"}
+    unexpected = {k: v for k, v in phase.get("closures", {}).items() if k not in expected}
+    if unexpected:
+        found.append(f"{name}: unexpected closures {unexpected}")
+    if phase.get("reload_failures"):
+        found.append(f"{name}: view reloads failed {phase['reload_failures']}")
+    return found
+
+
 def problems(result: dict[str, Any]) -> list[str]:
     """What makes the run fail: an unmeasured phase, a refused subscription, a 503, or a
     hand-off bound that did not apply (a fault to report, not to hide)."""
     found = []
+    if result.get("burst_inconclusive"):  # round 3: never a Pass
+        found.append(f"burst: Inconclusive: {result['burst_inconclusive']}")
     for phase in result["phases"]:
+        if phase.get("stress"):
+            continue  # packet 053: a labelled stress case is a record, not a verdict
         if phase["outbox_review_trigger"] == NOT_MEASURED:
             found.append(f"{phase['phase']}: no outbox lock wait was measured")
         if "503" in phase["statuses"]:
@@ -244,14 +359,14 @@ def problems(result: dict[str, Any]) -> list[str]:
         bounds = phase.get("bounds")
         if phase["phase"] == "stall" and not (bounds and bounds["all_bounds_applied"]):
             found.append(f"stall: a hand-off bound did not apply: {bounds}")
-        if phase.get("reconnected", 0) < phase.get("burst_connections", 0):
-            found.append(
-                f"burst: {phase['reconnected']} of {phase['burst_connections']} reconnected"
-            )
+        if phase["phase"] == SPREAD:
+            found.extend(spread_problems(phase))
         limits = phase.get("limit_checks")
         if limits is not None and not limits["all_expected"]:
             found.append(f"{phase['phase']}: a limit close had another code: {limits['results']}")
-    unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
+    unavailable = result.get("unavailable_before_stress")
+    if unavailable is None:
+        unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
     if unavailable:
         found.append(f"{unavailable} connections closed as unavailable (the access check failed)")
     if result.get("workload_absent"):
@@ -299,8 +414,18 @@ NOTE_KEYS = {
     "closures",
     "observed",
     "bounds",
+    "case",
+    "access_check",
+    "subscribe_errors",
+    "first_delay_ms",
+    "child",
     "burst_connections",
     "reconnected",
+    "connections_with_topic",
+    "subscribed",
+    "settled",
+    "stopped",
+    "reload_failures",
     "reconnect_to_subscribed",
     "limit_checks",
 }

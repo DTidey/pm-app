@@ -43,8 +43,18 @@ RECONCILE_QUERY_SECONDS = 1.0
 
 
 class LiveRegistry:
-    def __init__(self, engine: AsyncEngine, limits: SessionLimits, stats: LiveStats) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        limits: SessionLimits,
+        stats: LiveStats,
+        *,
+        check_engine: AsyncEngine | None = None,
+    ) -> None:
         self.engine = engine
+        # Packet 053: the reconciliation reads outside the request pool, so a full pool cannot
+        # make it fail closed. The hand-off and the deadline timer keep `engine`.
+        self.check_engine = check_engine if check_engine is not None else engine
         self.limits = limits
         self.stats = stats
         self._sessions: dict[uuid.UUID, list[LiveConnection]] = {}
@@ -130,7 +140,7 @@ class LiveRegistry:
             connection.request_close(reason)
 
     async def _valid(self, session_ids: set[uuid.UUID]) -> set[uuid.UUID]:
-        async with self.engine.connect() as connection:
+        async with self.check_engine.connect() as connection:
             return await valid_session_ids(connection, session_ids, self.limits)
 
     async def reconcile(self) -> bool:

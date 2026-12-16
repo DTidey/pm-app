@@ -6,20 +6,33 @@ Finding 7: an attempt that fails is kept, and an unmeasured phase fails the run.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import re
+from http import HTTPStatus
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Request, Response
 
-from measure import probes
-from measure.__main__ import problems, with_topics
-from measure.clients import Window, window_reloads
+import measure.__main__ as measure_main
+from measure import backoff, clients, phases, probes, watch_probe
+from measure.__main__ import burst_case, burst_phases, problems, spread_problems, with_topics
+from measure.clients import Window, reload_paths, window_reloads
 from measure.phases import (
     EXPECTED_CLOSE,
     PAD_32K,
+    Context,
     StallChange,
+    child_burst,
     stall_change_report,
     stall_report,
 )
+from measure.workload import Account
 from pm.live.handoff import BATCH_BYTES
 
 
@@ -220,3 +233,324 @@ def test_absent_account_fails_the_run() -> None:
         "workload_absent": ["fix02-user-0007"],
     }
     assert problems(result) == ["workload accounts that did not take part: ['fix02-user-0007']"]
+
+
+# ---- packet 053: the reconnect spread ----
+
+LIVE_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "live.ts"
+
+
+def _ts_constant(source: str, name: str) -> float:
+    match = re.search(rf"export const {name} = ([0-9_]+);", source)
+    assert match, name
+    return float(match.group(1).replace("_", ""))
+
+
+# AC6: the burst tool uses the delay rule of the web client
+def test_backoff_matches_the_web_client() -> None:
+    source = LIVE_TS.read_text("utf-8")
+    assert _ts_constant(source, "MIN_RETRY_MS") == backoff.MIN_RETRY_SECONDS * 1000
+    assert _ts_constant(source, "MAX_RETRY_MS") == backoff.MAX_RETRY_SECONDS * 1000
+    assert (
+        _ts_constant(source, "FIRST_RETRY_CEILING_MS") == backoff.FIRST_RETRY_CEILING_SECONDS * 1000
+    )
+    # The same formula: full jitter from the floor to the doubled ceiling
+    assert "FIRST_RETRY_CEILING_MS * 2 ** attempt" in source
+    assert "MIN_RETRY_MS + random() * (ceiling - MIN_RETRY_MS)" in source
+
+
+# AC6: the first window is 1 to 5 seconds, the ceiling doubles up to 30 seconds
+def test_retry_delay_window() -> None:
+    assert backoff.retry_delay(0, lambda: 0.0) == 1.0
+    assert backoff.retry_delay(0, lambda: 0.5) == 3.0
+    assert backoff.retry_delay(0, lambda: 1.0) == 5.0
+    assert [backoff.retry_delay(n, lambda: 1.0) for n in range(5)] == [5, 10, 20, 30, 30]
+    # Adversarial: a huge attempt number stays inside 1 to 30 seconds
+    assert 1.0 <= backoff.retry_delay(10_000, lambda: 0.999) <= 30.0
+
+
+# AC7: the spread case draws its delays from a seed, over the whole first window
+def test_spread_delays_are_seeded() -> None:
+    delays = backoff.first_delays(100, 53)
+    assert delays == backoff.first_delays(100, 53)
+    assert delays != backoff.first_delays(100, 54)
+    assert all(1.0 <= d < 5.0 for d in delays)
+    assert min(delays) < 1.5 and max(delays) > 4.5
+    # Adversarial: almost every client has its own delay (whole milliseconds, as in the browser),
+    # unlike the old 1-second first retry
+    assert len(set(delays)) >= 95
+
+
+# AC7: both processes reload the same paths
+def test_reload_paths() -> None:
+    assert reload_paths("project-board:p", None) == ["/api/v1/projects/p/board"]
+    assert reload_paths("project-board:p", "todo") == ["/api/v1/projects/p/board/columns/todo"]
+    assert reload_paths("task:t", None) == ["/api/v1/tasks/t", "/api/v1/tasks/t/activity"]
+    assert reload_paths("user:u", None) == ["/api/v1/me/notifications/unread-count"]
+    assert reload_paths("team-board:x", None) == []
+
+
+# AC7: the child process reads its job on standard input and answers in JSON
+async def test_child_job_round_trip() -> None:
+    ctx = cast(Context, SimpleNamespace(url="ws://127.0.0.1:9/api/v1/live", origin="o"))
+    result = await child_burst(ctx, [], [], 0.0)
+    assert result == {
+        "times": [],
+        "open_at_end": [],
+        "reloads": 0,
+        "reload_failures": 0,
+        "errors": 0,
+    }
+
+
+def _burst(name: str, stress: bool, **extra: object) -> dict[str, object]:
+    return _phase(name, 5, stress=stress, burst_connections=100, **extra)
+
+
+# AC8: a stress case that fails its reconnects or gets 503 does not fail the run
+def test_stress_case_does_not_fail_the_run() -> None:
+    stress = _burst("burst_all_at_once", True, reconnected=10)
+    stress["statuses"] = {"200": 10, "503": 4}
+    result = {
+        "phases": [_burst("burst", False, reconnected=100), stress],
+        "subscribe_errors": 0,
+        "unavailable_before_stress": 0,
+        "closures_whole_run": {"unavailable": 90},
+    }
+    assert problems(result) == []
+
+
+# AC8: the same faults in the spread case fail the run
+def test_spread_case_failure_fails_the_run() -> None:
+    result = {
+        "phases": [_burst("burst", False, reconnected=97)],
+        "subscribe_errors": 0,
+        "unavailable_before_stress": 3,
+    }
+    assert problems(result) == [
+        "burst: 97 of 100 reconnected",
+        "3 connections closed as unavailable (the access check failed)",
+    ]
+
+
+# AC8 adversarial: unavailable closures that come only in the stress cases do not fail the run,
+# but a run without the key (packet 033 results) still counts the whole run
+def test_unavailable_in_stress_does_not_fail_the_run() -> None:
+    base = {"phases": [_burst("burst", False, reconnected=100)], "subscribe_errors": 0}
+    stress_only = {**base, "unavailable_before_stress": 0, "closures_whole_run": {"unavailable": 5}}
+    assert problems(stress_only) == []
+    old_result = {**base, "closures_whole_run": {"unavailable": 5}}
+    assert problems(old_result) == ["5 connections closed as unavailable (the access check failed)"]
+
+
+# ---- packet 053 round 2: the access check timings and Codex round 1 findings 1 to 3 ----
+
+
+# AC15: the probe report gives the pool wait, the query time and the time for each connection
+def test_watch_probe_report() -> None:
+    samples = watch_probe.WatchSamples()
+    samples.pool_waits += [(1.0, 2.0), (2.0, 300.0), (9.0, 50.0)]
+    samples.examinations += [
+        watch_probe.Examined(2.0, 400.0, 300.0, 100, 20, 200, True),
+        watch_probe.Examined(3.0, 2000.0, 1500.0, 100, 20, 200, False),
+    ]
+    samples.failed_closed.append(4.0)
+    report = samples.report(0.0, 5.0)
+    assert report["pool_wait"]["count"] == 2 and report["pool_wait"]["max_ms"] == 300.0
+    assert report["examination_queries"]["max_ms"] == 100.0  # 400 ms less 300 ms pool wait
+    assert report["per_connection"]["max_ms"] == 4.0
+    assert report["unfinished_examinations"] == 1
+    assert report["unfinished_examination_pool_wait"]["max_ms"] == 1500.0
+    assert report["connections_max"] == 100 and report["failed_closed"] == 1
+    # Adversarial: a sample outside the window does not count
+    assert samples.report(5.0, 10.0)["pool_wait"]["count"] == 1
+
+
+def _case_context() -> phases.Context:
+    """A burst case context with the closures of an earlier case already counted."""
+    ctx = SimpleNamespace(open_errors=0, closures=probes.KeptCounter(), live=[])
+    ctx.closures.update({"unavailable": 7})  # an earlier case: not counted in this one
+    return cast(phases.Context, ctx)
+
+
+def _patch_case(
+    monkeypatch: pytest.MonkeyPatch, ctx: phases.Context, errors: int, closures: dict[str, int]
+) -> None:
+    async def open_all(
+        ctx_: object, tokens: list[str], topics: object, delays: object = None
+    ) -> list[float]:
+        ctx.open_errors += errors
+        return [0.5 for _ in tokens]
+
+    async def close_all(ctx_: object) -> None:
+        ctx.closures.update(closures)
+
+    async def nothing(*args: object) -> object:
+        return {"results": [], "all_expected": True} if args and args[-1] == ["limit"] else True
+
+    monkeypatch.setattr(phases, "open_all", open_all)
+    monkeypatch.setattr(phases, "close_all", close_all)
+    monkeypatch.setattr(phases, "settled", nothing)
+    monkeypatch.setattr(phases, "hold", nothing)
+    monkeypatch.setattr(phases, "limit_checks", nothing)
+
+
+_OPTIONS = cast(argparse.Namespace, SimpleNamespace(burst=0.0, burst_seed=53))
+_TOKENS, _TOPICS = ["a", "b"], [["project-board:p"], ["project-board:q"]]
+
+
+# AC16 (Codex finding 1): the subscription errors of a stress case stay in its own record
+async def test_stress_errors_do_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=2, closures={})
+    made = {"limit": ["limit"]}
+    stress = await burst_case(ctx, "burst_all_at_once", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert stress["subscribe_errors"] == 2 and ctx.open_errors == 0
+    spread = await burst_case(ctx, "burst", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert spread["subscribe_errors"] == 2 and ctx.open_errors == 2
+
+
+# AC16 (Codex finding 3): a case counts the closures of its own connections only, after its close
+async def test_case_counts_only_its_closures(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=0, closures={"disconnected": 2})
+    made = {"limit": ["limit"]}
+    notes = await burst_case(ctx, "burst_all_at_once", _TOKENS, _TOPICS, made, _OPTIONS)
+    assert notes["closures"] == {"disconnected": 2}  # not the 7 unavailable of an earlier case
+
+
+class _ClosingSocket:
+    """A connection that the server closes at the first send, as during `hello`."""
+
+    close_code, close_reason = 1011, "gone"
+
+    async def send(self, message: str) -> None:
+        raise ConnectionClosed(None, None)
+
+
+# AC16 (Codex finding 2): a close during hello is a failed open, and the tool goes on
+async def test_close_during_hello_is_a_failed_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def connect(*args: object, **kwargs: object) -> _ClosingSocket:
+        return _ClosingSocket()
+
+    monkeypatch.setattr(clients, "connect", connect)
+    client = clients.LiveClient("ws://x/api/v1/live", "o", "token", ["user:u"], clients.Frames())
+    assert await client.open(lambda *args: asyncio.sleep(0)) is None
+    assert client.refused == 1
+
+
+# ---- packet 053 round 3: Codex findings 1 and 2 ----
+
+
+class _FakeClient:
+    def __init__(self, open_at_end: bool) -> None:
+        self.open_at_end = open_at_end
+
+    def is_open(self) -> bool:
+        return self.open_at_end
+
+
+# Codex round 3, finding 1: a real handshake refused with 503 is a failed open, also for a viewer
+async def test_refused_handshake_is_not_open() -> None:
+    def refuse(connection: ServerConnection, request: Request) -> Response:
+        return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "busy\n")
+
+    async def handler(connection: ServerConnection) -> None:
+        await connection.wait_closed()
+
+    async with serve(handler, "127.0.0.1", 0, process_request=refuse) as server:
+        port = server.sockets[0].getsockname()[1]
+        viewer = clients.LiveClient(
+            f"ws://127.0.0.1:{port}/api/v1/live", "o", "token", [], clients.Frames()
+        )
+        assert await viewer.open(lambda *args: asyncio.sleep(0)) is None
+    assert viewer.refused == 1 and not viewer.is_open()
+
+
+# Codex round 3, finding 1: one viewer refused in the spread case fails the case. Its count is
+# "2 of 3 reconnected", apart from "2 of 2 subscribed"
+async def test_refused_viewer_fails_the_spread_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=0, closures={"disconnected": 2})
+    topics = [["project-board:p"], ["project-board:q"], []]  # the third client is a viewer
+
+    async def open_all(
+        ctx_: object, tokens: list[str], topics_: object, delays: object = None
+    ) -> list[float | None]:
+        ctx.live.extend([_FakeClient(True), _FakeClient(True), _FakeClient(False)])  # type: ignore[list-item]
+        return [0.5, 0.6, None]
+
+    monkeypatch.setattr(phases, "open_all", open_all)
+    notes = await burst_case(ctx, "burst", ["a", "b", "v"], topics, {"limit": []}, _OPTIONS)
+    assert (notes["reconnected"], notes["burst_connections"]) == (2, 3)
+    assert (notes["subscribed"], notes["connections_with_topic"]) == (2, 2)
+    assert spread_problems({"phase": "burst", **notes}) == ["burst: 2 of 3 reconnected"]
+
+
+def _accounts() -> list[Account]:
+    return [Account("fix02-user-0001", True, "a"), Account("fix02-user-0060", False, "v")]
+
+
+def _patch_phases(
+    monkeypatch: pytest.MonkeyPatch, first_drain: bool, drained: dict[str, bool]
+) -> list[str]:
+    """Each case reports `drained[name]` as its drain result. Return the cases that ran."""
+    ran: list[str] = []
+    drains = iter([first_drain])
+
+    async def close_all(ctx_: object) -> None:
+        return None
+
+    async def settled(ctx_: object) -> bool:
+        return next(drains)
+
+    async def case(ctx_: object, name: str, *args: object) -> dict[str, object]:
+        ran.append(name)
+        return {"settled": drained[name]}
+
+    monkeypatch.setattr(phases, "close_all", close_all)
+    monkeypatch.setattr(phases, "settled", settled)
+    monkeypatch.setattr(measure_main, "burst_case", case)
+    return ran
+
+
+_TOPICS_2 = [["project-board:p"], []]
+
+
+# Codex round 3, finding 2: a spread case that does not drain is Inconclusive, never Pass, and no
+# stress case runs after it
+async def test_spread_drain_timeout_is_inconclusive(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = _patch_phases(monkeypatch, True, {"burst": False})
+    ctx = _case_context()
+    windows, _, inconclusive = await burst_phases(
+        ctx, _accounts(), _TOPICS_2, {"burst": [], "limit": []}, _OPTIONS
+    )
+    assert ran == ["burst"] and len(windows) == 1
+    assert inconclusive is not None and inconclusive.startswith("spread case")
+    result = {"phases": [], "subscribe_errors": 0, "burst_inconclusive": inconclusive}
+    assert problems(result)[0].startswith("burst: Inconclusive: spread case")
+
+
+# Codex round 3, finding 2: when the connections before the spread case do not drain, no case
+# runs, and the burst is Inconclusive
+async def test_drain_timeout_before_spread_is_inconclusive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran = _patch_phases(monkeypatch, False, {})
+    windows, _, inconclusive = await burst_phases(
+        _case_context(), _accounts(), _TOPICS_2, {"burst": [], "limit": []}, _OPTIONS
+    )
+    assert ran == [] and windows == []
+    assert inconclusive is not None and inconclusive.startswith("before the spread case")
+
+
+# Codex round 3, finding 2: a stress case that does not drain is recorded in its own report and
+# stops the burst before the next case. It does not fail the run
+async def test_stress_drain_timeout_stops_the_next_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    drained = {"burst": True, "burst_all_at_once": False, "burst_all_at_once_process": True}
+    ran = _patch_phases(monkeypatch, True, drained)
+    windows, _, inconclusive = await burst_phases(
+        _case_context(), _accounts(), _TOPICS_2, {"burst": [], "limit": []}, _OPTIONS
+    )
+    assert ran == ["burst", "burst_all_at_once"] and inconclusive is None
+    assert "did not run" in windows[1].notes["stopped"]

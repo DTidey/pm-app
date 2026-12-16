@@ -50,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -793,6 +794,8 @@ test("a create that answers 401 session_changed after a purge ends the session",
 // Round 8 (finding 2, AC2): after a close before the first valid frame, the next retry waits for
 // the /me answer. A wake event and the retry delay open no socket while /me is held
 test("after a close before the first valid frame, no socket opens until /me answers", async () => {
+  // Packet 053: at 0 the retry after the /me answer waits 1 second, inside the 3-second wait below.
+  vi.spyOn(Math, "random").mockReturnValue(0);
   const held = deferred();
   let reads = 0;
   stubApi({

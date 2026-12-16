@@ -2,9 +2,11 @@
 import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
+  FIRST_RETRY_CEILING_MS,
   LiveClient,
   type LiveOptions,
   MAX_RETRY_MS,
+  MIN_RETRY_MS,
   type SubscriptionHandlers,
   WATCHDOG_MS,
   retryDelay,
@@ -185,7 +187,8 @@ test("after a close the client reconnects with backoff, and subscribes again wit
   expect(options.onCheckSession).not.toHaveBeenCalled();
 });
 
-test("the backoff doubles with jitter from 1 to 30 seconds, and the first valid frame resets it", async () => {
+// Packet 053 AC3: with `random` at its top, each wait is the ceiling: 5 seconds, doubled each time
+test("the backoff ceiling doubles from 5 to 30 seconds, and the first valid frame resets it", async () => {
   start(() => 1);
   const waits: number[] = [];
   for (let attempt = 0; attempt < 7; attempt++) {
@@ -199,25 +202,62 @@ test("the backoff doubles with jitter from 1 to 30 seconds, and the first valid 
     }
     waits.push(waited);
   }
-  expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+  expect(waits).toEqual([5000, 10000, 20000, 30000, 30000, 30000, 30000]);
   expect(options.onCheckSession).toHaveBeenCalledTimes(7);
   server.last.open();
   server.last.frame({ type: "heartbeat" });
   server.last.serverClose(1006);
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(server.sockets).toHaveLength(8);
+  await vi.advanceTimersByTimeAsync(1);
   expect(server.sockets).toHaveLength(9);
 });
 
-test("retryDelay stays within half and all of the ceiling, and never under 1 second", () => {
-  for (const random of [0, 0.25, 0.5, 0.999]) {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const ceiling = Math.min(MAX_RETRY_MS, 1000 * 2 ** attempt);
+// Packet 053 AC1: before, every first retry waited exactly 1 second, so a herd came back together
+test("the first retry delay covers the whole window from 1 to 5 seconds", () => {
+  expect(FIRST_RETRY_CEILING_MS).toBe(5000);
+  expect(retryDelay(0, () => 0)).toBe(1000);
+  expect(retryDelay(0, () => 0.25)).toBe(2000);
+  expect(retryDelay(0, () => 0.5)).toBe(3000);
+  expect(retryDelay(0, () => 1)).toBe(5000);
+  const draws = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.999];
+  const delays = draws.map((value) => retryDelay(0, () => value));
+  expect(new Set(delays).size).toBe(draws.length);
+  expect(Math.min(...delays)).toBe(1000);
+  expect(Math.max(...delays)).toBeGreaterThan(4990);
+  start();
+});
+
+// Packet 053 AC2: full jitter. The floor stays 1 second, the ceiling doubles up to 30 seconds
+test("retryDelay stays from 1 second to the doubled ceiling, at most 30 seconds", () => {
+  const ceilings: number[] = [];
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const ceiling = Math.min(MAX_RETRY_MS, FIRST_RETRY_CEILING_MS * 2 ** attempt);
+    ceilings.push(retryDelay(attempt, () => 1));
+    for (const random of [0, 0.25, 0.5, 0.999]) {
       const delay = retryDelay(attempt, () => random);
-      expect(delay).toBeGreaterThanOrEqual(Math.max(1000, ceiling / 2));
+      expect(delay).toBeGreaterThanOrEqual(MIN_RETRY_MS);
       expect(delay).toBeLessThanOrEqual(ceiling);
     }
   }
+  expect(ceilings.slice(0, 5)).toEqual([5000, 10000, 20000, 30000, 30000]);
+  // Adversarial: a huge attempt number stays at 30 seconds, never Infinity or NaN
+  expect(retryDelay(5000, () => 0.999)).toBeLessThanOrEqual(MAX_RETRY_MS);
+  expect(retryDelay(5000, () => 0)).toBe(MIN_RETRY_MS);
   start();
+});
+
+// Packet 053 AC3: the client waits the drawn delay, here 3 seconds, before the first reconnect
+test("the first reconnect waits the drawn delay, not 1 second", async () => {
+  start(() => 0.5);
+  client.subscribe(TOPIC, handlers());
+  server.accept();
+  server.last.serverClose(1012);
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(server.sockets).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(server.sockets).toHaveLength(2);
+  expect(options.onCheckSession).not.toHaveBeenCalled();
 });
 
 test("a visibility change to visible and an online event end a reconnect wait at once", async () => {
@@ -346,9 +386,9 @@ test.each([
 ])("%s counts for nothing: no backoff reset and no watchdog rearm", async (_name, data) => {
   start(() => 1);
   client.subscribe(TOPIC, handlers());
-  // Two closes before any valid frame raise the backoff to 2 seconds
+  // Two closes before any valid frame raise the backoff ceiling to 10 seconds (packet 053)
   server.last.serverClose(1006);
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(5000);
   server.last.open();
   await vi.advanceTimersByTimeAsync(WATCHDOG_MS - 1000);
   server.last.frame(data);
@@ -356,8 +396,8 @@ test.each([
   // The watchdog of the open still fired at 60 seconds: the ignored frame did not rearm it
   expect(server.last.closedBy).toBe(4000);
   expect(options.onCheckSession).toHaveBeenCalledTimes(2);
-  // The retry waits 2 seconds, not 1: the backoff was not reset
-  await vi.advanceTimersByTimeAsync(1999);
+  // The retry waits 10 seconds, not 5: the backoff was not reset
+  await vi.advanceTimersByTimeAsync(9999);
   expect(server.sockets).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(1);
   expect(server.sockets).toHaveLength(3);

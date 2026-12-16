@@ -3,9 +3,10 @@
 // that gets one reads its data again through the REST routes.
 //
 // The client sends `hello` with the CSRF token first, then one `subscribe` for each subscription,
-// each with a new `sub` ID. After a close it reconnects with exponential backoff and jitter, from
-// 1 to 30 seconds (P, ARCHITECTURE.md 6.8). A 4001 close means that the session ended: the client
-// stops and tells the app, which hides the content and reads /me (AT-108, AC-29 rule 7).
+// each with a new `sub` ID. After a close it reconnects with exponential backoff and full jitter,
+// from 1 to 30 seconds (P, ARCHITECTURE.md 6.8, packet 053). A 4001 close means that the session
+// ended: the client stops and tells the app, which hides the content and reads /me (AT-108,
+// AC-29 rule 7).
 
 export const LIVE_PATH = "/api/v1/live";
 export const LIVE_SUBPROTOCOL = "pm.live.v1";
@@ -19,14 +20,18 @@ const CLIENT_CLOSE = 4000;
 // P (ARCHITECTURE.md 6.8): exponential backoff with jitter, 1 to 30 seconds.
 export const MIN_RETRY_MS = 1_000;
 export const MAX_RETRY_MS = 30_000;
+// P (packet 053): the ceiling of the first retry. Clients that lose their connection together, for
+// example at a deploy, spread their first reconnect over 1 to 5 seconds (R-038 reconnect burst).
+export const FIRST_RETRY_CEILING_MS = 5_000;
 // New (spec 025 section h): 60 seconds without any frame is a lost connection.
 export const WATCHDOG_MS = 60_000;
 
-// The wait before retry `attempt` (0, 1, 2, ...): a random time between half and all of
-// min(30 s, 1 s x 2^attempt), and at least 1 second.
+// The wait before retry `attempt` (0, 1, 2, ...): a uniform random time from 1 second to
+// min(30 s, 5 s x 2^attempt). The whole window is random (full jitter), so a herd stays spread
+// on every attempt, also when the first attempts fail together at a restart.
 export function retryDelay(attempt: number, random: () => number): number {
-  const ceiling = Math.min(MAX_RETRY_MS, MIN_RETRY_MS * 2 ** attempt);
-  return Math.max(MIN_RETRY_MS, Math.round(ceiling * (0.5 + 0.5 * random())));
+  const ceiling = Math.min(MAX_RETRY_MS, FIRST_RETRY_CEILING_MS * 2 ** attempt);
+  return Math.round(MIN_RETRY_MS + random() * (ceiling - MIN_RETRY_MS));
 }
 
 // The part of the browser WebSocket that the client uses, so a test can give a fake one.

@@ -38,7 +38,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.dependencies import UnauthenticatedError
 from pm.live.affected import inbox_affected
@@ -94,8 +94,11 @@ Row = tuple[int, str, Mapping[str, Any]]
 
 
 class AccessWatcher:
-    def __init__(self, registry: LiveRegistry) -> None:
+    def __init__(self, registry: LiveRegistry, engine: AsyncEngine | None = None) -> None:
         self._registry = registry
+        # Packet 053: the engine of every read of the watcher. The application gives it the pool
+        # of the live checks (`create_live_check_engine()`), so requests cannot take it.
+        self.engine = engine if engine is not None else registry.engine
         self._wake = asyncio.Event()
         self._seen: int | None = None  # the last revision value read
         self._examined: int | None = None  # the revision of the last examination snapshot
@@ -219,7 +222,7 @@ class AccessWatcher:
     async def _read_revision(self) -> int:
         """The disclosure revision. It only decides whether an examination runs. Round 3: the
         hub wait target comes from the examination snapshots, not from here (rule R1)."""
-        async with self._registry.engine.connect() as connection:
+        async with self.engine.connect() as connection:
             return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
 
     async def _examine(self, entries: list[Entry], revision: int) -> Examination:
@@ -232,7 +235,7 @@ class AccessWatcher:
         seen: list[int] = []
         for user_id, user_entries in by_user.items():
             try:
-                async with actor_snapshot(self._registry.engine, user_id) as (connection, actor):
+                async with actor_snapshot(self.engine, user_id) as (connection, actor):
                     seen.append(actor.disclosure_revision)
                     # Round 3 (finding 3, rule R1): the hub wait target from this snapshot. A
                     # change commits its revision and its events together, so the target covers

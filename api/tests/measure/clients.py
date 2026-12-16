@@ -27,6 +27,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.client import ClientProtocol
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.http11 import Response
+from websockets.protocol import State
 from websockets.typing import Origin, Subprotocol
 from websockets.uri import parse_uri
 
@@ -48,6 +49,22 @@ class Window:
 
     columns: set[str] = field(default_factory=set)
     whole: bool = False
+
+
+def reload_paths(topic: str, column: str | None) -> list[str]:
+    """The GET paths of the web client's reload: a board reloads one column, or the whole board
+    after `subscribed`. A task reloads the task and its activity. Packet 053: one rule for the
+    in-process clients and the clients of the child process."""
+    kind, _, ident = topic.partition(":")
+    if kind == "project-board":
+        if column is not None:
+            return [f"/api/v1/projects/{ident}/board/columns/{column}"]
+        return [f"/api/v1/projects/{ident}/board"]
+    if kind == "task":
+        return [f"/api/v1/tasks/{ident}", f"/api/v1/tasks/{ident}/activity"]
+    if kind == "user":  # packet 032: the unread count (the inbox is not open)
+        return ["/api/v1/me/notifications/unread-count"]
+    return []
 
 
 def window_reloads(window: Window) -> list[str | None]:
@@ -96,10 +113,16 @@ class LiveClient:
         except InvalidStatus, OSError, TimeoutError:
             self.refused += 1
             return None
-        await self.client.send(json.dumps({"type": "hello", "csrf_token": csrf_token(self.token)}))
         subs = {f"s{index}": topic for index, topic in enumerate(self.topics)}
-        for sub, topic in subs.items():
-            await self.client.send(json.dumps({"type": "subscribe", "sub": sub, "topic": topic}))
+        try:
+            hello = {"type": "hello", "csrf_token": csrf_token(self.token)}
+            await self.client.send(json.dumps(hello))
+            for sub, topic in subs.items():
+                message = {"type": "subscribe", "sub": sub, "topic": topic}
+                await self.client.send(json.dumps(message))
+        except ConnectionClosed:  # round 2 (Codex finding 2): a failed open, not a stopped tool
+            self.refused += 1
+            return None
         if not await self._confirmed(set(subs)):
             return None
         self.subscribed_in = time.monotonic() - started
@@ -107,6 +130,11 @@ class LiveClient:
         self.loads = [asyncio.create_task(self._load(refetch, t, None)) for t in subs.values()]
         self.reader = asyncio.create_task(self._read(subs, refetch))
         return self.subscribed_in
+
+    def is_open(self) -> bool:
+        """Round 3 (Codex finding 1): the handshake succeeded and the server has not closed the
+        connection. It also holds for a viewer, which waits for no `subscribed`."""
+        return self.client is not None and self.client.state is State.OPEN
 
     async def _confirmed(self, pending: set[str]) -> bool:
         assert self.client is not None  # nosec B101 - test-only tool
@@ -167,7 +195,9 @@ class LiveClient:
             with contextlib.suppress(ConnectionClosed, OSError):
                 await self.client.close()
         if self.reader is not None:
-            with contextlib.suppress(asyncio.CancelledError):
+            # Round 3: a reader that does not end in time does not stop the tool. The drain
+            # check of the case (`phases.settled`) then decides.
+            with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(self.reader, OPEN_SECONDS)
         for load in self.loads:
             load.cancel()

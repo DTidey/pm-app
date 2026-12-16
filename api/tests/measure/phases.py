@@ -6,9 +6,10 @@ memberships of spare Contributors at a fixed interval (access changes, ARCHITECT
 
 1. steady: the workload and one live connection for each workload account
 2. slow: the same, plus slow clients that subscribe to the largest board and never read
-3. burst: every live connection closes at once, then all reconnect at once with extra
-   connections, and some clients send an oversized message or too many messages (ARCHITECTURE.md
-   6.8 limits).
+3. burst: every live connection closes at once, then all reconnect with extra connections, and
+   some clients send an oversized message or too many messages (ARCHITECTURE.md 6.8 limits).
+   Packet 053: the verdict case waits the first reconnect delay of the web client. Two stress
+   cases reconnect all at once: in this process, and from a separate process.
 """
 
 from __future__ import annotations
@@ -16,19 +17,23 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import socket
+import sys
 import time
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy import text
 
 import asgi_client
+import pm
 from live_support import session_id_of, until
-from measure import clients, database, probes
+from measure import clients, database, probes, watch_probe
 from measure.stats import WRITE_THRESHOLD_MS, Summary
 from measure.workload import CSRF_HEADER, MARKER, Account, Driver, Response
 from pm.auth.cookies import SESSION_COOKIE
@@ -90,28 +95,23 @@ class Context:
     access_times: list[tuple[float, float, int]] = field(default_factory=list)
     live: list[clients.LiveClient] = field(default_factory=list)
     reloads: int = 0
+    # Round 3: (monotonic time, status) of each reload that did not answer 200
+    reload_failures: list[tuple[float, int]] = field(default_factory=list)
     open_errors: int = 0
     closures: probes.KeptCounter = field(default_factory=probes.KeptCounter)
+    watch: watch_probe.WatchSamples | None = None  # packet 053: the access check timings
 
     async def refetch(self, token: str, topic: str, column: str | None) -> None:
         """The web client's reload: background, so no user marker. A board reloads one column,
         or the whole board after `subscribed`. A task reloads the task and its activity."""
-        kind, _, ident = topic.partition(":")
-        if kind == "project-board":
-            paths = [f"/api/v1/projects/{ident}/board"]
-            if column is not None:
-                paths = [f"/api/v1/projects/{ident}/board/columns/{column}"]
-        elif kind == "task":
-            paths = [f"/api/v1/tasks/{ident}", f"/api/v1/tasks/{ident}/activity"]
-        elif kind == "user":  # packet 032: the unread count (the inbox is not open)
-            paths = ["/api/v1/me/notifications/unread-count"]
-        else:
-            return
+        paths = clients.reload_paths(topic, column)
         headers = {CSRF_HEADER: csrf_token(token)}
         for path in paths:
-            await asgi_client.request(
+            answer = await asgi_client.request(
                 self.app, "GET", path, headers=headers, cookies={SESSION_COOKIE: token}
             )
+            if answer.status != 200:
+                self.reload_failures.append((time.monotonic(), answer.status))
         self.reloads += len(paths)
 
 
@@ -196,17 +196,78 @@ async def spare_memberships(ctx: Context) -> list[tuple[uuid.UUID, uuid.UUID]]:
         return [(row.team_id, row.user_id) for row in rows]
 
 
-async def open_all(ctx: Context, tokens: list[str], topics: list[list[str]]) -> list[float | None]:
-    """Open one live client for each token at once. Return each time to `subscribed`."""
+async def open_all(
+    ctx: Context,
+    tokens: list[str],
+    topics: list[list[str]],
+    delays: list[float] | None = None,
+) -> list[float | None]:
+    """Open one live client for each token, at once or after its own delay in seconds (packet
+    053). Return each time from the start of the new connection to its last `subscribed`."""
     opened = [
         clients.LiveClient(ctx.url, ctx.origin, token, mine, ctx.frames)
         for token, mine in zip(tokens, topics, strict=True)
     ]
     ctx.live.extend(opened)
+    waits = delays if delays is not None else [0.0] * len(opened)
+
+    async def after(client: clients.LiveClient, delay: float) -> float | None:
+        if delay > 0:
+            await asyncio.sleep(delay)
+        return await client.open(ctx.refetch)
+
     try:
-        return list(await asyncio.gather(*(client.open(ctx.refetch) for client in opened)))
+        return list(
+            await asyncio.gather(*(after(c, d) for c, d in zip(opened, waits, strict=True)))
+        )
     finally:
         ctx.open_errors += sum(client.errors for client in opened)
+
+
+def child_job(
+    ctx: Context, tokens: list[str], topics: list[list[str]], hold_seconds: float
+) -> dict[str, Any]:
+    """The job of `measure.burst_child`: every client opens at once (packet 053)."""
+    return {
+        "url": ctx.url,
+        "origin": ctx.origin,
+        "clients": [{"token": t, "topics": m} for t, m in zip(tokens, topics, strict=True)],
+        "delays": None,
+        "hold_seconds": hold_seconds,
+    }
+
+
+async def child_burst(
+    ctx: Context, tokens: list[str], topics: list[list[str]], hold_seconds: float
+) -> dict[str, Any]:
+    """Run the burst clients in a separate process. The tokens go on standard input."""
+    # The child imports `measure` (api/tests) and `pm` (api/src), as this process does.
+    paths = [str(Path(__file__).parents[1]), str(Path(pm.__file__).parents[1])]
+    inherited = os.environ.get("PYTHONPATH")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([*paths, *filter(None, [inherited])])}
+    limit = hold_seconds + CHILD_GRACE_SECONDS
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "measure.burst_child",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    job = json.dumps(child_job(ctx, tokens, topics, hold_seconds)).encode()
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(job), limit)
+    except TimeoutError:  # round 3: a child that hangs stops neither the tool nor the record
+        process.kill()  # the child of this tool only
+        await process.wait()
+        return {"child_failed": f"no result after {limit:.0f} seconds"}
+    if process.returncode != 0:
+        return {"child_failed": f"exit status {process.returncode}"}
+    try:
+        result: dict[str, Any] = json.loads(out)
+    except ValueError:
+        return {"child_failed": "no JSON result"}
+    return result
 
 
 async def close_all(ctx: Context) -> None:
@@ -216,6 +277,20 @@ async def close_all(ctx: Context) -> None:
 
 async def hold(seconds: float) -> None:
     await asyncio.sleep(seconds)
+
+
+SETTLE_SECONDS = 10.0
+CHILD_GRACE_SECONDS = 60.0  # the child start, its opens and its closes after the hold
+
+
+async def settled(ctx: Context) -> bool:
+    """Round 2 (Codex finding 3): wait until the server holds no live connection, so the closures
+    of one case are counted in that case. False when connections stay after 10 seconds."""
+    registry = ctx.app.state.live_registry
+    end = time.monotonic() + SETTLE_SECONDS
+    while len(registry) and time.monotonic() < end:
+        await asyncio.sleep(0.05)
+    return not len(registry)
 
 
 async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[str, Any]:
@@ -310,6 +385,10 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
         "access_change_request": Summary.of([ms for _, ms, _ in access]).as_dict(),
         "access_change_statuses": dict(Counter(str(status) for _, _, status in access)),
         "event_frames": sum(1 for at in ctx.frames.arrivals if s <= at < e),
+        "access_check": ctx.watch.report(s, e) if ctx.watch is not None else None,
+        "reload_failures": dict(
+            Counter(str(status) for at, status in ctx.reload_failures if s <= at < e)
+        ),
         **window.notes,
     }
 

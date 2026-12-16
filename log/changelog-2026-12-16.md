@@ -76,3 +76,85 @@
 - uv reads its Python download list from `download-metadata.json` in its release. uv 0.13.15 is the first release that lists 3.14.11. The local uv is 0.13.9.
 - The CI and E2E workflows use `astral-sh/setup-uv` without a version, so they get the latest uv (0.13.16 on 2026-12-16).
 - The `app-build` stage keeps uv 0.13.9. It uses the Python of the base image and downloads nothing.
+# Packet 053, reconnect spread
+
+## Why full jitter and not only a jittered first attempt
+- The old rule took a random time from half to all of the ceiling. With a 1-second first ceiling and a 1-second floor, the first attempt had no jitter at all.
+- At an API restart the first attempts of many clients can fail together. With a narrow window the second attempt is a burst again. A random time over the whole window from 1 second spreads every attempt.
+- Only `retryDelay()` changes. The floor stays 1 second and the ceiling stays 30 seconds, as ARCHITECTURE.md 6.8 says.
+
+## Why the first window is 1 to 5 seconds
+- The all-at-once burst of packet 033 needed up to 3.0 seconds to subscribe. The access check of the hub fails closed after 4 seconds.
+- A 4-second window spreads the arrivals over more time than the herd needed. A user who loses one connection still waits at most 5 seconds.
+- A longer window brings a reconnect change of AT-130 closer to its 10-second miss limit, and makes every single reconnect slower.
+
+## Why the spread applies to every reconnect
+- At a 5% share, the 10 reconnect changes of AT-130 are the 10 largest values, before and after this packet. The p95 is the 190th of 200 values, so a longer reconnect does not change it.
+- A rule for "server closes only" adds a branch with no gain. The only close that the client starts is the watchdog close, and it follows a lost connection too.
+
+## Why `visibilitychange` and `online` keep no delay
+- Spec 025 asks for an immediate reconnect. One user or one device starts these events, so they do not come together at a deploy.
+- A network return for a whole site is the exception. The spec records it as an open risk.
+
+## Why a separate process for one stress case
+- In packet 033 the burst clients shared the event loop of the server. Their work counted in the server timings.
+- The child process runs the same client code. It reloads through HTTP on the same Uvicorn server, because it cannot call the application in process.
+- The tokens go to the child on standard input, so no process argument holds a token.
+
+# Packet 053, round 2
+
+## Why the access check failed closed
+- One examination opens one snapshot for each user, and each snapshot takes a connection from the request pool. 20 users give 20 pool checkouts.
+- In the burst, the board loads held the 15 request connections. One checkout of the check waited up to 684 ms.
+- 20 waits of this size fill the 2-second bound of the examination. Two failed ticks reach the 4-second limit, and the hub closes every connection.
+- The probe ruled out the other candidates. A finished examination took about 80 ms, and the event loop was late by at most 117 ms.
+
+## Why own connections and not a reserved share
+- SQLAlchemy has no reserved share inside one pool. A share needs a second pool anyway.
+- A second engine on the same URL and TLS arguments is the smallest form of that second pool.
+
+## Why 2 connections and not 1
+- The session reconciliation has the same defect: one read on the request pool with a 1-second bound, then a fail-closed close of every connection.
+- The new pool test showed it. With the access check fixed alone, the reconciliation still closed the connection.
+- Each check runs one statement at a time. So one connection for each check is enough, and neither check waits for the other.
+
+## Why the hand-off keeps the request pool
+- A hand-off or a subscribe check that waits too long closes only its own connection. The fail-closed checks close every connection.
+- Moving the hand-off is a larger change of the send path. The spec records it as an open risk.
+
+## Why the timing is in the tool only
+- The brief asks for no new production log at info level. The probe wraps the engine of the watcher from the tool, as the packet 033 probes do.
+- It also records the pool waits that the bound cancels. Without them, the waits that cause the failure are not in the record.
+
+## Why each burst case closes its own connections
+- Before, each case closed the connections of the case before it. Their closures then counted in the wrong case.
+- Now each case closes its connections at its end and waits until the server holds none. Then it counts its closures.
+
+# Packet 053, round 3
+
+## Why a client counts when it is still open at the end of the hold
+- A viewer waits for no `subscribed`. A successful handshake alone does not show that the server accepted its `hello`.
+- A connection that is still open after the hold passed the handshake and `hello`, and no check closed it.
+
+## Why an undrained spread case is Inconclusive and not a Fail
+- A connection that is still open can close later. Its closure is then not in the spread totals, so the tool cannot give a verdict either way.
+- The tool exits with status 1 and a clear message, so an undrained run is never a Pass.
+
+## Why the loss test watches pool events
+- Before, the test opened both pool connections itself after the loss. That open can replace a stale connection that neither check used.
+- Now it waits for a successful query of each check. The pool events show the backend PID of every connection that the checks took.
+
+## Why no new AT-130 run
+- Round 3 changes only the burst tool and a test. The web client and the API are the same as in the round 2 AT-130 run.
+
+# Packet 053, round 4
+
+## Why 3 connections and not a lock
+- Three callers can use the live check pool at the same time. They are the access watcher, the periodic reconciliation and the reconciliation of the `LISTEN` reconnect hook.
+- The hub runs the hook in its own task.
+- With 2 connections, one caller waits. A reconciliation that waits past its 1-second bound fails closed and closes every connection.
+- A lock makes the hook reconciliation wait behind the periodic one, inside the same 1-second bound. So a lock does not remove the risk.
+- One more connection is a one-constant change. Each caller runs one statement at a time, so one connection for each caller is enough.
+
+## Why no new burst run
+- A larger pool cannot make a check wait longer. The burst does not reconnect `LISTEN`, so the hook does not run in it.
