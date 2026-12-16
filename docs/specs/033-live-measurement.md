@@ -90,7 +90,7 @@ Out of scope / non-goals:
 - A run of the manual items. Only David runs them.
 
 ## Assumptions
-- Active user (P, 00-overview glossary): this packet uses its own assumption, awaiting confirmation. It is not a decision:
+- Active user (P, 00-overview glossary): this packet uses its own value. David confirmed the value on 2026-12-16:
   - each of the 30 workload accounts does one request every 5 seconds on average, with a random think time from 2.5 to 7.5 seconds
   - Contributors: 70% reads (project list, board, column page, task detail, My tasks, search) and 30% writes (move, reorder, title edit)
   - Portfolio viewers: reads only (project list, project detail, search).
@@ -99,7 +99,7 @@ Out of scope / non-goals:
 - AT-130 sample mix (New, this packet). The documents fix no shares. The record states them:
   - 100 project board changes: 60 moves, 30 reorders, 5 moves during a reconnect, 3 moves with a delayed request, 2 moves with a delayed response
   - 100 task detail changes: 90 title edits, 5 edits during a reconnect, 3 edits with a delayed request, 2 edits with a delayed response.
-  - So 5% of the sample are changes during a client reconnect. This share is an assumption, awaiting confirmation.
+  - So 5% of the sample are changes during a client reconnect. David confirmed the value on 2026-12-16.
 - The acting browser A sends each write with `fetch` in its application page, as `e2e/tests/live-board.spec.ts` does. The saved acknowledgement is the moment the successful write response reaches the page of A.
 - The paint is the first animation frame in browser B after its document shows the change. Both pages read the same clock: `performance.timeOrigin + performance.now()`.
 - Round 2 (finding 1): A changes only reserved cards, the first 120 cards of the To Do column of the largest board. The workload never writes a reserved card and never reorders the largest board. So no workload change can show as the change of A.
@@ -130,7 +130,7 @@ make measure-at130   # python e2e/run_measure.py
 ```
 - `python -m measure live [--database-url URL] [--steady S] [--slow S] [--burst-connections N] [--slow-clients N] [--seed N] [--out FILE]`
   - Without `--database-url`, the tool starts a PostgreSQL 17.12 test container with TLS, migrates it and loads FIX-02 at full size.
-  - With `--database-url`, the URL is the runtime role of a throwaway database at the Alembic head, already loaded with `fixture-scale`. The tool refuses `pm_app_dev`. Round 3: the URL must name its database in the path, and the name must be `pm_measure` or `pm_measure_<suffix>`. The database must hold FIX-02 at full size. The recipes start with `@`, and every log line masks the password of a URL.
+  - With `--database-url`, the URL is the runtime role of a throwaway database at the Alembic head, already loaded with `fixture-scale`. The tool refuses `pm_app_dev`. Round 3: the URL must name its database in the path, and the name must be `pm_measure` or `pm_measure_<suffix>`. The database must hold FIX-02 at full size. The recipes start with `@`. The output of both tools masks the password of a URL. The saved stack logs are not masked.
 - `python e2e/run_measure.py [--changes-per-kind N]`. It uses the same isolation rules as `make e2e-dev`.
 - Each tool writes a JSON result and prints a text summary.
 

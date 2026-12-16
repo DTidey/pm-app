@@ -107,11 +107,11 @@ The Codex review of tip `fee117b` asked for 11 fixes. Each fix and its tests:
 6. Each limit close needs its code: 1009 and 1008. Test: `test_limit_close_with_another_code_fails_the_run`.
 7. A failed outbox attempt times only the lock statement. Tests: `test_failed_lock_timing_covers_the_lock_statement_only`, `test_failed_insert_is_not_a_lock_wait`.
 8. The URL must name a `pm_measure` database. The fixture check needs the full FIX-02 size. Tests: `test_refuses_a_database_that_is_not_a_throwaway` (6 cases), `test_accepts_a_suffixed_throwaway_database`, `test_full_fix02_size`.
-9. The recipes start with `@`, and every log line masks the password of a URL. Tests: `test_mask_hides_the_password`, `test_log_records_are_masked`, `test_runner_log_masks_passwords`, `test_makefile_targets`. A shell test with a password in the URL printed no command line and no password.
+9. The recipes start with `@`. The output of both tools masks the password of a URL. The saved stack logs are not masked. Tests: `test_mask_hides_the_password`, `test_log_records_are_masked`, `test_runner_log_masks_passwords`, `test_makefile_targets`. A shell test with a password in the URL printed no command line and no password.
 10. M4 states what the user sees during the drag and after the drop. Test: `test_m4_drag_can_finish`.
 11. The record labels the reconnect timings exactly. One timing is the start of each save after the close. The other is the time from the start of each new connection to its last `subscribed`.
 
-Also in round 3: `test_assumptions_and_burst_decision`. The two assumptions are marked "awaiting confirmation", and decision PM-131 B is in the record.
+Also in round 3: `test_assumptions_and_burst_decision`. The record states the two workload values, and decision PM-131 B is in the record. David confirmed the two values on 2026-12-16.
 
 ## Round 4
 
@@ -124,3 +124,14 @@ The Codex review of tip `6f679a8` asked for these fixes (decision PM-133 B):
 5. Finding 7: the AT-130 runner takes `--database-url` with the shared guard. Tests: `test_runner_refuses_a_database_that_is_not_a_throwaway` (4 cases), `test_runner_accepts_a_throwaway_database`, `test_external_fixture`, `test_shared_guard_matches_the_api_tool` (6 cases).
 6. Finding 6 is a docs fix. A manual test connected the SQLAlchemy and psycopg path of `measure-live` to a throwaway container. It used `PGPASSWORD` and a URL with no password.
 7. Findings 5, 8 and 9 are Follow-ups in the PR draft. The record wording of finding 9 is corrected.
+
+## Round 5
+
+The Codex review of tip `7d84d58` asked for these fixes:
+
+1. Finding 1: the SQL client container runs with `--interactive`, so psql reads the SQL from its standard input. Test: `test_psql_container_reads_standard_input`. It runs the command of the runner in a real container, with `cat` in place of psql and no network. The SQL comes back, and without `--interactive` nothing comes back. It needs Docker, not a database.
+2. Finding 2: the FIX-02 check and the sessions run before the API starts. Tests: `test_external_steps_check_before_the_api_starts`, `test_refused_fixture_never_starts_the_api`.
+3. Finding 3: a URL or CA path with a line break or another control character is refused, never stripped. The env file holds the checked value. Tests: `test_control_character_refused` (5 cases, among them a URL with a second `PM_DATABASE_URL`), `test_control_character_in_the_ca_path_refused`, `test_env_file_holds_the_checked_url`, `test_shared_guard_refuses_control_characters` (7 cases).
+4. Findings 4 to 6 and 8 are document fixes. The spec and this test plan use the corrected masking statement of the record.
+5. David confirmed the two workload values on 2026-12-16. Test: `test_assumptions_and_burst_decision`.
+6. The round 5 fixes change no tool path that gave a recorded number, so the measurements did not run again.

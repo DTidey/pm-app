@@ -41,7 +41,7 @@ Decision PM-129 A (David Tidey, 2026-12-15):
 | Central PostgreSQL 17 instance | Not run yet. It stays open under decision PM-129 A. Section 6 gives the command |
 | Data | FIX-02 at full size, generator of packet 046, seed 46: 350 accounts, 20 teams, 500 projects, 50,000 tasks, a largest board of 5,000 tasks |
 | Workload | The 30 workload accounts of packet 046: Contributors `fix02-user-0006` to `fix02-user-0025` and Portfolio viewers `fix02-user-0056` to `fix02-user-0065` |
-| Active user (P) | Assumption, awaiting confirmation (section 9, question 2). Spec 033 uses it: one request every 5 seconds on average (random think time from 2.5 to 7.5 seconds). Contributors read 70% and write 30% (move, reorder, title edit). Viewers read only. 60% of the requests of an account go to the board that it views. This is not a decision |
+| Active user (P) | David confirmed the value on 2026-12-16 (section 9). Spec 033 uses it: one request every 5 seconds on average (random think time from 2.5 to 7.5 seconds). Contributors read 70% and write 30% (move, reorder, title edit). Viewers read only. 60% of the requests of an account go to the board that it views. This is not a decision |
 
 The two runs:
 
@@ -66,7 +66,7 @@ The two runs:
 - Both ends read `performance.timeOrigin + performance.now()` in their pages, on the same host.
 - Each interval is the paint time minus the acknowledgement time. A paint before the acknowledgement counts as 0 ms (AT-130.5). No paint within 10 seconds after the acknowledgement counts as a miss over one second (AT-130.4). A miss is a sample entry, and the run goes on (round 3). No request start, commit or frame time enters the interval (AT-130.10).
 - The pass value is the nearest-rank 95th percentile of the whole sample, at most 1,000 ms. The tool applies the raw value once (AT-130.1).
-- Sample mix (spec 033, "Assumptions"). The documents fix no shares. The 5% share of reconnect changes is an assumption, awaiting confirmation (section 9, question 1):
+- Sample mix (spec 033, "Assumptions"). The documents fix no shares. David confirmed the 5% share of reconnect changes on 2026-12-16 (section 9):
 
 | Part | Changes |
 |---|---|
@@ -136,7 +136,7 @@ The workload of the E2E run: 1,159 requests in 179 seconds (6.5 requests a secon
 
 - `publish()` already times `pg_advisory_xact_lock` for the summary line (packet 027). A test-only probe keeps every value. The value includes one database round trip.
 - The probe also keeps each attempt that ends with an error, for example a lock timeout. Round 3: it times only the lock statement of that attempt.
-- The `SELECT 1` round trip on the same pool: p50 0.3 ms, p95 0.3 ms, maximum 0.6 ms.
+- The `SELECT 1` round trip on the same pool: p50 0.3 ms, p95 0.4 ms, maximum 0.8 ms.
 - The review trigger is a raw p95 of more than 50 ms (P). It is not a pass criterion. A phase with no lock wait is "not measured" and fails the run (round 2).
 
 ### 4.2 Results
@@ -235,7 +235,7 @@ Notes:
   4. The database name must be `pm_measure` or `pm_measure_<suffix>`, in the path of the URL (round 3). The tool refuses a URL with no database name, any other name, and a database without FIX-02 at full size.
   5. The recipe starts with `@`, so `make` prints no command line. The output of both tools masks the password of a URL (round 3).
   6. Limit (round 4): the saved stack logs (`e2e/test-results/<run id>/stack.log`) are not masked. Treat them as secret when a run uses a real password.
-  7. Round 4: `measure-live` takes the password from `PGPASSWORD`, so the password need not be in the URL or in a process argument. libpq reads it when the URL has no password. A test on 2026-12-16 connected the same SQLAlchemy and psycopg path to a throwaway container this way:
+  7. Round 4: `measure-live` takes the password from `PGPASSWORD`. Then the URL and the process arguments hold no password. libpq reads it when the URL has no password. A test on 2026-12-16 connected the same SQLAlchemy and psycopg path to a throwaway container this way:
 
      ```bash
      export PGPASSWORD='<password>'
@@ -477,13 +477,11 @@ Expected result: the record states the number of participants.
 
 ## 9. Questions for David
 
-1. **Share of reconnect changes in the AT-130 sample.** The documents fix no share. Spec 033 uses 5%. The client waits at least 1 second before it reconnects (P), so a reconnect change takes about one second or more. With more than 5%, the p95 can fail. Options:
-   - A. Confirm 5% as the share for Increment 2 acceptance (recommended). It passes with the measured values.
-   - B. Name another share. A share above 5% fails until the first reconnect delay is shorter, for example 250 ms, in a fix packet.
-2. **Active user for the workload (P).** The definition of an active user stays P (00-overview). This record uses one request every 5 seconds for each of the 30 accounts. Options:
-   - A. Accept this assumption for Increment 2 (recommended).
-   - B. Name another rate. The tools take it as a parameter in a later packet.
-Questions 1 and 2 are assumptions, awaiting confirmation. The tools keep them until David answers.
+No question stays open.
+
+Confirmed values:
+1. **Share of reconnect changes in the AT-130 sample.** The documents fix no share. Spec 033 uses 5%. David confirmed the value on 2026-12-16. The client waits at least 1 second before it reconnects (P), so a reconnect change takes about one second or more. With more than 5%, the p95 can fail.
+2. **Active user for the workload (P).** The definition of an active user stays P (00-overview). This record uses one request every 5 seconds for each of the 30 accounts. David confirmed the value on 2026-12-16.
 
 Decided: the reconnect burst (R-038, AC-27 rule 18). David answered PM-131 B on 2026-12-16:
 - A separate packet after packet 033 spreads the reconnects of the web client over a longer random delay.

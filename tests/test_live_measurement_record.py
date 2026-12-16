@@ -145,10 +145,8 @@ def test_m4_drag_can_finish() -> None:
 # Round 3: the two open assumptions are marked, and the burst fix is a separate packet
 def test_assumptions_and_burst_decision() -> None:
     text = _text()
-    assert (
-        text.count("assumption, awaiting confirmation")
-        + text.count("Assumption, awaiting confirmation")
-        >= 2
-    )
+    # Round 5: David confirmed both workload values on 2026-12-16
+    assert "awaiting confirmation" not in text
+    assert text.count("David confirmed the value on 2026-12-16") >= 2
     assert "David answered PM-131 B on 2026-12-16" in text
     assert "spreads the reconnects of the web client over a longer random delay" in text

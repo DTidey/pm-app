@@ -123,14 +123,14 @@ Round 4, on the tip of this branch:
 ## Open Risks
 - One host ran every part of each measurement, while other jobs ran. The numbers are for this host, not for production.
 - The API tool runs the clients and the server in one event loop. The burst numbers are an upper bound for the server.
-- The reconnect burst failed: the hub closed 100 connections as `unavailable`. In production, a deploy with many open boards can close every connection a second time. The packet of decision PM-131 B fixes it.
-- The AT-130 pass depends on the reconnect share of 5% (assumption, awaiting confirmation). More than 5% fails while the first reconnect waits at least 1 second.
-- The active-user rate is an assumption, awaiting confirmation (P in 00-overview).
+- The reconnect burst failed: the hub closed 3 connections as `unavailable` in round 4 (100 in rounds 2 and 3). In production, a deploy with many open boards can close every connection a second time. The packet of decision PM-131 B fixes it.
+- The AT-130 pass depends on the reconnect share of 5%. David confirmed the value on 2026-12-16. More than 5% can fail while the first reconnect waits at least 1 second.
+- The active-user rate is one request every 5 seconds for each of 30 accounts. David confirmed the value on 2026-12-16 (P in 00-overview).
 
 ## Questions for David
-Both questions are assumptions, awaiting confirmation. The tools keep them until David answers.
-1. Share of reconnect changes in the AT-130 sample: A. confirm 5% (recommended), or B. name another share. A share above 5% needs a shorter first reconnect delay, in a fix packet.
-2. Active user for the workload: A. accept one request every 5 seconds for each of the 30 accounts (recommended), or B. name another rate.
+No question stays open. David confirmed the two workload values on 2026-12-16:
+1. The share of reconnect changes in the AT-130 sample is 5%.
+2. An active user sends one request every 5 seconds, for each of the 30 accounts.
 
 Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconnects of the web client over a longer random delay. The basis is R-038 and AC-27 rule 18. It then repeats the burst. Packet 033 keeps the burst as a recorded Fail.
 
@@ -144,6 +144,7 @@ Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconn
 7. Finding 8 of round 4: the rate probe accepts any 1008 close, not only the `rate_limit` reason.
 8. Finding 9 of round 4: the record overstated that every reconnect change takes over 1 second, and round 4 corrected that wording.
 9. Further accuracy points of the measurement tools that do not change a reported verdict are Follow-ups.
+10. Further cases of the external `--database-url` path are Follow-ups.
 
 ## Round 2 (Codex review of tip `25aaa21`)
 1. Unique paint checks: 120 reserved cards that the workload never writes, and no workload reorder on the largest board. Pure checks in `predicates.mjs` have Node tests. A move goes to the top of In Progress and must show there. A reorder must make the card first. A title edit must match exactly.
@@ -179,3 +180,12 @@ Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconn
 5. Finding 7: the AT-130 runner takes `--database-url` and `--database-ca`, with the same throwaway-database guard as `measure-live` (`api/tests/measure/target.py`).
 6. Finding 6 (docs): the tool output masks the password, but the saved stack logs are not masked. `measure-live` takes the password from `PGPASSWORD`. A test of the same database path on a throwaway container confirmed it. The AT-130 runner needs the password in its URL argument, and the record states this limit.
 7. Findings 5, 8 and 9 are in "Follow-ups". The record now says that a reconnect change takes about one second or more.
+
+## Round 5 (Codex review of tip `7d84d58`)
+1. Finding 1: the SQL client container runs with `--interactive`. A Docker test runs the same command with `cat` and shows that the SQL reaches the container.
+2. Finding 2: the external path checks FIX-02 and writes the sessions before the API starts. A test checks the step order.
+3. Finding 3: the shared guard refuses a URL with a line break or another control character. The runner also refuses such a CA path. The env file holds the checked value.
+4. Finding 4: the spec and the test plan use the corrected masking statement.
+5. Finding 5: this draft gives the round 4 count of `unavailable` closures (3). The record gives the saved `SELECT 1` values (p95 0.4 ms, maximum 0.8 ms).
+6. The STE error of the record is fixed. David confirmed the two workload values on 2026-12-16.
+7. The measurements did not run again, because no fix changes a tool path that gave a recorded number.
