@@ -107,7 +107,10 @@ function installWatcher(): void {
     heading: document.getElementById("task-heading")?.textContent ?? null,
   });
   scope.pmTodo = () => column("todo");
-  scope.pmArm = (key: string, check: string, target: Target, limit: number) => {
+  // Round 3 (finding 2): the watch has no timer of its own. The miss deadline starts at the saved
+  // acknowledgement of A, in pmResult.
+  const finishers: Record<string, (value: number | null) => void> = {};
+  scope.pmArm = (key: string, check: string, target: Target) => {
     const decide = scope.pmSatisfied as (check: string, view: View, target: Target) => boolean;
     pending[key] = new Promise<number | null>((resolve) => {
       let done = false;
@@ -117,14 +120,20 @@ function installWatcher(): void {
         observer.disconnect();
         resolve(value);
       };
+      finishers[key] = finish;
       const observer = new MutationObserver(() => {
         if (!done && decide(check, view(), target)) requestAnimationFrame(() => finish(now()));
       });
       observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
-      AbortSignal.timeout(limit).addEventListener("abort", () => finish(null));
     });
   };
-  scope.pmResult = (key: string) => pending[key];
+  // The paint time, or null when no paint came within `limit` ms after the acknowledgement `ack`.
+  scope.pmResult = (key: string, ack: number, limit: number) => {
+    const left = Math.max(0, ack + limit - now());
+    AbortSignal.timeout(left).addEventListener("abort", () => finishers[key]?.(null));
+    return pending[key].then((value) => (value !== null && value - ack > limit ? null : value));
+  };
+  scope.pmDisarm = (key: string) => finishers[key]?.(null);
 }
 
 async function signedIn(context: BrowserContext, token: string, baseURL: string): Promise<void> {
@@ -214,8 +223,10 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     subscribed.clear();
     resubscribed = null;
     await Promise.all([
-      (socket as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" }),
-      (server as WebSocketRoute | null)?.close({ code: 1001, reason: "measure" }),
+      // Round 3 (finding 1): 1000, a normal close that the browser allows on both ends. The live
+      // client reconnects after it with its backoff (web/src/live.ts, lost()).
+      (socket as WebSocketRoute | null)?.close({ code: 1000, reason: "measure" }),
+      (server as WebSocketRoute | null)?.close({ code: 1000, reason: "measure" }),
     ]);
     socket = null;
     return Date.now();
@@ -247,24 +258,33 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     await expect.poll(() => subscribed.has(topic), { message: `subscribed ${topic}`, timeout: 60_000 }).toBe(true);
   }
 
+  // Round 3 (finding 2): after a reconnect change, wait for the new subscription, but never stop
+  // the sample. A missing subscription shows in the row (resubscribed null) and the runner reports it.
+  async function relive(topic: string): Promise<void> {
+    for (let waited = 0; waited < 60_000 && !subscribed.has(topic); waited += 250) await pause(250);
+  }
+
   async function change(step: Step, topic: string, check: string, target: { id: string; title?: string }, act: () => Promise<Saved>, pattern: RegExp): Promise<boolean> {
     counter += 1;
     const key = `c${counter}`;
-    await b.evaluate(({ key: k, check: c, target: t, limit }) => {
-      (window as unknown as { pmArm: (...args: unknown[]) => void }).pmArm(k, c, t, limit);
-    }, { key, check, target, limit: MISS_MS * 2 });
+    await b.evaluate(({ key: k, check: c, target: t }) => {
+      (window as unknown as { pmArm: (...args: unknown[]) => void }).pmArm(k, c, t);
+    }, { key, check, target });
     const closed = step.mode === "reconnect" ? await drop() : null;
     const saved = await routed(step.mode, pattern, act);
     if (saved.status >= 300) {
       emit("PM-MEASURE-REFUSED", { key, kind: step.kind, mode: step.mode, status: saved.status });
+      await b.evaluate((k) => (window as unknown as { pmDisarm: (k: string) => void }).pmDisarm(k), key);
       return false;
     }
     emit("PM-MEASURE-SAVED", { key });
-    const painted = await b.evaluate(async ({ key: k, ack, limit }) => {
-      const value = await (window as unknown as { pmResult: (k: string) => Promise<number | null> }).pmResult(k);
-      return value !== null && value - ack > limit ? null : value;
-    }, { key, ack: saved.ack, limit: MISS_MS });
-    if (step.mode === "reconnect") await live(topic);
+    // A miss (null) is a sample entry like a paint: the run goes on (AT-130.4).
+    const painted = await b.evaluate(
+      ({ key: k, ack, limit }) =>
+        (window as unknown as { pmResult: (k: string, a: number, l: number) => Promise<number | null> }).pmResult(k, ack, limit),
+      { key, ack: saved.ack, limit: MISS_MS },
+    );
+    if (step.mode === "reconnect") await relive(topic);
     const frame = frames.find((at) => at >= saved.start) ?? null;
     const reopened = step.mode === "reconnect" ? resubscribed : null;
     emit("PM-MEASURE", { key, kind: step.kind, mode: step.mode, start: saved.start, ack: saved.ack, paint: painted, frame, closed, resubscribed: reopened });

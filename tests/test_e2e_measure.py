@@ -339,3 +339,62 @@ def test_measure_spec_uses_the_checks() -> None:
     assert "PM_E2E_RESERVED" in text and 'drop: { board: "project", to: "top" }' in text
     assert "startsWith(extra.title" not in text and "before:" not in text
     assert "await Promise.all([" in text  # finding 2: both closes are awaited
+
+
+# ---- round 3 ----
+
+
+def _result(measure, lines: list[str], status: int = 0) -> dict:  # noqa: ANN001
+    output = measure.parse_output(lines)
+    problems = measure.validate(output, 2, status, "".join(lines))
+    return {"problems": problems, **measure.verdict(measure.summarise(output), problems)}
+
+
+# Finding 3: an invalid sample has no verdict and exits 1. It never writes pass true
+def test_invalid_sample_has_no_pass(measure) -> None:  # noqa: ANN001
+    result = _result(measure, ["  1 skipped\n"])
+    assert result["live_interval"]["pass"] is None and result["save_time"]["pass"] is None
+    assert measure.exit_status(result) == 1
+    lines = _complete_output(measure)
+    lines.append(_line("PM-MEASURE-FAILED-STEP", {"kind": "move", "mode": "normal", "attempts": 3}))
+    assert _result(measure, lines)["live_interval"]["pass"] is None
+
+
+# Finding 3: a valid sample over the threshold exits 1, a valid sample within it exits 0
+def test_valid_sample_over_the_threshold_exits_1(measure) -> None:  # noqa: ANN001
+    fast = [
+        line.replace('"paint": 2300.0', '"paint": 1900.0') for line in _complete_output(measure)
+    ]
+    assert measure.exit_status(_result(measure, fast)) == 0
+    slow = [
+        line.replace('"paint": 1400.0', '"paint": 2600.0') for line in _complete_output(measure)
+    ]
+    result = _result(measure, slow)
+    assert result["problems"] == [] and result["live_interval"]["pass"] is False
+    assert measure.exit_status(result) == 1
+
+
+# Finding 2: one miss is a sample entry, not an abort. The sample stays valid
+def test_one_miss_keeps_the_sample_valid(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    first = next(i for i, line in enumerate(lines) if '"mode": "normal"' in line)
+    lines[first] = lines[first].replace('"paint": 1400.0', '"paint": null')
+    result = _result(measure, lines)
+    assert result["problems"] == []
+    assert result["live_interval"]["whole_sample"]["misses"] == 1
+
+
+# Finding 1 and 2: the drop closes with 1000, and the miss deadline starts at the acknowledgement
+def test_spec_drop_and_miss_deadline() -> None:
+    text = SPEC.read_text("utf-8")
+    assert "code: 1001" not in text and text.count('close({ code: 1000, reason: "measure" })') == 2
+    assert "scope.pmResult = (key: string, ack: number, limit: number) =>" in text
+    assert "Math.max(0, ack + limit - now())" in text
+    assert "pmArm(k, c, t);" in text  # the arm step starts no timer
+
+
+# Finding 9: the runner log masks passwords
+def test_runner_log_masks_passwords(measure, capsys) -> None:  # noqa: ANN001
+    measure.harness.log("url postgresql+psycopg://pm_e2e_runtime:abc123@db:5432/pm_e2e")
+    output = capsys.readouterr().out
+    assert "abc123" not in output and "pm_e2e_runtime:***@db" in output

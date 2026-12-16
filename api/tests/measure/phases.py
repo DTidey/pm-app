@@ -34,8 +34,8 @@ from measure.workload import CSRF_HEADER, MARKER, Account, Driver, Response
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token
 from pm.live.connection import LiveConnection
-from pm.live.handoff import BATCH_BYTES, BATCH_FRAMES
-from pm.live.protocol import frame
+from pm.live.handoff import BATCH_BYTES, BATCH_FRAMES, SEND_DEADLINE_SECONDS
+from pm.live.protocol import CLOSE_CODES, CloseReason, frame
 
 ACCESS_INTERVAL_SECONDS = 5.0
 OVERSIZED = "x" * (17 * 1024)  # more than the 16 KiB incoming limit (P, ARCHITECTURE.md 6.8)
@@ -242,27 +242,39 @@ async def slow_phase(ctx: Context, tokens: list[str], seconds: float) -> dict[st
     }
 
 
-async def limit_checks(ctx: Context, tokens: list[str]) -> dict[str, int]:
-    """Oversized and too-frequent incoming messages: each such connection must close."""
-    closed = {"oversized": 0, "rate": 0, "tried": len(tokens)}
+# Round 3 (finding 6): the close code that each limit must give (ARCHITECTURE.md 6.8). An
+# oversized message closes with 1009 (MESSAGE_TOO_BIG, also the Uvicorn limit of the deployed
+# command). Too many messages close with 1008 (RATE_LIMIT in CLOSE_CODES).
+EXPECTED_CLOSE = {
+    "oversized": CLOSE_CODES[CloseReason.MESSAGE_TOO_BIG],
+    "rate": CLOSE_CODES[CloseReason.RATE_LIMIT],
+}
+
+
+async def limit_checks(ctx: Context, tokens: list[str]) -> dict[str, Any]:
+    """Oversized and too-frequent incoming messages: each connection must close with the
+    expected code. Return each result and whether all of them gave that code."""
+    results = []
     for index, token in enumerate(tokens):
-        client = clients.LiveClient(ctx.url, ctx.origin, token, [], ctx.frames)
-        if await client.open(ctx.refetch) is None or client.client is None:
-            continue
         kind = "oversized" if index % 2 == 0 else "rate"
-        messages = (
-            [OVERSIZED]
-            if kind == "oversized"
-            else ['{"type":"unsubscribe","sub":"x"}'] * RATE_BURST
-        )
-        with contextlib.suppress(Exception):
-            for message in messages:
-                await client.client.send(message)
-            await asyncio.wait_for(client.client.wait_closed(), 5)
-        if client.client.close_code is not None:
-            closed[kind] += 1
-        await client.close()
-    return closed
+        client = clients.LiveClient(ctx.url, ctx.origin, token, [], ctx.frames)
+        code: int | None = None
+        if await client.open(ctx.refetch) is not None and client.client is not None:
+            messages = [OVERSIZED] if kind == "oversized" else [RATE_MESSAGE] * RATE_BURST
+            with contextlib.suppress(Exception):
+                for message in messages:
+                    await client.client.send(message)
+                await asyncio.wait_for(client.client.wait_closed(), 5)
+            code = client.client.close_code
+            await client.close()
+        results.append({"kind": kind, "close_code": code, "expected": EXPECTED_CLOSE[kind]})
+    return {
+        "results": results,
+        "all_expected": bool(results) and all(r["close_code"] == r["expected"] for r in results),
+    }
+
+
+RATE_MESSAGE = '{"type":"unsubscribe","sub":"x"}'
 
 
 def summarise(ctx: Context, window: Window) -> dict[str, Any]:
@@ -307,6 +319,8 @@ def summarise(ctx: Context, window: Window) -> dict[str, Any]:
 PAD_32K = "x" * (32 * 1024)
 LARGE_PAD = "x" * (300 * 1024)  # one frame over the 256 KiB batch budget
 SMALL_FRAMES, PADDED_FRAMES = 60, 20
+# The session step and the rollback after the 1-second send deadline take a little more time.
+DEADLINE_TOLERANCE_SECONDS = 0.5
 
 
 async def _connection_of(ctx: Context, session: uuid.UUID) -> LiveConnection:
@@ -334,8 +348,8 @@ async def stall_phase(
     topic = f"project-board:{ctx.fixture.largest_project}"
     sock = await clients.slow_client(ctx.url, ctx.origin, token, topic)
     try:
-        connection = await _connection_of(ctx, await session_id_of(ctx.app.state.engine, token))
-        before = ctx.closures.all()
+        session = await session_id_of(ctx.app.state.engine, token)
+        connection = await _connection_of(ctx, session)
         started = time.monotonic()
         for number in range(SMALL_FRAMES):  # no await: the writer sees all of them at once
             connection.enqueue(frame("test.fill", n=number))
@@ -353,7 +367,10 @@ async def stall_phase(
     finally:
         sock.close()
     await toggle_membership(ctx, admin_token, membership, remove=False)  # put it back
-    report = stall_report(ctx.samples, started, budget_end, closed_at, ctx.closures.all() - before)
+    # Round 3 (finding 5): the rows and the close reason of the stalled connection only
+    rows = [h for h in ctx.samples.handoffs if h.session == str(session)]
+    reason = connection._close_reason
+    report = stall_report(rows, started, budget_end, closed_at, str(reason) if reason else None)
     # DEC-37.15: one access change that starts while the hand-off holds its locks on a stall
     report["access_change_during_stall"] = {"ms": round(access[0], 1), "status": access[1]}
     return report
@@ -388,16 +405,19 @@ async def _fill_until_closed(
 
 
 def stall_report(
-    samples: probes.Samples,
+    rows: list[probes.Handoff],
     started: float,
     budget_end: float,
     closed_at: float,
-    closures: Counter[str],
+    close_reason: str | None,
 ) -> dict[str, Any]:
-    """The verdict of each bound, from the probe rows. A bound that did not apply is a fault."""
-    batches = [(n, size) for at, n, size in samples.batches if started <= at < budget_end]
+    """The verdict of each bound, from the hand-off rows of the stalled connection only. A bound
+    that did not apply is a fault. The send deadline applies when a hand-off of this connection
+    stalls for at least 1 second (and at most the tolerance more), and the connection closes as
+    `slow_client` within the same bound after that hand-off started."""
+    batches = [(h.frames, h.bytes) for h in rows if started <= h.started < budget_end]
     multi = [(n, size) for n, size in batches if n > 1]
-    stalled = [h for h in samples.handoffs if budget_end <= h[0] < closed_at and h[3] == "stalled"]
+    stalled = [h for h in rows if budget_end <= h.started < closed_at and h.outcome == "stalled"]
     frames_bound = any(n == BATCH_FRAMES for n, _ in batches) and all(
         n <= BATCH_FRAMES for n, _ in batches
     )
@@ -405,7 +425,14 @@ def stall_report(
         n < BATCH_FRAMES and size > BATCH_BYTES - len(PAD_32K) - 64 for n, size in multi
     )
     large_alone = any(n == 1 and size > BATCH_BYTES for n, size in batches)
-    deadline = bool(stalled) and closures.get("slow_client", 0) >= 1
+    limit = SEND_DEADLINE_SECONDS + DEADLINE_TOLERANCE_SECONDS
+    first = stalled[0] if stalled else None
+    deadline = (
+        first is not None
+        and SEND_DEADLINE_SECONDS <= first.seconds <= limit
+        and closed_at - first.started <= limit
+        and close_reason == "slow_client"
+    )
     return {
         "batches": [list(item) for item in batches],
         "frames_bound_applied": frames_bound,
@@ -414,8 +441,9 @@ def stall_report(
         "max_bytes_multi_frame_transaction": max((size for _, size in multi), default=0),
         "large_frame_alone": large_alone,
         "send_deadline_applied": deadline,
-        "stalled_handoff_seconds": [round(h[1], 3) for h in stalled],
-        "stall_to_close_seconds": round(closed_at - stalled[0][0], 3) if stalled else None,
-        "closures": dict(closures),
+        "send_deadline_seconds": SEND_DEADLINE_SECONDS,
+        "stalled_handoff_seconds": [round(h.seconds, 3) for h in stalled],
+        "stall_to_close_seconds": round(closed_at - first.started, 3) if first else None,
+        "close_reason": close_reason,
         "all_bounds_applied": frames_bound and bytes_bound and large_alone and deadline,
     }

@@ -9,11 +9,13 @@
   for the lock (DEC-37.15). The hand-off imports the function by name, so the probe does not see
   the hand-off locks.
 - Round 2: an attempt that ends with an error (for example a lock timeout) never reaches
-  `record()`. The probe also wraps `publish()` and the `disclosure_revision` lock of
-  `protected_write()`, and keeps each failed attempt with its time until the error.
-- Round 2: the hand-off bounds (DEC-45.12). The writer of `pm.live.connection` imports `batch()`
-  and `hand_off()` by name. The probe wraps both there: the frames and bytes of each transaction,
-  and the time and outcome of each hand-off.
+  `record()`. The probe keeps each failed attempt with its time until the error.
+- Round 3 (finding 7): the failed outbox attempt times only the lock statement. The probe gives
+  `publish()` a connection wrapper that times the `pg_advisory_xact_lock` statement alone.
+- Round 3 (finding 5): the hand-off bounds (DEC-45.12). The writer of `pm.live.connection`
+  imports `hand_off()` by name. The probe wraps it there and keeps one row for each hand-off: its
+  session, frames, bytes (UTF-8, as `Queued.size`), time and outcome. So a verdict can use the
+  rows of one connection only.
 """
 
 from __future__ import annotations
@@ -31,6 +33,18 @@ from pm.live.handoff import Result
 from pm.policy import write as policy_write
 
 
+@dataclass(frozen=True)
+class Handoff:
+    """One hand-off transaction of one connection."""
+
+    started: float  # monotonic
+    seconds: float
+    frames: int
+    bytes: int
+    outcome: str
+    session: str
+
+
 @dataclass
 class Samples:
     """(monotonic time at the end, milliseconds) for each event."""
@@ -40,9 +54,7 @@ class Samples:
     share_lock: list[tuple[float, float]] = field(default_factory=list)
     # (monotonic time at the error, milliseconds until the error, the error class)
     failed: list[tuple[float, float, str]] = field(default_factory=list)
-    # (monotonic time, frames, bytes) of each hand-off batch, and (start, seconds, frames, outcome)
-    batches: list[tuple[float, int, int]] = field(default_factory=list)
-    handoffs: list[tuple[float, float, int, str]] = field(default_factory=list)
+    handoffs: list[Handoff] = field(default_factory=list)
 
     @staticmethod
     def between(series: list[tuple[float, float]], start: float, end: float) -> list[float]:
@@ -66,6 +78,34 @@ def timed_failures(samples: Samples, kind: str, call: Callable[..., Awaitable[An
     return wrapper
 
 
+class LockTimingConnection:
+    """The connection that `publish()` gets from the probe. Only the outbox lock statement is
+    timed for a failure. Every other attribute and statement goes to the real connection."""
+
+    def __init__(self, connection: Any, samples: Samples) -> None:
+        self._connection = connection
+        self._samples = samples
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+    async def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if LOCK_FUNCTION not in str(statement):
+            return await self._connection.execute(statement, *args, **kwargs)
+        timed = timed_failures(self._samples, "outbox_lock", self._connection.execute)
+        return await timed(statement, *args, **kwargs)
+
+
+LOCK_FUNCTION = "pg_advisory_xact_lock"
+
+
+def handoff_row(args: Sequence[Any], kwargs: dict[str, Any]) -> tuple[str, int, int]:
+    """(session, frames, bytes) of one `hand_off(engine, session_id, limits, frames, ...)` call."""
+    frames = args[3] if len(args) > 3 else kwargs.get("frames", ())
+    session = args[1] if len(args) > 1 else kwargs.get("session_id", "")
+    return str(session), len(frames), sum(len(text.encode("utf-8")) for text in frames)
+
+
 @contextlib.contextmanager
 def installed() -> Iterator[Samples]:
     """Install every probe for the duration of the block, then restore the originals."""
@@ -74,7 +114,6 @@ def installed() -> Iterator[Samples]:
     original_record = waits.record
     original_lock = policy_write.lock_disclosure_revision
     original_publish = getattr(policy_write, "publish")  # noqa: B009 - not re-exported
-    original_batch = getattr(live_connection, "batch")  # noqa: B009
     original_hand_off = getattr(live_connection, "hand_off")  # noqa: B009
 
     def record(seconds: float) -> None:
@@ -82,6 +121,7 @@ def installed() -> Iterator[Samples]:
         original_record(seconds)
 
     async def lock(connection: Any, *, exclusive: bool) -> None:
+        # lock_disclosure_revision() runs the one lock statement, so this times that statement
         started = time.monotonic()
         kind = "access_lock" if exclusive else "share_lock"
         await timed_failures(samples, kind, original_lock)(connection, exclusive=exclusive)
@@ -89,26 +129,24 @@ def installed() -> Iterator[Samples]:
         target = samples.access_lock if exclusive else samples.share_lock
         target.append((ended, (ended - started) * 1000))
 
-    def batch(frames: Sequence[str], sizes: Sequence[int]) -> int:
-        count: int = original_batch(frames, sizes)
-        samples.batches.append((time.monotonic(), count, sum(sizes[:count])))
-        return count
+    async def publish(connection: Any, events: Any) -> None:
+        await original_publish(LockTimingConnection(connection, samples), events)
 
     async def hand_off(*args: Any, **kwargs: Any) -> Result:
         started = time.monotonic()
-        frames = len(args[3]) if len(args) > 3 else len(kwargs.get("frames", ()))
+        session, frames, size = handoff_row(args, kwargs)
         outcome = "cancelled"  # a close request cancels a running hand-off (connection.py)
         try:
             result: Result = await original_hand_off(*args, **kwargs)
             outcome = str(result.outcome)
             return result
         finally:
-            samples.handoffs.append((started, time.monotonic() - started, frames, outcome))
+            seconds = time.monotonic() - started
+            samples.handoffs.append(Handoff(started, seconds, frames, size, outcome, session))
 
     waits.record = record  # type: ignore[method-assign]
     policy_write.lock_disclosure_revision = lock
-    setattr(policy_write, "publish", timed_failures(samples, "outbox_publish", original_publish))  # noqa: B010
-    setattr(live_connection, "batch", batch)  # noqa: B010
+    setattr(policy_write, "publish", publish)  # noqa: B010
     setattr(live_connection, "hand_off", hand_off)  # noqa: B010
     try:
         yield samples
@@ -116,7 +154,6 @@ def installed() -> Iterator[Samples]:
         waits.record = original_record  # type: ignore[method-assign]
         policy_write.lock_disclosure_revision = original_lock
         setattr(policy_write, "publish", original_publish)  # noqa: B010
-        setattr(live_connection, "batch", original_batch)  # noqa: B010
         setattr(live_connection, "hand_off", original_hand_off)  # noqa: B010
 
 

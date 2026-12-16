@@ -663,9 +663,9 @@ def test_makefile_targets() -> None:
         "e2e-dev": ["uv run python e2e/run_e2e.py"],
         "e2e-clean": ["uv run python e2e/run_e2e.py --clean"],
         "measure-live": [
-            "PYTHONPATH=api/src:api/tests uv run python -m measure live $(MEASURE_ARGS)"
+            "@PYTHONPATH=api/src:api/tests uv run python -m measure live $(MEASURE_ARGS)"
         ],
-        "measure-at130": ["uv run python e2e/run_measure.py $(MEASURE_ARGS)"],
+        "measure-at130": ["@uv run python e2e/run_measure.py $(MEASURE_ARGS)"],
     }
 
 

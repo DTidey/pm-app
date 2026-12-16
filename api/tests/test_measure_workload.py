@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 import pytest
 
-from measure import database
+from measure import database, masking
 from measure.workload import CSRF_HEADER, Account, Driver, Response
 from pm.operator.scale.load import Refused
 
@@ -159,3 +160,51 @@ async def test_workload_keeps_away_from_the_measured_cards() -> None:
     assert writes, "the workload still writes the other card"
     assert all(TASK not in path for _, path, *_ in writes)
     assert not any(path.endswith("/reorder") for _, path, *_ in writes)
+
+
+# Round 3, finding 8 adversarial: a URL with no database name, or with a name that is not a
+# throwaway measurement database, is refused before any connection
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://u:p@db.example.invalid:5432/",
+        "postgresql+psycopg://u:p@db.example.invalid:5432",
+        "postgresql+psycopg://u:p@db.example.invalid:5432/postgres",
+        "postgresql+psycopg://u:p@db.example.invalid:5432/pm_app",
+        "postgresql+psycopg://u:p@db.example.invalid:5432/pm_measure?dbname=pm_app",
+        "postgresql+psycopg://u:p@db.example.invalid:5432/pm_measurement",
+    ],
+)
+def test_refuses_a_database_that_is_not_a_throwaway(url: str) -> None:
+    with pytest.raises(Refused):
+        database.check_target(url)
+
+
+def test_accepts_a_suffixed_throwaway_database() -> None:
+    database.check_target("postgresql+psycopg://u:p@127.0.0.1:5432/pm_measure_central_1")
+
+
+# Round 3, finding 8: the fixture check needs the full FIX-02 size
+def test_full_fix02_size() -> None:
+    assert database.FIX02_SIZE == {
+        "fix02 accounts": 350,
+        "teams": 20,
+        "projects": 500,
+        "tasks": 50_000,
+        "largest board tasks": 5_000,
+    }
+
+
+# Round 3, finding 9: no output shows the password of a URL
+def test_mask_hides_the_password() -> None:
+    url = "postgresql+psycopg://pm_runtime:s3cr%40t@db.example.invalid:5432/pm_measure?x=1"
+    assert masking.mask(f"refused {url}") == (
+        "refused postgresql+psycopg://pm_runtime:***@db.example.invalid:5432/pm_measure?x=1"
+    )
+    assert masking.mask("no url here") == "no url here"
+
+
+def test_log_records_are_masked(caplog: pytest.LogCaptureFixture) -> None:
+    masking.install()
+    logging.getLogger("pm.measure.test").warning("dial %s", "postgresql://u:hunter2@h/pm_measure")
+    assert "hunter2" not in caplog.text and "postgresql://u:***@h/pm_measure" in caplog.text

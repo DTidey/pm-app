@@ -27,7 +27,7 @@ from sqlalchemy import text
 import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
-from measure import database, phases, probes
+from measure import database, masking, phases, probes
 from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
@@ -208,15 +208,25 @@ async def burst_phase(
         contributor_topics[i % len(contributor_topics)] for i in range(len(made["burst"]))
     ]
     times = await phases.open_all(ctx, tokens, all_topics)
-    reconnected = [t * 1000 for t in times if t is not None]
+    # Round 3 (finding 4): a viewer has no topic, so its open has no `subscribed` to wait for.
+    # Its connection is part of the burst load, but not of the timings or the count.
+    counted = with_topics(times, all_topics)
+    reconnected = [t * 1000 for t in counted if t is not None]
     limits = await phases.limit_checks(ctx, made["limit"])
     await phases.hold(max(0.0, options.burst - (time.monotonic() - started)))
     return {
-        "burst_connections": len(tokens),
+        "burst_connections": len(counted),
+        "connections_without_topic": len(tokens) - len(counted),
         "reconnected": len(reconnected),
         "reconnect_to_subscribed": Summary.of(reconnected).as_dict(),
         "limit_checks": limits,
     }
+
+
+def with_topics(times: list[float | None], topics: list[list[str]]) -> list[float | None]:
+    """Round 3 (finding 4): the open times of the connections that subscribe to a topic. A
+    connection with no topic (a Portfolio viewer) waits for no `subscribed`."""
+    return [t for t, mine in zip(times, topics, strict=True) if mine]
 
 
 def problems(result: dict[str, Any]) -> list[str]:
@@ -235,6 +245,9 @@ def problems(result: dict[str, Any]) -> list[str]:
             found.append(
                 f"burst: {phase['reconnected']} of {phase['burst_connections']} reconnected"
             )
+        limits = phase.get("limit_checks")
+        if limits is not None and not limits["all_expected"]:
+            found.append(f"{phase['phase']}: a limit close had another code: {limits['results']}")
     unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
     if unavailable:
         found.append(f"{unavailable} connections closed as unavailable (the access check failed)")
@@ -289,6 +302,7 @@ NOTE_KEYS = {
 
 
 def main(argv: list[str] | None = None) -> int:
+    masking.install()  # round 3 (finding 9): no log line shows a password
     options = arguments(argv)
     started = datetime.datetime.now(datetime.UTC)
     try:
@@ -296,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
             result = asyncio.run(measure(chosen.runtime_url, options))
             result["environment"] = chosen.environment
     except Refused as refusal:
-        print(f"measure: refused: {refusal}", file=sys.stderr)
+        print(masking.mask(f"measure: refused: {refusal}"), file=sys.stderr)
         return 1
     result["started_at"] = started.isoformat(timespec="seconds")
     result["parameters"] = {
@@ -306,13 +320,13 @@ def main(argv: list[str] | None = None) -> int:
         options.out or Path(tempfile.gettempdir()) / f"pm-measure-live-{started:%Y%m%dT%H%M%S}.json"
     )
     result["problems"] = problems(result)
-    out.write_text(json.dumps(result, indent=2, default=str), "utf-8")
-    print(text_report(result))
+    out.write_text(masking.mask(json.dumps(result, indent=2, default=str)), "utf-8")
+    print(masking.mask(text_report(result)))
     print(f"live closures of the whole run: {result['closures_whole_run']}")
     print(f"result: {out}")
     found = problems(result)
     for problem in found:
-        print(f"measure: FAILED: {problem}", file=sys.stderr)
+        print(masking.mask(f"measure: FAILED: {problem}"), file=sys.stderr)
     return 1 if found else 0
 
 

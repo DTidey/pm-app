@@ -38,7 +38,11 @@ from typing import Any
 import run_e2e as harness
 
 sys.path.insert(0, str(harness.ROOT / "api" / "tests"))
-from measure import stats, workload  # noqa: E402 - after the path of the measure package
+from measure import masking, stats, workload  # noqa: E402 - after the path of the measure package
+
+# Round 3 (finding 9): every line of the runner log masks the password of a URL.
+_harness_log = harness.log
+harness.log = lambda message: _harness_log(masking.mask(message))
 
 # The measurement needs sessions that stay valid for the whole run: 30 minutes of idle time
 # instead of the 60 seconds of the AT-108 expiry case. Only this runner changes it.
@@ -296,6 +300,23 @@ def _one_to_one(output: Mapping[str, list[dict[str, Any]]]) -> list[str]:
     return problems
 
 
+def verdict(summary: dict[str, Any], problems: Sequence[str]) -> dict[str, Any]:
+    """Round 3 (finding 3): an invalid sample has no verdict. `pass` is None, never True."""
+    if problems:
+        summary["live_interval"]["pass"] = None
+        summary["save_time"]["pass"] = None
+    return summary
+
+
+def exit_status(result: Mapping[str, Any]) -> int:
+    """0 only for a valid sample that meets both thresholds. 1 for an invalid sample, a live
+    interval over one second, or a save time over one second."""
+    if result["problems"]:
+        return 1
+    passed = result["live_interval"]["pass"] and result["save_time"]["pass"]
+    return 0 if passed else 1
+
+
 def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """The AT-130 numbers. The p95 threshold applies once, to the whole sample (AT-130.1)."""
     samples = output["PM-MEASURE"]
@@ -484,7 +505,7 @@ def measure(run: harness.Run, changes: int) -> int:
         "playwright_status": status,
         "reserved_cards": len(reserved),
         "problems": problems,
-        **summarise(output),
+        **verdict(summarise(output), problems),
         "workload": workload_summary(driver),
         "server_outbox_lock_waits": server_lock_waits(
             (run.results / "stack.log").read_text("utf-8")
@@ -497,7 +518,7 @@ def measure(run: harness.Run, changes: int) -> int:
     harness.log(f"result: {out}")
     for problem in problems:
         harness.log(f"FAILED: {problem}")
-    return 0 if not problems else (status or 1)
+    return exit_status(result)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

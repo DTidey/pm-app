@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import datetime
 import os
+import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from urllib.parse import quote
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
@@ -31,6 +32,20 @@ from pm.operator.scale.load import Refused, prepare_load, refuse_dev_database, w
 from pm.operator.scale.people import subject
 
 FIX02_ACCOUNTS = 350
+CONTAINER_DATABASE = "pm_measure"
+# Round 3 (finding 8): the full FIX-02 size (06-delivery-and-acceptance, FIX-02, packet 046)
+FIX02_SIZE = {
+    "fix02 accounts": FIX02_ACCOUNTS,
+    "teams": 20,
+    "projects": 500,
+    "tasks": p.FULL.project_tasks + p.FULL.operational_tasks,
+    "largest board tasks": p.FULL.largest_board,
+}
+COUNTS = (
+    ("teams", "SELECT count(*) FROM team"),
+    ("projects", "SELECT count(*) FROM project"),
+    ("tasks", "SELECT count(*) FROM task"),
+)
 MEASURE_PASSWORD = "measure-runtime-only"  # throwaway test container only
 LIMITS = SessionLimits(3600, 28800)
 ISSUER = "https://issuer.measure.invalid"
@@ -46,15 +61,29 @@ class Target:
     environment: str
 
 
+# Round 3 (finding 8): the only database names that the tool accepts. A throwaway measurement
+# database is `pm_measure` or `pm_measure_<suffix>`.
+THROWAWAY_NAME = re.compile(r"pm_measure(_[a-z0-9]+)*")
+
+
 def check_target(url: str) -> None:
-    """Refuse the shared development database by name, before any connection (AC14)."""
-    refuse_dev_database(url_database_names(url))
+    """Refuse a URL before any connection (AC14). It must name its database in the path, so
+    `PGDATABASE` or the role name cannot choose one, and every name in the URL must be a
+    throwaway measurement database. `pm_app_dev` is refused by name in any letter case."""
+    names = url_database_names(url)
+    refuse_dev_database(names)
+    if not make_url(url).database:
+        raise Refused("the URL names no database, so PGDATABASE or the role name would choose it")
+    other = [name for name in names if not THROWAWAY_NAME.fullmatch(name)]
+    if other:
+        raise Refused(f"not a throwaway measurement database (pm_measure...): {other}")
 
 
 @contextlib.contextmanager
 def test_container(seed: int) -> Iterator[Target]:
     """A new PostgreSQL 17.12 container with TLS, at the Alembic head, with FIX-02 at full size."""
-    container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg").with_command(TLS_COMMAND)
+    container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg", dbname=CONTAINER_DATABASE)
+    container = container.with_command(TLS_COMMAND)
     with container:
         owner = f"{container.get_connection_url()}?sslmode=require"
         _create_runtime_role(owner, container.dbname)
@@ -66,6 +95,7 @@ def test_container(seed: int) -> Iterator[Target]:
             f"postgresql+psycopg://{RUNTIME_ROLE}:{quote(MEASURE_PASSWORD)}@{host}:{port}/"
             f"{container.dbname}?sslmode=require"
         )
+        check_target(runtime)
         image = POSTGRES_IMAGE.split("@")[0]
         version = _version(owner)
         yield Target(runtime, f"PostgreSQL {version} test container ({image}), TLS, local Docker")
@@ -148,8 +178,16 @@ async def read_fixture(engine: AsyncEngine) -> Fixture:
                 )
             )
         ).scalar()
-    if len(users) != FIX02_ACCOUNTS or largest is None:
-        raise Refused(f"the database holds {len(users)} FIX-02 accounts, not {FIX02_ACCOUNTS}")
+        counts = {name: (await connection.execute(text(sql))).scalar() for name, sql in COUNTS}
+        largest_tasks = (
+            await connection.execute(
+                text("SELECT count(*) FROM task WHERE project_id = :p"), {"p": largest}
+            )
+        ).scalar()
+    counts |= {"fix02 accounts": len(users), "largest board tasks": largest_tasks}
+    wrong = {name: n for name, n in counts.items() if n != FIX02_SIZE[name]}
+    if wrong or largest is None:
+        raise Refused(f"the database does not hold FIX-02 at full size: {wrong}")
     return Fixture(users, largest)
 
 
