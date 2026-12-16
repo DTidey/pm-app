@@ -17,6 +17,12 @@ CONNECT_TIMEOUT_SECONDS = 5
 # same time, the watcher, the periodic reconciliation and the reconciliation of the `LISTEN`
 # reconnect hook. Each runs one statement at a time, so one connection for each caller is enough.
 LIVE_CHECK_POOL_SIZE = 3
+# P (packet 055): the checks of each live connection read through a third pool, so board loads
+# cannot hold them past their bounds: the deadline timer, the subscribe check, the hand-off with
+# the check before send, and the queue screen. Up to three run at once for each of up to 1,000
+# connections, so one connection for each caller is not possible. 15 keeps the share that these
+# callers had in the request pool before, now for them alone.
+LIVE_CONNECTION_POOL_SIZE = 15
 
 
 def driver_connect_args(*, tls_required: bool) -> dict[str, Any]:
@@ -44,17 +50,27 @@ async def read_snapshot(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
             yield connection
 
 
-def create_live_check_engine(settings: RuntimeSettings) -> AsyncEngine:
-    """The engine of the fail-closed live checks: the runtime role, two connections, no overflow.
-    Pre-ping replaces a connection lost to a restart or a failover at the next check."""
+def _fixed_engine(settings: RuntimeSettings, size: int) -> AsyncEngine:
+    """An engine of the runtime role with `size` connections and no overflow. Pre-ping replaces a
+    connection lost to a restart or a failover at the next checkout."""
     return create_async_engine(
         settings.database_url.get_secret_value(),
-        pool_size=LIVE_CHECK_POOL_SIZE,
+        pool_size=size,
         max_overflow=0,
         pool_pre_ping=True,
         hide_parameters=True,
         connect_args=driver_connect_args(tls_required=settings.tls_required),
     )
+
+
+def create_live_check_engine(settings: RuntimeSettings) -> AsyncEngine:
+    """The engine of the process-wide fail-closed live checks: three connections, no overflow."""
+    return _fixed_engine(settings, LIVE_CHECK_POOL_SIZE)
+
+
+def create_live_connection_engine(settings: RuntimeSettings) -> AsyncEngine:
+    """The engine of the checks of each live connection: 15 connections, no overflow."""
+    return _fixed_engine(settings, LIVE_CONNECTION_POOL_SIZE)
 
 
 def create_runtime_engine(settings: RuntimeSettings) -> AsyncEngine:

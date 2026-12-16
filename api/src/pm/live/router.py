@@ -91,7 +91,7 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
         session = admission.session
         connection = LiveConnection(
             websocket,
-            registry.engine,
+            registry.connection_engine,  # packet 055: outside the request pool
             registry.limits,
             session.session_id,
             session.user_id,

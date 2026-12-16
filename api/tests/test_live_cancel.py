@@ -106,7 +106,7 @@ async def test_close_cancels_a_pool_wait(
     browser = await world.browser(app, "contributor")
     token = browser.session_token
     assert token is not None
-    app.state.live_registry.engine = small_pool
+    app.state.live_registry.connection_engine = small_pool  # packet 055: the live connection pool
     hub: LiveHub = app.state.live_hub
     async with app.router.lifespan_context(app), serve(app) as url:
         await until(lambda: hub.listening)
@@ -128,7 +128,7 @@ async def test_close_cancels_a_pool_wait(
 # deadline it does not wait for the pool without a bound: the socket closes with unavailable.
 async def test_timer_read_is_bounded(app: FastAPI, world: World, small_pool: AsyncEngine) -> None:
     token = await _token(app, world)
-    app.state.live_registry.engine = small_pool
+    app.state.live_registry.connection_engine = small_pool  # packet 055: the live connection pool
     await set_absolute_deadline(world.engine, token, 1.0)
     async with serve(app) as url, live_client(url, token) as client:
         await only_connection(app)

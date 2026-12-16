@@ -50,11 +50,15 @@ class LiveRegistry:
         stats: LiveStats,
         *,
         check_engine: AsyncEngine | None = None,
+        connection_engine: AsyncEngine | None = None,
     ) -> None:
         self.engine = engine
         # Packet 053: the reconciliation reads outside the request pool, so a full pool cannot
-        # make it fail closed. The hand-off and the deadline timer keep `engine`.
+        # make it fail closed.
         self.check_engine = check_engine if check_engine is not None else engine
+        # Packet 055: the engine of each live connection (the deadline timer, the subscribe
+        # check, the hand-off and the queue screen). The handshake admission keeps `engine`.
+        self.connection_engine = connection_engine if connection_engine is not None else engine
         self.limits = limits
         self.stats = stats
         self._sessions: dict[uuid.UUID, list[LiveConnection]] = {}

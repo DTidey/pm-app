@@ -122,7 +122,7 @@ async def test_socket_closes_under_pool_contention(
 ) -> None:
     slow_server_cancel(monkeypatch)
     sleep_in_hand_off(monkeypatch)
-    app.state.live_registry.engine = small_pool
+    app.state.live_registry.connection_engine = small_pool  # packet 055: the live connection pool
     async with serve(app) as url:
         await _closes_first(app, world, url, (4002, "unavailable"), within=2.5)
 
