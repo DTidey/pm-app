@@ -147,7 +147,7 @@ async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
 ## Security considerations
 - Auth/authz impact: no rule changes. Each branch of a set query is the policy selector of one actor (POL-01). The equivalence test (AC1) and the batch check test (AC4) compare the results with the per-user path.
 - The actor of each user comes from the same snapshot as every access row (packet 039 rule). One snapshot for all users is a stronger guarantee: no two users of one examination see different states.
-- A wrong set query could mix actors. Each branch carries the index of its actor, and each result goes back only to that index. The tests use two users on one topic with different results.
+- A defect in a set query can possibly mix actors. Each branch carries the index of its actor, and each result goes back only to that index. The tests use two users on one topic with different results.
 - The check before send (AC-27 rule 5) stays the primary control. It still uses `permitted()` with the actor of its own transaction.
 - Fail closed: no change. A failure of the one snapshot fails the whole examination, as a failure of one user snapshot did before.
 - Input handling or injection risk: none. Every value is a bound parameter. No text is joined into SQL.
