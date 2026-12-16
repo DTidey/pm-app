@@ -780,6 +780,8 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   await answerJson(resumeMe, json(ME));
   expect(callsTo(mock, BOARD)).toHaveLength(2);
+  // Round 3: the stale answer sends no extra /me.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
@@ -950,37 +952,41 @@ async function resumeDuringPendingSwitch() {
   // The resume sent the newer /me, which the tests answer later.
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
   expect(purges).toHaveLength(1);
-  return { releaseKeys: (names: string[]) => purges[0](names), resumeRead };
+  return { releaseKeys: (names: string[]) => purges[0](names), resumeRead, mock };
 }
 
 test("a resume during a pending switch stops it. The new answer decides the user", async () => {
-  const { releaseKeys, resumeRead } = await resumeDuringPendingSwitch();
+  const { releaseKeys, resumeRead, mock } = await resumeDuringPendingSwitch();
   // Packet 057: the switch purge ends while the newer /me is still pending. The stopped switch
   // shows nothing: no B, no A and no sign-in link.
   await answerWithoutBody(() => releaseKeys([]));
+  // Round 3: the stopped switch sends no extra /me.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(screen.queryByText("A secret")).toBeNull();
   expect(shown("Ada Lovelace")).toBe(false);
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(shown("Loading.")).toBe(true);
-  await act(async () => {
-    resumeRead.resolve(json(ME));
-  });
+  // Round 3: the App reads the body of the /me answer, so the checks run after that read.
+  await answerJson(resumeRead, json(ME));
   expect(await screen.findByText("A secret")).toBeTruthy();
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(shown("Ada Lovelace")).toBe(true);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
 });
 
 // The order before packet 057: the newer /me answers first, then the stopped purge ends.
 test("a switch purge that ends after the newer /me answer of a resume changes nothing", async () => {
-  const { releaseKeys, resumeRead } = await resumeDuringPendingSwitch();
-  await act(async () => {
-    resumeRead.resolve(json(ME));
-  });
+  const { releaseKeys, resumeRead, mock } = await resumeDuringPendingSwitch();
+  // Round 3: the App reads the body of the /me answer, so the checks run after that read.
+  await answerJson(resumeRead, json(ME));
   expect(await screen.findByText("A secret")).toBeTruthy();
   await answerWithoutBody(() => releaseKeys([]));
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(shown("Ada Lovelace")).toBe(true);
+  // Round 3: the stopped purge sends no extra /me, and the board of A stays.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+  expect(shown("A secret")).toBe(true);
 });
 
 // Generalising check: a stale older answer that names another user starts no switch. Nothing is
