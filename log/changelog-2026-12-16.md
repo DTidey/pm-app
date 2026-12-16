@@ -81,3 +81,32 @@
 - In packet 033 the burst clients shared the event loop of the server. Their work counted in the server timings.
 - The child process runs the same client code. It reloads through HTTP on the same Uvicorn server, because it cannot call the application in process.
 - The tokens go to the child on standard input, so no process argument holds a token.
+
+# Packet 053, round 2
+
+## Why the access check failed closed
+- One examination opens one snapshot for each user, and each snapshot takes a connection from the request pool. 20 users give 20 pool checkouts.
+- In the burst, the board loads held the 15 request connections. One checkout of the check waited up to 684 ms.
+- 20 waits of this size fill the 2-second bound of the examination. Two failed ticks reach the 4-second limit, and the hub closes every connection.
+- The probe ruled out the other candidates. A finished examination took about 80 ms, and the event loop was late by at most 117 ms.
+
+## Why own connections and not a reserved share
+- SQLAlchemy has no reserved share inside one pool. A share needs a second pool anyway.
+- A second engine on the same URL and TLS arguments is the smallest form of that second pool.
+
+## Why 2 connections and not 1
+- The session reconciliation has the same defect: one read on the request pool with a 1-second bound, then a fail-closed close of every connection.
+- The new pool test showed it. With the access check fixed alone, the reconciliation still closed the connection.
+- Each check runs one statement at a time. So one connection for each check is enough, and neither check waits for the other.
+
+## Why the hand-off keeps the request pool
+- A hand-off or a subscribe check that waits too long closes only its own connection. The fail-closed checks close every connection.
+- Moving the hand-off is a larger change of the send path. The spec records it as an open risk.
+
+## Why the timing is in the tool only
+- The brief asks for no new production log at info level. The probe wraps the engine of the watcher from the tool, as the packet 033 probes do.
+- It also records the pool waits that the bound cancels. Without them, the waits that cause the failure are not in the record.
+
+## Why each burst case closes its own connections
+- Before, each case closed the connections of the case before it. Their closures then counted in the wrong case.
+- Now each case closes its connections at its end and waits until the server holds none. Then it counts its closures.

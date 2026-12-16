@@ -13,7 +13,8 @@
 - The web client made the burst worse. `retryDelay(0, random)` gave 1,000 ms for every value of `random`. So all clients that dropped at the same time came back at the same moment.
 - Round 1 (PM-131 B): this packet spreads the reconnects of the web client. The spread alone did not fix the burst. The access check still failed closed, also with a diagnostic spread of 15 seconds.
 - Round 2 (PM-135 A, David, 2026-12-16): this packet also fixes the server. The fail-closed checks of the hub get their own database connections, outside the request pool.
-- Goal: clients that lose their connection at the same time reconnect at different moments, and a full request pool cannot make the hub close every connection.
+- Goal: clients that lose their connection at the same time reconnect at different moments.
+- Goal: a full request pool cannot make the hub close every connection.
 
 ## Cause (round 2)
 The tool now times the access check (`api/tests/measure/watch_probe.py`). Section 12 of the record holds the numbers.
@@ -120,7 +121,8 @@ Choice: own connections for the fail-closed checks, not a reserved share of the 
 | Reconciliation query bound | 1 second | No change |
 
 What production must allow (ARCHITECTURE.md 6.8, OI-13):
-- Each API process now needs at most 18 connections to the central PostgreSQL instance: 15 for the request pool, 1 for `LISTEN` and 2 for the live checks.
+- Each API process now needs at most 18 connections to the central PostgreSQL instance.
+- They are 15 for the request pool, 1 for `LISTEN` and 2 for the live checks.
 - Spec 025 counts "the SQLAlchemy pool ... plus one". The new count is the pool plus three.
 - The live check pool can use a transaction-pooling connection pooler, because each check is one short transaction. The `LISTEN` connection still cannot (DEC-30.2).
 
@@ -140,7 +142,10 @@ The burst phase of packet 033 becomes three cases, in this order:
 - Round 2, Codex finding 2: a connection that closes during `hello` or `subscribe` counts as a failed open. The tool goes on and writes its result.
 - Round 2, Codex finding 3: each case closes its own connections and waits until the server holds none. Then it counts its closures. So each case counts only its own closures.
 - Round 2, Codex finding 4: the tool rounds each delay to whole milliseconds, as `Math.round` does in the web client.
-- Round 2: `watch_probe.py` times the access check in every phase. It records the pool wait, the revision read, each examination, the query time, the time for each connection, the user snapshots, the event loop lag and each fail-closed moment.
+- Round 2: `watch_probe.py` times the access check in every phase. It records:
+  - the pool wait and the revision read
+  - each examination, its query time and the time for each connection
+  - the user snapshots, the event loop lag and each fail-closed moment.
 
 ### Public interface
 - `web/src/live.ts`: `retryDelay(attempt, random)` (changed), `FIRST_RETRY_CEILING_MS` (new export, 5,000).
@@ -178,7 +183,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC12: With every connection of the request pool held, the access check still reads a new revision and examines every subscription. The reconciliation closes nothing, and the live connection stays open.
 - AC13: When the live check pool cannot reach the database, the access check still fails closed with `unavailable` within 5 seconds.
 - AC14: After the database ends both connections of the live check pool, the next checks open new connections. The connection stays open, and each connection goes back to the pool.
-- AC15: `make measure-live` records the timing of the access check in each phase: the pool wait, the queries, the time for each connection and the fail-closed moments. The record holds these numbers at 30 and at 100 connections.
+- AC15: `make measure-live` times the access check in each phase. It records the pool wait, the queries, the time for each connection and the fail-closed moments. The record holds these numbers at 30 and at 100 connections.
 - AC16: In the burst tool, the errors of the stress cases do not decide the exit status. A close during `hello` or `subscribe` does not stop the tool. Each case counts only its own closures.
 
 ## Effect on AT-130 (AC10)

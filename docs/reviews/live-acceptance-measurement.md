@@ -477,7 +477,7 @@ Expected result: the record states the number of participants.
 
 ## 9. Questions for David
 
-No question of packet 033 stays open. Packet 053 adds one open question about the reconnect burst. Refer to section 11.4.
+No question stays open. Packet 053 asked one question about the reconnect burst (section 11.4). David answered PM-135 A on 2026-12-16. Refer to section 12.
 
 Confirmed values:
 1. **Share of reconnect changes in the AT-130 sample.** The documents fix no share. Spec 033 uses 5%. David confirmed the value on 2026-12-16. The client waits at least 1 second before it reconnects (P), so a reconnect change takes about one second or more. With more than 5%, the p95 can fail.
@@ -494,7 +494,7 @@ One measurement failed its threshold: the reconnect burst. In the same phase, th
 
 1. Run `make measure-live` on a throwaway database on the central PostgreSQL 17 instance (DEC-37.10), when that instance exists (decision PM-129 A, OI-12, OI-13). Add the numbers to section 4.
 2. The separate packet after 033 (PM-131 B) spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst with `make measure-live`.
-   - Packet 053 did this. The spread burst still fails. Refer to section 11.
+   - Packet 053 did this. The spread alone did not fix the burst (section 11). Round 2 of packet 053 fixed the server, and the burst passes (section 12).
 3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
 4. Exports: run AT-130 again with an export running in Increment 6 (DEC-47.5).
 5. AT-130.11 to AT-130.13 after the answer to Q3.
@@ -502,7 +502,8 @@ One measurement failed its threshold: the reconnect burst. In the same phase, th
 ## 11. Round 6: packet 053, the reconnect spread
 
 ### 11.1 Change
-- The web client now waits a random time from 1 second to min(30 seconds, 5 seconds x 2^n) before reconnect attempt `n` (full jitter, P, spec 053). Before, the first reconnect waited exactly 1 second.
+- Before reconnect attempt `n`, the web client now waits a random time from 1 second to min(30 seconds, 5 seconds x 2^n). This rule is full jitter (P, spec 053).
+- Before, the first reconnect waited exactly 1 second.
 - The burst phase of `make measure-live` has three cases:
   - `burst`: each client waits the first reconnect delay of the web client (seed 53). This case gives the verdict.
   - `burst_all_at_once`: all clients open at once, in the server process, as in packet 033. Stress case, no verdict.
@@ -537,10 +538,14 @@ R-038 check:
 | Reconnect burst, spread | 90 of 90 connections with a topic reconnected and subscribed. The access check of the hub failed closed once and closed all 100 connections with `unavailable` | Every connection reconnects. No write gets `503`. No `unavailable` closure | Fail |
 
 What the numbers show:
-- The spread works on the client side. The time to `subscribed` fell from a p95 of 2,219.5 ms (all at once) to 1,274.1 ms (1 to 5 seconds) and 556.8 ms (1 to 15 seconds).
+- The spread works on the client side. The p95 time to `subscribed` fell from 2,219.5 ms (all at once) to 1,274.1 ms (1 to 5 seconds).
+- With 1 to 15 seconds, the p95 fell to 556.8 ms.
 - The access check still failed closed, also when the arrivals were spread over 15 seconds and every subscription took less than one second. So the arrival peak is not the only cause.
 - The tool share is small. The separate-process case gave times like the same-process case (p95 2,422.2 ms and 2,219.5 ms). Most of the delay comes from the server.
-- The access changes in the burst cases took up to 1.8 seconds, against at most 153 ms in the steady phase. The steady phase had 30 connections. The burst cases had 100. A probable cause: the examination after an access change grows with the number of open connections and subscriptions, and its reads share the database pool with the board loads. When the examination cannot confirm within 4 seconds, the hub fails closed. This is a hypothesis. The tool does not measure the examination time.
+- The access changes in the burst cases took up to 1.8 seconds, against at most 153 ms in the steady phase. The steady phase had 30 connections. The burst cases had 100.
+- Round 1 hypothesis: the examination after an access change grows with the number of connections. Its reads share the database pool with the board loads.
+- When the examination cannot confirm within 4 seconds, the hub fails closed. The round 1 tool did not measure the examination time.
+- Round 2 measured it and corrected the hypothesis. Refer to section 12.2.
 
 ### 11.3 AT-130 (`make measure-at130`)
 Run on 2026-12-16, run ID `af04729b468d`. The Playwright test passed in 3.4 minutes. The runner found no problem. Every workload account took part. The cleanup left no container, network, volume, image tag or folder.
@@ -562,7 +567,99 @@ Run on 2026-12-16, run ID `af04729b468d`. The Playwright test passed in 3.4 minu
 
 Question for David (packet 053):
 - **The fail-closed access check at 100 connections.** The spread reconnect of PM-131 B does not fix the burst. The hub closed all connections with `unavailable` once in each case, also with a 15-second spread. Options:
-  - A (recommended). A server packet gives the access check of the hub its own database connection or a reserved part of the pool, so the board loads cannot starve it. The packet also measures the examination time at 100 connections.
-  - B. A server packet first measures where the access check spends its time at 100 connections (the pool wait, the examination queries or the event loop), then chooses the fix.
+  - A (recommended). A server packet gives the access check of the hub its own database connection or a reserved part of the pool. Then the board loads cannot hold its connection.
+  - The same packet measures the examination time at 100 connections.
+  - B. A server packet first measures where the access check spends its time at 100 connections. The candidates are the pool wait, the examination queries and the event loop. Then the packet chooses the fix.
   - C. Accept the Fail for Increment 2 and keep the fail-closed rule as the safe behaviour. The spread of packet 053 then limits the repeat of the burst after each close.
 - Packet 053 keeps the client spread. It shortens the reconnect peak and does not change the AT-130 p95.
+- David answered on 2026-12-16: PM-135 A, the server fix in packet 053. Refer to section 12.
+
+## 12. Round 7: packet 053 round 2, the live check pool
+
+### 12.1 Change
+- David answered PM-135 A on 2026-12-16: fix the server in packet 053.
+- The access check of the hub (AC-27 rule 18) and the session reconciliation (DEC-45.8) now read through their own pool. The pool has 2 connections, with pre-ping and no overflow (P, spec 053).
+- The request pool, the hand-off, the deadline timer and the fail-closed limits do not change.
+- `make measure-live` now times the access check in each phase (`api/tests/measure/watch_probe.py`). The timing is in the tool only, not in the production logs.
+- Each burst case now closes its own connections at its end and counts only its own closures (Codex round 1, finding 3).
+
+### 12.2 Why the access check failed closed
+Run on 2026-12-16, start 11:49 UTC, before the fix, with the probe. Same container and tool as section 11.
+
+The access check examines only connections with a subscription:
+- the slow-client phase: 30 connections (20 workload connections and 10 slow clients)
+- the burst cases: 85 to 90 connections of the 100.
+
+In every phase the connections belong to 20 users. One examination opens one snapshot for each user, so it makes 20 pool checkouts.
+
+| Phase | Connections | Pool wait p50 / p95 / max (ms) | Cancelled pool waits, max (ms) | Examinations, unfinished | Finished examination p50 / p95 (ms) | Queries p95 (ms) | Time for each connection p50 / p95 (ms) | Event loop lag p95 / max (ms) | Fail-closed |
+|---|---|---|---|---|---|---|---|---|---|
+| Slow clients | 30 | 0.3 / 3.3 / 74.5 | none | 24, 0 | 84.8 / 383.0 | 341.9 | 3.4 / 19.1 | 6.8 / 77.5 | 0 |
+| Burst, spread | 90 | 0.3 / 204.8 / 396.7 | 2, 683.9 | 10, 2 | 83.2 / 147.7 | 124.2 | 1.0 / 5.6 | 10.9 / 104.5 | 1 |
+| Burst, all at once | 86 | 30.6 / 611.4 / 611.4 | none | 2, 2 | none finished | - | - | 7.0 / 90.7 | 1 |
+| Burst, all at once, separate process | 85 | 0.3 / 263.8 / 378.7 | 2, 271.8 | 8, 3 | 90.9 / 797.0 | 259.8 | 1.1 / 9.4 | 9.8 / 96.2 | 1 |
+
+What the numbers show:
+- A finished examination took about 80 to 90 ms at the p50 for 20 users, at 30 and at 90 connections. The queries are not the cause.
+- The time for each connection falls as connections grow. The examination runs once for each user, not once for each connection. So a set-based rewrite is not necessary now.
+- The event loop of the server was late by at most 105 ms. The loop is not the cause.
+- In the bursts, one pool checkout waited up to 684 ms. 20 checkouts of this size fill the 2-second bound of an examination. The bound then cancels the examination.
+- Two ticks without a confirmation reach the 4-second limit, and every connection closes with `unavailable`.
+- The session reconciliation has the same defect. It reads through the request pool with a 1-second bound. It failed closed once in the first round 2 baseline run (start 11:43 UTC).
+
+### 12.3 Live workload test after the fix (`make measure-live`)
+Run on 2026-12-16, start 12:03 UTC, with the fix. Same container and tool. Load average about 1.4 on 4 CPUs. Another job ran a `docker build` on the host. The tool exited with status 0 and reported no problem.
+
+Access check after the fix:
+
+| Phase | Connections | Pool wait p50 / p95 / max (ms) | Examinations, unfinished | Examination p50 / p95 / max (ms) | Queries p95 (ms) | Time for each connection p50 / p95 (ms) | Event loop lag p95 / max (ms) | Fail-closed |
+|---|---|---|---|---|---|---|---|---|
+| Steady | 20 | 0.3 / 1.2 / 16.4 | 48, 0 | 82.5 / 111.2 / 440.0 | 100.1 | 4.1 / 5.6 | 6.1 / 75.6 | 0 |
+| Slow clients | 30 | 0.3 / 3.8 / 22.6 | 24, 0 | 83.8 / 399.2 / 829.2 | 356.9 | 2.9 / 20.0 | 8.4 / 106.7 | 0 |
+| Burst, spread | 90 | 0.4 / 9.2 / 13.3 | 12, 0 | 94.8 / 1,135.6 / 1,135.6 | 1,000.3 | 1.1 / 12.6 | 12.1 / 95.9 | 0 |
+| Burst, all at once | 87 | 0.3 / 8.5 / 17.1 | 11, 0 | 94.7 / 1,270.5 / 1,270.5 | 1,127.9 | 1.1 / 14.6 | 11.5 / 117.1 | 0 |
+| Burst, all at once, separate process | 88 | 1.4 / 9.6 / 100.1 | 10, 0 | 464.2 / 1,385.8 / 1,385.8 | 1,237.7 | 5.3 / 15.7 | 14.0 / 111.8 | 0 |
+
+Burst cases after the fix:
+
+| Case | Reconnected | New connection to last `subscribed` p50 / p95 / max (ms) | Closures | Write response p95 / max (ms) | Access change request max (ms) |
+|---|---|---|---|---|---|
+| Spread (verdict) | 90 of 90 | 238.0 / 846.3 / 1,190.9 | 102 `disconnected`, 2 `rate_limit` | 894.3 / 990.6 | 2,010.8 |
+| All at once, server process (stress) | 88 of 90 | 1,276.5 / 2,307.6 / 3,437.7 | 97 `disconnected`, 3 `unavailable` | 1,255.3 / 1,335.5 | 994.3 |
+| All at once, separate process (stress) | 90 of 90 | 1,236.6 / 2,654.9 / 3,218.3 | 98 `disconnected`, 2 `unavailable` | 1,204.8 / 1,416.4 | 1,907.8 |
+
+- The spread case drew its first delays from seed 53: p50 2,790 ms, p95 4,748 ms, maximum 4,988 ms. The tool now rounds each delay to whole milliseconds.
+- The oversized-message and rate checks in the spread case closed with 1009 and 1008, as expected.
+- No write got `503`. No subscription got `error`. The child process reloaded 1,605 views with no failure.
+- No phase had a fail-closed moment. The hub logged no fail-closed line.
+- The `unavailable` closures of the stress cases came from single connections, not from a check that closes all connections. The probable source is a hand-off or a subscribe check that waited for the request pool. These paths keep the request pool (spec 053, "Open risks").
+- In the stress cases, the write response p95 was over one second (1,255.3 ms and 1,204.8 ms). The stress cases give no verdict.
+- The examination still takes longer under the burst load: a p95 of 1.1 to 1.4 seconds against its 2-second bound. The pool wait is now small, so the time is in the queries.
+- The steady, slow-client and stall phases gave results like section 5.2. The stall phase applied every hand-off bound. The write response p95 was 151.2 ms (steady) and 146.5 ms (slow clients).
+
+R-038 check:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Reconnect burst, spread | 90 of 90 connections with a topic reconnected and subscribed. No `unavailable` closure. No write got `503` | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
+
+### 12.4 AT-130 (`make measure-at130`)
+Run on 2026-12-16, run ID `75732a1e32c8`. The Playwright test passed in 3.4 minutes. The runner found no problem. Every workload account took part. The cleanup left no container, network, volume, image tag or folder.
+
+| Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
+|---|---|---|---|---|---|---|---|
+| Live interval, whole sample (AT-130.1) | 200 | 359.4 | 698.6 | 5,229.2 | 0 | p95 at most 1,000 ms | Pass |
+| Save time, every change (AT-130.14) | 200 | 42.7 | 90.5 | 812.7 | 0 | p95 at most 1,000 ms | Pass |
+| Normal changes | 180 | 354.6 | 576.8 | 698.6 | 0 | Not a pass criterion | - |
+| During a reconnect (AT-130.7) | 10 | 3,683.6 | 5,229.2 | 5,229.2 | 0 | Not a pass criterion | - |
+
+- The 10 reconnect changes took 1,569.9 to 5,229.2 ms. All 10 saved inside their reconnect window, 31 to 46 ms after the close.
+- The p95 is the largest normal value (698.6 ms), as spec 053 states.
+- No reconnect change came near the 10-second miss limit (AT-130.4).
+- The workload of the run: 1,320 requests in 206 seconds, 203 writes. The write response p95 of the workload was 41.1 ms.
+
+### 12.5 Verdict
+- AT-130: Pass.
+- R-038 reconnect burst: Pass, with the client spread and the live check pool.
+- The stress cases show the remaining limits. All-at-once reconnects still slow the writes over one second, and a few single connections close with `unavailable`. They give no verdict.
+- No question for David stays open. Spec 053 lists the open risks and the follow-ups.
