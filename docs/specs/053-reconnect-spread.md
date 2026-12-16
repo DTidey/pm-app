@@ -1,4 +1,4 @@
-# Reconnect spread
+# Reconnect spread and the live check pool
 
 **Spec file:** `docs/specs/053-reconnect-spread.md`  
 **Spec slug:** reconnect-spread  
@@ -8,59 +8,73 @@
 
 ## Problem statement
 - Packet 033 recorded a Fail for the reconnect burst of the live workload test (R-038). Refer to `docs/reviews/live-acceptance-measurement.md`, section 5.2.
-- In the burst, 100 live connections reconnected at the same moment. Each connection then loaded its views again (RT-07). The access check of the hub did not confirm within 4 seconds, so the hub closed connections with the reason `unavailable` (AC-27 rule 18).
-- The probable cause: the board loads after `subscribed` held the 15 connections of the database pool, so the reads of the access check waited.
-- The web client makes this worse. `retryDelay(0, random)` gives 1,000 ms for every value of `random`. So the first reconnect after a drop has no jitter, and all clients that drop at the same time come back at the same moment.
-- David decided on 2026-12-16 (PM-131 B): spread the reconnects of the web client over a longer random delay. Do not change the server. Then repeat the burst with `make measure-live`.
-- Goal: clients that lose their connection at the same time, for example at an API restart or a deploy, reconnect at different moments. The burst tool models this, and the burst passes.
+- In the burst, 100 live connections reconnected at the same moment. Each connection then loaded its views again (RT-07).
+- The access check of the hub did not confirm within 4 seconds. So the hub closed every connection with the reason `unavailable` (AC-27 rule 18).
+- The web client made the burst worse. `retryDelay(0, random)` gave 1,000 ms for every value of `random`. So all clients that dropped at the same time came back at the same moment.
+- Round 1 (PM-131 B): this packet spreads the reconnects of the web client. The spread alone did not fix the burst. The access check still failed closed, also with a diagnostic spread of 15 seconds.
+- Round 2 (PM-135 A, David, 2026-12-16): this packet also fixes the server. The fail-closed checks of the hub get their own database connections, outside the request pool.
+- Goal: clients that lose their connection at the same time reconnect at different moments, and a full request pool cannot make the hub close every connection.
+
+## Cause (round 2)
+The tool now times the access check (`api/tests/measure/watch_probe.py`). Section 12 of the record holds the numbers.
+- One examination of the access check opens one snapshot for each user (`actor_snapshot()`, packet 039). Each snapshot takes its own connection from the request pool. 20 users give 20 pool checkouts for each examination.
+- In the burst, the board loads after `subscribed` hold the 15 connections of the request pool. One pool checkout of the check then waited up to 684 ms (p95 about 200 to 260 ms).
+- 20 such waits fill the 2-second bound of an examination. Two failed ticks reach the 4-second fail-closed limit, and every connection closes.
+- The queries themselves are not the cause. A finished examination took about 80 ms for 20 users. The event loop of the server was late by at most 117 ms.
+- The session reconciliation of the registry (DEC-45.8) has the same defect. It reads through the request pool with a 1-second bound and then fails closed. It failed closed once in the first round 2 baseline run, and in the new pool test.
 
 ## Requirements covered
 
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
-| R-038 | P | ARCHITECTURE.md, sections 6.8 and 16.1 | Repeats the reconnect burst of the live workload test with the spread delay. Keeps the burst of packet 033 as a stress case |
+| R-038 | P | ARCHITECTURE.md, sections 6.8 and 16.1 | Repeats the reconnect burst with the spread delay and the live check pool. Keeps the packet 033 burst as a stress case |
 | Client reconnect limit | P | ARCHITECTURE.md, section 6.8 | Keeps "exponential backoff with jitter, 1 to 30 seconds". The new rule is a P value inside this range |
-| AC-27 rule 18 | C / P | 03-access-control.md, section 2.5 | No change. The spread lowers the load at a burst, so the access check can confirm within its deadline (P: 5 seconds) |
+| AC-27 rule 18 | C / P | 03-access-control.md, section 2.5 | The rule and its limit (P: 5 seconds, 4 seconds in the code) do not change. The check reads through its own pool |
+| DEC-45.8 | C | 07-decision-register.md | The 5-second reconciliation and its fail-closed rule do not change. It reads through the same own pool |
 | RT-07 | C | 01-work-management.md | No change. After a reconnect, the client subscribes again and reads every open view again |
 | RT-02 | C | 01-work-management.md | No change. The board shows Reconnecting during the longer wait |
 | DEC-45.12 | C | 07-decision-register.md | The live hub limits stay P and do not change |
-| AT-130 | C | 06-delivery-and-acceptance.md, section 5.14 | Runs AT-130 again with the new delay. Records the effect on the reconnect changes and the p95 |
-| AT-132 | C / P | 06-delivery-and-acceptance.md, section 5.14 | No change. The deploy case of AT-132 benefits from the spread. Increment 7 runs AT-132 |
-| PM-131 B | C | Decision of David Tidey, 2026-12-16 | Spreads the reconnects of the web client. No server change |
+| AT-130 | C | 06-delivery-and-acceptance.md, section 5.14 | Runs AT-130 again. Records the effect on the reconnect changes and the p95 |
+| AT-132 | C / P | 06-delivery-and-acceptance.md, section 5.14 | No change. The deploy case of AT-132 benefits from both changes. Increment 7 runs AT-132 |
+| PM-131 B | C | Decision of David Tidey, 2026-12-16 | Spreads the reconnects of the web client |
+| PM-135 A | C | Decision of David Tidey, 2026-12-16 | A server fix in this packet: own connections for the access check |
 
 Requirement and decision text that this packet applies (quoted):
 - ARCHITECTURE.md 6.8, limits table: "Client reconnect | Exponential backoff with jitter, 1 to 30 seconds".
-- Spec 025, "Reconnect": "P (ARCHITECTURE.md 6.8): The client reconnects with exponential backoff and jitter, from 1 to 30 seconds." and "New: The client also reconnects at once when the page becomes visible or the browser comes online."
-- Spec 025, "Risks and open items", the API restart or deploy row: "All connections drop. Clients show Reconnecting, back off and reconnect. They refetch every open view."
-- `docs/reviews/live-acceptance-measurement.md`, section 9: "A separate packet after packet 033 spreads the reconnects of the web client over a longer random delay. That packet then repeats the burst with `make measure-live`."
+- Spec 025, "Reconnect": "P (ARCHITECTURE.md 6.8): The client reconnects with exponential backoff and jitter, from 1 to 30 seconds."
+- Spec 025, "Reconnect": "New: The client also reconnects at once when the page becomes visible or the browser comes online."
+- Spec 025, the `LISTEN` connection: "The API then needs the SQLAlchemy pool (default size 5, overflow 10) plus one."
+- AC-27 rule 18: "If the server cannot confirm current access within the deadline, it must close the connection."
 
 ## Scope
 In scope:
 - `web/src/live.ts`: `retryDelay()` and the new constant `FIRST_RETRY_CEILING_MS`. The comments that name the rule.
-- `web/src/live.test.ts`: the delay rule and the reconnect tests that depend on it.
-- The burst tool in `api/tests/measure/`: the spread case, the all-at-once stress case and the all-at-once stress case with the clients in a separate process.
-- The tool tests in `api/tests/test_measure_live_tool.py`.
-- A new round section in `docs/reviews/live-acceptance-measurement.md`, with the numbers of `make measure-live` and `make measure-at130`. The packet 033 numbers stay.
+- `web/src/live.test.ts`, `web/src/NotificationLive.test.tsx` and `web/src/AppLive.test.tsx`: the delay rule and the tests that depend on it.
+- Round 2: `api/src/pm/db/engine.py` (`create_live_check_engine()`), `api/src/pm/main.py`, `api/src/pm/live/access.py` (the watcher engine) and `api/src/pm/live/registry.py` (the reconciliation engine).
+- Round 2: `api/tests/test_live_access_engine.py` and the `app` fixture in `api/tests/conftest.py`.
+- The burst tool in `api/tests/measure/`: the three burst cases, the access check timings and the Codex round 1 findings.
+- A new round section in `docs/reviews/live-acceptance-measurement.md`. The packet 033 numbers stay.
 - This spec, the test plan, the PR draft, a `CHANGELOG.md` entry and a log entry.
 
 Out of scope / non-goals:
-- Server changes: the hub, the access check, the database pool, the limits and the close codes.
-- `docs/requirements/`, `docs/ARCHITECTURE.md`, the ADRs and other specs. The docs sync of the new P value is a follow-up.
-- A change to the immediate reconnect on `visibilitychange` and `online`. Refer to "Proposed behavior".
+- Other server changes: the hand-off, the deadline timer, the subscribe check, the limits and the close codes. They keep the request pool.
+- A set-based examination across users. Refer to "Follow-ups".
+- `docs/requirements/`, `docs/ARCHITECTURE.md`, the ADRs and other specs. The docs sync of the new P values is a follow-up.
+- A change to the immediate reconnect on `visibilitychange` and `online`.
 - New dependencies, migrations and `.github/`.
 - Any connection to `pm_app_dev` or to a database on the shared PostgreSQL server.
 
 ## Assumptions
-- The API restart or deploy and the burst of the hub (for example `unavailable` or `slow_client` closes) are the cases where many clients lose their connection at the same moment.
-- A user who loses one connection alone (for example a short network loss) accepts a wait of up to 5 seconds before the first reconnect. The board shows Reconnecting during the wait (RT-02).
+- An API restart, a deploy and a hub-wide close are the cases where many clients lose their connection at the same moment.
+- A user who loses one connection alone accepts a wait of up to 5 seconds before the first reconnect. The board shows Reconnecting during the wait (RT-02).
 - The share of reconnect changes in the AT-130 sample stays 5% (David, 2026-12-16).
-- The burst tool runs its clients in the same process as the server, as in packet 033. The separate-process case shows how much of the delay comes from the tool.
+- The burst tool runs 100 connections of 28 accounts. 20 users have a topic. The production number of users at a deploy is not known.
 
 ## Proposed behavior / API
-### The delay rule (P, packet 053)
+### The delay rule (P, round 1)
 The wait before reconnect attempt `n` (0, 1, 2, and so on) is a uniform random time between 1 second and a ceiling:
 - ceiling(n) = min(30 seconds, 5 seconds x 2^n)
-- delay(n) = 1 second + random x (ceiling(n) - 1 second), with `random` in [0, 1)
+- delay(n) = 1 second + random x (ceiling(n) - 1 second), with `random` in [0, 1), in whole milliseconds
 
 | Attempt | Before (packet 029) | After (packet 053) |
 |---|---|---|
@@ -77,46 +91,69 @@ The rule:
 - resets as before. The first valid frame on a connection sets the attempt back to 0.
 
 Why the first window is 1 to 5 seconds:
-- The all-at-once burst of packet 033 needed up to 3.0 seconds from the new connection to the last `subscribed` (p95 2.3 seconds). The hub closes when its access check cannot confirm within 4 seconds.
-- A window of 4 seconds (1 to 5 seconds) spreads the arrivals over more than the 3 seconds that the herd needed. About a quarter of the clients arrive in each second, not all in the same moment.
+- The all-at-once burst of packet 033 needed up to 3.0 seconds to the last `subscribed`. The hub closes when its access check cannot confirm within 4 seconds.
+- A window of 4 seconds spreads the arrivals over more than the 3 seconds that the herd needed. About a quarter of the clients arrive in each second.
 - A reconnect after a short network loss still takes at most about 5 seconds. A longer first window makes every single reconnect slower for the user.
-- With 5 seconds, a reconnect change of AT-130 still paints well within the 10-second miss limit of AT-130.4.
 
 Why full jitter for the later attempts:
-- At an API restart, the first attempts of many clients can fail together while the server starts. The second attempt is then a burst again. A spread over the whole window also spreads these retries.
-- The old rule (half to all of the ceiling) gave a first window of 1 second only, so every later attempt of the herd also stayed close together.
+- At an API restart, the first attempts of many clients can fail together while the server starts. The second attempt is then a burst again.
+- The old rule gave a first window of 1 second only. So every later attempt of the herd also stayed close together.
 
 ### Immediate reconnect on `visibilitychange` and `online`
-- No change, no jitter. Spec 025 requires it ("New: The client also reconnects at once when the page becomes visible or the browser comes online").
+- No change, no jitter. Spec 025 requires it.
 - A user action or a change of the network of one device starts these events. At an API restart they do not come at the same moment for many clients.
-- Open risk: a network return for a whole site can send `online` to many browsers at once. Refer to "Open risks".
+
+### The live check pool (P, round 2)
+Choice: own connections for the fail-closed checks, not a reserved share of the request pool.
+- SQLAlchemy has no reserved share inside one pool. A share needs a second pool anyway, so own connections are the smaller change.
+- `create_live_check_engine()` builds a second engine on the same runtime URL, with the same TLS arguments and pre-ping.
+- Two readers use it: the access watcher (AC-27 rule 18) and the session reconciliation (DEC-45.8). Both fail closed when their reads do not answer in time.
+- The hand-off, the deadline timer and the subscribe check keep the request pool. They close one connection each, never all of them.
+
+| Value | P value | Reason |
+|---|---|---|
+| `LIVE_CHECK_POOL_SIZE` | 2 | One connection for each check. Each check runs one statement at a time |
+| `max_overflow` of the live check pool | 0 | The pool never grows. A check that waits past its bound fails closed, as before |
+| `pool_pre_ping` of the live check pool | on | A connection lost to a restart or a failover is replaced at the next check |
+| Request pool | default, 5 and overflow 10 | No change |
+| Fail-closed limit of the access check | 4 seconds (P 5 seconds with the close frame) | No change |
+| Reconciliation query bound | 1 second | No change |
+
+What production must allow (ARCHITECTURE.md 6.8, OI-13):
+- Each API process now needs at most 18 connections to the central PostgreSQL instance: 15 for the request pool, 1 for `LISTEN` and 2 for the live checks.
+- Spec 025 counts "the SQLAlchemy pool ... plus one". The new count is the pool plus three.
+- The live check pool can use a transaction-pooling connection pooler, because each check is one short transaction. The `LISTEN` connection still cannot (DEC-30.2).
 
 ### The burst tool (`make measure-live`)
 The burst phase of packet 033 becomes three cases, in this order:
 
 | Case | Phase name | Clients | Verdict |
 |---|---|---|---|
-| Spread | `burst` | Each client waits `retry_delay(0)` of the rule above, from a seeded random source, then opens. Same process as the server | Yes: the R-038 burst check |
+| Spread | `burst` | Each client waits `retry_delay(0)` of the rule above, from a seeded random source, then opens | Yes: the R-038 burst check |
 | All at once, same process | `burst_all_at_once` | All open at once, as in packet 033 | No: a labelled stress case |
-| All at once, separate process | `burst_all_at_once_process` | All open at once from a child process. The child reloads the views through HTTP on the same Uvicorn server | No: a labelled stress case |
+| All at once, separate process | `burst_all_at_once_process` | All open at once from a child process. The child reloads the views through HTTP | No: a labelled stress case |
 
 - `api/tests/measure/backoff.py` holds the Python copy of the rule. A tool test reads `web/src/live.ts` and checks that the constants agree.
 - The oversized-message and rate checks run in the spread case, so they stay a verdict.
-- Each case records its own closures by reason, the reconnect count and the time from the start of each new connection to its last `subscribed`. The spread case also records the delays.
-- The tool fails the run for a spread-case problem: fewer reconnects than connections, a `503`, or an `unavailable` closure before the stress cases start. The stress cases print their numbers. They do not fail the run.
+- The tool fails the run for a spread-case problem: fewer reconnects than connections, a `503`, a subscription `error` or an `unavailable` closure. The stress cases print their numbers only.
+- Round 2, Codex finding 1: the subscription errors of a stress case go into its own record. They do not count for the exit status.
+- Round 2, Codex finding 2: a connection that closes during `hello` or `subscribe` counts as a failed open. The tool goes on and writes its result.
+- Round 2, Codex finding 3: each case closes its own connections and waits until the server holds none. Then it counts its closures. So each case counts only its own closures.
+- Round 2, Codex finding 4: the tool rounds each delay to whole milliseconds, as `Math.round` does in the web client.
+- Round 2: `watch_probe.py` times the access check in every phase. It records the pool wait, the revision read, each examination, the query time, the time for each connection, the user snapshots, the event loop lag and each fail-closed moment.
 
 ### Public interface
 - `web/src/live.ts`: `retryDelay(attempt, random)` (changed), `FIRST_RETRY_CEILING_MS` (new export, 5,000).
-- `api/tests/measure/backoff.py` (new): `retry_delay(attempt, random)`, and the constants `MIN_RETRY_SECONDS`, `MAX_RETRY_SECONDS` and `FIRST_RETRY_CEILING_SECONDS`.
-- `api/tests/measure/burst_child.py` (new): `python -m measure.burst_child`. It reads one JSON job on standard input and writes one JSON result on standard output.
-- `api/tests/measure/clients.py`: `reload_paths(topic, column)` (moved from `Context.refetch`, so both processes use one rule).
-- `api/tests/measure/phases.py`: `open_all()` takes optional delays. New `burst_case()` and `child_burst()`.
-- `api/tests/measure/__main__.py`: the three burst cases, the new `--burst-seed` option and the verdict rules.
+- `pm.db.engine`: `create_live_check_engine(settings)` and `LIVE_CHECK_POOL_SIZE` (new).
+- `pm.live.access.AccessWatcher(registry, engine=None)`: the new `engine` attribute. Without an engine it uses the registry engine.
+- `pm.live.registry.LiveRegistry(..., check_engine=None)`: the new `check_engine` attribute for the reconciliation. Without it, the registry engine.
+- `app.state.live_check_engine` (new).
+- `api/tests/measure/`: `backoff.py`, `burst_child.py` and `watch_probe.py` (new). `clients.reload_paths()`, `phases.open_all()` with delays, `phases.child_burst()` and `phases.settled()`.
 
 ### Inputs / outputs
-- Inputs: no new input for the web client. The tool takes `--burst-seed` (default 53).
-- Outputs: the JSON result and the text report of `make measure-live` show the three burst cases.
-- Error handling: a child process that fails or writes no valid JSON makes its case report `child_failed` with the exit status. The run continues. The child output never holds a token.
+- Inputs: no new input for the web client or the API. The tool takes `--burst-seed` (default 53).
+- Outputs: the JSON result and the text report of `make measure-live` show the three burst cases and an `access_check` block for each phase.
+- Error handling: a child process that fails or writes no valid JSON makes its case report `child_failed`. The run continues. The child output never holds a token.
 
 ### Examples
 ```text
@@ -133,75 +170,96 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC4: The 4001 close and the 4003 close keep their rules. A 4001 close never reconnects. A 4003 close reconnects only on `visibilitychange` to visible or `online`, at once.
 - AC5: `visibilitychange` to visible and `online` still end a reconnect wait at once, with no delay.
 - AC6: `api/tests/measure/backoff.py` gives the same delays as `retryDelay()`. A tool test reads the constants of `web/src/live.ts` and fails when they differ.
-- AC7: The burst phase of `make measure-live` has three labelled cases: the spread case (verdict), the all-at-once stress case in the server process and the all-at-once stress case with the clients in a separate process. Each case records its reconnects, its timings and its closures by reason.
+- AC7: The burst phase of `make measure-live` has three labelled cases. The spread case gives the verdict. The two all-at-once cases are stress cases, one with the clients in a separate process. Each case records its reconnects, timings and closures.
 - AC8: The tool fails the run for a problem of the spread case. It reports the stress cases and does not fail the run for them. Tool tests show both rules.
-- AC9: `docs/reviews/live-acceptance-measurement.md` has a new round section with the numbers of `make measure-live` (all three cases) and `make measure-at130`. The packet 033 numbers stay unchanged.
-- AC10: The spec states the effect of the new delay on the AT-130 p95 with the 5% share of reconnect changes, and the record holds the measured value.
+- AC9: `docs/reviews/live-acceptance-measurement.md` has new round sections with the numbers of `make measure-live` and `make measure-at130`. The packet 033 numbers stay unchanged.
+- AC10: The spec states the effect of the new delay on the AT-130 p95 at a 5% share of reconnect changes. The record holds the measured value.
+- AC11: The access watcher and the session reconciliation read through their own engine of 2 connections with no overflow. The hand-off and the deadline timer keep the request engine.
+- AC12: With every connection of the request pool held, the access check still reads a new revision and examines every subscription. The reconciliation closes nothing, and the live connection stays open.
+- AC13: When the live check pool cannot reach the database, the access check still fails closed with `unavailable` within 5 seconds.
+- AC14: After the database ends both connections of the live check pool, the next checks open new connections. The connection stays open, and each connection goes back to the pool.
+- AC15: `make measure-live` records the timing of the access check in each phase: the pool wait, the queries, the time for each connection and the fail-closed moments. The record holds these numbers at 30 and at 100 connections.
+- AC16: In the burst tool, the errors of the stress cases do not decide the exit status. A close during `hello` or `subscribe` does not stop the tool. Each case counts only its own closures.
 
 ## Effect on AT-130 (AC10)
 - The sample holds 200 changes. 10 of them (5%) are reconnect changes.
 - The p95 is the nearest-rank value: the 190th of 200 values.
-- Each reconnect change waits for the reconnect delay, at least 1 second, and then for the reload. So each reconnect change takes more than one second, as before (packet 033: 1,004.7 to 1,168.0 ms). Every normal change took at most 633.5 ms.
-- So the 10 reconnect changes are the 10 largest values, before and after this packet. The p95 is the largest of the other 190 values. A longer reconnect delay does not change it.
-- If a reconnect change were shorter than a normal change, the p95 can only fall.
+- Each reconnect change waits for the reconnect delay, at least 1 second, and then for the reload.
+- In the measured runs, each reconnect change took more than one second (packet 033: 1,004.7 to 1,168.0 ms). Every normal change took at most 698.6 ms.
+- So in the measured runs the 10 reconnect changes were the 10 largest values. The p95 is then the largest of the other 190 values. A longer reconnect delay does not change it.
+- When a reconnect change is shorter than a normal change, the p95 can only fall.
 - Limit: a reconnect change that paints more than 10 seconds after the acknowledgement is a miss (AT-130.4). With a first window of at most 5 seconds, the paint comes after at most about 5.5 seconds.
-- So the spread can apply to every reconnect. A rule for "only the closes that the client did not cause" is not necessary. The client causes only the watchdog close, which also follows a lost connection.
+- So the spread applies to every reconnect. A rule for "only the closes that the client did not cause" is not necessary.
 
 ## Security considerations
-- Auth/authz impact: none. The 4001 session rule, the `/me` check after a refused handshake and the CSRF `hello` do not change (DEC-48, packet 029).
+- Auth/authz impact: no change of rules. The access check and the reconciliation run the same queries with the same runtime role. They keep their fail-closed rules and limits. They now confirm under a full request pool, so a burst no longer closes every connection.
+- The 4001 session rule, the `/me` check after a refused handshake and the CSRF `hello` do not change (DEC-48, packet 029).
 - Input handling or injection risk: none. The delay uses only `Math.random` or the injected source.
-- Secrets or credential handling: the burst child gets the session tokens of synthetic test sessions on its standard input, never as process arguments. Its output holds no token. The tool masks the database URL as before.
+- Secrets or credential handling: the live check engine uses the same runtime URL and TLS arguments as the request engine, with `hide_parameters`. No new secret.
+- The burst child gets the tokens of synthetic test sessions on its standard input, never as process arguments. Its output holds no token.
 - Data exposure or privacy impact: none.
 - File system access impact: none.
-- Network or external service impact: the child process connects only to the local Uvicorn server of the tool (127.0.0.1).
-- Dependency or supply-chain impact: none. No new dependency. The child uses `websockets` (already a dependency) and the standard library.
-- Security notes for reviewers/testers: a longer reconnect delay keeps a dropped client from live events for up to 5 seconds on the first attempt. The check before send (AC-27 rule 5) does not depend on the client delay. A client sees no event that it may not read.
+- Network or external service impact: each API process opens up to 2 more connections to PostgreSQL. The child process of the tool connects only to 127.0.0.1.
+- Dependency or supply-chain impact: none. No new dependency.
+- Security notes for reviewers/testers: the check before send (AC-27 rule 5) stays the primary control. A client sees no event that it cannot read.
 
 ## Edge cases
 - `random` gives 0: the delay is 1,000 ms, the floor of ARCHITECTURE.md 6.8.
 - `random` gives a value close to 1: the delay is close to the ceiling. `Math.random` never gives 1.
 - A very large attempt number: the ceiling stays 30,000 ms, with no overflow to `Infinity` in the result.
-- A close before the first valid frame: the `/me` check runs first, then the new delay applies (round 2 rule of packet 029).
-- A wake event during the delay: the client connects at once (AC5). During the `/me` check, a wake event opens no socket (round 3 rule of packet 029).
+- A close before the first valid frame: the `/me` check runs first, then the new delay applies.
+- A wake event during the delay: the client connects at once (AC5).
+- A late examination: the bound cancels it, and the cleanup returns its connection to the live check pool. The next check waits for at most its own bound.
+- Both live check connections are lost: pre-ping replaces each one at its next checkout (AC14).
 - The child process exits with an error: the stress case reports it and the run continues.
 
 ## Test guidance
 - AC1 -> `web/src/live.test.ts`: "the first retry delay covers the whole window from 1 to 5 seconds"
 - AC2 -> `web/src/live.test.ts`: "retryDelay stays from 1 second to the doubled ceiling, at most 30 seconds"
-- AC3 -> `web/src/live.test.ts`: "the backoff ceiling doubles from 5 to 30 seconds, and the first valid frame resets it", "after a close the client reconnects with backoff", "the first reconnect waits the drawn delay, not 1 second"
+- AC3 -> `web/src/live.test.ts`: the backoff ceiling test, "after a close the client reconnects with backoff" and "the first reconnect waits the drawn delay, not 1 second"
 - AC4 -> `web/src/live.test.ts`: the existing 4001 and 4003 tests, unchanged
 - AC5 -> `web/src/live.test.ts`: "a visibility change to visible and an online event end a reconnect wait at once"
 - AC6 -> `api/tests/test_measure_live_tool.py`: `test_backoff_matches_the_web_client`, `test_retry_delay_window`
 - AC7 -> `api/tests/test_measure_live_tool.py`: `test_spread_delays_are_seeded`, `test_reload_paths`, `test_child_job_round_trip`. The `make measure-live` run
 - AC8 -> `api/tests/test_measure_live_tool.py`: `test_stress_case_does_not_fail_the_run`, `test_spread_case_failure_fails_the_run`, `test_unavailable_in_stress_does_not_fail_the_run`
-- AC9 -> `docs/reviews/live-acceptance-measurement.md`, section 11
-- AC10 -> this section "Effect on AT-130" and section 11 of the record
+- AC9 -> `docs/reviews/live-acceptance-measurement.md`, sections 11 and 12
+- AC10 -> the section "Effect on AT-130" and section 12 of the record
+- AC11 -> `api/tests/test_live_access_engine.py::test_checks_have_their_own_pool`
+- AC12 -> `api/tests/test_live_access_engine.py::test_check_runs_when_request_pool_is_exhausted`
+- AC13 -> `api/tests/test_live_access_engine.py::test_fails_closed_when_database_unreachable`
+- AC14 -> `api/tests/test_live_access_engine.py::test_connections_reopen_after_loss`
+- AC15 -> `api/tests/measure/watch_probe.py`, `api/tests/test_measure_live_tool.py::test_watch_probe_report`. Section 12 of the record
+- AC16 -> `api/tests/test_measure_live_tool.py`: `test_stress_errors_do_not_count`, `test_close_during_hello_is_a_failed_open`, `test_case_counts_only_its_closures`
 
 ## Results (2026-12-16)
-The record is `docs/reviews/live-acceptance-measurement.md`, section 11.
-- AT-130 (`make measure-at130`, run `af04729b468d`): Pass. The p95 is 607.6 ms, the largest normal change. The 10 reconnect changes took 1,867.7 to 4,911.9 ms, with no miss.
-- R-038 burst (`make measure-live`): Fail.
-  - The spread case reconnected 90 of 90. The time to the last `subscribed` fell to a p95 of 1,274.1 ms (all at once: 2,219.5 ms).
-  - The access check of the hub still failed closed once and closed all 100 connections with `unavailable`.
-  - A diagnostic run with a tool window of 1 to 15 seconds failed in the same way.
-  - The separate-process case gave times like the same-process case. So most of the delay comes from the server, not from the tool.
-- The brief says: if the spread burst still fails, stop and report. This packet builds no server fix.
-
-## Questions for David
-- **The fail-closed access check at 100 connections.** The client spread does not fix the burst. We recommend option A of section 11.4 of the record: a server packet that gives the access check of the hub its own database connection or a reserved part of the pool, and measures the examination time at 100 connections. Option B measures first. Option C accepts the Fail for Increment 2.
+The record is `docs/reviews/live-acceptance-measurement.md`. Round 1 is section 11. Round 2 is section 12.
+- Round 1: AT-130 passed. The spread burst failed. The access check failed closed in each burst case.
+- Round 2, before the fix: the burst failed in the same way. The probe showed the pool waits of the access check as the cause.
+- Round 2, after the fix (`make measure-live`): Pass.
+  - The spread case reconnected 90 of 90 connections, with no `unavailable` closure and no fail-closed moment.
+  - The time to the last `subscribed`: p95 846.3 ms. The write response p95: 894.3 ms.
+  - The stress cases had no fail-closed moment either. They had 3 and 2 `unavailable` closures of single connections.
+- Round 2 AT-130 (`make measure-at130`, run `75732a1e32c8`): Pass. The p95 is 698.6 ms, the largest normal change. The 10 reconnect changes took 1,569.9 to 5,229.2 ms, with no miss.
 
 ## Open risks
-- A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025). This packet does not change it.
-- The burst tool runs 100 connections. The production number of tabs at a deploy is not known (the definition of an active user stays P).
+- The hand-off, the deadline timer and the subscribe check still use the request pool. Under a full pool they can close single connections with `unavailable`. The stress cases showed 3 and 2 such closures. A closure frame that misses its 2-second delivery deadline also closes its connection.
+- The examination opens one snapshot for each user. In the burst its p95 was about 1.1 to 1.4 seconds for 20 users, against a 2-second bound. Many more users with open subscriptions can reach the bound.
+- A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 - One measurement run gives one sample of the random delays. A different seed gives a different spread.
 
 ## Follow-ups
-- A server packet for the fail-closed access check at 100 connections, after the answer to the question above.
-- Docs sync: ARCHITECTURE.md 6.8 and spec 025 keep "1 to 30 seconds with jitter". Add the P detail of this packet (first window 1 to 5 seconds, full jitter, ceiling 5 seconds x 2^n) in a docs packet.
+- Docs sync: ARCHITECTURE.md 6.8 and spec 025. Add the delay rule (first window 1 to 5 seconds, full jitter) and the live check pool (2 connections, pool plus three).
+- A set-based examination across users, if the number of users with subscriptions grows. One snapshot for each user is the binding rule of packet 039, so this is not a small change.
+- Codex finding 5: the separate-process clients reload through HTTP on Uvicorn. The same-process clients call the application directly. The two cases therefore differ in the reload path. A later tool packet can give the same-process clients the HTTP path too.
+- The hand-off and the subscribe check on the request pool. Refer to "Open risks".
 
 ## Decision log
-- 2026-12-16: David decided PM-131 B. Spread the reconnects of the web client. No server change.
+- 2026-12-16: David decided PM-131 B. Spread the reconnects of the web client.
 - 2026-12-16: full jitter with a first ceiling of 5 seconds. Reason: the window is wider than the 3 seconds of the packet 033 herd, and a single reconnect waits at most 5 seconds.
-- 2026-12-16: the spread applies to every scheduled reconnect. The AT-130 p95 does not change at a 5% share (section "Effect on AT-130").
+- 2026-12-16: the spread applies to every scheduled reconnect. The AT-130 p95 does not change at a 5% share.
 - 2026-12-16: the immediate reconnect on `visibilitychange` and `online` keeps no delay. Spec 025 requires it.
-- 2026-12-16: the spread burst failed, also with a diagnostic window of 1 to 15 seconds. The packet keeps the 5-second window and stops before any server change, as the brief says.
+- 2026-12-16, round 1: the spread burst failed, also with a diagnostic window of 1 to 15 seconds. The packet stopped before any server change.
+- 2026-12-16, round 2: David decided PM-135 A. A server fix in this packet.
+- 2026-12-16, round 2: own connections, not a reserved share. SQLAlchemy has no share inside one pool, so a share needs a second pool anyway.
+- 2026-12-16, round 2: the session reconciliation also moves to the live check pool. It has the same defect, and the new pool test showed it failing closed.
+- 2026-12-16, round 2: no set-based examination. The examination time for each connection falls as connections grow, because it runs once for each user. Refer to "Follow-ups".
