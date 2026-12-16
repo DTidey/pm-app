@@ -11,6 +11,8 @@ Path: `docs/test-plans/056-set-access-examination.md`
 - `api/tests/examination_reference.py` (new): a frozen copy of the per-user examination at `8c734e0`, the reference of the equivalence test.
 - `api/tests/measure/watch_probe.py` and `api/tests/test_live_round4.py`: they hook `actors_snapshot` in place of `actor_snapshot`.
 - Docs: ARCHITECTURE.md 6.4, specs 028, 039, 053 and 055, the measurement record.
+- Round 2 (Codex review of `bd4d1f3`): `set_checks.py` builds each part lazily, yields before each part and closes a part at 250 branches or 30,000 bind parameters. `affected.py` splits its ID lists into parts of 500.
+- Round 2: `api/tests/test_live_set_batches.py` (new), a many-teams test in `test_live_set_checks.py` and a new stale-allow test in `test_live_set_examination.py`.
 
 ## Acceptance tests (06)
 - AT-88 (C): the equivalence cases repeat the AT-88 changes (membership removal, downgrade, suspension, team change). The AT-88 tests of packet 028 in `test_live_access_change.py` still pass.
@@ -28,24 +30,30 @@ Path: `docs/test-plans/056-set-access-examination.md`
 ## Acceptance criteria coverage
 - AC1: `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user`, with the cases `membership_removed`, `role_change`, `project_moved`, `deactivated`, `inbox_affected`, `inbox_not_affected`, `shared_topic` and `no_remaining`. Each case also checks that its result is not empty, for example that the expected closure is there.
 - AC2: `api/tests/test_live_set_examination.py::test_query_count_is_fixed`. 2 users and 100 users each give 11 statements and 1 connection. Every query kind runs: closures, drains and inbox decisions.
-- AC3: `api/tests/test_live_set_examination.py::test_write_after_actor_read_is_not_seen` and `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`.
+- AC3: `api/tests/test_live_set_examination.py::test_grant_revoked_after_actor_read_is_not_seen` and `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`.
 - AC4: `api/tests/test_live_set_checks.py`: `test_same_result_as_permitted`, `test_actors_do_not_mix`, `test_batches_keep_the_result` and `test_nothing_to_check_makes_no_query`.
 - AC5: the unchanged tests `test_live_access_watch.py`, `test_live_watch_order.py` and `test_live_access_engine.py`. They patch `_Decision.examine`, which keeps its name.
 - AC6: `test_set_examination_matches_per_user[deactivated]` and `api/tests/test_actor_snapshot.py::test_actors_snapshot_leaves_out_ended_users`.
 - AC7: `api/tests/test_measure_live_tool.py::test_watch_probe_times_the_snapshot` and section 15 of `docs/reviews/live-acceptance-measurement.md`.
 - AC8: review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators.
+- AC9: `api/tests/test_live_set_checks.py::test_many_teams_stay_under_the_parameter_limit`. 250 actors with 300 teams and 50 restored teams each. Every traced statement has at most 30,000 parameters.
+- AC10: `api/tests/test_live_set_batches.py`: `test_union_rows_yields_between_parts` (no database) and `test_bound_fires_on_time_during_a_large_closure_set` (20,000 closures, 0.5 ms for each build).
 
 ## Edge cases
 - From spec:
   - No enabled user in the snapshot: `test_only_ended_users`. The user ends, no topic query runs, and the read revision is the examined revision, as in the reference.
   - Several inboxes with different positions: the `seen` list of each case compares the position of every inbox.
-  - More than 500 IDs and more than 250 actors: `test_batches_keep_the_result`. Each gives 2 statements and the same results.
+  - More than 500 IDs and more than 250 actors: `test_batches_keep_the_result`. The 511 IDs fit in 1 statement of 2 branches. The 251 actors give 2 statements. The results stay the same.
 - Additional adversarial cases:
   - Two actors with the same check in one statement get different answers (`test_actors_do_not_mix`).
   - With a mutation that sends every board row to the first actor, 7 of the 8 equivalence cases and the query count test fail.
   - With `MAX_QUERIES` 0, the count test reports `(11, 11)`: the same count for 2 and for 100 users.
-  - A write that commits after the actor read is in no read of the examination. The reported revision is the older one, so the watcher examines again (`test_write_after_actor_read_is_not_seen`).
+  - A project grant revoked after the actor read is in no read of the examination. The first tick closes nothing. The next tick closes only the contributor's Research board (`test_grant_revoked_after_actor_read_is_not_seen`).
   - The trace of `actors_snapshot()` shows the actors query as the first statement, before a later membership read in the same snapshot.
+
+  - Round 2: with every branch built before the first part, `test_bound_fires_on_time_during_a_large_closure_set` failed.
+  - Round 2: with no parameter limit, `test_many_teams_stay_under_the_parameter_limit` failed.
+  - Round 2: with the snapshot at READ COMMITTED, `test_grant_revoked_after_actor_read_is_not_seen` failed. The first tick saw the revoked grant.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the load.

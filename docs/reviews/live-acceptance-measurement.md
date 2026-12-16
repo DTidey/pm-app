@@ -989,3 +989,46 @@ Run on 2026-12-16, start 22:38 UTC, run ID `74c80cac6a9a`. Load average 3.4 befo
 - The separate-process stress case keeps all 100 connections. The access check no longer fails closed in it.
 - AT-130: Pass for the scoped rerun only. AT-130.11 to AT-130.13 stay open (decision Q3).
 - The stress cases give no verdict. Their write response p95 stays over one second.
+
+### 15.5 Round 2: parts bounded by bind parameters
+Change (Codex review of `bd4d1f3`):
+- The examination builds each part of a set query only when the part runs. It yields to the event loop before each part.
+- A part ends at 250 branches or 30,000 bind parameters. The count includes the team IDs of each actor.
+- Inside these limits, one examination still makes 11 statements for 2 or for 100 users.
+
+`make measure-live`: run on 2026-12-16, start 23:28 UTC, on a new PostgreSQL 17.12 test container with TLS. Load average 3.5 before the run and 3.6 after it, on 4 CPUs. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected | Subscribed | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Failed reloads | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 10 | 100 of 100 | 90 of 90 | 396.8 / 1,051.8 / 2,216.5 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 1,704.0 |
+| Spread (verdict) | 10, round 2 | 100 of 100 | 90 of 90 | 427.0 / 1,212.8 / 1,600.9 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 3,278.6 |
+| All at once, server process (stress) | 10 | 100 of 100 | 90 of 90 | 1,642.5 / 2,030.0 / 2,054.4 | 100 `disconnected` | none | 0 | 1,301.2 |
+| All at once, server process (stress) | 10, round 2 | 100 of 100 | 90 of 90 | 2,107.9 / 2,859.2 / 2,954.4 | 100 `disconnected` | none | 0 | 2,459.9 |
+| All at once, separate process (stress) | 10 | 100 of 100 | 90 of 90 | 1,772.9 / 2,199.1 / 2,340.0 | 100 `disconnected` | none | 0 | 1,904.3 |
+| All at once, separate process (stress) | 10, round 2 | 100 of 100 | 90 of 90 | 1,923.2 / 2,761.4 / 2,831.8 | 100 `disconnected` | none | 0 | 1,398.6 |
+
+The access check, round 2. Each examination covers 20 users:
+
+| Phase | Examinations, unfinished | Examination p50 / p95 / max (ms) | Live check pool wait max (ms) | Fail-closed |
+|---|---|---|---|---|
+| Steady | 48, 0 | 19.9 / 62.5 / 74.8 | 20.7 | 0 |
+| Slow clients | 24, 0 | 21.4 / 42.5 / 78.1 | 10.6 | 0 |
+| Stall | 2, 0 | 23.1 / 26.1 / 26.1 | 1.9 | 0 |
+| Burst, spread | 10, 0 | 31.4 / 122.6 / 122.6 | 22.9 | 0 |
+| Burst, all at once | 10, 0 | 87.8 / 155.2 / 155.2 | 19.0 | 0 |
+| Burst, all at once, separate process | 10, 0 | 62.6 / 106.0 / 106.0 | 19.4 | 0 |
+
+What the probes confirm:
+- No phase had a fail-closed moment. The slowest examination took 155.2 ms, against its 2-second bound.
+- The whole run had no `unavailable` closure: 342 `disconnected`, 2 `rate_limit` and 1 `slow_client` (the stall phase).
+- Every burst case reconnected 100 of 100 clients and subscribed 90 of 90. No view reload failed. The child process reloaded 1,529 views with no failure. No write got `503`.
+- The spread case drew the same first delays as before. The oversized-message and rate checks closed with 1009 and 1008.
+- In the spread case, the live connection pool had 64 checkout waits that ended without a connection. No `unavailable` close followed from them. The probe does not name their caller.
+
+What stays open:
+- The write response p95 of the spread case was 3,278.6 ms, against 1,704.0 ms in round 10. The tool reports the 1,000 ms threshold, but it does not fail the run for it.
+- The examination took at most 155.2 ms, so the access check is not the cause of the slow writes. The host load and the burst load on the request pool are the probable sources. This record does not confirm them.
+
+R-038 check, round 2: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`.
+
+AT-130: no new run. Round 2 changed only how the examination splits its statements. Inside the batch limits it sends the same 11 statements, and its time stayed below 160 ms. The AT-130 result of section 15.3 stays valid.

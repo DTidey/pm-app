@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/056-set-access-examination.md`  
 **Spec slug:** set-access-examination  
-**Status:** Done  
+**Status:** Done (round 2)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -14,6 +14,11 @@
 - Goal: one examination costs about the same for 1 user as for many users. The burst cases keep their connections.
 - No access rule becomes weaker. The result of each examination is the same as the result of the per-user examination.
 - David chose this packet on 2026-12-16.
+- Round 2 (Codex review of `bd4d1f3`):
+  - Finding 1: the examination built every branch before its first query. 50,000 closures held the event loop for about 8 seconds, past the fail-closed deadline.
+  - Finding 2: the batch size counted only the ID list of each branch. The team IDs of the actor are bind parameters too. Actors in many teams pushed one statement over the bind parameter limit.
+  - Finding 3: the stale-allow test changed a membership that the actor already held. It did not show that the topic query reads the snapshot rows.
+  - Finding 4: the documents named two different branch limits.
 
 ## Requirements covered
 
@@ -102,18 +107,30 @@ The rest of the watcher does not change:
 ### Query count of one examination
 - 1 actor read, 1 highest position read, up to 2 topic queries (tasks and boards), 1 drain query and 1 access-change read.
 - The inbox decision: 1 notification read, 1 membership read, 1 retired team read, 1 task read and at most 1 scope read.
-- So at most 11 queries for any number of users up to the batch sizes. The per-user examination made 3 to 10 queries for each user, each user in its own transaction.
+- So at most 11 queries for any number of users inside the batch limits below. The per-user examination made 3 to 10 queries for each user, each user in its own transaction.
 
-Batch sizes (P, so that one statement stays inside the bind parameter limit of PostgreSQL):
+### Batches (round 2)
+- Each set query takes its branches from a generator. A branch is built only when its part runs (Codex finding 1).
+- Before each part, the examination waits one turn of the event loop. So one part, not the whole set, is the longest time that the loop waits. The fail-closed bound fires on time.
+- A part ends before the branch that passes 250 branches or 30,000 bind parameters (Codex finding 2).
+- The count is the real count of the statement: one for each value of an IN list, one for each other bind. It includes the team IDs and the restored team IDs of each actor.
+- 30,000 is a margin under the 32,767 parameters of asyncpg. PostgreSQL allows 65,535. The application uses psycopg.
+- The scope conditions use the same rule, with at most 100 conditions for each statement.
+- The inbox state reads (notifications, memberships and retired teams) split their ID lists into parts of 500.
+- One branch over 30,000 parameters goes alone. This needs an actor in about 15,000 teams. The per-user examination sent the same statement for that actor.
+- The actor read stays one statement, because it is the first statement of the snapshot. It binds at most one ID for each open connection, so at most 1,000 (`MAX_CONNECTIONS`).
+
+Batch sizes (P):
 
 | Value | P value | What it limits |
 |---|---|---|
-| `ID_BATCH` | 500 | The IDs of one statement, as before (packet 028 round 4) |
-| `BRANCH_BATCH` | 100 | The branches of one `UNION ALL`, that is one actor each, or one closing subscription each |
+| `ID_BATCH` | 500 | The IDs of one IN list, as before (packet 028 round 4) |
+| `BRANCH_BATCH` | 250 | The branches of one `UNION ALL`: one actor each, or one closing subscription each. An inbox read has 2 branches for each user, so 100 users fit in one statement |
+| `PARAM_BATCH` | 30,000 | The bind parameters of one statement, counted on the real branches (round 2) |
 | `SCOPE_BATCH` | 100 | The scope conditions of one statement, as before |
 | `DRAIN_ROWS` | 200 | The queued frame events of one closing subscription, as before |
 
-Above a batch size, the examination makes one more query for each further batch.
+Above a batch limit, the examination makes one more query for each further part. All parts run in the same snapshot.
 
 ### Public interface
 - `pm.policy.actor.load_actors(connection, user_ids) -> dict[uuid.UUID, Actor]` (new). An unknown user has no entry.
@@ -137,12 +154,14 @@ async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
 ## Acceptance criteria
 - AC1: For the same data and the same subscriptions, the new examination gives the same closures, refetches, ended users, examined revision, hub wait target, inbox positions and drains as the per-user examination. The cases are: membership removed, role change, project moved between teams, user deactivated, inbox affected, inbox not affected, two users sharing one topic and a user with no remaining subscriptions.
 - AC2: One examination opens one connection and one transaction for any number of users. With 100 users it makes the same number of queries as with 2 users, and at most 11.
-- AC3: The actors of all users are the first statement of the examination snapshot. An access change that commits after that statement is in no read of the examination. The examination then reports the earlier revision, and the next examination closes the subscription.
+- AC3: The actors of all users are the first statement of the examination snapshot. An access change that commits after that statement is in no read of the examination, also a revoked project grant that only the topic query reads. The examination then reports the earlier revision. The next watcher tick closes only the affected subscription.
 - AC4: `permitted_many()` gives the same result as `permitted()` for each pair, also for a suspended actor, a Portfolio viewer, an administrator, an old scope and more IDs than `ID_BATCH`.
 - AC5: The fail-closed rules do not change. A failed or stalled examination closes every connection with `unavailable` within 5 seconds. The bounds stay 1, 2, 2 and 4 seconds.
 - AC6: A user that is missing or suspended in the snapshot ends with `session_ended`, and the other users of the same examination are still checked.
 - AC7: The burst tool probe times the one snapshot of each examination. `docs/reviews/live-acceptance-measurement.md` has a new round section with `make measure-live` (three burst cases) and `make measure-at130`. It states the examination time for 20 users before and after. The earlier numbers stay.
 - AC8: ARCHITECTURE.md 6.4 (CRLF kept), spec 028, spec 039, spec 053 and spec 055 name the set-based examination. The Follow-ups and Open risks of specs 053 and 055 name it as done.
+- AC9: Each set query of the examination has at most 30,000 bind parameters, counted with the team IDs of each actor. Actors in 300 teams with 50 restored teams give the same results as `permitted()` on the real database.
+- AC10: The examination builds each part only when it runs, and it yields to the event loop before each part. With 20,000 closing subscriptions and a slow statement build, a 1-second bound ends the examination within 1.5 seconds.
 
 ## Security considerations
 - Auth/authz impact: no rule changes. Each branch of a set query is the policy selector of one actor (POL-01). The equivalence test (AC1) and the batch check test (AC4) compare the results with the per-user path.
@@ -161,19 +180,23 @@ async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
 ## Edge cases
 - No enabled user in the snapshot: no topic query runs. The examined revision is the read revision, as before.
 - A user with several inboxes with different `examined_up_to` values: each list of changes gets its own decision, as before.
-- Many closures at once: the drain query splits into batches of 100 subscriptions. Each subscription keeps its limit of 200 events.
-- More than 500 IDs or more than 100 actors: more statements, inside the same snapshot.
+- Many closures at once: the drain query splits into parts of 250 subscriptions. Each subscription keeps its limit of 200 events.
+- More than 250 branches or more than 30,000 bind parameters: more statements, inside the same snapshot.
+- An actor in many teams: fewer branches go into one statement.
 - A user that has subscriptions on several connections: one actor, the same as before.
 
 ## Test guidance
 - AC1 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user` (eight cases)
 - AC2 -> `api/tests/test_live_set_examination.py::test_query_count_is_fixed`
-- AC3 -> `api/tests/test_live_set_examination.py::test_write_after_actor_read_is_not_seen`, `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`
+- AC3 -> `api/tests/test_live_set_examination.py::test_grant_revoked_after_actor_read_is_not_seen`, `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`
 - AC4 -> `api/tests/test_live_set_checks.py`
 - AC5 -> `api/tests/test_live_access_watch.py`, `api/tests/test_live_watch_order.py`, `api/tests/test_live_access_engine.py` (unchanged tests)
 - AC6 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user[deactivated]`, `api/tests/test_live_set_examination.py::test_only_ended_users`, `api/tests/test_actor_snapshot.py::test_actors_snapshot_leaves_out_ended_users`
 - AC7 -> `api/tests/test_measure_live_tool.py::test_watch_probe_times_the_snapshot`, the record section
 - AC8 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
+
+- AC9 -> `api/tests/test_live_set_checks.py::test_many_teams_stay_under_the_parameter_limit`
+- AC10 -> `api/tests/test_live_set_batches.py`: `test_union_rows_yields_between_parts`, `test_bound_fires_on_time_during_a_large_closure_set`
 
 ## Results (2026-12-16)
 The record is `docs/reviews/live-acceptance-measurement.md`, section 15.
@@ -186,13 +209,21 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 15.
 - The expected result of the brief holds. The spread case has more margin in the access check, and the stress cases keep their connections.
 - The spread write response p95 was 1,704.0 ms, over the 1,000 ms that the tool reports. The access check is not its cause. Refer to "Open risks".
 
+Round 2, record section 15.5:
+- `make measure-live` (start 23:28 UTC): exit status 0, no problem. R-038 burst: Pass.
+- Every burst case kept 100 of 100 connections. No phase had a fail-closed moment. The examination burst p95 was 106.0 to 155.2 ms.
+- The spread write response p95 was 3,278.6 ms. The host load was about 3.5 on 4 CPUs.
+- `make measure-at130` did not run again. Inside the batch limits the examination sends the same 11 statements, and its time stayed below 160 ms.
+
 ## Questions for David
 - None.
 
 ## Open risks
 - One measurement run is one sample of the machine load.
 - The burst write times are not part of this packet. In round 10 the spread write response p95 was 1,704.0 ms, and the stress cases were 1,301.2 and 1,904.3 ms. The host load was about 4 on 4 CPUs.
-- Many closures at the same moment make a larger drain query. Each subscription keeps its limit of 200 events.
+  - Round 2: the spread write response p95 was 3,278.6 ms. The examination took at most 155.2 ms, so the access check is not the cause.
+- Many closures at the same moment make more drain queries, one for each part of 250. A very large set can still pass the 2-second bound. The examination then fails closed on time, as AC-27 rule 18 requires.
+- One part holds the event loop while its branches are built: about 0.13 seconds for 250 branches in the AC10 test, with a slow build.
 
 ## Follow-ups
 - The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
@@ -202,3 +233,6 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 15.
 - 2026-12-16: each set query is a `UNION ALL` of the existing selector of each actor. Reason: no second form of the access rules. A rewrite of the selectors with SQL columns for the actor inputs needs its own review.
 - 2026-12-16: the subscribe check and the check before send keep `permitted()`. Reason: they check one actor. The brief keeps the check before send as it is.
 - 2026-12-16: `inbox_affected()` becomes `inboxes_affected()`. The test reference keeps a copy of the old function. Reason: no unused code in the package, and a fixed reference for the equivalence test.
+- 2026-12-16, round 2: each part closes on the real bind parameter count, not on an array parameter. Reason: an array parameter changes the SQL of the policy selectors, which every REST read shares. Their query plans then need a new review.
+- 2026-12-16, round 2: a part waits one loop turn before it runs. Reason: a query await alone does not always give the loop a turn, and the fail-closed bound needs one.
+- 2026-12-16, round 2: the stale-allow test revokes a project grant. Reason: the actor does not hold that row, so only the snapshot of the topic query can hide it.

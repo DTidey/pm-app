@@ -262,3 +262,19 @@
 ## Why the test reference is a copy
 - The equivalence test needs the per-user examination as it was. A copy in `api/tests/examination_reference.py` cannot change with the new code.
 - `inbox_affected()` left the package, because only the per-user examination used it.
+
+# Packet 056, round 2
+
+## Why the branches are built lazily
+- Codex measured 8.3 seconds of statement building for 50,000 closures, all before the first await. The fail-closed bound cannot fire while the loop is held.
+- Now a generator gives the branches, and each part waits one loop turn first. The longest wait of the loop is one part of at most 250 branches.
+
+## Why the limit counts the real parameters
+- Each branch also binds the team IDs of its actor, two or three times. An ID count alone let one statement reach 66,250 parameters.
+- A traversal of the statement counts the same parameters as the compiled statement. A check on three selectors gave 256, 136 and 129 in both counts.
+- An array parameter (`= ANY(:ids)`) also bounds the count. It changes the SQL of every REST read, so its query plans need a new review.
+
+## Why the stale-allow test revokes a grant
+- The actor holds its memberships, so a membership change after the actor read never reaches the topic query. A project grant row is read only by the topic query.
+- With the snapshot at READ COMMITTED, the new test fails: the first tick sees the revoked grant.
+
