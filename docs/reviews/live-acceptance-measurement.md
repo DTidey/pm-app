@@ -708,3 +708,82 @@ Round 3 changes only the burst tool. The web client and the API are the same as 
 - R-038 reconnect burst: Pass, with all 100 clients counted.
 - AT-130: Pass for the scoped rerun only (section 12.4). AT-130.11 to AT-130.13 stay open (team boards, project pages and changes that affect two boards, decision Q3).
 - The stress cases give no verdict. They lost 9 and 5 of 100 connections, one at a time.
+
+## 14. Round 9: packet 055, the live connection pool
+
+### 14.1 Change
+- The checks of each live connection now read through their own pool, the live connection pool. It has 15 connections, no overflow and pre-ping (P, spec 055).
+- The moved checks are the deadline timer, the subscribe check, the hand-off with the check before send and the queue screen.
+- The live check pool of packet 053 (3 connections) and the request pool (15 connections) do not change.
+- The burst tool now counts reloads that raise or do not end, and every refused handshake. A case also waits for the handshakes in progress before it ends.
+- Each burst case records its reload path and the source of each `unavailable` close request. The source is the name of the function that asked for the close.
+- Each phase records the checkout wait of the live connection pool (`connection_pool`).
+- The sections above keep their numbers.
+
+### 14.2 Live workload test (`make measure-live`)
+Run on 2026-12-16, start 16:37 UTC, on a new PostgreSQL 17.12 test container with TLS. Load average about 1.6 on 4 CPUs before and after the run. No other measurement ran. The tool exited with status 0 and reported no problem.
+
+| Case | Reconnected (all clients) | Subscribed (clients with a topic) | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Drained | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 100 of 100 | 90 of 90 | 263.4 / 1,174.2 / 1,464.4 | 102 `disconnected`, 2 `rate_limit` | none | yes | 972.5 |
+| All at once, server process (stress) | 82 of 100 | 76 of 90 | 1,791.2 / 2,229.0 / 2,239.3 | 82 `disconnected`, 18 `unavailable` | 18 `_watch_deadline` | yes | 651.5 |
+| All at once, separate process (stress) | 73 of 100 | 72 of 90 | 1,669.9 / 2,093.0 / 2,109.3 | 73 `disconnected`, 27 `unavailable` | 27 `_watch_deadline` | yes | 931.0 |
+
+Checkout wait of the live connection pool:
+
+| Phase | Checkouts | Wait p50 / p95 / max (ms) | Waits ended by a bound, count and p50 (ms) |
+|---|---|---|---|
+| Steady | 1,195 | 3.3 / 7.5 / 86.6 | 0 |
+| Slow clients | 755 | 3.2 / 6.0 / 94.8 | 0 |
+| Burst, spread | 1,279 | 36.8 / 481.1 / 979.9 | 1, 66.2 |
+| Burst, all at once | 1,429 | 96.4 / 660.9 / 1,735.0 | 34, 1,000.0 |
+| Burst, all at once, separate process | 1,302 | 81.1 / 658.9 / 1,729.8 | 42, 1,001.7 |
+
+- The spread case: no view reload failed, and no write got `503`. The oversized-message and rate checks closed with 1009 and 1008.
+- The spread case drew its first delays from seed 53, as in sections 12 and 13: p50 2,790 ms, p95 4,748 ms, maximum 4,988 ms.
+- No phase had a fail-closed moment of the access check. The live check pool wait stayed at most 20.8 ms.
+- The stall phase applied every hand-off bound. The steady and slow-client phases gave results like section 12.3.
+- No reload failed in any case, also with the new `exception` and `unfinished` counts. The child process reloaded 1,297 views with no failure.
+- The reload path: the spread case and the first stress case reload in the server process, with an ASGI call and no HTTP. The second stress case reloads through HTTP/1.1 on the Uvicorn server, from the child process.
+
+R-038 check:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Reconnect burst, spread | 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload, no write with `503`. Every case drained | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
+
+### 14.3 Why the stress cases still lose connections
+- Every `unavailable` closure of the stress cases came from `_watch_deadline`, the deadline timer. The subscribe check, the hand-off and the closure deadline closed no connection.
+- The timer reads the session at once when a connection opens. In an all-at-once burst, 100 timer reads, the subscribe checks and the hand-offs of 100 connections all wait for the 15 connections of the pool.
+- 34 and 42 checkouts waited until the 1-second bound of the timer read ended them. Each of these timers then closed its connection.
+- The access check and the reconciliation did not fail. Their own pool of 3 connections waited at most 20.8 ms.
+- The stress cases lost more connections than in round 3 (section 13): 18 and 27, against 9 and 5. The round 3 tool had no source probe, so the round 3 sources are not known.
+- One likely reason: in round 3 the per-connection checks shared the request pool with the board loads in arrival order. Now the 15 connections serve only these checks, and about 1,300 to 1,400 checkouts come in each 30-second case.
+- The spread case is also closer to the limit of the timer. Its pool wait reached 979.9 ms, against the 1-second bound. Its write response p95 was 972.5 ms, against the 1,000 ms threshold.
+- Spec 055 decides that this packet tries no second design. Refer to the question below.
+
+### 14.4 AT-130 (`make measure-at130`, scoped rerun)
+Run on 2026-12-16, run ID `5be89558bb4f`. The Playwright test passed in 3.3 minutes. The runner found no problem. Every workload account took part. The cleanup left no container, network, volume, image tag or folder.
+
+| Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Threshold | Result |
+|---|---|---|---|---|---|---|---|
+| Live interval, whole sample (AT-130.1) | 200 | 406.4 | 676.7 | 5,005.4 | 0 | p95 at most 1,000 ms | Pass |
+| Save time, every change (AT-130.14) | 200 | 42.6 | 105.6 | 869.5 | 0 | p95 at most 1,000 ms | Pass |
+| Normal changes | 180 | 365.1 | 577.5 | 676.7 | 0 | Not a pass criterion | - |
+| During a reconnect (AT-130.7) | 10 | 2,911.4 | 5,005.4 | 5,005.4 | 0 | Not a pass criterion | - |
+
+- The 10 reconnect changes took 1,548.7 to 5,005.4 ms. All 10 saved inside their reconnect window, 34 to 45 ms after the close.
+- The p95 is the largest normal value (676.7 ms), as spec 053 states.
+- No reconnect change came near the 10-second miss limit (AT-130.4).
+- The workload of the run: 1,305 requests in 204 seconds, 208 writes. The write response p95 of the workload was 50.1 ms.
+
+### 14.5 Verdict and question
+- R-038 reconnect burst: Pass, with all 100 clients counted.
+- AT-130: Pass for the scoped rerun only: AT-130.1 to AT-130.10 and AT-130.14. AT-130.11 to AT-130.13 stay open (team boards, project pages and changes that affect two boards, decision Q3).
+- The stress cases give no verdict. They lost 18 and 27 of 100 connections, one at a time, all through the deadline timer.
+
+Question for David (packet 055):
+- **The deadline timer in an all-at-once burst.** The moved checks now wait for each other in the live connection pool. Options:
+  - A (recommended). The handshake admission already reads the session on the request pool. The same query can also read the time left. The deadline timer then starts from that value and reads the session again only at the deadline. A burst then makes 100 fewer reads in the live connection pool at the worst moment.
+  - B. A larger live connection pool, for example 30. Each API process then needs up to 49 connections, and OI-13 must allow them.
+  - C. Accept the stress result. The spread case passes, and the web client spreads every reconnect since packet 053.

@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/055-live-pool-followups.md`  
 **Spec slug:** live-pool-followups  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -175,8 +175,27 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC12 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
 - AC13 -> `docs/reviews/live-acceptance-measurement.md`, the new section
 
+## Results (2026-12-16)
+The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
+- `make measure-live` (start 16:37 UTC): exit status 0, no problem. R-038 burst: Pass.
+  - The spread case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - The all-at-once stress cases lost 18 and 27 of 100 connections, one at a time. In round 3 of packet 053 they lost 9 and 5.
+  - Every lost connection came from the deadline timer (`_watch_deadline`). The subscribe check and the hand-off closed no connection.
+  - Why: the timer reads the session when a connection opens. In the burst, its read waited for the 15 connections of the live connection pool until its 1-second bound ended the wait (34 and 42 times).
+- `make measure-at130` (run `5be89558bb4f`): Pass for the scoped rerun. Whole sample p95 676.7 ms, n 200, 0 misses.
+- So the expected result of the brief holds only in part. The spread case passes, but the stress cases lose connections through a moved check, the deadline timer.
+- This packet tries no second design. Refer to "Questions for David".
+
+## Questions for David
+- **The deadline timer in an all-at-once burst.** Options:
+  - A (recommended). The handshake admission already reads the session. The same query also reads the time left, and the timer starts from that value. A burst then makes 100 fewer reads in the live connection pool at the worst moment.
+  - B. A larger live connection pool, for example 30. Each API process then needs up to 49 connections.
+  - C. Accept the stress result. The spread case passes, and the web client spreads every reconnect since packet 053.
+
 ## Open risks
 - The size of 15 is a share. Many live connections that open at the same moment wait for each other in this pool. A deadline timer read that waits more than 1 second still closes its connection.
+  - Measured: the all-at-once stress cases lost 18 and 27 of 100 connections in this way (section 14 of the record).
+  - The spread case reached a pool wait of 979.9 ms, against the 1-second bound of the timer. Its write response p95 was 972.5 ms, against the 1,000 ms threshold.
 - The handshake admission still waits for the request pool. Under a full request pool a handshake can take longer, but it does not fail closed.
 - The examination opens one snapshot for each user. Under burst load its p95 was 1.1 to 1.4 seconds for 20 users, against a 2-second bound (packet 053).
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
@@ -192,3 +211,4 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - 2026-12-16: the queue screen moves with the hand-off. It runs in the writer task and fails closed after 1 second, as the deadline timer does.
 - 2026-12-16: the handshake admission stays on the request pool. It is not a fail-closed check.
 - 2026-12-16: the two reload paths of the burst tool stay, with a label. A new path for the same-process clients changes the basis of the spread verdict and of every earlier round.
+- 2026-12-16: the measurement showed more stress-case losses, all through the deadline timer. The packet records the cause and asks David. It tries no second design, as the brief requires.

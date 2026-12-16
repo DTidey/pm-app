@@ -158,3 +158,41 @@
 
 ## Why no new burst run
 - A larger pool cannot make a check wait longer. The burst does not reconnect `LISTEN`, so the hook does not run in it.
+
+# Packet 055, live pool follow-ups
+
+## Why a third pool and not a larger live check pool
+- The live check pool has one connection for each of its three process-wide callers (packet 053, round 4).
+- A per-connection check in that pool can take the connection of the access watcher or of a reconciliation. That caller then waits past its bound and closes every connection.
+- A separate pool keeps that guarantee. A full live connection pool can close one connection at most, never all of them.
+
+## Why 15 connections
+- The callers of the new pool are tasks of each live connection: the deadline timer, the reader and the writer. Up to three run at once for each connection.
+- One API process can hold 1,000 live connections. One connection for each caller then needs 3,000 database connections, so the packet 053 rule cannot apply here.
+- Before this packet, these callers shared the 15 connections of the request pool with every request. 15 of their own keep at least that capacity.
+- A test holds all 15 at once with the callers of 5 live connections. With 14 connections the same test fails.
+
+## Why the queue screen moves too
+- It runs in the writer task, as the hand-off does, and it fails closed after 1 second.
+- It reads through the engine of the connection, so it moves with the hand-off without a separate change.
+
+## Why the handshake admission stays on the request pool
+- It is not a fail-closed check. It waits for the request pool up to the pool timeout. After that timeout the handshake fails.
+- It runs before the connection exists, so a failure costs one reconnect, not a closed connection.
+
+## Why the two reload paths stay, with a label
+- The same-process clients give the spread verdict. A new reload path changes the basis of that verdict and of every earlier round.
+- Each burst case now records its reload path, so a reader can see that the two stress cases differ in the process and in the path.
+
+## Why the tool records the source of each `unavailable` close
+- Packet 053 could only name a "probable source" for the stress-case closures.
+- The probe keeps the name of the function that asked for the close. Only the request that decides the reason counts.
+
+## Why an unfinished reload gets 10 seconds after the close
+- A reload can be inside its 300 ms window, or still loading, when the case closes its clients. That is not a failure.
+- A reload that runs 10 seconds after the close has hung. The tool counts it as failed and cancels it.
+
+## Why the stress cases lost more connections, and why no second design
+- The new close-source probe shows that every lost connection came from the deadline timer. The timer reads the session when a connection opens.
+- In an all-at-once burst, 100 timer reads, the subscribe checks and the hand-offs wait for the same 15 connections. 34 and 42 timer reads hit their 1-second bound.
+- The brief says to record the cause and not to try a second design. The record and spec 055 ask David to choose: the first deadline from the admission query, a larger pool, or accept the stress result.
