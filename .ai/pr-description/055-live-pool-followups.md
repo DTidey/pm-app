@@ -12,6 +12,7 @@
   - The drain waits for handshakes in progress. Each case records its reload path and the source of each `unavailable` close.
   - Round 2 (Codex finding 2): the 10-second reload grace starts when the socket closes.
 - Round 3 (Codex finding 1 of `dee3e4b`): the admission and the timer read at each deadline take the loop clock after the pool checkout. A checkout wait no longer makes the timer early.
+- Round 4 (Codex review of `bbac238`): AC15 allows an early deadline read by at most the admission query time, followed by a re-arm. The burst tool counts cancelled reloads.
 - Result, round 2: the spread burst passes. The all-at-once stress cases lost no connection. In round 1 they lost 18 and 27 of 100 through the timer read at connect time.
 
 ## Spec
@@ -39,7 +40,7 @@
 - [x] AC12: The spec 053 security notes, its AC14, the `engine.py` docstring and the live pool tests name the real pool sizes. ARCHITECTURE.md 6.8 and spec 025 name the delay rule, the three pools and 34 connections for each API process. ARCHITECTURE.md keeps its CRLF line endings.
 - [x] AC13: `docs/reviews/live-acceptance-measurement.md` has a new round section with the numbers of `make measure-live` (three burst cases) and `make measure-at130`. The earlier numbers stay unchanged.
 - [x] AC14: The deadline timer starts from the seconds left that the admission read gave. While a connection opens, the timer makes no read, and nothing checks out a connection of the live connection pool.
-- [x] AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave, not before it. Its only read is the read at the deadline.
+- [x] AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave. Its read at the deadline can run early by at most the time of the admission query. An early read that finds the session still valid re-arms the timer. A connection never stays open past its deadline.
 - [x] AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
 - [x] AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
 - [x] AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
@@ -64,6 +65,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 4 `make measure-live` (start 20:23 UTC): exit status 0, no problem. R-038 burst: Pass.
+  - Spread case: 100 of 100 reconnected, 90 of 90 subscribed, no `unavailable` closure, no failed reload.
+  - All at once, server process (stress): 100 of 100 reconnected, 100 `disconnected`.
+  - All at once, separate process (stress): 0 of 100 open at the end, 100 `unavailable`, all from `_fail_closed`.
+- Round 4 negative check: with the round 3 `clients.py`, `test_cancelled_reload_is_counted` failed.
+- Round 4: `test_live_timer_admission.py` passed 3 runs in a row.
+- Round 4 `make lint`: passed. mypy found no issue in 356 source files. Import-linter kept 4 of 4 contracts.
+- Round 4 `make test`: passed. pytest 3801 passed. Vitest 955 passed in 41 files.
+- Round 4 `make security` and `make precommit`: passed.
+- Round 4 `make e2e-dev`: 46 passed in 3.4 minutes. `make e2e-clean` ran after it, and nothing remains.
 - Round 3 checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
 - Round 3 `make lint`: passed. mypy found no issue in 356 source files. Import-linter kept 4 of 4 contracts.
 - Round 3 `make test`: passed. pytest 3799 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
@@ -116,7 +127,15 @@
 - Finding 3 (the queue screen in the exhausted-pool test): a Follow-up, as David decided.
 - Round 3 moved the clock only. The pool callers did not change, so no new `make measure-live` or `make measure-at130` run took place.
 
+## Codex review of `bbac238`
+- F1 (the early read): the timer design stays. AC15 is reworded, and a new test shows the early read re-arms and the connection closes at the deadline.
+- F2 (a cancelled reload): fixed. It counts as a failed reload.
+- F3 (the child `OSError` label): a Follow-up.
+- The F2 fix changes how a burst case counts, so `make measure-live` ran once more (record section 14.8).
+
 ## Open Risks
+- Round 4 rerun: the separate-process stress case lost all 100 connections. The access check failed closed, because two examinations passed their 2-second bound.
+- Round 4 rerun: the spread case write response p95 was 1,944.7 ms, and its pool wait reached 1,559.2 ms.
 - The stress pool wait still reached 1.3 to 1.6 seconds in round 2. A timer read at a deadline that waits more than 1 second still closes its connection.
 - The stress cases slow the writes: a write response p95 of 1,888.7 ms in the server-process case. They give no verdict.
 - The slowest examination of the access check took 2,003.7 ms in a stress case. It finished, but at its 2-second bound.
@@ -124,7 +143,7 @@
 - One measurement run is one sample of the machine load.
 
 ## Follow-ups
-- Codex finding 3: label the child `OSError` reload apart from a status code.
+- Codex F3 of `bbac238` (`burst_child.py:52`, first raised as finding 3 of `49940e6`): label the child `OSError` reload apart from a status code.
 - Codex finding 2 of `dee3e4b`: count a late HTTP 500 reload once, and count each column reload of a pending task.
 - Codex finding 3 of `dee3e4b`: make the exhausted-pool test also trigger the queue screen.
 - A set-based examination across users.

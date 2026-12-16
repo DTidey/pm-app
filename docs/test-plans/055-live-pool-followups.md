@@ -43,9 +43,10 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - AC12: `tests/test_live_pool_docs.py`: `test_architecture_names_the_rule_and_the_pools`, `test_spec_025_names_the_rule_and_the_pools` and `test_live_check_pool_size_is_named_correctly`. `tests/test_repo_config.py::test_requirement_documents_keep_crlf` still passes.
 - AC13: `docs/reviews/live-acceptance-measurement.md`, section 14.
 - AC14: `api/tests/test_live_timer_admission.py::test_timer_starts_from_admission_without_pool_checkout`.
-- AC15: `api/tests/test_live_timer_admission.py::test_timer_closes_at_the_admission_deadline`.
+- AC15: `api/tests/test_live_timer_admission.py`: `test_timer_closes_at_the_admission_deadline` and `test_slow_admission_query_rearms_and_closes_at_the_deadline`. The second test delays the admission query by 0.5 seconds. The early read re-arms the timer.
 - AC16: `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`.
 - AC17: `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close` and `test_late_reload_counts`.
+- AC8 (round 4, Codex F2): `api/tests/test_measure_live_tool.py::test_cancelled_reload_is_counted`.
 - AC18: `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6.
 - AC19: `api/tests/test_live_timer_admission.py::test_admission_checkout_wait_does_not_make_the_timer_early`. The test holds every request pool connection for 1.5 seconds.
 - AC20: `api/tests/test_live_timer_admission.py::test_timer_checkout_wait_does_not_make_the_next_read_early`. The test holds every live connection pool connection for 0.7 seconds.
@@ -70,6 +71,7 @@ Path: `docs/test-plans/055-live-pool-followups.md`
   - Round 2: the close-source test now expects `_read_time_left`, the function that asks for the close after a failed timer read.
   - Round 3: with the round 2 `router.py`, AC19 failed. The timer read about 1.5 seconds before the deadline.
   - Round 3: with the round 2 `connection.py`, AC20 failed. The timer read about 0.5 seconds before the deadline.
+  - Round 4: with the round 3 `clients.py`, `test_cancelled_reload_is_counted` failed. A reload that ended in `CancelledError` was not counted.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the load where it is known.

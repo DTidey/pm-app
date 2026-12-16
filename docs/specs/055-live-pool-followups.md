@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/055-live-pool-followups.md`  
 **Spec slug:** live-pool-followups  
-**Status:** Done (round 3)  
+**Status:** Done (round 4)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -23,6 +23,7 @@
   - Round 2 also fixes Codex findings 1, 2 and 4 of the review of `49940e6`, and the STE errors.
 - Round 3 (Codex review of `dee3e4b`, finding 1): the admission took the loop time before the pool checkout. A checkout wait then made the timer fire early.
   - Now the admission takes the clock after the checkout and before the query. The timer read at each deadline follows the same rule.
+- Round 4 (Codex review of `bbac238`): AC15 states the early read that this design allows. The burst tool counts a reload that ends with `CancelledError`.
 
 ## Requirements covered
 
@@ -92,6 +93,7 @@ The handshake admission keeps the request pool. It is not a fail-closed check (r
 - The router takes the loop time after the pool checkout and immediately before the query. The timer sleeps until that time plus the seconds left.
   - The clock comes before the query, so the timer is never late.
   - The clock comes after the checkout, so a checkout wait does not make the timer early (round 3).
+  - The clock comes before the query, so the read at the deadline can run early by at most the query time. That read finds the session valid and re-arms the timer (round 4).
 - The timer read at each deadline follows the same rule. `LiveConnection._time_left()` takes the loop time after its checkout of the live connection pool (round 3).
 - The timer makes no read when the connection opens. At the deadline it reads the session through the live connection pool, as before. A valid session re-arms the timer, because another tab can extend the idle clock (SES-01 item 7).
 - A session can end before the admission deadline, for example after a sign-out or a revocation. Then `session_ended` and the reconciliation close the connection, as before this packet.
@@ -164,7 +166,7 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC12: The spec 053 security notes, its AC14, the `engine.py` docstring and the live pool tests name the real pool sizes. ARCHITECTURE.md 6.8 and spec 025 name the delay rule, the three pools and 34 connections for each API process. ARCHITECTURE.md keeps its CRLF line endings.
 - AC13: `docs/reviews/live-acceptance-measurement.md` has a new round section with the numbers of `make measure-live` (three burst cases) and `make measure-at130`. The earlier numbers stay unchanged.
 - AC14: The deadline timer starts from the seconds left that the admission read gave. While a connection opens, the timer makes no read, and nothing checks out a connection of the live connection pool.
-- AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave, not before it. Its only read is the read at the deadline.
+- AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave. Its read at the deadline can run early by at most the time of the admission query. An early read that finds the session still valid re-arms the timer. A connection never stays open past its deadline.
 - AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
 - AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
 - AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
@@ -206,7 +208,7 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC12 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
 - AC13 -> `docs/reviews/live-acceptance-measurement.md`, the new section
 - AC14 -> `api/tests/test_live_timer_admission.py::test_timer_starts_from_admission_without_pool_checkout`
-- AC15 -> `api/tests/test_live_timer_admission.py::test_timer_closes_at_the_admission_deadline`
+- AC15 -> `api/tests/test_live_timer_admission.py`: `test_timer_closes_at_the_admission_deadline`, `test_slow_admission_query_rearms_and_closes_at_the_deadline`
 - AC16 -> `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`
 - AC17 -> `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close`, `test_late_reload_counts`
 - AC18 -> `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6
@@ -234,6 +236,13 @@ Round 2 (option A), record section 14.6:
 
 Round 3: the change moved the clock only. The pool callers did not change, so no new measurement ran. The round 2 numbers stay the result.
 
+Round 4, record section 14.8:
+- The `cancelled` reload count changes how a burst case counts, so `make measure-live` ran once (start 20:23 UTC). Exit status 0, no problem. R-038 burst: Pass.
+- The spread case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+- The spread margins were smaller: pool wait maximum 1,559.2 ms, write response p95 1,944.7 ms.
+- The separate-process stress case lost all 100 connections. The access check failed closed once (`_fail_closed`), because two examinations passed their 2-second bound.
+- The examination opens one snapshot for each user. Its snapshots took up to 257.9 ms each for 20 users. This is the open risk of the set-based examination.
+
 ## Questions for David
 - Answered on 2026-12-16: option A. Round 2 builds it.
 - **The deadline timer in an all-at-once burst.** Options:
@@ -248,6 +257,8 @@ Round 3: the change moved the clock only. The pool callers did not change, so no
   - A timer read at a deadline that waits more than 1 second still closes its connection. In a burst, few deadlines come at the same moment.
 - The stress cases slow the writes: a write response p95 of 1,888.7 ms in round 2. They give no verdict.
 - In the round 2 server-process stress case, the slowest examination took 2,003.7 ms. It finished, but at its 2-second bound.
+- In round 4 the examination passed its bound twice in a stress case. The access check failed closed and closed all 100 connections of the case.
+- In round 4 the spread case write response p95 was 1,944.7 ms. The tool reports it, but no verdict reads it.
 - One measurement run is one sample of the machine load.
 - The handshake admission still waits for the request pool. Under a full request pool a handshake can take longer, but it does not fail closed.
 - The examination opens one snapshot for each user. Under burst load its p95 was 1.1 to 2.0 seconds for 20 users, against a 2-second bound (packets 053 and 055).
@@ -257,6 +268,7 @@ Round 3: the change moved the clock only. The pool callers did not change, so no
 - Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it.
 - Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure.
 - Codex finding 3 of `dee3e4b`: the exhausted-pool test (AC2) does not trigger the queue screen.
+- Codex F3 of `bbac238` (`burst_child.py:52`): the child process still counts an `OSError` reload under the label `status`.
 - A set-based examination across users, if the number of users with subscriptions grows.
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool. None of them gives a verdict.
@@ -273,3 +285,5 @@ Round 3: the change moved the clock only. The pool callers did not change, so no
 - 2026-12-16, round 2: the reload grace starts at the first close of the socket. The reader sees a server close, and `close()` marks a close by the tool.
 - 2026-12-16, round 3: the admission and the timer read at each deadline take the loop clock after the pool checkout and before the query.
 - 2026-12-16, round 3: the generalising check found no other pair of a loop clock and a database time left. The hand-off already takes its clock after the checkout. The reconciliation and the access watcher read no time left.
+- 2026-12-16, round 4: the timer design stays (David, option A). AC15 allows an early read by at most the admission query time, followed by a re-arm.
+- 2026-12-16, round 4: the stress-case loss of the rerun comes from the per-user examination. The packet records it and tries no other design.

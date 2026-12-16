@@ -863,3 +863,50 @@ Verdict, round 2:
 - Round 3 takes the loop time after the checkout and before the query. The timer read at each deadline follows the same rule.
 - Round 3 moved the clock only. The pool callers did not change, so no new `make measure-live` or `make measure-at130` run took place.
 - The round 2 numbers of section 14.6 stay the result.
+
+### 14.8 Round 4: the early timer read and cancelled reloads
+Change:
+- Codex F1: the timer design does not change. AC15 now says that a deadline read can run early by at most the admission query time. An early read that finds the session valid re-arms the timer. A new test shows it.
+- Codex F2: the burst tool counts a reload that ends with `CancelledError` as a failed reload (`cancelled`). This changes how a burst case counts its reloads, so `make measure-live` ran once again.
+
+`make measure-live`: run on 2026-12-16, start 20:23 UTC, on a new PostgreSQL 17.12 test container with TLS. Load average 1.0 before the run and 2.0 after it. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected | Subscribed | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Failed reloads | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 2 | 100 of 100 | 90 of 90 | 131.2 / 285.8 / 339.0 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 473.7 |
+| Spread (verdict) | 4 | 100 of 100 | 90 of 90 | 306.9 / 1,833.1 / 2,224.1 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 1,944.7 |
+| All at once, server process (stress) | 2 | 100 of 100 | 90 of 90 | 1,539.4 / 1,919.8 / 1,942.0 | 100 `disconnected` | none | 0 | 1,888.7 |
+| All at once, server process (stress) | 4 | 100 of 100 | 90 of 90 | 1,665.3 / 2,753.6 / 2,834.4 | 100 `disconnected` | none | 0 | 1,019.0 |
+| All at once, separate process (stress) | 2 | 100 of 100 | 90 of 90 | 1,480.0 / 2,044.0 / 2,072.1 | 100 `disconnected` | none | 0 | 1,001.1 |
+| All at once, separate process (stress) | 4 | 0 of 100 | 90 of 90 | 1,394.3 / 1,814.7 / 1,866.5 | 100 `unavailable` | 100 `_fail_closed` | 0 | 1,438.7 |
+
+Checkout wait of the live connection pool:
+
+| Phase | Round | Wait p50 / p95 / max (ms) | Waits that ended without a connection |
+|---|---|---|---|
+| Burst, spread | 2 | 7.4 / 231.0 / 296.4 | 5 |
+| Burst, spread | 4 | 106.0 / 702.3 / 1,559.2 | 53 |
+| Burst, all at once | 4 | 161.6 / 636.8 / 2,077.1 | 0 |
+| Burst, all at once, separate process | 4 | 208.2 / 957.0 / 1,892.8 | 0 |
+
+What the probes confirm:
+- No reload failed in any case, also with the new `cancelled` count. The tool reported no problem, so the R-038 spread verdict is Pass.
+- The spread case had no `unavailable` close request. Its 53 waits that ended without a connection closed no connection. The probe does not name their caller.
+- In the separate-process stress case, the close-source probe names `_fail_closed`, the access check, for all 100 closures. The access check failed closed once.
+- In that case, both examinations of the access check did not finish within their 2-second bound. The live check pool wait stayed at most 140.2 ms.
+- One user snapshot of these examinations took up to 257.9 ms (p95 205.3 ms). One examination opens 20 snapshots, one for each user.
+
+Why the stress case lost connections:
+- The examination opens one snapshot for each user (packet 039). Under this burst load, 20 snapshots took longer than the 2-second bound. Two unconfirmed examinations reach the fail-closed limit.
+- This is the open risk of spec 053 and spec 055: a set-based examination across users is a Follow-up and out of scope. Round 4 changed no server code.
+- The spread case margins were also smaller than in round 2. Its pool wait reached 1,559.2 ms.
+- Its write response p95 was 1,944.7 ms, over the 1,000 ms write threshold that the tool reports. The tool does not fail the run for it.
+- One run is one sample of the machine load. Round 4 tries no other design, as the brief requires.
+
+R-038 check, round 4:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Reconnect burst, spread | 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload, no write with `503`. Every case drained | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
+
+`make measure-at130` did not run again. Round 4 changed the burst tool and the tests only, so the AT-130 result of section 14.6 stays valid.

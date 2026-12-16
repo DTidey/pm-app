@@ -229,3 +229,17 @@
 - The hand-off takes its clock after its checkout and before the session step, so it needs no change.
 - The reconciliation reads valid session IDs, not a time left. The access watcher keeps its own fail-closed clock, with no database time.
 - `pm.auth.sessions` reads no loop clock.
+
+# Packet 055, round 4
+
+## Why AC15 allows an early read
+- The router takes its clock before the admission query, and PostgreSQL measures the time left during it. So the timer fires early by at most the query time.
+- That early read finds the session valid and re-arms the timer. A connection never stays open past its deadline, so the design stays (option A).
+
+## Why a cancelled reload counts
+- A reload task that ended with `CancelledError` was done, so the cleanup did not count it. It loaded nothing, so it is a failed reload.
+
+## Why the rerun ran, and what it showed
+- The new `cancelled` count changes how a burst case counts its reloads, so `make measure-live` ran once.
+- The spread case passed. One stress case lost all 100 connections, because two examinations of the access check passed their 2-second bound.
+- The examination opens one snapshot for each user. A set-based examination is a Follow-up, so the packet records the result and tries no other design.
