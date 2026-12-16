@@ -2,7 +2,7 @@
 
 `permitted_many()` must give, for each pair, the result of `permitted()` with that actor alone. The
 pairs mix every fixture role, a suspended actor, an old scope, control frames, more IDs than
-`ID_BATCH` and more actors than `BRANCH_BATCH`.
+`ID_BATCH`, more actors than `BRANCH_BATCH` and actors in many teams (round 2, `PARAM_BATCH`).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from access_support import World
 from admin_support import DATA, PLATFORM
 from pm.db.engine import read_snapshot
 from pm.live.checks import ID_BATCH, Check, Scope, permitted
-from pm.live.set_checks import BRANCH_BATCH, permitted_many
+from pm.live.set_checks import BRANCH_BATCH, PARAM_BATCH, permitted_many
 from pm.policy.actor import Actor
 from subscription_support import INTRANET, PRIVATE, RESEARCH
 from task_support import insert_task
@@ -91,7 +91,7 @@ async def test_actors_do_not_mix(app: FastAPI, world: World) -> None:
 
 
 # AC4 adversarial: more task IDs than ID_BATCH for one actor, and more actors than BRANCH_BATCH.
-# The results stay the same, in more statements
+# The results stay the same
 async def test_batches_keep_the_result(app: FastAPI, world: World) -> None:
     contributor = await world.actor("contributor")
     research = await insert_task(world.engine, PLATFORM, RESEARCH, created_by=world.users["owner"])
@@ -99,7 +99,9 @@ async def test_batches_keep_the_result(app: FastAPI, world: World) -> None:
     many_ids.append((contributor, Check(task=research)))
     found, count = await _together(app, many_ids)
     assert found == await _one_by_one(app, many_ids)
-    assert found[-1] is True and count == 2
+    # Round 2: each branch keeps at most ID_BATCH IDs, and the two branches (about 520 bind
+    # parameters) now share one statement under PARAM_BATCH
+    assert found[-1] is True and count == 1
     # Actors that exist only in memory: the selectors read only the actor fields
     crowd = [dataclasses.replace(contributor, user_id=uuid.uuid7()) for _ in range(BRANCH_BATCH)]
     crowd.append(dataclasses.replace(contributor, team_ids=frozenset()))
@@ -121,3 +123,45 @@ async def test_nothing_to_check_makes_no_query(app: FastAPI, world: World) -> No
     found, count = await _together(app, pairs)
     assert found == [True, False, False]
     assert count == 0
+
+
+def _member_of_many(actor: Actor, teams: int, restored: int) -> Actor:
+    """The actor with `teams` more team IDs and `restored` restored teams. The extra IDs exist
+    only in memory: they add bind parameters to every selector, and they match no row."""
+    extra = frozenset(uuid.uuid7() for _ in range(teams))
+    return dataclasses.replace(
+        actor,
+        user_id=uuid.uuid7(),
+        team_ids=actor.team_ids | extra,
+        restored_team_ids=frozenset(uuid.uuid7() for _ in range(restored)),
+    )
+
+
+# Round 2 (Codex finding 2): 250 actors with 300 teams and 50 restored teams each. One part of
+# 250 such branches needs about 160,000 bind parameters. Each statement now stays under
+# PARAM_BATCH, the results equal `permitted()`, and the old scope conditions split too
+async def test_many_teams_stay_under_the_parameter_limit(app: FastAPI, world: World) -> None:
+    contributor = await world.actor("contributor")
+    research = await insert_task(world.engine, PLATFORM, RESEARCH, created_by=world.users["owner"])
+    crowd = [_member_of_many(contributor, 300, 50) for _ in range(BRANCH_BATCH)]
+    pairs: Pairs = [(actor, Check(board=RESEARCH)) for actor in crowd]
+    pairs += [(actor, Check(task=research)) for actor in crowd]
+    pairs += [
+        (actor, Check(task=uuid.uuid7(), old_scope=Scope(RESEARCH, PLATFORM))) for actor in crowd
+    ]
+    engine = app.state.engine
+    sizes: list[int] = []
+
+    def trace(conn: Any, cursor: Any, statement: str, parameters: Any, *args: Any) -> None:
+        sizes.append(len(parameters))
+
+    async with read_snapshot(engine) as connection:
+        event.listen(engine.sync_engine, "before_cursor_execute", trace)
+        try:
+            found = await permitted_many(connection, pairs)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", trace)
+    assert found == await _one_by_one(app, pairs)
+    assert all(found)  # Platform is still one of the teams of each actor
+    assert max(sizes) <= PARAM_BATCH < 32_767
+    assert sum(sizes) > 3 * PARAM_BATCH  # the limit really split the parts

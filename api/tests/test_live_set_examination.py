@@ -8,6 +8,7 @@ revision, hub wait target, inbox positions and drains.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -17,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import pm.policy.snapshot as snapshot_module
@@ -28,6 +29,7 @@ from examination_reference import examine_per_user
 from inbox_support import add_notification
 from pm.auth.models import Role
 from pm.live.access import AccessWatcher, Entry, Examination
+from pm.live.cleanup import Cleanup
 from pm.live.registry import LiveRegistry
 from pm.live.topics import Subscription, Topic, TopicKind
 from pm.policy.actor import load_actors
@@ -327,33 +329,82 @@ async def test_query_count_is_fixed(app: FastAPI, world: World) -> None:
     assert small == large <= MAX_QUERIES, (small, large)
 
 
-# AC3: an access change commits after the actor read of the examination. No read of the
-# examination sees it: the contributor keeps the board in this examination, which reports the
-# revision before the change. The watcher therefore examines again, and that examination closes it
-async def test_write_after_actor_read_is_not_seen(
+class TickConnection:
+    """A live connection stub for `AccessWatcher.tick()`: it records what `_apply()` does."""
+
+    def __init__(self, user_id: uuid.UUID) -> None:
+        self.user_id = user_id
+        self.closing = False
+        self.subscriptions: dict[str, Subscription] = {}
+        self.closed: list[str] = []
+        self.refetched: list[str] = []
+
+    def add(self, topic: Topic, cutoff: int) -> None:
+        sub = f"{topic.kind.value}-{len(self.subscriptions)}"
+        self.subscriptions[sub] = Subscription(sub, topic, 0, cutoff)
+
+    def close_subscription(self, subscription: Subscription, deadline: float) -> None:
+        self.closed.append(str(subscription.topic))
+
+    def refetch(self, subscription: Subscription) -> None:
+        self.refetched.append(str(subscription.topic))
+
+    def request_close(self, reason: Any) -> None:
+        raise AssertionError(f"no connection closes here: {reason}")
+
+    def enqueue(self, *args: Any) -> None:
+        pass
+
+
+REVOKE = "DELETE FROM project_access_grant WHERE project_id = :p AND team_id = :t"
+BUMP = "UPDATE disclosure_revision SET value = value + 1"
+
+
+# AC3 (round 2, Codex finding 3): two actors load in the examination snapshot. Then another
+# transaction revokes the Platform team grant on Research, a row that only the topic query reads,
+# and bumps the revision. This tick decides on the snapshot rows: nothing closes. The next tick
+# sees the new revision and closes only the contributor's Research board
+async def test_grant_revoked_after_actor_read_is_not_seen(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = await _setup(world)
-    entries = [e for e in setup.entries if setup.names[e[0].user_id] == "contributor"]
-    before = int(await value(world.engine, "SELECT value FROM disclosure_revision"))
-    real = load_actors
+    cutoff = int(await value(world.engine, HIGHEST))
+    contributor = TickConnection(world.users["contributor"])
+    contributor.add(board(RESEARCH), cutoff)
+    contributor.add(board(INTRANET), cutoff)
+    owner = TickConnection(world.users["owner"])
+    owner.add(board(RESEARCH), cutoff)
+    connections = [contributor, owner]
+    registry = SimpleNamespace(
+        topics=SimpleNamespace(on_subscribed=None),
+        engine=app.state.live_check_engine,
+        position=lambda: 10**12,  # the hub has given every event: no hub wait
+        connections=lambda: iter(connections),
+        cleanup=Cleanup(),
+    )
+    watcher = AccessWatcher(cast(LiveRegistry, registry), app.state.live_check_engine)
+    watcher._confirmed_at = asyncio.get_running_loop().time()
+    armed = {"on": True}
+    loaded: list[list[uuid.UUID]] = []
 
     async def write_after(connection: Any, user_ids: Any) -> Any:
-        actors = await real(connection, user_ids)
-        await _leave_platform(app, setup)  # commits on another connection
+        actors = await load_actors(connection, user_ids)
+        loaded.append(sorted(actors))
+        if armed.pop("on", False):
+            async with world.engine.begin() as other:
+                await other.execute(text(REVOKE), {"p": RESEARCH, "t": PLATFORM})
+                await other.execute(text(BUMP))
         return actors
 
     monkeypatch.setattr(snapshot_module, "load_actors", write_after)
-    watcher = watcher_for(app.state.live_check_engine, setup.cutoff)
-    first = setup.summary(await watcher._examine(entries, before))
-    monkeypatch.setattr(snapshot_module, "load_actors", real)
-    after = int(await value(world.engine, "SELECT value FROM disclosure_revision"))
-    assert after > before
-    assert first["closures"] == [] and first["refetches"] == []
-    assert first["revision"] == before  # older than the read: the next tick examines again
-    second = setup.summary(await watcher._examine(entries, after))
-    assert second["revision"] == after
-    assert second["closures"] == ["contributor:research", "contributor:task"]
+    before = int(await value(world.engine, "SELECT value FROM disclosure_revision"))
+    assert await watcher.tick(True)
+    assert loaded == [sorted([contributor.user_id, owner.user_id])]
+    assert contributor.closed == [] and owner.closed == []
+    assert watcher._examined == before  # older than the committed revision
+    assert await watcher.tick(False)  # no wake: the revision read alone starts it
+    assert watcher._examined == before + 1
+    assert contributor.closed == [str(board(RESEARCH))]
+    assert owner.closed == []  # the owner reads Research as its owner
 
 
 # Edge case: every user of the examination is suspended or missing. No topic query runs, and the
