@@ -37,12 +37,16 @@ beforeEach(() => {
     }
   }
   vi.stubGlobal("WebSocket", BrowserSocket);
+  // Packet 053: the app's live client draws its reconnect delay with Math.random. At 0 the first
+  // reconnect waits 1 second, the time that these tests step the fake clock by.
+  vi.spyOn(Math, "random").mockReturnValue(0);
   visibility = "visible";
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   cleanup();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "visibilityState");
