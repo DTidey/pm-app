@@ -56,3 +56,23 @@
 ## Why a control character is refused
 - A line break in the URL adds a line to the env file, for example a second `PM_DATABASE_URL` for `pm_app_dev`.
 - A stripped value differs from the checked value, so the guard refuses the value and writes nothing.
+
+# Packet 054, runtime pins
+
+## Why one packet takes both Dependabot image updates
+- Dependabot changes the `Dockerfile` only. It does not update `.python-version` or `web/.nvmrc`.
+- PR #94 failed in the Docker build. The image has Python 3.14.11 only, `.python-version` asks for 3.14.10, and `UV_PYTHON_DOWNLOADS=0` stops a download.
+- PR #95 failed in `test_versions_agree_with_pins`, because `web/.nvmrc` still named 22.23.5.
+
+## Why no test ties `e2e/Dockerfile` to `web/.nvmrc`
+- Packet 016 AC8 lets Dependabot update the root and the e2e Dockerfile in separate PRs.
+- A test that requires the same Node tag would fail every future Dependabot PR for `e2e/Dockerfile`, as PR #95 failed for the root file.
+
+## Why `version_problems()` checks every stage
+- The old helper stopped with an assertion error when the two Python stages named different tags. A Dependabot PR that changes one stage only then gives an unclear failure.
+- The helper now compares the set of tags with the pin, so it reports a normal problem.
+
+## Which uv can install Python 3.14.11
+- uv reads its Python download list from `download-metadata.json` in its release. uv 0.13.15 is the first release that lists 3.14.11. The local uv is 0.13.9.
+- The CI and E2E workflows use `astral-sh/setup-uv` without a version, so they get the latest uv (0.13.16 on 2026-12-16).
+- The `app-build` stage keeps uv 0.13.9. It uses the Python of the base image and downloads nothing.

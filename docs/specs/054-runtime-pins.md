@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/054-runtime-pins.md`  
 **Spec slug:** runtime-pins  
-**Status:** Draft  
+**Status:** Done  
 **Owner:** DTidey  
 **Date:** 2026-12-16
 

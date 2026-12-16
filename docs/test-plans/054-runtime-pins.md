@@ -58,4 +58,5 @@ Path: `docs/test-plans/054-runtime-pins.md`
 - Determinism considerations: the tests change an in-memory copy of the text. They do not write files.
 - The shared `.venv` runs Python 3.14.10. We ran every uv command with `UV_NO_SYNC=1`. uv then prints the warning "Using incompatible environment" and uses 3.14.10. This warning is expected. The checks do not depend on the Python patch version.
 - The local uv is 0.13.9. It cannot download Python 3.14.11. uv 0.13.15 is the first release that can. CI gets the latest uv through `astral-sh/setup-uv`.
-- `make e2e-dev` is not necessary. The e2e runner image and its Node base do not change. The stack images change only by the patch releases. The `test` job and the Docker build cover them.
+- `make security` runs `uv export`, which needs a Python 3.14.11 interpreter. The local uv cannot download one, so we set `UV_PYTHON=3.14.10` for this target only.
+- The e2e runner image does not change. The e2e stack builds its images from the root `Dockerfile`, so it changes. We ran `make e2e-dev` once: 46 passed. The harness removed everything of the run.
