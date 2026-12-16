@@ -53,20 +53,28 @@ def pin_problems(text: str) -> list[str]:
     return image_pin_problems(external_images(text))
 
 
-def _tag(text: str, name: str) -> str:
-    tags = {PINNED.fullmatch(i)["tag"] for i in external_images(text) if i.startswith(name + ":")}
-    assert len(tags) == 1, f"{name}: {tags}"
-    return tags.pop()
+def _tags(text: str, name: str) -> set[str]:
+    return {PINNED.fullmatch(i)["tag"] for i in external_images(text) if i.startswith(name + ":")}
 
 
-def version_problems(text: str) -> list[str]:
+def _python_pin() -> str:
+    return Path(".python-version").read_text(encoding="utf-8").strip()
+
+
+def _node_pin() -> str:
+    return Path("web/.nvmrc").read_text(encoding="utf-8").strip()
+
+
+def version_problems(text: str, python: str | None = None, node: str | None = None) -> list[str]:
+    """Every python and node tag must equal the pin files (packet 054: in every stage)."""
+    expected = {
+        "python": f"{python or _python_pin()}-slim-trixie",
+        "node": f"{node or _node_pin()}-trixie-slim",
+    }
     problems = []
-    python = Path(".python-version").read_text(encoding="utf-8").strip()
-    if _tag(text, "python") != f"{python}-slim-trixie":
-        problems.append(f"python tag {_tag(text, 'python')} does not match {python}")
-    node = Path("web/.nvmrc").read_text(encoding="utf-8").strip()
-    if _tag(text, "node") != f"{node}-trixie-slim":
-        problems.append(f"node tag {_tag(text, 'node')} does not match {node}")
+    for name, tag in expected.items():
+        if _tags(text, name) != {tag}:
+            problems.append(f"{name} tags {sorted(_tags(text, name))} do not match {tag}")
     return problems
 
 
@@ -192,15 +200,44 @@ def test_adversarial_unpinned_image_detected(old: str, new: str) -> None:
     assert pin_problems(changed) != []
 
 
-# AC6 adversarial: a Python or Node tag that drifts from the repository pins is detected
+# AC6, packet 054 AC3 adversarial: a Python or Node tag that drifts from the repository pins is
+# detected, also an older patch release and a change of one Python stage only
 @pytest.mark.parametrize(
-    ("old", "new"),
-    [("python:3.14.10-slim-trixie", "python:3.14.9-slim-trixie"), ("node:22.", "node:24.")],
+    ("old", "new", "count"),
+    [
+        (f"python:{_python_pin()}-", "python:3.14.9-", -1),
+        (f"python:{_python_pin()}-", "python:3.14.10-", -1),
+        (f"python:{_python_pin()}-", "python:3.14.12-", 1),
+        (f"node:{_node_pin()}-", "node:22.23.5-", -1),
+        ("node:22.", "node:24.", -1),
+    ],
+    ids=[
+        "python-two-patches-older",
+        "python-older-patch",
+        "python-one-stage",
+        "node-older",
+        "node-24",
+    ],
 )
-def test_adversarial_version_drift_detected(old: str, new: str) -> None:
-    changed = _text().replace(old, new)
+def test_adversarial_version_drift_detected(old: str, new: str, count: int) -> None:
+    changed = _text().replace(old, new, count)
     assert changed != _text()
     assert version_problems(changed) != []
+
+
+# Packet 054 AC3 adversarial: the Dockerfile has the new image, but a pin file keeps the old
+# release. These are the states of Dependabot PRs #94 and #95, which change the Dockerfile only.
+@pytest.mark.parametrize(
+    ("python", "node", "problem"),
+    [("3.14.10", None, "python tags"), (None, "22.23.5", "node tags"), ("3.14", None, "python")],
+    ids=["pr-94", "pr-95", "python-minor-only"],
+)
+def test_adversarial_pin_file_drift_detected(
+    python: str | None, node: str | None, problem: str
+) -> None:
+    problems = version_problems(_text(), python=python, node=node)
+    assert len(problems) == 1
+    assert problems[0].startswith(problem)
 
 
 # AC6 (DEC-11): the `# syntax=` frontend is the first line, pinned to a release and a digest
