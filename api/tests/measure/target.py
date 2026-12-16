@@ -9,6 +9,7 @@ Every database name in the URL (the path and a `dbname` query parameter) must be
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import parse_qs, unquote, urlsplit
 
 THROWAWAY_NAME = re.compile(r"pm_measure(_[a-z0-9]+)*")
@@ -31,8 +32,16 @@ def database_names(url: str) -> tuple[str, list[str]]:
     return path, [name for name in [path, *query] if name]
 
 
+def has_control_character(value: str) -> bool:
+    """Round 5 (finding 3): a line break or another control character can add a line to an env
+    file, for example a second PM_DATABASE_URL. Such a value is refused, never stripped."""
+    return any(unicodedata.category(char) == "Cc" for char in value)
+
+
 def refusal(url: str) -> str | None:
     """Why the URL is refused, or None for a throwaway measurement database."""
+    if has_control_character(url):
+        return "the URL holds a line break or another control character"
     path, names = database_names(url)
     if not path:
         return NO_NAME

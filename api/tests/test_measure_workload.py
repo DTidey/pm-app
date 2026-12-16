@@ -253,3 +253,12 @@ def test_shared_guard_matches_the_api_tool(url: str) -> None:
         api_refused = True
     assert (target.refusal(url) is not None) == api_refused
     assert target.FIX02_SIZE == database.FIX02_SIZE
+
+
+# Round 5, finding 3: the shared guard refuses a URL with a control character, and never strips it
+@pytest.mark.parametrize("bad", ["\n", "\r", "\t", "\x00", "\x1b", "\x7f", "\x85"])
+def test_shared_guard_refuses_control_characters(bad: str) -> None:
+    url = f"postgresql+psycopg://u:p@h:5432/pm_measure{bad}"
+    assert target.refusal(url) == "the URL holds a line break or another control character"
+    with pytest.raises(Refused):
+        database.check_target(url)

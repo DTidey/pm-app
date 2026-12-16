@@ -425,6 +425,8 @@ def external_from(url: str | None, ca: str | None) -> External | None:
     reason = target.refusal(url)
     if reason is not None:
         raise harness.E2EError(f"refused: {reason}")
+    if ca is not None and target.has_control_character(ca):
+        raise harness.E2EError("refused: --database-ca holds a control character")
     if ca is None or not Path(ca).is_absolute() or not Path(ca).is_file():
         raise harness.E2EError("refused: --database-ca must be the absolute path of a CA file")
     return External(url, Path(ca))
@@ -434,18 +436,27 @@ def libpq_url(url: str) -> str:
     return re.sub(r"^postgresql\+psycopg://", "postgresql://", url)
 
 
+PSQL_SCRIPT = 'psql "$PM_PSQL_URL" -v ON_ERROR_STOP=1 -At'
+
+
+def psql_command(run: harness.Run, external: External, script: str = PSQL_SCRIPT) -> list[str]:
+    """The `docker run` of the SQL client. Round 5 (finding 1): `--interactive` keeps the
+    standard input open, so psql reads the SQL from it."""
+    return [
+        *("docker", "run", "--rm", "--interactive", "--name", f"{run.project}-psql"),
+        *("--label", f"{harness.PROJECT_LABEL}={run.project}", "--network", run.network),
+        *("--env-file", str(run.folder / "psql.env")),
+        *("--volume", f"{external.ca}:{external.ca}:ro"),
+        *("--entrypoint", "sh", harness.postgres_image()),
+        *("-c", script),
+    ]
+
+
 def external_psql(run: harness.Run, external: External, sql: str) -> str:
     """Run SQL in a PostgreSQL client container on the network of the run. The URL goes in an
     env file (mode 600), not in the arguments of a process."""
-    env_file = run.folder / "psql.env"
-    harness.write_env_file(env_file, {"PM_PSQL_URL": libpq_url(external.url)})
-    command = [
-        *("docker", "run", "--rm", "--name", f"{run.project}-psql"),
-        *("--label", f"{harness.PROJECT_LABEL}={run.project}", "--network", run.network),
-        *("--env-file", str(env_file), "--volume", f"{external.ca}:{external.ca}:ro"),
-        *("--entrypoint", "sh", harness.postgres_image()),
-        *("-c", 'psql "$PM_PSQL_URL" -v ON_ERROR_STOP=1 -At'),
-    ]
+    harness.write_env_file(run.folder / "psql.env", {"PM_PSQL_URL": libpq_url(external.url)})
+    command = psql_command(run, external)
     return harness.execute(command, "external database", stdin=sql).stdout
 
 
@@ -525,15 +536,27 @@ def run_browsers(run: harness.Run, env: Mapping[str, str]) -> tuple[int, list[st
     return process.wait(timeout=MEASURE_TIMEOUT), lines
 
 
+def external_env(values: dict[str, str], external: External) -> dict[str, str]:
+    """The env file values for a prepared database: the checked URL and CA path, unchanged.
+    Nothing migrates the database: it is at the head already."""
+    merged = dict(values)
+    merged |= {"PM_DATABASE_URL": external.url, "PM_DATABASE_CA_FILE": str(external.ca)}
+    merged["PM_MIGRATION_DATABASE_URL"] = external.url
+    return merged
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    lines = path.read_text("utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
 def prepare(run: harness.Run, external: External | None) -> tuple[str, dict[str, str]]:
     """Start the stack on its own test container, or on a prepared throwaway database."""
     passwords = {"owner": secrets.token_hex(24), "runtime": secrets.token_hex(24)}
     harness.make_certificates(run.folder)
     values = harness.env_values(run, passwords, harness.network_prefix(0, 0))
     if external is not None:
-        # The stack uses the prepared database. Nothing migrates it: it is at the head already.
-        values |= {"PM_DATABASE_URL": external.url, "PM_DATABASE_CA_FILE": str(external.ca)}
-        values["PM_MIGRATION_DATABASE_URL"] = external.url
+        values = external_env(values, external)
     harness.write_env_file(run.env_file, values)
     harness.build_images(run)
     harness.pull_images(run)
@@ -544,10 +567,22 @@ def prepare(run: harness.Run, external: External | None) -> tuple[str, dict[str,
         tokens = give_sessions(run)
         harness.start_stack(run)
         return board, tokens
-    harness.start_stack(run)
+    return prepare_external(run, external, passwords)
+
+
+def prepare_external(
+    run: harness.Run, external: External, passwords: dict[str, str]
+) -> tuple[str, dict[str, str]]:
+    """Round 5 (finding 2): check FIX-02 before the API starts, so the start-up purges of the API
+    never change a database that the check then refuses. The throwaway test container of the run
+    starts first only to create the Compose network. Its start rewrites the env file, so the
+    external values go back in, with the network prefix that it chose."""
+    harness.start_database(run, passwords)
+    harness.write_env_file(run.env_file, external_env(read_env_file(run.env_file), external))
     board = external_fixture(external_psql(run, external, FIX02_SQL))
     tokens = {subject: secrets.token_urlsafe(32) for subject in CONTRIBUTORS + VIEWERS}
     external_psql(run, external, sessions_sql(tokens, superuser=False))
+    harness.start_stack(run)
     return board, tokens
 
 

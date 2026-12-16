@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - node with fixed arguments
@@ -476,3 +477,122 @@ def test_spec_round_4_rules() -> None:
         in text
     )
     assert "installSocketTracker" in text
+
+
+# ---- round 5 ----
+
+
+def _external(measure, tmp_path):  # noqa: ANN001, ANN202
+    ca = tmp_path / "ca.pem"
+    ca.write_text("x", "utf-8")
+    return measure.External("postgresql+psycopg://u:p@h:5432/pm_measure", ca)
+
+
+def _run(measure, tmp_path):  # noqa: ANN001, ANN202
+    return measure.harness.Run("0123456789ab", 18443, tmp_path)
+
+
+# Finding 1: the SQL client reads the SQL from its standard input. A real container runs the
+# command of the runner with `cat` in place of psql: without --interactive, nothing comes back
+def test_psql_container_reads_standard_input(measure, tmp_path) -> None:  # noqa: ANN001
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        from container_support import require_docker_daemon, unique_name
+    finally:
+        sys.path.remove(str(ROOT / "tests"))
+    require_docker_daemon(os.environ)
+    run, external = _run(measure, tmp_path), _external(measure, tmp_path)
+    (tmp_path / "psql.env").write_text("PM_PSQL_URL=unused\n", "utf-8")
+    command = measure.psql_command(run, external, script="cat")
+    assert "--interactive" in command
+    name = unique_name("p033-stdin")
+    command[command.index("--name") + 1] = name
+    command[command.index("--network") + 1] = "none"
+    label = command.index("--label")
+    del command[label : label + 2]
+
+    def output(argv: list[str]) -> str:
+        result = subprocess.run(  # nosec B603 - fixed arguments, no shell
+            argv, input="SELECT 1;\n", capture_output=True, text=True, timeout=120, check=False
+        )
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)  # nosec B603 B607
+        return result.stdout
+
+    assert output(command) == "SELECT 1;\n"
+    without = [arg for arg in command if arg != "--interactive"]
+    assert output(without) == "", "without --interactive the container reads no SQL"
+
+
+# Finding 2: the FIX-02 check and the sessions run before the API starts
+def test_external_steps_check_before_the_api_starts(measure, tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    run, external = _run(measure, tmp_path), _external(measure, tmp_path)
+    steps: list[str] = []
+
+    def database(run_, passwords) -> None:  # noqa: ANN001
+        steps.append("database")
+        run.env_file.write_text(
+            "PM_DEV_HTTPS_PORT=18443\nPM_COMPOSE_NETWORK_PREFIX=172.29.9\n", "utf-8"
+        )
+
+    def psql(run_, external_, sql: str) -> str:  # noqa: ANN001
+        steps.append("fixture" if "count(*)" in sql else "sessions")
+        return "350\n20\n500\n50000\nboard|5000\n"
+
+    monkeypatch.setattr(measure.harness, "start_database", database)
+    monkeypatch.setattr(measure.harness, "start_stack", lambda run_: steps.append("api"))
+    monkeypatch.setattr(measure, "external_psql", psql)
+    board, tokens = measure.prepare_external(run, external, {"owner": "o", "runtime": "r"})
+    assert steps == ["database", "fixture", "sessions", "api"]
+    assert board == "board" and len(tokens) == 30
+    values = measure.read_env_file(run.env_file)
+    assert values["PM_DATABASE_URL"] == external.url
+    assert values["PM_COMPOSE_NETWORK_PREFIX"] == "172.29.9"
+
+
+# Finding 2 adversarial: a refused fixture stops the run, and the API never starts
+def test_refused_fixture_never_starts_the_api(measure, tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    run, external = _run(measure, tmp_path), _external(measure, tmp_path)
+    started: list[str] = []
+    monkeypatch.setattr(
+        measure.harness, "start_database", lambda *a: run.env_file.write_text("A=1\n")
+    )
+    monkeypatch.setattr(measure.harness, "start_stack", lambda run_: started.append("api"))
+    monkeypatch.setattr(measure, "external_psql", lambda *a: "350\n20\n500\n5000\nboard|500\n")
+    with pytest.raises(measure.harness.E2EError, match="full size"):
+        measure.prepare_external(run, external, {"owner": "o", "runtime": "r"})
+    assert started == []
+
+
+# Finding 3: a URL or CA path with a line break or another control character is refused, also one
+# that would add a second PM_DATABASE_URL line to the env file
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://u:p@h:5432/pm_measure\nPM_DATABASE_URL=postgresql://u:p@h/pm_app_dev",
+        "postgresql+psycopg://u:p@h:5432/pm_measure\r",
+        "postgresql+psycopg://u:p@h:5432/pm_measure\t",
+        "postgresql+psycopg://u:p@h:5432/pm_measure\x00",
+        "postgresql+psycopg://u:p@h:5432/pm_measure\x7f",
+    ],
+)
+def test_control_character_refused(measure, url: str, tmp_path) -> None:  # noqa: ANN001
+    ca = tmp_path / "ca.pem"
+    ca.write_text("x", "utf-8")
+    with pytest.raises(measure.harness.E2EError, match="control character"):
+        measure.external_from(url, str(ca))
+
+
+def test_control_character_in_the_ca_path_refused(measure) -> None:  # noqa: ANN001
+    with pytest.raises(measure.harness.E2EError, match="control character"):
+        measure.external_from("postgresql+psycopg://u:p@h:5432/pm_measure", "/tmp/ca.pem\nX=1")
+
+
+# Finding 3: the env file holds the checked URL unchanged, on one PM_DATABASE_URL line
+def test_env_file_holds_the_checked_url(measure, tmp_path) -> None:  # noqa: ANN001
+    external = _external(measure, tmp_path)
+    path = tmp_path / "e2e.env"
+    measure.harness.write_env_file(path, measure.external_env({"PM_DATABASE_URL": "old"}, external))
+    lines = path.read_text("utf-8").splitlines()
+    assert [line for line in lines if line.startswith("PM_DATABASE_URL=")] == [
+        f"PM_DATABASE_URL={external.url}"
+    ]
