@@ -13,9 +13,10 @@ from pm.config import RuntimeSettings
 CONNECT_TIMEOUT_SECONDS = 5
 # P (packet 053): the two fail-closed live checks read through their own pool, outside the request
 # pool, so board loads and other requests cannot hold them past their deadlines: the access check
-# (AC-27 rule 18) and the session reconciliation (DEC-45.8). Each runs one statement at a time, so
-# one connection for each check is enough.
-LIVE_CHECK_POOL_SIZE = 2
+# (AC-27 rule 18) and the session reconciliation (DEC-45.8). Round 4: three callers can run at the
+# same time, the watcher, the periodic reconciliation and the reconciliation of the `LISTEN`
+# reconnect hook. Each runs one statement at a time, so one connection for each caller is enough.
+LIVE_CHECK_POOL_SIZE = 3
 
 
 def driver_connect_args(*, tls_required: bool) -> dict[str, Any]:

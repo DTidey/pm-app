@@ -1,7 +1,7 @@
 """The own pool of the fail-closed live checks -- packet 053 AC11 to AC14.
 
 P (packet 053): the access watcher (AC-27 rule 18) and the session reconciliation (DEC-45.8) read
-through their own engine of two connections, outside the request pool. A full request pool (for
+through their own engine of three connections, outside the request pool. A full request pool (for
 example 100 board loads after a reconnect burst) cannot make them fail closed. Their fail-closed
 rules and limits stay.
 """
@@ -10,20 +10,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from access_support import World
 from live_support import close_of, live_client
 from pm.db.engine import LIVE_CHECK_POOL_SIZE
+from pm.live import registry as registry_module
 from pm.live.access import FAIL_CLOSED_SECONDS, AccessWatcher
 from pm.live.registry import LiveRegistry
+from pm.policy.models import disclosure_revision
 from subscription_support import INTRANET, RESEARCH, board, running, subscribed, token_of
 
 CLOSURE_SECONDS = 5.0
@@ -57,25 +61,27 @@ async def still_open(client: object, seconds: float) -> None:
 
 
 async def check_pids(app: FastAPI) -> set[int]:
-    """The backend PIDs of both connections of the live check pool, held together."""
+    """The backend PIDs of every connection of the live check pool, held together."""
     async with contextlib.AsyncExitStack() as stack:
         engine: AsyncEngine = app.state.live_check_engine
-        held = [await stack.enter_async_context(engine.connect()) for _ in range(2)]
+        held = [
+            await stack.enter_async_context(engine.connect()) for _ in range(LIVE_CHECK_POOL_SIZE)
+        ]
         return {int(await connection.scalar(PID)) for connection in held}
 
 
-# AC11: both fail-closed checks use their own engine of two connections, apart from the request
+# AC11: both fail-closed checks use their own engine of three connections, apart from the request
 # engine. The hand-off and the deadline timer keep the request engine
 def test_checks_have_their_own_pool(app: FastAPI) -> None:
     check_engine: AsyncEngine = app.state.live_check_engine
     watcher: AccessWatcher = app.state.live_access
     registry = app.state.live_registry
-    assert LIVE_CHECK_POOL_SIZE == 2
+    assert LIVE_CHECK_POOL_SIZE == 3
     assert check_engine is not app.state.engine
     assert watcher.engine is check_engine
     assert registry.check_engine is check_engine
     assert registry.engine is app.state.engine
-    assert check_engine.pool.size() == 2
+    assert check_engine.pool.size() == 3
     assert check_engine.pool._max_overflow == 0
 
 
@@ -125,7 +131,7 @@ async def test_fails_closed_when_database_unreachable(app: FastAPI, world: World
         await unreachable.dispose()
 
 
-# AC14 (round 3, Codex finding 3): after the database ends both connections of the live check
+# AC14 (round 3, Codex finding 3): after the database ends every connection of the live check
 # pool, the access check and the session reconciliation each run a query that succeeds, on a new
 # backend, and give the connection back. The test opens no connection of its own after the loss,
 # so it cannot replace a stale connection that the checks did not use
@@ -195,3 +201,57 @@ async def both_checks_succeed_after(successes: dict[str, list[float]], ended: fl
     while not all(any(at > ended for at in times) for times in successes.values()):
         assert time.monotonic() < deadline, f"a check did not succeed after the loss: {successes}"
         await asyncio.sleep(0.05)
+
+
+# Round 4 (Codex finding 1, AC18): three callers use the live check pool, and they can run at the
+# same time: the reconciliation of the `LISTEN` reconnect hook, the periodic reconciliation and
+# the access watcher. Each one holds its connection until all three hold one. With fewer
+# connections than callers, a reconciliation waits past its 1-second bound and fails closed
+GATED: contextvars.ContextVar[bool] = contextvars.ContextVar("gated", default=False)
+
+
+async def test_three_callers_at_once_close_nothing(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry: LiveRegistry = app.state.live_registry
+    watcher: AccessWatcher = app.state.live_access
+    barrier = asyncio.Barrier(3)
+    met: list[str] = []
+
+    async def meet(name: str) -> None:
+        """Only the three calls of this test wait. The background loops pass through."""
+        if GATED.get():
+            with contextlib.suppress(TimeoutError, asyncio.BrokenBarrierError):
+                async with asyncio.timeout(3.0):
+                    await barrier.wait()
+                    met.append(name)
+
+    real_valid = getattr(registry_module, "valid_session_ids")  # noqa: B009 - not re-exported
+
+    async def valid(connection: Any, *args: Any) -> Any:
+        await meet("reconciliation")  # the connection of the reconciliation is checked out here
+        return await real_valid(connection, *args)
+
+    async def read(self: AccessWatcher) -> int:
+        async with self.engine.connect() as connection:  # the same read as `_read_revision()`
+            await meet("access")
+            return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
+
+    monkeypatch.setattr(registry_module, "valid_session_ids", valid)
+    monkeypatch.setattr(AccessWatcher, "_read_revision", read)
+    token = await token_of(world, app, "contributor")
+    async with live_client(url, token) as client:
+        await subscribed(client, "i", board(INTRANET))
+        before = registry.stats.closures.copy()
+
+        async def gated(call: Any) -> Any:
+            GATED.set(True)
+            return await call
+
+        hook, periodic, tick = await asyncio.gather(
+            gated(registry.listening()), gated(registry.reconcile()), gated(watcher.tick(True))
+        )
+        assert sorted(met) == ["access", "reconciliation", "reconciliation"], met
+        assert periodic is True and tick is True and hook is None
+        assert registry.stats.closures - before == Counter()
+        await still_open(client, HOLD_SECONDS)
