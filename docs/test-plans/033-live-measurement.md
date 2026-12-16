@@ -112,3 +112,15 @@ The Codex review of tip `fee117b` asked for 11 fixes. Each fix and its tests:
 11. The record labels the reconnect timings exactly. One timing is the start of each save after the close. The other is the time from the start of each new connection to its last `subscribed`.
 
 Also in round 3: `test_assumptions_and_burst_decision`. The two assumptions are marked "awaiting confirmation", and decision PM-131 B is in the record.
+
+## Round 4
+
+The Codex review of tip `6f679a8` asked for these fixes (decision PM-133 B):
+
+1. Finding 1: the move card comes from the server state. Test: `test_spec_round_4_rules`.
+2. Finding 2: the reconnect time ends at the `subscribed` of the topic under test, after a close that the page confirmed. Test: `test_spec_round_4_rules`.
+3. Finding 3: the stall access change starts from the rows of the stalled connection, with an exact label. Test: `test_stall_change_label` (3 cases).
+4. Finding 4: an account that did not take part makes the run invalid. Tests: `test_absent_accounts_are_reported`, `test_absent_account_fails_the_run`, `test_absent_account_invalidates_the_sample`.
+5. Finding 7: the AT-130 runner takes `--database-url` with the shared guard. Tests: `test_runner_refuses_a_database_that_is_not_a_throwaway` (4 cases), `test_runner_accepts_a_throwaway_database`, `test_external_fixture`, `test_shared_guard_matches_the_api_tool` (6 cases).
+6. Finding 6 is a docs fix. A manual test connected the SQLAlchemy and psycopg path of `measure-live` to a throwaway container. It used `PGPASSWORD` and a URL with no password.
+7. Findings 5, 8 and 9 are Follow-ups in the PR draft. The record wording of finding 9 is corrected.

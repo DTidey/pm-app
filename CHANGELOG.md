@@ -332,6 +332,8 @@ Release policy:
   - review round 2 result: AT-130 passes (p95 635.9 ms). The reconnect burst of the API run fails: the hub closes 100 connections as `unavailable`. The record asks David for a fix packet
   - review round 3: the reconnect step closes with 1000. A missed paint is a miss and the run goes on. An invalid sample gets no pass, and a fail exits with status 1. The burst leaves out connections with no topic. The stall verdict uses the stalled connection. The limit closes need their codes. The tools accept only `pm_measure` databases at full FIX-02 size and mask passwords. M4 fits the drag behaviour
   - review round 3 result: AT-130 passes (p95 851.0 ms). The reconnect burst still fails (89 of 90, 100 `unavailable` closures). Decision PM-131 B: a separate packet spreads the web-client reconnects, then repeats the burst
+  - review round 4 (PM-133 B): the move card comes from the server. The reconnect time ends at the topic under test, after a confirmed close. The stall access change follows the stalled socket. An absent workload account makes the run invalid. The AT-130 runner takes `--database-url` with the shared guard. The record corrects the masking claim
+  - review round 4 result: AT-130 passes (p95 633.5 ms). The reconnect burst still fails (89 of 90, 3 `unavailable` closures). The PM-131 B packet fixes it
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

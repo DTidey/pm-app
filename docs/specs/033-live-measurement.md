@@ -226,7 +226,7 @@ Catalogue map (20 cases):
 - B paints before the acknowledgement of A. The interval is 0 ms.
 - B never paints. The interval is a miss. The percentile treats a miss as more than every measured value.
 - A slow client of the AT-32 workload gets few small frames. Its socket buffers can take them all, so its send does not stall. The test records this. The stalled-send bound itself has the proof of packet 027 (`api/tests/test_live_backpressure.py`).
-- The reconnect backoff starts at 1 second (P, ARCHITECTURE.md 6.8). A change during a reconnect therefore always takes more than one second. The record shows this and the effect of the reconnect share on the p95.
+- The reconnect backoff starts at 1 second (P, ARCHITECTURE.md 6.8). A change during a reconnect therefore takes about one second or more. The record shows this and the effect of the reconnect share on the p95.
 
 ## Test guidance
 - AC1-AC11 -> the AT-130 run (`make measure-at130`), `api/tests/test_measure_stats.py`, `tests/test_e2e_measure.py`
@@ -247,3 +247,4 @@ Catalogue map (20 cases):
 - 2026-12-15, round 2: the reconnect burst failed with the reloads of the web client. This packet records it and asks David. It changes no production code.
 - 2026-12-16, round 3: the Codex review of tip fee117b asked for 11 fixes in the tools and the record. The test plan and the PR draft list them.
 - 2026-12-16, round 3: decision PM-131 B of David. A separate packet after 033 spreads the reconnects of the web client over a longer random delay, then repeats the burst. The burst result of packet 033 stays a recorded Fail.
+- 2026-12-16, round 4 (decision PM-133 B): the last, narrow round. The test plan and the PR draft list its fixes. The AT-130 runner also takes `--database-url` with the shared guard.

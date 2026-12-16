@@ -14,24 +14,25 @@
 
 ## Results
 
-Round 3 record runs on 2026-12-16. Environment: one host, throwaway PostgreSQL 17.12 test containers with TLS (decision PM-129 A).
+Round 4 record runs on 2026-12-16. Environment: one host, throwaway PostgreSQL 17.12 test containers with TLS (decision PM-129 A).
 
 | Measurement | Environment | n | p50 | p95 | Maximum | Threshold | Result |
 |---|---|---|---|---|---|---|---|
-| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload, run `b3705c28201e` | 200 | 418.6 ms | 851.0 ms | 1,229.1 ms | p95 at most 1,000 ms | Pass |
-| AT-130 save time | the same | 200 | 42.5 ms | 104.5 ms | 811.0 ms | p95 at most 1,000 ms | Pass |
-| Outbox lock wait, steady | API tool, test container | 138 | 0.6 ms | 2.2 ms | 12.4 ms | review above 50 ms (P) | Not reached |
-| Outbox lock wait, slow clients | the same | 71 | 0.6 ms | 3.6 ms | 4.6 ms | the same | Not reached |
-| Outbox lock wait, controlled stall | the same | 3 | 1.0 ms | 1.0 ms | 1.0 ms | the same | Not reached |
-| Outbox lock wait, reconnect burst | the same | 38 | 0.6 ms | 6.7 ms | 6.8 ms | the same | Not reached |
-| Access-change lock wait, steady / slow / stall / burst | the same | 24 / 12 / 3 / 5 | 0.6 / 0.6 / 238.8 / 0.6 ms | 5.1 / 0.9 / 693.4 / 108.7 ms | 9.0 / 0.9 / 693.4 / 108.7 ms | none decided (DEC-37.15) | Recorded |
+| AT-130 live interval, whole sample | e2e stack, FIX-02, AT-32 workload, run `e301154a975c` | 200 | 385.7 ms | 633.5 ms | 1,168.0 ms | p95 at most 1,000 ms | Pass |
+| AT-130 save time | the same | 200 | 42.6 ms | 131.6 ms | 807.4 ms | p95 at most 1,000 ms | Pass |
+| Outbox lock wait, steady | API tool, test container | 125 | 0.6 ms | 2.1 ms | 7.1 ms | review above 50 ms (P) | Not reached |
+| Outbox lock wait, slow clients | the same | 83 | 0.6 ms | 1.7 ms | 5.6 ms | the same | Not reached |
+| Outbox lock wait, controlled stall | the same | 5 | 0.6 ms | 0.7 ms | 0.7 ms | the same | Not reached |
+| Outbox lock wait, reconnect burst | the same | 33 | 0.9 ms | 7.9 ms | 8.7 ms | the same | Not reached |
+| Access-change lock wait, steady / slow / stall / burst | the same | 24 / 12 / 3 / 5 | 0.6 / 0.6 / 177.3 / 0.6 ms | 8.7 / 4.2 / 690.1 / 13.2 ms | 18.9 / 4.2 / 690.1 / 13.2 ms | none decided (DEC-37.15) | Recorded |
 | Hand-off bounds at a controlled stall, stalled connection only | the same | 1 stall | - | - | - | 50 frames, 256 KiB, one large frame alone, 1-second deadline | Applied: batches 50 and 11, at most 229,625 bytes, 307,235 bytes alone, stalled hand-off 1.004 s, close `slow_client` after 1.063 s |
 | Incoming limits | the same | 4 | - | - | - | close code 1009 (oversized), 1008 (rate) | Pass: 2 of 2 and 2 of 2 |
-| Reconnect burst, time from the start of each new connection to its last `subscribed` | the same | 89 of 90 with a topic | 1,144.1 ms | 2,579.4 ms | 3,400.3 ms | every connection reconnects, none closes as `unavailable` | Fail |
+| Reconnect burst, time from the start of each new connection to its last `subscribed` | the same | 89 of 90 with a topic | 1,282.3 ms | 2,305.4 ms | 2,978.6 ms | every connection reconnects, none closes as `unavailable` | Fail |
 
-- AT-130: 0 misses, and 200 of 200 saved changes matched one to one. 4 changes were at 0 ms (the delayed responses). 10 of 10 reconnect changes were inside their window. The p95 without the reconnect changes is 563.4 ms.
-- R-038: no write got `503`, and every access change succeeded. The write response p95 was 132.7 ms (steady) and 213.7 ms (slow clients). In the burst it was 1,222.5 ms, over the target, as a part of the burst failure. The representative slow clients closed as `disconnected` through the keepalive: recorded, with no verdict.
-- The reconnect burst failed in the two runs of round 2 and in the run of round 3. The access check of the hub did not confirm within 4 seconds, so it closed 100 connections as `unavailable` (AC-27 rule 18). It stays a recorded Fail.
+- AT-130: 0 misses, and 200 of 200 saved changes matched one to one. 4 changes were at 0 ms (the delayed responses). 10 of 10 reconnect changes were inside their window. The p95 without the reconnect changes is 585.2 ms. Every workload account took part.
+- R-038: no write got `503`, and every access change succeeded. The write response p95 was 79.9 ms (steady) and 136.7 ms (slow clients). In the burst it was 1,136.0 ms, over the target, as a part of the burst failure.
+- The access change of the stall phase started during the stall, inside the stalled hand-off of the stalled connection. It took 715.4 ms.
+- The reconnect burst failed again: 89 of 90 reconnected, and 3 connections closed as `unavailable` (100 in rounds 2 and 3). It stays a recorded Fail.
 - The fix is a separate packet after 033 (decision PM-131 B). It spreads the reconnects of the web client over a longer random delay (R-038, AC-27 rule 18). Then it repeats the burst.
 - Central PostgreSQL 17 instance: not run yet (decision PM-129 A). Exports do not exist yet (DEC-47.5).
 
@@ -139,6 +140,10 @@ Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconn
 3. The catalogue state of the automated AT-130 cases changes at the Increment 2 acceptance run (TEST-01).
 4. Run AT-130 again with an export running in Increment 6 (DEC-47.5). AT-130.11 to AT-130.13 after the answer to Q3.
 5. The docs packet: the Increment 2 acceptance record (`docs/reviews/increment-2-acceptance.md`) can point at this record.
+6. Finding 5 of round 4: the result keeps failed lock waits only as counts and one maximum for each phase, not per attempt.
+7. Finding 8 of round 4: the rate probe accepts any 1008 close, not only the `rate_limit` reason.
+8. Finding 9 of round 4: the record overstated that every reconnect change takes over 1 second, and round 4 corrected that wording.
+9. Further accuracy points of the measurement tools that do not change a reported verdict are Follow-ups.
 
 ## Round 2 (Codex review of tip `25aaa21`)
 1. Unique paint checks: 120 reserved cards that the workload never writes, and no workload reorder on the largest board. Pure checks in `predicates.mjs` have Node tests. A move goes to the top of In Progress and must show there. A reorder must make the card first. A title edit must match exactly.
@@ -162,6 +167,15 @@ Decided on 2026-12-16 (PM-131 B): a separate packet after 033 spreads the reconn
 6. Each incoming-limit close needs its code (1009, 1008). A wrong code fails the run.
 7. A failed outbox attempt times only the lock statement, not the whole `publish()` call.
 8. The URL must name its database, and the name must be `pm_measure` or `pm_measure_<suffix>`. The fixture check needs the full FIX-02 size.
-9. The make recipes start with `@`. Every log line of both tools masks the password of a URL. A shell test with a password in the URL printed no command line and no password.
+9. The make recipes start with `@`. The output of both tools masks the password of a URL. Round 4 correction: the saved stack logs are not masked. A shell test with a password in the URL printed no command line and no password.
 10. M4 states what the user sees during the drag (no change) and after the drop (the change shows).
 11. The record labels the reconnect timings exactly.
+
+## Round 4 (Codex review of tip `6f679a8`, decision PM-133 B)
+1. Finding 1: A picks each move card from the server state, not from the view of B. A missed move counts as a miss, and the run goes on.
+2. Finding 2: the reconnect time ends at the first `subscribed` of the board or task topic under test. The close time starts only after the page of B shows its socket as closed.
+3. Finding 3: the access change of the stall phase starts from the hand-off rows of the stalled connection. Its label says "during the stall" only when it started inside that stalled hand-off. The fallback after the close has its own label.
+4. Finding 4: a workload account whose `/me` fails, or that sends no request, is counted and reported. Then the run is invalid and gives no pass.
+5. Finding 7: the AT-130 runner takes `--database-url` and `--database-ca`, with the same throwaway-database guard as `measure-live` (`api/tests/measure/target.py`).
+6. Finding 6 (docs): the tool output masks the password, but the saved stack logs are not masked. `measure-live` takes the password from `PGPASSWORD`. A test of the same database path on a throwaway container confirmed it. The AT-130 runner needs the password in its URL argument, and the record states this limit.
+7. Findings 5, 8 and 9 are in "Follow-ups". The record now says that a reconnect change takes about one second or more.

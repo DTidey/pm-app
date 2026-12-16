@@ -23,3 +23,22 @@
 ## Why the burst fix is a separate packet
 - David chose PM-131 B on 2026-12-16. A separate packet spreads the web-client reconnects over a longer random delay, then repeats the burst.
 - Packet 033 changes no production code, so the burst stays a recorded Fail.
+
+# Packet 033, review round 4
+
+## Why the move card comes from the server
+- After a missed move, B can still show the moved card in To Do. A move of that card again fails, and three failures stopped the sample.
+- A now reads the To Do column from the server. That list never holds a card that A moved.
+
+## Why the close is confirmed in the page
+- Playwright gives no event when the page side of a routed socket closes.
+- An init script keeps each WebSocket of the page of B. A property hook wraps the class that the page holds, also the class that Playwright puts there for the route.
+- The close time is the page time after the socket shows CLOSED. It uses the same clock as the save of A.
+
+## Why the stall trigger reads the rows of one connection
+- The hand-off counter of the live stats counts every connection. A workload hand-off can end while the stalled connection waits, so the old trigger can start late.
+- The rows of the probe name their session, so the trigger counts the hand-offs of the stalled connection only.
+
+## Why PGPASSWORD for measure-live
+- libpq reads `PGPASSWORD` when the URL has no password. A test connected the same SQLAlchemy and psycopg path to a throwaway container this way.
+- The AT-130 runner gives the URL to the stack in an env file, so the URL needs its password. The record states this limit.

@@ -8,62 +8,62 @@
   {
    "phase": "steady",
    "seconds": 120.0,
-   "requests": 804,
+   "requests": 796,
    "statuses": {
-    "200": 792,
+    "200": 785,
     "403": 10,
-    "409": 2
+    "409": 1
    },
    "refused_by_kind": {
     "reorder 403": 5,
+    "reorder 409": 1,
     "move 403": 4,
-    "reorder 409": 2,
     "edit 403": 1
    },
    "write_response": {
-    "count": 120,
-    "p50_ms": 31.5,
-    "p95_ms": 132.7,
-    "max_ms": 219.6,
+    "count": 105,
+    "p50_ms": 29.6,
+    "p95_ms": 79.9,
+    "max_ms": 235.0,
     "misses": 0
    },
    "write_response_pass": true,
    "outbox_lock_wait": {
-    "count": 138,
+    "count": 125,
     "p50_ms": 0.6,
-    "p95_ms": 2.2,
-    "max_ms": 12.4,
+    "p95_ms": 2.1,
+    "max_ms": 7.1,
     "misses": 0
    },
    "outbox_review_trigger": "not reached",
    "failed_attempts": {},
    "failed_attempt_max_ms": null,
    "share_lock_wait": {
-    "count": 132,
+    "count": 116,
     "p50_ms": 0.6,
-    "p95_ms": 7.5,
-    "max_ms": 17.2,
+    "p95_ms": 2.6,
+    "max_ms": 8.3,
     "misses": 0
    },
    "access_change_lock_wait": {
     "count": 24,
     "p50_ms": 0.6,
-    "p95_ms": 5.1,
-    "max_ms": 9.0,
+    "p95_ms": 8.7,
+    "max_ms": 18.9,
     "misses": 0
    },
    "access_change_request": {
     "count": 24,
-    "p50_ms": 25.3,
-    "p95_ms": 80.8,
-    "max_ms": 93.9,
+    "p50_ms": 23.5,
+    "p95_ms": 119.9,
+    "max_ms": 234.1,
     "misses": 0
    },
    "access_change_statuses": {
     "201": 12,
     "204": 12
    },
-   "event_frames": 1285,
+   "event_frames": 930,
    "live_connections": 30
   },
   {
@@ -71,58 +71,58 @@
    "seconds": 60.1,
    "requests": 394,
    "statuses": {
-    "200": 389,
-    "403": 3,
-    "409": 2
+    "200": 386,
+    "403": 8
    },
    "refused_by_kind": {
-    "reorder 409": 2,
-    "reorder 403": 3
+    "reorder 403": 6,
+    "move 403": 1,
+    "edit 403": 1
    },
    "write_response": {
-    "count": 59,
-    "p50_ms": 30.2,
-    "p95_ms": 213.7,
-    "max_ms": 297.5,
+    "count": 73,
+    "p50_ms": 29.5,
+    "p95_ms": 136.7,
+    "max_ms": 237.0,
     "misses": 0
    },
    "write_response_pass": true,
    "outbox_lock_wait": {
-    "count": 71,
+    "count": 83,
     "p50_ms": 0.6,
-    "p95_ms": 3.6,
-    "max_ms": 4.6,
+    "p95_ms": 1.7,
+    "max_ms": 5.6,
     "misses": 0
    },
    "outbox_review_trigger": "not reached",
    "failed_attempts": {},
    "failed_attempt_max_ms": null,
    "share_lock_wait": {
-    "count": 64,
+    "count": 81,
     "p50_ms": 0.6,
-    "p95_ms": 9.5,
-    "max_ms": 20.3,
+    "p95_ms": 1.9,
+    "max_ms": 8.3,
     "misses": 0
    },
    "access_change_lock_wait": {
     "count": 12,
     "p50_ms": 0.6,
-    "p95_ms": 0.9,
-    "max_ms": 0.9,
+    "p95_ms": 4.2,
+    "max_ms": 4.2,
     "misses": 0
    },
    "access_change_request": {
     "count": 12,
-    "p50_ms": 24.8,
-    "p95_ms": 30.4,
-    "max_ms": 30.4,
+    "p50_ms": 23.8,
+    "p95_ms": 78.1,
+    "max_ms": 78.1,
     "misses": 0
    },
    "access_change_statuses": {
     "201": 6,
     "204": 6
    },
-   "event_frames": 715,
+   "event_frames": 525,
    "slow_clients": 10,
    "closed_by_server": 10,
    "closures": {
@@ -132,56 +132,56 @@
   },
   {
    "phase": "stall",
-   "seconds": 1.5,
-   "requests": 6,
+   "seconds": 1.6,
+   "requests": 11,
    "statuses": {
-    "200": 6
+    "200": 11
    },
    "refused_by_kind": {},
    "write_response": {
-    "count": 0,
-    "p50_ms": null,
-    "p95_ms": null,
-    "max_ms": null,
+    "count": 2,
+    "p50_ms": 26.2,
+    "p95_ms": 27.7,
+    "max_ms": 27.7,
     "misses": 0
    },
-   "write_response_pass": false,
+   "write_response_pass": true,
    "outbox_lock_wait": {
-    "count": 3,
-    "p50_ms": 1.0,
-    "p95_ms": 1.0,
-    "max_ms": 1.0,
+    "count": 5,
+    "p50_ms": 0.6,
+    "p95_ms": 0.7,
+    "max_ms": 0.7,
     "misses": 0
    },
    "outbox_review_trigger": "not reached",
    "failed_attempts": {},
    "failed_attempt_max_ms": null,
    "share_lock_wait": {
-    "count": 0,
-    "p50_ms": null,
-    "p95_ms": null,
-    "max_ms": null,
+    "count": 2,
+    "p50_ms": 0.5,
+    "p95_ms": 0.7,
+    "max_ms": 0.7,
     "misses": 0
    },
    "access_change_lock_wait": {
     "count": 3,
-    "p50_ms": 238.8,
-    "p95_ms": 693.4,
-    "max_ms": 693.4,
+    "p50_ms": 177.3,
+    "p95_ms": 690.1,
+    "max_ms": 690.1,
     "misses": 0
    },
    "access_change_request": {
     "count": 3,
-    "p50_ms": 267.1,
-    "p95_ms": 719.6,
-    "max_ms": 719.6,
+    "p50_ms": 205.2,
+    "p95_ms": 715.4,
+    "max_ms": 715.4,
     "misses": 0
    },
    "access_change_statuses": {
     "204": 1,
     "201": 2
    },
-   "event_frames": 0,
+   "event_frames": 5,
    "bounds": {
     "batches": [
      [
@@ -222,78 +222,77 @@
     "stall_to_close_seconds": 1.063,
     "close_reason": "slow_client",
     "all_bounds_applied": true,
-    "access_change_during_stall": {
-     "ms": 719.6,
-     "status": 204
+    "access_change_in_stall_phase": {
+     "ms": 715.4,
+     "status": 204,
+     "timing": "during the stall"
     }
    }
   },
   {
    "phase": "burst",
    "seconds": 30.0,
-   "requests": 198,
+   "requests": 187,
    "statuses": {
-    "200": 194,
-    "403": 2,
-    "409": 2
+    "200": 184,
+    "403": 3
    },
    "refused_by_kind": {
-    "reorder 409": 2,
-    "reorder 403": 1,
-    "edit 403": 1
+    "move 403": 2,
+    "reorder 403": 1
    },
    "write_response": {
-    "count": 35,
-    "p50_ms": 27.1,
-    "p95_ms": 1222.5,
-    "max_ms": 2149.8,
+    "count": 30,
+    "p50_ms": 46.4,
+    "p95_ms": 1136.0,
+    "max_ms": 1874.6,
     "misses": 0
    },
    "write_response_pass": false,
    "outbox_lock_wait": {
-    "count": 38,
-    "p50_ms": 0.6,
-    "p95_ms": 6.7,
-    "max_ms": 6.8,
+    "count": 33,
+    "p50_ms": 0.9,
+    "p95_ms": 7.9,
+    "max_ms": 8.7,
     "misses": 0
    },
    "outbox_review_trigger": "not reached",
    "failed_attempts": {},
    "failed_attempt_max_ms": null,
    "share_lock_wait": {
-    "count": 39,
-    "p50_ms": 0.6,
-    "p95_ms": 12.3,
-    "max_ms": 12.6,
+    "count": 33,
+    "p50_ms": 2.9,
+    "p95_ms": 14.2,
+    "max_ms": 14.8,
     "misses": 0
    },
    "access_change_lock_wait": {
     "count": 5,
     "p50_ms": 0.6,
-    "p95_ms": 108.7,
-    "max_ms": 108.7,
+    "p95_ms": 13.2,
+    "max_ms": 13.2,
     "misses": 0
    },
    "access_change_request": {
     "count": 5,
-    "p50_ms": 26.2,
-    "p95_ms": 492.6,
-    "max_ms": 492.6,
+    "p50_ms": 28.4,
+    "p95_ms": 826.9,
+    "max_ms": 826.9,
     "misses": 0
    },
    "access_change_statuses": {
     "204": 3,
     "201": 2
    },
-   "event_frames": 165,
+   "event_frames": 1047,
    "burst_connections": 90,
    "connections_without_topic": 10,
    "reconnected": 89,
    "reconnect_to_subscribed": {
     "count": 89,
-    "p50_ms": 1144.1,
-    "p95_ms": 2579.4,
-    "max_ms": 3400.3,
+    "p50_ms": 1282.3,
+    "p95_ms": 2305.4,
+    "max_ms": 2978.6,
     "misses": 0
    },
    "limit_checks": {
@@ -324,27 +323,29 @@
   }
  ],
  "all_statuses": {
-  "200": 1455,
-  "403": 15,
-  "409": 6
+  "200": 1440,
+  "403": 21,
+  "409": 1
  },
  "closures_whole_run": {
-  "disconnected": 42,
+  "disconnected": 139,
   "slow_client": 1,
-  "unavailable": 100,
+  "unavailable": 3,
   "rate_limit": 2
  },
- "view_reloads": 2272,
+ "view_reloads": 2598,
+ "workload_absent": [],
+ "workload_refused_me": {},
  "subscribe_errors": 0,
  "select_1_round_trip": {
   "count": 50,
   "p50_ms": 0.3,
-  "p95_ms": 0.3,
-  "max_ms": 0.6,
+  "p95_ms": 0.4,
+  "max_ms": 0.8,
   "misses": 0
  },
  "environment": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) test container (postgres:17.12), TLS, local Docker",
- "started_at": "2026-12-16T00:14:13+00:00",
+ "started_at": "2026-12-16T07:04:04+00:00",
  "parameters": {
   "command": "live",
   "environment": "given database",
@@ -357,6 +358,6 @@
  },
  "problems": [
   "burst: 89 of 90 reconnected",
-  "100 connections closed as unavailable (the access check failed)"
+  "3 connections closed as unavailable (the access check failed)"
  ]
 }
