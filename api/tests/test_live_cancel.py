@@ -35,9 +35,10 @@ from live_support import (
     until,
 )
 from lock_wait_support import backend_pid, wait_until_blocked_by
-from pm.auth.sessions import session_time_left
+from pm.auth.sessions import check_session_time_left, session_time_left
 from pm.auth.tokens import csrf_token
 from pm.live import connection as connection_module
+from pm.live import router as router_module
 from pm.live.connection import LiveConnection
 from pm.live.handoff import Outcome, hand_off
 from pm.live.hub import LiveHub
@@ -63,7 +64,8 @@ async def _token(app: FastAPI, world: World) -> str:
 # held, no frame leaves, and the writer keeps no transaction and no lock wait. Packet 052: the
 # deadline is set only after the hand-off waits for the lock of the access change, so a slow setup
 # cannot end the session first. The deadline timer re-reads the session every 0.1 seconds, so it
-# sees the new deadline.
+# sees the new deadline. Packet 055: the first deadline comes from the admission read, so the test
+# caps that value too.
 async def test_close_cancels_a_lock_wait(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -73,7 +75,12 @@ async def test_close_cancels_a_lock_wait(
         left = await session_time_left(connection, *args)
         return None if left is None else min(left, TIMER_REREAD_SECONDS)
 
+    async def admitted_soon(connection: Any, *args: Any) -> Any:
+        found = await check_session_time_left(connection, *args)
+        return None if found is None else (found[0], min(found[1], TIMER_REREAD_SECONDS))
+
     monkeypatch.setattr(connection_module, "session_time_left", frequent_reads)
+    monkeypatch.setattr(router_module, "check_session_time_left", admitted_soon)
     async with serve(app) as url, live_client(url, token) as client:
         connection = await only_connection(app)
         async with world.engine.begin() as access_change:

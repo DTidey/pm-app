@@ -1,10 +1,11 @@
 """The live connection pool -- packet 055 AC1 to AC6.
 
 P (packet 055): the checks of each live connection read through their own engine of 15
-connections, outside the request pool: the deadline timer (AC-27 rule 21), the subscribe check
-(AC-27 rules 2-4), the hand-off with the check before send and the closure delivery (AC-27 rules 5
-and 18), and the queue screen. A full request pool cannot close a connection through them. Their
-fail-closed results and deadlines stay.
+connections, outside the request pool: the deadline timer at each deadline (AC-27 rule 21), the
+subscribe check (AC-27 rules 2-4), the hand-off with the check before send and the closure
+delivery (AC-27 rules 5 and 18), and the queue screen. A full request pool cannot close a
+connection through them. Their fail-closed results and deadlines stay. Round 2: the first deadline
+of the timer comes from the admission read (`test_live_timer_admission.py`).
 """
 
 from __future__ import annotations
@@ -228,6 +229,7 @@ async def test_moved_checks_reopen_after_loss(
 
 
 # AC5: the timer, a subscribe check and a hand-off of five live connections run at the same time.
+# Each extra timer has no admission value, so it reads at once, as a timer does at its deadline.
 # Each of the 15 callers holds a connection of the live connection pool until all 15 hold one,
 # with the request pool held. The barrier sits at the first query of each check
 async def test_all_callers_at_once_close_nothing(

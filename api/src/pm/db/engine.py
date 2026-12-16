@@ -18,10 +18,11 @@ CONNECT_TIMEOUT_SECONDS = 5
 # reconnect hook. Each runs one statement at a time, so one connection for each caller is enough.
 LIVE_CHECK_POOL_SIZE = 3
 # P (packet 055): the checks of each live connection read through a third pool, so board loads
-# cannot hold them past their bounds: the deadline timer, the subscribe check, the hand-off with
-# the check before send, and the queue screen. Up to three run at once for each of up to 1,000
-# connections, so one connection for each caller is not possible. 15 keeps the share that these
-# callers had in the request pool before, now for them alone.
+# cannot hold them past their bounds: the deadline timer at each deadline, the subscribe check,
+# the hand-off with the check before send, and the queue screen. The timer reads nothing when the
+# connection opens: the handshake admission gives its first deadline (round 2). Up to three run at
+# once for each of up to 1,000 connections, so one connection for each caller is not possible.
+# 15 keeps the share that these callers had in the request pool before, now for them alone.
 LIVE_CONNECTION_POOL_SIZE = 15
 
 

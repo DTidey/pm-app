@@ -19,7 +19,7 @@ from starlette.responses import Response
 from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.csrf import origin_allowed
 from pm.auth.dependencies import ActivityClass
-from pm.auth.sessions import ActiveSession, check_session
+from pm.auth.sessions import ActiveSession, check_session_time_left
 from pm.auth.tokens import csrf_token, same, session_token_hash
 from pm.live.connection import LiveConnection, transport_closed
 from pm.live.protocol import HELLO_SECONDS, SUBPROTOCOL, CloseReason, MessageGate, hello_token
@@ -36,6 +36,9 @@ RETRY_AFTER_SECONDS = "1"
 class Admission:
     session: ActiveSession
     csrf_token: str = field(repr=False)
+    # Packet 055: (loop time before the read, seconds left until the earlier session deadline).
+    # The deadline timer starts from it, so it reads nothing when the connection opens.
+    time_left: tuple[float, float]
 
 
 async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | str:
@@ -47,11 +50,15 @@ async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | st
     token = websocket.cookies.get(SESSION_COOKIE)
     if not token:
         return "session"
+    started = asyncio.get_running_loop().time()  # before the read, so the timer is never late
     async with registry.engine.begin() as connection:
-        active = await check_session(connection, session_token_hash(token), registry.limits)
-    if active is None:
+        found = await check_session_time_left(
+            connection, session_token_hash(token), registry.limits
+        )
+    if found is None:
         return "session"
-    return Admission(active, csrf_token(token))
+    active, left = found
+    return Admission(active, csrf_token(token), (started, left))
 
 
 async def _hello(websocket: WebSocket, expected: str, gate: MessageGate) -> CloseReason | None:
@@ -100,6 +107,7 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
             admission.csrf_token,
             registry.cleanup,
             registry.topics,
+            admission.time_left,
         )
         registry.add(connection)  # before the place is free, so the process count never drops
     return connection

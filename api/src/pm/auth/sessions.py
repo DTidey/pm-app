@@ -11,11 +11,13 @@ import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
     Float,
     Interval,
+    Select,
     and_,
     delete,
     exists,
@@ -95,16 +97,33 @@ async def check_session(
     connection: AsyncConnection, token_hash: bytes, limits: SessionLimits
 ) -> ActiveSession | None:
     """Return the session when it is valid now, else None."""
-    row = (
-        await connection.execute(
-            select(session.c.id, session.c.user_id, user.c.name, user.c.email, user.c.role)
-            .join(user, user.c.id == session.c.user_id)
-            .where(session.c.token_hash == token_hash, *_valid(limits))
-        )
-    ).one_or_none()
+    row = (await connection.execute(_session_query(token_hash, limits))).one_or_none()
     if row is None:
         return None
     return ActiveSession(row.id, row.user_id, row.name, row.email, Role(row.role))
+
+
+async def check_session_time_left(
+    connection: AsyncConnection, token_hash: bytes, limits: SessionLimits
+) -> tuple[ActiveSession, float] | None:
+    """check_session() with the seconds left until the earlier deadline, from the same read.
+
+    Packet 055: the live handshake admission gives this value to the deadline timer, so the
+    timer makes no read of its own when the connection opens. The conditions are the same."""
+    query = _session_query(token_hash, limits).add_columns(_seconds_left(limits).label("left"))
+    row = (await connection.execute(query)).one_or_none()
+    if row is None:
+        return None
+    active = ActiveSession(row.id, row.user_id, row.name, row.email, Role(row.role))
+    return active, float(row.left)
+
+
+def _session_query(token_hash: bytes, limits: SessionLimits) -> Select[Any]:
+    return (
+        select(session.c.id, session.c.user_id, user.c.name, user.c.email, user.c.role)
+        .join(user, user.c.id == session.c.user_id)
+        .where(session.c.token_hash == token_hash, *_valid(limits))
+    )
 
 
 def _seconds_left(limits: SessionLimits) -> ColumnElement[float]:
