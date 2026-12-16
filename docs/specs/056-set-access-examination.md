@@ -1,0 +1,196 @@
+# Set-based access examination
+
+**Spec file:** `docs/specs/056-set-access-examination.md`  
+**Spec slug:** set-access-examination  
+**Status:** Done  
+**Owner:** Hermes (for David Tidey)  
+**Date:** 2026-12-16
+
+## Problem statement
+- The access watcher re-checks every open subscription after an access change (AC-27 rules 17 to 20, packet 028).
+- One examination opens one `actor_snapshot()` for each user with an open subscription (packet 039). Each snapshot is a connection checkout, a transaction and 3 to 10 queries.
+- In the separate-process all-at-once burst of packet 055 round 4, one user snapshot took up to 257.9 ms. 20 users then need more than 2 seconds.
+- Two examinations passed their 2-second bound. The access check failed closed (AC-27 rule 18), and all 100 connections closed with `unavailable`.
+- Goal: one examination costs about the same for 1 user as for many users. The burst cases keep their connections.
+- No access rule becomes weaker. The result of each examination is the same as the result of the per-user examination.
+- David chose this packet on 2026-12-16.
+
+## Requirements covered
+
+| ID | Status (C/P/O) | Document | What this packet does |
+|---|---|---|---|
+| AC-27 rules 17 to 20 | C / P | 03-access-control.md, section 2.5 | No change of the rules. One snapshot re-checks the subscriptions of every user |
+| AC-27 rule 18 | C / P | 03-access-control.md, section 2.5 | The fail-closed limit (4 seconds, P 5 seconds) and the check before send do not change |
+| AC-27 rule 14 | C | 03-access-control.md, section 2.5 | No change. No new frame and no new signal goes to a client |
+| AC-29 rule 2 | C | 03-access-control.md, section 2.6 | No change. `view.refetch` goes only to an affected inbox |
+| RT-07 | C | 01-work-management.md | No change |
+| R-038 | P | ARCHITECTURE.md, sections 6.8 and 16.1 | Repeats the burst cases |
+| AT-130 | C | 06-delivery-and-acceptance.md, section 5.14 | Runs AT-130 again (scoped rerun) |
+
+Requirement text that this packet applies (quoted):
+- AC-27 rule 17: "These events must cause the server to re-check every open subscription of the affected users".
+- AC-27 rule 18: "If the server cannot confirm current access within the deadline, it must close the connection."
+- AC-27 rule 20: "Removing one access route keeps a subscription that another valid route still allows (D-02)."
+
+No requirement, ADR or DEC names one snapshot for each user. Specs 028, 053 and 055 name it. This packet amends spec 028 for the examination only. Spec 039 keeps its rule for read routes.
+
+## Scope
+In scope:
+- `api/src/pm/policy/actor.py`: `load_actors()`, the actors of many users in one statement. `load_actor()` uses the same statement.
+- `api/src/pm/policy/snapshot.py`: `actors_snapshot()`, the actors of many users as the first statement of one REPEATABLE READ snapshot.
+- `api/src/pm/live/set_checks.py` (new): the topic checks of many actors in a few queries.
+- `api/src/pm/live/affected.py`: `inboxes_affected()`, the inbox decision of many actors in a few queries.
+- `api/src/pm/live/access.py`: the examination uses one snapshot, and the closure drains read in one query.
+- Tests, and the burst tool probe in `api/tests/measure/watch_probe.py`.
+- Docs sync: `docs/ARCHITECTURE.md` 6.4, specs 028, 039, 053 and 055 (Follow-ups and Open risks).
+- A new round section in `docs/reviews/live-acceptance-measurement.md`. The earlier numbers stay.
+- This spec, the test plan, the PR draft, a `CHANGELOG.md` entry and a log entry.
+
+Out of scope / non-goals:
+- The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
+- The subscribe check and the check before send. They keep `permitted()` with one actor.
+- `docs/requirements/`, the ADRs, the DECs, other specs than 025, 028, 039, 053 and 055, migrations, dependencies and `.github/`.
+- `web/src/App.test.tsx` (packet 057 changes it).
+- Any connection to `pm_app_dev` or to a database on the shared PostgreSQL server.
+
+## Assumptions
+- One API process serves every live connection (DEC-28.6).
+- The policy selectors (`visible_tasks()`, `visible_projects()` and `scope_visible()`) take the actor as Python values. So the same selector can run for many actors in one statement, one branch for each actor.
+- The examination is read only. One REPEATABLE READ snapshot can serve every user.
+
+## Proposed behavior / API
+### Options compared
+
+| Option | What it does | Queries for 20 users | Result |
+|---|---|---|---|
+| (a) One snapshot, set-based | The first statement reads the actors of all users. A `UNION ALL` of the selector of each actor then checks every topic. The inbox and the drain reads also cover all users at once | About 10, independent of the user count up to the batch sizes | Chosen |
+| (b) One snapshot for each user, concurrent | The per-user snapshots run at the same time on the 3 connections of the live check pool | The same 60 to 200 queries, on 3 connections | Rejected |
+| (c) Examine only new registrations | A tick that only a new subscription started examines only that subscription | Fewer, but a revision change still examines every user | Rejected |
+
+Why (a):
+- The cost is a few round trips, whatever the number of users. The burst load showed slow round trips, not a slow pool (packet 055 round 4: pool wait at most 140.2 ms).
+- It uses the same policy selectors as before. Each branch of a `UNION ALL` is the selector of one actor, with a column that names the actor. No second form of the access rules exists.
+- One snapshot is a stronger guarantee than one snapshot for each user: every actor and every access row comes from one state.
+
+Why not (b):
+- The database work stays the same. Under burst load each query is slow, so 3 parallel lanes still take about 1.4 seconds for 20 users. More users reach the bound again.
+- The live check pool has one connection for each of its three callers (packet 053). Three parallel snapshots take the connections of the reconciliation and the revision read.
+
+Why not (c):
+- A change of the disclosure revision must examine every subscription (AC-27 rule 17). So the slow case stays.
+- It adds state for each tick, and the burst still examines all users when one access change commits.
+
+### The examination (option a)
+`AccessWatcher._examine()` keeps its signature and its result type (`Examination`). In order, it:
+1. groups the entries by user, in the order of the entries, as before
+2. opens `actors_snapshot(engine, user_ids)`. The actors of all users are the first statement of one read-only REPEATABLE READ transaction (packet 039 rule)
+3. adds every user that is missing or suspended in the snapshot to `ended_users`, as before
+4. reads the highest outbox position once. This is the hub wait target, and the position each inbox records
+5. reads the hub cursor once, for the closure drains
+6. checks every subscription of every other user with `permitted_many()` (a `UNION ALL` for the tasks and one for the boards)
+7. for each subscription that fails: adds it to `closures`, in the same order as before. One `UNION ALL` reads the frame events of all closing subscriptions, at most 200 for each one
+8. for the readable inbox subscriptions: one query reads the `access.changed` rows after the lowest `examined_up_to` of all of them. Each inbox counts only the changes after its own `examined_up_to`, as before
+9. decides every pair of a user and a change list with `inboxes_affected()` in a few queries.
+
+The examined revision is the disclosure revision of the snapshot. With no enabled user, it is the revision that the tick read, as before.
+
+The rest of the watcher does not change:
+- the 1-second revision read, the 2-second examination bound and the 4-second fail-closed deadline (P 5 seconds)
+- the 2-second hub wait, the closure delivery deadline of 2 seconds and the drain order
+- `_apply()`, `examined_up_to` and the check before send as the primary control.
+
+### Query count of one examination
+- 1 actor read, 1 highest position read, up to 2 topic queries (tasks and boards), 1 drain query and 1 access-change read.
+- The inbox decision: 1 notification read, 1 membership read, 1 retired team read, 1 task read and at most 1 scope read.
+- So at most 11 queries for any number of users up to the batch sizes. The per-user examination made 3 to 10 queries for each user, each user in its own transaction.
+
+Batch sizes (P, so that one statement stays inside the bind parameter limit of PostgreSQL):
+
+| Value | P value | What it limits |
+|---|---|---|
+| `ID_BATCH` | 500 | The IDs of one statement, as before (packet 028 round 4) |
+| `BRANCH_BATCH` | 100 | The branches of one `UNION ALL`, that is one actor each, or one closing subscription each |
+| `SCOPE_BATCH` | 100 | The scope conditions of one statement, as before |
+| `DRAIN_ROWS` | 200 | The queued frame events of one closing subscription, as before |
+
+Above a batch size, the examination makes one more query for each further batch.
+
+### Public interface
+- `pm.policy.actor.load_actors(connection, user_ids) -> dict[uuid.UUID, Actor]` (new). An unknown user has no entry.
+- `pm.policy.snapshot.actors_snapshot(engine, user_ids)` (new): yields the connection and the enabled actors. A missing or suspended user has no entry. It raises nothing for them.
+- `pm.live.set_checks.permitted_many(connection, pairs) -> list[bool]` (new): one result for each pair of an actor and a check. The same result as `permitted()` for each pair.
+- `pm.live.affected.inboxes_affected(connection, cases) -> list[bool]` (new): one result for each pair of an actor and a change list. The same result as the per-user decision. It replaces `inbox_affected()`.
+- `load_actor()`, `actor_snapshot()` and `permitted()` keep their behaviour.
+
+### Inputs / outputs
+- Inputs: no new input.
+- Outputs: no new frame, no new close reason and no new log line.
+- Error handling: a database error or the bound gives no result, and the tick does not confirm, as before. A missing or suspended user ends the connections of that user with `session_ended`, as before.
+
+### Examples
+```python
+async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
+    # actors: {alice: Actor(...)}. Bob is suspended in this snapshot, so he has no entry.
+    allowed = await permitted_many(connection, [(actors[alice], topic_check(topic))])
+```
+
+## Acceptance criteria
+- AC1: For the same data and the same subscriptions, the new examination gives the same closures, refetches, ended users, examined revision, hub wait target, inbox positions and drains as the per-user examination. The cases are: membership removed, role change, project moved between teams, user deactivated, inbox affected, inbox not affected, two users sharing one topic and a user with no remaining subscriptions.
+- AC2: One examination opens one connection and one transaction for any number of users. With 100 users it makes the same number of queries as with 2 users, and at most 11.
+- AC3: The actors of all users are the first statement of the examination snapshot. An access change that commits after that statement is in no read of the examination. The examination then reports the earlier revision, and the next examination closes the subscription.
+- AC4: `permitted_many()` gives the same result as `permitted()` for each pair, also for a suspended actor, a Portfolio viewer, an administrator, an old scope and more IDs than `ID_BATCH`.
+- AC5: The fail-closed rules do not change. A failed or stalled examination closes every connection with `unavailable` within 5 seconds. The bounds stay 1, 2, 2 and 4 seconds.
+- AC6: A user that is missing or suspended in the snapshot ends with `session_ended`, and the other users of the same examination are still checked.
+- AC7: The burst tool probe times the one snapshot of each examination. `docs/reviews/live-acceptance-measurement.md` has a new round section with `make measure-live` (three burst cases) and `make measure-at130`. It states the examination time for 20 users before and after. The earlier numbers stay.
+- AC8: ARCHITECTURE.md 6.4 (CRLF kept), spec 028, spec 039, spec 053 and spec 055 name the set-based examination. The Follow-ups and Open risks of specs 053 and 055 name it as done.
+
+## Security considerations
+- Auth/authz impact: no rule changes. Each branch of a set query is the policy selector of one actor (POL-01). The equivalence test (AC1) and the batch check test (AC4) compare the results with the per-user path.
+- The actor of each user comes from the same snapshot as every access row (packet 039 rule). One snapshot for all users is a stronger guarantee: no two users of one examination see different states.
+- A wrong set query could mix actors. Each branch carries the index of its actor, and each result goes back only to that index. The tests use two users on one topic with different results.
+- The check before send (AC-27 rule 5) stays the primary control. It still uses `permitted()` with the actor of its own transaction.
+- Fail closed: no change. A failure of the one snapshot fails the whole examination, as a failure of one user snapshot did before.
+- Input handling or injection risk: none. Every value is a bound parameter. No text is joined into SQL.
+- Secrets or credential handling: none.
+- Data exposure or privacy impact: none. No new frame and no new field.
+- File system access impact: none.
+- Network or external service impact: fewer connection checkouts of the live check pool.
+- Dependency or supply-chain impact: none. No new dependency and no migration.
+- Security notes for reviewers/testers: `test_set_examination_matches_per_user` keeps a copy of the per-user examination as its reference.
+
+## Edge cases
+- No enabled user in the snapshot: no topic query runs. The examined revision is the read revision, as before.
+- A user with several inboxes with different `examined_up_to` values: each list of changes gets its own decision, as before.
+- Many closures at once: the drain query splits into batches of 100 subscriptions. Each subscription keeps its limit of 200 events.
+- More than 500 IDs or more than 100 actors: more statements, inside the same snapshot.
+- A user that has subscriptions on several connections: one actor, the same as before.
+
+## Test guidance
+- AC1 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user` (eight cases)
+- AC2 -> `api/tests/test_live_set_examination.py::test_query_count_is_fixed`
+- AC3 -> `api/tests/test_live_set_examination.py::test_write_after_actor_read_is_not_seen`, `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`
+- AC4 -> `api/tests/test_live_set_checks.py`
+- AC5 -> `api/tests/test_live_access_watch.py`, `api/tests/test_live_watch_order.py`, `api/tests/test_live_access_engine.py` (unchanged tests)
+- AC6 -> `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user[deactivated]`, `api/tests/test_actor_snapshot.py::test_actors_snapshot_leaves_out_ended_users`
+- AC7 -> `api/tests/test_measure_live_tool.py::test_watch_probe_times_the_snapshot`, the record section
+- AC8 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
+
+## Results (2026-12-16)
+The record is `docs/reviews/live-acceptance-measurement.md`, section 15.
+
+## Questions for David
+- None.
+
+## Open risks
+- One measurement run is one sample of the machine load.
+- The burst write times are not part of this packet. The stress cases can still slow the writes.
+- Many closures at the same moment make a larger drain query. Each subscription keeps its limit of 200 events.
+
+## Follow-ups
+- The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
+
+## Decision log
+- 2026-12-16: option (a), one snapshot and set-based queries. Reason: the cost of an examination no longer grows with the users. Option (b) keeps the same database work and takes the connections of the other live checks.
+- 2026-12-16: each set query is a `UNION ALL` of the existing selector of each actor. Reason: no second form of the access rules. A rewrite of the selectors with SQL columns for the actor inputs needs its own review.
+- 2026-12-16: the subscribe check and the check before send keep `permitted()`. Reason: they check one actor. The brief keeps the check before send as it is.
+- 2026-12-16: `inbox_affected()` becomes `inboxes_affected()`. The test reference keeps a copy of the old function. Reason: no unused code in the package, and a fixed reference for the equivalence test.
