@@ -11,7 +11,6 @@ import asyncio
 import contextlib
 import datetime
 import os
-import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
 from conftest import ALEMBIC_INI, POSTGRES_IMAGE, RUNTIME_ROLE, TLS_COMMAND
+from measure import target
 from pm.auth.sessions import SessionLimits, create_session
 from pm.operator.database import url_database_names
 from pm.operator.scale import profile as p
@@ -63,20 +63,13 @@ class Target:
 
 # Round 3 (finding 8): the only database names that the tool accepts. A throwaway measurement
 # database is `pm_measure` or `pm_measure_<suffix>`.
-THROWAWAY_NAME = re.compile(r"pm_measure(_[a-z0-9]+)*")
-
-
 def check_target(url: str) -> None:
-    """Refuse a URL before any connection (AC14). It must name its database in the path, so
-    `PGDATABASE` or the role name cannot choose one, and every name in the URL must be a
-    throwaway measurement database. `pm_app_dev` is refused by name in any letter case."""
-    names = url_database_names(url)
-    refuse_dev_database(names)
-    if not make_url(url).database:
-        raise Refused("the URL names no database, so PGDATABASE or the role name would choose it")
-    other = [name for name in names if not THROWAWAY_NAME.fullmatch(name)]
-    if other:
-        raise Refused(f"not a throwaway measurement database (pm_measure...): {other}")
+    """Refuse a URL before any connection (AC14). `pm_app_dev` is refused by name in any letter
+    case. Then the shared rule of `measure.target` applies (round 4, finding 7)."""
+    refuse_dev_database(url_database_names(url))
+    reason = target.refusal(url)
+    if reason is not None or not make_url(url).database:
+        raise Refused(reason or target.NO_NAME)
 
 
 @contextlib.contextmanager

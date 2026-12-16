@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from measure import database, masking
+from measure import database, masking, target
 from measure.workload import CSRF_HEADER, Account, Driver, Response
 from pm.operator.scale.load import Refused
 
@@ -208,3 +208,48 @@ def test_log_records_are_masked(caplog: pytest.LogCaptureFixture) -> None:
     masking.install()
     logging.getLogger("pm.measure.test").warning("dial %s", "postgresql://u:hunter2@h/pm_measure")
     assert "hunter2" not in caplog.text and "postgresql://u:***@h/pm_measure" in caplog.text
+
+
+# Round 4, finding 4: an account whose /me fails is counted and reported, and an account with no
+# request after /me did not take part either
+async def test_absent_accounts_are_reported() -> None:
+    class RefuseOne(FakeTransport):
+        async def send(self, method: str, path: str, token: str, **kwargs: Any) -> Response:
+            if token == "bad":
+                self.sent.append((method, path, token, kwargs["headers"], None))
+                return Response(401, {}, b"{}")
+            return await super().send(method, path, token, **kwargs)
+
+    accounts = [Account("fix02-user-0006", True, "tok"), Account("fix02-user-0007", True, "bad")]
+    transport = RefuseOne()
+    driver = Driver(transport, ORIGIN, seed=1, think=(0.001, 0.002))
+    task = asyncio.create_task(driver.run(accounts))
+    await asyncio.sleep(0.3)
+    driver.stop.set()
+    await asyncio.wait_for(task, 5)
+    assert driver.refused == {"fix02-user-0007": 401}
+    assert driver.absent(accounts) == ["fix02-user-0007"]
+    idle = Driver(transport, ORIGIN, seed=1)
+    assert idle.absent(accounts[:1]) == ["fix02-user-0006"]  # no request at all
+
+
+# Round 4, finding 7: the shared guard and the API tool refuse the same URLs
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://u:p@h:5432/pm_measure",
+        "postgresql+psycopg://u:p@h:5432/pm_measure_central_1?sslmode=verify-full",
+        "postgresql+psycopg://u:p@h:5432/",
+        "postgresql+psycopg://u:p@h:5432/postgres",
+        "postgresql+psycopg://u:p@h:5432/pm_measure?dbname=pm_app_dev",
+        "postgresql+psycopg://u:p@h:5432/pm_app_dev",
+    ],
+)
+def test_shared_guard_matches_the_api_tool(url: str) -> None:
+    try:
+        database.check_target(url)
+        api_refused = False
+    except Refused:
+        api_refused = True
+    assert (target.refusal(url) is not None) == api_refused
+    assert target.FIX02_SIZE == database.FIX02_SIZE

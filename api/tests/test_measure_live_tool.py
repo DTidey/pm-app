@@ -13,7 +13,13 @@ import pytest
 from measure import probes
 from measure.__main__ import problems, with_topics
 from measure.clients import Window, window_reloads
-from measure.phases import EXPECTED_CLOSE, PAD_32K, stall_report
+from measure.phases import (
+    EXPECTED_CLOSE,
+    PAD_32K,
+    StallChange,
+    stall_change_report,
+    stall_report,
+)
 from pm.live.handoff import BATCH_BYTES
 
 
@@ -188,3 +194,29 @@ def test_burst_and_fail_closed_fail_the_run() -> None:
         "burst: 99 of 100 reconnected",
         "100 connections closed as unavailable (the access check failed)",
     ]
+
+
+# Round 4, finding 3: the access change is "during the stall" only when it started inside a
+# stalled hand-off of the stalled connection
+@pytest.mark.parametrize(
+    ("started", "seen", "timing"),
+    [
+        (3.5, True, "during the stall"),
+        (4.5, True, "after the stall was seen, outside the stalled hand-off"),
+        (5.0, False, "after the close (fallback)"),
+    ],
+)
+def test_stall_change_label(started: float, seen: bool, timing: str) -> None:
+    rows = _rows(GOOD, 1.07)  # the stalled hand-off runs from 3.0 to 4.07
+    change = StallChange(started, 250.0, 204, after_stall_seen=seen)
+    assert stall_change_report(change, rows) == {"ms": 250.0, "status": 204, "timing": timing}
+
+
+# Round 4, finding 4: an account that did not take part fails the run
+def test_absent_account_fails_the_run() -> None:
+    result = {
+        "phases": [_phase("steady", 5)],
+        "subscribe_errors": 0,
+        "workload_absent": ["fix02-user-0007"],
+    }
+    assert problems(result) == ["workload accounts that did not take part: ['fix02-user-0007']"]

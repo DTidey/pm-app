@@ -166,6 +166,9 @@ async def run_phases(
         "all_statuses": {str(k): v for k, v in sorted(ctx.driver.log.statuses().items())},
         "closures_whole_run": dict(ctx.closures.all()),
         "view_reloads": ctx.reloads,
+        # Round 4 (finding 4): every workload account must take part
+        "workload_absent": ctx.driver.absent(accounts),
+        "workload_refused_me": ctx.driver.refused,
         "subscribe_errors": ctx.open_errors,
     }
 
@@ -251,6 +254,8 @@ def problems(result: dict[str, Any]) -> list[str]:
     unavailable = result.get("closures_whole_run", {}).get("unavailable", 0)
     if unavailable:
         found.append(f"{unavailable} connections closed as unavailable (the access check failed)")
+    if result.get("workload_absent"):
+        found.append(f"workload accounts that did not take part: {result['workload_absent']}")
     if result["subscribe_errors"]:
         found.append(f"{result['subscribe_errors']} subscriptions got error")
     return found

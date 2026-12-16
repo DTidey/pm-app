@@ -398,3 +398,81 @@ def test_runner_log_masks_passwords(measure, capsys) -> None:  # noqa: ANN001
     measure.harness.log("url postgresql+psycopg://pm_e2e_runtime:abc123@db:5432/pm_e2e")
     output = capsys.readouterr().out
     assert "abc123" not in output and "pm_e2e_runtime:***@db" in output
+
+
+# ---- round 4 ----
+
+
+# Finding 4: an account that did not take part makes the sample invalid
+def test_absent_account_invalidates_the_sample(measure) -> None:  # noqa: ANN001
+    class Driver:
+        refused = {"fix02-user-0007": 401}
+
+        def absent(self, accounts: list) -> list[str]:
+            return ["fix02-user-0007"]
+
+    problems = measure.workload_problems(Driver(), [])
+    assert problems == [
+        "workload accounts that did not take part: ['fix02-user-0007']"
+        " (failed /me: {'fix02-user-0007': 401})"
+    ]
+    lines = _complete_output(measure)
+    output = measure.parse_output(lines)
+    found = measure.validate(output, 2, 0, "".join(lines)) + problems
+    result = {"problems": found, **measure.verdict(measure.summarise(output), found)}
+    assert result["live_interval"]["pass"] is None and measure.exit_status(result) == 1
+
+
+# Finding 7: the AT-130 runner refuses a URL with the guard of the other tools
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://u:p@h:5432/pm_app_dev",
+        "postgresql+psycopg://u:p@h:5432/",
+        "postgresql+psycopg://u:p@h:5432/postgres",
+        "postgresql+psycopg://u:p@h:5432/pm_measure?dbname=pm_app_dev",
+    ],
+)
+def test_runner_refuses_a_database_that_is_not_a_throwaway(measure, url: str, tmp_path) -> None:  # noqa: ANN001
+    ca = tmp_path / "ca.pem"
+    ca.write_text("x", "utf-8")
+    with pytest.raises(measure.harness.E2EError, match="refused"):
+        measure.external_from(url, str(ca))
+
+
+def test_runner_accepts_a_throwaway_database(measure, tmp_path) -> None:  # noqa: ANN001
+    ca = tmp_path / "ca.pem"
+    ca.write_text("x", "utf-8")
+    external = measure.external_from("postgresql+psycopg://u:p@h:5432/pm_measure_x", str(ca))
+    assert external is not None and external.ca == ca
+    assert measure.external_from(None, None) is None
+    with pytest.raises(measure.harness.E2EError, match="database-ca"):
+        measure.external_from("postgresql+psycopg://u:p@h:5432/pm_measure", "relative.pem")
+    assert measure.libpq_url(external.url) == "postgresql://u:p@h:5432/pm_measure_x"
+    assert measure.main(["--database-url", "postgresql+psycopg://u:p@h:5432/pm_app_dev"]) == 1
+
+
+# Finding 7: a prepared database must hold FIX-02 at full size
+def test_external_fixture(measure) -> None:  # noqa: ANN001
+    board = "0198a5c0-0000-7000-8000-000000000001"
+    assert measure.external_fixture(f"350\n20\n500\n50000\n{board}|5000\n") == board
+    with pytest.raises(measure.harness.E2EError, match="full size"):
+        measure.external_fixture(f"350\n20\n500\n5000\n{board}|500\n")
+    with pytest.raises(measure.harness.E2EError, match="no FIX-02"):
+        measure.external_fixture("")
+    assert "log_min_error_statement" not in measure.sessions_sql(
+        {"fix02-user-0006": "t"}, superuser=False
+    )
+
+
+# Findings 1 and 2: the next move card comes from the server, and the reconnect time starts at the
+# subscription of the topic under test, after a close that the page confirmed
+def test_spec_round_4_rules() -> None:
+    text = SPEC.read_text("utf-8")
+    assert "const ids = await serverTodo();" in text and "reservedTodo" not in text
+    assert "resubscribed.get(topic)" in text and "resubscribed ??=" not in text
+    assert (
+        "last.readyState === WebSocket.CLOSED ? performance.timeOrigin + performance.now() : null"
+        in text
+    )
+    assert "installSocketTracker" in text

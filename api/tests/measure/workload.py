@@ -112,12 +112,21 @@ class Driver:
         self.think = think
         self.clock = clock
         self.log = Log()
+        self.refused: dict[str, int] = {}  # subject: the status of its failed `/me` (0: no answer)
         self.stop = asyncio.Event()
         self._edits = 0
         # Packet 033 round 2 (finding 1): the cards that browser A measures. The workload reads
         # them but never writes them, and it never reorders a board in `no_reorder`.
         self.reserved = reserved
         self.no_reorder = no_reorder
+
+    def absent(self, accounts: list[Account]) -> list[str]:
+        """Round 4 (finding 4): the accounts that did not take part: a failed `/me`, or no
+        request after it. Empty when every account took part."""
+        acted = Counter(r.account for r in self.log.requests if r.kind != "me")
+        return sorted(
+            a.subject for a in accounts if a.subject in self.refused or not acted[a.subject]
+        )
 
     async def run(self, accounts: list[Account]) -> None:
         await asyncio.gather(*(self._loop(account) for account in accounts))
@@ -126,6 +135,8 @@ class Driver:
         state = _State()
         me = await self._call(account, state, "me", "GET", "/api/v1/me", write=False)
         if me is None or me.status != 200:
+            # Round 4 (finding 4): the account takes no part. The run reports it and is invalid.
+            self.refused[account.subject] = 0 if me is None else me.status
             return
         state.csrf = str(me.json()["csrf_token"])
         while not self.stop.is_set():

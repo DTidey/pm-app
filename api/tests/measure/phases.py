@@ -360,7 +360,7 @@ async def stall_phase(
         connection.enqueue(frame("test.fill", n=0, pad=LARGE_PAD))
         await _drained(connection)
         budget_end = time.monotonic()
-        access = await _fill_until_closed(ctx, connection, admin_token, membership)
+        access = await _fill_until_closed(ctx, connection, str(session), admin_token, membership)
         registry = ctx.app.state.live_registry
         await until(lambda: connection not in list(registry.connections()), 20)
         closed_at = time.monotonic()
@@ -372,36 +372,71 @@ async def stall_phase(
     reason = connection._close_reason
     report = stall_report(rows, started, budget_end, closed_at, str(reason) if reason else None)
     # DEC-37.15: one access change that starts while the hand-off holds its locks on a stall
-    report["access_change_during_stall"] = {"ms": round(access[0], 1), "status": access[1]}
+    report["access_change_in_stall_phase"] = stall_change_report(access, rows)
     return report
+
+
+@dataclass(frozen=True)
+class StallChange:
+    """The access change of the stall phase: when it started, its time and status, and whether
+    the probe saw the stall before it (False: the fallback after the close)."""
+
+    started: float
+    ms: float
+    status: int
+    after_stall_seen: bool
 
 
 async def _fill_until_closed(
     ctx: Context,
     connection: LiveConnection,
+    session: str,
     admin_token: str,
     membership: tuple[uuid.UUID, uuid.UUID],
-) -> tuple[float, int]:
-    """Queue padded frames until the hub closes the connection. When no hand-off ended for
-    0.3 seconds, the send stalls: then one access change starts (as packet 027 detects it)."""
-    stats = ctx.app.state.live_registry.stats
+) -> StallChange:
+    """Queue padded frames until the hub closes the connection. Round 4 (finding 3): the stall
+    shows in the hand-off rows of this connection only. When no hand-off of this session ended
+    for 0.3 seconds, the send stalls: then one access change starts. When the hub closes first,
+    the access change runs after the close, and the report says so."""
     number, seen, since = 0, -1, time.monotonic()
     change: asyncio.Task[tuple[float, int]] | None = None
+    change_started = 0.0
     async with asyncio.timeout(60):
         while not connection.closing:
             while len(connection._queue) < 8 and not connection.closing:
                 connection.enqueue(frame("test.fill", n=number, pad=PAD_32K))
                 number += 1
-            if stats.handoffs != seen:
-                seen, since = stats.handoffs, time.monotonic()
+            ended = sum(1 for h in ctx.samples.handoffs if h.session == session)
+            if ended != seen:
+                seen, since = ended, time.monotonic()
             elif change is None and time.monotonic() - since >= 0.3:
+                change_started = time.monotonic()
                 change = asyncio.create_task(
                     toggle_membership(ctx, admin_token, membership, remove=True)
                 )
             await asyncio.sleep(0.05)
-    if change is None:  # the hub closed before the stall was seen: change access now
-        return await toggle_membership(ctx, admin_token, membership, remove=True)
-    return await change
+    if change is None:  # the fallback: the hub closed before the stall was seen
+        change_started = time.monotonic()
+        ms, status = await toggle_membership(ctx, admin_token, membership, remove=True)
+        return StallChange(change_started, ms, status, after_stall_seen=False)
+    ms, status = await change
+    return StallChange(change_started, ms, status, after_stall_seen=True)
+
+
+def stall_change_report(change: StallChange, rows: list[probes.Handoff]) -> dict[str, Any]:
+    """Round 4 (finding 3): "during the stall" only when the access change started while a
+    stalled hand-off of this connection ran. Otherwise the label says what happened."""
+    during = any(
+        h.outcome == "stalled" and h.started <= change.started <= h.started + h.seconds
+        for h in rows
+    )
+    if during:
+        timing = "during the stall"
+    elif change.after_stall_seen:
+        timing = "after the stall was seen, outside the stalled hand-off"
+    else:
+        timing = "after the close (fallback)"
+    return {"ms": round(change.ms, 1), "status": change.status, "timing": timing}
 
 
 def stall_report(

@@ -87,6 +87,35 @@ function emit(tag: string, value: unknown): void {
 // The watcher of B. It runs in every document of B. Each watch is armed before A saves and
 // resolves with the paint time, or null after the limit. It reads the document of B into a view
 // and asks `pmSatisfied` (predicates.mjs, copied into the page) whether the change shows.
+// Round 4 (finding 2): B keeps every WebSocket that its page opens, so the test can confirm in the
+// page that the socket closed. Playwright puts its own WebSocket class in the page for the route.
+// The property hook wraps whichever class the page holds, before or after that step.
+function installSocketTracker(): void {
+  const scope = window as unknown as Record<string, unknown>;
+  const sockets: WebSocket[] = [];
+  scope.pmSockets = sockets;
+  type Constructor = typeof WebSocket & { pmTracked?: boolean };
+  const track = (base: Constructor | undefined): Constructor | undefined => {
+    if (!base || base.pmTracked) return base;
+    const tracked = class extends base {
+      constructor(...args: ConstructorParameters<typeof WebSocket>) {
+        super(...args);
+        sockets.push(this);
+      }
+    } as Constructor;
+    tracked.pmTracked = true;
+    return tracked;
+  };
+  let current = track(globalThis.WebSocket as Constructor);
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    get: () => current,
+    set: (value: Constructor) => {
+      current = track(value);
+    },
+  });
+}
+
 function installWatcher(): void {
   type View = { todo: string[]; inProgress: string[]; heading: string | null };
   type Target = { id: string; title?: string };
@@ -176,6 +205,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   await signedIn(contextA, TOKEN_A, base);
   await signedIn(contextB, TOKEN_B, base);
   await contextB.addInitScript({ content: `window.pmSatisfied = ${satisfied.toString()};` });
+  await contextB.addInitScript(installSocketTracker);
   await contextB.addInitScript(installWatcher);
   const plan = [...BOARD_PLAN, ...TASK_PLAN].map((step) => `${step.kind} ${step.mode}`);
   emit("PM-MEASURE-PLAN", Object.fromEntries([...new Set(plan)].map((name) => [name, plan.filter((p) => p === name).length])));
@@ -186,9 +216,10 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   let server: WebSocketRoute | null = null;
   const frames: number[] = [];
   // The topics of B that the server confirmed with `subscribed` on the current connection, and
-  // the time (Node clock, ms) of the first `subscribed` after the last drop.
+  // (round 4, finding 2) the time (Node clock, ms) of the first `subscribed` of each topic after
+  // the last drop. A reconnect change reads the time of its own board or task topic only.
   const subscribed = new Set<string>();
-  let resubscribed: number | null = null;
+  const resubscribed = new Map<string, number>();
   await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     const upstream = route.connectToServer();
     const topics = new Map<string, string>();
@@ -202,8 +233,9 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
       const type = frame.type ?? "";
       if (["column.changed", "task.changed", "task.left_board", "view.refetch"].includes(type)) frames.push(Date.now());
       if (type === "subscribed") {
-        subscribed.add(topics.get(String(frame.sub)) ?? "");
-        resubscribed ??= Date.now();
+        const topic = topics.get(String(frame.sub)) ?? "";
+        subscribed.add(topic);
+        if (!resubscribed.has(topic)) resubscribed.set(topic, Date.now());
       }
       route.send(message);
     });
@@ -217,11 +249,12 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   await expect(a.getByText(/^Signed in as /)).toBeVisible();
   let counter = 0;
 
-  // Finding 2: wait until both ends of the routed socket closed. The time after that is the close
-  // time of the reconnect change. The next `subscribed` sets `resubscribed`.
-  async function drop(): Promise<number> {
+  // Finding 2: close both ends of the routed socket. Round 4: then wait until the page of B shows
+  // its socket as CLOSED. The page time after that is the close time, on the clock of A's save.
+  // Null when the page never confirms the close: the runner then reports the row.
+  async function drop(): Promise<number | null> {
     subscribed.clear();
-    resubscribed = null;
+    resubscribed.clear();
     await Promise.all([
       // Round 3 (finding 1): 1000, a normal close that the browser allows on both ends. The live
       // client reconnects after it with its backoff (web/src/live.ts, lost()).
@@ -229,7 +262,13 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
       (server as WebSocketRoute | null)?.close({ code: 1000, reason: "measure" }),
     ]);
     socket = null;
-    return Date.now();
+    return b.evaluate(async (limit) => {
+      const sockets = (window as unknown as { pmSockets: WebSocket[] }).pmSockets;
+      const last = sockets[sockets.length - 1];
+      const wait = (ms: number) => new Promise((resolve) => AbortSignal.timeout(ms).addEventListener("abort", resolve));
+      for (let waited = 0; last && last.readyState !== WebSocket.CLOSED && waited < limit; waited += 10) await wait(10);
+      return last && last.readyState === WebSocket.CLOSED ? performance.timeOrigin + performance.now() : null;
+    }, 5_000);
   }
 
   async function routed(mode: Mode, pattern: RegExp, run: () => Promise<Saved>): Promise<Saved> {
@@ -286,7 +325,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     );
     if (step.mode === "reconnect") await relive(topic);
     const frame = frames.find((at) => at >= saved.start) ?? null;
-    const reopened = step.mode === "reconnect" ? resubscribed : null;
+    const reopened = step.mode === "reconnect" ? (resubscribed.get(topic) ?? null) : null;
     emit("PM-MEASURE", { key, kind: step.kind, mode: step.mode, start: saved.start, ack: saved.ack, paint: painted, frame, closed, resubscribed: reopened });
     await pause(PAUSE_MS);
     return true;
@@ -309,19 +348,25 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     await expect.poll(async () => (await todo()).filter((id) => RESERVED.has(id)).length, { timeout: 60_000 }).toBeGreaterThan(10);
   });
 
-  // The reserved cards that B shows in To Do, in column order.
-  const reservedTodo = async () => (await todo()).filter((id) => RESERVED.has(id));
   const board = `project-board:${BOARD}`;
+
+  // Round 4 (finding 1): the cards come from the server, as A reads them, not from the view of B.
+  // After a missed move, B can still show the moved card. The server shows it in In Progress.
+  const serverTodo = async () => {
+    const page = await read<{ items: { id: string }[] }>(a, `/api/v1/projects/${BOARD}/board/columns/todo?limit=200`);
+    return page.items.map((item) => item.id).filter((id) => RESERVED.has(id));
+  };
 
   await test.step("project board changes: moves and reorders", async () => {
     const pattern = /\/api\/v1\/tasks\/[^/]+\/(move|reorder)$/;
     for (const step of BOARD_PLAN) {
       await attempt(step, async () => {
-        const ids = await reservedTodo();
-        expect(ids.length, "reserved cards in the To Do column of B").toBeGreaterThan(6);
+        const ids = await serverTodo();
+        expect(ids.length, "reserved cards in the To Do column").toBeGreaterThan(6);
         if (step.kind === "reorder") {
-          // The last reserved card that B shows: an earlier move cannot make it the first card.
-          const id = ids[ids.length - 1];
+          // A reserved card near the end of the first page of B: an earlier move cannot make it
+          // the first card, and B shows the first 50 cards.
+          const id = ids[Math.min(ids.length - 1, 39)];
           const body = { board: "project", column: "todo", to: "top" };
           return change(step, board, "top", { id }, () => save(a, "POST", `/api/v1/tasks/${id}/reorder`, body), pattern);
         }
@@ -339,7 +384,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   });
 
   await test.step("task detail changes: title edits", async () => {
-    const tasks = (await reservedTodo()).slice(0, 4);
+    const tasks = (await serverTodo()).slice(0, 4);
     expect(tasks.length, "reserved tasks for the edits").toBe(4);
     for (const [index, step] of TASK_PLAN.entries()) {
       const id = tasks[Math.floor((index * tasks.length) / TASK_PLAN.length)];

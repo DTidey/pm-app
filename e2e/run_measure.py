@@ -38,7 +38,7 @@ from typing import Any
 import run_e2e as harness
 
 sys.path.insert(0, str(harness.ROOT / "api" / "tests"))
-from measure import masking, stats, workload  # noqa: E402 - after the path of the measure package
+from measure import masking, stats, target, workload  # noqa: E402 - after the measure path
 
 # Round 3 (finding 9): every line of the runner log masks the password of a URL.
 _harness_log = harness.log
@@ -82,9 +82,11 @@ def session_hash(token: str) -> str:
     return hashlib.sha256(b"pm-session:" + token.encode("utf-8")).hexdigest()
 
 
-def sessions_sql(tokens: Mapping[str, str]) -> str:
-    """One new session for each workload account. The tokens never appear: only their hashes."""
-    lines = ["SET log_min_error_statement = panic;"]
+def sessions_sql(tokens: Mapping[str, str], *, superuser: bool = True) -> str:
+    """One new session for each workload account. The tokens never appear: only their hashes.
+    Only a superuser can stop the server log of a failed statement, so an external database
+    (the runtime role, round 4) runs without that line."""
+    lines = ["SET log_min_error_statement = panic;"] if superuser else []
     for subject, token in tokens.items():
         if not SUBJECT.fullmatch(subject):
             raise harness.E2EError(f"refused account subject {subject!r}")
@@ -381,9 +383,18 @@ def server_lock_waits(stack_log: str) -> dict[str, Any]:
     }
 
 
+def workload_problems(driver: workload.Driver, accounts: list[workload.Account]) -> list[str]:
+    """Round 4 (finding 4): every workload account must take part, else the sample is invalid."""
+    absent = driver.absent(accounts)
+    if not absent:
+        return []
+    return [f"workload accounts that did not take part: {absent} (failed /me: {driver.refused})"]
+
+
 def workload_summary(driver: workload.Driver) -> dict[str, Any]:
     log = driver.log
     return {
+        "refused_me": dict(driver.refused),
         "requests": len(log.requests),
         "writes": sum(1 for r in log.requests if r.write),
         "statuses": {str(k): v for k, v in sorted(log.statuses().items())},
@@ -392,6 +403,72 @@ def workload_summary(driver: workload.Driver) -> dict[str, Any]:
         if log.requests
         else 0,
     }
+
+
+# ---- round 4 (finding 7): a prepared throwaway database ----
+
+
+@dataclass(frozen=True)
+class External:
+    """The runtime role URL of a throwaway database that is at the Alembic head and holds the
+    `fixture-scale` data, and the absolute host path of its root certificate. The URL passes the
+    guard of `measure.target`, the same rule as `python -m measure live`."""
+
+    url: str
+    ca: Path
+
+
+def external_from(url: str | None, ca: str | None) -> External | None:
+    """None without a URL. Raise E2EError, before any Docker step, for a refused URL."""
+    if url is None:
+        return None
+    reason = target.refusal(url)
+    if reason is not None:
+        raise harness.E2EError(f"refused: {reason}")
+    if ca is None or not Path(ca).is_absolute() or not Path(ca).is_file():
+        raise harness.E2EError("refused: --database-ca must be the absolute path of a CA file")
+    return External(url, Path(ca))
+
+
+def libpq_url(url: str) -> str:
+    return re.sub(r"^postgresql\+psycopg://", "postgresql://", url)
+
+
+def external_psql(run: harness.Run, external: External, sql: str) -> str:
+    """Run SQL in a PostgreSQL client container on the network of the run. The URL goes in an
+    env file (mode 600), not in the arguments of a process."""
+    env_file = run.folder / "psql.env"
+    harness.write_env_file(env_file, {"PM_PSQL_URL": libpq_url(external.url)})
+    command = [
+        *("docker", "run", "--rm", "--name", f"{run.project}-psql"),
+        *("--label", f"{harness.PROJECT_LABEL}={run.project}", "--network", run.network),
+        *("--env-file", str(env_file), "--volume", f"{external.ca}:{external.ca}:ro"),
+        *("--entrypoint", "sh", harness.postgres_image()),
+        *("-c", 'psql "$PM_PSQL_URL" -v ON_ERROR_STOP=1 -At'),
+    ]
+    return harness.execute(command, "external database", stdin=sql).stdout
+
+
+FIX02_SQL = """SELECT count(*) FROM "user" WHERE okta_subject LIKE 'fix02-user-%';
+SELECT count(*) FROM team;
+SELECT count(*) FROM project;
+SELECT count(*) FROM task;
+SELECT project_id || '|' || count(*) FROM task WHERE project_id IS NOT NULL
+  GROUP BY project_id ORDER BY count(*) DESC LIMIT 1;
+"""
+
+
+def external_fixture(output: str) -> str:
+    """The largest board of a prepared database. Refuse it without FIX-02 at full size."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if len(lines) != 5:
+        raise harness.E2EError("refused: the database holds no FIX-02 data")
+    board, _, largest = lines[4].partition("|")
+    found = dict(zip(target.FIX02_SIZE, [*map(int, lines[:4]), int(largest or 0)], strict=True))
+    wrong = {name: n for name, n in found.items() if n != target.FIX02_SIZE[name]}
+    if wrong:
+        raise harness.E2EError(f"refused: the database does not hold FIX-02 at full size: {wrong}")
+    return board
 
 
 # ---- run ----
@@ -448,19 +525,35 @@ def run_browsers(run: harness.Run, env: Mapping[str, str]) -> tuple[int, list[st
     return process.wait(timeout=MEASURE_TIMEOUT), lines
 
 
-def measure(run: harness.Run, changes: int) -> int:
+def prepare(run: harness.Run, external: External | None) -> tuple[str, dict[str, str]]:
+    """Start the stack on its own test container, or on a prepared throwaway database."""
     passwords = {"owner": secrets.token_hex(24), "runtime": secrets.token_hex(24)}
-    harness.log(f"project {run.project}, port {run.port}, tag {run.tag}")
     harness.make_certificates(run.folder)
     values = harness.env_values(run, passwords, harness.network_prefix(0, 0))
+    if external is not None:
+        # The stack uses the prepared database. Nothing migrates it: it is at the head already.
+        values |= {"PM_DATABASE_URL": external.url, "PM_DATABASE_CA_FILE": str(external.ca)}
+        values["PM_MIGRATION_DATABASE_URL"] = external.url
     harness.write_env_file(run.env_file, values)
     harness.build_images(run)
     harness.pull_images(run)
-    harness.start_database(run, passwords)
-    harness.create_runtime_role(run, passwords["runtime"])
-    board = load_fix02(run)
-    tokens = give_sessions(run)
+    if external is None:
+        harness.start_database(run, passwords)
+        harness.create_runtime_role(run, passwords["runtime"])
+        board = load_fix02(run)
+        tokens = give_sessions(run)
+        harness.start_stack(run)
+        return board, tokens
     harness.start_stack(run)
+    board = external_fixture(external_psql(run, external, FIX02_SQL))
+    tokens = {subject: secrets.token_urlsafe(32) for subject in CONTRIBUTORS + VIEWERS}
+    external_psql(run, external, sessions_sql(tokens, superuser=False))
+    return board, tokens
+
+
+def measure(run: harness.Run, changes: int, external: External | None = None) -> int:
+    harness.log(f"project {run.project}, port {run.port}, tag {run.tag}")
+    board, tokens = prepare(run, external)
     transport = HttpsTransport(run.port, run.ca_file)
     readers = board_readers(transport, tokens, board)
     if len(readers) < 2:
@@ -497,10 +590,15 @@ def measure(run: harness.Run, changes: int) -> int:
     harness.save_stack_log(run)
     output = parse_output(lines)
     problems = validate(output, changes, status, "".join(lines))
+    problems += workload_problems(driver, accounts)
+    where = (
+        "PostgreSQL 17 test container with TLS on the run's Compose network"
+        if external is None
+        else "a prepared throwaway database (--database-url)"
+    )
     result = {
         "environment": "throwaway e2e stack (make e2e-dev harness): api-dev, proxy-dev, Dex,"
-        " PostgreSQL 17 test container with TLS on the run's Compose network, Chromium in the"
-        " runner image, all on one host",
+        f" {where}, Chromium in the runner image",
         "accounts": {"a": a, "b": b, "workload": len(accounts), "board": board},
         "playwright_status": status,
         "reserved_cards": len(reserved),
@@ -524,13 +622,20 @@ def measure(run: harness.Run, changes: int) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--changes-per-kind", type=int, default=100, help="changes per phase")
+    parser.add_argument("--database-url", help="runtime URL of a prepared pm_measure database")
+    parser.add_argument("--database-ca", help="absolute path of the CA file of that database")
     arguments = parser.parse_args(argv)
+    try:
+        external = external_from(arguments.database_url, arguments.database_ca)
+    except harness.E2EError as error:
+        harness.log(str(error))
+        return 1
     harness.check_tools()
     signal.signal(signal.SIGTERM, harness._terminate)
     run = harness.new_run(os.environ)
     status = 1
     try:
-        status = measure(run, arguments.changes_per_kind)
+        status = measure(run, arguments.changes_per_kind, external)
     except harness.STEP_ERRORS as error:
         harness.log(f"error: {error}")
     except KeyboardInterrupt:
