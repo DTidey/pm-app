@@ -115,7 +115,7 @@
 
 ## Why a client counts when it is still open at the end of the hold
 - A viewer waits for no `subscribed`. A successful handshake alone does not show that the server accepted its `hello`.
-- A connection that is still open after the hold has passed the handshake and `hello`, and no check closed it.
+- A connection that is still open after the hold passed the handshake and `hello`, and no check closed it.
 
 ## Why an undrained spread case is Inconclusive and not a Fail
 - A connection that is still open can close later. Its closure is then not in the spread totals, so the tool cannot give a verdict either way.
@@ -127,3 +127,15 @@
 
 ## Why no new AT-130 run
 - Round 3 changes only the burst tool and a test. The web client and the API are the same as in the round 2 AT-130 run.
+
+# Packet 053, round 4
+
+## Why 3 connections and not a lock
+- Three callers can use the live check pool at the same time. They are the access watcher, the periodic reconciliation and the reconciliation of the `LISTEN` reconnect hook.
+- The hub runs the hook in its own task.
+- With 2 connections, one caller waits. A reconciliation that waits past its 1-second bound fails closed and closes every connection.
+- A lock makes the hook reconciliation wait behind the periodic one, inside the same 1-second bound. So a lock does not remove the risk.
+- One more connection is a one-constant change. Each caller runs one statement at a time, so one connection for each caller is enough.
+
+## Why no new burst run
+- A larger pool cannot make a check wait longer. The burst does not reconnect `LISTEN`, so the hook does not run in it.

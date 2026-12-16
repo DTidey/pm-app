@@ -109,12 +109,17 @@ Why full jitter for the later attempts:
 Choice: own connections for the fail-closed checks, not a reserved share of the request pool.
 - SQLAlchemy has no reserved share inside one pool. A share needs a second pool anyway, so own connections are the smaller change.
 - `create_live_check_engine()` builds a second engine on the same runtime URL, with the same TLS arguments and pre-ping.
-- Two readers use it: the access watcher (AC-27 rule 18) and the session reconciliation (DEC-45.8). Both fail closed when their reads do not answer in time.
+- Two checks use it: the access watcher (AC-27 rule 18) and the session reconciliation (DEC-45.8). Both fail closed when their reads do not answer in time.
+- Round 4: three callers can use it at the same time:
+  - the access watcher (`access.py`, its revision read and its examination)
+  - the periodic reconciliation (`run_reconciliation()` in `registry.py`)
+  - the reconciliation of the `LISTEN` reconnect hook (`listening()` in `registry.py`). The hub runs the hook in its own task.
+- Round 4: the pool has one connection for each caller. A lock is not chosen. Under a lock, the hook reconciliation waits behind the periodic one inside its own 1-second bound, and can fail closed.
 - The hand-off, the deadline timer and the subscribe check keep the request pool. They close one connection each, never all of them.
 
 | Value | P value | Reason |
 |---|---|---|
-| `LIVE_CHECK_POOL_SIZE` | 2 | One connection for each check. Each check runs one statement at a time |
+| `LIVE_CHECK_POOL_SIZE` | 3 | One connection for each caller. Each caller runs one statement at a time (round 4, before: 2) |
 | `max_overflow` of the live check pool | 0 | The pool never grows. A check that waits past its bound fails closed, as before |
 | `pool_pre_ping` of the live check pool | on | A connection lost to a restart or a failover is replaced at the next check |
 | Request pool | default, 5 and overflow 10 | No change |
@@ -122,9 +127,9 @@ Choice: own connections for the fail-closed checks, not a reserved share of the 
 | Reconciliation query bound | 1 second | No change |
 
 What production must allow (ARCHITECTURE.md 6.8, OI-13):
-- Each API process now needs at most 18 connections to the central PostgreSQL instance.
-- They are 15 for the request pool, 1 for `LISTEN` and 2 for the live checks.
-- Spec 025 counts "the SQLAlchemy pool ... plus one". The new count is the pool plus three.
+- Each API process now needs at most 19 connections to the central PostgreSQL instance.
+- They are 15 for the request pool, 1 for `LISTEN` and 3 for the live checks.
+- Spec 025 counts "the SQLAlchemy pool ... plus one". The new count is the pool plus four.
 - The live check pool can use a transaction-pooling connection pooler, because each check is one short transaction. The `LISTEN` connection still cannot (DEC-30.2).
 
 ### The burst tool (`make measure-live`)
@@ -144,7 +149,7 @@ The burst phase of packet 033 becomes three cases, in this order:
 - Round 2, Codex finding 3: each case closes its own connections and waits until the server holds none. Then it counts its closures. So each case counts only its own closures.
 - Round 3, Codex finding 1: `reconnected` counts all 100 clients of a case, viewers too. A client counts when its handshake succeeded and its connection was still open at the end of the hold.
 - Round 3: `subscribed` counts the 90 clients with a topic. The timings to `subscribed` count only these clients, because a viewer waits for no `subscribed`.
-- Round 3, Codex finding 2: a case starts only after the connections before it have drained. The server counts each closure before it removes the connection, so a drained server holds every closure.
+- Round 3, Codex finding 2: a case starts only after the connections before it drain. The server counts each closure before it removes the connection, so a drained server holds every closure.
 - Round 3: when the spread case, or the drain before it, does not end within 10 seconds, the burst is Inconclusive. The tool exits with status 1 and never reports a Pass.
 - Round 3: when a stress case does not drain, its report says so, and the next case does not run.
 - Round 3, generalising check: the spread case also fails for a failed view reload and for a closure reason other than `disconnected` and `rate_limit`.
@@ -171,7 +176,7 @@ The burst phase of packet 033 becomes three cases, in this order:
 ```text
 retryDelay(0, () => 0)    -> 1,000 ms
 retryDelay(0, () => 0.5)  -> 3,000 ms
-retryDelay(0, () => 1)    -> 5,000 ms (the upper end, not reached by Math.random)
+retryDelay(0, () => 1)    -> 5,000 ms (a draw of 0.9999 also rounds to 5,000 ms)
 retryDelay(3, () => 1)    -> 30,000 ms
 ```
 
@@ -186,13 +191,14 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC8: The tool fails the run for a problem of the spread case. Every client counts, viewers too: one refused handshake fails the case. The tool reports the stress cases and does not fail the run for them.
 - AC9: `docs/reviews/live-acceptance-measurement.md` has new round sections with the numbers of `make measure-live` and `make measure-at130`. The packet 033 numbers stay unchanged.
 - AC10: The spec states the effect of the new delay on the AT-130 p95 at a 5% share of reconnect changes. The record holds the measured value.
-- AC11: The access watcher and the session reconciliation read through their own engine of 2 connections with no overflow. The hand-off and the deadline timer keep the request engine.
+- AC11: The access watcher and the session reconciliation read through their own engine of 3 connections with no overflow. The hand-off and the deadline timer keep the request engine.
 - AC12: With every connection of the request pool held, the access check still reads a new revision and examines every subscription. The reconciliation closes nothing, and the live connection stays open.
 - AC13: When the live check pool cannot reach the database, the access check still fails closed with `unavailable` within 5 seconds.
 - AC14: The database ends both connections of the live check pool. Then the access check and the reconciliation each run a successful query on a new backend. They give the connection back before the test opens any connection itself, and the live connection stays open.
 - AC15: `make measure-live` times the access check in each phase. It records the pool wait, the queries, the time for each connection and the fail-closed moments. The record holds these numbers at 30 and at 100 connections.
-- AC16: In the burst tool, the errors of the stress cases do not decide the exit status. A close during `hello` or `subscribe` does not stop the tool. Each case counts only its own closures. A case starts only after the connections before it have drained.
+- AC16: In the burst tool, the errors of the stress cases do not decide the exit status. A close during `hello` or `subscribe` does not stop the tool. Each case counts only its own closures. A case starts only after the connections before it drain.
 - AC17: When the spread case does not drain, the burst is Inconclusive and the tool exits with status 1. When a stress case does not drain, its report says so and the next case does not run.
+- AC18: The three callers of the live check pool run at the same time and each holds a connection at once. No reconciliation fails closed, and no valid connection closes.
 
 ## Effect on AT-130 (AC10)
 - The sample holds 200 changes. 10 of them (5%) are reconnect changes.
@@ -244,6 +250,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - AC15 -> `api/tests/measure/watch_probe.py`, `api/tests/test_measure_live_tool.py::test_watch_probe_report`. Section 12 of the record
 - AC16 -> `api/tests/test_measure_live_tool.py`: `test_stress_errors_do_not_count`, `test_close_during_hello_is_a_failed_open`, `test_case_counts_only_its_closures`
 - AC17 -> `api/tests/test_measure_live_tool.py`: `test_spread_drain_timeout_is_inconclusive`, `test_drain_timeout_before_spread_is_inconclusive`, `test_stress_drain_timeout_stops_the_next_case`
+- AC18 -> `api/tests/test_live_access_engine.py::test_three_callers_at_once_close_nothing`
 
 ## Results (2026-12-16)
 The record is `docs/reviews/live-acceptance-measurement.md`. Round 1 is section 11. Round 2 is section 12. Round 3 is section 13.
@@ -263,7 +270,7 @@ The record is `docs/reviews/live-acceptance-measurement.md`. Round 1 is section 
 - Round 3 changes only the burst tool, so the scoped AT-130 result of round 2 stays valid.
 
 ## Open risks
-- The hand-off, the deadline timer and the subscribe check still use the request pool. Under a full pool they can close single connections with `unavailable`. The stress cases showed 3 and 2 such closures. A closure frame that misses its 2-second delivery deadline also closes its connection.
+- The hand-off, the deadline timer and the subscribe check still use the request pool. Under a full pool they can close single connections with `unavailable`. The all-at-once stress cases lost 5 to 9 of 100 connections in round 3. A closure frame that misses its 2-second delivery deadline also closes its connection.
 - The examination opens one snapshot for each user. In the burst its p95 was about 1.1 to 1.4 seconds for 20 users, against a 2-second bound. Many more users with open subscriptions can reach the bound.
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 - One measurement run gives one sample of the random delays. A different seed gives a different spread.
@@ -288,7 +295,12 @@ The check searched the burst tool for two defects:
 | The stall phase: `until()` waits | A timeout stops the tool before the result | Follow-up. It never gives a false Pass |
 
 ## Follow-ups
-- Docs sync: ARCHITECTURE.md 6.8 and spec 025. Add the delay rule (first window 1 to 5 seconds, full jitter) and the live check pool (2 connections, pool plus three).
+- Round 4, Codex findings 2 to 5 of `ab6aa47` (tool and test accuracy, no verdict change):
+  - A view reload that hangs or fails with an exception is not counted (`clients.py:202`).
+  - An unexpected `InvalidMessage` in the handshake stops the tool (`clients.py:113`).
+  - The drain check skips connections that the server is still accepting.
+  - The loss test cannot tell which check made each query.
+- Docs sync: ARCHITECTURE.md 6.8 and spec 025. Add the delay rule (first window 1 to 5 seconds, full jitter) and the live check pool (3 connections, pool plus four).
 - A set-based examination across users, if the number of users with subscriptions grows. One snapshot for each user is the binding rule of packet 039, so this is not a small change.
 - Codex finding 5: the separate-process clients reload through HTTP on Uvicorn. The same-process clients call the application directly. The two cases therefore differ in the reload path. A later tool packet can give the same-process clients the HTTP path too.
 - The hand-off and the subscribe check on the request pool. Refer to "Open risks".
@@ -307,3 +319,6 @@ The check searched the burst tool for two defects:
 - 2026-12-16, round 3: a client counts as reconnected when its connection is still open at the end of the hold. The handshake alone does not show a refused `hello` of a viewer.
 - 2026-12-16, round 3: an undrained spread case is Inconclusive, not a Fail. The tool cannot know its closures, so it gives no verdict and exits with status 1.
 - 2026-12-16, round 3: the AT-130 Pass is the scoped rerun. AT-130.11 to AT-130.13 stay open.
+- 2026-12-16, round 4: David decided PM-137 B, a final narrow round.
+- 2026-12-16, round 4: the live check pool has 3 connections, one for each caller. A lock is not chosen, because it can make a reconciliation miss its 1-second bound.
+- 2026-12-16, round 4: no new `make measure-live` run. A larger pool cannot make a check wait longer, and the burst does not reconnect `LISTEN`, so the hook does not run.

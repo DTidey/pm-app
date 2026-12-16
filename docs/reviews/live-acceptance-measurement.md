@@ -671,7 +671,7 @@ Codex reviewed round 2 and found two defects in the burst tool. The server fix a
 - The round 2 reconnect count left out the 10 viewers. A refused viewer handshake did not fail the spread case. Now `reconnected` counts all 100 clients.
 - A client counts as reconnected when its handshake succeeded and its connection was still open at the end of the hold.
 - `subscribed` counts the 90 clients with a topic. The timings to `subscribed` count only these clients.
-- A case now starts only after the connections before it have drained. An undrained spread case makes the burst Inconclusive, with exit status 1.
+- A case now starts only after the connections before it drain. An undrained spread case makes the burst Inconclusive, with exit status 1.
 - The spread case now also fails for a failed view reload and for a closure reason other than `disconnected` and `rate_limit`.
 
 A new run was necessary, because the round 2 record has no count for the viewers.

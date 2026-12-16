@@ -8,7 +8,7 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - `web/src/live.test.ts`: new tests for the first window, the ceilings and the drawn wait. The existing backoff tests use the new values.
 - `web/src/NotificationLive.test.tsx` and one test of `web/src/AppLive.test.tsx` build the client of the app with `Math.random`. They set `Math.random` to 0, so the first retry is 1 second again.
   - Before this, `make test` failed 5 tests of `NotificationLive.test.tsx`. The `AppLive` test failed 2 of 3 runs.
-- Round 2: `api/src/pm/db/engine.py`, `main.py`, `live/access.py` and `live/registry.py`. The access check and the session reconciliation read through their own pool of 2 connections.
+- Round 2: `api/src/pm/db/engine.py`, `main.py`, `live/access.py` and `live/registry.py`. The access check and the session reconciliation read through their own pool. Round 4 raises the pool from 2 to 3 connections, one for each caller.
 - Round 2: `api/tests/test_live_access_engine.py` (new) tests the live check pool. The `app` fixture also disposes the live check engine.
 - `api/tests/measure/`: the burst phase has three cases. The spread case gives the verdict. Two all-at-once cases are labelled stress cases.
 - `api/tests/measure/backoff.py`: the Python copy of the rule. A test checks it against `web/src/live.ts`.
@@ -55,6 +55,7 @@ Path: `docs/test-plans/053-reconnect-spread.md`
 - AC15: `api/tests/test_measure_live_tool.py::test_watch_probe_report`. Sections 12.2 and 12.3 of the record.
 - AC16: `api/tests/test_measure_live_tool.py`: `test_stress_errors_do_not_count`, `test_close_during_hello_is_a_failed_open` and `test_case_counts_only_its_closures`.
 - AC17: `api/tests/test_measure_live_tool.py`: `test_spread_drain_timeout_is_inconclusive`, `test_drain_timeout_before_spread_is_inconclusive` and `test_stress_drain_timeout_stops_the_next_case`.
+- AC18: `api/tests/test_live_access_engine.py::test_three_callers_at_once_close_nothing`. The hook reconciliation, the periodic reconciliation and the watcher each hold a connection at once.
 
 ## Edge cases
 - From spec:
@@ -79,6 +80,8 @@ Path: `docs/test-plans/053-reconnect-spread.md`
   - Round 3: a drain timeout before the spread case runs no case and makes the burst Inconclusive.
   - Round 3: in the loss test, every connection that a check takes after the loss has a new backend PID. The pool events show it, and the test opens no connection itself.
   - Round 3: the loss test passed 4 runs in a row.
+  - Round 4: with the pool of 2 connections, the three-caller test failed. The three callers never held a connection at once.
+  - Round 4: with 3 connections, the three-caller test passed 4 runs in a row. A context variable keeps the background loops out of its gate.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the host load where it is known.
