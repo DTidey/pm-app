@@ -43,7 +43,7 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - AC12: `tests/test_live_pool_docs.py`: `test_architecture_names_the_rule_and_the_pools`, `test_spec_025_names_the_rule_and_the_pools` and `test_live_check_pool_size_is_named_correctly`. `tests/test_repo_config.py::test_requirement_documents_keep_crlf` still passes.
 - AC13: `docs/reviews/live-acceptance-measurement.md`, section 14.
 - AC14: `api/tests/test_live_timer_admission.py::test_timer_starts_from_admission_without_pool_checkout`.
-- AC15: `api/tests/test_live_timer_admission.py`: `test_timer_closes_at_the_admission_deadline` and `test_slow_admission_query_rearms_and_closes_at_the_deadline`. The second test delays the admission query by 0.5 seconds. The early read re-arms the timer.
+- AC15: `api/tests/test_live_timer_admission.py`: `test_timer_closes_at_the_admission_deadline` and `test_slow_admission_query_rearms_and_closes_at_the_deadline`. The second test delays the admission query by 0.5 seconds. The early read re-arms the timer. No test fills the live pool for the 1-second bound of the deadline read (Follow-up).
 - AC16: `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`.
 - AC17: `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close` and `test_late_reload_counts`.
 - AC8 (round 4, Codex F2): `api/tests/test_measure_live_tool.py::test_cancelled_reload_is_counted`.

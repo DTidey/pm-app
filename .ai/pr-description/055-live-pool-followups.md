@@ -40,7 +40,7 @@
 - [x] AC12: The spec 053 security notes, its AC14, the `engine.py` docstring and the live pool tests name the real pool sizes. ARCHITECTURE.md 6.8 and spec 025 name the delay rule, the three pools and 34 connections for each API process. ARCHITECTURE.md keeps its CRLF line endings.
 - [x] AC13: `docs/reviews/live-acceptance-measurement.md` has a new round section with the numbers of `make measure-live` (three burst cases) and `make measure-at130`. The earlier numbers stay unchanged.
 - [x] AC14: The deadline timer starts from the seconds left that the admission read gave. While a connection opens, the timer makes no read, and nothing checks out a connection of the live connection pool.
-- [x] AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave. Its read at the deadline can run early by at most the time of the admission query. An early read that finds the session still valid re-arms the timer. A connection never stays open past its deadline.
+- [x] AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave. Its read at the deadline can run early by at most the time of the admission query. An early read that finds the session still valid re-arms the timer. The read at the deadline has a bound of 1 second. If the read fails or passes this bound, the timer closes the connection with `unavailable`. A connection can therefore stay open for at most 1 second past its deadline. Main has the same bound.
 - [x] AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
 - [x] AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
 - [x] AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
@@ -143,6 +143,8 @@
 - One measurement run is one sample of the machine load.
 
 ## Follow-ups
+- Codex F1 of `e84d109`: enforce the absolute expiry without a database read, and test a live pool with all 15 connections taken.
+- Codex F2 of `e84d109`: make the AC5 test wait for the timer reads before it cancels them.
 - Codex F3 of `bbac238` (`burst_child.py:52`, first raised as finding 3 of `49940e6`): label the child `OSError` reload apart from a status code.
 - Codex finding 2 of `dee3e4b`: count a late HTTP 500 reload once, and count each column reload of a pending task.
 - Codex finding 3 of `dee3e4b`: make the exhausted-pool test also trigger the queue screen.
