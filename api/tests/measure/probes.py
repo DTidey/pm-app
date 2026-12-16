@@ -18,8 +18,8 @@
   rows of one connection only.
 - Packet 055: the source of each `unavailable` close request. The probe wraps
   `LiveConnection.request_close()` and keeps the name of the function that asked for it, for
-  example `_watch_deadline` (the deadline timer) or `_hand_off_once` (a failed hand-off). Only
-  the request that decides the close reason counts.
+  example `_read_time_left` (a read of the deadline timer) or `_hand_off_once` (a failed
+  hand-off). Only the request that decides the close reason counts.
 """
 
 from __future__ import annotations

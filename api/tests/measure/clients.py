@@ -9,7 +9,9 @@ A normal client acts like the web client (round 2, finding 5):
   web/src/useLiveBoard.ts lines 2-5 and 48-75, web/src/useLiveTask.ts lines 2-4.
 - Every reload is a background request with no user marker.
 - Packet 055: a reload that raises an exception counts as failed (`exception`). A reload that has
-  not ended 10 seconds after the close of its client counts as failed too (`unfinished`).
+  not ended 10 seconds after its socket closed counts as failed too (`unfinished`). Round 2
+  (Codex finding 2): the 10 seconds start when the socket closes, not at the cleanup of the tool,
+  so a reload that ends late also counts.
 A slow client is a raw socket that subscribes to a board and then never reads (as in
 api/tests/test_live_backpressure.py), so the server fills its buffers (R-038).
 """
@@ -102,6 +104,7 @@ class LiveClient:
         self.loads: list[asyncio.Task[None]] = []
         # Packet 055: (monotonic time, `exception` or `unfinished`) of each failed reload
         self.failed_loads: list[tuple[float, str]] = []
+        self.closed_at: float | None = None  # round 2: when the socket closed (monotonic)
 
     async def open(self, refetch: Refetch) -> float | None:
         """Connect, send `hello` and every subscription. Return the seconds until the last
@@ -181,6 +184,7 @@ class LiveClient:
         except ConnectionClosed:
             pass
         finally:
+            self.socket_closed()
             self.frames.closed.append(
                 (self.token[:4], self.client.close_code, self.client.close_reason)
             )
@@ -193,16 +197,29 @@ class LiveClient:
         for column in window_reloads(window):  # one queue: the reloads run one after another
             await self._load(refetch, topic, column)
 
+    def socket_closed(self) -> None:
+        """Round 2: the reload grace starts at the first close of the socket."""
+        if self.closed_at is None:
+            self.closed_at = time.monotonic()
+
+    def _late(self) -> bool:
+        grace_end = None if self.closed_at is None else self.closed_at + RELOAD_END_SECONDS
+        return grace_end is not None and time.monotonic() > grace_end
+
     async def _load(self, refetch: Refetch, topic: str, column: str | None) -> None:
         try:
             await refetch(self.token, topic, column)
         except Exception:  # packet 055: a failed reload, not a lost one
             self.failed_loads.append((time.monotonic(), "exception"))
+            return
+        if self._late():  # round 2: it ended after the grace that started at the close
+            self.failed_loads.append((time.monotonic(), "unfinished"))
 
     async def close(self) -> None:
         if self.client is not None:
             with contextlib.suppress(ConnectionClosed, OSError):
                 await self.client.close()
+            self.socket_closed()
         if self.reader is not None:
             # Round 3: a reader that does not end in time does not stop the tool. The drain
             # check of the case (`phases.settled`) then decides.
@@ -211,11 +228,15 @@ class LiveClient:
         await self._end_loads()
 
     async def _end_loads(self) -> None:
-        """Packet 055: give each reload 10 seconds to end. One that does not end has failed."""
+        """Packet 055: each reload has 10 seconds from the close of the socket to end. One that
+        does not end has failed. Round 2: the cleanup waits only for the rest of that grace."""
         if not self.loads:
             return
-        _, pending = await asyncio.wait(self.loads, timeout=RELOAD_END_SECONDS)
-        for load in pending:
+        start = self.closed_at if self.closed_at is not None else time.monotonic()
+        left = max(0.0, start + RELOAD_END_SECONDS - time.monotonic())
+        if left > 0:
+            await asyncio.wait(self.loads, timeout=left)
+        for load in [load for load in self.loads if not load.done()]:
             self.failed_loads.append((time.monotonic(), "unfinished"))
             load.cancel()
 

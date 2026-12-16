@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import re
+import time
 import uuid
 from http import HTTPStatus
 from pathlib import Path
@@ -612,6 +613,45 @@ async def test_unfinished_reload_is_counted(monkeypatch: pytest.MonkeyPatch) -> 
     assert quick.done() and not quick.cancelled()
 
 
+# Round 2 (Codex finding 2): the 10-second grace starts when the socket closes. A reload still
+# running at the cleanup, after the grace, fails at once: the cleanup gives it no new grace
+async def test_reload_grace_starts_at_socket_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.2)
+    client = _client()
+
+    async def never() -> None:
+        await asyncio.Event().wait()
+
+    client.loads.append(asyncio.create_task(never()))
+    client.socket_closed()  # the server closed the socket
+    await asyncio.sleep(0.3)  # the grace ends before the cleanup of the tool
+    started = time.monotonic()
+    await client.close()
+    assert time.monotonic() - started < 0.15  # no second grace from the cleanup
+    assert [kind for _, kind in client.failed_loads] == ["unfinished"]
+
+
+# Round 2 (Codex finding 2): a reload that ends after the grace counts as a failure, also when it
+# ends before the cleanup. A reload that ends inside the grace does not count
+async def test_late_reload_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.1)
+
+    def slow(seconds: float) -> clients.Refetch:
+        async def refetch(token: str, topic: str, column: str | None) -> None:
+            await asyncio.sleep(seconds)
+
+        return refetch
+
+    late, in_time = _client(), _client()
+    late.socket_closed()
+    in_time.socket_closed()
+    await asyncio.gather(
+        late._load(slow(0.3), "user:u", None), in_time._load(slow(0.01), "user:u", None)
+    )
+    assert [kind for _, kind in late.failed_loads] == ["unfinished"]
+    assert in_time.failed_loads == []
+
+
 class _ChildClient:
     """A child client whose one reload raised."""
 
@@ -710,7 +750,8 @@ async def test_close_sources_are_recorded() -> None:
     finally:
         await unreachable.dispose()
     assert connection.closing
-    assert measure_main.close_sources(samples, 0.0) == {"_watch_deadline": 1}
+    # Round 2: the timer read moved to `_read_time_left()`, which asks for the close
+    assert measure_main.close_sources(samples, 0.0) == {"_read_time_left": 1}
     # After the block the real method is back
     assert LiveConnection.request_close.__qualname__ == "LiveConnection.request_close"
 
