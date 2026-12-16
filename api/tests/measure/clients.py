@@ -12,6 +12,7 @@ A normal client acts like the web client (round 2, finding 5):
   not ended 10 seconds after its socket closed counts as failed too (`unfinished`). Round 2
   (Codex finding 2): the 10 seconds start when the socket closes, not at the cleanup of the tool,
   so a reload that ends late also counts.
+  Round 4 (Codex F2): a reload that ends with `CancelledError` counts as failed (`cancelled`).
 A slow client is a raw socket that subscribes to a board and then never reads (as in
 api/tests/test_live_backpressure.py), so the server fills its buffers (R-038).
 """
@@ -236,6 +237,9 @@ class LiveClient:
         left = max(0.0, start + RELOAD_END_SECONDS - time.monotonic())
         if left > 0:
             await asyncio.wait(self.loads, timeout=left)
+        for load in self.loads:
+            if load.done() and load.cancelled():  # round 4 (Codex F2): it ended in CancelledError
+                self.failed_loads.append((time.monotonic(), "cancelled"))
         for load in [load for load in self.loads if not load.done()]:
             self.failed_loads.append((time.monotonic(), "unfinished"))
             load.cancel()

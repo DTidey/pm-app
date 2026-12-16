@@ -652,6 +652,26 @@ async def test_late_reload_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     assert in_time.failed_loads == []
 
 
+# Round 4 (Codex F2): a reload that ends with CancelledError, inside the grace, counts as a
+# failed reload. A reload that the cleanup cancels after the grace counts once, as `unfinished`
+async def test_cancelled_reload_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.2)
+
+    async def cancelled(token: str, topic: str, column: str | None) -> None:
+        raise asyncio.CancelledError  # for example a reload that a library cancelled
+
+    async def never() -> None:
+        await asyncio.Event().wait()
+
+    client = _client()
+    client.loads += [
+        asyncio.create_task(client._load(cancelled, "user:u", None)),
+        asyncio.create_task(never()),
+    ]
+    await client.close()
+    assert sorted(kind for _, kind in client.failed_loads) == ["cancelled", "unfinished"]
+
+
 class _ChildClient:
     """A child client whose one reload raised."""
 
