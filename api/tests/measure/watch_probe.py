@@ -49,7 +49,8 @@ class WatchSamples:
     unfinished_pool_waits: list[tuple[float, float]] = field(default_factory=list)
     # (ended, ms) of the event loop lag: how late a 50 ms sleep of the server loop woke up
     loop_lag: list[tuple[float, float]] = field(default_factory=list)
-    # (ended, ms) of each user snapshot of an examination: pool wait, actor read and decision
+    # (ended, ms) of each examination snapshot: pool wait, actor read and decision. Packet 056:
+    # one snapshot for each examination, for every user (before: one for each user)
     user_snapshots: list[tuple[float, float]] = field(default_factory=list)
 
     def report(self, start: float, end: float) -> dict[str, Any]:
@@ -164,13 +165,13 @@ def installed(watcher: AccessWatcher) -> Iterator[WatchSamples]:
     original_read = AccessWatcher._read_revision
     original_examine = AccessWatcher._examine
     original_fail = AccessWatcher._fail_closed
-    original_snapshot = getattr(access, "actor_snapshot")  # noqa: B009 - not re-exported
+    original_snapshot = getattr(access, "actors_snapshot")  # noqa: B009 - not re-exported
 
     @contextlib.asynccontextmanager
-    async def snapshot(engine: Any, user_id: Any) -> AsyncIterator[Any]:
+    async def snapshot(engine: Any, user_ids: Any) -> AsyncIterator[Any]:
         started = time.monotonic()
         try:
-            async with original_snapshot(engine, user_id) as pair:
+            async with original_snapshot(engine, user_ids) as pair:
                 yield pair
         finally:
             ended = time.monotonic()
@@ -214,7 +215,7 @@ def installed(watcher: AccessWatcher) -> Iterator[WatchSamples]:
     setattr(AccessWatcher, "_read_revision", read)  # noqa: B010
     setattr(AccessWatcher, "_examine", examine)  # noqa: B010
     setattr(AccessWatcher, "_fail_closed", fail_closed)  # noqa: B010
-    setattr(access, "actor_snapshot", snapshot)  # noqa: B010
+    setattr(access, "actors_snapshot", snapshot)  # noqa: B010
     try:
         yield samples
     finally:
@@ -222,4 +223,4 @@ def installed(watcher: AccessWatcher) -> Iterator[WatchSamples]:
         setattr(AccessWatcher, "_read_revision", original_read)  # noqa: B010
         setattr(AccessWatcher, "_examine", original_examine)  # noqa: B010
         setattr(AccessWatcher, "_fail_closed", original_fail)  # noqa: B010
-        setattr(access, "actor_snapshot", original_snapshot)  # noqa: B010
+        setattr(access, "actors_snapshot", original_snapshot)  # noqa: B010

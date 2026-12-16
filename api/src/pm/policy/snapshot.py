@@ -9,14 +9,14 @@ and the access and the data of one response then come from one state.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.dependencies import UnauthenticatedError
 from pm.db.engine import read_snapshot
-from pm.policy.actor import Actor, load_actor
+from pm.policy.actor import Actor, load_actor, load_actors
 
 
 @asynccontextmanager
@@ -34,3 +34,18 @@ async def actor_snapshot(
         if actor is None or not actor.enabled:
             raise UnauthenticatedError(clear_cookie=True)
         yield connection, actor
+
+
+@asynccontextmanager
+async def actors_snapshot(
+    engine: AsyncEngine, user_ids: Collection[uuid.UUID]
+) -> AsyncIterator[tuple[AsyncConnection, dict[uuid.UUID, Actor]]]:
+    """Packet 056: `actor_snapshot()` for many users, for the access examination of the live hub.
+
+    The actors of all users are the first statement of one read-only REPEATABLE READ
+    transaction, so every actor and every later read see one state. A user that is missing or
+    suspended in the snapshot has no entry. The caller ends that user's connections.
+    """
+    async with read_snapshot(engine) as connection:
+        actors = await load_actors(connection, user_ids)
+        yield connection, {user_id: actor for user_id, actor in actors.items() if actor.enabled}

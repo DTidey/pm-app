@@ -1,4 +1,4 @@
-"""The actor of a read snapshot -- packet 039 AC1.
+"""The actor of a read snapshot -- packet 039 AC1, and packet 056 AC3 and AC6.
 
 `actor_snapshot()` reads the actor as the first statement of the read-only REPEATABLE READ
 transaction. PostgreSQL fixes the snapshot at that statement, so the actor and every later read of
@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from access_support import World, run
 from detail_support import PLATFORM
 from pm.auth.dependencies import UnauthenticatedError
-from pm.policy.snapshot import actor_snapshot
+from pm.policy.snapshot import actor_snapshot, actors_snapshot
 
 MEMBERSHIP = "SELECT count(*) FROM team_membership WHERE team_id = :team AND user_id = :user"
 SETTINGS = (
@@ -82,3 +82,37 @@ async def test_snapshot_is_read_only(app: FastAPI, world: World) -> None:
         with pytest.raises(DBAPIError) as caught:
             await connection.execute(text("UPDATE disclosure_revision SET value = value + 1"))
     assert getattr(caught.value.orig, "sqlstate", None) == "25006"  # read_only_sql_transaction
+
+
+# Packet 056 AC3: the actors of every user are the first statement of the examination snapshot,
+# and a change that commits after it is in no later read of that snapshot
+async def test_actors_query_is_traced_first(app: FastAPI, world: World) -> None:
+    engine = app.state.engine.sync_engine
+    traced: list[tuple[Any, str]] = []
+    users = [world.users["contributor"], world.users["owner"]]
+
+    def trace(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        traced.append((conn, statement))
+
+    event.listen(engine, "before_cursor_execute", trace)
+    try:
+        async with actors_snapshot(app.state.engine, users) as (connection, actors):
+            settings = await connection.execute(text(SETTINGS))
+            assert tuple(settings.one()) == ("repeatable read", "on")
+            await run(world.engine, LEAVE, team=PLATFORM, user=users[0])
+            found = await connection.scalar(text(MEMBERSHIP), {"team": PLATFORM, "user": users[0]})
+            mine = [s for conn, s in traced if conn is connection.sync_connection]
+    finally:
+        event.remove(engine, "before_cursor_execute", trace)
+    assert sorted(actors) == sorted(users)
+    assert PLATFORM in actors[users[0]].team_ids and found == 1
+    assert len(mine) == 3, mine
+    assert "team_membership" in mine[0] and "disclosure_revision" in mine[0]
+
+
+# Packet 056 AC6: a suspended or unknown user has no entry, and the others still load
+async def test_actors_snapshot_leaves_out_ended_users(app: FastAPI, world: World) -> None:
+    users = [world.users["suspended"], uuid.uuid7(), world.users["viewer"]]
+    async with actors_snapshot(app.state.engine, users) as (_connection, actors):
+        assert list(actors) == [world.users["viewer"]]
+        assert actors[world.users["viewer"]] == await world.actor("viewer")

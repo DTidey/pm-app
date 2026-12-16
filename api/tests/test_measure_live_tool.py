@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import re
 import time
 import uuid
+from collections.abc import AsyncIterator
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -38,6 +40,7 @@ from measure.phases import (
 )
 from measure.workload import Account
 from pm.auth.sessions import SessionLimits
+from pm.live import access
 from pm.live.connection import LiveConnection
 from pm.live.handoff import BATCH_BYTES
 from pm.live.protocol import CloseReason, MessageGate
@@ -374,6 +377,22 @@ def test_watch_probe_report() -> None:
     assert report["connections_max"] == 100 and report["failed_closed"] == 1
     # Adversarial: a sample outside the window does not count
     assert samples.report(5.0, 10.0)["pool_wait"]["count"] == 1
+
+
+# Packet 056 AC7: the probe times the one snapshot of each examination, and restores it after
+async def test_watch_probe_times_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextlib.asynccontextmanager
+    async def fake(engine: object, user_ids: object) -> AsyncIterator[tuple[str, dict[str, str]]]:
+        yield "connection", {"user": "actor"}
+
+    monkeypatch.setattr(access, "actors_snapshot", fake)
+    module = cast(Any, access)  # the name is not re-exported
+    watcher = cast(Any, SimpleNamespace(engine=object()))
+    with watch_probe.installed(watcher) as samples:
+        async with module.actors_snapshot(watcher.engine, ["user"]) as pair:
+            assert pair == ("connection", {"user": "actor"})
+    assert len(samples.user_snapshots) == 1
+    assert module.actors_snapshot is fake
 
 
 def _case_context() -> phases.Context:

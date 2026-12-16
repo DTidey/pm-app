@@ -36,7 +36,7 @@ from pm.live import subscribe as subscribe_module
 from pm.live.access import Examination
 from pm.live.checks import Check, subscribe_allowed
 from pm.live.hub import LiveHub
-from pm.policy.snapshot import actor_snapshot
+from pm.policy.snapshot import actors_snapshot
 from subscription_support import (
     INTRANET,
     PRIVATE,
@@ -82,17 +82,17 @@ async def test_change_between_copy_and_snapshot(
     task_id = await _notified_task(world)
     admin = await world.browser(app, "admin")
     armed = {"on": False}
-    real = actor_snapshot
+    real = actors_snapshot
 
     @contextlib.asynccontextmanager
-    async def hooked(engine: Any, user_id: Any) -> AsyncIterator[Any]:
+    async def hooked(engine: Any, user_ids: Any) -> AsyncIterator[Any]:
         if armed["on"]:
             armed["on"] = False
             assert (await patch_task(admin, task_id, {"team_id": str(DATA)})).status == 200
-        async with real(engine, user_id) as pair:
+        async with real(engine, user_ids) as pair:
             yield pair
 
-    monkeypatch.setattr(access_module, "actor_snapshot", hooked)
+    monkeypatch.setattr(access_module, "actors_snapshot", hooked)
     token = await token_of(world, app, "contributor")
     async with live_client(url, token) as client:
         await subscribed(client, "u", user_topic(world.users["contributor"]))
