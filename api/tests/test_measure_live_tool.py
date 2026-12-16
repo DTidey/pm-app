@@ -9,18 +9,21 @@ from __future__ import annotations
 import argparse
 import asyncio
 import re
+import uuid
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from starlette.websockets import WebSocket
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 import measure.__main__ as measure_main
-from measure import backoff, clients, phases, probes, watch_probe
+from measure import backoff, burst_child, clients, phases, probes, watch_probe
 from measure.__main__ import burst_case, burst_phases, problems, spread_problems, with_topics
 from measure.clients import Window, reload_paths, window_reloads
 from measure.phases import (
@@ -33,7 +36,12 @@ from measure.phases import (
     stall_report,
 )
 from measure.workload import Account
+from pm.auth.sessions import SessionLimits
+from pm.live.connection import LiveConnection
 from pm.live.handoff import BATCH_BYTES
+from pm.live.protocol import CloseReason, MessageGate
+from pm.live.registry import LiveRegistry
+from pm.live.stats import LiveStats
 
 
 # Finding 5: one reload for each named column, as web/src/useLiveBoard.ts does
@@ -299,6 +307,7 @@ async def test_child_job_round_trip() -> None:
         "open_at_end": [],
         "reloads": 0,
         "reload_failures": 0,
+        "reload_failures_by_kind": {},
         "errors": 0,
     }
 
@@ -368,7 +377,9 @@ def test_watch_probe_report() -> None:
 
 def _case_context() -> phases.Context:
     """A burst case context with the closures of an earlier case already counted."""
-    ctx = SimpleNamespace(open_errors=0, closures=probes.KeptCounter(), live=[])
+    ctx = SimpleNamespace(
+        open_errors=0, closures=probes.KeptCounter(), live=[], samples=probes.Samples()
+    )
     ctx.closures.update({"unavailable": 7})  # an earlier case: not counted in this one
     return cast(phases.Context, ctx)
 
@@ -554,3 +565,170 @@ async def test_stress_drain_timeout_stops_the_next_case(monkeypatch: pytest.Monk
     )
     assert ran == ["burst", "burst_all_at_once"] and inconclusive is None
     assert "did not run" in windows[1].notes["stopped"]
+
+
+# ---- packet 055: Codex round 3 findings 2 to 5 and round 1 finding 5 of packet 053 ----
+
+
+def _client(topics: list[str] | None = None) -> clients.LiveClient:
+    return clients.LiveClient("ws://x/api/v1/live", "o", "token", topics or [], clients.Frames())
+
+
+# AC8: a reload that raises is a failed reload, and `close_all()` gives it to the case record
+async def test_reload_exception_is_counted() -> None:
+    async def broken(token: str, topic: str, column: str | None) -> None:
+        raise RuntimeError("reload broke")
+
+    client = _client(["project-board:p"])
+    client.loads.append(asyncio.create_task(client._load(broken, "project-board:p", None)))
+    ctx = cast(phases.Context, SimpleNamespace(live=[client], reload_failures=[]))
+    await phases.close_all(ctx)
+    assert [kind for _, kind in ctx.reload_failures] == ["exception"]
+    # Adversarial: an OSError (a reset reload) is no longer silent either
+    reset = _client()
+
+    async def refused(token: str, topic: str, column: str | None) -> None:
+        raise ConnectionResetError
+
+    await reset._load(refused, "user:u", None)
+    assert [kind for _, kind in reset.failed_loads] == ["exception"]
+
+
+# AC8: a reload that has not ended 10 seconds after the close is a failed reload. A reload that
+# ends in time is not
+async def test_unfinished_reload_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.2)
+    client = _client()
+
+    async def never() -> None:
+        await asyncio.Event().wait()
+
+    hung = asyncio.create_task(never())
+    quick = asyncio.create_task(asyncio.sleep(0.05))
+    client.loads += [hung, quick]
+    await client.close()
+    assert [kind for _, kind in client.failed_loads] == ["unfinished"]
+    assert hung.cancelled() or hung.cancelling()
+    assert quick.done() and not quick.cancelled()
+
+
+class _ChildClient:
+    """A child client whose one reload raised."""
+
+    errors = 0
+
+    def __init__(self, *args: object) -> None:
+        self.failed_loads = [(0.0, "exception")]
+
+    async def open(self, refetch: object) -> float:
+        return 0.1
+
+    def is_open(self) -> bool:
+        return True
+
+    async def close(self) -> None:
+        return None
+
+
+# AC8: the child process counts a reload that raised as well as a reload with a wrong status
+async def test_child_counts_reload_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "LiveClient", _ChildClient)  # the module of the child too
+    job = {
+        "url": "ws://127.0.0.1:9/api/v1/live",
+        "origin": "o",
+        "clients": [{"token": "t", "topics": ["user:u"]}],
+        "delays": None,
+        "hold_seconds": 0.0,
+    }
+    result = await burst_child.run(job)
+    assert result["reload_failures"] == 1
+    assert result["reload_failures_by_kind"] == {"exception": 1}
+
+
+# AC9: a server that closes the TCP connection without an HTTP answer gives `InvalidMessage`. The
+# client counts as refused, and the tool goes on
+async def test_invalid_message_is_a_refused_client() -> None:
+    async def hang_up(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.close()
+
+    server = await asyncio.start_server(hang_up, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        client = clients.LiveClient(
+            f"ws://127.0.0.1:{port}/api/v1/live", "o", "token", [], clients.Frames()
+        )
+        assert await client.open(lambda *args: asyncio.sleep(0)) is None
+    assert client.refused == 1 and not client.is_open()
+
+
+# AC10: a handshake that the server is still accepting keeps the drain open
+async def test_drain_waits_for_handshakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phases, "SETTLE_SECONDS", 0.1)
+    registry = LiveRegistry(cast(AsyncEngine, None), SessionLimits(60, 60), LiveStats())
+    ctx = cast(phases.Context, SimpleNamespace(app=SimpleNamespace(state=_State(registry))))
+    with registry.waiting() as place:
+        assert place and len(registry) == 0
+        assert await phases.settled(ctx) is False
+    assert await phases.settled(ctx) is True
+
+
+class _State:
+    def __init__(self, registry: LiveRegistry) -> None:
+        self.live_registry = registry
+
+
+# AC11: the probe names the check that asked for each `unavailable` close. Here the real deadline
+# timer fails closed on an unreachable database. Only the request that decides the reason counts
+async def test_close_sources_are_recorded() -> None:
+    unreachable = create_async_engine(
+        "postgresql+psycopg://nobody@127.0.0.1:9/none", connect_args={"connect_timeout": 1}
+    )
+    try:
+        with probes.installed() as samples:
+            connection = LiveConnection(
+                cast(WebSocket, SimpleNamespace()),
+                unreachable,
+                SessionLimits(60, 60),
+                uuid.uuid4(),
+                uuid.uuid4(),
+                LiveStats(),
+                MessageGate(),
+            )
+            await connection._watch_deadline()
+            connection.request_close(CloseReason.UNAVAILABLE)  # a later request: not counted
+            other = LiveConnection(
+                cast(WebSocket, SimpleNamespace()),
+                unreachable,
+                SessionLimits(60, 60),
+                uuid.uuid4(),
+                uuid.uuid4(),
+                LiveStats(),
+                MessageGate(),
+            )
+            other.request_close(CloseReason.SLOW_CLIENT)  # another reason: not counted
+    finally:
+        await unreachable.dispose()
+    assert connection.closing
+    assert measure_main.close_sources(samples, 0.0) == {"_watch_deadline": 1}
+    # After the block the real method is back
+    assert LiveConnection.request_close.__qualname__ == "LiveConnection.request_close"
+
+
+# AC11 (round 1 finding 5 of packet 053): each burst case names its reload path
+async def test_burst_case_names_its_reload_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _case_context()
+    _patch_case(monkeypatch, ctx, errors=0, closures={})
+
+    async def child(*args: object) -> dict[str, object]:
+        return {"times": [0.5, 0.5], "open_at_end": [True, True], "errors": 0}
+
+    monkeypatch.setattr(phases, "child_burst", child)
+    made = {"limit": ["limit"]}
+    paths = {}
+    for name in ("burst", "burst_all_at_once", "burst_all_at_once_process"):
+        notes = await burst_case(ctx, name, _TOKENS, _TOPICS, made, _OPTIONS)
+        paths[name] = notes["reload_path"]
+        assert notes["unavailable_sources"] == {}
+    assert paths["burst"] == paths["burst_all_at_once"] == measure_main.IN_PROCESS_RELOAD
+    assert paths["burst_all_at_once_process"] == measure_main.CHILD_RELOAD

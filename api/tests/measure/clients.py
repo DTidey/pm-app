@@ -8,6 +8,8 @@ A normal client acts like the web client (round 2, finding 5):
   not restart. When it ends, each named column gets one reload, or the task reloads once:
   web/src/useLiveBoard.ts lines 2-5 and 48-75, web/src/useLiveTask.ts lines 2-4.
 - Every reload is a background request with no user marker.
+- Packet 055: a reload that raises an exception counts as failed (`exception`). A reload that has
+  not ended 10 seconds after the close of its client counts as failed too (`unfinished`).
 A slow client is a raw socket that subscribes to a board and then never reads (as in
 api/tests/test_live_backpressure.py), so the server fills its buffers (R-038).
 """
@@ -25,7 +27,7 @@ from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.client import ClientProtocol
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from websockets.http11 import Response
 from websockets.protocol import State
 from websockets.typing import Origin, Subprotocol
@@ -37,6 +39,7 @@ from pm.live.protocol import SUBPROTOCOL
 
 DEBOUNCE_SECONDS = 0.3  # C (DEC-31.4): the refetch debounce of each view
 OPEN_SECONDS = 30.0
+RELOAD_END_SECONDS = 10.0  # packet 055: a reload that runs longer after the close has failed
 EVENT_TYPES = {"column.changed", "task.changed", "task.left_board", "view.refetch"}
 
 # (token, topic, column): a column reload, or the whole view when the column is None
@@ -97,6 +100,8 @@ class LiveClient:
         self.refused: int = 0
         self.errors: int = 0
         self.loads: list[asyncio.Task[None]] = []
+        # Packet 055: (monotonic time, `exception` or `unfinished`) of each failed reload
+        self.failed_loads: list[tuple[float, str]] = []
 
     async def open(self, refetch: Refetch) -> float | None:
         """Connect, send `hello` and every subscription. Return the seconds until the last
@@ -110,7 +115,9 @@ class LiveClient:
                 additional_headers={"Cookie": f"{SESSION_COOKIE}={self.token}"},
                 open_timeout=OPEN_SECONDS,
             )
-        except InvalidStatus, OSError, TimeoutError:
+        except InvalidHandshake, OSError, TimeoutError:
+            # Packet 055: every refused or broken handshake, also an `InvalidMessage`, is a failed
+            # client and does not stop the tool
             self.refused += 1
             return None
         subs = {f"s{index}": topic for index, topic in enumerate(self.topics)}
@@ -187,8 +194,10 @@ class LiveClient:
             await self._load(refetch, topic, column)
 
     async def _load(self, refetch: Refetch, topic: str, column: str | None) -> None:
-        with contextlib.suppress(OSError):
+        try:
             await refetch(self.token, topic, column)
+        except Exception:  # packet 055: a failed reload, not a lost one
+            self.failed_loads.append((time.monotonic(), "exception"))
 
     async def close(self) -> None:
         if self.client is not None:
@@ -199,7 +208,15 @@ class LiveClient:
             # check of the case (`phases.settled`) then decides.
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(self.reader, OPEN_SECONDS)
-        for load in self.loads:
+        await self._end_loads()
+
+    async def _end_loads(self) -> None:
+        """Packet 055: give each reload 10 seconds to end. One that does not end has failed."""
+        if not self.loads:
+            return
+        _, pending = await asyncio.wait(self.loads, timeout=RELOAD_END_SECONDS)
+        for load in pending:
+            self.failed_loads.append((time.monotonic(), "unfinished"))
             load.cancel()
 
 

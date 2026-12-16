@@ -6,6 +6,9 @@ The probe wraps the engine of the `AccessWatcher` (`watcher.engine`). It keeps:
   examined users and subscriptions, and the pool wait inside it
 - each fail-closed moment of AC-27 rule 18.
 The query time of an examination is its time minus its pool waits.
+
+Packet 055: `connection_pool_timed()` times each checkout of the live connection pool (the
+deadline timer, the subscribe check, the hand-off and the queue screen) with the same wrapper.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from typing import Any
 from measure.stats import Summary
 from pm.live import access
 from pm.live.access import AccessWatcher, Entry, Examination
+from pm.live.registry import LiveRegistry
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,31 @@ class TimedEngine:
             if not got:  # the bound cancelled the wait before a connection came
                 ended = time.monotonic()
                 self._samples.unfinished_pool_waits.append((ended, (ended - started) * 1000))
+
+
+@contextlib.contextmanager
+def connection_pool_timed(registry: LiveRegistry) -> Iterator[WatchSamples]:
+    """Packet 055: time each checkout of the live connection pool. Each connection that opens
+    inside the block gets the timed engine. Only `pool_waits` and `unfinished_pool_waits` fill."""
+    samples = WatchSamples()
+    real = registry.connection_engine
+    registry.connection_engine = TimedEngine(real, samples)  # type: ignore[assignment]
+    try:
+        yield samples
+    finally:
+        registry.connection_engine = real
+
+
+def pool_report(samples: WatchSamples, start: float, end: float) -> dict[str, Any]:
+    """The checkout waits of the live connection pool in one phase window (packet 055)."""
+    return {
+        "pool_wait": Summary.of(
+            [ms for at, ms in samples.pool_waits if start <= at < end]
+        ).as_dict(),
+        "unfinished_pool_wait": Summary.of(
+            [ms for at, ms in samples.unfinished_pool_waits if start <= at < end]
+        ).as_dict(),
+    }
 
 
 LAG_INTERVAL_SECONDS = 0.05
