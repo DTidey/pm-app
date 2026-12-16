@@ -793,3 +793,67 @@ Question for David (packet 055):
   - A (recommended). The handshake admission already reads the session on the request pool. The same query can also read the time left. The deadline timer then starts from that value and reads the session again only at the deadline. A burst then makes 100 fewer reads in the live connection pool at the worst moment.
   - B. A larger live connection pool, for example 30. Each API process then needs up to 49 connections, and OI-13 must allow them.
   - C. Accept the stress result. The spread case passes, and the web client spreads every reconnect since packet 053.
+- David answered on 2026-12-16: option A. Section 14.6 records round 2.
+
+### 14.6 Round 2: the first deadline from the admission read
+Change:
+- The handshake admission reads the session on the request pool anyway. Its query now also reads the seconds left until the earlier session deadline.
+- The deadline timer starts from that value. It makes no read when a connection opens, and it reads the session only at each deadline.
+- The live connection pool stays at 15 connections. The measurements below gave no reason to change it.
+- The burst tool starts the 10-second reload grace when the socket closes (Codex finding 2).
+
+`make measure-live`: run on 2026-12-16, start 18:15 UTC, on a new PostgreSQL 17.12 test container with TLS. Load average 1.7 before the run and 3.2 after it. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected | Subscribed | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 1 | 100 of 100 | 90 of 90 | 263.4 / 1,174.2 / 1,464.4 | 102 `disconnected`, 2 `rate_limit` | none | 972.5 |
+| Spread (verdict) | 2 | 100 of 100 | 90 of 90 | 131.2 / 285.8 / 339.0 | 102 `disconnected`, 2 `rate_limit` | none | 473.7 |
+| All at once, server process (stress) | 1 | 82 of 100 | 76 of 90 | 1,791.2 / 2,229.0 / 2,239.3 | 82 `disconnected`, 18 `unavailable` | 18 `_watch_deadline` | 651.5 |
+| All at once, server process (stress) | 2 | 100 of 100 | 90 of 90 | 1,539.4 / 1,919.8 / 1,942.0 | 100 `disconnected` | none | 1,888.7 |
+| All at once, separate process (stress) | 1 | 73 of 100 | 72 of 90 | 1,669.9 / 2,093.0 / 2,109.3 | 73 `disconnected`, 27 `unavailable` | 27 `_watch_deadline` | 931.0 |
+| All at once, separate process (stress) | 2 | 100 of 100 | 90 of 90 | 1,480.0 / 2,044.0 / 2,072.1 | 100 `disconnected` | none | 1,001.1 |
+
+Checkout wait of the live connection pool:
+
+| Phase | Round | Checkouts | Wait p50 / p95 / max (ms) | Waits that ended without a connection, count and p50 (ms) |
+|---|---|---|---|---|
+| Burst, spread | 1 | 1,279 | 36.8 / 481.1 / 979.9 | 1, 66.2 |
+| Burst, spread | 2 | 1,187 | 7.4 / 231.0 / 296.4 | 5, 296.7 |
+| Burst, all at once | 1 | 1,429 | 96.4 / 660.9 / 1,735.0 | 34, 1,000.0 |
+| Burst, all at once | 2 | 1,577 | 178.7 / 683.1 / 1,308.1 | 0 |
+| Burst, all at once, separate process | 1 | 1,302 | 81.1 / 658.9 / 1,729.8 | 42, 1,001.7 |
+| Burst, all at once, separate process | 2 | 1,500 | 145.4 / 578.8 / 1,578.0 | 0 |
+
+- The whole run had no `unavailable` closure: 342 `disconnected`, 2 `rate_limit` and 1 `slow_client` (the stall phase).
+- The close-source probe recorded no `unavailable` close request in any burst case.
+- The spread case margins: the pool wait maximum was 296.4 ms against the 1-second bound of a timer read. The write response p95 was 473.7 ms against the 1,000 ms threshold.
+- The spread case drew the same first delays as in round 1 (seed 53). The oversized-message and rate checks closed with 1009 and 1008.
+- No view reload failed in any case, also with the new grace rule. The child process reloaded 1,618 views with no failure.
+- No phase had a fail-closed moment of the access check. The live check pool wait stayed at most 21.4 ms. The stall phase applied every hand-off bound.
+- The pool probe saw 5 checkout waits in the spread case that ended without a connection. No close followed from them. The probe does not name their caller.
+- The stress cases still slow the writes. The write response p95 was 1,888.7 ms in the server-process case. The stress cases give no verdict.
+- In the server-process stress case, the slowest examination of the access check took 2,003.7 ms. It finished, but at its 2-second bound.
+
+R-038 check, round 2:
+
+| Check | Result | Threshold | Verdict |
+|---|---|---|---|
+| Reconnect burst, spread | 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload, no write with `503`. Every case drained | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
+
+`make measure-at130`: run on 2026-12-16, run ID `2299ab20ce2c`. The Playwright test passed in 3.3 minutes. The runner found no problem. The cleanup left no container, network, volume, image tag or folder.
+
+| Measurement | Round | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Result |
+|---|---|---|---|---|---|---|---|
+| Live interval, whole sample (AT-130.1) | 1 | 200 | 406.4 | 676.7 | 5,005.4 | 0 | Pass |
+| Live interval, whole sample (AT-130.1) | 2 | 200 | 403.5 | 634.2 | 4,937.4 | 0 | Pass |
+| Save time, every change (AT-130.14) | 2 | 200 | 42.7 | 95.0 | 907.5 | 0 | Pass |
+| Normal changes | 2 | 180 | 363.9 | 586.2 | 634.2 | 0 | - |
+| During a reconnect (AT-130.7) | 2 | 10 | 2,642.3 | 4,937.4 | 4,937.4 | 0 | - |
+
+- The 10 reconnect changes took 1,513.2 to 4,937.4 ms. All 10 saved inside their reconnect window, 33 to 46 ms after the close.
+- The workload of the run: 1,285 requests in 202 seconds, 208 writes. The write response p95 of the workload was 41.1 ms.
+
+Verdict, round 2:
+- R-038 reconnect burst: Pass.
+- AT-130: Pass for the scoped rerun only. AT-130.11 to AT-130.13 stay open (decision Q3).
+- The stress cases lost no connection in round 2. One run is one sample. The examination and the write times of the stress cases stay open risks.

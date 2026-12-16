@@ -216,6 +216,13 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
 - So the expected result of the brief holds only in part. The spread case passes, but the stress cases lose connections through a moved check, the deadline timer.
 - This packet tries no second design. Refer to "Questions for David".
 
+Round 2 (option A), record section 14.6:
+- `make measure-live` (start 18:15 UTC): exit status 0, no problem. R-038 burst: Pass.
+- Every case reconnected 100 of 100 clients and subscribed 90 of 90. The close-source probe recorded no `unavailable` close request in any case.
+- Spread case margins: pool wait maximum 296.4 ms against the 1-second timer bound. Write response p95 473.7 ms against 1,000 ms.
+- The live connection pool stays at 15. The stress cases had no checkout wait that ended without a connection.
+- `make measure-at130` (run `2299ab20ce2c`): Pass for the scoped rerun. Whole sample p95 634.2 ms, n 200, 0 misses.
+
 ## Questions for David
 - Answered on 2026-12-16: option A. Round 2 builds it.
 - **The deadline timer in an all-at-once burst.** Options:
@@ -224,14 +231,19 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
   - C. Accept the stress result. The spread case passes, and the web client spreads every reconnect since packet 053.
 
 ## Open risks
-- The size of 15 is a share. Many live connections that open at the same moment wait for each other in this pool. A deadline timer read that waits more than 1 second still closes its connection.
-  - Measured: the all-at-once stress cases lost 18 and 27 of 100 connections in this way (section 14 of the record).
-  - The spread case reached a pool wait of 979.9 ms, against the 1-second bound of the timer. Its write response p95 was 972.5 ms, against the 1,000 ms threshold.
+- The size of 15 is a share. Many live connections that open at the same moment wait for each other in this pool.
+  - Round 1: the all-at-once stress cases lost 18 and 27 of 100 connections through the timer read at connect time.
+  - Round 2 removes that read. The stress cases lost no connection. The stress pool wait still reached 1.3 to 1.6 seconds.
+  - A timer read at a deadline that waits more than 1 second still closes its connection. In a burst, few deadlines come at the same moment.
+- The stress cases slow the writes: a write response p95 of 1,888.7 ms in round 2. They give no verdict.
+- In the round 2 server-process stress case, the slowest examination took 2,003.7 ms. It finished, but at its 2-second bound.
+- One measurement run is one sample of the machine load.
 - The handshake admission still waits for the request pool. Under a full request pool a handshake can take longer, but it does not fail closed.
-- The examination opens one snapshot for each user. Under burst load its p95 was 1.1 to 1.4 seconds for 20 users, against a 2-second bound (packet 053).
+- The examination opens one snapshot for each user. Under burst load its p95 was 1.1 to 2.0 seconds for 20 users, against a 2-second bound (packets 053 and 055).
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 
 ## Follow-ups
+- Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it.
 - A set-based examination across users, if the number of users with subscriptions grows.
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool. None of them gives a verdict.

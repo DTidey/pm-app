@@ -182,7 +182,7 @@
 
 ## Why the two reload paths stay, with a label
 - The same-process clients give the spread verdict. A new reload path changes the basis of that verdict and of every earlier round.
-- Each burst case now records its reload path, so a reader can see that the two stress cases differ in the process and in the path.
+- Each burst case now records its reload path. A reader can then see that the two stress cases differ in the process and in the path.
 
 ## Why the tool records the source of each `unavailable` close
 - Packet 053 could only name a "probable source" for the stress-case closures.
@@ -194,5 +194,25 @@
 
 ## Why the stress cases lost more connections, and why no second design
 - The new close-source probe shows that every lost connection came from the deadline timer. The timer reads the session when a connection opens.
-- In an all-at-once burst, 100 timer reads, the subscribe checks and the hand-offs wait for the same 15 connections. 34 and 42 timer reads hit their 1-second bound.
+- In an all-at-once burst, the timer reads and the other checks of 100 connections wait for the same 15 connections. The timer read has a 1-second bound.
+- The pool probe also saw 34 and 42 waits that ended without a connection. It does not name their caller (round 2, Codex finding 4).
 - The brief says to record the cause and not to try a second design. The record and spec 055 ask David to choose: the first deadline from the admission query, a larger pool, or accept the stress result.
+
+# Packet 055, round 2
+
+## Why the first deadline comes from the admission query
+- David chose option A. The admission already reads the session on the request pool, so one more column costs no extra round trip.
+- A new function `check_session_time_left()` runs the same query with that column. `check_session()` stays as it is, because every HTTP request uses it and needs no time left.
+- The router takes the loop time before the read. The timer sleeps until that time plus the seconds left, so it never fires late.
+- A session that ends early, for example by sign-out, still closes through `session_ended` and the reconciliation. The timer read at connect time could not see that case either.
+
+## Why the reload grace starts at the socket close
+- Codex finding 2: a server close in the middle of the hold gave a hung reload a second grace at the cleanup.
+- The client now notes the first close of its socket. A reload that ends after the grace counts as failed, and the cleanup waits only for the rest of the grace.
+
+## Why the record no longer ties the stalled checkouts to the timer
+- Codex finding 4: the pool probe sees a wait that ends without a connection, but not its caller. A close request can also end a wait.
+- Only the close-source probe names a caller. The record now keeps the two statements apart.
+
+## Why the pool stays at 15
+- In round 2 no case lost a connection, and the stress cases had no checkout wait that ended without a connection. The spread case pool wait stayed at most 296.4 ms.
