@@ -243,3 +243,18 @@
 - The new `cancelled` count changes how a burst case counts its reloads, so `make measure-live` ran once.
 - The spread case passed. One stress case lost all 100 connections, because two examinations of the access check passed their 2-second bound.
 - The examination opens one snapshot for each user. A set-based examination is a Follow-up, so the packet records the result and tries no other design.
+
+# Packet 057
+
+## Why test 1 checks one purge, not two
+- Codex asked for separate promises for the account-switch purge and the screen-401 purge. That finding came before packet 051.
+- After packet 051 (DEC-48), a 401 of the old session changes nothing during a switch. The tab holds no current session, so no second purge starts.
+- So the separate promises now prove that exactly one purge runs. With the old shared promise, a wrong `session_changed` recovery also showed B, so the test passed.
+
+## Why test 1 needed two mutations
+- A change to `onSignedOut()` alone did not reach the test. The `api.ts` check maps a 401 of a session that is not current to `failed`, so no screen calls `onSignedOut()`.
+- The mutation that removes both guards starts a second purge. Only the new test detects it.
+
+## Why test 3 keeps the old order
+- In the old order, the apply of the newer `/me` answer advances the generation. That alone stops the switch, so the old order passes without the resume boundary.
+- The new order detects a missing boundary. The old order still covers a purge that ends after the newer answer applied, so it stays as a separate test.
