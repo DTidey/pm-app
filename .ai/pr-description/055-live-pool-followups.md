@@ -11,6 +11,7 @@
 - Burst tool (Codex findings of packet 053): failed and hung reloads count, and every `InvalidHandshake` is a refused client.
   - The drain waits for handshakes in progress. Each case records its reload path and the source of each `unavailable` close.
   - Round 2 (Codex finding 2): the 10-second reload grace starts when the socket closes.
+- Round 3 (Codex finding 1 of `dee3e4b`): the admission and the timer read at each deadline take the loop clock after the pool checkout. A checkout wait no longer makes the timer early.
 - Result, round 2: the spread burst passes. The all-at-once stress cases lost no connection. In round 1 they lost 18 and 27 of 100 through the timer read at connect time.
 
 ## Spec
@@ -42,6 +43,8 @@
 - [x] AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
 - [x] AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
 - [x] AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
+- [x] AC19: When the admission waits 1.5 seconds for a request pool connection, the timer does not read or close before the real deadline. It closes with `session_ended` at that deadline.
+- [x] AC20: A timer read at a deadline waits about 0.7 seconds for a connection of the live connection pool. The timer then makes no early read before the real deadline.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -61,6 +64,14 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 3 checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 3 `make lint`: passed. mypy found no issue in 356 source files. Import-linter kept 4 of 4 contracts.
+- Round 3 `make test`: passed. pytest 3799 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
+- Round 3 `make security` and `make precommit`: passed.
+- Round 3 `make e2e-dev`: 46 passed in 3.4 minutes. `make e2e-clean` ran after it, and nothing remains.
+- Round 3 negative checks: with the round 2 `router.py`, AC19 failed. With the round 2 `connection.py`, AC20 failed. Each timer read early.
+- Round 3: `test_live_timer_admission.py` passed 4 runs in a row.
+- Round 3 moved the clock only, so no new measurement ran. The round 2 numbers below stay the result.
 - Round 2 checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
 - `make lint`: passed. mypy found no issue in 356 source files. Import-linter kept 4 of 4 contracts.
 - `make test`: passed. pytest 3797 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
@@ -99,6 +110,12 @@
 - Finding 4 (the stalled checkouts): fixed. The record states only what the probes confirm.
 - The STE errors: fixed in this draft, in specs 053 and 055 and in the test plan.
 
+## Codex review of `dee3e4b`
+- Finding 1 (the clock before the checkout): fixed in the admission. The generalising check found the same pattern in the timer read at each deadline and fixed it too.
+- Finding 2 (reload counts): a Follow-up, as David decided.
+- Finding 3 (the queue screen in the exhausted-pool test): a Follow-up, as David decided.
+- Round 3 moved the clock only. The pool callers did not change, so no new `make measure-live` or `make measure-at130` run took place.
+
 ## Open Risks
 - The stress pool wait still reached 1.3 to 1.6 seconds in round 2. A timer read at a deadline that waits more than 1 second still closes its connection.
 - The stress cases slow the writes: a write response p95 of 1,888.7 ms in the server-process case. They give no verdict.
@@ -108,6 +125,8 @@
 
 ## Follow-ups
 - Codex finding 3: label the child `OSError` reload apart from a status code.
+- Codex finding 2 of `dee3e4b`: count a late HTTP 500 reload once, and count each column reload of a pending task.
+- Codex finding 3 of `dee3e4b`: make the exhausted-pool test also trigger the queue screen.
 - A set-based examination across users.
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool.

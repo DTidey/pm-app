@@ -14,6 +14,7 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - Round 2 (option A): `pm.auth.sessions.check_session_time_left()` reads the time left in the admission query. The deadline timer starts from it and makes no read when a connection opens.
 - Round 2: `api/tests/test_live_timer_admission.py` (new). `test_live_cancel.py` also caps the admission value. `test_live_close_first.py` stalls the first timer read, which is now the read at the deadline.
 - Round 2: the reload grace of the burst tool starts when the socket closes (Codex finding 2).
+- Round 3: the admission and the timer read at each deadline take the loop clock after the pool checkout. Two new tests in `test_live_timer_admission.py` delay the checkout.
 
 ## Acceptance tests (06)
 - AT-130 (C, 06-delivery-and-acceptance, section 5.14): `make measure-at130` runs the scoped rerun again.
@@ -46,6 +47,8 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - AC16: `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`.
 - AC17: `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close` and `test_late_reload_counts`.
 - AC18: `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6.
+- AC19: `api/tests/test_live_timer_admission.py::test_admission_checkout_wait_does_not_make_the_timer_early`. The test holds every request pool connection for 1.5 seconds.
+- AC20: `api/tests/test_live_timer_admission.py::test_timer_checkout_wait_does_not_make_the_next_read_early`. The test holds every live connection pool connection for 0.7 seconds.
 
 ## Edge cases
 - From spec:
@@ -65,9 +68,12 @@ Path: `docs/test-plans/055-live-pool-followups.md`
   - Round 2: with the router giving no admission value, AC14 fails. The timer then reads at once when the connection opens.
   - Round 2: with the round 1 `clients.py`, both reload grace tests fail. The cleanup started a new grace, and a late reload did not count.
   - Round 2: the close-source test now expects `_read_time_left`, the function that asks for the close after a failed timer read.
+  - Round 3: with the round 2 `router.py`, AC19 failed. The timer read about 1.5 seconds before the deadline.
+  - Round 3: with the round 2 `connection.py`, AC20 failed. The timer read about 0.5 seconds before the deadline.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the load where it is known.
 - The AC5 test holds a barrier at the first query of each check. The deadline timer read has a 1-second bound, so the test starts the timers last.
 - The AC2 test changes access on the owner role, because the request pool is held. The watcher sees the change through its 1-second revision read.
+- Round 3: the AC19 and AC20 tests start only when a holder task has every pool connection. A read a few milliseconds before the deadline can re-arm the timer. So the tests check for early reads, not for a read count.
 - Determinism considerations: the barrier tests use a gate flag, so the background loops of the hub pass through. The tool tests use no database and no Docker, except an unreachable address for the deadline timer.

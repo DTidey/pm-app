@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/055-live-pool-followups.md`  
 **Spec slug:** live-pool-followups  
-**Status:** Done (round 2)  
+**Status:** Done (round 3)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -21,6 +21,8 @@
 - Round 2 (David, 2026-12-16, option A): in round 1 the deadline timer read the session when a connection opened. In the all-at-once burst these reads waited for the live connection pool and closed connections.
   - Now the handshake admission gives the timer its first deadline. The admission already reads the session on the request pool.
   - Round 2 also fixes Codex findings 1, 2 and 4 of the review of `49940e6`, and the STE errors.
+- Round 3 (Codex review of `dee3e4b`, finding 1): the admission took the loop time before the pool checkout. A checkout wait then made the timer fire early.
+  - Now the admission takes the clock after the checkout and before the query. The timer read at each deadline follows the same rule.
 
 ## Requirements covered
 
@@ -87,7 +89,10 @@ The handshake admission keeps the request pool. It is not a fail-closed check (r
 - `check_session_time_left()` runs the query of `check_session()` with one more column: the seconds left until the earlier session deadline.
 - The conditions of the query do not change. So the admission accepts and refuses the same handshakes as before.
 - If the admission read fails or passes the pool timeout, the handshake fails as before. No connection and no timer exist then.
-- The router takes the loop time before the read. The timer sleeps until that time plus the seconds left, so it is never late.
+- The router takes the loop time after the pool checkout and immediately before the query. The timer sleeps until that time plus the seconds left.
+  - The clock comes before the query, so the timer is never late.
+  - The clock comes after the checkout, so a checkout wait does not make the timer early (round 3).
+- The timer read at each deadline follows the same rule. `LiveConnection._time_left()` takes the loop time after its checkout of the live connection pool (round 3).
 - The timer makes no read when the connection opens. At the deadline it reads the session through the live connection pool, as before. A valid session re-arms the timer, because another tab can extend the idle clock (SES-01 item 7).
 - A session can end before the admission deadline, for example after a sign-out or a revocation. Then `session_ended` and the reconciliation close the connection, as before this packet.
 - The deadlines, the 1-second read bound and the fail-closed results do not change.
@@ -163,6 +168,8 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
 - AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
 - AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
+- AC19: When the admission waits 1.5 seconds for a request pool connection, the timer does not read or close before the real deadline. It closes with `session_ended` at that deadline.
+- AC20: A timer read at a deadline waits about 0.7 seconds for a connection of the live connection pool. The timer then makes no early read before the real deadline.
 
 ## Security considerations
 - Auth/authz impact: no change of rules. The moved checks run the same queries with the same runtime role. They keep their fail-closed results and deadlines. A full request pool no longer makes them close a connection.
@@ -203,6 +210,8 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC16 -> `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`
 - AC17 -> `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close`, `test_late_reload_counts`
 - AC18 -> `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6
+- AC19 -> `api/tests/test_live_timer_admission.py::test_admission_checkout_wait_does_not_make_the_timer_early`
+- AC20 -> `api/tests/test_live_timer_admission.py::test_timer_checkout_wait_does_not_make_the_next_read_early`
 
 ## Results (2026-12-16)
 The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
@@ -222,6 +231,8 @@ Round 2 (option A), record section 14.6:
 - Spread case margins: pool wait maximum 296.4 ms against the 1-second timer bound. Write response p95 473.7 ms against 1,000 ms.
 - The live connection pool stays at 15. The stress cases had no checkout wait that ended without a connection.
 - `make measure-at130` (run `2299ab20ce2c`): Pass for the scoped rerun. Whole sample p95 634.2 ms, n 200, 0 misses.
+
+Round 3: the change moved the clock only. The pool callers did not change, so no new measurement ran. The round 2 numbers stay the result.
 
 ## Questions for David
 - Answered on 2026-12-16: option A. Round 2 builds it.
@@ -244,6 +255,8 @@ Round 2 (option A), record section 14.6:
 
 ## Follow-ups
 - Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it.
+- Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure.
+- Codex finding 3 of `dee3e4b`: the exhausted-pool test (AC2) does not trigger the queue screen.
 - A set-based examination across users, if the number of users with subscriptions grows.
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool. None of them gives a verdict.
@@ -258,3 +271,5 @@ Round 2 (option A), record section 14.6:
 - 2026-12-16, round 2: David chose option A. The admission read gives the first deadline. The live connection pool stays at 15.
 - 2026-12-16, round 2: a new function `check_session_time_left()`, not a new field of `ActiveSession`. Every HTTP request uses `check_session()`, and it does not need the time left.
 - 2026-12-16, round 2: the reload grace starts at the first close of the socket. The reader sees a server close, and `close()` marks a close by the tool.
+- 2026-12-16, round 3: the admission and the timer read at each deadline take the loop clock after the pool checkout and before the query.
+- 2026-12-16, round 3: the generalising check found no other pair of a loop clock and a database time left. The hand-off already takes its clock after the checkout. The reconciliation and the access watcher read no time left.

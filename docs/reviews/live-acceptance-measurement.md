@@ -857,3 +857,9 @@ Verdict, round 2:
 - R-038 reconnect burst: Pass.
 - AT-130: Pass for the scoped rerun only. AT-130.11 to AT-130.13 stay open (decision Q3).
 - The stress cases lost no connection in round 2. One run is one sample. The examination and the write times of the stress cases stay open risks.
+
+### 14.7 Round 3: the clock of the timer
+- Codex found that the admission took the loop time before the request pool checkout. A checkout wait then made the timer fire early.
+- Round 3 takes the loop time after the checkout and before the query. The timer read at each deadline follows the same rule.
+- Round 3 moved the clock only. The pool callers did not change, so no new `make measure-live` or `make measure-at130` run took place.
+- The round 2 numbers of section 14.6 stay the result.

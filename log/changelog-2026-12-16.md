@@ -216,3 +216,16 @@
 
 ## Why the pool stays at 15
 - In round 2 no case lost a connection, and the stress cases had no checkout wait that ended without a connection. The spread case pool wait stayed at most 296.4 ms.
+
+# Packet 055, round 3
+
+## Why the clock comes after the checkout
+- PostgreSQL measures the time left when the query runs. A clock taken before the pool checkout adds the checkout wait to the timer start.
+- Then the timer fires early while the session is still valid, and it adds a read on the live pool under load.
+- A clock taken after the checkout and before the query is never later than the database measure, so the timer is still never late.
+- The same rule applies to the timer read at each deadline. Its clock now comes from `_time_left()`, after the checkout of the live connection pool.
+
+## What the generalising check found
+- The hand-off takes its clock after its checkout and before the session step, so it needs no change.
+- The reconciliation reads valid session IDs, not a time left. The access watcher keeps its own fail-closed clock, with no database time.
+- `pm.auth.sessions` reads no loop clock.
