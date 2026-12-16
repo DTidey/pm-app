@@ -131,22 +131,25 @@ async def test_early_expiry_still_closes_on_time(app: FastAPI, world: World, url
 EARLY_MARGIN_SECONDS = 0.1  # the deadline is read from the database, the reads from the host
 
 
-async def hold_connections(engine: AsyncEngine, count: int, seconds: float) -> None:
-    """Hold `count` connections of `engine` for `seconds`, so a checkout waits that long."""
+async def hold_connections(
+    engine: AsyncEngine, count: int, seconds: float, held: asyncio.Event
+) -> None:
+    """Hold `count` connections of `engine` for `seconds` after the last one, so a checkout waits
+    that long. `held` is set when the holder has all of them."""
     async with contextlib.AsyncExitStack() as stack:
         for _ in range(count):
             await stack.enter_async_context(engine.connect())
+        held.set()
         await asyncio.sleep(seconds)
 
 
 @contextlib.asynccontextmanager
 async def checkout_delayed(engine: AsyncEngine, count: int, seconds: float) -> AsyncIterator[None]:
-    """Every connection of a pool is held for `seconds` from the start of the block."""
-    async with contextlib.AsyncExitStack() as stack:  # open them first, so the hold starts at once
-        for _ in range(count):
-            await stack.enter_async_context(engine.connect())
-    holder = asyncio.create_task(hold_connections(engine, count, seconds))
-    await asyncio.sleep(0.05)  # the holder has every connection
+    """Every connection of a pool is held for `seconds` from the start of the block. The block
+    starts only when the holder has every connection, so no checkout of the block gets one."""
+    held = asyncio.Event()
+    holder = asyncio.create_task(hold_connections(engine, count, seconds, held))
+    await asyncio.wait_for(held.wait(), 30.0)
     try:
         yield
     finally:
@@ -167,8 +170,10 @@ async def test_admission_checkout_wait_does_not_make_the_timer_early(
         async with live_client(url, token) as client:
             assert await close_of(client) == (4001, "session_ended")
             closed_at = time.time()
-    assert all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
-    assert len(reads) == 1, reads
+    # No read before the deadline. A read a few milliseconds before it can find the session still
+    # valid and re-arm: the clock comes before the query, so the timer is early by at most the
+    # query time, never late
+    assert reads and all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
     assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
 
 
@@ -193,7 +198,7 @@ async def test_timer_checkout_wait_does_not_make_the_next_read_early(
         async with live_client(url, token) as client:
             assert await close_of(client) == (4001, "session_ended")
             closed_at = time.time()
-    # The first read waits in the checkout. The second read is the read at the real deadline
-    assert len(reads) == 2, (reads, deadline)
-    assert reads[1] >= deadline - EARLY_MARGIN_SECONDS, (reads, deadline)
+    # The first read waits in the checkout. Every later read comes at the real deadline
+    assert len(reads) >= 2, (reads, deadline)
+    assert all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads[1:]), (reads, deadline)
     assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
