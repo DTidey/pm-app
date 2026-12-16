@@ -89,7 +89,7 @@ def record_timer_reads(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     reads: list[float] = []
     real = LiveConnection._time_left
 
-    async def time_left(self: LiveConnection) -> float | None:
+    async def time_left(self: LiveConnection) -> tuple[float, float | None]:
         left = await real(self)
         reads.append(time.monotonic())
         return left

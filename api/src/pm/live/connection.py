@@ -459,9 +459,13 @@ class LiveConnection:
                 self.request_close(refusal)
                 return
 
-    async def _time_left(self) -> float | None:
+    async def _time_left(self) -> tuple[float, float | None]:
+        """(loop time, seconds left or None). Round 3: the clock is taken after the pool checkout,
+        so a checkout wait does not make the timer early, and before the query, which measures
+        the time left, so the timer is never late."""
         async with self._engine.connect() as connection:
-            return await session_time_left(connection, self.session_id, self._limits)
+            started = asyncio.get_running_loop().time()
+            return started, await session_time_left(connection, self.session_id, self._limits)
 
     async def _watch_deadline(self) -> None:
         """Close at the earlier deadline. Re-read the session with database time first, because
@@ -472,19 +476,16 @@ class LiveConnection:
         loop = asyncio.get_running_loop()
         known, self._admitted = self._admitted, None
         while True:
-            if known is not None:
-                (started, left), known = known, None
-            else:
-                started = loop.time()  # before the read, so the timer never fires late
-                read = await self._read_time_left()
-                if read is None:
+            if known is None:
+                known = await self._read_time_left()
+                if known is None:
                     return
-                left = read
+            (started, left), known = known, None
             await asyncio.sleep(max(0.0, started + left - loop.time()))
 
-    async def _read_time_left(self) -> float | None:
-        """The seconds left, or None after a close request: `unavailable` when the read fails or
-        passes its 1-second bound, `session_ended` when the session is no longer valid."""
+    async def _read_time_left(self) -> tuple[float, float] | None:
+        """(loop time, seconds left), or None after a close request: `unavailable` when the read
+        fails or passes its 1-second bound, `session_ended` when the session is no longer valid."""
         reading = asyncio.create_task(self._time_left())
         try:
             # Round 4, finding 2: a bound that does not wait for the query cancel
@@ -495,7 +496,8 @@ class LiveConnection:
         if reading.cancelled() or not reading.done() or reading.exception() is not None:
             self.request_close(CloseReason.UNAVAILABLE)
             return None
-        left = reading.result()
+        started, left = reading.result()
         if left is None:
             self.request_close(CloseReason.SESSION_ENDED)
-        return left
+            return None
+        return started, left

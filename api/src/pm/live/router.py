@@ -36,7 +36,8 @@ RETRY_AFTER_SECONDS = "1"
 class Admission:
     session: ActiveSession
     csrf_token: str = field(repr=False)
-    # Packet 055: (loop time before the read, seconds left until the earlier session deadline).
+    # Packet 055: (loop time after the checkout and before the query, seconds left until the
+    # earlier session deadline).
     # The deadline timer starts from it, so it reads nothing when the connection opens.
     time_left: tuple[float, float]
 
@@ -50,8 +51,10 @@ async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | st
     token = websocket.cookies.get(SESSION_COOKIE)
     if not token:
         return "session"
-    started = asyncio.get_running_loop().time()  # before the read, so the timer is never late
     async with registry.engine.begin() as connection:
+        # Round 3: after the pool checkout, so a checkout wait does not make the timer early.
+        # Before the query, which measures the time left, so the timer is never late.
+        started = asyncio.get_running_loop().time()
         found = await check_session_time_left(
             connection, session_token_hash(token), registry.limits
         )

@@ -9,15 +9,17 @@ session at each deadline, through the live connection pool, as before.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from access_support import World
-from live_pool_support import pool_events
+from live_pool_support import REQUEST_POOL_CONNECTIONS, pool_events
 from live_support import (
     close_of,
     deadline_epoch,
@@ -27,6 +29,7 @@ from live_support import (
     until,
 )
 from pm.auth.sessions import check_session_time_left
+from pm.db.engine import LIVE_CONNECTION_POOL_SIZE
 from pm.live import router as router_module
 from pm.live.connection import LiveConnection
 from pm.live.registry import RECONCILE_QUERY_SECONDS, RECONCILE_SECONDS
@@ -50,7 +53,7 @@ def record_timer_reads(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     reads: list[float] = []
     real = LiveConnection._time_left
 
-    async def time_left(self: LiveConnection) -> float | None:
+    async def time_left(self: LiveConnection) -> tuple[float, float | None]:
         reads.append(time.time())
         return await real(self)
 
@@ -121,3 +124,76 @@ async def test_early_expiry_still_closes_on_time(app: FastAPI, world: World, url
         assert await close_of(client) == (4001, "session_ended")
         closed_at = time.time()
     assert closed_at < deadline + RECONCILE_LIMIT_SECONDS, closed_at - deadline
+
+
+# ---- round 3 (Codex finding 1): the loop clock is taken after the pool checkout ----
+
+EARLY_MARGIN_SECONDS = 0.1  # the deadline is read from the database, the reads from the host
+
+
+async def hold_connections(engine: AsyncEngine, count: int, seconds: float) -> None:
+    """Hold `count` connections of `engine` for `seconds`, so a checkout waits that long."""
+    async with contextlib.AsyncExitStack() as stack:
+        for _ in range(count):
+            await stack.enter_async_context(engine.connect())
+        await asyncio.sleep(seconds)
+
+
+@contextlib.asynccontextmanager
+async def checkout_delayed(engine: AsyncEngine, count: int, seconds: float) -> AsyncIterator[None]:
+    """Every connection of a pool is held for `seconds` from the start of the block."""
+    async with contextlib.AsyncExitStack() as stack:  # open them first, so the hold starts at once
+        for _ in range(count):
+            await stack.enter_async_context(engine.connect())
+    holder = asyncio.create_task(hold_connections(engine, count, seconds))
+    await asyncio.sleep(0.05)  # the holder has every connection
+    try:
+        yield
+    finally:
+        await holder
+
+
+# Round 3 (Codex finding 1): the admission waits 1.5 seconds for a request pool connection. The
+# timer still starts from the time of the query, so it neither reads nor closes before the real
+# deadline. With the clock taken before the checkout, it read 1.5 seconds early
+async def test_admission_checkout_wait_does_not_make_the_timer_early(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads = record_timer_reads(monkeypatch)
+    token = await token_of(world, app, "contributor")
+    await set_absolute_deadline(world.engine, token, 3.5)
+    deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
+    async with checkout_delayed(app.state.engine, REQUEST_POOL_CONNECTIONS, 1.5):
+        async with live_client(url, token) as client:
+            assert await close_of(client) == (4001, "session_ended")
+            closed_at = time.time()
+    assert all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
+    assert len(reads) == 1, reads
+    assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
+
+
+# Round 3, generalising check: the timer read at a deadline waits about 0.7 seconds for a live
+# connection pool connection. The next deadline still comes from the time of the query, so the
+# timer makes no early read before the real deadline
+async def test_timer_checkout_wait_does_not_make_the_next_read_early(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads = record_timer_reads(monkeypatch)
+
+    async def admitted_soon(connection: Any, *args: Any) -> Any:  # the first deadline at once
+        found = await check_session_time_left(connection, *args)
+        return None if found is None else (found[0], min(found[1], 0.1))
+
+    monkeypatch.setattr(router_module, "check_session_time_left", admitted_soon)
+    token = await token_of(world, app, "contributor")
+    await set_absolute_deadline(world.engine, token, 3.0)
+    deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
+    engine: AsyncEngine = app.state.live_connection_engine
+    async with checkout_delayed(engine, LIVE_CONNECTION_POOL_SIZE, 0.7):
+        async with live_client(url, token) as client:
+            assert await close_of(client) == (4001, "session_ended")
+            closed_at = time.time()
+    # The first read waits in the checkout. The second read is the read at the real deadline
+    assert len(reads) == 2, (reads, deadline)
+    assert reads[1] >= deadline - EARLY_MARGIN_SECONDS, (reads, deadline)
+    assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
