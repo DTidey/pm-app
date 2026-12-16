@@ -39,6 +39,9 @@ def test_architecture_names_the_rule_and_the_pools() -> None:
     assert f"the live connection pool {engine.LIVE_CONNECTION_POOL_SIZE}" in connections
     assert f"the live check pool {engine.LIVE_CHECK_POOL_SIZE}" in connections
     assert "(added 2026-12-16, packets 053 and 055)" in connections
+    # Round 2: the timer uses the pool only at a deadline
+    assert "the deadline timer at each deadline" in connections
+    assert "the timer reads nothing when a connection opens" in connections
 
 
 # AC12: spec 025 names the same rule, pools and total
@@ -49,6 +52,8 @@ def test_spec_025_names_the_rule_and_the_pools() -> None:
     assert f"| Live connection pool | {engine.LIVE_CONNECTION_POOL_SIZE} connections" in text
     assert f"each API process needs at most {TOTAL} connections" in text
     assert f"Each API process needs up to {TOTAL} connections" in text
+    assert "The deadline timer at each deadline" in text
+    assert "The admission read gives the first deadline" in text
 
 
 # AC12: spec 053 and the engine docstrings name 3 live check connections, not 2

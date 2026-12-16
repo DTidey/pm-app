@@ -7,9 +7,13 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - `api/src/pm/main.py`, `live/registry.py` and `live/router.py`: each live connection gets the live connection engine. Its deadline timer, subscribe check, hand-off and queue screen use it.
 - `api/tests/test_live_connection_engine.py` (new) and `api/tests/live_pool_support.py` (new, shared helpers).
 - `api/tests/test_live_access_engine.py`: the loss test tags each checkout with its check. The helpers moved to `live_pool_support.py`.
-- `api/tests/measure/`: the reload failures, the handshake failures, the drain check, the reload path label, the close sources and the pool wait of the live connection pool.
+- `api/tests/measure/`: the reload failures, the handshake failures and the drain check.
+  - Also the reload path label, the close sources and the pool wait of the live connection pool.
 - `tests/test_live_pool_docs.py` (new): the pool sizes and the delay rule in the documents.
 - Docs: spec 053, spec 025 and `docs/ARCHITECTURE.md` 6.8.
+- Round 2 (option A): `pm.auth.sessions.check_session_time_left()` reads the time left in the admission query. The deadline timer starts from it and makes no read when a connection opens.
+- Round 2: `api/tests/test_live_timer_admission.py` (new). `test_live_cancel.py` also caps the admission value. `test_live_close_first.py` stalls the first timer read, which is now the read at the deadline.
+- Round 2: the reload grace of the burst tool starts when the socket closes (Codex finding 2).
 
 ## Acceptance tests (06)
 - AT-130 (C, 06-delivery-and-acceptance, section 5.14): `make measure-at130` runs the scoped rerun again.
@@ -37,6 +41,11 @@ Path: `docs/test-plans/055-live-pool-followups.md`
 - AC11: `api/tests/test_measure_live_tool.py`: `test_close_sources_are_recorded` and `test_burst_case_names_its_reload_path`.
 - AC12: `tests/test_live_pool_docs.py`: `test_architecture_names_the_rule_and_the_pools`, `test_spec_025_names_the_rule_and_the_pools` and `test_live_check_pool_size_is_named_correctly`. `tests/test_repo_config.py::test_requirement_documents_keep_crlf` still passes.
 - AC13: `docs/reviews/live-acceptance-measurement.md`, section 14.
+- AC14: `api/tests/test_live_timer_admission.py::test_timer_starts_from_admission_without_pool_checkout`.
+- AC15: `api/tests/test_live_timer_admission.py::test_timer_closes_at_the_admission_deadline`.
+- AC16: `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`.
+- AC17: `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close` and `test_late_reload_counts`.
+- AC18: `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6.
 
 ## Edge cases
 - From spec:
@@ -53,6 +62,9 @@ Path: `docs/test-plans/055-live-pool-followups.md`
   - A later `unavailable` request on a closing connection, and a close for another reason, do not count as a source.
   - AC3 shows that the new pool does not hide a database loss. Each moved check fails closed on its own.
   - The live pool tests passed 3 runs in a row.
+  - Round 2: with the router giving no admission value, AC14 fails. The timer then reads at once when the connection opens.
+  - Round 2: with the round 1 `clients.py`, both reload grace tests fail. The cleanup started a new grace, and a late reload did not count.
+  - Round 2: the close-source test now expects `_read_time_left`, the function that asks for the close after a failed timer read.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the load where it is known.

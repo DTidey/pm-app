@@ -731,7 +731,7 @@ Run on 2026-12-16, start 16:37 UTC, on a new PostgreSQL 17.12 test container wit
 
 Checkout wait of the live connection pool:
 
-| Phase | Checkouts | Wait p50 / p95 / max (ms) | Waits ended by a bound, count and p50 (ms) |
+| Phase | Checkouts | Wait p50 / p95 / max (ms) | Waits that ended without a connection, count and p50 (ms) |
 |---|---|---|---|
 | Steady | 1,195 | 3.3 / 7.5 / 86.6 | 0 |
 | Slow clients | 755 | 3.2 / 6.0 / 94.8 | 0 |
@@ -753,12 +753,18 @@ R-038 check:
 | Reconnect burst, spread | 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload, no write with `503`. Every case drained | Every connection reconnects. No write gets `503`. No `unavailable` closure | Pass |
 
 ### 14.3 Why the stress cases still lose connections
-- Every `unavailable` closure of the stress cases came from `_watch_deadline`, the deadline timer. The subscribe check, the hand-off and the closure deadline closed no connection.
-- The timer reads the session at once when a connection opens. In an all-at-once burst, 100 timer reads, the subscribe checks and the hand-offs of 100 connections all wait for the 15 connections of the pool.
-- 34 and 42 checkouts waited until the 1-second bound of the timer read ended them. Each of these timers then closed its connection.
+What the probes confirm:
+- The close-source probe names `_watch_deadline`, the deadline timer, for every `unavailable` close request of the stress cases: 18 and 27.
+- It names no other function. The subscribe check, the hand-off and the closure deadline asked for no `unavailable` close.
+- The pool probe saw 34 and 42 checkout waits that ended without a connection. Most of these waits ended after about 1 second (p50 1,000.0 and 1,001.7 ms).
+- The pool probe does not name the caller of a wait. A bound or a close request can end a wait. So the record does not tie these waits to the timer.
+
+What follows from the code (round 1):
+- The timer read the session when a connection opened, with a 1-second bound. A read that did not end in time closed the connection with `unavailable`.
+- In an all-at-once burst, these reads and the other checks of 100 connections wait for the same 15 connections.
 - The access check and the reconciliation did not fail. Their own pool of 3 connections waited at most 20.8 ms.
 - The stress cases lost more connections than in round 3 (section 13): 18 and 27, against 9 and 5. The round 3 tool had no source probe, so the round 3 sources are not known.
-- One likely reason: in round 3 the per-connection checks shared the request pool with the board loads in arrival order. Now the 15 connections serve only these checks, and about 1,300 to 1,400 checkouts come in each 30-second case.
+- The probes do not show why round 1 lost more connections than round 3. About 1,300 to 1,400 checkouts of the live connection pool came in each 30-second case.
 - The spread case is also closer to the limit of the timer. Its pool wait reached 979.9 ms, against the 1-second bound. Its write response p95 was 972.5 ms, against the 1,000 ms threshold.
 - Spec 055 decides that this packet tries no second design. Refer to the question below.
 

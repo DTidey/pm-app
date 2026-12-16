@@ -538,7 +538,7 @@ Limits (P, ARCHITECTURE.md 6.8, Decision 12):
 | Refetch debounce | 300 ms (C, DEC-31.4) | - |
 | Reconnect backoff | 1 to 30 seconds with full jitter. The first window is 1 to 5 seconds (packet 053) | - |
 | Live check pool | 3 connections, no overflow (packet 053). The access check and the session reconciliation | The check fails closed after its bound |
-| Live connection pool | 15 connections, no overflow (packet 055). The deadline timer, the subscribe check, the hand-off and the queue screen of each connection | The check fails closed after its bound, for its own connection |
+| Live connection pool | 15 connections, no overflow (packet 055). The deadline timer at each deadline, the subscribe check, the hand-off and the queue screen of each connection. The admission read gives the first deadline | The check fails closed after its bound, for its own connection |
 
 - Connections per user: the documents limit sessions, not users. A user with one browser has one session. New: No separate limit for each user.
 - Heartbeat: P (ARCHITECTURE.md 6.1): The server sends `heartbeat` every 25 seconds. New: The client treats 60 seconds without any frame as a lost connection. The Nginx `proxy_read_timeout 1h` is much more than 25 seconds.
@@ -919,7 +919,7 @@ Each answer is one letter. The recommended option is first.
 - **OI-13 stays open.** Production needs one `LISTEN` connection on a direct or session-pooled connection. The central service owner must confirm this. Without it, live updates cannot run in production.
 - **Outbox lock wait.** DEC-37.10 requires a measurement on the central instance before the Increment 2 live acceptance. A p95 of more than 50 ms starts a review of per-stream ordering (P).
 - **One process.** The hub, the REST API and the `LISTEN` connection share one process (DEC-28.6). A crash drops every connection. Clients recover by reconnect and refetch.
-- **Database connections (packets 053 and 055).** Each API process needs up to 34 connections, and OI-13 must allow them. The live connection pool is a share of 15, not one connection for each check. Many checks at the same moment wait for each other. A deadline timer read that waits more than 1 second closes its connection.
+- **Database connections (packets 053 and 055).** Each API process needs up to 34 connections, and OI-13 must allow them. The live connection pool is a share of 15, not one connection for each check. Many checks at the same moment wait for each other. A deadline timer read that waits more than 1 second closes its connection. Since packet 055 round 2, the timer reads only at a deadline, not when a connection opens.
 - **Site-wide `online` (packet 053).** A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay, because this design requires the reconnect at once.
 - **Blocked WebSocket.** A network path that blocks WebSocket stops live boards. Notifications still poll. No rule makes a board polling fallback necessary.
 - **New dependency.** `websockets` adds supply-chain surface. Dependabot, `pip-audit` and the exact pin limit it.

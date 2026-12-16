@@ -218,7 +218,7 @@ retryDelay(3, () => 1)    -> 30,000 ms
 - The burst child gets the tokens of synthetic test sessions on its standard input, never as process arguments. Its output holds no token.
 - Data exposure or privacy impact: none.
 - File system access impact: none.
-- Network or external service impact: each API process opens up to 3 more connections to PostgreSQL, one for each caller of the live check pool (round 4). Packet 055 corrected this value from 2. The child process of the tool connects only to 127.0.0.1.
+- Network or external service impact: each API process opens up to 3 more connections to PostgreSQL. The live check pool has one for each caller (round 4). Packet 055 corrected this value from 2. The child process of the tool connects only to 127.0.0.1.
 - Dependency or supply-chain impact: none. No new dependency.
 - Security notes for reviewers/testers: the check before send (AC-27 rule 5) stays the primary control. A client sees no event that it cannot read.
 

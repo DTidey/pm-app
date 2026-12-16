@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/055-live-pool-followups.md`  
 **Spec slug:** live-pool-followups  
-**Status:** Done  
+**Status:** Done (round 2)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-16
 
@@ -18,6 +18,9 @@
 - Goal: a full request pool cannot close a live connection through one of its own checks.
 - Goal: the documents name the real values, and the burst tool counts every failure.
 - David asked for this packet on 2026-12-16.
+- Round 2 (David, 2026-12-16, option A): in round 1 the deadline timer read the session when a connection opened. In the all-at-once burst these reads waited for the live connection pool and closed connections.
+  - Now the handshake admission gives the timer its first deadline. The admission already reads the session on the request pool.
+  - Round 2 also fixes Codex findings 1, 2 and 4 of the review of `49940e6`, and the STE errors.
 
 ## Requirements covered
 
@@ -73,12 +76,21 @@ The callers of the live connection pool. Each live connection runs at most three
 
 | Caller | Task of the connection | Bound and fail-closed result |
 |---|---|---|
-| Deadline timer, `session_time_left()` | The timer task | 1 second, then `unavailable` |
+| Deadline timer, `session_time_left()`, at each deadline only | The timer task | 1 second, then `unavailable` |
 | Subscribe check, `subscribe_allowed()` | The reader task | A database error gives `unavailable` |
 | Hand-off, with the check before send | The writer task | A database error gives `unavailable`. A closure that misses its 2-second delivery deadline gives `unavailable` |
 | Queue screen, `screen_queue()` | The writer task, never at the same time as a hand-off | 1 second, then `unavailable` |
 
 The handshake admission keeps the request pool. It is not a fail-closed check (refer to "Out of scope").
+
+### The first deadline of the timer (round 2, option A)
+- `check_session_time_left()` runs the query of `check_session()` with one more column: the seconds left until the earlier session deadline.
+- The conditions of the query do not change. So the admission accepts and refuses the same handshakes as before.
+- If the admission read fails or passes the pool timeout, the handshake fails as before. No connection and no timer exist then.
+- The router takes the loop time before the read. The timer sleeps until that time plus the seconds left, so it is never late.
+- The timer makes no read when the connection opens. At the deadline it reads the session through the live connection pool, as before. A valid session re-arms the timer, because another tab can extend the idle clock (SES-01 item 7).
+- A session can end before the admission deadline, for example after a sign-out or a revocation. Then `session_ended` and the reconciliation close the connection, as before this packet.
+- The deadlines, the 1-second read bound and the fail-closed results do not change.
 
 Why the size is not one connection for each caller:
 - Packet 053 sized the live check pool with one connection for each caller. Its callers are three tasks of the process.
@@ -100,19 +112,25 @@ What production must allow (ARCHITECTURE.md 6.8, OI-13):
 - The live pools can use a transaction-pooling connection pooler, because each check is one short transaction. The `LISTEN` connection cannot (DEC-30.2).
 
 ### The burst tool
-- Round 3 finding 2 (`clients.py:202`): a view reload that raises an exception counts as a failed reload, with the label `exception`. A reload that has not ended 10 seconds after the close of its client counts as `unfinished`.
+- Round 3 finding 2 (`clients.py:202`): a view reload that raises an exception counts as a failed reload, with the label `exception`.
+  - A reload that has not ended 10 seconds after its socket closed counts as `unfinished`.
+  - Round 2 (Codex finding 2 of `49940e6`): the 10 seconds start when the socket closes, not at the cleanup of the tool. A reload that ends after them also counts.
   - The rule applies to the in-process clients and to the clients of the child process.
 - Round 3 finding 3 (`clients.py:113`): every `InvalidHandshake` in the handshake counts as a refused client. `InvalidMessage` and `InvalidStatus` are both kinds of it. The tool goes on.
 - Round 3 finding 4: the drain check also waits for the handshakes that the server is still accepting. These are the connections inside `LiveRegistry.waiting()`.
 - Round 3 finding 5 and round 4 nit 1: the loss test tags each pool checkout with the check that made it. It shows the pool and the backend of each query.
 - Round 1 finding 5: the two reload paths stay. Each burst case records its reload path in `reload_path`, and the record labels it.
   - Reason: the same-process clients give the spread verdict. A new reload path changes the basis of every earlier round.
-- New, for "record why": each burst case records the source of each `unavailable` close request in `unavailable_sources`. The source is the name of the function that asked for the close, for example `_watch_deadline`.
+- New, for "record why": each burst case records the source of each `unavailable` close request in `unavailable_sources`.
+  - The source is the name of the function that asked for the close, for example `_read_time_left`.
+  - Round 1 named the timer `_watch_deadline`. Round 2 moved its read into `_read_time_left()`.
 
 ### Public interface
 - `pm.db.engine`: `create_live_connection_engine(settings)` and `LIVE_CONNECTION_POOL_SIZE` (new).
 - `pm.live.registry.LiveRegistry(..., connection_engine=None)`: the new `connection_engine` attribute. Without it, the registry engine.
 - `app.state.live_connection_engine` (new).
+- Round 2: `pm.auth.sessions.check_session_time_left()` (new). `LiveConnection(..., time_left=None)`: the new argument, a pair of loop time and seconds left. `LiveConnection._read_time_left()` (new).
+- Round 2: `LiveClient.socket_closed()` and `LiveClient.closed_at` in the burst tool.
 - `api/tests/measure/`: `LiveClient.failed_loads`, `phases.close_sources()` and the new notes `reload_path` and `unavailable_sources`.
 
 ### Inputs / outputs
@@ -130,16 +148,21 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC1: The deadline timer, the subscribe check, the hand-off and the queue screen of each live connection use the live connection engine. It has 15 connections, no overflow and pre-ping. The request engine and the live check engine are separate.
 - AC2: With every connection of the request pool held, an open live connection still runs each moved check. The deadline timer reads the session, a new subscription gets `subscribed`, and an access change delivers `subscription.closed` within 5 seconds. The connection stays open.
 - AC3: When the live connection pool cannot reach the database, each moved check still fails closed. The deadline timer, the subscribe check and the hand-off each close the connection with `unavailable` within 5 seconds.
-- AC4: The database ends every connection of the live connection pool. Then the deadline timer, the subscribe check and the hand-off each run a successful query on a new backend of that pool, and the connection stays open.
+- AC4: The database ends every connection of the live connection pool. Then the deadline timer, the subscribe check and the hand-off each run a successful query. Each query runs on a new backend of that pool. The connection stays open.
 - AC5: Five live connections run their deadline timer, a subscribe check and a hand-off at the same time. All 15 callers hold a connection of the live connection pool at once, with the request pool held. No connection closes.
-- AC6: The fail-closed rules and deadlines do not change: 4 seconds for the access check, 1 second for a timer read and a reconciliation query, 2 seconds for a closure delivery and 1 second for a send. The live check pool keeps 3 connections.
+- AC6: The fail-closed rules and deadlines do not change. The access check has 4 seconds. A timer read and a reconciliation query have 1 second each. A closure delivery has 2 seconds, and a send has 1 second. The live check pool keeps 3 connections.
 - AC7: The loss test of packet 053 tags each checkout of the live check pool with the check that made it. After the loss, the access check and the reconciliation each check out a new backend of that pool.
-- AC8: In the burst tool, a view reload that raises an exception, or that has not ended 10 seconds after the close, counts as a failed reload. This holds in the server process and in the child process.
+- AC8: In the burst tool, a view reload that raises an exception counts as a failed reload. A reload that has not ended 10 seconds after the close also counts. This holds in both processes.
 - AC9: An `InvalidMessage` in the handshake counts as a refused client, and the tool goes on.
 - AC10: The drain check of a burst case also waits for the handshakes that the server is still accepting.
 - AC11: Each burst case records its reload path and the source of each `unavailable` close request.
 - AC12: The spec 053 security notes, its AC14, the `engine.py` docstring and the live pool tests name the real pool sizes. ARCHITECTURE.md 6.8 and spec 025 name the delay rule, the three pools and 34 connections for each API process. ARCHITECTURE.md keeps its CRLF line endings.
 - AC13: `docs/reviews/live-acceptance-measurement.md` has a new round section with the numbers of `make measure-live` (three burst cases) and `make measure-at130`. The earlier numbers stay unchanged.
+- AC14: The deadline timer starts from the seconds left that the admission read gave. While a connection opens, the timer makes no read, and nothing checks out a connection of the live connection pool.
+- AC15: The deadline timer closes the connection with `session_ended` at the deadline that the admission gave, not before it. Its only read is the read at the deadline.
+- AC16: A session that ends earlier than the admission deadline still closes within the reconciliation limit of 5 seconds.
+- AC17: The 10-second reload grace starts when the socket closes. A reload that ends after the grace counts as failed, also when it ends before the cleanup of the tool.
+- AC18: The record has the round 2 numbers beside the round 1 numbers. It names the function that asked for each `unavailable` close, and it states only what the probes confirm.
 
 ## Security considerations
 - Auth/authz impact: no change of rules. The moved checks run the same queries with the same runtime role. They keep their fail-closed results and deadlines. A full request pool no longer makes them close a connection.
@@ -152,6 +175,7 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - Network or external service impact: each API process opens up to 15 more connections to PostgreSQL, 34 in total.
 - Dependency or supply-chain impact: none. No new dependency.
 - Security notes for reviewers/testers: `test_moved_checks_fail_closed_when_database_unreachable` shows that the new pool does not hide a database loss.
+- Round 2: the admission query keeps its conditions and adds one column. The timer still reads the session at each deadline with database time. The reconciliation still closes a session that ends early (AC16).
 
 ## Edge cases
 - More than 15 checks of live connections at the same time: the others wait for a free connection. Each wait counts inside its own bound.
@@ -174,19 +198,26 @@ reload_failures {"500": 1, "exception": 1, "unfinished": 2}
 - AC11 -> `api/tests/test_measure_live_tool.py`: `test_close_sources_are_recorded`, `test_burst_case_names_its_reload_path`
 - AC12 -> review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators
 - AC13 -> `docs/reviews/live-acceptance-measurement.md`, the new section
+- AC14 -> `api/tests/test_live_timer_admission.py::test_timer_starts_from_admission_without_pool_checkout`
+- AC15 -> `api/tests/test_live_timer_admission.py::test_timer_closes_at_the_admission_deadline`
+- AC16 -> `api/tests/test_live_timer_admission.py::test_early_expiry_still_closes_on_time`
+- AC17 -> `api/tests/test_measure_live_tool.py`: `test_reload_grace_starts_at_socket_close`, `test_late_reload_counts`
+- AC18 -> `docs/reviews/live-acceptance-measurement.md`, sections 14.2, 14.3 and 14.6
 
 ## Results (2026-12-16)
 The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
 - `make measure-live` (start 16:37 UTC): exit status 0, no problem. R-038 burst: Pass.
   - The spread case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
   - The all-at-once stress cases lost 18 and 27 of 100 connections, one at a time. In round 3 of packet 053 they lost 9 and 5.
-  - Every lost connection came from the deadline timer (`_watch_deadline`). The subscribe check and the hand-off closed no connection.
-  - Why: the timer reads the session when a connection opens. In the burst, its read waited for the 15 connections of the live connection pool until its 1-second bound ended the wait (34 and 42 times).
+  - The close-source probe names the deadline timer (`_watch_deadline`) for every lost connection. The subscribe check and the hand-off asked for no `unavailable` close.
+  - The timer read the session when a connection opened. In the burst, the pool wait p95 was about 660 ms and the maximum 1.7 seconds.
+  - The pool probe also saw 34 and 42 checkout waits that ended without a connection. The probe does not name the caller of these waits.
 - `make measure-at130` (run `5be89558bb4f`): Pass for the scoped rerun. Whole sample p95 676.7 ms, n 200, 0 misses.
 - So the expected result of the brief holds only in part. The spread case passes, but the stress cases lose connections through a moved check, the deadline timer.
 - This packet tries no second design. Refer to "Questions for David".
 
 ## Questions for David
+- Answered on 2026-12-16: option A. Round 2 builds it.
 - **The deadline timer in an all-at-once burst.** Options:
   - A (recommended). The handshake admission already reads the session. The same query also reads the time left, and the timer starts from that value. A burst then makes 100 fewer reads in the live connection pool at the worst moment.
   - B. A larger live connection pool, for example 30. Each API process then needs up to 49 connections.
@@ -212,3 +243,6 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 14.
 - 2026-12-16: the handshake admission stays on the request pool. It is not a fail-closed check.
 - 2026-12-16: the two reload paths of the burst tool stay, with a label. A new path for the same-process clients changes the basis of the spread verdict and of every earlier round.
 - 2026-12-16: the measurement showed more stress-case losses, all through the deadline timer. The packet records the cause and asks David. It tries no second design, as the brief requires.
+- 2026-12-16, round 2: David chose option A. The admission read gives the first deadline. The live connection pool stays at 15.
+- 2026-12-16, round 2: a new function `check_session_time_left()`, not a new field of `ActiveSession`. Every HTTP request uses `check_session()`, and it does not need the time left.
+- 2026-12-16, round 2: the reload grace starts at the first close of the socket. The reader sees a server close, and `close()` marks a close by the tool.
