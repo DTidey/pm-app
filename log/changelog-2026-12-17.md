@@ -102,3 +102,19 @@
 ## Why a reload function reports its own failure
 - Only the reload function knows that it recorded a failed request. `_load()` therefore counts a late reload as `unfinished` only when the function reported no failure.
 - The child labels each failed GET with its HTTP status, as the in-process clients do. One name for one thing in both processes.
+
+# Packet 059, round 2
+
+## Why DEC-49 sits in the register and in ARCHITECTURE.md
+- David approved option A on 2026-12-17. The re-read of SES-01 (implementation) item 7 now applies to the idle deadline only.
+- The register records the decision in the format of DEC-48. ARCHITECTURE.md keeps the old sentence in a "Superseded by DEC-49" note.
+- The marker of item 7 stays C. An inline "C (DEC-49)" marker in the middle of the item would also mark the sentences after it, so the new sentence names DEC-49 in brackets.
+- Two older document tests pinned the DEC range at DEC-48 and the old pool row wording. They now accept a later range and the idle deadline.
+
+## Why a cancelled reload could count twice
+- The cleanup counts a hung reload as `unfinished`, then cancels its task.
+- The cancel reaches the GET while its `finally` closes the socket. An `OSError` there replaces the `CancelledError`, and the `except OSError` of the reload counted it as `oserror`.
+- Now an error that comes while the task has a cancel request (`Task.cancelling()`) raises the cancel again. It does not count a second time.
+
+## Why the stream test states 500 as a literal
+- A test that reads the cap from `STREAM_ROWS` passes for any value of the constant. The literal 500 fails when the P value changes without a spec change.
