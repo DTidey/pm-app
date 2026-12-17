@@ -78,7 +78,9 @@ class _Before:
         )
 
 
-Case = tuple[Actor, Sequence[Change]]
+# Round 4 (Codex R3 finding 2): an actor and the index of its first change in the one change list
+# that every case shares. A case holds no copy of its changes.
+Case = tuple[Actor, int]
 
 
 async def _notified(
@@ -99,10 +101,12 @@ async def _notified(
     return found
 
 
-async def _starts(connection: AsyncConnection, cases: Sequence[Case]) -> list[_Before]:
+async def _starts(
+    connection: AsyncConnection, changes: Sequence[Change], cases: Sequence[Case]
+) -> list[_Before]:
     """The current state of each case, with the retired teams among the user's memberships and
     the teams that its changes name."""
-    users = sorted({actor.user_id for actor, _changes in cases})
+    users = sorted({actor.user_id for actor, _start in cases})
     members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
     pacer = Pacer()
     for part in _batches(users, ID_BATCH):
@@ -114,42 +118,50 @@ async def _starts(connection: AsyncConnection, cases: Sequence[Case]) -> list[_B
             members[row.user_id].add(row.team_id)
     candidates: list[set[uuid.UUID]] = []
     every: set[uuid.UUID] = set()
-    for actor, changes in cases:  # cases times (teams and changes): it yields as it goes
-        await pacer.step(len(members[actor.user_id]) + len(changes))
-        in_changes = {uuid.UUID(c["team_id"]) for c in changes if c.get("team_id")}
-        candidates.append(members[actor.user_id] | in_changes)
-        every |= candidates[-1]
+    for actor, start in cases:  # cases times (teams and changes): it yields as it goes
+        await pacer.step(len(members[actor.user_id]))
+        teams = set(members[actor.user_id])
+        for index in range(start, len(changes)):
+            await pacer.step()
+            if changes[index].get("team_id"):
+                teams.add(uuid.UUID(changes[index]["team_id"]))
+        candidates.append(teams)
+        every |= teams
     named = sorted(every)
     retired: set[uuid.UUID] = set()
     for part in _batches(named, ID_BATCH):
         statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
         retired |= set((await connection.execute(statement)).scalars())
     befores: list[_Before] = []
-    for (actor, _changes), teams in zip(cases, candidates, strict=True):
+    for (actor, _start), teams in zip(cases, candidates, strict=True):
         await pacer.step(len(teams))
         befores.append(_Before(actor.role, set(members[actor.user_id]), retired & teams))
     return befores
 
 
-async def inboxes_affected(connection: AsyncConnection, cases: Sequence[Case]) -> list[bool]:
-    """Packet 056: for each pair of an actor and its changes, True when the changes, undone
-    together, change the readability of a notification of the actor. One snapshot gives both
-    states. Every case shares the same few queries."""
-    notified = await _notified(connection, sorted({actor.user_id for actor, _c in cases}))
-    live = [n for n, (actor, _changes) in enumerate(cases) if notified.get(actor.user_id)]
+async def inboxes_affected(
+    connection: AsyncConnection, changes: Sequence[Change], cases: Sequence[Case]
+) -> list[bool]:
+    """Packet 056: for each pair of an actor and the index of its first change, True when the
+    changes from that index, undone together, change the readability of a notification of the
+    actor. One snapshot gives both states. Every case shares the same few queries and the same
+    change list."""
+    notified = await _notified(connection, sorted({actor.user_id for actor, _s in cases}))
+    live = [n for n, (actor, _start) in enumerate(cases) if notified.get(actor.user_id)]
     if not live:
         return [False] * len(cases)
-    befores = await _starts(connection, [cases[n] for n in live])
+    befores = await _starts(connection, changes, [cases[n] for n in live])
     wanted: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     moved_scopes: list[tuple[int, Actor, uuid.UUID, Scope]] = []
     pacer = Pacer()
     for n, before in zip(live, befores, strict=True):
-        actor, changes = cases[n]
+        actor, start = cases[n]
         rows = notified[actor.user_id]
-        await pacer.step(len(changes) + len(rows))  # cases times (changes and rows)
+        await pacer.step(len(rows))  # cases times rows
         retired_now = set(before.retired)
-        for change in reversed(changes):
-            before.undo(actor, change)
+        for index in range(len(changes) - 1, start - 1, -1):  # newest first, it yields inside
+            await pacer.step()
+            before.undo(actor, changes[index])
         before_actor = before.actor(actor, retired_now)
         moved = {task_id: scope for task_id, scope in before.scopes.items() if task_id in rows}
         wanted[2 * n] = (before_actor, rows - set(moved))

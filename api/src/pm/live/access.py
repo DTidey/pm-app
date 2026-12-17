@@ -331,7 +331,7 @@ class _Decision:
         changes = await self._changes_after(low)
         positions = [pos for pos, _payload in changes]
         cases: dict[tuple[uuid.UUID, int], int] = {}
-        listed: list[tuple[Actor, list[Mapping[str, Any]]]] = []
+        listed: list[tuple[Actor, int]] = []
         pending: list[tuple[Entry, int]] = []
         pacer = Pacer()
         for entry, actor in inboxes:
@@ -343,12 +343,12 @@ class _Decision:
             key = (actor.user_id, start)
             if key not in cases:
                 cases[key] = len(listed)
-                listed.append((actor, [payload for _pos, payload in changes[start:]]))
-                await pacer.step(len(changes) - start)
+                listed.append((actor, start))  # round 4: an index, no copy of the changes
             pending.append((entry, cases[key]))
         if not listed:
             return
-        affected = await inboxes_affected(self.connection, listed)
+        payloads = [payload for _pos, payload in changes]
+        affected = await inboxes_affected(self.connection, payloads, listed)
         result.refetches.extend(entry for entry, n in pending if affected[n])
 
     async def _changes_after(self, low: int) -> list[Change]:
