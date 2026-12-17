@@ -565,15 +565,18 @@ function markers(mock: ReturnType<typeof stubApi>, key: string) {
 // Packet 051 round 3 (DEC-48): changed. The 401 answers a request of the old session A, and the
 // tab holds no current session during the switch. It says nothing about the session of B, which
 // /me just confirmed. So the switch goes on: nothing of A shows, and B shows after the purge.
+// Packet 057: each purge waits on its own Cache Storage step. The test proves that the 401 starts
+// no second purge, and that the release of the switch purge alone shows B.
 test("a 401 of the old session while the account switch clears the browser state changes nothing", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
-  let releaseKeys: (keys: string[]) => void = () => undefined;
-  const keys = new Promise<string[]>((resolve) => {
-    releaseKeys = resolve;
-  });
-  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  const purges: ((keys: string[]) => void)[] = [];
+  const keys = () =>
+    new Promise<string[]>((resolve) => {
+      purges.push(resolve);
+    });
+  vi.stubGlobal("caches", { keys, delete: async () => true });
   const create = deferred();
-  signedIn({
+  const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
     [BOARD]: sequence(A_BOARD, () => json(board([card(2, "todo")]))),
     ...taskFormRoutes(),
@@ -582,18 +585,30 @@ test("a 401 of the old session while the account switch clears the browser state
   });
   render(<App />);
   await openDraftOnBoard();
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  // Packet 057 round 2: Create stays disabled until the project read ends. A click before that
+  // sends no POST, so the test waits for it and proves that the create went out.
+  const createButton = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
+  await waitFor(() => expect(createButton.disabled).toBe(false));
+  fireEvent.click(createButton);
+  expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(1);
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
-  await answerWithoutBody(() => create.resolve(json({ type: "unauthenticated" }, 401)));
-  // The purge waits for the keys. Nothing shows in between.
+  // The account-switch purge waits on its Cache Storage step.
+  expect(purges).toHaveLength(1);
+  // Round 2: the App reads the body of every 401, so the checks run after that read.
+  await answerJson(create, json({ type: "unauthenticated" }, 401));
+  // The 401 of session A starts no purge and no /me read. Nothing shows in between.
+  expect(purges).toHaveLength(1);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(screen.queryByText("Bea Byte")).toBeNull();
   await act(async () => {
-    releaseKeys([]);
+    purges[0]([]);
   });
   expect(await screen.findByText("Bea Byte")).toBeTruthy();
   expect(await screen.findByText("T-2")).toBeTruthy();
+  expect(purges).toHaveLength(1);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   expect(screen.queryByText("A secret")).toBeNull();
@@ -746,7 +761,7 @@ test("a plain focus with no hidden period hides nothing while /me runs", async (
 test("a 401 during a resume wins over the later /me answer of that resume", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
   const resumeMe = deferred();
-  signedIn({
+  const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => resumeMe.promise),
     [BOARD]: sequence(A_BOARD, () => json({ type: "unauthenticated" }, 401)),
     ...taskFormRoutes(),
@@ -758,7 +773,15 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
   visibility = "visible";
   focus();
   await screen.findByRole("link", { name: "Sign in" });
+  // Packet 057: exactly the first read and the resume refresh that got the 401, before and after
+  // the stale /me answer. That answer mounts no board again.
+  expect(callsTo(mock, BOARD)).toHaveLength(2);
+  // Round 2: the resume /me is the held request that the next step answers.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   await answerJson(resumeMe, json(ME));
+  expect(callsTo(mock, BOARD)).toHaveLength(2);
+  // Round 3: the stale answer sends no extra /me.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);
   expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
@@ -903,15 +926,18 @@ test("an older /me that fails after a boundary changes nothing", async () => {
 });
 
 // Generalising check: a resume during a switch that waits on the clearing stops that switch.
-test("a resume during a pending switch stops it. The new answer decides the user", async () => {
+// Packet 057: the setup is shared by both orders of the purge end and the newer /me answer.
+async function resumeDuringPendingSwitch() {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
-  let releaseKeys: (keys: string[]) => void = () => undefined;
-  const keys = new Promise<string[]>((resolve) => {
-    releaseKeys = resolve;
-  });
-  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  // Round 2: one held promise for each Cache Storage step, so a release reaches a started purge.
+  const purges: ((keys: string[]) => void)[] = [];
+  const keys = () =>
+    new Promise<string[]>((resolve) => {
+      purges.push(resolve);
+    });
+  vi.stubGlobal("caches", { keys, delete: async () => true });
   const resumeRead = deferred();
-  signedIn({
+  const mock = signedIn({
     "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B), () => resumeRead.promise),
     [BOARD]: A_BOARD,
   });
@@ -919,15 +945,48 @@ test("a resume during a pending switch stops it. The new answer decides the user
   await screen.findByText("A secret");
   focus();
   await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+  // The switch to B started its purge, which waits on the Cache Storage step.
+  expect(purges).toHaveLength(1);
   setVisibility("hidden");
   setVisibility("visible");
-  await act(async () => {
-    resumeRead.resolve(json(ME));
-  });
+  // The resume sent the newer /me, which the tests answer later.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+  expect(purges).toHaveLength(1);
+  return { releaseKeys: (names: string[]) => purges[0](names), resumeRead, mock };
+}
+
+test("a resume during a pending switch stops it. The new answer decides the user", async () => {
+  const { releaseKeys, resumeRead, mock } = await resumeDuringPendingSwitch();
+  // Packet 057: the switch purge ends while the newer /me is still pending. The stopped switch
+  // shows nothing: no B, no A and no sign-in link.
+  await answerWithoutBody(() => releaseKeys([]));
+  // Round 3: the stopped switch sends no extra /me.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(screen.queryByText("A secret")).toBeNull();
+  expect(shown("Ada Lovelace")).toBe(false);
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(shown("Loading.")).toBe(true);
+  // Round 3: the App reads the body of the /me answer, so the checks run after that read.
+  await answerJson(resumeRead, json(ME));
+  expect(await screen.findByText("A secret")).toBeTruthy();
+  expect(screen.queryByText("Bea Byte")).toBeNull();
+  expect(shown("Ada Lovelace")).toBe(true);
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+});
+
+// The order before packet 057: the newer /me answers first, then the stopped purge ends.
+test("a switch purge that ends after the newer /me answer of a resume changes nothing", async () => {
+  const { releaseKeys, resumeRead, mock } = await resumeDuringPendingSwitch();
+  // Round 3: the App reads the body of the /me answer, so the checks run after that read.
+  await answerJson(resumeRead, json(ME));
   expect(await screen.findByText("A secret")).toBeTruthy();
   await answerWithoutBody(() => releaseKeys([]));
   expect(screen.queryByText("Bea Byte")).toBeNull();
   expect(shown("Ada Lovelace")).toBe(true);
+  // Round 3: the stopped purge sends no extra /me, and the board of A stays.
+  expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
+  expect(shown("A secret")).toBe(true);
 });
 
 // Generalising check: a stale older answer that names another user starts no switch. Nothing is
