@@ -250,7 +250,7 @@ Round 4, record section 15.7:
 - The burst write times are not part of this packet. In round 10 the spread write response p95 was 1,704.0 ms, and the stress cases were 1,301.2 and 1,904.3 ms. The host load was about 4 on 4 CPUs.
   - Round 2: the spread write response p95 was 3,278.6 ms. The examination took at most 155.2 ms, so the access check is not the cause.
 - Many closures at the same moment make more drain queries, one for each part of 250. A very large set can still pass the 2-second bound. The examination then fails closed on time, as AC-27 rule 18 requires.
-- One part holds the event loop while its branches are built. In the AC10 test, with a slow build, one part of 250 branches took 0.21 to 0.29 seconds on pvectaidev in the CI fix round (corrected in packet 058). The time depends on the machine speed.
+- One part holds the event loop while its branches are built. In the AC10 test, with a slow build, one part of 250 branches took 0.21 to 0.29 seconds. This value comes from pvectaidev in the CI fix round (corrected in packet 058). The time depends on the machine speed.
 - One branch over the bind parameter limit fails the examination closed. This needs an actor in about 15,000 to 33,000 teams, by the database. The per-user path on `main` has the same limit.
 
 ## Follow-ups

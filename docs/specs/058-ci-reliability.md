@@ -126,7 +126,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - A writer holds a lock, and another table has committed rows: "not empty". This refusal is also correct, and the command writes nothing.
 - An `ACCESS EXCLUSIVE` holder: the reads without the lock reach their 200-millisecond lock timeout, so "busy".
 - A lock that ends between two tries: the next try gets the lock, and the load continues.
-- The bound of AC11 fires before the paced work starts: the AC11 test fails, because the check of the pacing would then be empty.
+- The bound of AC11 fires before the paced work starts: the AC11 test fails. Its check of the pacing then has no data.
 
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
@@ -140,6 +140,10 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 
 ## Questions for David
 - The unpaced loops of `_Decision.examine()` over all subscriptions held the event loop for 0.32 seconds with 50,000 subscriptions on pvectaidev. A slower runner can stretch this past 0.5 seconds. AC11 no longer checks it. Packet 059 owns `api/src/pm/live/`. Do you want a Follow-up there that paces these loops?
+
+## Open risks
+- The AC11 test needs the paced work to start before the 1-second bound. Without load, the first paced unit ran at 0.24 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds. A runner more than 2 times slower than that fails the test at its unit count. It does not pass with an empty check.
+- The AC11 test runs its 4,000 changes once in each test session. In a second run in the same session, the outbox sequence has moved past the deleted changes. Every inbox then has the same first change, and the examination ends before the bound. The test fails in that case. `make test` runs it once.
 
 ## Decision log
 - 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also when a long vacuum or a wraparound vacuum holds its lock.

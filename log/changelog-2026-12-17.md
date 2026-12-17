@@ -75,3 +75,53 @@
 - The test records each hand-off: the task, whether it was pending, and the branches built at that moment. It expects one pending task, no build after it, and a cancelled end. No wall-clock limit is added.
 - A scratch run with the first drain query failing after 251 builds failed only at this check.
 - Repeat runs: 20 of 20 passed. With the tests and a busy loop on CPU 0, 10 of 10 passed.
+
+# Packet 058, CI reliability
+
+## How the lock holder was found
+- A temporary probe test (not committed) ran 80 load cycles. Each cycle loaded the scale fixture at divisor 10, ran the second load and truncated the tables.
+- A second connection read `pg_locks` with `pg_stat_activity` every 5 milliseconds. It recorded every lock on a `public` table held by a process that is not a client backend.
+- Only `autovacuum worker` processes appeared:
+  - `ShareUpdateExclusiveLock` on `activity`, `project`, `task`, `task_assignment`, `team_membership`, `outbox` and `disclosure_revision`.
+  - `AccessExclusiveLock` on `task_assignment` once. Vacuum takes it to truncate empty pages at the end of a table.
+- The 80 cycles had no busy refusal. With `autovacuum_naptime` at 1 minute, the race is rare. This matches one CI failure in many runs.
+- The committed test makes the race certain. It sets `autovacuum_naptime` to 1 second for one test, and a cost limit of 1 on `activity` keeps the vacuum running for seconds. With `load.py` of `main` the test gets "busy". This is the CI failure.
+
+## Why a retry and a refusal by rows
+- A retry alone fails when one vacuum lasts longer than the retry window. A wraparound vacuum is never interrupted (PostgreSQL 17, "The Autovacuum Daemon").
+- A refusal by rows alone still refuses an empty database as busy during a short autovacuum.
+- Both together give the correct message in each case. The load runs only with the lock, so the guarantee of packet 046 stays.
+- Each try is `NOWAIT` in a savepoint. A plain wait in name order can deadlock with a sign-in, as packet 046 round 3 found.
+- The reads without the lock run in a savepoint with `lock_timeout` 200 milliseconds. An `ACCESS EXCLUSIVE` holder blocks reads too. The mutation without this timeout waited 60 seconds, the full time of the test holder.
+
+## Why the non-empty test keeps autovacuum on
+- The command now gives "not empty" with and without the lock. So autovacuum cannot change the result of the test.
+- A test with autovacuum off does not check the case that failed in CI. The forced-autovacuum test checks it on purpose.
+
+## Where the AC11 loop gap came from
+- A stack sampler thread read the stack of the event loop thread during each gap over 50 milliseconds.
+- The longest gap (0.32 seconds) was in a turn with no `Pacer` unit. Its samples were in `permitted_many()` and `topic_check()`, from `_Decision.examine()` in `api/src/pm/live/access.py`. These loops run once for each of the 50,000 subscriptions and have no pacing.
+- So the gap check measured unpaced code and the machine speed. The new check counts the units of the paced inbox work, which AC11 is about.
+- Packet 059 owns `api/src/pm/live/`. Spec 058 asks David whether the unpaced loops need a Follow-up.
+
+## Why the AC11 bound is two budgets
+- `_starts()` and `inboxes_affected()` each have their own `Pacer`. The first can end with up to 19,999 units, and the second starts with no await between.
+- So one turn can hold two budgets and one step. The runs found at most 20,000 units in a turn. The mutation without pacing found 8,010,002.
+
+## The other wall-clock checks
+- The test plan defines the margin: the slack past the fixed timers, divided by the part that depends on the machine speed.
+- Four checks were under 2 times. Each now checks counts, loop-clock order, fake timers or a limit far above its time:
+  - `test_fixed_cadence`: slack 0.15 and 0.3 seconds. The test now records each deadline of `asyncio.timeout_at()` in the registry module and the run of each close request.
+  - `test_stall_past_backstop_then_sign_out`: slack under 0.5 seconds. `gather()` already ends the stall after the sign-out, so the time check proved nothing more.
+  - The task debounce test: slack 100 milliseconds. It now uses fake timers, as the board debounce test does.
+  - The `AppLive` retry test: about 3 seconds of real waits against the 5-second default. It now has 20 seconds, as other live tests with real waits have.
+- The fail-closed and closure limits of 4 and 5 seconds have at least 1 second of slack. Their variable part is a close frame of a few milliseconds. They stay.
+
+## Repeat runs
+- Each set ran in a new `pytest` or Vitest process for each run. The contention runs pinned the process to CPU 0, next to a busy loop on CPU 0.
+- Without load: the 6 scale load tests passed 30 of 30. The AC11, cadence and backstop tests passed 20 of 20. The two web tests passed 20 of 20.
+- Under contention: each set passed 10 of 10. The 11 flagged live test files passed 5 of 5 under contention before and after the change.
+- AC11, measured in a copy of the test with one print (not committed):
+  - Without load: the first paced unit at 0.24 to 0.42 s and the bound end at 1.06 to 1.19 s. A turn held at most 20,000 units.
+  - Under contention: the first paced unit at 0.48 to 0.51 s and the bound end at 1.12 to 1.16 s. A turn held at most 20,000 units.
+- A first measuring run put the copy in the same session as the real test. The copy then failed every time: the outbox sequence had moved past the deleted changes, so every inbox had the same first change. The real test passed in each of those runs. The copy then ran in its own process.
