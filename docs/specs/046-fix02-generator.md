@@ -175,6 +175,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - Only `alembic_version`, `disclosure_revision` and `outbox` of the current schema can hold rows. `disclosure_revision` always has its one row, and `outbox` holds internal events only.
   - Before the check, the command locks every checked table `IN EXCLUSIVE MODE` until the commit. This mode blocks every insert and row lock of other transactions and allows reads (PostgreSQL 17, "Table-Level Locks"). So no row arrives between the check and the commit.
   - Round 3: the lock uses `NOWAIT`. When another transaction already holds a lock on a checked table, the command refuses with "the database is busy: another transaction writes to it". A wait there can deadlock, because `LOCK TABLE` takes the tables in name order.
+  - Packet 058 note: an autovacuum worker can hold a lock on a freshly written table. So the command tries the `NOWAIT` lock 5 times, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. When the lock stays unavailable, a table with committed rows gives the "not empty" refusal. Only an empty database without the lock gives the "busy" refusal. Refer to `docs/specs/058-ci-reliability.md`.
   - A database or network failure. The message names the error class only (OPS-04, as `notifications-purge`).
 - Exit status `2`, invalid input:
   - invalid settings
@@ -228,6 +229,7 @@ fixture-scale: workload fix02-user-0006 contributor projects=... tasks=...
   - The loader writes the protected tables directly, as the access and demo fixtures do. This is the reviewed operator exception of POL-01 (ARCHITECTURE.md 4.5). It imports no table module, so import-linter needs no new exception.
   - The load locks every checked table `IN EXCLUSIVE MODE NOWAIT` until the commit. A sign-in or any other write that starts during the load waits for the commit. Reads go on.
   - A writer that already holds a lock on a checked table makes the command refuse as busy, with no write. So no row of another transaction arrives between the check and the commit.
+  - Packet 058: the command loads only after it holds the lock. Without the lock it always refuses, as "not empty" or as busy.
 
 ## Edge cases
 - A database with only the `disclosure_revision` row and old `outbox` events counts as empty.
