@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from access_support import World
 from live_support import (
@@ -36,6 +37,7 @@ from pm.live.handoff import Outcome, hand_off
 from pm.live.protocol import frame
 
 MARKER = b"test.marker"
+SHOW_BACKSTOP = "SHOW idle_in_transaction_session_timeout"
 
 
 @pytest.fixture
@@ -59,10 +61,14 @@ def record_writes(connection: LiveConnection) -> list[tuple[float, bytes]]:
 
 
 def stall_after_session_step(
-    monkeypatch: pytest.MonkeyPatch, seconds: float, during: Callable[[], Awaitable[None]] | None
+    monkeypatch: pytest.MonkeyPatch,
+    seconds: float,
+    during: Callable[[], Awaitable[None]] | None,
+    trace: list[str] | None = None,
 ) -> list[float]:
     """The first session step returns, then the writer stalls for `seconds`. Record when each
-    session step returned."""
+    session step returned. Packet 058: `trace` gets the backstop of the hand-off transaction
+    before the stall and "resumed" after it."""
     real = lock_session
     returned: list[float] = []
 
@@ -70,10 +76,14 @@ def stall_after_session_step(
         left = await real(*args)
         returned.append(time.monotonic())
         if len(returned) == 1:
+            if trace is not None:
+                trace.append(f"backstop {await args[0].scalar(text(SHOW_BACKSTOP))}")
             if during is None:
                 await asyncio.sleep(seconds)
             else:
                 await asyncio.gather(asyncio.sleep(seconds), during())
+            if trace is not None:
+                trace.append("resumed")
         return left
 
     monkeypatch.setattr(handoff_module, "lock_session", stalled)
@@ -139,24 +149,24 @@ async def test_stall_past_session_deadline(
 async def test_stall_past_backstop_then_sign_out(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    signed_out: list[float] = []
+    trace: list[str] = []
     context, connection, token, browser = await _open(app, world, url)
 
     async def sign_out() -> None:
         await asyncio.sleep(2.3)
         assert (await browser.logout(csrf_token(token))).status == 204
-        signed_out.append(time.monotonic())
+        trace.append("signed out")
 
-    returned = stall_after_session_step(monkeypatch, 2.8, sign_out)
+    stall_after_session_step(monkeypatch, 2.8, sign_out, trace)
     try:
         writes = record_writes(connection)
         connection.enqueue(frame("test.marker"))
         code, reason = await close_of(context.connection)
         assert (code, reason) == (4002, "unavailable")
-        # It committed during the stall: gather() in the stall ends only after the sign-out.
-        # Packet 058: that order needs no wall-clock limit, and the sign-out starts 2.3 seconds
-        # into the stall, after the 2-second backstop.
-        assert len(signed_out) == 1 and len(returned) >= 1
+        # Packet 058 round 2 (Codex finding 4): no wall-clock limit. The hand-off transaction
+        # has the 2-second backstop, read inside it, and the sign-out committed before the
+        # writer resumed. A longer backstop (for example 4 s) fails at the first entry.
+        assert trace == ["backstop 2s", "signed out", "resumed"], trace
         assert _marked(writes) == []
     finally:
         await context.__aexit__(None, None, None)

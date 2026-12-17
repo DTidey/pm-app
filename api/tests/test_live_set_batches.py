@@ -44,6 +44,7 @@ from task_support import insert_task
 CLOSURES = 20_000  # a large closure set: 80 parts of 250 drain branches
 BUILD_SECONDS = 0.0005  # a slow statement build: 10 seconds for every branch at once
 BOUND_SECONDS = 1.0
+SPEC_YIELD_UNITS = 20_000  # spec 056 AC11: the paced work yields after 20,000 units
 UNDO_CHANGES = 100_000  # the changes of one inbox case (round 4)
 
 
@@ -201,11 +202,19 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
     # The bound expired while the inbox decision ran: _bounded() handed the pending examination
     # to the cleanup once, after paced work, and the cancel stopped it with no unit after that.
     done = sum(paced.per_turn.values())
-    assert done > 0 and paced.hand_offs == [(True, done)], (paced.hand_offs, done)
+    assert done > 0 and paced.hand_offs == [(True, done, True)], (paced.hand_offs, done)
     assert paced.handed_cancelled
-    # The loop gets a turn after at most YIELD_UNITS units of each pacer. The decision runs two
-    # pacers one after the other with no await between, so one turn holds at most two budgets.
-    assert max(paced.per_turn.values()) <= 2 * YIELD_UNITS + paced.largest_step, paced.per_turn
+    # Round 2 (Codex finding 2): the bound fired IN paced work. The handed task was suspended in
+    # a Pacer step, and the cancel arrived there, not in a later query.
+    assert paced.cancelled_in_step == 1, paced.cancelled_in_step
+    # Paced units ran in at least 2 loop turns, so the per-turn bound checked more than one turn.
+    assert sum(1 for units in paced.per_turn.values() if units) >= 2, paced.per_turn
+    # Round 2 (Codex finding 3): the budget of spec 056 AC11 is pinned here, so a larger budget
+    # in pm.live fails this test instead of raising its limit.
+    assert YIELD_UNITS == SPEC_YIELD_UNITS
+    # The loop gets a turn after at most one budget of each pacer. The decision runs two pacers
+    # one after the other with no await between, so one turn holds at most two budgets.
+    assert max(paced.per_turn.values()) <= 2 * SPEC_YIELD_UNITS + paced.largest_step, paced.per_turn
     # The bound fired during paced work, so it is late by one turn of at most two budgets
     # (about 0.1 seconds), against 0.5 seconds of slack.
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
@@ -220,7 +229,10 @@ class PacedRun:
         self.turns = 0
         self.per_turn: Counter[int] = Counter()
         self.largest_step = 0
-        self.hand_offs: list[tuple[bool, int]] = []  # was the task pending, and the units done
+        # At each hand-off: was the task pending, the units done, and was it suspended in a step
+        self.hand_offs: list[tuple[bool, int, bool]] = []
+        self.in_step = False  # the examination is suspended inside the real Pacer.step
+        self.cancelled_in_step = 0  # CancelledError raised inside the real Pacer.step
         self.handed_cancelled = False
         self._cleanup = Cleanup()
         registry = SimpleNamespace(
@@ -236,10 +248,17 @@ class PacedRun:
         async def step(pacer: Pacer, units: int = 1) -> None:
             self.per_turn[self.turns] += units
             self.largest_step = max(self.largest_step, units)
-            await real_step(pacer, units)
+            self.in_step = True
+            try:
+                await real_step(pacer, units)
+            except asyncio.CancelledError:
+                self.cancelled_in_step += 1
+                raise
+            finally:
+                self.in_step = False
 
         def adopt(task: asyncio.Task[Any]) -> None:
-            self.hand_offs.append((not task.done(), sum(self.per_turn.values())))
+            self.hand_offs.append((not task.done(), sum(self.per_turn.values()), self.in_step))
             self._handed.append(task)
             Cleanup.adopt(self._cleanup, task)
 
