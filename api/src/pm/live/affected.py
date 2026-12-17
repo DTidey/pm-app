@@ -13,6 +13,9 @@ the examination together, newest first, from the `access.changed` payload keys (
   non-member left. The undo runs on the evolving state, so two changes of one team stay right
 - `team_id` only: the team was not retired. Its grants count again (`restored_team_ids`)
 Any other payload changes nothing here: the examination then only closes subscriptions.
+
+Packet 056: `inboxes_affected()` decides the inboxes of every user of an examination in the same
+few queries. Each user keeps its own state before and its own state after.
 """
 
 from __future__ import annotations
@@ -27,12 +30,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role
-from pm.live.checks import Scope
+from pm.live.checks import ID_BATCH, Scope, _batches
+from pm.live.set_checks import Pacer, readable_tasks, scopes_readable
 from pm.modules.notifications.models import notification
-from pm.modules.tasks.models import task
 from pm.modules.teams.models import team, team_membership
 from pm.policy.actor import Actor
-from pm.policy.selectors import scope_visible, visible_tasks
 
 Change = Mapping[str, Any]
 SCOPE_KEYS = frozenset({"task_id", "from_team_id", "to_team_id"})
@@ -76,74 +78,103 @@ class _Before:
         )
 
 
-async def _start(connection: AsyncConnection, actor: Actor, changes: Sequence[Change]) -> _Before:
-    """The current state, with the retired teams among the memberships and the changes."""
-    members = set(
-        (
-            await connection.execute(
-                select(team_membership.c.team_id).where(team_membership.c.user_id == actor.user_id)
-            )
-        ).scalars()
-    )
-    named = {uuid.UUID(change["team_id"]) for change in changes if change.get("team_id")}
-    candidates = sorted(members | named)
-    retired = set(
-        (
-            await connection.execute(
-                select(team.c.id).where(team.c.id.in_(candidates), team.c.retired.is_(True))
-            )
-        ).scalars()
-    )
-    return _Before(actor.role, members, retired)
+# Round 4 (Codex R3 finding 2): an actor and the index of its first change in the one change list
+# that every case shares. A case holds no copy of its changes.
+Case = tuple[Actor, int]
 
 
-async def _readable(
-    connection: AsyncConnection, actor: Actor | None, task_ids: set[uuid.UUID]
-) -> set[uuid.UUID]:
-    if actor is None or not task_ids:
-        return set()
-    statement = (
-        visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id.in_(sorted(task_ids)))
-    )
-    return set((await connection.execute(statement)).scalars())
+async def _notified(
+    connection: AsyncConnection, users: list[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The task IDs of the notifications of each user, ID_BATCH users for each statement."""
+    found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    pacer = Pacer()
+    for part in _batches(users, ID_BATCH):
+        statement = (
+            select(notification.c.recipient_id, notification.c.task_id)
+            .where(notification.c.recipient_id.in_(part))
+            .distinct()
+        )
+        for row in await connection.execute(statement):
+            await pacer.step()
+            found.setdefault(row.recipient_id, set()).add(row.task_id)
+    return found
 
 
-async def _readable_in_scopes(
-    connection: AsyncConnection, actor: Actor | None, scopes: dict[uuid.UUID, Scope]
-) -> set[uuid.UUID]:
-    if actor is None or not scopes:
-        return set()
-    ordered = sorted(scopes)
-    conditions = [
-        scope_visible(actor, scopes[task_id].project_id, scopes[task_id].team_id).label(f"s{n}")
-        for n, task_id in enumerate(ordered)
-    ]
-    row = (await connection.execute(select(*conditions))).one()
-    return {task_id for task_id, readable in zip(ordered, row, strict=True) if readable}
+async def _starts(
+    connection: AsyncConnection, changes: Sequence[Change], cases: Sequence[Case]
+) -> list[_Before]:
+    """The current state of each case, with the retired teams among the user's memberships and
+    the teams that its changes name."""
+    users = sorted({actor.user_id for actor, _start in cases})
+    members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
+    pacer = Pacer()
+    for part in _batches(users, ID_BATCH):
+        statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
+            team_membership.c.user_id.in_(part)
+        )
+        for row in await connection.execute(statement):
+            await pacer.step()
+            members[row.user_id].add(row.team_id)
+    candidates: list[set[uuid.UUID]] = []
+    every: set[uuid.UUID] = set()
+    for actor, start in cases:  # cases times (teams and changes): it yields as it goes
+        await pacer.step(len(members[actor.user_id]))
+        teams = set(members[actor.user_id])
+        for index in range(start, len(changes)):
+            await pacer.step()
+            if changes[index].get("team_id"):
+                teams.add(uuid.UUID(changes[index]["team_id"]))
+        candidates.append(teams)
+        every |= teams
+    named = sorted(every)
+    retired: set[uuid.UUID] = set()
+    for part in _batches(named, ID_BATCH):
+        statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
+        retired |= set((await connection.execute(statement)).scalars())
+    befores: list[_Before] = []
+    for (actor, _start), teams in zip(cases, candidates, strict=True):
+        await pacer.step(len(teams))
+        befores.append(_Before(actor.role, set(members[actor.user_id]), retired & teams))
+    return befores
 
 
-async def inbox_affected(
-    connection: AsyncConnection, actor: Actor, changes: Sequence[Change]
-) -> bool:
-    """True when the changes, undone together, change the readability of a notification of the
-    actor. One snapshot gives both states."""
-    rows = set(
-        (
-            await connection.execute(
-                select(notification.c.task_id)
-                .where(notification.c.recipient_id == actor.user_id)
-                .distinct()
-            )
-        ).scalars()
-    )
-    if not rows:
-        return False
-    before = await _start(connection, actor, changes)
-    retired_now = set(before.retired)
-    for change in reversed(changes):
-        before.undo(actor, change)
-    before_actor = before.actor(actor, retired_now)
-    moved = {task_id: scope for task_id, scope in before.scopes.items() if task_id in rows}
-    then = await _readable(connection, before_actor, rows - set(moved))
-    then |= await _readable_in_scopes(connection, before_actor, moved)
-    return then != await _readable(connection, actor, rows)
+async def inboxes_affected(
+    connection: AsyncConnection, changes: Sequence[Change], cases: Sequence[Case]
+) -> list[bool]:
+    """Packet 056: for each pair of an actor and the index of its first change, True when the
+    changes from that index, undone together, change the readability of a notification of the
+    actor. One snapshot gives both states. Every case shares the same few queries and the same
+    change list."""
+    notified = await _notified(connection, sorted({actor.user_id for actor, _s in cases}))
+    live = [n for n, (actor, _start) in enumerate(cases) if notified.get(actor.user_id)]
+    if not live:
+        return [False] * len(cases)
+    befores = await _starts(connection, changes, [cases[n] for n in live])
+    wanted: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
+    moved_scopes: list[tuple[int, Actor, uuid.UUID, Scope]] = []
+    pacer = Pacer()
+    for n, before in zip(live, befores, strict=True):
+        actor, start = cases[n]
+        rows = notified[actor.user_id]
+        await pacer.step(len(rows))  # cases times rows
+        retired_now = set(before.retired)
+        for index in range(len(changes) - 1, start - 1, -1):  # newest first, it yields inside
+            await pacer.step()
+            before.undo(actor, changes[index])
+        before_actor = before.actor(actor, retired_now)
+        moved = {task_id: scope for task_id, scope in before.scopes.items() if task_id in rows}
+        wanted[2 * n] = (before_actor, rows - set(moved))
+        wanted[2 * n + 1] = (actor, rows)
+        if before_actor is not None:
+            moved_scopes.extend((n, before_actor, task_id, moved[task_id]) for task_id in moved)
+    readable = await readable_tasks(connection, wanted)
+    in_scopes = await scopes_readable(connection, [(a, scope) for _n, a, _t, scope in moved_scopes])
+    for (n, _actor, task_id, _scope), ok in zip(moved_scopes, in_scopes, strict=True):
+        if ok:
+            readable[2 * n].add(task_id)
+    decided = [False] * len(cases)
+    for n in live:
+        await pacer.step(len(readable[2 * n + 1]) + 1)
+        decided[n] = readable[2 * n] != readable[2 * n + 1]
+    return decided

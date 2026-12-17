@@ -77,6 +77,14 @@ So the request actor is out of scope after that line. No response uses two actor
 
 Round 2: a read service decodes and checks its request inputs inside the `actor_snapshot()` block, after the actor check. So a user that is suspended in the window gets `401`, never `400` or `422`. The service keeps the order of its input errors relative to its `404` and `403` checks.
 
+### Live access examination (packet 056)
+- The access examination of the live hub is not a read route. Before packet 056 it opened one `actor_snapshot()` for each user.
+- Packet 056 amendment (2026-12-16): it now opens `actors_snapshot(engine, user_ids)`, also in `pm.policy.snapshot`.
+  - The actors of all users are the first statement of one read-only REPEATABLE READ transaction.
+  - A user that is missing or suspended in the snapshot has no actor. The examination ends the connections of that user.
+- So the rule of this spec holds for the examination: no actor is read before the snapshot, and every actor and every access row come from one state.
+- Read routes keep `actor_snapshot()` with one actor.
+
 ### Request input checks
 Every request input that a read service checks, and where the check runs after round 2.
 
@@ -198,3 +206,4 @@ Every `GET /api/v1` route that reads business data, and how it gets its actor.
 - 2026-12-09, round 2 (Codex F1): a read service decodes its cursor inside the snapshot block. Reason: the `401` of a suspended user must come before any input error of the service.
 - 2026-12-09, round 3 (Codex F1): one rule closes the stale actor gap. Each `actor_snapshot()` block binds exactly `(connection, actor)`. Reason: a per-case pattern list never ends.
 - 2026-12-09, round 2 (Codex F2): the static inventory stays a simple best-effort scan. Reason: the route test, which counts entries into the context, is the real control.
+- 2026-12-16 (packet 056): the live access examination reads the actors of all users as the first statement of one snapshot (`actors_snapshot()`). Reason: one snapshot for each user passed the 2-second bound of the examination under burst load.

@@ -8,9 +8,10 @@ Spec 025 section d, ARCHITECTURE.md 6.4. The watcher examines every open subscri
   1: every registration is kept until an examination at or after its revision covers it, so a
   registration during a tick is never left out.
 
-One examination re-checks the subscriptions of each user in `actor_snapshot()`: the actor is
-the first statement of a REPEATABLE READ snapshot (packet 039). A subscription that the user can
-no longer read closes with `subscription.closed {sub, reason: access}`. An inbox that the change
+Packet 056: one examination re-checks the subscriptions of every user in one snapshot
+(`actors_snapshot()`). The actors of all users are its first statement (packet 039 rule), and a
+few set-based queries check every subscription. A subscription that the user can no longer read
+closes with `subscription.closed {sub, reason: access}`. An inbox that the change
 affected gets `view.refetch {sub}` (`pm.live.affected`). No other connection gets a frame
 (AC-27 rule 14, AC-29 rule 2). The check before send stays the primary control (rule 18).
 
@@ -28,6 +29,7 @@ after it.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import contextlib
 import logging
 import uuid
@@ -36,13 +38,12 @@ from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, Select, func, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from pm.auth.dependencies import UnauthenticatedError
-from pm.live.affected import inbox_affected
-from pm.live.checks import permitted, topic_check
+from pm.live.affected import inboxes_affected
+from pm.live.checks import topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.fanout import safe_event_frames
@@ -50,10 +51,11 @@ from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
+from pm.live.set_checks import Pacer, permitted_many, union_rows
 from pm.live.topics import Subscription, TopicKind
 from pm.policy.actor import Actor
 from pm.policy.models import disclosure_revision
-from pm.policy.snapshot import actor_snapshot
+from pm.policy.snapshot import actors_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -226,28 +228,25 @@ class AccessWatcher:
             return int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
 
     async def _examine(self, entries: list[Entry], revision: int) -> Examination:
-        """Re-check every subscription, one snapshot for each user. The examined revision is the
-        lowest one that a snapshot saw, so a change during the run starts another run."""
+        """Re-check every subscription in one snapshot (packet 056). The actors of all users are
+        its first statement, so every actor and every access row come from one state."""
         by_user: dict[uuid.UUID, list[Entry]] = defaultdict(list)
         for entry in entries:
             by_user[entry[0].user_id].append(entry)
         result = Examination(revision)
-        seen: list[int] = []
-        for user_id, user_entries in by_user.items():
-            try:
-                async with actor_snapshot(self.engine, user_id) as (connection, actor):
-                    seen.append(actor.disclosure_revision)
-                    # Round 3 (finding 3, rule R1): the hub wait target from this snapshot. A
-                    # change commits its revision and its events together, so the target covers
-                    # the events of every change that this snapshot shows.
-                    highest = int(await connection.scalar(HIGHEST_POS) or 0)
-                    result.target = max(result.target, highest)
-                    cursor = self._registry.position()  # the hub gave every event up to it
-                    decision = _Decision(connection, actor, highest, cursor)
-                    await decision.examine(user_entries, result)
-            except UnauthenticatedError:  # missing or suspended in the snapshot
-                result.ended_users.add(user_id)
-        result.revision = min(seen, default=revision)
+        async with actors_snapshot(self.engine, list(by_user)) as (connection, actors):
+            result.ended_users = set(by_user) - set(actors)  # missing or suspended in the snapshot
+            if not actors:
+                return result
+            # One snapshot: every actor has the same revision
+            result.revision = next(iter(actors.values())).disclosure_revision
+            # Round 3 (finding 3, rule R1): the hub wait target from this snapshot. A change
+            # commits its revision and its events together, so the target covers the events of
+            # every change that this snapshot shows.
+            result.target = int(await connection.scalar(HIGHEST_POS) or 0)
+            cursor = self._registry.position()  # the hub gave every event up to it
+            decision = _Decision(connection, actors, result.target, cursor)
+            await decision.examine(by_user, result)
         return result
 
     def _apply(self, result: Examination) -> None:
@@ -290,47 +289,67 @@ class AccessWatcher:
 
 @dataclass
 class _Decision:
-    """The decision for one user, in that user's snapshot (rule R1)."""
+    """The decision for every user, in the one examination snapshot (rule R1, packet 056)."""
 
     connection: AsyncConnection
-    actor: Actor
+    actors: Mapping[uuid.UUID, Actor]  # the enabled users of the snapshot
     highest: int  # the highest outbox position of the snapshot
     cursor: int | None  # the hub cursor when the snapshot opened
 
-    async def examine(self, entries: list[Entry], result: Examination) -> None:
+    async def examine(self, by_user: Mapping[uuid.UUID, list[Entry]], result: Examination) -> None:
         """Close the unreadable subscriptions, and refetch the affected inboxes. Round 4
         (finding 1): the access changes come from this snapshot, after the position up to which
         each inbox was examined. A change at or before it was already decided."""
-        subscriptions = [subscription for _c, subscription in entries]
-        allowed = await permitted(
-            self.connection, self.actor, [topic_check(s.topic) for s in subscriptions]
+        checked = [
+            (entry, self.actors[user_id])
+            for user_id, entries in by_user.items()
+            if user_id in self.actors
+            for entry in entries
+        ]
+        allowed = await permitted_many(
+            self.connection, [(actor, topic_check(entry[1].topic)) for entry, actor in checked]
         )
+        closing = [
+            entry for (entry, _a), readable in zip(checked, allowed, strict=True) if not readable
+        ]
+        result.closures.extend(closing)
+        result.drains.update(await self._frame_rows([entry[1] for entry in closing]))
         inboxes = [
-            entry
-            for entry, readable in zip(entries, allowed, strict=True)
+            (entry, actor)
+            for (entry, actor), readable in zip(checked, allowed, strict=True)
             if readable and entry[1].topic.kind is TopicKind.USER
         ]
-        for entry, readable in zip(entries, allowed, strict=True):
-            if not readable:
-                result.closures.append(entry)
-                result.drains[id(entry[1])] = await self._frame_rows(entry[1])
         if inboxes:
             await self._refetches(inboxes, result)
 
-    async def _refetches(self, inboxes: list[Entry], result: Examination) -> None:
-        low = min(entry[1].examined_up_to for entry in inboxes)
+    async def _refetches(self, inboxes: list[tuple[Entry, Actor]], result: Examination) -> None:
+        """One read of the changes for every inbox. Each inbox counts only the changes after its
+        own position, and each pair of a user and a change list is decided once. Round 3 (Codex
+        finding 1): `changes` is in position order, so a binary search finds the first change of
+        each inbox, and the user and that index name the case. The loop yields as it goes."""
+        low = min(entry[1].examined_up_to for entry, _actor in inboxes)
         changes = await self._changes_after(low)
-        decided: dict[tuple[int, ...], bool] = {}
-        for entry in inboxes:
+        positions = [pos for pos, _payload in changes]
+        cases: dict[tuple[uuid.UUID, int], int] = {}
+        listed: list[tuple[Actor, int]] = []
+        pending: list[tuple[Entry, int]] = []
+        pacer = Pacer()
+        for entry, actor in inboxes:
+            await pacer.step()
             result.seen.append((entry[1], self.highest))
-            after = tuple(n for n, (pos, _p) in enumerate(changes) if pos > entry[1].examined_up_to)
-            if not after:
+            start = bisect.bisect_right(positions, entry[1].examined_up_to)
+            if start == len(changes):
                 continue
-            if after not in decided:
-                payloads = [changes[n][1] for n in after]
-                decided[after] = await inbox_affected(self.connection, self.actor, payloads)
-            if decided[after]:
-                result.refetches.append(entry)
+            key = (actor.user_id, start)
+            if key not in cases:
+                cases[key] = len(listed)
+                listed.append((actor, start))  # round 4: an index, no copy of the changes
+            pending.append((entry, cases[key]))
+        if not listed:
+            return
+        payloads = [payload for _pos, payload in changes]
+        affected = await inboxes_affected(self.connection, payloads, listed)
+        result.refetches.extend(entry for entry, n in pending if affected[n])
 
     async def _changes_after(self, low: int) -> list[Change]:
         statement = (
@@ -341,15 +360,35 @@ class _Decision:
         rows = await self.connection.execute(statement)
         return [(int(row.pos), row.payload) for row in rows]
 
-    async def _frame_rows(self, subscription: Subscription) -> list[Row]:
-        """The frame events of the topic after the hub cursor and the cutoff, at most 200."""
+    async def _frame_rows(self, subscriptions: list[Subscription]) -> dict[int, list[Row]]:
+        """For each closing subscription, the frame events of its topic after the hub cursor and
+        its cutoff, at most 200. A UNION ALL reads them for up to 250 subscriptions at a time."""
+        drains: dict[int, list[Row]] = {id(subscription): [] for subscription in subscriptions}
+        branches = (  # built one part at a time (round 2, Codex finding 1)
+            self._frame_statement(n, subscription)
+            for n, subscription in enumerate(subscriptions)
+            if subscription.topic.kind is not TopicKind.USER
+        )
+        pacer = Pacer()
+        for row in await union_rows(self.connection, branches):
+            await pacer.step()
+            drains[id(subscriptions[row.n])].append((int(row.pos), row.event_type, row.payload))
+        for rows in drains.values():
+            await pacer.step(len(rows) + 1)
+            rows.sort(key=lambda row: row[0])
+        return drains
+
+    def _frame_statement(self, n: int, subscription: Subscription) -> Select[Any]:
         topic = subscription.topic
-        if topic.kind is TopicKind.USER:
-            return []
         field_name = "task_id" if topic.kind is TopicKind.TASK else "project_id"
         low = max(self.cursor or 0, subscription.cutoff)
-        statement = (
-            select(outbox.c.pos, outbox.c.event_type, outbox.c.payload)
+        return (
+            select(
+                literal(n, Integer).label("n"),
+                outbox.c.pos,
+                outbox.c.event_type,
+                outbox.c.payload,
+            )
             .where(
                 outbox.c.pos > low,
                 outbox.c.event_type.in_([event.value for event in FRAME_EVENTS]),
@@ -358,5 +397,3 @@ class _Decision:
             .order_by(outbox.c.pos)
             .limit(DRAIN_ROWS)
         )
-        rows = await self.connection.execute(statement)
-        return [(int(row.pos), row.event_type, row.payload) for row in rows]

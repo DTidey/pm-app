@@ -258,10 +258,12 @@ Round 4, record section 14.8:
 - The stress cases slow the writes: a write response p95 of 1,888.7 ms in round 2. They give no verdict.
 - In the round 2 server-process stress case, the slowest examination took 2,003.7 ms. It finished, but at its 2-second bound.
 - In round 4 the examination passed its bound twice in a stress case. The access check failed closed and closed all 100 connections of the case.
+  - Packet 056 replaces the per-user snapshots with one snapshot for each examination. Its record is section 15 of the measurement record.
 - In round 4 the spread case write response p95 was 1,944.7 ms. The tool reports it, but no verdict reads it.
 - One measurement run is one sample of the machine load.
 - The handshake admission still waits for the request pool. Under a full request pool a handshake can take longer, but it does not fail closed.
 - The examination opens one snapshot for each user. Under burst load its p95 was 1.1 to 2.0 seconds for 20 users, against a 2-second bound (packets 053 and 055).
+  - Closed by packet 056: one snapshot and set-based queries for every user of an examination.
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 
 ## Follow-ups
@@ -271,7 +273,7 @@ Round 4, record section 14.8:
 - Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure.
 - Codex finding 3 of `dee3e4b`: the exhausted-pool test (AC2) does not trigger the queue screen.
 - Codex F3 of `bbac238` (`burst_child.py:52`): the child process still counts an `OSError` reload under the label `status`.
-- A set-based examination across users, if the number of users with subscriptions grows.
+- A set-based examination across users, if the number of users with subscriptions grows. Done in packet 056 (`docs/specs/056-set-access-examination.md`).
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool. None of them gives a verdict.
 

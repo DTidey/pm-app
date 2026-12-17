@@ -1,0 +1,77 @@
+# Packet 056, round 3
+
+## Why a binary search and an index key
+- The changes come in position order, and each position is unique. So the index of the first change after an inbox position gives exactly the old list of positions.
+- A binary search costs about 12 steps for 4,000 changes. The old scan cost 4,000 steps for each inbox.
+
+## Why a shared work budget
+- A yield after each item adds one loop turn for each of 50,000 inboxes. A budget of 20,000 units yields every few milliseconds instead.
+- Each loop counts its real work: one unit for each inbox or row, and one for each change, team or row that a case copies.
+
+## Generalising check: loops whose cost grows with two sizes
+| Place | Cost | Result |
+|---|---|---|
+| `access.py`, `_Decision._refetches` | inboxes times changes | Binary search and index key. Paced |
+| `access.py`, `_Decision._frame_rows` | closures times drain rows | Paced for each row and each sort |
+| `access.py`, `_Decision.examine` | subscriptions | Linear. No yield needed |
+| `affected.py`, `_notified` | users times notifications | Paced for each row |
+| `affected.py`, `_starts` | cases times teams and changes | Paced for each membership row and each case |
+| `affected.py`, `inboxes_affected` | cases times changes and notifications | Paced for each case, with the undo and the compare |
+| `set_checks.py`, `readable_tasks` and `_readable_boards` | rows of every branch | Paced for each row |
+| `set_checks.py`, `batched` | branches times team IDs | Yields before each part, which holds at most 30,000 parameters |
+| `set_checks.py`, `permitted_many` and `_readable_old_scopes` | pairs | Linear. No yield needed |
+| `access.py`, `_apply` | closures and drain rows | Synchronous on purpose (rule R1). The per-user path had the same step |
+
+## Why the one large branch stays
+- An actor in many thousands of teams makes one branch over the parameter limit. The per-user path and `permitted()` send the same statement.
+- Array parameters fix it, but they change the shared selectors of every REST read. A separate packet must review their query plans.
+
+# Packet 056, round 4
+
+## Why an index, not a copy
+- The cases of one examination all read the same change list, from their own first change. An index gives each case its changes without a copy.
+- The undo loop then runs over the shared list, newest first, and yields inside through the Pacer.
+
+## Why the undo test counts and does not time
+- A sleep of 10 microseconds in the undo took much longer on the loaded host. A time limit then failed for the wrong reason.
+- The test now counts the undo steps that another task sees part done. A loop that yields only before the case shows none.
+
+## Why the pacing is best-effort
+- A yield shortens each wait of the event loop. It cannot give a fixed wait time, because one step can still be slow.
+- The controls stay the check before send and the fail-closed timer. Streamed bulk reads are a Follow-up (Codex R3 finding 1).
+
+# Packet 056, CI timing fix (PM-143)
+
+## Why the closure test counts loop turns
+- CI on `0fe4e85` failed `test_bound_fires_on_time_during_a_large_closure_set`. One loop gap was 0.512 seconds against a 0.5-second limit.
+- Locally the longest gap is 0.21 to 0.29 seconds. The build, the bind count and the compile of one part of 250 branches all hold the loop. So the margin was under 2 times, and a slow shared runner can pass it.
+- A ticker task now counts its loop turns. The test records the turn of each branch build. One turn builds at most 251 branches, that is one part and the branch that closes it. The machine speed does not change this count.
+- With every branch built in a list first, the test fails. All 20,000 branches are then built in one turn.
+
+## Why the 1.5-second limits stay
+- AC10 and AC11 of spec 056 state "within 1.5 seconds". The test checks these words, so the limit stays.
+- The bound fires at most one blocked stretch late. Locally the run takes 1.06 to 1.17 seconds, also under contention. The margin past the bound is about 3 to 8 times.
+
+## Thresholds checked
+| Test | Check | Typical | Limit | Change |
+|---|---|---|---|---|
+| `test_bound_fires_on_time_during_a_large_closure_set` | longest loop gap | 0.21 to 0.29 s | 0.5 s | Replaced by a turn count |
+| `test_bound_fires_on_time_during_a_large_closure_set` | elapsed | 1.06 to 1.17 s | 1.5 s | None. AC10 states it |
+| `test_bound_fires_on_time_with_many_inboxes_and_changes` | longest loop gap | 0.22 to 0.24 s, 0.42 to 0.44 s under contention | 0.5 s | None. The margin is 2.1 times without load. AC11 states the limit |
+| `test_bound_fires_on_time_with_many_inboxes_and_changes` | elapsed | 1.05 to 1.13 s | 1.5 s | None. AC11 states it |
+| `test_one_inbox_case_yields_inside_its_undo` | none. It counts undo steps | not applicable | not applicable | None |
+| `test_union_rows_yields_between_parts` | none. It counts ticks | not applicable | not applicable | None |
+
+## Stability runs
+- 20 runs of both bound tests: 20 passed. The closure test built at most 251 branches in one turn. Its longest gap was 0.24 seconds.
+- 10 runs with the tests and a busy loop on CPU 0 (`taskset -c 0`): 10 passed. The closure test built at most 251 branches in one turn.
+- Under contention the longest gap of the many-inboxes test was 0.44 seconds. Its inbox work uses the CPU, so a slow runner stretches it. AC11 states "never waits 0.5 seconds", so this change keeps the check. A change needs a spec update. This is a question for David.
+
+# Packet 056, CI timing fix round 2 (PM-145)
+
+## Why the test checks the hand-off to the cleanup
+- Codex finding: `result is None` and the branch count also pass when the first drain query fails. `_bounded()` then returns None too.
+- `_bounded()` gives a task to `Cleanup.adopt()` only when the bound expired and the task is still pending. A failed query ends the task first, so no hand-off occurs.
+- The test records each hand-off: the task, whether it was pending, and the branches built at that moment. It expects one pending task, no build after it, and a cancelled end. No wall-clock limit is added.
+- A scratch run with the first drain query failing after 251 builds failed only at this check.
+- Repeat runs: 20 of 20 passed. With the tests and a busy loop on CPU 0, 10 of 10 passed.

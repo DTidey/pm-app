@@ -278,3 +278,38 @@
 ## Why the release checks count the `/me` requests
 - A wrong session decision reads `/me` again. An extra `/me` that returns A again leaves the user names unchanged.
 - A count of exactly 3 `/me` requests detects that extra read in both orders.
+
+# Packet 056, set-based access examination
+
+## Why one snapshot with set-based queries
+- In the burst, one user snapshot took up to 257.9 ms (packet 055 round 4). The time was in the round trips, not in the pool wait.
+- One snapshot for every user makes the number of round trips fixed. 2 and 100 users both make 11 statements.
+- Concurrent per-user snapshots keep the same database work. They also take the connections of the reconciliation and the revision read in the live check pool.
+
+## Why a UNION ALL of the existing selectors
+- Each branch is `visible_tasks(actor)` or `visible_projects(actor)` of one actor, with a literal column `n` for that actor. So no second form of the access rules exists.
+- A rewrite with SQL columns for the actor inputs needs its own review of every rule. The brief allows no weaker rule.
+
+## Why the branch batch is 250
+- The inbox decision reads the state before and the state after, so it has 2 branches for each user. 100 users then fit in one statement.
+- The ID batch of 500 stays, so one statement stays far inside the bind parameter limit of PostgreSQL.
+
+## Why the test reference is a copy
+- The equivalence test needs the per-user examination as it was. A copy in `api/tests/examination_reference.py` cannot change with the new code.
+- `inbox_affected()` left the package, because only the per-user examination used it.
+
+# Packet 056, round 2
+
+## Why the branches are built lazily
+- Codex measured 8.3 seconds of statement building for 50,000 closures, all before the first await. The fail-closed bound cannot fire while the loop is held.
+- Now a generator gives the branches, and each part waits one loop turn first. The longest wait of the loop is one part of at most 250 branches.
+
+## Why the limit counts the real parameters
+- Each branch also binds the team IDs of its actor, two or three times. An ID count alone let one statement reach 66,250 parameters.
+- A traversal of the statement counts the same parameters as the compiled statement. A check on three selectors gave 256, 136 and 129 in both counts.
+- An array parameter (`= ANY(:ids)`) also bounds the count. It changes the SQL of every REST read, so its query plans need a new review.
+
+## Why the stale-allow test revokes a grant
+- The actor holds its memberships, so a membership change after the actor read never reaches the topic query. A project grant row is read only by the topic query.
+- With the snapshot at READ COMMITTED, the new test fails: the first tick sees the revoked grant.
+
