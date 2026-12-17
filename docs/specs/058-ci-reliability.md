@@ -86,10 +86,10 @@ Out of scope / non-goals:
 - Inputs: no change.
 - Outputs, in this order:
   1. The checks of the name, the revision and the relations, as in packet 046.
-  2. The list of checked tables, from the catalogue, before the revision row lock.
-  3. A savepoint, then `disclosure_revision` `FOR UPDATE` (DEC-29.4 step 1).
+  2. A savepoint, then `disclosure_revision` `FOR UPDATE` (DEC-29.4 step 1).
+  3. The list of checked tables, from the catalogue, after the revision row lock. Round 4: round 3 read it before that lock. Refer to "Catalogue reads".
   4. Up to 5 tries of `LOCK TABLE ... IN EXCLUSIVE MODE NOWAIT`, each in a savepoint. The waits between them are 0.1, 0.2, 0.4 and 0.8 seconds.
-  5. Without the table lock: a rollback to the savepoint of step 3. This ends the revision row lock before any read.
+  5. Without the table lock: a rollback to the savepoint of step 2. This ends the revision row lock before any read.
   6. The check of other locks: `ACCESS EXCLUSIVE`, held by another session, on a checked table, a partition of it or an index of either. Any such lock gives the busy refusal.
   7. The reads, in a savepoint with `lock_timeout` 100 milliseconds. A timeout gives the busy refusal. The rollback of this savepoint ends the setting.
 - The refusals:
@@ -110,12 +110,21 @@ Out of scope / non-goals:
 | Step | Lock | Can it wait | Why not while the command holds the revision row lock |
 |---|---|---|---|
 | 1. Schema checks | `ACCESS SHARE` on `alembic_version` and on catalogues | yes, behind `ACCESS EXCLUSIVE` on them | it runs before the revision row lock |
-| 2. List of checked tables | catalogue reads | yes, behind `ACCESS EXCLUSIVE` on a catalogue | it runs before the revision row lock |
-| 3. `FOR UPDATE` | the revision row | yes: the first lock of packet 046 (DEC-29.4) | it is that lock |
+| 2. `FOR UPDATE` | the revision row | yes: the first lock of packet 046 (DEC-29.4) | it is that lock |
+| 3. List of checked tables | catalogue reads | only behind `ACCESS EXCLUSIVE` on a catalogue | round 4: it runs after the revision row lock, as in packet 046. Refer to "Open risks" |
 | 4. Table lock | `EXCLUSIVE` with `NOWAIT` | no | `NOWAIT`. The waits between the tries are timers |
 | 5. Rollback | none | no | it ends the revision row lock |
 | 6. Check of other locks | `pg_index`, `pg_inherits` and `pg_locks` | only behind `ACCESS EXCLUSIVE` on a catalogue | refer to "Open risks" |
-| 7. Reads | `ACCESS SHARE` on the table and its indexes | at most 100 ms, for a lock taken after step 6 | without the table lock, the revision row lock has ended. With it, the wait is at most 100 ms |
+| 7. Reads | `ACCESS SHARE` on the table and its indexes | at most 100 ms, for a lock taken after step 6 | without the table lock, the revision row lock ends at step 5. With it, the wait is at most 100 ms |
+
+### Catalogue reads
+- Step 1 reads `current_database()`, `to_regclass()` of the required relations and `alembic_version`. It runs before the revision row lock.
+- Step 3 reads `pg_class` and `pg_namespace` for the list of checked tables. It runs after the revision row lock.
+- Step 6 reads `pg_index` and `pg_inherits`. It runs after the table lock, or after the end of the revision row lock.
+- Why no table passes unchecked between them:
+  - The list of step 3 comes after the wait for the revision row. A table that a holder of that row creates and fills before its commit is in the list.
+  - Step 4 locks every table of the list. With the `EXCLUSIVE` lock, no session can create an index on these tables. So the index list of step 6 is complete.
+  - A table created after step 3 is not in the list. This is the rule of packet 046, and this packet does not change it.
 
 ### Why no deadlock
 - A cycle needs a session that waits for a lock of the command and holds a lock that a read of the command waits for.
@@ -139,6 +148,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
   - Committed rows give the "not empty" refusal with every table name. An empty database gives the "busy" refusal.
   - The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged.
   - Round 3: the reads without the table lock run after the end of the revision row lock.
+  - Round 4: the list of checked tables comes after the revision row lock. A table that a holder of that lock creates and fills gives the "not empty" refusal.
 - AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
 - AC5: The AC11 tests.
   - The integration test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units and one step.
@@ -148,6 +158,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
   - The test pins the budget of spec 056 AC11 (20,000 units). It does not take the limit from `pm.live`.
   - Round 3: the test takes the change positions from `INSERT ... RETURNING pos`. It checks that the inboxes start at 4,000 distinct changes.
   - Round 3: a deterministic test counts the inbox scan of `_refetches()` without `Pacer.step`. No loop turn scans more than 20,000 inboxes.
+  - Round 4: a deterministic test counts the change scan of `_starts()` without `Pacer.step`. No loop turn reads more than 20,000 changes.
   - AC11 and the decision log of spec 056 record the change.
 - AC6: Spec 056 states the measured duration of one part, 0.21 to 0.29 seconds on pvectaidev, and that it depends on the machine speed.
 - AC7: The test plan lists each wall-clock check in `api/tests` and `web/src` with its margin. Each check under 2 times changes to counts, loop-clock order, fake timers or a limit far above the typical time:
@@ -188,9 +199,9 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
 - AC2 -> `api/tests/test_scale_load.py::test_lock_released_within_retries_loads`
-- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_command_refuses_busy_database`, `test_late_index_lock_waits_without_the_revision_lock`
+- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_command_refuses_busy_database`, `test_late_index_lock_waits_without_the_revision_lock`, `test_table_created_while_load_waits_is_checked`
 - AC4 -> `api/tests/test_scale_load.py::test_command_refuses_non_empty`, 30 runs
-- AC5 -> `api/tests/test_live_set_batches.py`: `test_bound_fires_on_time_with_many_inboxes_and_changes`, `test_inbox_scan_yields_every_budget`
+- AC5 -> `api/tests/test_live_set_batches.py`: `test_bound_fires_on_time_with_many_inboxes_and_changes`, `test_inbox_scan_yields_every_budget`, `test_change_scan_yields_every_budget`
 - AC6 -> review of spec 056, "Open risks"
 - AC7 -> `api/tests/test_live_reconcile.py::test_fixed_cadence`, `api/tests/test_live_send_deadline.py::test_stall_past_backstop_then_sign_out`, `web/src/TaskLive.test.tsx` and `web/src/AppLive.test.tsx`, the survey table in the test plan
 - AC8 -> the repeat and mutation runs in the test plan and the PR draft
@@ -205,8 +216,9 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - The AC11 integration test needs the paced work to start before the 1-second bound.
   - Without load, the first paced unit ran at 0.23 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds.
   - A runner more than 2 times slower fails the test at its unit count. It does not pass with an empty check.
-- Steps 1, 2 and 6 read system catalogues. A session with `ACCESS EXCLUSIVE` on a catalogue, for example `VACUUM FULL pg_class`, makes every statement of every session wait. This packet does not cover that case.
+- Steps 1, 3 and 6 read system catalogues. Steps 3 and 6 can run while the command holds the revision row lock. A session with `ACCESS EXCLUSIVE` on a catalogue, for example `VACUUM FULL pg_class`, makes every statement of every session wait. This packet does not cover that case.
 - A lock taken after the check of other locks can make a read wait at most 100 milliseconds. With the table lock, the command holds the revision row lock during that wait.
+- The bounded read wait relies on `deadlock_timeout` (default 1 second) being longer than the 100-millisecond read `lock_timeout`.
 
 ## Decision log
 - 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also during a long vacuum.
@@ -219,5 +231,9 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - 2026-12-17, round 3: the round 2 `ROW EXCLUSIVE` read lock is gone. Reason: the check of other locks covers the table and its indexes.
 - 2026-12-17, round 3: `pg_inherits`, not `pg_partition_tree()`. Reason: `pg_partition_tree()` returns no row for a table that is not partitioned. A test showed the missed lock.
 - 2026-12-17, round 3: the inbox scan test counts `bisect_right` calls. Reason: `_refetches()` calls it once for each inbox, and the count does not depend on `Pacer.step`.
+- 2026-12-17, round 4: the list of checked tables comes after the revision row lock again. Reason: round 3 read it before that lock, so a table created during the wait was not checked.
+- 2026-12-17, round 4: a deterministic test for the change scan. Reason: on a slow runner the 1.5-second integration test can end before the change scan.
+- 2026-12-17, round 4: `test_fixed_cadence` checks each deadline against the loop clock reading that computed it. Reason: the order check alone also passed a 0.5-second cadence.
+- 2026-12-17, round 4: no separate connection for the lock check (PM-151 A). The deadlock risk with a short `deadlock_timeout` is an open risk.
 - 2026-12-17: the AC11 test keeps its 1.5-second limit. Reason: the bound fires during paced work, so it is late by one turn of about 0.1 seconds.
 - 2026-12-17: the fail-closed and closure limits of the live tests stay. Reason: a requirement states them, and their slack is at least 2 times the part that depends on the machine speed.

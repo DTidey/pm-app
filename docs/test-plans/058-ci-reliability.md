@@ -10,7 +10,9 @@ Path: `docs/test-plans/058-ci-reliability.md`
 - The AC11 test of packet 056 counts the work units in each loop turn. It no longer measures the longest loop gap. Round 3: it takes the change positions from `RETURNING pos`.
 - Round 3: a new deterministic AC11 test counts the inbox scan of `_refetches()` in each loop turn, without `Pacer.step`.
 - Round 3: the two not-empty refusal tests check the whole message.
-- `test_fixed_cadence` checks loop-clock order and run counts, not wall-clock gaps.
+- `test_fixed_cadence` checks loop-clock order and run counts, not wall-clock gaps. Round 4: each deadline is the loop clock reading that computed it, plus exactly 1 second.
+- Round 4: `fixture-scale` reads the list of checked tables after the revision row lock again. A new two-session test covers a table created during the wait.
+- Round 4: a deterministic AC11 test counts the change scan of `_starts()` without `Pacer.step`.
 - `test_stall_past_backstop_then_sign_out` checks the order of the sign-out and the stall, not a 2.8-second limit. Round 2: it also reads the 2-second backstop inside the hand-off transaction.
 - The `TaskLive` debounce test uses fake timers, as the board debounce test does.
 - The `AppLive` retry test has its own 20-second limit, as the other live tests with real waits have. This change only raises the time limit of the test. Its assertions do not change. Its 3-second `waitFor` still rejects a slower retry.
@@ -44,6 +46,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - Round 2: the hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
   - Round 2: `SPEC_YIELD_UNITS = 20_000` in the test pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
   - Round 3: the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The test checks 4,000 distinct first changes.
+  - Round 4: `test_change_scan_yields_every_budget` runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
   - Round 3: `test_inbox_scan_yields_every_budget` runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
 - AC6: review of "Open risks" in spec 056.
 - AC7: the four changed tests and the survey below.
@@ -55,6 +58,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_fallback_index_holder_refuses_as_busy_without_waiting`: the same index lock and `SHARE UPDATE EXCLUSIVE` on `team`. The path without the table lock gives "busy", no waiting sample.
   - `test_partition_index_holder_refuses_as_busy_without_waiting`: the index lock on a partition of a partitioned table in another schema. "busy", no waiting sample.
   - `test_late_index_lock_waits_without_the_revision_lock`: the check sees nothing, as for a lock that arrives after it. The read waits, then "busy". No waiting sample holds `disclosure_revision`.
+  - `test_table_created_while_load_waits_is_checked` (round 4): another session takes the revision row lock, creates `public.p058_late`, inserts one row and commits while the load waits. The load refuses with "not empty: public.p058_late". No fixture row is written.
   - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks
@@ -64,7 +68,7 @@ The margin is the slack divided by the part of the time that depends on the mach
 | Test | Check | Fixed timers | Slack | Change |
 |---|---|---|---|---|
 | `test_live_set_batches.py`, AC11 test | longest loop gap under 0.5 s | none | gap 0.22 to 0.32 s, 0.44 s under contention | count of units in each turn |
-| `test_live_reconcile.py::test_fixed_cadence` | each start gap under 1.15 s | 1.0 s cadence | 0.15 s | the deadline of run k + 1 is set before the query of run k starts, on the loop clock |
+| `test_live_reconcile.py::test_fixed_cadence` | each start gap under 1.15 s | 1.0 s cadence | 0.15 s | the deadline of run k + 1 is set before the query of run k starts, on the loop clock. Round 4: each deadline equals its clock reading plus 1 s, to within 1 microsecond |
 | `test_live_reconcile.py::test_fixed_cadence` | closure under 1.7 s after the sign-out | 1.0 s cadence and 0.4 s query | 0.3 s | the close request comes from run 3, the next run |
 | `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out` | sign-out under 2.8 s after the stall starts | 2.3 s sleep | 0.5 s less the logout request | round 2: the trace "backstop 2s", "signed out", "resumed", with the backstop read inside the hand-off transaction |
 | `TaskLive.test.tsx`, debounce window | second frame inside the 300 ms window | 200 ms wait | 100 ms | fake timers: nothing at 299 ms, one reload at 300 ms |
@@ -98,6 +102,28 @@ The margin is the slack divided by the part of the time that depends on the mach
 | the same tests: the whole test | 20 s limit | 4 retries of 1 s | about 15.7 s | measured 4.2 to 4.3 s without load. Refer to the PR draft for contention |
 | `TaskLive.test.tsx`, `BoardLive.test.tsx`, `TaskLost.test.tsx`: fixed waits of 400, 450 and 1,100 ms | real waits past a 300 ms debounce or a 1 s retry | the timer | 100 ms | Node runs expired timers in expiry order, so a slow runner cannot reorder them |
 | `waitFor` with 3,000 ms in `TaskLive`, `TaskLost` and `NotificationLive` | wait for a 1 s retry | 1 s | 2 s | more than 10 times |
+
+### Lower bounds and "early by at least" checks (round 4)
+Each check is on its own row. The measured values come from 5 runs without load and 5 runs under contention, with an uncommitted printing copy.
+
+| Test | Check | What a slow runner does | Measured | Margin |
+|---|---|---|---|---|
+| `test_live_deadlines.py:77` | idle close at or after the deadline | closes later, so the check still holds | not measured | not speed-dependent |
+| `test_live_deadlines.py:78` | the last heartbeat less than 0.5 s before the deadline | a loop stall can delay the last heartbeat | 0.009 to 0.096 s before, 0.063 to 0.076 s under contention | 5 times or more |
+| `test_live_deadlines.py:91` | absolute close at or after the deadline | closes later | not measured | not speed-dependent |
+| `test_live_deadlines.py:105` | the new deadline more than 60 s after the old one | none: two database values | not measured | not a time limit |
+| `test_live_timer_admission.py:112` | close at most 0.1 s before the deadline | closes later | 0.013 to 0.027 s after the deadline | not speed-dependent |
+| `test_live_timer_admission.py:113`, `:177`, `:204`, `:231` | every timer read at most 0.1 s before the deadline | a slow session query makes a re-armed read earlier | at most 0.006 s early, 0.008 s under contention | 12 times or more |
+| `test_live_timer_admission.py:178`, `:205`, `:232` | close at most 0.1 s before the deadline | closes later | 0.001 to 0.027 s after the deadline | not speed-dependent |
+| `test_live_timer_admission.py:230`, lower side | the early read at most 0.6 s before the deadline | makes the read later | not measured | not speed-dependent |
+| `test_live_timer_admission.py:230`, upper side | the early read at least 0.2 s before the deadline | a loop stall delays the read | 0.50 s before, also under contention | slack 0.3 s against a few ms of lag: more than 10 times |
+| `test_outbox_publish.py:168` | at least 3.9 s for two lock waits of 2 s | the server timer cannot fire early | not measured | not speed-dependent |
+| `test_measure_live_tool.py:76`, `:197` | at least 15 ms and 5 ms | the sleeps of the fake cannot end early | not measured | not speed-dependent. Packet 059 owns the tool |
+| `test_live_send_deadline.py:122` | the write after the second session step | none: an order of events | not measured | not a time limit |
+| `NotificationLive.test.tsx:469` | polls at least 60 s apart | none: fake timers, also for `Date` | not measured | not a wall-clock check |
+| `live.test.ts:227`, `:239` | retry delays of at least 1 s and above 4,990 ms | none: arithmetic of `retryDelay()` | not measured | not a wall-clock check |
+
+No lower bound is under 2 times, so none changes.
 
 Not thresholds: the poll deadlines (`test_dex_sign_in.py:82`, `test_live_access_engine.py:164`, `test_scale_load.py` `_wait_for` and `_wait_for_autovacuum`) and every `lock_timeout` that a test expects to fire.
 
@@ -147,13 +173,30 @@ None of the mutations is committed. Each one fails the named test. The other tes
 | Counter or rule | Mutation | Test that rejects it | Assertion |
 |---|---|---|---|
 | AC11 inbox scan | no `pacer.step()` in the inbox scan of `_refetches()` (`access.py`) | `test_inbox_scan_yields_every_budget` | at most 20,000 inboxes in a turn. The 1.5 s integration test passes this mutation |
-| AC11 change scan | no `pacer.step()` in the change loop of `_starts()` (`affected.py`) | `test_bound_fires_on_time_with_many_inboxes_and_changes` | the hand-off record: `(True, 58003, False)`, the task was not in a step |
+| AC11 change scan | no `pacer.step()` in the change loop of `_starts()` (`affected.py`) | `test_bound_fires_on_time_with_many_inboxes_and_changes` | the hand-off record: `(True, 58003, False)`, the task was not in a step. Round 4: on a slow runner this test can end before the change scan |
 | AC11 undo loop | no `pacer.step()` in the undo loop of `inboxes_affected()` | `test_one_inbox_case_yields_inside_its_undo` | at least 3 samples with the undo part done |
 | AC10 branch build | no loop turn before each part in `batched()` (`set_checks.py`) | `test_union_rows_yields_between_parts` | the three parts run in three different ticker turns |
 | `load.py`: check of other locks | `_HELD_BY_OTHERS` never runs | the five `*_holder_refuses_as_busy_without_waiting` tests | `waits == 0` |
 | `load.py`: release of the revision row lock | no rollback to the savepoint before the reads without the table lock | `test_late_index_lock_waits_without_the_revision_lock` | `revision_waits == [0]` |
 | `load.py`: bound of the reads | no `lock_timeout` for the reads | both `test_late_index_lock_*` tests | the read waits until the holder ends after 60 s |
 | `load.py`: the partition tree | `pg_partition_tree()` instead of `pg_inherits` (the first round 3 draft) | the four holder tests on plain tables | `waits == 0`. `pg_partition_tree()` returns no row for a plain table. The partition test passes this mutation |
+
+## Mutations of round 4
+None of the mutations is committed.
+
+| Counter or rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| AC11 change scan | no `pacer.step()` in the change loop of `_starts()` | `test_change_scan_yields_every_budget` | 100,000 changes in one turn, at most 20,000 expected |
+| `load.py`: the list of checked tables | the list before the revision row lock (the round 3 order) | `test_table_created_while_load_waits_is_checked` | the load succeeds (status 0), status 1 expected |
+| reconciliation cadence | the next deadline at 0.5 times the cadence | `test_fixed_cadence` | offsets `[0.5, 0.5, 0.5]`, 1.0 expected |
+
+## Deterministic test for each paced loop of AC11 and AC10
+| Loop | Test with no timer | Counter |
+|---|---|---|
+| inbox scan of `_refetches()` | `test_inbox_scan_yields_every_budget` | `bisect_right` calls in each ticker turn |
+| change scan of `_starts()` | `test_change_scan_yields_every_budget` | `get()` calls on the changes in each ticker turn |
+| undo loop of `inboxes_affected()` | `test_one_inbox_case_yields_inside_its_undo` | undo calls seen by another task |
+| branch build of `batched()` (AC10) | `test_union_rows_yields_between_parts` | the ticker turn of each statement |
 
 ## Lock waits in `load.py`
 - Spec 058, "Lock waits of each step", lists each lock and catalogue access of both paths. It says whether each one can wait, and why it cannot wait while the command holds the revision row lock.
