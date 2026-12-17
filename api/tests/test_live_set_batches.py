@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
@@ -92,8 +93,11 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real = access_module._Decision._frame_statement
+    turns = [0]  # the turns that the event loop gives the ticker
+    built: list[int] = []  # for each branch: the ticker turns before its build
 
     def slow(self: Any, n: int, subscription: Subscription) -> Any:
+        built.append(turns[0])
         time.sleep(BUILD_SECONDS)  # blocks the loop, as a large build does
         return real(self, n, subscription)
 
@@ -107,27 +111,30 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
         cleanup=cleanup,
     )
     watcher = AccessWatcher(cast(LiveRegistry, registry), app.state.live_check_engine)
-    gaps: list[float] = []
     stop = asyncio.Event()
 
-    async def lag() -> None:
+    async def ticker() -> None:
         while not stop.is_set():
-            started = time.monotonic()
-            await asyncio.sleep(0.01)
-            gaps.append(time.monotonic() - started)
+            turns[0] += 1
+            await asyncio.sleep(0)
 
-    sampler = asyncio.create_task(lag())
+    sampler = asyncio.create_task(ticker())
     started = time.monotonic()
     result = await watcher._bounded(
         watcher._examine(_closing_entries(world, cutoff), 0), BOUND_SECONDS
     )
     elapsed = time.monotonic() - started
+    per_turn = Counter(built)
     stop.set()
     await sampler
     await cleanup.drain(10.0)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
-    assert max(gaps) < 0.5, max(gaps)  # one part blocks the loop for about 0.13 seconds
+    assert len(built) < CLOSURES, len(built)  # the cancel stopped the build
+    # The loop gets a turn between two parts. A count of turns, not a wall-clock gap, so a slow
+    # runner cannot fail it. One turn builds at most one part and the branch that closes it
+    # (batched() reads that branch before it yields).
+    assert max(per_turn.values()) <= BRANCH_BATCH + 1, per_turn
 
 
 INBOXES = 50_000  # inbox subscriptions of one user, with 4,000 different positions
