@@ -89,7 +89,7 @@ These rules and decisions bind the design. The quotes are short. The source docu
 | AC-21 | C | Contributors and administrators use their own inbox. "No recipient can read another person's inbox" |
 | AC-27 rules 1-24 | C, rule 18 value P | Same session as the API. Subscriptions are protected reads. Check before hand-off. Identifier-only events. No sequence, count or resume token. Re-check and closure after access changes, closure deadline "P: 5 seconds". Closure at session deadlines, suspension and sign-out |
 | AC-29 | C | The client removes data that the user can no longer read, from views, caches and queued updates |
-| SES-01 (policy and implementation) | C | Two clocks, 30 minutes idle, 8 hours absolute. WebSocket and heartbeat endpoints are always `background`. The hub closes a connection at either deadline and re-reads the deadlines first |
+| SES-01 (policy and implementation) | C | Two clocks, 30 minutes idle, 8 hours absolute. WebSocket and heartbeat endpoints are always `background`. The hub closes a connection at either deadline. It re-reads the session first at the idle deadline only. At the absolute deadline it closes without a read (DEC-49). (revised 2026-12-17, DEC-49) Superseded by DEC-49: "The hub closes a connection at either deadline and re-reads the deadlines first" |
 | DEC-28.6 | C | One API replica in the first release |
 | ARCHITECTURE.md 6.7, 12.1 | C (DEC-28.6) | "One API process serves all WebSocket connections." One Uvicorn worker process |
 | DEC-29.1 | C | Invalidation-only events, entitlement-based naming, refetch through REST, no replay |
@@ -538,7 +538,7 @@ Limits (P, ARCHITECTURE.md 6.8, Decision 12):
 | Refetch debounce | 300 ms (C, DEC-31.4) | - |
 | Reconnect backoff | 1 to 30 seconds with full jitter. The first window is 1 to 5 seconds (packet 053) | - |
 | Live check pool | 3 connections, no overflow (packet 053). The access check and the session reconciliation | The check fails closed after its bound |
-| Live connection pool | 15 connections, no overflow (packet 055). The deadline timer at each deadline, the subscribe check, the hand-off and the queue screen of each connection. The admission read gives the first deadline | The check fails closed after its bound, for its own connection |
+| Live connection pool | 15 connections, no overflow (packet 055). The deadline timer at each idle deadline, the subscribe check, the hand-off and the queue screen of each connection. The admission read gives the first deadline. At the absolute deadline the connection closes without a read (DEC-49). (revised 2026-12-17, DEC-49) Superseded by DEC-49: "The deadline timer at each deadline" | The check fails closed after its bound, for its own connection |
 
 - Connections per user: the documents limit sessions, not users. A user with one browser has one session. New: No separate limit for each user.
 - Heartbeat: P (ARCHITECTURE.md 6.1): The server sends `heartbeat` every 25 seconds. New: The client treats 60 seconds without any frame as a lost connection. The Nginx `proxy_read_timeout 1h` is much more than 25 seconds.

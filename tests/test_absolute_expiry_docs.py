@@ -6,6 +6,7 @@ from pathlib import Path
 
 REGISTER = Path("docs/requirements/07-decision-register.md")
 ARCHITECTURE = Path("docs/ARCHITECTURE.md")
+SPEC_025 = Path("docs/specs/025-live-updates-design.md")
 OLD_RULE = (
     "The hub re-reads the session deadlines from the database before it closes a connection, "
     "because HTTP activity in another tab can extend the idle deadline."
@@ -50,3 +51,22 @@ def test_architecture_limits_the_re_read_to_the_idle_deadline() -> None:
     assert item.count(OLD_RULE) == 1  # only in the superseded note
     connections = _line(text, "| Database connections per API process |")
     assert "the deadline timer at each idle deadline" in connections
+    # Round 4 (Codex): the pool row keeps its old text too
+    assert 'Superseded by DEC-49: "the deadline timer at each deadline"' in connections
+
+
+# AC16, round 4 (Codex): the SES-01 summary row and the live connection pool row of spec 025 state
+# the DEC-49 rule and keep the old text. The file keeps LF line endings
+def test_spec_025_rows_follow_dec49() -> None:
+    raw = SPEC_025.read_bytes()
+    assert b"\r\n" not in raw
+    text = raw.decode("utf-8")
+    summary = _line(text, "| SES-01 (policy and implementation) |")
+    assert "It re-reads the session first at the idle deadline only." in summary
+    assert "At the absolute deadline it closes without a read (DEC-49)." in summary
+    old = "The hub closes a connection at either deadline and re-reads the deadlines first"
+    assert f'Superseded by DEC-49: "{old}"' in summary
+    pool = _line(text, "| Live connection pool |")
+    assert "The deadline timer at each idle deadline" in pool
+    assert "At the absolute deadline the connection closes without a read (DEC-49)." in pool
+    assert 'Superseded by DEC-49: "The deadline timer at each deadline"' in pool
