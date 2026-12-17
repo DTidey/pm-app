@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 from alembic.script import ScriptDirectory
@@ -139,7 +139,7 @@ async def _lock_with_retries(connection: AsyncConnection, lock: sql.Composable) 
 
 async def _tables_with_rows(connection: AsyncConnection, tables: list[Table]) -> list[str]:
     found = []
-    for label, identifier, _oid in tables:
+    for label, identifier, *_rest in tables:
         exists = sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(identifier)
         if await _driver(connection, exists):
             found.append(label)
@@ -182,30 +182,63 @@ async def _lock_revision_row(connection: AsyncConnection) -> None:
         )
 
 
-Table = tuple[str, sql.Identifier, int]  # `schema.table`, its identifier and its oid
+class Table(NamedTuple):
+    label: str  # `schema.table`
+    identifier: sql.Identifier
+    oid: int
+    schema: str
+    name: str
+
+
+# Round 5: every listed name still resolves to its listed oid. A table renamed between two tries,
+# with a new table under its old name, gives false. The names come from the catalogue.
+_SAME_TABLES = text(
+    "SELECT count(*) = cardinality(CAST(:oids AS oid[])) FROM pg_class c"
+    " JOIN pg_namespace n ON n.oid = c.relnamespace"
+    " JOIN unnest(CAST(:schemas AS text[]), CAST(:names AS text[]), CAST(:oids AS oid[]))"
+    " AS t(nspname, relname, oid) ON (t.nspname, t.relname, t.oid) = (n.nspname, c.relname, c.oid)"
+)
+# Round 5: the reads restore the lock_timeout that the transaction had before them.
+_RESTORE_WAIT = text("SELECT set_config('lock_timeout', :previous, true)")
 
 
 async def _checked_tables(connection: AsyncConnection) -> list[Table]:
     rows = await connection.execute(_CHECKED_TABLES, {"internal": sorted(INTERNAL_TABLES)})
     # The names come from the catalogue, never from input.
-    return [(f"{schema}.{name}", sql.Identifier(schema, name), oid) for schema, name, oid in rows]
+    return [
+        Table(f"{schema}.{name}", sql.Identifier(schema, name), oid, schema, name)
+        for schema, name, oid in rows
+    ]
+
+
+async def _same_tables(connection: AsyncConnection, tables: list[Table]) -> bool:
+    values = {
+        "schemas": [table.schema for table in tables],
+        "names": [table.name for table in tables],
+        "oids": [table.oid for table in tables],
+    }
+    return bool(await connection.scalar(_SAME_TABLES, values))
 
 
 async def _rows_or_busy(connection: AsyncConnection, tables: list[Table]) -> list[str] | None:
     """The tables with rows, or None (busy) when another session holds ACCESS EXCLUSIVE on one
-    of them or on an index, or takes it during the reads. Round 3: the reads run in a savepoint
-    with _READ_WAIT, and the rollback of the savepoint ends that setting again."""
-    oids = [oid for _label, _identifier, oid in tables]
-    if await connection.scalar(_HELD_BY_OTHERS, {"tables": oids}):
+    of them or on an index, or takes it during the reads. The reads run in a savepoint with
+    _READ_WAIT. Round 5: on success the savepoint is released, so the ACCESS SHARE locks of the
+    reads on the indexes stay until the commit, as in packet 046, and the earlier lock_timeout
+    comes back. Only the busy path rolls the savepoint back."""
+    if await connection.scalar(_HELD_BY_OTHERS, {"tables": [table.oid for table in tables]}):
         return None
+    previous = await connection.scalar(text("SELECT current_setting('lock_timeout')"))
     savepoint = await connection.begin_nested()
     try:
         await connection.execute(text(_READ_WAIT))
-        return await _tables_with_rows(connection, tables)
+        found = await _tables_with_rows(connection, tables)
     except psycopg.errors.LockNotAvailable:
-        return None
-    finally:
         await savepoint.rollback()
+        return None
+    await connection.execute(_RESTORE_WAIT, {"previous": previous})
+    await savepoint.commit()
+    return found
 
 
 async def prepare_load(connection: AsyncConnection) -> str:
@@ -226,7 +259,7 @@ async def prepare_load(connection: AsyncConnection) -> str:
     if not tables:
         await held.commit()
         return head
-    names = sql.SQL(", ").join(identifier for _label, identifier, _oid in tables)
+    names = sql.SQL(", ").join(table.identifier for table in tables)
     # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for example a
     # sign-in between its "user" and session inserts, makes the load refuse. A wait here can
     # deadlock with it, because the lock order is the name order.
@@ -234,6 +267,8 @@ async def prepare_load(connection: AsyncConnection) -> str:
     locked = await _lock_with_retries(connection, lock)
     if not locked:
         await held.rollback()  # round 3: the refusal reads hold no revision row lock
+    elif not await _same_tables(connection, tables):
+        raise Refused(BUSY)  # round 5: a listed name now names another table
     found = await _rows_or_busy(connection, tables)
     if found:
         raise Refused(f"the database is not empty: {', '.join(found)}")

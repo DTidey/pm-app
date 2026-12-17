@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -1014,43 +1015,138 @@ def test_fallback_index_holder_refuses_as_busy_without_waiting(
     assert seconds < 30, seconds
 
 
+# Round 5 (Codex finding 5): the facts of each emptiness read, taken inside the load session
+# when the read starts: its lock_timeout and whether the session holds disclosure_revision. Then
+# the SQLSTATE of the error that ended the read, if any. No sampler timing is involved.
+READ_FACTS = text(
+    "SELECT current_setting('lock_timeout'), EXISTS (SELECT 1 FROM pg_locks"
+    " WHERE pid = pg_backend_pid() AND relation = 'disclosure_revision'::regclass)"
+)
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool, str | None]]:
+    seen: list[tuple[str, bool, str | None]] = []
+    real = load._tables_with_rows
+
+    async def recorded(connection: AsyncConnection, tables: Any) -> list[str]:
+        timeout, revision = (await connection.execute(READ_FACTS)).one()
+        try:
+            found = await real(connection, tables)
+        except psycopg.errors.Error as error:
+            seen.append((timeout, revision, error.sqlstate))
+            raise
+        seen.append((timeout, revision, None))
+        return found
+
+    monkeypatch.setattr(load, "_tables_with_rows", recorded)
+    return seen
+
+
 # Round 3: an index lock that another session takes after the check. Here the check sees
-# nothing. The read waits at most the 100 ms of its lock timeout, and the command refuses as
-# busy. Without the table lock it has already released disclosure_revision: no sample finds a
-# waiting backend that holds it.
+# nothing. The read reaches its 100 ms lock timeout, and the command refuses as busy. Without the
+# table lock it released disclosure_revision before the read started.
 def test_late_index_lock_waits_without_the_revision_lock(
     scale_env: Engine,
     tries: list[bool],
+    reads: list[tuple[str, bool, str | None]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
     statements = ("LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", INDEX_LOCK)
     revision_waits: list[int] = []
-    seconds, waits = _busy_without_waiting(scale_env, statements, revision_waits)
+    seconds, _waits = _busy_without_waiting(scale_env, statements, revision_waits)
     assert capsys.readouterr().err == BUSY
     assert tries == [False] * 5
-    assert waits > 0  # the read waited: this test reaches the lock timeout path
+    # Round 5: the real lock timeout (55P03) of PostgreSQL ended the read, with the 100 ms of
+    # _READ_WAIT, and the session held no revision row lock when the read started.
+    assert reads == [("100ms", False, "55P03")], reads
     assert revision_waits == [0]
     assert seconds < 30, seconds
 
 
-# Round 3: the same late index lock with the table lock held. The read waits at most 100 ms
-# while the command holds disclosure_revision, then the command refuses as busy. 30 samples of
-# 10 ms or more are 3 times that wait.
+# Round 3: the same late index lock with the table lock held. The read waits at most the 100 ms
+# of its lock timeout while the command holds disclosure_revision, then the command refuses as
+# busy.
 def test_late_index_lock_with_the_table_lock_waits_briefly(
     scale_env: Engine,
     tries: list[bool],
+    reads: list[tuple[str, bool, str | None]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
-    revision_waits: list[int] = []
-    seconds, waits = _busy_without_waiting(scale_env, INDEX_LOCK, revision_waits)
+    seconds, _waits = _busy_without_waiting(scale_env, INDEX_LOCK)
     assert capsys.readouterr().err == BUSY
     assert tries == [True]
-    assert 0 < revision_waits[0] <= 30, revision_waits
+    assert reads == [("100ms", True, "55P03")], reads  # round 5: no sampler timing
     assert seconds < 30, seconds
+
+
+# Round 5 (Codex finding 1): after prepare_load() returns, at the boundary before COPY, the load
+# session still holds the ACCESS SHARE locks that the reads took on the indexes, as in packet 046,
+# and its lock_timeout is the value from before the check.
+async def test_read_locks_stay_until_the_commit(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    async with owner_async_engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            await connection.execute(text("SET LOCAL lock_timeout = '7s'"))
+            pid = await connection.scalar(text("SELECT pg_backend_pid()"))
+            await prepare_load(connection)
+            timeout = await connection.scalar(text("SHOW lock_timeout"))
+            missing = await asyncio.to_thread(
+                scalar, scale_env, MISSING_INDEX_LOCKS, pid=pid, tables=list(TABLES)
+            )
+        finally:
+            await transaction.rollback()
+    assert timeout == "7s"
+    assert missing == 0  # every index of every loaded table, seen from another session
+
+
+# The indexes of the loaded tables on which the load session holds no granted lock.
+MISSING_INDEX_LOCKS = (
+    "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid"
+    " WHERE t.relnamespace = 'public'::regnamespace AND t.relname = ANY(CAST(:tables AS text[]))"
+    " AND NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = :pid AND l.granted"
+    " AND l.relation = i.indexrelid)"
+)
+
+
+# Round 5 (Codex finding 2): between two tries another session renames a listed table that has
+# a row and creates an empty table with the old name. The table lock then locks the new table.
+# The command checks that each listed name still names its listed oid, so it refuses as busy.
+def test_renamed_table_refuses_as_busy(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
+    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
+    swapped = threading.Event()
+
+    def swap_after_first_refused_try() -> bool:
+        if False in tries and not swapped.is_set():
+            with scale_env.begin() as connection:
+                connection.execute(text("ALTER TABLE public.p058_swap RENAME TO p058_swap_old"))
+                connection.execute(text("CREATE TABLE public.p058_swap (x int)"))
+            swapped.set()
+        return swapped.is_set()
+
+    held = threading.Event()
+    statement = "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE"
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            holding = pool.submit(_hold, scale_env, statement, held, swap_after_first_refused_try)
+            assert held.wait(30)
+            assert _run() == 1
+            holding.result(timeout=90)
+        assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap, public.p058_swap_old")
+    assert capsys.readouterr().err == BUSY
+    assert swapped.is_set() and tries[0] is False and tries[-1] is True, tries
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
 
 
 # Round 3: the planner of a read of a partitioned table also locks the indexes of each partition.
