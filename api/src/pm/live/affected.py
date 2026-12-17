@@ -20,6 +20,7 @@ few queries. Each user keeps its own state before and its own state after.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import uuid
 from collections.abc import Mapping, Sequence
@@ -96,10 +97,11 @@ async def _notified(
             .where(notification.c.recipient_id.in_(part))
             .distinct()
         )
-        async for rows in streamed(connection, statement):
-            for row in rows:
-                await pacer.step()
-                found.setdefault(row.recipient_id, set()).add(row.task_id)
+        async with contextlib.aclosing(streamed(connection, statement)) as parts:
+            async for rows in parts:  # round 3: the cursor closes in this task
+                for row in rows:
+                    await pacer.step()
+                    found.setdefault(row.recipient_id, set()).add(row.task_id)
     return found
 
 
@@ -115,10 +117,11 @@ async def _starts(
         statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
             team_membership.c.user_id.in_(part)
         )
-        async for rows in streamed(connection, statement):
-            for row in rows:
-                await pacer.step()
-                members[row.user_id].add(row.team_id)
+        async with contextlib.aclosing(streamed(connection, statement)) as parts:
+            async for rows in parts:  # round 3: the cursor closes in this task
+                for row in rows:
+                    await pacer.step()
+                    members[row.user_id].add(row.team_id)
     candidates: list[set[uuid.UUID]] = []
     every: set[uuid.UUID] = set()
     for actor, start in cases:  # cases times (teams and changes): it yields as it goes

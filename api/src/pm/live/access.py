@@ -371,11 +371,13 @@ class _Decision:
             if subscription.topic.kind is not TopicKind.USER
         )
         pacer = Pacer()
-        async for part in union_stream(self.connection, branches):
-            for row in part:
-                await pacer.step()
-                found = (int(row.pos), row.event_type, row.payload)
-                drains[id(subscriptions[row.n])].append(found)
+        # Round 3: the cursor closes in this task, also after a cancel in the pacer step
+        async with contextlib.aclosing(union_stream(self.connection, branches)) as parts:
+            async for part in parts:
+                for row in part:
+                    await pacer.step()
+                    found = (int(row.pos), row.event_type, row.payload)
+                    drains[id(subscriptions[row.n])].append(found)
         for rows in drains.values():
             await pacer.step(len(rows) + 1)
             rows.sort(key=lambda row: row[0])

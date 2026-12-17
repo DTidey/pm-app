@@ -29,7 +29,9 @@ from access_support import World, run, value
 from admin_support import PLATFORM
 from inbox_support import add_notification
 from pm.db.engine import read_snapshot
+from pm.live import access as access_module
 from pm.live import affected as affected_module
+from pm.live import set_checks as set_checks_module
 from pm.live.access import DRAIN_ROWS, FRAME_EVENTS, _Decision
 from pm.live.affected import _starts, inboxes_affected
 from pm.live.models import outbox
@@ -228,4 +230,97 @@ async def test_stream_stays_in_the_snapshot(world: World, counting_engine: Async
             parts = [part async for part in streamed(connection, statement)]
         assert parts == []
     finally:
+        await run(world.engine, "DELETE FROM outbox WHERE pos > :base", base=base)
+
+
+# ---- round 3 (Codex, `access.py:374`): a cancel closes the cursor inside the snapshot ----
+
+STALL_AT_ROW = 600  # inside the second fetch of 500 rows
+
+
+@pytest.fixture
+async def one_connection(identity_urls: tuple[str, str]) -> AsyncIterator[AsyncEngine]:
+    """A runtime engine with one pooled connection: the next checkout reuses the cancelled one."""
+    engine = create_async_engine(identity_urls[1], pool_size=1, max_overflow=0)
+    yield engine
+    await engine.dispose()
+
+
+def record_stream_closes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
+    """Wrap the streamed helper of `union_stream()`. Each wrapper records when its stream ends,
+    and the task that ends it."""
+    events: list[tuple[str, Any]] = []
+    real = set_checks_module.streamed
+
+    async def wrapped(connection: AsyncConnection, statement: Any) -> AsyncIterator[Any]:
+        try:
+            async with contextlib.aclosing(real(connection, statement)) as parts:
+                async for part in parts:
+                    yield part
+        finally:
+            events.append(("stream closed", asyncio.current_task()))
+
+    monkeypatch.setattr(set_checks_module, "streamed", wrapped)
+    return events
+
+
+def stall_in_the_pacer(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """The pacer of the drain read waits for ever at row STALL_AT_ROW. Return the event that tells
+    the test that the examination is there, between two fetches of a stream."""
+    reached = asyncio.Event()
+
+    class StallingPacer(set_checks_module.Pacer):
+        rows = 0
+
+        async def step(self, units: int = 1) -> None:
+            StallingPacer.rows += 1
+            if StallingPacer.rows == STALL_AT_ROW:
+                reached.set()
+                await asyncio.Event().wait()
+            await super().step(units)
+
+    monkeypatch.setattr(access_module, "Pacer", StallingPacer)
+    return reached
+
+
+# Round 3 (Codex, AC3): the examination is cancelled in the pacer step of the drain read, while
+# its server-side cursor is open. The stream closes before the snapshot ends, not later in the
+# finalizer of the async generator. The one pooled connection then serves the next query, and the
+# loop reports no error of an async generator
+async def test_cancel_mid_stream_closes_the_cursor_in_the_snapshot(
+    world: World, one_connection: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = record_stream_closes(monkeypatch)
+    reached = stall_in_the_pacer(monkeypatch)
+    loop = asyncio.get_running_loop()
+    errors: list[dict[str, Any]] = []
+    loop.set_exception_handler(lambda _loop, context: errors.append(context))
+    base = await _frame_events(world, INTRANET, DRAIN_ROWS)
+    topic = Topic(TopicKind.PROJECT_BOARD, INTRANET)
+    closing = [Subscription(f"s{n}", topic, 0, base) for n in range(10)]
+
+    async def examine() -> None:
+        try:
+            async with read_snapshot(one_connection) as connection:
+                decision = _Decision(connection, {}, base + DRAIN_ROWS, base)
+                await decision._frame_rows(closing)
+        finally:
+            events.append(("snapshot ended", asyncio.current_task()))
+
+    try:
+        running = asyncio.create_task(examine())
+        await asyncio.wait_for(reached.wait(), 30)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        # The examination task itself closes the stream, before its snapshot ends. Without the
+        # scoped close, the finalizer of the async generator closes it later in another task
+        assert events == [("stream closed", running), ("snapshot ended", running)], events
+        async with asyncio.timeout(10), one_connection.connect() as connection:
+            assert await connection.scalar(select(func.count()).select_from(outbox)) is not None
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not [c for c in errors if "generator" in str(c.get("message", ""))], errors
+    finally:
+        loop.set_exception_handler(None)
         await run(world.engine, "DELETE FROM outbox WHERE pos > :base", base=base)

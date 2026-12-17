@@ -8,8 +8,9 @@ Each query is a `UNION ALL` of the policy selector of each actor (POL-01): the s
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import (
@@ -117,13 +118,17 @@ async def union_rows(
 
 async def streamed(
     connection: AsyncConnection, statement: Select[Any] | CompoundSelect[Any]
-) -> AsyncIterator[Sequence[Row[Any]]]:
+) -> AsyncGenerator[Sequence[Row[Any]]]:
     """The rows of `statement` in parts of at most STREAM_ROWS (packet 059).
 
     `execute()` on the async psycopg cursor fetches and decodes every row before it returns.
     `stream()` uses a server-side cursor instead: one `DECLARE` in the transaction of
     `connection`, so its snapshot, then one `FETCH` for each part. The loop gets a turn after
-    each part. A Core select only: SQLAlchemy ignores `yield_per` for a `text()` statement."""
+    each part. A Core select only: SQLAlchemy ignores `yield_per` for a `text()` statement.
+
+    Round 3: the generator owns the cursor. Consume it in `contextlib.aclosing()`, so a cancel
+    closes the cursor in the consuming task, before its transaction ends. Else the finalizer of
+    the async generator closes it later, in another task."""
     options = {"yield_per": STREAM_ROWS}
     async with connection.stream(statement, execution_options=options) as result:
         async for part in result.partitions():
@@ -133,11 +138,13 @@ async def streamed(
 
 async def union_stream(
     connection: AsyncConnection, branches: Iterable[Select[Any]]
-) -> AsyncIterator[Sequence[Row[Any]]]:
-    """The rows of every branch in parts, with the statements of `union_rows()` (packet 059)."""
+) -> AsyncGenerator[Sequence[Row[Any]]]:
+    """The rows of every branch in parts, with the statements of `union_rows()` (packet 059).
+    Consume it in `contextlib.aclosing()`, as `streamed()`."""
     async for statement in _unions(branches):
-        async for part in streamed(connection, statement):
-            yield part
+        async with contextlib.aclosing(streamed(connection, statement)) as parts:
+            async for part in parts:
+                yield part
 
 
 async def readable_tasks(connection: AsyncConnection, wanted: Wanted) -> dict[int, set[uuid.UUID]]:
