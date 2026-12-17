@@ -1032,3 +1032,45 @@ What stays open:
 R-038 check, round 2: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`.
 
 AT-130: no new run. Round 2 changed only how the examination splits its statements. Inside the batch limits it sends the same 11 statements, and its time stayed below 160 ms. The AT-130 result of section 15.3 stays valid.
+
+### 15.6 Round 3: the paced inbox decision
+Change (Codex review of `bdcf588`):
+- A binary search finds the first change of each inbox. The user and the index of that change name an inbox case.
+- Some loops of the examination grow with subscriptions times changes, rows or teams. Each of them yields to the event loop after 20,000 units of work.
+- Inside the batch limits, one examination still makes 11 statements for 2 or for 100 users.
+
+`make measure-live`: run on 2026-12-17, start 00:22 UTC, on a new PostgreSQL 17.12 test container with TLS. Load average 1.7 before the run and 1.9 after it, on 4 CPUs. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected | Subscribed | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Failed reloads | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 10, round 2 | 100 of 100 | 90 of 90 | 427.0 / 1,212.8 / 1,600.9 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 3,278.6 |
+| Spread (verdict) | 10, round 3 | 100 of 100 | 90 of 90 | 164.8 / 653.9 / 727.2 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 1,935.8 |
+| All at once, server process (stress) | 10, round 2 | 100 of 100 | 90 of 90 | 2,107.9 / 2,859.2 / 2,954.4 | 100 `disconnected` | none | 0 | 2,459.9 |
+| All at once, server process (stress) | 10, round 3 | 100 of 100 | 90 of 90 | 1,799.2 / 2,439.0 / 2,543.3 | 100 `disconnected` | none | 0 | 1,568.7 |
+| All at once, separate process (stress) | 10, round 2 | 100 of 100 | 90 of 90 | 1,923.2 / 2,761.4 / 2,831.8 | 100 `disconnected` | none | 0 | 1,398.6 |
+| All at once, separate process (stress) | 10, round 3 | 100 of 100 | 90 of 90 | 1,474.5 / 2,027.0 / 2,077.2 | 100 `disconnected` | none | 0 | 1,050.9 |
+
+The access check, round 3. Each examination covers 20 users:
+
+| Phase | Examinations, unfinished | Examination p50 / p95 / max (ms) | Live check pool wait max (ms) | Fail-closed |
+|---|---|---|---|---|
+| Steady | 48, 0 | 19.4 / 52.7 / 73.3 | 10.0 | 0 |
+| Slow clients | 24, 0 | 19.0 / 68.3 / 126.5 | 8.3 | 0 |
+| Stall | 2, 0 | 21.5 / 25.5 / 25.5 | 2.3 | 0 |
+| Burst, spread | 12, 0 | 40.3 / 134.2 / 134.2 | 18.8 | 0 |
+| Burst, all at once | 13, 0 | 21.5 / 112.6 / 112.6 | 18.3 | 0 |
+| Burst, all at once, separate process | 10, 0 | 22.5 / 75.8 / 75.8 | 12.9 | 0 |
+
+What the probes confirm:
+- No phase had a fail-closed moment. The slowest examination took 134.2 ms, against its 2-second bound.
+- The whole run had no `unavailable` closure: 342 `disconnected`, 2 `rate_limit` and 1 `slow_client` (the stall phase).
+- Every burst case reconnected 100 of 100 clients and subscribed 90 of 90. No view reload failed. The child process reloaded 1,161 views with no failure. No write got `503`.
+- The spread case drew the same first delays as before. The oversized-message and rate checks closed with 1009 and 1008.
+- The live connection pool had no checkout wait that ended without a connection.
+
+What stays open:
+- The write response p95 of the spread case was 1,935.8 ms. The tool reports the 1,000 ms threshold, but it does not fail the run for it. The examination took at most 134.2 ms in that case.
+
+R-038 check, round 3: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`.
+
+AT-130: no new run. Round 3 changed only the CPU work of the inbox decision and where it yields. The statements and the examination times stayed the same. The AT-130 result of section 15.3 stays valid.

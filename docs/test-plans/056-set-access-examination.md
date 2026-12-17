@@ -12,6 +12,7 @@ Path: `docs/test-plans/056-set-access-examination.md`
 - `api/tests/measure/watch_probe.py` and `api/tests/test_live_round4.py`: they hook `actors_snapshot` in place of `actor_snapshot`.
 - Docs: ARCHITECTURE.md 6.4, specs 028, 039, 053 and 055, the measurement record.
 - Round 2 (Codex review of `bd4d1f3`): `set_checks.py` builds each part lazily, yields before each part and closes a part at 250 branches or 30,000 bind parameters. `affected.py` splits its ID lists into parts of 500.
+- Round 3 (Codex review of `bdcf588`): `access.py` finds the first change of each inbox with a binary search. A shared `Pacer` yields to the event loop in the inbox, drain and row loops.
 - Round 2: `api/tests/test_live_set_batches.py` (new), a many-teams test in `test_live_set_checks.py` and a new stale-allow test in `test_live_set_examination.py`.
 
 ## Acceptance tests (06)
@@ -28,7 +29,7 @@ Path: `docs/test-plans/056-set-access-examination.md`
 | R-038 | Reconnect burst with the spread delay (verdict) and the two stress cases | API, WebSocket | `make measure-live` |
 
 ## Acceptance criteria coverage
-- AC1: `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user`, with the cases `membership_removed`, `role_change`, `project_moved`, `deactivated`, `inbox_affected`, `inbox_not_affected`, `shared_topic` and `no_remaining`. Each case also checks that its result is not empty, for example that the expected closure is there.
+- AC1: `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user`, with the cases `membership_removed`, `role_change`, `project_moved`, `deactivated`, `inbox_affected`, `inbox_not_affected`, `shared_topic`, `no_remaining` and `two_inboxes`. Each case also checks that its result is not empty, for example that the expected closure is there.
 - AC2: `api/tests/test_live_set_examination.py::test_query_count_is_fixed`. 2 users and 100 users each give 11 statements and 1 connection. Every query kind runs: closures, drains and inbox decisions.
 - AC3: `api/tests/test_live_set_examination.py::test_grant_revoked_after_actor_read_is_not_seen` and `api/tests/test_actor_snapshot.py::test_actors_query_is_traced_first`.
 - AC4: `api/tests/test_live_set_checks.py`: `test_same_result_as_permitted`, `test_actors_do_not_mix`, `test_batches_keep_the_result` and `test_nothing_to_check_makes_no_query`.
@@ -38,11 +39,12 @@ Path: `docs/test-plans/056-set-access-examination.md`
 - AC8: review of the changed documents. `file docs/ARCHITECTURE.md` reports CRLF line terminators.
 - AC9: `api/tests/test_live_set_checks.py::test_many_teams_stay_under_the_parameter_limit`. 250 actors with 300 teams and 50 restored teams each. Every traced statement has at most 30,000 parameters.
 - AC10: `api/tests/test_live_set_batches.py`: `test_union_rows_yields_between_parts` (no database) and `test_bound_fires_on_time_during_a_large_closure_set` (20,000 closures, 0.5 ms for each build).
+- AC11: `api/tests/test_live_set_batches.py::test_bound_fires_on_time_with_many_inboxes_and_changes`. 50,000 inbox subscriptions at 4,000 positions and 4,000 changes on the real database.
 
 ## Edge cases
 - From spec:
   - No enabled user in the snapshot: `test_only_ended_users`. The user ends, no topic query runs, and the read revision is the examined revision, as in the reference.
-  - Several inboxes with different positions: the `seen` list of each case compares the position of every inbox.
+  - Several inboxes with different positions: the `two_inboxes` case (round 3). The two inboxes of the contributor start at different positions. Only the inbox whose own changes affect it refetches, and both positions advance to the target.
   - More than 500 IDs and more than 250 actors: `test_batches_keep_the_result`. The 511 IDs fit in 1 statement of 2 branches. The 251 actors give 2 statements. The results stay the same.
 - Additional adversarial cases:
   - Two actors with the same check in one statement get different answers (`test_actors_do_not_mix`).
@@ -54,6 +56,8 @@ Path: `docs/test-plans/056-set-access-examination.md`
   - Round 2: with every branch built before the first part, `test_bound_fires_on_time_during_a_large_closure_set` failed.
   - Round 2: with no parameter limit, `test_many_teams_stay_under_the_parameter_limit` failed.
   - Round 2: with the snapshot at READ COMMITTED, `test_grant_revoked_after_actor_read_is_not_seen` failed. The first tick saw the revoked grant.
+  - Round 3: with the round 2 `access.py`, the many-inboxes test took 12.4 seconds against its 1.5-second limit.
+  - Round 3: with the user alone as the case key, the `two_inboxes` case failed. The second inbox refetched too.
 
 ## Notes
 - Flaky risks: the measurement runs depend on the machine load. Other jobs can run on the same host. The record states the load.
