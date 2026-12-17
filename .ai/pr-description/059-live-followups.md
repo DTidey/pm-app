@@ -17,7 +17,8 @@
   - The child process labels a refused or reset reload `oserror`, and an HTTP failure with its status.
   - The cleanup counts each column reload that a load task still owes.
   - Round 2: a reload that the cleanup cancels counts only as `unfinished`.
-- Round 3: each streamed read closes its server-side cursor in the consuming task (`contextlib.aclosing()`). A cancel in the middle of a stream no longer leaves the close to the finalizer of the async generator.
+- Round 3: each streamed read closes its generator in the consuming task (`contextlib.aclosing()`). A cancel in the middle of a stream no longer leaves the close to the finalizer of the async generator.
+- Round 4: `streamed()` also closes its `AsyncResult` in a `finally` block. `stream()` skips that close on `GeneratorExit`, so before this round PostgreSQL kept the cursor until the rollback.
 
 ## Spec
 - Spec: `docs/specs/059-live-followups.md`
@@ -42,11 +43,11 @@
 - [x] AC9: A connection whose absolute deadline comes before its idle deadline closes with `session_ended` at the absolute deadline that the admission gave. The timer makes no session read for it. The close is never early, and it is late by at most the admission query time.
 - [x] AC10: With all 15 connections of the live connection pool held, a connection still closes with `session_ended` at its absolute deadline, within 0.5 seconds. No read of the live connection pool takes place.
 - [x] AC11: The timer still reads the session at an idle deadline that comes before the absolute deadline. A valid session re-arms the timer, and the later absolute deadline closes the connection without a read. A failed read or a read past its 1-second bound still closes with `unavailable`. A read that waits for the pool at the absolute deadline ends with `session_ended` at that deadline. The tests of packet 055 for its AC6, AC15, AC16, AC19 and AC20 still pass.
-- [x] AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49, with the old text in a "Superseded by DEC-49" note. Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
+- [x] AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49. Each keeps the old text in a "Superseded by DEC-49" note (round 4 for the pool row). Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
 - [x] AC13: The cleanup counts a hung reload once, as `unfinished`. An `OSError` that its cancel raises does not count again, in either process.
 - [x] AC14: The record has a second `make measure-at130` run of round 2, with its p95, its verdict and the host load, beside the first run. The 1,000 ms limit does not change.
-- [x] AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
-- [x] AC16: Spec 025 (the SES-01 item 7 bullet) and the timer row of spec 055 state the idle-only re-read of DEC-49. They keep the old text in a "Superseded by DEC-49" note.
+- [x] AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. Round 4: before the rollback, `pg_cursors` on the same connection shows no open cursor. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
+- [x] AC16: Spec 025 states the idle-only re-read of DEC-49 in three places. They are the SES-01 item 7 bullet, the SES-01 summary row and the live connection pool row (round 4). The timer row of spec 055 states it too. Each keeps the old text in a "Superseded by DEC-49" note.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -65,6 +66,13 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 4 `make lint`: passed. mypy found no issue in 363 source files. Import-linter kept 4 of 4 contracts.
+- Round 4 `make test`: passed. pytest 3845 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- Round 4 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
+- Round 4 `make e2e-dev`: 46 passed in 3.3 minutes. `make e2e-clean` ran after it, with no other e2e stack on the host. Nothing remains.
+- Round 4 negative check: on `eb0d6b5` the strengthened cancel test failed. `pg_cursors` showed 1 open cursor before the rollback. After the explicit close it shows 0.
+- Round 4: the tests of packet 056 passed unchanged.
+- Round 4 `make measure-live` (start 23:04 UTC, load average about 4.5): exit status 0, no problem. R-038 spread burst: Pass. Every burst case kept 100 of 100 connections, with no `unavailable` closure and no failed reload.
 - Round 3 `make lint`: passed. mypy found no issue in 363 source files. Import-linter kept 4 of 4 contracts.
 - Round 3 `make test`: passed. pytest 3844 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
 - Round 3 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
@@ -111,6 +119,12 @@
 - Finding 1 (`access.py:374`): fixed with `contextlib.aclosing()` at every consumer of `streamed()` and `union_stream()`, inside `union_stream()` and in the `notifies()` loop of the hub. `test_cancel_mid_stream_closes_the_cursor_in_the_snapshot` covers it.
 - Finding 2: spec 025 and the timer row of spec 055 follow DEC-49, with the old text in "Superseded by DEC-49" notes.
 - Not changed: the two lateness findings stay inside the accepted AC9 bound. The spec Follow-ups state the bound for the idle case.
+
+## Codex review of `eb0d6b5`
+- Finding 1 (`set_checks.py:133`): `streamed()` closes its result in `finally`. psycopg then sends `CLOSE` inside the snapshot. The cancel test asserts an empty `pg_cursors` before the rollback. `api/src` has no other `stream()`, `stream_scalars()` or kept `AsyncResult`.
+- Finding 2: the pool row of ARCHITECTURE.md 6.8 and the SES-01 summary row and pool row of spec 025 have "Superseded by DEC-49" notes. `tests/test_absolute_expiry_docs.py` checks them.
+- Finding 3: the 26-word sentence of the spec is split.
+- Not changed: Codex F1 and F2 (timer lateness, inside the AC9 bound). Codex F4 (the counting unit of a task reload) is a spec Follow-up.
 
 ## Questions for David
 - None. David answered both round 1 questions on 2026-12-17: DEC-49 (option A) and one more AT-130 run (option A).

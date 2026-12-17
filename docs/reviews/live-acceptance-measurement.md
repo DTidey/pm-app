@@ -1305,3 +1305,43 @@ What stays open:
 - The write response p95 was 1,687.5 to 2,380.9 ms in the burst cases, at a host load of about 4.8. The tool does not fail the run for it.
 
 R-038 check, round 13: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`. `make measure-at130` did not run again in this round.
+
+## 19. Round 14: packet 059 round 4, the explicit close of the cursor
+
+### 19.1 Change
+Spec: `docs/specs/059-live-followups.md`, round 4.
+- `streamed()` closes its `AsyncResult` in a `finally` block. psycopg then sends `CLOSE` for the server-side cursor while the snapshot transaction is still open.
+
+### 19.2 Live workload test (`make measure-live`)
+Run on 2026-12-17, start 23:04 UTC, on a new PostgreSQL 17.12 test container with TLS. Other jobs ran on the host. The load average was 4.5 before the run and 4.6 after it, on 4 CPUs. The tool exited with status 0 and reported no problem.
+
+| Case | Round | Reconnected | Subscribed | Time to last `subscribed` p50 / p95 / max (ms) | Closures | Sources of `unavailable` | Failed reloads | Write response p95 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Spread (verdict) | 13 | 100 of 100 | 90 of 90 | 285.9 / 391.6 / 541.5 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 2,380.9 |
+| Spread (verdict) | 14 | 100 of 100 | 90 of 90 | 501.8 / 2,348.3 / 2,994.9 | 102 `disconnected`, 2 `rate_limit` | none | 0 | 2,806.3 |
+| All at once, server process (stress) | 13 | 100 of 100 | 90 of 90 | 2,178.8 / 2,721.8 / 2,768.9 | 100 `disconnected` | none | 0 | 1,687.5 |
+| All at once, server process (stress) | 14 | 100 of 100 | 90 of 90 | 3,123.2 / 3,701.0 / 3,804.2 | 100 `disconnected` | none | 0 | 3,124.6 |
+| All at once, separate process (stress) | 13 | 100 of 100 | 90 of 90 | 1,537.9 / 1,979.1 / 2,109.2 | 100 `disconnected` | none | 0 | 2,039.0 |
+| All at once, separate process (stress) | 14 | 100 of 100 | 90 of 90 | 1,586.5 / 1,976.1 / 2,148.7 | 100 `disconnected` | none | 0 | 1,979.7 |
+
+The access check, round 14. Each examination covers 20 users:
+
+| Phase | Examinations, unfinished | Examination p50 / p95 / max (ms) | Live check pool wait max (ms) | Fail-closed |
+|---|---|---|---|---|
+| Steady | 48, 0 | 23.4 / 87.2 / 138.6 | 109.9 | 0 |
+| Slow clients | 24, 0 | 23.5 / 44.7 / 66.3 | 16.5 | 0 |
+| Stall | 2, 0 | 26.7 / 29.0 / 29.0 | 1.9 | 0 |
+| Burst, spread | 11, 0 | 56.7 / 278.2 / 278.2 | 47.4 | 0 |
+| Burst, all at once | 9, 0 | 177.0 / 237.7 / 237.7 | 178.6 | 0 |
+| Burst, all at once, separate process | 13, 0 | 28.4 / 134.6 / 134.6 | 15.3 | 0 |
+
+What the probes confirm:
+- No phase had a fail-closed moment. The slowest examination took 278.2 ms, against its 2-second bound.
+- The whole run had no `unavailable` closure: 342 `disconnected`, 2 `rate_limit` and 1 `slow_client` (the stall phase).
+- Every burst case reconnected 100 of 100 clients and subscribed 90 of 90. No view reload failed. The child process reloaded 1,484 views with no failure.
+- In the spread case, the live connection pool had 55 checkout waits that ended without a connection. No `unavailable` close followed from them.
+
+What stays open:
+- The spread case took up to 2,994.9 ms to the last `subscribed`, against 541.5 ms in round 13. The write response p95 was 1,979.7 to 3,124.6 ms in the burst cases. The host load was about 4.5. The tool does not fail the run for these times.
+
+R-038 check, round 14: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`. `make measure-at130` did not run again in this round.

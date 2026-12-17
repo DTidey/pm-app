@@ -263,7 +263,12 @@ Round 3, section 18:
   - No phase had a fail-closed moment. The slowest examination took 166.1 ms.
 - `make measure-at130` did not run again, as the brief of round 3 requires.
 
-Round 4, section 19: ROUND4_RESULTS
+Round 4, section 19:
+- `make measure-live` (start 23:04 UTC, load average about 4.5 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
+  - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - No phase had a fail-closed moment. The slowest examination took 278.2 ms.
+  - The spread case took up to 2,994.9 ms to the last `subscribed`. The tool does not fail the run for it.
+- `make measure-at130` did not run again, as the brief of round 4 requires.
 
 ## Questions for David
 - Answered on 2026-12-17: item 2, option A (DEC-49). AT-130, option A (one more run on a quieter host).
