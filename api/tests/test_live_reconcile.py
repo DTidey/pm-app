@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Any
 
 import psycopg
@@ -94,6 +95,11 @@ class _RecordedDeadlines:
     def __init__(self) -> None:
         self.deadlines: list[float] = []
         self.readings: list[float] = []
+        # Round 5: the ordered events of the registry, each with the ticker turn of that moment:
+        # the end of each timeout_at() wait, each asyncio.sleep(), each dispatch of the query
+        # task (create_task(), only reconcile() calls it) and each query start.
+        self.events: list[tuple[str, int]] = []
+        self.turns = [0]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
@@ -101,10 +107,38 @@ class _RecordedDeadlines:
     def get_running_loop(self) -> Any:
         return _RecordedClock(asyncio.get_running_loop(), self.readings)
 
-    def timeout_at(self, when: float | None) -> asyncio.Timeout:
+    def timeout_at(self, when: float | None) -> Any:
         assert when is not None
         self.deadlines.append(when)
-        return asyncio.timeout_at(when)
+        return _RecordedTimeout(asyncio.timeout_at(when), lambda: self.event("wait ended"))
+
+    def create_task(self, coro: Any, **kwargs: Any) -> Any:
+        self.event("dispatch")
+        return asyncio.create_task(coro, **kwargs)
+
+    async def sleep(self, delay: float, result: Any = None) -> Any:
+        self.event("sleep")
+        return await asyncio.sleep(delay, result)
+
+    def event(self, name: str) -> None:
+        self.events.append((name, self.turns[0]))
+
+
+class _RecordedTimeout:
+    """Round 5: an asyncio.timeout_at() that records the end of its wait, also on expiry."""
+
+    def __init__(self, inner: asyncio.Timeout, ended: Callable[[], None]) -> None:
+        self._inner = inner
+        self._ended = ended
+
+    async def __aenter__(self) -> Any:
+        return await self._inner.__aenter__()
+
+    async def __aexit__(self, *exc: Any) -> Any:
+        try:
+            return await self._inner.__aexit__(*exc)
+        finally:
+            self._ended()
 
 
 # Finding 4: the reconciliation starts every RECONCILE_SECONDS, measured from the start of each
@@ -121,6 +155,7 @@ async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.Mon
 
     async def slow(*args: Any) -> set[Any]:
         starts.append(asyncio.get_running_loop().time())
+        recorded.event("query")
         found = await valid_session_ids(*args)
         if len(starts) == 2:  # the sign-out commits just after this snapshot
             await run(
@@ -143,12 +178,31 @@ async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.Mon
     monkeypatch.setattr(registry, "_close_session", close_session)
     async with serve(app) as url, live_client(url, token) as client:
         await only_connection(app)
+        stop = asyncio.Event()
+
+        async def ticker() -> None:
+            while not stop.is_set():
+                recorded.turns[0] += 1
+                await asyncio.sleep(0)
+
+        ticking = asyncio.create_task(ticker())
         task = asyncio.create_task(registry.run_reconciliation())
         try:
             assert await close_of(client) == (4001, "session_ended")
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            stop.set()
+            await ticking
+    # Round 5 (Codex finding 4): the end of each wait dispatches the query with no extra wait.
+    # Each dispatch comes right after the end of a wait, in the same loop turn: no await of the
+    # registry between them. A count of turns, not time: any sleep after the wait fails here.
+    dispatches = [n for n, (name, _turn) in enumerate(recorded.events) if name == "dispatch"]
+    assert len(dispatches) >= 3, recorded.events
+    for n in dispatches:
+        (before, at_end), (_dispatch, at_dispatch) = recorded.events[n - 1], recorded.events[n]
+        assert (before, at_dispatch) == ("wait ended", at_end), recorded.events[: n + 1]
+        assert recorded.events[n + 1][0] == "query", recorded.events[: n + 2]
     # The deadline of run k + 1 is the start of run k plus the cadence. It is set before the
     # query of run k starts, so the 0.4-second query does not move it. A cadence measured from
     # the end of each run sets it at least 0.4 seconds after that query start.
