@@ -41,6 +41,7 @@ Path: `docs/test-plans/056-set-access-examination.md`
 - AC9: `api/tests/test_live_set_checks.py::test_many_teams_stay_under_the_parameter_limit`. 250 actors with 300 teams and 50 restored teams each. Every traced statement has at most 30,000 parameters. Round 4: `test_one_branch_over_the_limit_runs_alone` gives one branch over 30,000 parameters. It runs alone, between two parts of small branches.
 - AC10: `api/tests/test_live_set_batches.py`: `test_union_rows_yields_between_parts` (no database) and `test_bound_fires_on_time_during_a_large_closure_set` (20,000 closures, 0.5 ms for each build). The bound ends it within 1.5 seconds.
   - CI fix (2026-12-17, PM-143): the test counts loop turns, not loop gaps. One turn of a ticker task builds at most 251 branches, that is one part and the branch that closes it. The bound stops the build before all 20,000 branches.
+  - CI fix round 2 (PM-145): the test proves that the bound expired. `_bounded()` hands the examination to `Cleanup.adopt()` exactly once, while the examination is still pending. No branch is built after the hand-off. The cancel ends the task.
   - The old check "every loop gap is under 0.5 seconds" failed once in CI, at 0.512 seconds. Locally the longest gap is about 0.2 to 0.3 seconds, so its margin was under 2 times.
 - AC11: `api/tests/test_live_set_batches.py::test_bound_fires_on_time_with_many_inboxes_and_changes`. 50,000 inbox subscriptions at 4,000 positions and 4,000 changes on the real database. Round 4: `test_one_inbox_case_yields_inside_its_undo` gives one case 100,000 changes. Another task sees the undo part done at least 3 times.
 
@@ -64,6 +65,7 @@ Path: `docs/test-plans/056-set-access-examination.md`
   - Round 4: with one pacing step before each case, `test_one_inbox_case_yields_inside_its_undo` failed.
   - Round 4: with no parameter limit in `batched()`, `test_one_branch_over_the_limit_runs_alone` failed.
   - CI fix: with every closure branch built in a list before the first part, `test_bound_fires_on_time_during_a_large_closure_set` failed. All 20,000 branches were built in one loop turn.
+  - CI fix round 2: with the first drain query failing after 251 builds, the test failed. The examination ended before the bound, so `Cleanup.adopt()` got no task. The other checks of the test passed.
 
 ## Notes
 - Round 4: the event-loop pacing is best-effort. The tests count yields where a time limit is not reliable on a loaded host.

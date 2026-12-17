@@ -104,6 +104,15 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     monkeypatch.setattr(access_module._Decision, "_frame_statement", slow)
     cutoff = int(await value(world.engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
     cleanup = Cleanup()
+    handed: list[asyncio.Task[Any]] = []  # the tasks that _bounded() gives the cleanup
+    at_hand_off: list[tuple[bool, int]] = []  # then: was the task pending, and the branches built
+
+    def adopt(task: asyncio.Task[Any]) -> None:
+        handed.append(task)
+        at_hand_off.append((not task.done(), len(built)))
+        Cleanup.adopt(cleanup, task)
+
+    monkeypatch.setattr(cleanup, "adopt", adopt)
     registry = SimpleNamespace(
         topics=SimpleNamespace(on_subscribed=None),
         engine=app.state.live_check_engine,
@@ -131,6 +140,11 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
     assert len(built) < CLOSURES, len(built)  # the cancel stopped the build
+    # Round 2 (Codex, AC10): the bound expired. _bounded() hands the examination to the cleanup
+    # only while it is still pending. A failed query ends it first, so nothing is handed off.
+    # No branch is built after the hand-off, and the cancel, not an error, ended the task.
+    assert at_hand_off == [(True, len(built))], (at_hand_off, len(built))
+    assert handed[0].cancelled()
     # The loop gets a turn between two parts. A count of turns, not a wall-clock gap, so a slow
     # runner cannot fail it. One turn builds at most one part and the branch that closes it
     # (batched() reads that branch before it yields).
