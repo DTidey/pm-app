@@ -171,12 +171,9 @@ ADD_CHANGES = (
 )
 
 
-# Round 3 (Codex finding 1): 50,000 inboxes with 4,000 different positions and 4,000 changes.
-# One scan of the changes for each inbox took 6 seconds with no await. The bound must still end
-# the examination on time, and the loop must stay responsive
-async def test_bound_fires_on_time_with_many_inboxes_and_changes(
-    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def _many_inbox_entries(world: World) -> tuple[list[Entry], int, list[int]]:
+    """50,000 inbox subscriptions at 4,000 positions and 4,000 changes. Return the entries, the
+    hub cursor and the change positions, which the caller deletes."""
     contributor = world.users["contributor"]
     task_id = await insert_task(world.engine, PLATFORM, None, created_by=world.users["owner"])
     await add_notification(
@@ -188,30 +185,57 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
     )
     base = int(await value(world.engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
     positions = await _add_changes(world)
+    # Round 3 (Codex finding 3): each inbox starts just before one of the positions that
+    # PostgreSQL gave the changes, so a gap in the sequence cannot merge the change cases.
+    examined = [positions[n % CHANGES] - 1 for n in range(INBOXES)]
+    starts = {bisect.bisect_right(positions, up_to) for up_to in examined}
+    assert len(starts) == CHANGES, len(starts)  # 4,000 distinct first changes
+    connection = cast(Any, SimpleNamespace(user_id=contributor, closing=False))
+    topic = Topic(TopicKind.USER, contributor)
+    entries: list[Entry] = [
+        (connection, Subscription(f"u{n}", topic, 0, examined[n])) for n in range(INBOXES)
+    ]
+    return entries, base, positions
+
+
+# Round 3 (Codex finding 1): 50,000 inboxes with 4,000 different positions and 4,000 changes.
+# One scan of the changes for each inbox took 6 seconds with no await. The real 1-second bound
+# must still end the examination on time and fail closed. Round 5 (Codex finding 3): this test
+# makes no assertion on the phase in which the real timer expires.
+async def test_bound_fires_on_time_with_many_inboxes_and_changes(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries, base, positions = await _many_inbox_entries(world)
     try:
-        # Round 3 (Codex finding 3): each inbox starts just before one of the positions that
-        # PostgreSQL gave the changes, so a gap in the sequence cannot merge the change cases.
-        examined = [positions[n % CHANGES] - 1 for n in range(INBOXES)]
-        starts = {bisect.bisect_right(positions, up_to) for up_to in examined}
-        assert len(starts) == CHANGES, len(starts)  # 4,000 distinct first changes
-        connection = cast(Any, SimpleNamespace(user_id=contributor, closing=False))
-        topic = Topic(TopicKind.USER, contributor)
-        entries: list[Entry] = [
-            (connection, Subscription(f"u{n}", topic, 0, examined[n])) for n in range(INBOXES)
-        ]
-        paced = PacedRun(app, base, monkeypatch)
-        elapsed, result = await paced.run(entries)
+        elapsed, result = await PacedRun(app, base, monkeypatch).run(entries)
     finally:
         await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
-    # Packet 058 (AC11 amended): counts, not wall-clock gaps, so a slow runner cannot fail it.
-    # The bound expired while the inbox decision ran: _bounded() handed the pending examination
-    # to the cleanup once, after paced work, and the cancel stopped it with no unit after that.
+    assert elapsed < BOUND_SECONDS + 0.5, elapsed
+
+
+RELEASE_UNITS = 200_000  # paced units before the test ends the bound: deep in the change scan
+
+
+# Round 5 (Codex finding 3), AC11: the hand-off with a deadline that the test controls. Real
+# pacing runs first. After RELEASE_UNITS paced units, in more than 2 loop turns, the test ends
+# the wait of _bounded(). The change scan runs about 8 million units, so the next yield of the
+# examination is a Pacer step. No real timer decides the phase.
+async def test_bound_hands_off_inside_a_pacer_step(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries, base, positions = await _many_inbox_entries(world)
+    try:
+        paced = PacedRun(app, base, monkeypatch, release_after=RELEASE_UNITS)
+        _elapsed, result = await paced.run(entries)
+    finally:
+        await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
+    assert result is None  # the bound ended it: the tick does not confirm and fails closed
+    # The bound ended the examination: _bounded() handed it to the cleanup once, while it was
+    # pending and suspended in a Pacer step, and the cancel stopped it there. No unit ran after.
     done = sum(paced.per_turn.values())
-    assert done > 0 and paced.hand_offs == [(True, done, True)], (paced.hand_offs, done)
+    assert done >= RELEASE_UNITS and paced.hand_offs == [(True, done, True)], paced.hand_offs
     assert paced.handed_cancelled
-    # Round 2 (Codex finding 2): the bound fired IN paced work. The handed task was suspended in
-    # a Pacer step, and the cancel arrived there, not in a later query.
     assert paced.cancelled_in_step == 1, paced.cancelled_in_step
     # Paced units ran in at least 2 loop turns, so the per-turn bound checked more than one turn.
     assert sum(1 for units in paced.per_turn.values() if units) >= 2, paced.per_turn
@@ -221,9 +245,6 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
     # The loop gets a turn after at most one budget of each pacer. The decision runs two pacers
     # one after the other with no await between, so one turn holds at most two budgets.
     assert max(paced.per_turn.values()) <= 2 * SPEC_YIELD_UNITS + paced.largest_step, paced.per_turn
-    # The bound fired during paced work, so it is late by one turn of at most two budgets
-    # (about 0.1 seconds), against 0.5 seconds of slack.
-    assert elapsed < BOUND_SECONDS + 0.5, elapsed
 
 
 async def _add_changes(world: World) -> list[int]:
@@ -340,12 +361,39 @@ async def test_change_scan_yields_every_budget() -> None:
     assert len(read) >= SCAN_CASES * SCAN_CHANGES // SPEC_YIELD_UNITS, read
 
 
+class ReleasedWait:
+    """Round 5: the `asyncio` of the access module. Its wait() ends when the test sets `release`
+    or the awaited task ends, not at the timeout of _bounded(). After 30 seconds it ends anyway,
+    so a broken run fails instead of hanging. Every other name is the real one."""
+
+    def __init__(self, release: asyncio.Event) -> None:
+        self._release = release
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        released = asyncio.ensure_future(self._release.wait())
+        try:
+            return await asyncio.wait(
+                {*tasks, released}, timeout=30.0, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            released.cancel()
+
+
 class PacedRun:
     """Packet 058: one examination under the 1-second bound. It counts the work units of every
     Pacer step in each turn that the event loop gives a ticker task, and each hand-off of
     _bounded() to the cleanup."""
 
-    def __init__(self, app: FastAPI, cursor: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        cursor: int,
+        monkeypatch: pytest.MonkeyPatch,
+        release_after: int | None = None,
+    ) -> None:
         self.turns = 0
         self.per_turn: Counter[int] = Counter()
         self.largest_step = 0
@@ -368,6 +416,8 @@ class PacedRun:
         async def step(pacer: Pacer, units: int = 1) -> None:
             self.per_turn[self.turns] += units
             self.largest_step = max(self.largest_step, units)
+            if release_after is not None and sum(self.per_turn.values()) >= release_after:
+                release.set()  # round 5: the test, not a timer, ends the bound
             self.in_step = True
             try:
                 await real_step(pacer, units)
@@ -382,6 +432,9 @@ class PacedRun:
             self._handed.append(task)
             Cleanup.adopt(self._cleanup, task)
 
+        release = asyncio.Event()
+        if release_after is not None:
+            monkeypatch.setattr(access_module, "asyncio", ReleasedWait(release))
         monkeypatch.setattr(Pacer, "step", step)
         monkeypatch.setattr(self._cleanup, "adopt", adopt)
 
