@@ -75,3 +75,30 @@
 - The test records each hand-off: the task, whether it was pending, and the branches built at that moment. It expects one pending task, no build after it, and a cancelled end. No wall-clock limit is added.
 - A scratch run with the first drain query failing after 251 builds failed only at this check.
 - Repeat runs: 20 of 20 passed. With the tests and a busy loop on CPU 0, 10 of 10 passed.
+
+# Packet 059
+
+## Why item 2 stops at the spec
+- The brief asks for a close at the absolute session expiry with no database read (Codex F1 of `e84d109`).
+- ARCHITECTURE.md 4.3, SES-01 (implementation) item 7, is C (DEC-09, selected by DEC-31.1). It says that the hub re-reads the session deadlines from the database before it closes a connection.
+- A close with no read contradicts that sentence. AGENTS.md and the brief require a question before a packet changes a C rule.
+- The work is finished and tested. It waits on the local branch `hermes/packet-059-absolute-expiry-proposal`, so this branch ships nothing against the C rule.
+
+## Why the proposal closes at the end of the admission window
+- The admission takes the loop clock before and after its query. The real absolute deadline lies between the two clocks plus the seconds left.
+- A close at the start of that window can come before the deadline. `test_live_deadlines.py::test_absolute_deadline` (AT-89) then failed by 2 ms.
+- A close at the end of the window is never early. It is late by at most the admission query time. Every hand-off still checks both deadlines with database time, so no frame leaves after the deadline.
+
+## Why `stream()` with `yield_per`
+- The async psycopg cursor of SQLAlchemy 2.1.10 calls `fetchall()` inside `execute()`, so every row is decoded before the first row reaches the caller.
+- `AsyncConnection.stream()` opens a psycopg named cursor (`DECLARE ... CURSOR`) in the current transaction. `yield_per` fixes each `FETCH` at 500 rows.
+- SQLAlchemy ignores `yield_per` for a `text()` statement (`DefaultExecutionContext._setup_result_proxy`, the `is_text` branch). The first helper test used `text()` and got one part of 2,000 rows. The examination uses Core selects, and the test now does too.
+
+## How the stream tests count
+- A counting psycopg loader, registered on one connection, counts each decoded value. An engine with `NullPool` keeps the loader away from other tests.
+- Another task samples the count at each loop turn. A sample between none and all of the values shows a turn while the result is only part decoded.
+- The membership test first passed on the old code: a later read decoded one more value. It now compares with the membership values alone.
+
+## Why a reload function reports its own failure
+- Only the reload function knows that it recorded a failed request. `_load()` therefore counts a late reload as `unfinished` only when the function reported no failure.
+- The child labels each failed GET with its HTTP status, as the in-process clients do. One name for one thing in both processes.
