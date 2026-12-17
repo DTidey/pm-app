@@ -64,6 +64,8 @@ class HttpReloads:
             try:
                 status = await self.get(path, token)
             except OSError:  # round 3: a refused or reset reload counts as a failure
+                if clients.cancelling():  # packet 059: the cleanup counted it as `unfinished`
+                    raise asyncio.CancelledError from None
                 status = None  # packet 059: no HTTP status, the label `oserror`
             self.count += 1
             if status != 200:

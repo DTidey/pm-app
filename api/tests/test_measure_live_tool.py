@@ -937,3 +937,48 @@ async def test_owed_column_reloads_count_each(monkeypatch: pytest.MonkeyPatch) -
     cut.loads.append(task)
     await cut.close()
     assert [kind for _, kind in cut.failed_loads] == ["cancelled"] * 2
+
+
+# Round 2 (Codex, `clients.py:263`): the cleanup counts a hung reload as `unfinished` and cancels
+# it. The cancel reaches the GET while it closes its socket, and that close raises an OSError. The
+# reload must not count a second time, as `oserror` in the child or as `exception` in the tool
+async def test_cancelled_reload_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.05)
+
+    async def hung_get(self: Any, path: str, token: str) -> int:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise ConnectionResetError  # the socket close fails during the cancel
+        return 200  # pragma: no cover
+
+    monkeypatch.setattr(burst_child.HttpReloads, "get", hung_get)
+    reloads = burst_child.HttpReloads("ws://127.0.0.1:9/api/v1/live")
+    child = _client()
+    task = asyncio.create_task(child._load(reloads.refetch, "project-board:p", None))
+    child.loads.append(task)
+    await asyncio.sleep(0.01)
+    await child.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert [kind for _, kind in child.failed_loads] == ["unfinished"]
+    assert reloads.failures == {}
+    assert task.cancelled()
+
+    # The tool process: a refetch that turns the cancel into an OSError counts once too
+    async def refetch(token: str, topic: str, column: str | None) -> bool:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise OSError("socket closed during the cancel")
+        return False  # pragma: no cover
+
+    tool = _client()
+    task = asyncio.create_task(tool._load(refetch, "project-board:p", None))
+    tool.loads.append(task)
+    await asyncio.sleep(0.01)
+    await tool.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert [kind for _, kind in tool.failed_loads] == ["unfinished"]
+    assert task.cancelled()

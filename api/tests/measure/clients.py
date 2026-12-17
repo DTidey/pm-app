@@ -77,6 +77,13 @@ def reload_paths(topic: str, column: str | None) -> list[str]:
     return []
 
 
+def cancelling() -> bool:
+    """Packet 059: the current task has a cancel request. An error raised during that cancel,
+    for example an OSError of a socket close, is the cancel, not a new reload failure."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 def window_reloads(window: Window) -> list[str | None]:
     """The reloads at the end of a window: one for each named column, else the whole view."""
     if window.whole or not window.columns:
@@ -221,6 +228,8 @@ class LiveClient:
         try:
             failed = await refetch(self.token, topic, column)
         except Exception:  # packet 055: a failed reload, not a lost one
+            if cancelling():  # packet 059: the cleanup counted it already
+                raise asyncio.CancelledError from None
             self.failed_loads.append((time.monotonic(), "exception"))
             failed = True
         self._paid()
