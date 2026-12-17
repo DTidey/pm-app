@@ -109,6 +109,7 @@ Out of scope / non-goals:
 - 2026-12-17: The catalogue header status line points at the run record. Reason: spec 050 says that the run adds results "to a copy or a record". A pointer adds no result to the catalogue, and every case keeps "Not run".
 - 2026-12-17: A case is Pass only when its expected outcome is proven. A weaker test gives a Gap. Reason: spec 050, round 3: 06, 03 and 07 decide each expected outcome.
 - 2026-12-17, round 2 (Codex review of `2d11708`): a Pass needs the whole scope of the expected outcome. A scope check of every Pass row changed 14 rows to Gap. Two rows stay Pass with more citations.
+- 2026-12-17, round 4 (Codex review of `f3090e0`, David's answer PM-148 B): 5 more rows became Gap. The 403 cells of M5 are "Not reachable on the demo stack", with section 8, item 15.
 - 2026-12-17, round 3 (Codex review of `8ea741c`): 13 more rows became Gap. Section 7.2 uses three states: Closed, Open and Moved. The parent counts cover the Increment 2 parts only (TEST-01).
 - 2026-12-17, round 2: the manual results go in the packet 033 record (DEC-47.7). The manual script is a worksheet.
 - 2026-12-17: Four read-only reviews mapped the 154 packet and gap cases to the tests on `9f15750`. A script checked that each citation exists in the test inventories of the commit.

@@ -150,3 +150,17 @@
 
 ## Why M5 holds each request
 - Without a hold, the answer comes too fast to see the pending state. A custom throttling profile with a 10-second latency gives a fixed window before the answer.
+
+# Packet 060, round 4 (Codex review of `f3090e0`, PM-148 B)
+
+## Why five more rows are Gap
+- AT-100.2 leaves `detail_revision` out of the refetch comparison. AT-90.5 checks the 404 status, not the body.
+- AT-108.23 leaves the board filter "page list" of A out of the frame check. AT-111.2 starts with an administrator that is already suspended.
+- AT-65.9 uses a stubbed reconnect, not a real save during a disconnect.
+
+## Why the conflict rows need a second device
+- Each window focus reloads the board (`web/src/useBoard.ts:996`). A change in browser A takes the focus from B, so B no longer holds a stale card.
+- Browser A on a second device lets B keep the focus. The held request then shows the pending state before the conflict message replaces it.
+
+## Why the held create goes to another project
+- The "Held create" card of M5 changed the To Do lists that M7 repeats. A create in the project "Keyboard check" keeps "Website relaunch" as M4 expects.

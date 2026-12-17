@@ -2,9 +2,9 @@
 - Packet 060 runs the atomic Increment 2 catalogue on the acceptance commit `9f15750` (merge of PR #111). David chose it on 2026-12-17 as the first step to close Increment 2 (TEST-01, DEC-47.10).
 - New run record `docs/reviews/increment-2-catalogue-run.md`:
   - one table for each of the 45 parents, with the counts per state
-  - each of the 442 child cases has one state: 326 Pass, 1 Fail (AT-130.1), 9 Manual pending, 106 Gap and 0 Deferred
+  - each of the 442 child cases has one state: 321 Pass, 1 Fail (AT-130.1), 9 Manual pending, 111 Gap and 0 Deferred
   - the cases that cited packets 029, 030, 032, 033 and 049 now cite the real tests on `9f15750`, the AT-130 run or a manual session.
-- `docs/reviews/increment-2-acceptance.md` describes `9f15750`. It updates GATE-I2, the deferrals, the deliverables, the parent tests and section 7.2. Section 8 lists 14 current items for David. Section 6 reports the parent tests for their Increment 2 parts only, with facts, options and a recommendation.
+- `docs/reviews/increment-2-acceptance.md` describes `9f15750`. It updates GATE-I2, the deferrals, the deliverables, the parent tests and section 7.2. Section 8 lists 15 current items for David. Section 6 reports the parent tests for their Increment 2 parts only, with facts, options and a recommendation.
 - New manual script `docs/reviews/increment-2-manual-sessions.md` for the nine manual cases of AT-31 and AT-136, with empty result fields.
 - The catalogue changes only its status line, which points at the run record. Every case keeps "Not run".
 - No change to code, tests, `docs/requirements/`, ADRs, DECs, other specs or `.github/`. This packet decides nothing. Packet 061 records the answers of David as DEC-49.
@@ -58,6 +58,7 @@
 
 ## Open risks
 - David reported `E2E` run 50048800750 as passed. CI run 50048800568 had no result when packet 060 started. The run environment denies `gh`, so this packet did not read either run.
-- 106 cases are Gap, 9 are Manual pending and 1 is Fail. Increment 2 is not accepted until David answers section 8 of the review record.
+- 111 cases are Gap, 9 are Manual pending and 1 is Fail. Increment 2 is not accepted until David answers section 8 of the review record.
 - The completeness review of the catalogue run is best-effort. The acceptance run and David's manual sessions are the real control. Further rows where a test covers less than the case states are recorded as Gap when found.
+- The runs used throwaway test containers and the demo stack. No dedicated acceptance database exists, so no run used data that matches an acceptance environment.
 - Packet 059 changes live code. After it merges, the live cases need a rerun on a new acceptance commit.
