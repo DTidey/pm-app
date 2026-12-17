@@ -770,7 +770,12 @@ SLOW_VACUUM = (
     " autovacuum_vacuum_insert_scale_factor = 0, autovacuum_vacuum_cost_delay = 100,"
     " autovacuum_vacuum_cost_limit = 1)"
 )
-NOT_EMPTY = "fixture-scale: refused: the database is not empty: public.activity, public.project"
+# Round 3 (Codex finding 5): the whole message, every loaded table in name order.
+NOT_EMPTY = (
+    "fixture-scale: refused: the database is not empty: public.activity, public.project,"
+    " public.project_access_grant, public.task, public.task_assignment, public.team,"
+    " public.team_membership, public.user\n"
+)
 BUSY = "fixture-scale: refused: the database is busy: another transaction writes to it\n"
 
 
@@ -843,18 +848,24 @@ def test_autovacuum_lock_refuses_as_not_empty(
     capsys.readouterr()
     tries.clear()  # only the tries of the second run
     assert _run("--seed", "47") == 1
-    assert capsys.readouterr().err.startswith(NOT_EMPTY)
+    assert capsys.readouterr().err == NOT_EMPTY
     assert tries == [False] * 5  # the worker held its lock through every try
     assert _autovacuum_on(engine, "activity")  # and still holds it: the race was real
     assert _table_digests(engine) == before
 
 
-def _hold(engine: Engine, statement: str, held: threading.Event, until: Callable[[], bool]) -> None:
-    """Hold the lock of `statement` until `until()` is true, at most 60 seconds."""
+def _hold(
+    engine: Engine,
+    statement: str | tuple[str, ...],
+    held: threading.Event,
+    until: Callable[[], bool],
+) -> None:
+    """Hold the locks of `statement` (one or more) until `until()` is true, at most 60 s."""
     deadline = time.monotonic() + 60
     with engine.connect() as holder:
         transaction = holder.begin()
-        holder.execute(text(statement))
+        for one in (statement,) if isinstance(statement, str) else statement:
+            holder.execute(text(one))
         held.set()
         while not until() and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -893,28 +904,39 @@ def test_lock_held_on_non_empty_refuses_as_not_empty(
         assert _run("--seed", "47") == 1
         ended.set()
         holding.result(timeout=90)
-    assert capsys.readouterr().err.startswith(NOT_EMPTY)
+    assert capsys.readouterr().err == NOT_EMPTY
     assert tries == [False] * 5
 
 
 # Every lock in this database that a backend waits for.
+# Round 3: in each sample, the backends that wait for a lock, and the ones of them that also
+# hold a lock on disclosure_revision (the FOR UPDATE of the load holds ROW SHARE on it).
 UNGRANTED = (
-    "SELECT count(*) FROM pg_locks WHERE NOT granted"
-    " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+    "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_locks h"
+    " WHERE h.pid = w.pid AND h.granted AND h.relation = 'disclosure_revision'::regclass))"
+    " FROM pg_locks w WHERE NOT w.granted"
+    " AND w.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
 )
 
 
-def _busy_without_waiting(engine: Engine, statement: str) -> tuple[float, int]:
-    """Run the command while another session holds the lock of `statement`, until the command
+def _busy_without_waiting(
+    engine: Engine, statement: str | tuple[str, ...], revision_waits: list[int] | None = None
+) -> tuple[float, int]:
+    """Run the command while another session holds the locks of `statement`, until the command
     ends. Return the run time and the number of samples, every 10 ms, that found a backend
-    waiting for a lock. The holder waits for nothing, so only the command can wait."""
+    waiting for a lock. The holder waits for nothing, so only the command can wait. Round 3:
+    `revision_waits` gets the samples of a waiting backend that holds disclosure_revision."""
     held, ended = threading.Event(), threading.Event()
     waits = [0]
+    revision = revision_waits if revision_waits is not None else []
+    revision.append(0)
 
     def sample() -> None:
         with engine.connect() as connection:
             while not ended.is_set():
-                waits[0] += int(connection.execute(text(UNGRANTED)).scalar_one())
+                waiting, holding = connection.execute(text(UNGRANTED)).one()
+                waits[0] += int(waiting)
+                revision[0] += int(holding)
                 connection.rollback()
                 time.sleep(0.01)
 
@@ -956,5 +978,97 @@ def test_reindex_holder_refuses_as_busy_without_waiting(
     seconds, waits = _busy_without_waiting(scale_env, "REINDEX TABLE activity")
     assert capsys.readouterr().err == BUSY
     assert tries == [False] * 5
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 3 (Codex finding 1): ALTER INDEX ... SET TABLESPACE holds ACCESS EXCLUSIVE on the index
+# only, so the EXCLUSIVE table lock succeeds. The planner of a read then locks that index. The
+# check of pg_locks before the reads refuses as busy, and no backend waits.
+INDEX_LOCK = "ALTER INDEX ix_activity_task SET TABLESPACE pg_default"
+
+
+def test_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seconds, waits = _busy_without_waiting(scale_env, INDEX_LOCK)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]  # the table lock: the index lock does not conflict with it
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 3: the same index lock, and a table lock that refuses EXCLUSIVE, so the path without the
+# table lock checks the index too.
+def test_fallback_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    statements = ("LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", INDEX_LOCK)
+    seconds, waits = _busy_without_waiting(scale_env, statements)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 3: an index lock that another session takes after the check. Here the check sees
+# nothing. The read waits at most the 100 ms of its lock timeout, and the command refuses as
+# busy. Without the table lock it has already released disclosure_revision: no sample finds a
+# waiting backend that holds it.
+def test_late_index_lock_waits_without_the_revision_lock(
+    scale_env: Engine,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
+    statements = ("LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", INDEX_LOCK)
+    revision_waits: list[int] = []
+    seconds, waits = _busy_without_waiting(scale_env, statements, revision_waits)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits > 0  # the read waited: this test reaches the lock timeout path
+    assert revision_waits == [0]
+    assert seconds < 30, seconds
+
+
+# Round 3: the same late index lock with the table lock held. The read waits at most 100 ms
+# while the command holds disclosure_revision, then the command refuses as busy. 30 samples of
+# 10 ms or more are 3 times that wait.
+def test_late_index_lock_with_the_table_lock_waits_briefly(
+    scale_env: Engine,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
+    revision_waits: list[int] = []
+    seconds, waits = _busy_without_waiting(scale_env, INDEX_LOCK, revision_waits)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]
+    assert 0 < revision_waits[0] <= 30, revision_waits
+    assert seconds < 30, seconds
+
+
+# Round 3: the planner of a read of a partitioned table also locks the indexes of each partition.
+# The check walks pg_inherits, so an index lock on a partition is busy too, with no wait.
+def test_partition_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    execute(scale_env, "CREATE SCHEMA p058_extra")
+    try:
+        execute(scale_env, "CREATE TABLE p058_extra.parts (x int) PARTITION BY RANGE (x)")
+        execute(
+            scale_env,
+            "CREATE TABLE p058_extra.part1 PARTITION OF p058_extra.parts"
+            " FOR VALUES FROM (0) TO (10)",
+        )
+        execute(scale_env, "CREATE INDEX part1_x ON p058_extra.part1 (x)")
+        statement = "ALTER INDEX p058_extra.part1_x SET TABLESPACE pg_default"
+        seconds, waits = _busy_without_waiting(scale_env, statement)
+    finally:
+        execute(scale_env, "DROP SCHEMA p058_extra CASCADE")
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]
     assert waits == 0
     assert seconds < 30, seconds
