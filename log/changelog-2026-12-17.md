@@ -108,10 +108,10 @@
 ## Why DEC-49 sits in the register and in ARCHITECTURE.md
 - David approved option A on 2026-12-17. The re-read of SES-01 (implementation) item 7 now applies to the idle deadline only.
 - The register records the decision in the format of DEC-48. ARCHITECTURE.md keeps the old sentence in a "Superseded by DEC-49" note.
-- The marker of item 7 stays C. An inline "C (DEC-49)" marker in the middle of the item would also mark the sentences after it, so the new sentence names DEC-49 in brackets.
+- The marker of item 7 stays C. An inline "C (DEC-49)" marker in the middle of the item also marks the sentences after it. So the new sentence names DEC-49 in brackets.
 - Two older document tests pinned the DEC range at DEC-48 and the old pool row wording. They now accept a later range and the idle deadline.
 
-## Why a cancelled reload could count twice
+## Why a cancelled reload counted twice
 - The cleanup counts a hung reload as `unfinished`, then cancels its task.
 - The cancel reaches the GET while its `finally` closes the socket. An `OSError` there replaces the `CancelledError`, and the `except OSError` of the reload counted it as `oserror`.
 - Now an error that comes while the task has a cancel request (`Task.cancelling()`) raises the cancel again. It does not count a second time.
