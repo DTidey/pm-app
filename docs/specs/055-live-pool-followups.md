@@ -267,7 +267,7 @@ Round 4, record section 14.8:
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 
 ## Follow-ups
-- Codex F1 of `e84d109`: enforce the absolute expiry without a database read, and test a live pool with all 15 connections taken. Open: packet 059 stopped at a question for David, because SES-01 (implementation) item 7 is C. Refer to "Questions for David" in `docs/specs/059-live-followups.md`.
+- Codex F1 of `e84d109`: enforce the absolute expiry without a database read, and test a live pool with all 15 connections taken. Done in packet 059 (round 2), after DEC-49 limited the re-read of SES-01 (implementation) item 7 to the idle deadline. The connection closes at the absolute deadline without a read.
 - Codex F2 of `e84d109`: make the AC5 test wait for the timer reads before it cancels them. Done in packet 059.
 - Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it. Done in packet 059: the label `oserror`.
 - Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure. Done in packet 059.
