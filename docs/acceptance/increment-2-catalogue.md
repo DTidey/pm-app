@@ -7,7 +7,7 @@
 | **Date** | 2026-12-13 |
 | **Commit on main** | `dfc61a1` (merge of PR #86, packet 048) |
 | **Decision** | DEC-47.10 (C) |
-| **Status** | Catalogue only. Every case is Not run. This document records no result |
+| **Status** | Catalogue only. Every case is Not run here. The run on `9f15750` is in `docs/reviews/increment-2-catalogue-run.md` (packet 060) |
 
 ## 1. Purpose
 
