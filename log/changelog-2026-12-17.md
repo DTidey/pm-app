@@ -118,3 +118,27 @@
 
 ## Why the stream test states 500 as a literal
 - A test that reads the cap from `STREAM_ROWS` passes for any value of the constant. The literal 500 fails when the P value changes without a spec change.
+
+# Packet 059, round 3
+
+## Why each stream closes in `contextlib.aclosing()`
+- `streamed()` and `union_stream()` are async generators that own a server-side cursor.
+- A cancel in the pacer step of a consumer stops the `async for`, but not the generator. The generator stays open at its `yield`.
+- When its last reference goes, asyncio schedules `aclose()` as a new task. That task closes the cursor at a later loop turn. Then it can run during the snapshot rollback or after the connection went back to the pool.
+- `contextlib.aclosing()` closes the generator in the consuming task, inside the snapshot, before the transaction ends.
+
+## Why the test checks the task, not the order
+- The first form of the test asserted that the stream closed before the snapshot ended. It passed on the old code: the finalizer task ran during the await of the rollback.
+- The new form records the task that closes the stream. On the old code it is the finalizer task (`async_generator_athrow`), and the test fails.
+
+## Generalising check
+| Place | Generator | Result |
+|---|---|---|
+| `access.py`, `_Decision._frame_rows` | `union_stream()` | `aclosing()` |
+| `set_checks.py`, `union_stream` | inner `streamed()` | `aclosing()` |
+| `affected.py`, `_notified` | `streamed()` | `aclosing()` |
+| `affected.py`, `_starts` | `streamed()` | `aclosing()` |
+| `hub.py`, the listen loop | psycopg `notifies()` on the `LISTEN` connection | `aclosing()` |
+| `db/engine.py`, `policy/snapshot.py` | `read_snapshot()`, `actor_snapshot()`, `actors_snapshot()` | Context managers. `async with` already closes them in the task |
+| `auth/dependencies.py` | FastAPI dependencies with `yield` | FastAPI closes them. No cursor |
+| `set_checks.py`, `batched` and `_unions` | async generators of statements | No cursor. No change |

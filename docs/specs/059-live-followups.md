@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/059-live-followups.md`  
 **Spec slug:** live-followups  
-**Status:** Done (round 2)  
+**Status:** Done (round 3)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-17
 
@@ -27,6 +27,10 @@
   - Finding 5: the stream test asserts the cap through the constant of the code.
   - Finding 6: ARCHITECTURE.md 6.4 promises a fixed number of round trips.
   - Findings 7 and 8: an emoji in the PR draft, and two STE errors.
+- Round 3 (Codex review of `71cb518`):
+  - Finding 1: a cancel in the pacer step of the drain read left the async generator of `union_stream()` open at its `yield`. Its finalizer closed the server-side cursor later, in another task. That close can race the snapshot rollback and the return of the connection to the pool.
+  - Finding 2: spec 025 and the timer row of spec 055 still state the re-read at every deadline.
+  - Not changed: the lateness of the close at the idle deadline and at the absolute deadline stays inside the AC9 bound. Refer to "Follow-ups".
 
 ## Requirements covered
 
@@ -124,6 +128,13 @@ Options compared:
 | (b) `execute()` with a smaller `LIMIT` and keyset pages | More statements, each with all rows decoded at once | Rejected. It changes the query count of spec 056 and the drain limit |
 | (c) `execute()` and the pacer only | The pacer yields between rows, but after all rows are decoded | Rejected. That is the defect of the finding |
 
+Round 3 (finding 1): the scoped close of each stream.
+- `streamed()` and `union_stream()` are async generators, and each one owns an open server-side cursor.
+- Every consumer iterates them inside `contextlib.aclosing()`. A cancel then closes the cursor in the consuming task, before its transaction ends.
+- `union_stream()` closes its inner `streamed()` the same way.
+- The generalising check found five places. They are the drain read (`access.py`), the notification and membership reads (`affected.py`), `union_stream()` itself and the `notifies()` loop of the hub on the `LISTEN` connection.
+- The snapshot helpers (`read_snapshot()`, `actor_snapshot()` and `actors_snapshot()`) are context managers. An `async with` already closes them in the task.
+
 ### The burst tool
 - A reload function returns True when one of its GET requests failed. It records that failure itself, with its label.
 - `LiveClient._load()` counts a late reload as `unfinished` only when the reload function recorded no failure. So a late HTTP 500 reload counts once, under `500`.
@@ -168,6 +179,8 @@ child reload failures: {"500": 1, "oserror": 2}   (before: {"status": 3})
 - AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49, with the old text in a "Superseded by DEC-49" note. Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
 - AC13: The cleanup counts a hung reload once, as `unfinished`. An `OSError` that its cancel raises does not count again, in either process.
 - AC14: The record has a second `make measure-at130` run of round 2, with its p95, its verdict and the host load, beside the first run. The 1,000 ms limit does not change.
+- AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
+- AC16: Spec 025 (the SES-01 item 7 bullet) and the timer row of spec 055 state the idle-only re-read of DEC-49. They keep the old text in a "Superseded by DEC-49" note.
 
 ## Security considerations
 - Auth/authz impact: DEC-49 changes when the hub reads the session before a close. At the absolute deadline the connection now closes without a read, so a full live connection pool cannot turn `session_ended` into a later `unavailable` close.
@@ -208,6 +221,8 @@ child reload failures: {"500": 1, "oserror": 2}   (before: {"status": 3})
 - AC12 -> `tests/test_absolute_expiry_docs.py`
 - AC13 -> `api/tests/test_measure_live_tool.py::test_cancelled_reload_counts_once`
 - AC14 -> `docs/reviews/live-acceptance-measurement.md`, section 17
+- AC15 -> `api/tests/test_live_set_stream.py::test_cancel_mid_stream_closes_the_cursor_in_the_snapshot`. The tests of packet 056 pass unchanged
+- AC16 -> review of `docs/specs/025-live-updates-design.md` and `docs/specs/055-live-pool-followups.md`
 
 ## Results (2026-12-17)
 The record is `docs/reviews/live-acceptance-measurement.md`, sections 16 and 17.
@@ -241,6 +256,7 @@ Round 2, section 17:
 
 ## Follow-ups
 - The out-of-scope items stay in the Follow-ups of specs 053, 055 and 056.
+- Round 3 note on the AC9 bound: the timer also skips the idle read when the idle deadline lies inside the admission query window. The close then comes at most two query times after the idle deadline. The close is never early, and the delivery guard still checks both deadlines (DEC-45.8). A later packet can narrow this bound if the admission query becomes slow.
 
 ## Decision log
 - 2026-12-17: item 2 stops at the spec. Reason: a close without a re-read contradicts SES-01 (implementation) item 7, which is C. The brief and AGENTS.md require a question first.
@@ -253,3 +269,6 @@ Round 2, section 17:
 - 2026-12-17, round 2: the close time is the end of the admission window (option b). Reason: never early, as AT-89 requires. The delivery guard stops every frame at the real deadline.
 - 2026-12-17, round 2: an error raised during the cancel of a reload is the cancel, not a new failure. Reason: the cleanup already counted that reload as `unfinished`.
 - 2026-12-17, round 2: the new ACs follow AC8, so the numbers that the review of `f30d1a1` used stay valid.
+- 2026-12-17, round 3: `contextlib.aclosing()` at each consumer, not a `try`/`finally` with `aclose()`. Reason: one standard form, and the close runs also when the body raises.
+- 2026-12-17, round 3: the test checks which task closes the stream. Reason: in the first run the finalizer task closed the cursor before the rollback by chance, so the order alone did not fail before the fix.
+- 2026-12-17, round 3: the timer logic does not change for the lateness findings. Reason: both bounds are the accepted AC9 tolerance, and the close is never early.
