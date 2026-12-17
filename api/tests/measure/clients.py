@@ -13,6 +13,9 @@ A normal client acts like the web client (round 2, finding 5):
   (Codex finding 2): the 10 seconds start when the socket closes, not at the cleanup of the tool,
   so a reload that ends late also counts.
   Round 4 (Codex F2): a reload that ends with `CancelledError` counts as failed (`cancelled`).
+- Packet 059: a reload counts once. A reload function returns True when it recorded a failed
+  request itself, for example a late HTTP 500, so that reload does not count as `unfinished` too.
+  At the cleanup, a load task counts each reload that it still owes, not one for the task.
 A slow client is a raw socket that subscribes to a board and then never reads (as in
 api/tests/test_live_backpressure.py), so the server fills its buffers (R-038).
 """
@@ -46,7 +49,8 @@ RELOAD_END_SECONDS = 10.0  # packet 055: a reload that runs longer after the clo
 EVENT_TYPES = {"column.changed", "task.changed", "task.left_board", "view.refetch"}
 
 # (token, topic, column): a column reload, or the whole view when the column is None
-Refetch = Callable[[str, str, str | None], Awaitable[None]]
+# Packet 059: True when a request of the reload failed. The function records that failure itself
+Refetch = Callable[[str, str, str | None], Awaitable[bool]]
 
 
 @dataclass
@@ -106,6 +110,8 @@ class LiveClient:
         # Packet 055: (monotonic time, `exception` or `unfinished`) of each failed reload
         self.failed_loads: list[tuple[float, str]] = []
         self.closed_at: float | None = None  # round 2: when the socket closed (monotonic)
+        # Packet 059: the reloads that a load task still owes. A task not listed owes one
+        self.owed: dict[asyncio.Task[None], int] = {}
 
     async def open(self, refetch: Refetch) -> float | None:
         """Connect, send `hello` and every subscription. Return the seconds until the last
@@ -195,7 +201,11 @@ class LiveClient:
     ) -> None:
         await asyncio.sleep(DEBOUNCE_SECONDS)
         window = windows.pop(sub)
-        for column in window_reloads(window):  # one queue: the reloads run one after another
+        reloads = window_reloads(window)
+        task = asyncio.current_task()
+        if task is not None:  # packet 059: each owed reload counts at the cleanup
+            self.owed[task] = len(reloads)
+        for column in reloads:  # one queue: the reloads run one after another
             await self._load(refetch, topic, column)
 
     def socket_closed(self) -> None:
@@ -209,12 +219,21 @@ class LiveClient:
 
     async def _load(self, refetch: Refetch, topic: str, column: str | None) -> None:
         try:
-            await refetch(self.token, topic, column)
+            failed = await refetch(self.token, topic, column)
         except Exception:  # packet 055: a failed reload, not a lost one
             self.failed_loads.append((time.monotonic(), "exception"))
-            return
-        if self._late():  # round 2: it ended after the grace that started at the close
+            failed = True
+        self._paid()
+        # Round 2: it ended after the grace that started at the close. Packet 059: a reload that
+        # already counted as failed does not count again
+        if not failed and self._late():
             self.failed_loads.append((time.monotonic(), "unfinished"))
+
+    def _paid(self) -> None:
+        """Packet 059: one reload of the current load task has ended."""
+        task = asyncio.current_task()
+        if task is not None and task in self.owed:
+            self.owed[task] -= 1
 
     async def close(self) -> None:
         if self.client is not None:
@@ -239,10 +258,15 @@ class LiveClient:
             await asyncio.wait(self.loads, timeout=left)
         for load in self.loads:
             if load.done() and load.cancelled():  # round 4 (Codex F2): it ended in CancelledError
-                self.failed_loads.append((time.monotonic(), "cancelled"))
+                self._count_owed(load, "cancelled")
         for load in [load for load in self.loads if not load.done()]:
-            self.failed_loads.append((time.monotonic(), "unfinished"))
+            self._count_owed(load, "unfinished")
             load.cancel()
+
+    def _count_owed(self, load: asyncio.Task[None], kind: str) -> None:
+        """Packet 059 (Codex finding 2 of `dee3e4b`): each reload that the task still owes."""
+        now = time.monotonic()
+        self.failed_loads.extend((now, kind) for _ in range(self.owed.get(load, 1)))
 
 
 async def slow_client(url: str, origin: str, token: str, topic: str) -> socket.socket:

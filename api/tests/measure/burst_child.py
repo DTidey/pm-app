@@ -11,6 +11,8 @@ Result: {"times": [seconds or null], "open_at_end": [bool], "reloads": int,
          "reload_failures": int, "reload_failures_by_kind": {kind: int}, "errors": int}
 Packet 055: `reload_failures` also counts the reloads that raised (`exception`) or did not end
 after the close (`unfinished`).
+Packet 059: a failed GET has the label of its HTTP status, for example `500`, as in the process
+of the tool. A refused or reset GET (`OSError`) has the label `oserror`. The label `status` is gone.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ class HttpReloads:
         parts = urlsplit(url)
         self.host, self.port = parts.hostname or "127.0.0.1", parts.port or 80
         self.count = 0
-        self.failures = 0
+        self.failures: Counter[str] = Counter()  # packet 059: the label of each failed GET
 
     async def get(self, path: str, token: str) -> int:
         reader, writer = await asyncio.open_connection(self.host, self.port)
@@ -55,15 +57,19 @@ class HttpReloads:
             writer.close()
             await writer.wait_closed()
 
-    async def refetch(self, token: str, topic: str, column: str | None) -> None:
+    async def refetch(self, token: str, topic: str, column: str | None) -> bool:
+        """True when a GET failed. Each failed GET is counted here, with its label."""
+        failed = False
         for path in clients.reload_paths(topic, column):
             try:
                 status = await self.get(path, token)
             except OSError:  # round 3: a refused or reset reload counts as a failure
-                status = 0
+                status = None  # packet 059: no HTTP status, the label `oserror`
             self.count += 1
             if status != 200:
-                self.failures += 1
+                self.failures["oserror" if status is None else str(status)] += 1
+                failed = True
+        return failed
 
 
 async def run(job: dict[str, Any]) -> dict[str, Any]:
@@ -85,8 +91,7 @@ async def run(job: dict[str, Any]) -> dict[str, Any]:
     still_open = [client.is_open() for client in live]  # round 3: every client, not only topics
     await asyncio.gather(*(client.close() for client in live))
     failed = Counter(kind for client in live for _, kind in client.failed_loads)
-    if reloads.failures:
-        failed["status"] = reloads.failures
+    failed.update(reloads.failures)
     return {
         "times": list(times),
         "open_at_end": still_open,
