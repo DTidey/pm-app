@@ -154,7 +154,14 @@ The API tests `api/tests/test_board_api.py::test_viewer_board_denied` (403) and 
 
 For the board actions, B needs a stale card when it acts. Two things refresh the board of B before that, so stop both:
 1. Live updates. In browser B, open the browser tools, then Network, then "Request blocking". Block the pattern `*/api/v1/live*` and reload the page. The board shows "Reconnecting". If it still shows "Live", the block failed.
-2. Window focus. Each window focus reloads the board (`web/src/useBoard.ts:996`). So run browser A on a second device, for example a second computer or a virtual machine. Then a change in A does not take the focus from B.
+2. Window focus. Each window focus reloads the board (`web/src/useBoard.ts:996`). So run browser A on a second computer, the client. Then a change in A does not take the focus from B.
+
+Set up the client as README.md, "Browser on another computer", describes:
+1. The development proxy listens on `127.0.0.1:8443` of the stack host only. On the client, run `ssh -L 8443:127.0.0.1:8443 <user>@<stack-host>` and keep the session open.
+2. Copy only `.dev-certs/rootCA.pem` from the stack host to the client. Never copy `rootCA-key.pem`.
+3. Add `rootCA.pem` to the trust store of the client with the command for its system in that README section. Firefox and Chrome on Linux need their own stores, as the README says.
+4. On the client, open `https://pm.localhost:8443` and sign in as `owner`. This is browser A for the conflict rows.
+5. After the session, remove the root from the client with the command of the README, and close the SSH session.
 
 Do each board row in this exact order:
 1. Click once into the window of B. Do not leave it until the row ends.
@@ -163,6 +170,7 @@ Do each board row in this exact order:
 4. B acts on its stale card by keyboard or pointer, inside its window.
 5. During the hold, check the pending state. After the hold, check that the conflict message replaces the pending state and that the buttons are on again.
 6. Select "No throttling". If B left its window before step 4, the card was no longer stale: do reset R and start the row again.
+7. Do reset R. With the live updates blocked, browser B does not see the reset. Reload the page in browser B and check that "Manual check card" is third in To Do before the next row.
 
 Remove the block after the conflict rows.
 
@@ -188,11 +196,11 @@ End of M5: remove the throttling profile and the request block. Do reset R.
 
 ## M6 to M9. The P items of the UX-01 checklist (P, UX-01, R-051)
 
-Start: the state that M5 leaves.
+Start: the state that M5 leaves. Before M6, browser A creates the project "Usability check" with the tasks "First task", "Second task" and "Third task" in To Do. The M6 participants work only in "Usability check", so "Website relaunch" keeps the start state of M7.
 
 | ID | Case | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
-| M6 | AT-136.8 | First-time Contributors each create a task, move a card, reorder a card and find a task by display ID, alone and without help | Each journey completes without help | | |
+| M6 | AT-136.8 | Each first-time Contributor works alone in "Usability check". Each one creates a task, moves a card, reorders a card and finds a task by display ID | Each journey completes without help | | |
 | M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | | |
 | M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | | |
 

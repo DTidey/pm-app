@@ -365,7 +365,7 @@ Current items:
    - Recommendation: A for the C items (M1, M2, M3 and M5). A or B for the P items, by the availability of participants.
 4. **Catalogue open item 11: the AT-108 before-render cases.**
    - Facts: open item 11 says that the strict before-render cases of AT-108 become gaps if packet 029 does not take them.
-   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20, AT-108.23 and AT-108.25 to AT-108.27 Pass. No frame shows data of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
+   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20 and AT-108.25 to AT-108.27 Pass. No frame shows data of A. AT-108.23 is Gap, because the frame check leaves out the board filter "page list" of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
    - Facts: the tests check the history state and the storage after the signed-out view, not before the first frame or render. AT-108.19, AT-108.21, AT-108.24 and AT-108.35 to AT-108.40 are Gap.
    - Facts: headless Chromium shows every tab as visible and fires no `visibilitychange` (test plan 034).
    - Options: A. a test packet records the history state and the storage at the first frame of each background tab. B. a DEC accepts the strict frame check as the evidence for these cases. C. a DEC defers them with the four DEC-37.2 fields.
@@ -433,9 +433,11 @@ Current items:
 15. **The denied writes (403) of the UX-01 checklist are not reachable on the demo stack.**
     - Facts: AT-136 asks for the denied state of each write action. The catalogue cases AT-136.14, AT-136.17, AT-136.22 and AT-136.26 expect 403, and their Vitest cases use a stubbed answer.
     - Facts: on `9f15750`, a move, an edit, a drop or a reorder gets 403 only in two cases. The project is Completed, Cancelled or archived, or the task is archived. The demo data has no task there, and no Increment 2 screen changes that state.
+    - Facts: "Create project" gets 403 by the role of the user, not by the state of a project. A Portfolio viewer gets 403 (`api/tests/test_project_create_api.py::test_viewer_cannot_create`). A viewer has no "Create project" control, so the 403 needs a role change while the form is open. `web/src/ProjectForm.test.tsx` "a viewer role change on the server gives 403 in the form" shows the message with a stubbed answer.
     - Facts: the manual script marks these M5 cells "Not reachable on the demo stack".
-    - Options: A. a later packet adds a test setup that reaches the cells, for example a demo project in the Completed state with a task. B. a DEC accepts the Vitest cases with a stubbed 403 as the evidence. C. a DEC defers the cells with the four DEC-37.2 fields, to the increment that adds the project lifecycle screens.
-    - Recommendation: A. A seed change is small, and it lets the manual session see the real 403 message.
+    - Options for the task writes: A. a later packet adds a test setup that reaches the cells. An example is a demo project in the Completed state with a task. B. a DEC accepts the Vitest cases with a stubbed 403 as the evidence. C. a DEC defers the cells with the four DEC-37.2 fields, to the increment that adds the project lifecycle screens.
+    - Options for "Create project": D. the manual session opens the form as `contributor`, an administrator sets the role to Portfolio viewer, then the user selects "Create". E. a DEC accepts the stubbed Vitest case and the API test as the evidence.
+    - Recommendation: A for the task writes, because a seed change is small and shows the real 403 message. D for "Create project", because the demo stack supports it without a code change.
 
 ## 9. Follow-ups
 
