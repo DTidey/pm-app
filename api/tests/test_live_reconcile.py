@@ -69,18 +69,36 @@ async def test_listen_hook_before_catch_up(world: World, identity_urls: tuple[st
     assert order.index("listen") < order.index("event")
 
 
+class _RecordedDeadlines:
+    """Packet 058: the `asyncio` of the registry module. It records each deadline of
+    `asyncio.timeout_at()`, on the loop clock, and forwards every other name."""
+
+    def __init__(self) -> None:
+        self.deadlines: list[float] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    def timeout_at(self, when: float | None) -> asyncio.Timeout:
+        assert when is not None
+        self.deadlines.append(when)
+        return asyncio.timeout_at(when)
+
+
 # Finding 4: the reconciliation starts every RECONCILE_SECONDS, measured from the start of each
 # run, also when its query is slow. A session that ends just after a snapshot closes on the next
-# run, within the cadence plus one query.
+# run, within the cadence plus one query. Packet 058: the checks compare loop-clock order and run
+# counts, not wall-clock gaps, so a slow runner cannot fail them.
 async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry_module, "RECONCILE_SECONDS", 1.0)
+    recorded = _RecordedDeadlines()
+    monkeypatch.setattr(registry_module, "asyncio", recorded)
     token = (await world.browser(app, "contributor")).session_token
     assert token is not None
-    starts: list[float] = []
-    ended_at: list[float] = []
+    starts: list[float] = []  # the loop clock when each run's query starts
 
     async def slow(*args: Any) -> set[Any]:
-        starts.append(time.monotonic())
+        starts.append(asyncio.get_running_loop().time())
         found = await valid_session_ids(*args)
         if len(starts) == 2:  # the sign-out commits just after this snapshot
             await run(
@@ -88,24 +106,36 @@ async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.Mon
                 "DELETE FROM session WHERE token_hash = :h",
                 h=session_token_hash(token),
             )
-            ended_at.append(starts[-1])
         await asyncio.sleep(0.4)
         return found
 
     monkeypatch.setattr(registry_module, "valid_session_ids", slow)
     registry = app.state.live_registry
+    closed_in_run: list[int] = []
+    real_close = registry._close_session
+
+    def close_session(*args: Any) -> None:
+        closed_in_run.append(len(starts))
+        real_close(*args)
+
+    monkeypatch.setattr(registry, "_close_session", close_session)
     async with serve(app) as url, live_client(url, token) as client:
         await only_connection(app)
         task = asyncio.create_task(registry.run_reconciliation())
         try:
             assert await close_of(client) == (4001, "session_ended")
-            closed_at = time.monotonic()
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-    gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
-    assert gaps and all(gap < 1.15 for gap in gaps), gaps
-    assert closed_at - ended_at[0] < 1.0 + 0.4 + 0.3
+    # The deadline of run k + 1 is the start of run k plus the cadence. It is set before the
+    # query of run k starts, so the 0.4-second query does not move it. A cadence measured from
+    # the end of each run sets it at least 0.4 seconds after that query start.
+    following = recorded.deadlines[1 : len(starts) + 1]
+    assert len(starts) >= 3 and len(following) >= 2, (starts, recorded.deadlines)
+    assert all(
+        deadline - 1.0 <= start for deadline, start in zip(following, starts, strict=False)
+    ), (following, starts)
+    assert closed_in_run == [3]  # the next run after the snapshot that missed the sign-out
 
 
 # Round 4, finding 1 (AC8, ADR-0009): with the real cadence and query limit, a sign-out that

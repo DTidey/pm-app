@@ -225,17 +225,25 @@ test("frames of another sub or another task reload nothing", async () => {
 });
 
 // AC7 (DEC-31.4, RT-01): the window starts at the first frame and does not restart on later
-// frames, so a stream of frames cannot hold the reload
+// frames, so a stream of frames cannot hold the reload. Packet 058: fake timers, as in the board
+// test, so a slow runner cannot move the second frame out of the first window
 test("the debounce window starts at the first frame and does not restart", async () => {
   const fetchMock = stub();
   const { server, sub } = await liveTask(fetchMock);
-  changed(server.last, sub);
-  await wait(200);
-  changed(server.last, sub);
-  await wait(160);
-  expect(callsTo(fetchMock, TASK)).toHaveLength(3);
-  await wait(400);
-  expect(callsTo(fetchMock, TASK)).toHaveLength(3); // the second frame joined the first window
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    changed(server.last, sub);
+    await vi.advanceTimersByTimeAsync(200);
+    changed(server.last, sub);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(callsTo(fetchMock, TASK)).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsTo(fetchMock, TASK)).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(callsTo(fetchMock, TASK)).toHaveLength(3); // the second frame joined the first window
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // AC8 (RT-03, AT-63.1 to AT-63.3, AT-31.6): another user edits the task while B types. The reload
