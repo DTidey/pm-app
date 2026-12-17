@@ -54,6 +54,12 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 3 `make lint`: passed. mypy found no issue in 361 source files. Import-linter kept 4 of 4 contracts.
+- Round 3 `make test`: passed. pytest 3824 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
+- Round 3 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
+- Round 3 `make e2e-dev`: 46 passed in 3.3 minutes. The harness cleanup left no container, network, volume, image tag or folder.
+- Round 3 negative checks: with the round 2 `access.py`, the many-inboxes test took 12.4 seconds against its 1.5-second limit. With the user alone as the case key, the `two_inboxes` case failed.
+- Round 3 `make measure-live` (start 00:22 UTC on 2026-12-17, load average about 1.7): exit status 0, no problem. R-038 spread burst: Pass. Every burst case kept 100 of 100 connections. Examination burst p95 75.8 to 134.2 ms. `make measure-at130` did not run again.
 - Round 2 `make lint`: passed. mypy found no issue in 361 source files. Import-linter kept 4 of 4 contracts.
 - Round 2 `make test`: passed. pytest 3822 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
 - Round 2 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
