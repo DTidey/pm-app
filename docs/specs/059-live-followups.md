@@ -146,6 +146,15 @@ child reload failures: {"500": 1, "oserror": 2}   (before: {"status": 3})
 
 ## Results (2026-12-17)
 The record is `docs/reviews/live-acceptance-measurement.md`, section 16.
+- `make measure-live` (start 12:39 UTC, load average about 4.7 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
+  - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - Both stress cases kept 100 of 100 connections. No phase had a fail-closed moment.
+  - The examination of 20 users took 106.7 to 205.3 ms at the p95, against its 2-second bound.
+- `make measure-at130` (run `38027e9b7cbd`): Fail for the scoped rerun. Whole sample p95 1,135.7 ms, n 200, 0 misses. Save time p95 151.6 ms.
+  - The p95 is the largest normal value. One move took 1,135.7 ms. Its live frame came 116 ms after the save answer, and the paint 1,020 ms after the frame.
+  - The next normal values were 830.3, 792.4 and 785.8 ms. The normal p95 was 697.3 ms.
+  - This packet changes nothing on the path from a save to its paint. The host load is a possible cause. The probe does not prove it.
+- So the expected result of the brief holds for `make measure-live`. AT-130 did not pass in its one run. Refer to "Questions for David".
 
 ## Questions for David
 - **Item 2: the absolute expiry without a database read (Codex F1 of `e84d109`).**
@@ -162,9 +171,15 @@ The record is `docs/reviews/live-acceptance-measurement.md`, section 16.
     - The admission gives the connection the window of the absolute expiry. A loop timer closes the connection with `session_ended` at the end of the window, so the close is never early. It is late by at most the admission query time.
     - Every hand-off still locks the session row and checks both deadlines with database time. So no frame leaves after the real deadline.
     - The timer reads the session only when the idle deadline can come before the absolute expiry. That read keeps its 1-second bound and its `unavailable` close.
+- **The AT-130 rerun failed by one change.** The whole sample p95 was 1,135.7 ms, against 1,000 ms. The brief allows one run.
+  - The slow change got its live frame 116 ms after the save. The paint came 1,020 ms later. This packet changes nothing on that path.
+  - Options:
+    - A (recommended). Allow one more `make measure-at130` run in a later round, on a quieter host. Record both runs.
+    - B. Record the Fail as it is, and open a packet that measures the client paint time under load.
 
 ## Open risks
 - One measurement run is one sample of the machine load.
+- The AT-130 rerun failed by one normal change of 1,135.7 ms. A second run can show whether the host load caused it.
 - A streamed read makes one more round trip for each 500 rows. A very large result therefore takes longer, but the loop stays responsive and the fail-closed bound still fires.
 - A named cursor uses the fast-start plan setting of PostgreSQL (`cursor_tuple_fraction`). The plans of the three reads can differ from the plans of `execute()`. Their statements and filters do not change.
 - Item 2 stays open. Under a full live connection pool, a connection at its absolute expiry still closes with `unavailable` after 1 second, as on `main`.
