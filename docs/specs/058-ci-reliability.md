@@ -71,6 +71,7 @@ Out of scope / non-goals:
 - `pm.operator.scale.load`:
   - New constant `LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)`.
   - New functions `_try_lock()`, `_lock_with_retries()` and `_tables_with_rows()`.
+  - Round 2: new constant `_READ_LOCK_MODE = "ROW EXCLUSIVE"`. The constant `_READ_WAIT` is gone.
   - `_non_empty_tables()` keeps its signature and its messages.
 - No change to the CLI arguments, the exit codes or the refusal messages.
 
@@ -79,9 +80,11 @@ Out of scope / non-goals:
 - Outputs:
   - The command tries the `NOWAIT` table lock up to 5 times. It waits 0.1, 0.2, 0.4 and 0.8 seconds between the tries. Each try runs in a savepoint, so a refused try leaves the transaction usable.
   - With the lock, the command checks the tables as before.
-  - Without the lock after the fifth try, the command reads each table in a savepoint with `lock_timeout` 200 milliseconds:
+  - Without the lock after the fifth try, the command takes `LOCK TABLE ... IN ROW EXCLUSIVE MODE NOWAIT` on the checked tables in a savepoint. Then it reads each table:
     - Tables with committed rows give "the database is not empty: <tables>".
-    - No table with rows, or a read that reaches the lock timeout, gives "the database is busy: another transaction writes to it".
+    - No table with rows gives "the database is busy: another transaction writes to it".
+    - A refused read lock also gives the busy refusal.
+  - Round 2 (Codex finding 1): round 1 read with `lock_timeout` 200 milliseconds. That read waited, and a holder of an `ACCESS EXCLUSIVE` lock that then waits for `disclosure_revision` closes a deadlock cycle. Its own deadlock check can find the cycle first.
   - The command loads only after it holds the lock.
 - Error handling: no change. `Refused` gives exit status 1.
 
@@ -91,26 +94,33 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 ```
 
 ## Acceptance criteria
-- AC1: A test proves the cause on PostgreSQL 17. An autovacuum worker holds `SHARE UPDATE EXCLUSIVE` on the freshly loaded `activity` table, by `pg_locks` and `pg_stat_activity`. A single `LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT` then fails. The command refuses with "the database is not empty: public.activity, public.project", after 5 refused tries. The worker still holds its lock afterwards. With the `main` version of `load.py`, the same test gets the busy refusal.
+- AC1: A test proves the cause on PostgreSQL 17. An autovacuum worker holds `SHARE UPDATE EXCLUSIVE` on the freshly loaded `activity` table, by `pg_locks` and `pg_stat_activity`. A single `LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT` then fails. The command refuses with "the database is not empty: public.activity, public.project", after 5 refused tries. The worker still holds its lock afterwards. With the `main` version of `load.py`, the same test gets the busy refusal. Round 2: the test runs on `load.py` of `main` with no other change.
 - AC2: The command tries the `NOWAIT` lock 5 times in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. A lock that another session releases inside this window does not refuse the load. Each try stays `NOWAIT`, so the command never waits for a lock in name order.
-- AC3: When the lock stays unavailable, committed rows give the "not empty" refusal with the table names. An empty database gives the "busy" refusal. Each read without the lock waits at most 200 milliseconds for a lock. An `ACCESS EXCLUSIVE` holder therefore gives "busy" while it still holds its lock. The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged.
+- AC3: When the lock stays unavailable, committed rows give the "not empty" refusal with the table names. An empty database gives the "busy" refusal. The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged. Round 2:
+  - The reads without the `EXCLUSIVE` lock first take `ROW EXCLUSIVE` on the checked tables with `NOWAIT`. When that read lock is not available, the command gives the busy refusal.
+  - With another session that holds `ACCESS EXCLUSIVE` on a checked table, the command refuses as busy. No backend of the database waits for a lock during the run, by `pg_locks`.
+  - The same holds for a `REINDEX` in an open transaction. It holds `SHARE` on the table and `ACCESS EXCLUSIVE` on its indexes.
 - AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
 - AC5: The AC11 test counts the work units of every `Pacer` step in each loop turn of a ticker task. Each turn holds at most two budgets of 20,000 units and one step. The test proves that the bound ended the examination:
   - `_bounded()` hands the pending examination to the cleanup exactly once.
   - The paced work started before the hand-off, and no unit runs after it.
   - The cancel ends the handed task.
   - The 1.5-second check of AC11 stays. AC11 and the decision log of spec 056 record the change.
+  - Round 2 (Codex finding 2): the handed task was suspended inside a `Pacer` step at the hand-off, and its cancel arrived there. Paced units ran in at least 2 loop turns before the hand-off.
+  - Round 2 (Codex finding 3): the test pins the budget of spec 056 AC11 (20,000 units). It does not take the limit from `pm.live`.
 - AC6: Spec 056 states the measured time of one part, 0.21 to 0.29 seconds on pvectaidev, and that it depends on the machine speed.
 - AC7: The test plan lists each wall-clock check in `api/tests` and `web/src` with its margin. `api/tests/measure/` is out of scope. Each check under 2 times changes to counts, loop-clock order, fake timers or a limit far above the typical time:
   - `test_fixed_cadence`
   - `test_stall_past_backstop_then_sign_out`
   - "the debounce window starts at the first frame and does not restart"
   - "after a close before the first valid frame, no socket opens until /me answers".
-- AC8: A named mutation makes each changed check fail. Each changed test passes 20 separate runs. Each changed test passes 10 separate runs pinned to CPU 0 next to a busy loop on CPU 0.
+  - Round 2 (Codex finding 4): `test_stall_past_backstop_then_sign_out` reads the backstop of the hand-off transaction (`idle_in_transaction_session_timeout`, 2 seconds). It checks the order "backstop", "signed out", "resumed".
+  - Round 2 (Codex finding 5): the survey also lists the 5-, 10- and 20-second limits of the two long-outage retry tests in `BoardLive.test.tsx` and `TaskLive.test.tsx`.
+- AC8: A named mutation makes each changed check fail. Each changed test passes 20 separate runs. Each changed test passes 10 separate runs pinned to CPU 0 next to a busy loop on CPU 0. Round 2: for each removed or replaced wall-clock check, the test plan names the regression that it caught and one mutation of that regression. The new test rejects each mutation. The `AppLive` change only raises the test time limit. Its unchanged 3-second `waitFor` rejects a slower retry.
 
 ## Security considerations
 - Auth/authz impact: none. The tests check the session and access rules. They do not change them.
-- Input handling or injection risk: none. The table names still come from the catalogue and go through `psycopg.sql.Identifier`. The new `SET LOCAL` statement is a constant.
+- Input handling or injection risk: none. The table names still come from the catalogue and go through `psycopg.sql.Identifier`. The read lock mode is a constant.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: none. The refusal messages do not change.
 - File system access impact: none.
@@ -124,14 +134,15 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 ## Edge cases
 - A real writer holds a lock on a checked table of an empty database: "busy" after about 1.5 seconds, no write.
 - A writer holds a lock, and another table has committed rows: "not empty". This refusal is also correct, and the command writes nothing.
-- An `ACCESS EXCLUSIVE` holder: the reads without the lock reach their 200-millisecond lock timeout, so "busy".
+- An `ACCESS EXCLUSIVE` holder: the `ROW EXCLUSIVE NOWAIT` read lock is refused, so "busy" with no wait.
+- A `REINDEX` in an open transaction: the read lock conflicts with its `SHARE` lock, so "busy". An `ACCESS SHARE` read lock does not conflict with it. The planner of a read then waits for the `ACCESS EXCLUSIVE` lock on the indexes.
 - A lock that ends between two tries: the next try gets the lock, and the load continues.
 - The bound of AC11 fires before the paced work starts: the AC11 test fails. Its check of the pacing then has no data.
 
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
 - AC2 -> `api/tests/test_scale_load.py::test_lock_released_within_retries_loads`
-- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_access_exclusive_holder_refuses_as_busy_quickly`, `test_command_refuses_busy_database`
+- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_access_exclusive_holder_refuses_as_busy_without_waiting`, `test_reindex_holder_refuses_as_busy_without_waiting`, `test_command_refuses_busy_database`
 - AC4 -> `api/tests/test_scale_load.py::test_command_refuses_non_empty`, 30 runs
 - AC5 -> `api/tests/test_live_set_batches.py::test_bound_fires_on_time_with_many_inboxes_and_changes`
 - AC6 -> review of spec 056, "Open risks"
@@ -144,10 +155,14 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 ## Open risks
 - The AC11 test needs the paced work to start before the 1-second bound. Without load, the first paced unit ran at 0.24 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds. A runner more than 2 times slower than that fails the test at its unit count. It does not pass with an empty check.
 - The AC11 test runs its 4,000 changes once in each test session. In a second run in the same session, the outbox sequence has moved past the deleted changes. Every inbox then has the same first change, and the examination ends before the bound. The test fails in that case. `make test` runs it once.
+- Round 2: a read without the `EXCLUSIVE` lock takes `ROW EXCLUSIVE` with `NOWAIT`. `REINDEX CONCURRENTLY` and `CREATE INDEX CONCURRENTLY` hold `SHARE UPDATE EXCLUSIVE` on the table, which this mode allows. If one of them holds a stronger lock on an index at that moment, the planner of the read can wait. The tests do not cover this case. The locked path is not affected, because `EXCLUSIVE` conflicts with `SHARE UPDATE EXCLUSIVE`.
 
 ## Decision log
 - 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also when a long vacuum or a wraparound vacuum holds its lock.
 - 2026-12-17: the test keeps autovacuum on. Reason: the command now gives the same result with and without the lock, so the test needs no change. `test_autovacuum_lock_refuses_as_not_empty` forces the autovacuum case on purpose.
-- 2026-12-17: the reads without the lock have a 200-millisecond lock timeout. Reason: an `ACCESS EXCLUSIVE` holder also blocks reads. A plain wait there can last as long as that holder.
+- 2026-12-17: the reads without the lock have a 200-millisecond lock timeout. Reason: an `ACCESS EXCLUSIVE` holder also blocks reads. A plain wait there can last as long as that holder. Superseded in round 2.
+- 2026-12-17, round 2: the reads take `ROW EXCLUSIVE` with `NOWAIT` first, not a lock timeout. Reason: a read that waits can close a deadlock cycle with a holder that then waits for `disclosure_revision`.
+- 2026-12-17, round 2: `ROW EXCLUSIVE`, not the `ACCESS SHARE` of the Codex proposal. Reason: `ACCESS SHARE` allows a `REINDEX` in an open transaction. A test then found the planner of a read waiting for about 53 seconds. `ROW EXCLUSIVE` still allows autovacuum and plain writers.
+- 2026-12-17, round 2: the backstop test reads `idle_in_transaction_session_timeout` inside the hand-off transaction. Reason: a longer backstop passes the order check alone, because `gather()` keeps the stall open until the sign-out ends.
 - 2026-12-17: the AC11 test keeps its 1.5-second limit. Reason: the bound fires during paced work, so it is late by one turn of about 0.1 seconds. The slack of 0.5 seconds is more than 2 times that.
 - 2026-12-17: the fail-closed and closure limits of the live tests stay. Reason: a requirement states them, and their slack is at least 2 times the part that depends on the machine speed.

@@ -125,3 +125,29 @@
   - Without load: the first paced unit at 0.24 to 0.42 s and the bound end at 1.06 to 1.19 s. A turn held at most 20,000 units.
   - Under contention: the first paced unit at 0.48 to 0.51 s and the bound end at 1.12 to 1.16 s. A turn held at most 20,000 units.
 - A first measuring run put the copy in the same session as the real test. The copy then failed every time: the outbox sequence had moved past the deleted changes, so every inbox had the same first change. The real test passed in each of those runs. The copy then ran in its own process.
+
+# Packet 058, round 2 (Codex review of 375d74b)
+
+## Why the fallback reads take ROW EXCLUSIVE with NOWAIT
+- Round 1 read with `lock_timeout` 200 ms. That read waits for a table lock while the transaction holds the `disclosure_revision` row.
+- A session that holds `ACCESS EXCLUSIVE` on a checked table and then waits for that row closes a cycle. Its deadlock check starts at its own wait, so it can find the cycle first and get the error.
+- Codex proposed `ACCESS SHARE NOWAIT`. A test with `REINDEX TABLE activity` in an open transaction showed a gap. The `ACCESS SHARE` table lock succeeds, and the planner of the read then waits for the index lock. The sampler counted 5,291 waiting samples, about 53 seconds.
+- `ROW EXCLUSIVE` conflicts with `SHARE` and stronger modes, so the `REINDEX` refuses it at once. It allows `SHARE UPDATE EXCLUSIVE` (autovacuum) and `ROW EXCLUSIVE` (plain writers). The autovacuum test still gets "not empty".
+- Not covered: `REINDEX CONCURRENTLY` and `CREATE INDEX CONCURRENTLY` hold `SHARE UPDATE EXCLUSIVE`. Spec 058 lists this under "Open risks".
+
+## Why the AC11 test checks the suspended step
+- `done > 0` and one pending hand-off also pass when paced work ends and a later query stalls. A scratch mutation did exactly this: 3 paced turns, then 5 seconds of waiting. The round 1 test passed it.
+- The wrapper of `Pacer.step` sets a flag while the real step is suspended and counts a `CancelledError` raised inside it. The hand-off records the flag. The mutation now fails at the hand-off record.
+
+## Why the backstop test reads the setting
+- `gather()` keeps the stall open until the sign-out ends. So a 4-second backstop still gives the order "signed out", then "resumed". The round 1 test passed that mutation.
+- The test now reads `idle_in_transaction_session_timeout` inside the hand-off transaction, right after the session step. The trace must start with "backstop 2s".
+
+## The old-code run of AC1
+- In round 1, `load.py` of `main` needed a stub `_try_lock` for the `tries` fixture. Round 2 makes the fixture record nothing without `_try_lock`. The test then runs on `load.py` of `main` with no other change and fails with the busy refusal.
+
+## Round 2 runs
+- The 7 scale load tests passed 30 of 30 without load and 10 of 10 under contention.
+- The AC11, cadence and backstop tests passed 20 of 20 without load and 10 of 10 under contention.
+- The 4 web tests passed 20 of 20 without load and 10 of 10 under contention.
+- AC11 under contention: the first paced unit at 0.49 to 0.51 s, paced units in 13 to 14 turns.
