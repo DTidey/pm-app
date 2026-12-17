@@ -8,7 +8,9 @@ still fires on time.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import time
+import uuid
 from collections import Counter
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -16,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import Select, literal, select
+from sqlalchemy import Select, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from access_support import World, run, value
@@ -185,18 +187,22 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
         project=None,
     )
     base = int(await value(world.engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
-    await run(world.engine, ADD_CHANGES, team=str(DATA), count=CHANGES)
+    positions = await _add_changes(world)
     try:
+        # Round 3 (Codex finding 3): each inbox starts just before one of the positions that
+        # PostgreSQL gave the changes, so a gap in the sequence cannot merge the change cases.
+        examined = [positions[n % CHANGES] - 1 for n in range(INBOXES)]
+        starts = {bisect.bisect_right(positions, up_to) for up_to in examined}
+        assert len(starts) == CHANGES, len(starts)  # 4,000 distinct first changes
         connection = cast(Any, SimpleNamespace(user_id=contributor, closing=False))
         topic = Topic(TopicKind.USER, contributor)
         entries: list[Entry] = [
-            (connection, Subscription(f"u{n}", topic, 0, base + n % CHANGES))
-            for n in range(INBOXES)
+            (connection, Subscription(f"u{n}", topic, 0, examined[n])) for n in range(INBOXES)
         ]
         paced = PacedRun(app, base, monkeypatch)
         elapsed, result = await paced.run(entries)
     finally:
-        await run(world.engine, "DELETE FROM outbox WHERE pos > :base", base=base)
+        await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
     # Packet 058 (AC11 amended): counts, not wall-clock gaps, so a slow runner cannot fail it.
     # The bound expired while the inbox decision ran: _bounded() handed the pending examination
@@ -218,6 +224,68 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
     # The bound fired during paced work, so it is late by one turn of at most two budgets
     # (about 0.1 seconds), against 0.5 seconds of slack.
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
+
+
+async def _add_changes(world: World) -> list[int]:
+    """Insert the CHANGES access changes. Return their positions, from PostgreSQL."""
+    async with world.engine.begin() as connection:
+        statement = text(ADD_CHANGES + " RETURNING pos")
+        rows = await connection.execute(statement, {"team": str(DATA), "count": CHANGES})
+        return sorted(int(pos) for pos in rows.scalars())
+
+
+class ChangesConnection:
+    """Returns the access changes for _changes_after() and never yields."""
+
+    def __init__(self, positions: list[int]) -> None:
+        self.rows = [SimpleNamespace(pos=pos, payload={}) for pos in positions]
+
+    async def execute(self, statement: Any) -> list[Any]:
+        return self.rows
+
+
+# Round 3 (Codex finding 2), AC11: the inbox scan of _refetches() yields after at most 20,000
+# inboxes. The count does not come from Pacer.step: the scan calls bisect_right once for each
+# inbox, and a ticker task numbers the loop turns. No database and no timer.
+async def test_inbox_scan_yields_every_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    turns = [0]
+    scanned: Counter[int] = Counter()  # the inboxes that each ticker turn scans
+
+    class CountingBisect:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(bisect, name)
+
+        def bisect_right(self, positions: list[int], position: int) -> int:
+            scanned[turns[0]] += 1
+            return bisect.bisect_right(positions, position)
+
+    async def decided(_connection: Any, _changes: Any, cases: list[Any]) -> list[bool]:
+        return [False] * len(cases)
+
+    monkeypatch.setattr(access_module, "bisect", CountingBisect())
+    monkeypatch.setattr(access_module, "inboxes_affected", decided)
+    positions = list(range(1, CHANGES + 1))
+    connection = cast(AsyncConnection, ChangesConnection(positions))
+    decision = access_module._Decision(connection, {}, positions[-1], 0)
+    user = cast(Any, SimpleNamespace(user_id=uuid.uuid4(), closing=False))
+    topic = Topic(TopicKind.USER, user.user_id)
+    inboxes: list[tuple[Entry, Any]] = [
+        ((user, Subscription(f"u{n}", topic, 0, n % CHANGES)), user) for n in range(INBOXES)
+    ]
+    stop = asyncio.Event()
+
+    async def ticker() -> None:
+        while not stop.is_set():
+            turns[0] += 1
+            await asyncio.sleep(0)
+
+    running = asyncio.create_task(ticker())
+    await decision._refetches(inboxes, access_module.Examination(0))
+    stop.set()
+    await running
+    assert sum(scanned.values()) == INBOXES
+    assert max(scanned.values()) <= SPEC_YIELD_UNITS, scanned
+    assert len(scanned) >= INBOXES // SPEC_YIELD_UNITS, scanned  # the scan spans several turns
 
 
 class PacedRun:
