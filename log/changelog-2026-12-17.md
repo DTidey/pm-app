@@ -176,3 +176,32 @@
 - The 12 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention.
 - The AC11 integration test, the inbox scan test, the cadence test and the backstop test passed 20 of 20 and 10 of 10.
 - AC11 under contention: the first paced unit at 0.47 to 0.50 s, and the bound end at 1.12 to 1.17 s.
+
+# Packet 058, round 4 (Codex review of 2a59634)
+
+## Why the list of checked tables moves back after the revision lock
+- Round 3 moved the list before the revision row lock, so that no catalogue read ran under that lock.
+- A holder of the revision row can create and fill a table and commit while the load waits. The list of round 3 did not contain that table, so the load neither locked nor checked it.
+- A second read after the lock gives the same list as a read only after the lock. So the first read has no use, and the list now comes after the lock only.
+- The catalogue read under the revision row lock can wait only behind `ACCESS EXCLUSIVE` on a catalogue. Spec 058 lists it under "Open risks".
+
+## Why the change scan has its own test
+- The 1.5-second integration test starts its bound before the database setup and the unpaced subscription checks. On a slow runner the bound can end the examination during the inbox scan.
+- The new test runs `_starts()` with a connection that never yields. A `dict` subclass counts each `get()` on a change. No database and no timer.
+
+## Why the cadence test reads the loop clock
+- The order check ("the deadline minus 1 s is before the query start") also passed a 0.5-second cadence.
+- `run_reconciliation()` is the only code of the registry module that reads the loop clock. The test wraps the loop that it gets and records each reading. Each later deadline must be its reading plus 1 s, to within 1 microsecond.
+
+## Lower bounds
+- A second search found 14 lower-bound or "early by at least" checks. None is under 2 times. The test plan lists each one with its measured margin.
+
+## Why the lock sampler counts client backends only
+- The first round 4 repeat runs failed the fallback index holder test in 3 of 30 runs, with 37 to 113 waiting samples.
+- 12 probe runs with the default naptime found no waiter. 4 probe runs with a 1-second naptime found an `autovacuum worker` each time. It asked for `AccessShareLock` on `ix_activity_task`, the index that the holder locks.
+- On the path without the table lock, the load holds no lock on `activity`, so autovacuum can start there. The load did not wait.
+- The sampler now counts waiting client backends only. Without the lock check, all five holder tests still fail.
+
+## Round 4 runs
+- The 13 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention, after the sampler fix.
+- The change scan, inbox scan, AC11 integration and cadence tests passed 20 of 20 and 10 of 10.
