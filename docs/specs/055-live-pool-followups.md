@@ -79,7 +79,7 @@ The callers of the live connection pool. Each live connection runs at most three
 
 | Caller | Task of the connection | Bound and fail-closed result |
 |---|---|---|
-| Deadline timer, `session_time_left()`, at each deadline only | The timer task | 1 second, then `unavailable` |
+| Deadline timer, `session_time_left()`, at each idle deadline only. At the absolute deadline the connection closes without a read (DEC-49). (revised 2026-12-17, DEC-49) Superseded by DEC-49: "at each deadline only" | The timer task | 1 second, then `unavailable` |
 | Subscribe check, `subscribe_allowed()` | The reader task | A database error gives `unavailable` |
 | Hand-off, with the check before send | The writer task | A database error gives `unavailable`. A closure that misses its 2-second delivery deadline gives `unavailable` |
 | Queue screen, `screen_queue()` | The writer task, never at the same time as a hand-off | 1 second, then `unavailable` |
