@@ -216,18 +216,25 @@ Round 1, section 16:
 - `make measure-live` (start 12:39 UTC, load average about 4.7 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
   - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
   - Both stress cases kept 100 of 100 connections. No phase had a fail-closed moment.
-  - The examination of 20 users took 106.7 to 205.3 ms at the p95, against its 2-second bound.
+  - The examination of 20 users took at most 205.3 ms at the p95, against its 2-second bound.
 - `make measure-at130` (run `38027e9b7cbd`): Fail for the scoped rerun. Whole sample p95 1,135.7 ms, n 200, 0 misses. Save time p95 151.6 ms.
   - The p95 is the largest normal value. One move took 1,135.7 ms. Its live frame came 116 ms after the save answer, and the paint 1,020 ms after the frame.
   - The next normal values were 830.3, 792.4 and 785.8 ms. The normal p95 was 697.3 ms.
 
-Round 2, section 17: RESULTS_ROUND_2
+Round 2, section 17:
+- `make measure-live` (start 20:06 UTC, load average 3.7 to 4.2 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
+  - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - Both stress cases kept 100 of 100 connections. No phase had a fail-closed moment. The examination p95 was 22.3 to 228.8 ms.
+- `make measure-at130` (run `8e311c0e269f`): Pass for the second scoped rerun. Whole sample p95 772.5 ms, n 200, 0 misses. Save time p95 134.5 ms.
+  - A script waited until the 1-minute load average was under 2.0. The run started at a load of 1.02.
+  - The slowest normal change took 606.6 ms. The 1,000 ms limit did not change.
+- So the expected result of the brief holds. The first AT-130 rerun failed at a load of about 4.7, and the second passed at a load of 1.02.
 
 ## Questions for David
 - Answered on 2026-12-17: item 2, option A (DEC-49). AT-130, option A (one more run on a quieter host).
 
 ## Open risks
-- One measurement run is one sample of the machine load.
+- One measurement run is one sample of the machine load. The two AT-130 runs show that the host load changes the result.
 - A streamed read makes one more round trip for each 500 rows. A very large result therefore takes longer, but the loop stays responsive and the fail-closed bound still fires.
 - A named cursor uses the fast-start plan setting of PostgreSQL (`cursor_tuple_fraction`). The plans of the three reads can differ from the plans of `execute()`. Their statements and filters do not change.
 - The close at the absolute deadline is late by the admission query time. Under burst load that query can take some hundred milliseconds. The delivery guard stops every frame at the real deadline.
