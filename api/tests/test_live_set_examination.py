@@ -335,8 +335,11 @@ async def _examined_queries(app: FastAPI, world: World, count: int) -> tuple[int
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", trace)
     old = await examine_per_user(engine, lambda: cutoff, entries, 0)
-    assert len(result.closures) == len(old.closures)
-    assert len(result.refetches) == len(old.refetches)
+    # Round 4 (Codex R3 finding 3): the exact entries, in order, not only their counts
+    assert [id(s) for _c, s in result.closures] == [id(s) for _c, s in old.closures]
+    assert [id(s) for _c, s in result.refetches] == [id(s) for _c, s in old.refetches]
+    assert [(id(s), p) for s, p in result.seen] == [(id(s), p) for s, p in old.seen]
+    assert result.ended_users == old.ended_users and result.target == old.target
     return len(statements), counting.connects, len(result.closures)
 
 

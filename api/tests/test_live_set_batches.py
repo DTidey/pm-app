@@ -21,11 +21,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from access_support import World, run, value
 from admin_support import DATA, PLATFORM
 from inbox_support import add_notification
+from pm.db.engine import read_snapshot
 from pm.live import access as access_module
+from pm.live import affected as affected_module
 from pm.live.access import AccessWatcher, Entry
+from pm.live.affected import inboxes_affected
 from pm.live.cleanup import Cleanup
 from pm.live.registry import LiveRegistry
-from pm.live.set_checks import BRANCH_BATCH, union_rows
+from pm.live.set_checks import BRANCH_BATCH, PARAM_BATCH, bind_count, union_rows
 from pm.live.topics import Subscription, Topic, TopicKind
 from subscription_support import PRIVATE
 from task_support import insert_task
@@ -33,6 +36,7 @@ from task_support import insert_task
 CLOSURES = 20_000  # a large closure set: 80 parts of 250 drain branches
 BUILD_SECONDS = 0.0005  # a slow statement build: 10 seconds for every branch at once
 BOUND_SECONDS = 1.0
+UNDO_CHANGES = 100_000  # the changes of one inbox case (round 4)
 
 
 class FakeConnection:
@@ -198,3 +202,71 @@ async def _bounded_run(
     await sampler
     await cleanup.drain(10.0)
     return gaps, elapsed, result
+
+
+class RecordingConnection:
+    """Records the branch count of each statement. It returns no row."""
+
+    def __init__(self) -> None:
+        self.parts: list[int] = []
+
+    async def execute(self, statement: Any) -> list[Any]:
+        self.parts.append(len(getattr(statement, "selects", [statement])))
+        return []
+
+
+# Round 4 (Codex R3 finding 4), AC9 exception: one branch over PARAM_BATCH runs alone, in its own
+# statement. The branches before and after it go into their own statements
+async def test_one_branch_over_the_limit_runs_alone() -> None:
+    def small(n: int) -> Select[Any]:
+        return select(literal(n).label("n"))
+
+    huge = select(literal(1).label("n")).where(literal(0).in_(list(range(PARAM_BATCH + 1))))
+    assert bind_count(huge) > PARAM_BATCH
+    connection = RecordingConnection()
+    await union_rows(cast(AsyncConnection, connection), iter([small(0), small(2), huge, small(3)]))
+    assert connection.parts == [2, 1, 1]
+
+
+# Round 4 (Codex R3 finding 2): one inbox case with 100,000 changes. The undo loop of that one
+# case yields to the event loop inside the loop: another task runs while the undo is part done.
+# Every case shares one change list
+async def test_one_inbox_case_yields_inside_its_undo(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contributor = world.users["contributor"]
+    task_id = await insert_task(world.engine, PLATFORM, None, created_by=world.users["owner"])
+    await add_notification(
+        world.engine,
+        recipient=contributor,
+        task_id=task_id,
+        actor=world.users["owner"],
+        project=None,
+    )
+    real = affected_module._Before.undo
+    undone = [0]
+
+    def counted(self: Any, actor: Any, change: Any) -> None:
+        undone[0] += 1
+        real(self, actor, change)
+
+    monkeypatch.setattr(affected_module._Before, "undo", counted)
+    changes = [{"kind": "team.retired", "team_id": str(DATA)}] * UNDO_CHANGES
+    actor = await world.actor("contributor")
+    seen: list[int] = []
+    stop = asyncio.Event()
+
+    async def sampler() -> None:
+        while not stop.is_set():
+            seen.append(undone[0])
+            await asyncio.sleep(0)
+
+    running = asyncio.create_task(sampler())
+    async with read_snapshot(app.state.engine) as connection:
+        found = await inboxes_affected(connection, changes, [(actor, 0)])
+    stop.set()
+    await running
+    assert found == [False]  # Data is not retired, so the undo changes nothing
+    assert undone[0] == UNDO_CHANGES
+    part_done = {count for count in seen if 0 < count < UNDO_CHANGES}
+    assert len(part_done) >= 3, sorted(part_done)  # at least every 20,000 undos
