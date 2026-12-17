@@ -910,11 +910,14 @@ def test_lock_held_on_non_empty_refuses_as_not_empty(
 
 # Every lock in this database that a backend waits for.
 # Round 3: in each sample, the backends that wait for a lock, and the ones of them that also
-# hold a lock on disclosure_revision (the FOR UPDATE of the load holds ROW SHARE on it).
+# hold a lock on disclosure_revision (the FOR UPDATE of the load holds ROW SHARE on it). Round 4:
+# client backends only. An autovacuum worker on activity waits for the index lock of the holder
+# when the load holds no table lock (a pg_locks probe found it), and the load is not that worker.
 UNGRANTED = (
     "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_locks h"
     " WHERE h.pid = w.pid AND h.granted AND h.relation = 'disclosure_revision'::regclass))"
-    " FROM pg_locks w WHERE NOT w.granted"
+    " FROM pg_locks w JOIN pg_stat_activity a ON a.pid = w.pid"
+    " WHERE NOT w.granted AND a.backend_type = 'client backend'"
     " AND w.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
 )
 

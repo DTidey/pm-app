@@ -171,7 +171,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
   - Each changed test passes 10 separate runs pinned to CPU 0 next to a busy loop on CPU 0.
   - The `AppLive` change only raises the test time limit. Its unchanged 3-second `waitFor` rejects a slower retry.
 - AC9: Round 3. While the command holds the revision row lock, it waits for no lock. The exceptions are in "Lock waits of each step".
-  - Another session with `ACCESS EXCLUSIVE` on a table, an index, a partition index or a `REINDEX` gives "busy" at once. No backend waits, by `pg_locks`.
+  - Another session with `ACCESS EXCLUSIVE` on a table, an index, a partition index or a `REINDEX` gives "busy" at once. No client backend waits, by `pg_locks`. Round 4: an autovacuum worker can wait for the index lock of the holder, and the sampler ignores it.
   - A lock that arrives after the check makes a read wait at most 100 milliseconds. Then the command refuses as busy.
   - Without the table lock, no sample finds a waiting backend of the command that holds a lock on `disclosure_revision`.
 
