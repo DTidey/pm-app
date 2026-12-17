@@ -175,6 +175,26 @@ async def _no_remaining(app: FastAPI, setup: Setup) -> None:
     await _downgrade(app, setup)
 
 
+async def _two_inboxes(app: FastAPI, setup: Setup) -> None:
+    """Round 3 (Codex finding 3): the task moves to Data (it affects the contributor's inbox).
+    Then a second inbox of the contributor subscribes, and the stranger joins Data (it affects no
+    inbox of the contributor). The first inbox counts both changes, the second only the last."""
+    await _move_task(app, setup)
+    between = int(await value(setup.world.engine, HIGHEST))
+    setup.add(
+        "contributor", "inbox2", Topic(TopicKind.USER, setup.world.users["contributor"]), between
+    )
+    await _stranger_joins(app, setup)
+
+
+def _both_inboxes_advance(result: dict[str, Any]) -> bool:
+    positions = dict(result["seen"])
+    return bool(
+        result["refetches"] == ["contributor:inbox"]
+        and positions["contributor:inbox"] == positions["contributor:inbox2"] == result["target"]
+    )
+
+
 @dataclass(frozen=True)
 class Case:
     change: Change
@@ -212,6 +232,7 @@ CASES = {
             "contributor:research" not in r["closures"] and "contributor:task" in r["closures"]
         ),
     ),
+    "two_inboxes": Case(_two_inboxes, _both_inboxes_advance),
     "no_remaining": Case(
         _no_remaining,
         lambda r: (
